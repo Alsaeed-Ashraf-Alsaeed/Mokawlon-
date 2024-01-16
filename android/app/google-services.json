@@ -1,0 +1,70 @@
+{
+  "project_info": {
+    "project_number": "381966654879",
+    "project_id": "mokawlon-2c4da",
+    "storage_bucket": "mokawlon-2c4da.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:381966654879:android:09aeb354afb1aa41beb1aa",
+        "android_client_info": {
+          "package_name": "com.mokawlon78.real_state"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "381966654879-2m5dfm1fk4hrbivfhjoabg38335kdkm9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mokawlon78.real_state",
+            "certificate_hash": "b2ab768221255f9d5449513df619d990049527a1"
+          }
+        },
+        {
+          "client_id": "381966654879-cie5frmmbg9s0fph99gp7q8tp9h2tsr3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mokawlon78.real_state",
+            "certificate_hash": "7d1ac4ad8073aa6d6f4e7bad33bd83befed9cceb"
+          }
+        },
+        {
+          "client_id": "381966654879-h0tkajncpehr1j6qf8tbebajinihsmuc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mokawlon78.real_state",
+            "certificate_hash": "54dc86d5d1f8bb235c84aea0ac3a4f6c57e173be"
+          }
+        },
+        {
+          "client_id": "381966654879-ubephlrpj3qnrnd9csli3a36fbrk6877.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCnE5zCtVdhkeKsu1G02aScz6S3FKzJwo8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "381966654879-ubephlrpj3qnrnd9csli3a36fbrk6877.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "381966654879-02hcu3eraacpf7r335op60j3rlsgus0v.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.realState"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

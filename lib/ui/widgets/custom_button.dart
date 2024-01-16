@@ -1,0 +1,45 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../styles/my_style.dart';
+
+class CustomButton extends StatelessWidget {
+  CustomButton({
+    Key? key,
+    required this.txt,
+    required this.onPressed,
+    required this.backColor,
+    required this.textColor,
+  }) : super(key: key);
+  String txt;
+  VoidCallback onPressed;
+  Color backColor;
+  Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+
+      width: 135.w,
+      height: 40.h,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(5.r),
+        border: Border.all(
+          color: MyStyles.c1,
+          width: 2.r
+        ),
+      ),
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          padding: EdgeInsets.zero,
+          backgroundColor: backColor,
+        ),
+        onPressed: onPressed,
+        child: Text(
+          txt,
+          style: MyStyles.textsmall.copyWith(color: textColor,fontSize: 20.r),
+        ),
+      ),
+    );
+  }
+}
