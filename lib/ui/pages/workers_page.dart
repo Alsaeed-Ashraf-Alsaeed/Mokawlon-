@@ -1,4 +1,3 @@
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,8 +9,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
-
-import '../../shared.dart';
+import 'package:auto_size_text_field/auto_size_text_field.dart';
 
 class WorkersPage extends StatefulWidget {
   WorkersPage({
@@ -105,7 +103,7 @@ class _WorkersPageState extends State<WorkersPage> {
                           BoxShadow(
                               color: Colors.black.withOpacity(0.70),
                               blurRadius: 4,
-                              offset: Offset(6, 7)),
+                              offset: const Offset(6, 7)),
                         ],
                         image: const DecorationImage(
                           filterQuality: FilterQuality.low,
@@ -147,11 +145,13 @@ class _WorkersPageState extends State<WorkersPage> {
                     SizedBox(
                       height: 10.h,
                     ),
-                    Text(
-                      'المقاولون  ',
-                      style: MyStyles.textMedium.copyWith(
-                        color: MyStyles.c2,
-                        fontSize: 25,
+                    FittedBox(
+                      child: Text(
+                        'المقاولون  ',
+                        style: MyStyles.textMedium.copyWith(
+                          color: MyStyles.c2,
+                          fontSize: 25,
+                        ),
                       ),
                     ),
                     BlocBuilder<UsersCubit, UserStates>(
@@ -167,7 +167,7 @@ class _WorkersPageState extends State<WorkersPage> {
                           workers = states.workers;
                           return Expanded(
                             child: ListView.separated(
-                              physics: AlwaysScrollableScrollPhysics(),
+                              physics: const AlwaysScrollableScrollPhysics(),
                               shrinkWrap: true,
                               primary: false,
                               addAutomaticKeepAlives: true,
@@ -199,14 +199,14 @@ class _WorkersPageState extends State<WorkersPage> {
                                           margin: EdgeInsets.symmetric(
                                               horizontal: 10.r),
                                           padding: EdgeInsets.symmetric(
-                                              horizontal: 10.r, vertical: 10.h),
+                                              horizontal: 5.r, vertical: 7.h),
                                           decoration: BoxDecoration(
                                             boxShadow: [
                                               BoxShadow(
                                                   color: Colors.black
                                                       .withOpacity(0.70),
                                                   blurRadius: 4,
-                                                  offset: Offset(6, 7))
+                                                  offset: const Offset(6, 7))
                                             ],
                                             image: const DecorationImage(
                                               filterQuality: FilterQuality.low,
@@ -218,7 +218,7 @@ class _WorkersPageState extends State<WorkersPage> {
                                                 BorderRadius.circular(8.r),
                                             color: Colors.green,
                                           ),
-                                          height: 195.h,
+                                          height: 220.h,
                                           width: 380.w,
                                           child: Row(
                                             mainAxisAlignment:
@@ -234,13 +234,14 @@ class _WorkersPageState extends State<WorkersPage> {
                                                     alignment:
                                                         AlignmentDirectional
                                                             .centerEnd,
-                                                    width: 185.w,
+                                                    width: 190.w,
                                                     height: 30.h,
                                                     child: Text(
                                                       workers[idx].name,
                                                       style: MyStyles.textsmall,
                                                       overflow:
                                                           TextOverflow.ellipsis,
+                                                      textDirection: TextDirection.rtl,
                                                     ),
                                                   ),
                                                   SizedBox(
@@ -263,12 +264,15 @@ class _WorkersPageState extends State<WorkersPage> {
                                                           TextOverflow.ellipsis,
                                                     ),
                                                   ),
-                                                  Text(
-                                                    workers[idx].location,
-                                                    style: MyStyles.textsmall
-                                                        .copyWith(
-                                                            color:
-                                                                Colors.white54),
+                                                  FittedBox(
+                                                    fit: BoxFit.contain,
+                                                    child: Text(
+                                                      workers[idx].location,
+                                                      style: MyStyles.textsmall
+                                                          .copyWith(
+                                                              color:
+                                                                  Colors.white54),
+                                                    ),
                                                   ),
                                                   Row(
                                                     children: [
@@ -365,31 +369,32 @@ class _WorkersPageState extends State<WorkersPage> {
                                                     height: 30.h,
                                                     child: SelectableText(
                                                       workers[idx].phone,
-                                                      style: MyStyles.textsmall,
+                                                      style: MyStyles.textsmall.copyWith(fontSize: 14.r),
                                                     ),
                                                   ),
+                                                  Expanded(child: SizedBox()),
                                                   Container(
                                                     alignment:
                                                         AlignmentDirectional
-                                                            .centerEnd,
-                                                    width: 185.w,
+                                                            .centerStart,
+                                                    width: 220.w,
                                                     height: 30.h,
-                                                    child: SelectableText(
+                                                    child: Text(
                                                       workers[idx]
                                                           .date
                                                           .substring(0, 16),
                                                       style: MyStyles.textsmall
                                                           .copyWith(
-                                                              fontSize: 12.r),
+                                                              fontSize: 9.r),
                                                     ),
                                                   ),
                                                 ],
                                               ),
                                               SizedBox(
-                                                width: 20.w,
+                                                width: 10.w,
                                               ),
                                               Container(
-                                                height: 155.h,
+                                                height: 180.h,
                                                 width: 130.w,
                                                 clipBehavior:
                                                     Clip.antiAliasWithSaveLayer,

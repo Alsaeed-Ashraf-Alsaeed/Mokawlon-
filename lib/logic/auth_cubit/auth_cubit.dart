@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/web_services/users_firestore/whats_app_messgae_api.dart';
 import 'package:real_state/logic/auth_cubit/auth_states.dart';
@@ -11,9 +10,7 @@ import 'package:real_state/shared.dart';
 
 import '../../data/web_services/users_firestore/Users_firestore.dart';
 
-import '../../ui/pages/home_page.dart';
 import '../../ui/pages/otp_page.dart';
-import 'package:http/http.dart' as http;
 
 class AuthCubit extends Cubit<AuthStates> {
   AuthCubit() : super(AuthInitialStates());

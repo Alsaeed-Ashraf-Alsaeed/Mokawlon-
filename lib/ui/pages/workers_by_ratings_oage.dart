@@ -11,10 +11,9 @@ import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
 
-import '../../shared.dart';
 
 class WorkersByRatingPage extends StatefulWidget {
-  WorkersByRatingPage({
+  const WorkersByRatingPage({
     Key? key,
   }) : super(key: key);
 
@@ -199,9 +198,10 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                                     height: 30.h,
                                                     child: Text(
                                                       workersByRatiings[idx].name,
-                                                      style: MyStyles.textsmall,
+                                                      style: MyStyles.textsmall.copyWith(fontSize: 13.r),
                                                       overflow:
                                                       TextOverflow.ellipsis,
+
                                                     ),
                                                   ),
                                                   SizedBox(
@@ -229,7 +229,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                                     style: MyStyles.textsmall
                                                         .copyWith(
                                                         color:
-                                                        Colors.white54),
+                                                        Colors.white54,fontSize: 13.r),
                                                   ),
                                                   Row(
                                                     children: [
@@ -244,7 +244,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                                             .copyWith(
                                                             color: Colors
                                                                 .orangeAccent,
-                                                            fontSize: 20.r),
+                                                            fontSize: 13.r),
                                                       ),
                                                       Text(
                                                         workersByRatiings[idx]
@@ -263,7 +263,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                                             .copyWith(
                                                             color: Colors
                                                                 .orangeAccent,
-                                                            fontSize: 18.r),
+                                                            fontSize: 13.r),
                                                       ),
                                                       SizedBox(
                                                         width: 5.w,
@@ -279,7 +279,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                                               color: Colors
                                                                   .orangeAccent,
                                                               fontSize:
-                                                              15.r))
+                                                              13.r))
                                                           : RatingBar.builder(
                                                         textDirection:
                                                         TextDirection
@@ -351,7 +351,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                               ),
                                               Container(
                                                 height: 155.h,
-                                                width: 130.w,
+                                                width: 140.w,
                                                 clipBehavior:
                                                 Clip.antiAliasWithSaveLayer,
                                                 decoration: BoxDecoration(

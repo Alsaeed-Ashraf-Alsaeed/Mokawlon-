@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -71,7 +70,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Container(
+                            SizedBox(
                               width:200.w,
                               child: Text(
 
@@ -132,14 +131,13 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                                 SizedBox(
                                   height: 20.h,
                                 ),
-                                Container(
+                                SizedBox(
                                   width: 170.w,
                                   height: 30.h,
                                   child: ElevatedButton(
                                       style: ElevatedButton.styleFrom(
                                           backgroundColor:
-                                          Colors.white,
-                                          onSurface: Colors.black),
+                                          Colors.white, disabledForegroundColor: Colors.black.withOpacity(0.38), disabledBackgroundColor: Colors.black.withOpacity(0.12)),
                                       onPressed: () {
                                         usersCubit
                                             .editAskedSeriveDetails(
@@ -214,18 +212,20 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                             children: [
                               Text(
                                 '  تواصل عبر الوتساب ',
-                                style: MyStyles.textsmall,
+                                style: MyStyles.textsmall.copyWith(fontSize: 13.r),
                               ),
                               Icon(
                                 Icons.chat,
-                                size: 20.r,
+                                size: 15.r,
                                 color: Colors.white,
                               ),
                             ],
                           ),
                         ),
-                        SizedBox(
-                          width: 30.w,
+                        Expanded(
+                          child: SizedBox(
+                            width: 15.w,
+                          ),
                         ),
                         ElevatedButton(
                           onPressed: () {
@@ -241,11 +241,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                             children: [
                               Text(
                                 '  تواصل عبر الهاتف ',
-                                style: MyStyles.textsmall,
+                                style: MyStyles.textsmall.copyWith(fontSize: 13.r),
                               ),
                               Icon(
                                 Icons.phone,
-                                size: 20.r,
+                                size: 15.r,
                                 color: Colors.white,
                               ),
                             ],
@@ -256,7 +256,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                     SizedBox(
                       height: 10.h,
                     ),
-                    Container(
+                    SizedBox(
                       width: 360.w,
                       child: Text(
                         widget.askedService.date.substring(0, 16),

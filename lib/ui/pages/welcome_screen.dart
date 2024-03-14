@@ -86,10 +86,6 @@ class _WelcomePageState extends State<WelcomePage>
     super.initState();
   }
 
-  @override
-  void dispose() {
-    super.dispose();
-  }
 
   bool navigated = false;
 
@@ -134,13 +130,15 @@ class _WelcomePageState extends State<WelcomePage>
                         height: 40.h,
                       ),
                       Center(
-                        child: Text(
-                          '..... مقاولون ....',
-                          style: MyStyles.textLarge.copyWith(
-                              fontFamily: 'font',
-                              color: Colors.white,
-                              fontSize: 60.r),
-                          textAlign: TextAlign.center,
+                        child: FittedBox(
+                          child: Text(
+                            '..... مقاولون ....',
+                            style: MyStyles.textLarge.copyWith(
+                                fontFamily: 'font',
+                                color: Colors.white,
+                                fontSize: 60.r),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ),
                       SizedBox(
@@ -498,21 +496,23 @@ class _WelcomePageState extends State<WelcomePage>
                       sizeFactor: textAnimation,
                       child: SizedBox(
                         child: Center(
-                          child: Text(
-                            '  .... مقاولون .... ',
-                            style: MyStyles.textLarge
-                                .copyWith(color: Colors.white)
-                                .copyWith(
-                                  height: 1.h,
-                                  fontFamily: 'font',
-                                ),
-                            textAlign: TextAlign.center,
+                          child: FittedBox(
+                            child: Text(
+                              '  .... مقاولون .... ',
+                              style: MyStyles.textLarge
+                                  .copyWith(color: Colors.white)
+                                  .copyWith(
+
+                                    fontFamily: 'font',
+                                  ),
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ),
                       ),
                     ),
                     SizedBox(
-                      height: 70.h,
+                      height: 60.h,
                     ),
                   ],
                 ),

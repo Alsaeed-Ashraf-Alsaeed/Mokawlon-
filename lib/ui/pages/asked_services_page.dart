@@ -1,6 +1,4 @@
-import 'dart:math';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -67,7 +65,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
               children: [
                 Container(
                   width: 400.w,
-                  height: 100.h,
+                  height: 110.h,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.only(
                       bottomRight: Radius.circular(40.r),
@@ -77,7 +75,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                       BoxShadow(
                         color: Colors.black.withOpacity(0.77),
                         blurRadius: 8,
-                        offset: Offset(6, 9),
+                        offset: const Offset(6, 9),
                       ),
                     ],
                     image: const DecorationImage(
@@ -92,10 +90,12 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                       SizedBox(
                         height: 55.h,
                       ),
-                      Text(
-                        ' ..... المشاريع المعروضة .... ',
-                        style:
-                            MyStyles.textMedium.copyWith(color: Colors.white),
+                      FittedBox(
+                        child: Text(
+                          ' ..... المشاريع المعروضة .... ',
+                          style:
+                              MyStyles.textMedium.copyWith(color: Colors.white),
+                        ),
                       ),
                     ],
                   ),
@@ -133,7 +133,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                   boxShadow: [
                                     BoxShadow(
                                       color: Colors.black.withOpacity(0.77),
-                                      offset: Offset(6, 9),
+                                      offset: const Offset(6, 9),
                                       blurRadius: 6,
                                     ),
                                   ],
@@ -158,7 +158,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.end,
                                           children: [
-                                            Container(
+                                            SizedBox(
                                               width: 100.w,
                                               child: Text(
                                                 askedServies[idx].customerName,
@@ -225,16 +225,14 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                                 SizedBox(
                                                   height: 20.h,
                                                 ),
-                                                Container(
+                                                SizedBox(
                                                   width: 170.w,
                                                   height: 30.h,
                                                   child: ElevatedButton(
                                                       style: ElevatedButton
                                                           .styleFrom(
                                                               backgroundColor:
-                                                                  Colors.white,
-                                                              onSurface:
-                                                                  Colors.black),
+                                                                  Colors.white, disabledForegroundColor: Colors.black.withOpacity(0.38), disabledBackgroundColor: Colors.black.withOpacity(0.12)),
                                                       onPressed: () {
                                                         usersCubit
                                                             .editAskedSeriveDetails(
@@ -290,7 +288,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                       child: SingleChildScrollView(
                                         child: Text(
                                           askedServies[idx].serviceDetails,
-                                          style: MyStyles.textsmall,
+                                          style: MyStyles.textsmall.copyWith(fontSize: 14.r),
                                           textAlign: TextAlign.end,
                                         ),
                                       ),
@@ -316,7 +314,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                             children: [
                                               Text(
                                                 '  تواصل عبر الوتساب ',
-                                                style: MyStyles.textsmall,
+                                                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
                                               ),
                                               Icon(
                                                 Icons.chat,
@@ -343,7 +341,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                             children: [
                                               Text(
                                                 '  تواصل عبر الهاتف ',
-                                                style: MyStyles.textsmall,
+                                                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
                                               ),
                                               Icon(
                                                 Icons.phone,
@@ -358,7 +356,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                     SizedBox(
                                       height: 10.h,
                                     ),
-                                    Container(
+                                    SizedBox(
                                       width: 360.w,
                                       child: Text(
                                         askedServies[idx].date.substring(0, 16),

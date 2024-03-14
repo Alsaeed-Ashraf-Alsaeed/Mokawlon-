@@ -50,13 +50,18 @@ dependencies:
   firebase_analytics: ^10.4.5
   http: ^0.13.5
   flutter_native_splash: ^2.3.3
+  device_preview: ^1.1.0
+  auto_size_text_field: ^2.2.3
 
 
-#flutter_native_splash:
+
+
+  #flutter_native_splash:
 #  background_image: assets/images/back.png
 #  android_12:
 #    background_image: assets/images/back.png
 
+  path: any
 flutter_native_splash:
   color: "#1b844c"
   image: assets/images/splash.png

@@ -1,3 +1,4 @@
+import 'package:device_preview/device_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
@@ -5,7 +6,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:flutter_native_splash/flutter_native_splash.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
@@ -17,6 +17,8 @@ import 'firebase_options.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 void main() async {
+
+
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(
@@ -24,8 +26,21 @@ void main() async {
   );
   FirebaseMessaging.instance.getToken();
   FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
-await setUserPhone();
-  runApp(Phoenix(child: const MyApp()));
+  await setUserPhone();
+
+
+
+
+
+
+  runApp( DevicePreview(
+    enabled: false,
+    tools: const [
+      ...DevicePreview.defaultTools,
+
+    ],
+    builder: (context) => Phoenix(child: const MyApp()),
+  ));
 }
 
 Future<void> onBackgroundMessage(RemoteMessage handler) async {
@@ -74,7 +89,7 @@ Route onRouteGenerate(RouteSettings settings) {
       );
     case 'constructor_login_page':
       return MaterialPageRoute(
-        builder: (ctx) => ConstructorLoginPage(),
+        builder: (ctx) => const ConstructorLoginPage(),
       );
     default:
       return MaterialPageRoute(builder: (ctx) => const WelcomePage());

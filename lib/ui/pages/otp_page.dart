@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -90,7 +89,7 @@ class _OtpPageState extends State<OtpPage> {
                     wasConfirming = false;
                     setState(() {});
                   },
-                  child: const Text('تاكيد'),
+                  child:  FittedBox(child: Text('تاكيد',style: MyStyles.textsmall,)),
                 ),
               ),
             if (wasConfirming)

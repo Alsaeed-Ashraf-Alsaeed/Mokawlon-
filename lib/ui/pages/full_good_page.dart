@@ -18,7 +18,7 @@ class FullGoodPage extends StatelessWidget {
         width: 400.w,
         padding: EdgeInsets.symmetric(horizontal: 0.w, vertical: 10.h),
         decoration: BoxDecoration(
-          image: DecorationImage(
+          image: const DecorationImage(
             filterQuality: FilterQuality.low,
             fit: BoxFit.cover,
             image: AssetImage('assets/images/back.jpg')
@@ -49,7 +49,7 @@ class FullGoodPage extends StatelessWidget {
                       children: [
                         Container(
                           clipBehavior: Clip.antiAliasWithSaveLayer,
-                          decoration: BoxDecoration(
+                          decoration: const BoxDecoration(
                             color: Colors.black45,
                           ),
                           constraints: BoxConstraints(
@@ -86,7 +86,7 @@ class FullGoodPage extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Container(
+                          SizedBox(
                             width: 380.w,
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
@@ -100,7 +100,7 @@ class FullGoodPage extends StatelessWidget {
                                     textAlign: TextAlign.end,
                                     textWidthBasis: TextWidthBasis.parent,
                                     style: TextStyle(
-                                      fontSize: 15.r,
+                                      fontSize: 13.r,
                                       color: Colors.white,
                                       fontWeight: FontWeight.bold,
 
@@ -113,7 +113,7 @@ class FullGoodPage extends StatelessWidget {
                                     good.price,
                                     textAlign: TextAlign.end,
                                     style: TextStyle(
-                                      fontSize: 35.r,
+                                      fontSize: 20.r,
                                       color: Colors.white,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -122,7 +122,7 @@ class FullGoodPage extends StatelessWidget {
                               ),
                             ),
                           ),
-                          Container(
+                          SizedBox(
                             width: 380.w,
                             child: SingleChildScrollView(
                               padding: EdgeInsets.zero,
@@ -147,7 +147,7 @@ class FullGoodPage extends StatelessWidget {
                             'تفاصيل',
                             style: MyStyles.textsmall.copyWith(
                                 color: Colors.white,
-                                fontSize: 20.r,
+                                fontSize: 16.r,
                                 fontWeight: FontWeight.bold),
                           ),
                           SizedBox(
@@ -160,7 +160,7 @@ class FullGoodPage extends StatelessWidget {
                           buildDetailsItems(good.location! ?? '', ': المكان ',
                               Icons.location_on),
                           buildDetailsItems(
-                              good.phone! ?? '', ': الهاتف ', Icons.phone),
+                              good.phone ?? '', ': الهاتف ', Icons.phone),
                           buildDetailsItems(
                               good.wasLargeEquipment
                                   ? 'يوجد تأجير'
@@ -254,7 +254,7 @@ class FullGoodPage extends StatelessWidget {
                           //     )
                           //   ],
                           // ),
-                          Expanded(child: SizedBox()),
+                          const Expanded(child: SizedBox()),
                         ],
                       ),
                     ),

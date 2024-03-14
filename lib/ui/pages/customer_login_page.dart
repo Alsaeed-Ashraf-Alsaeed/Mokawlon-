@@ -236,7 +236,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                   ),
                   CustomField(
                     textAlign: TextAlign.start,
-                    perText: '+966',
+                    perText: '+20',
                     textDirection: TextDirection.ltr,
                     onTap: () {
                       adjustCursor(phoneController, setTheState);
@@ -272,7 +272,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                                   services: jobs,
                                   location: locationController.text.trim(),
                                   name: nameController.text.trim(),
-                                  phone: '+966${phoneController.text.trim()}',
+                                  phone: '+20${phoneController.text.trim()}',
                                   serial: '',
                                   stars: '',
                                   imageUrl: '',

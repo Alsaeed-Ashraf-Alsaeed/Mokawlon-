@@ -37,7 +37,7 @@ class CustomButton extends StatelessWidget {
         onPressed: onPressed,
         child: Text(
           txt,
-          style: MyStyles.textsmall.copyWith(color: textColor,fontSize: 20.r),
+          style: MyStyles.textsmall.copyWith(color: textColor,fontSize: 16.r),
         ),
       ),
     );

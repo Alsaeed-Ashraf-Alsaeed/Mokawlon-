@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,7 +7,6 @@ import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
-import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -87,7 +85,7 @@ print('called;;;;;;;;;;;;;;;');
                       BoxShadow(
                         color: Colors.black.withOpacity(0.77),
                         blurRadius: 10,
-                        offset: Offset(6, 9),
+                        offset: const Offset(6, 9),
                       ),
                     ],
                     image: const DecorationImage(
@@ -101,12 +99,14 @@ print('called;;;;;;;;;;;;;;;');
                   child: Column(
                     children: [
                       SizedBox(
-                        height: 55.h,
+                        height: 40.h,
                       ),
-                      Text(
-                        ' ...... جميع المعروضات .... ',
-                        style:
-                        MyStyles.textMedium.copyWith(color: Colors.white),
+                      FittedBox(
+                        child: Text(
+                          ' ...... جميع المعروضات .... ',
+                          style:
+                          MyStyles.textMedium.copyWith(color: Colors.white,fontSize: 22.r),
+                        ),
                       ),
                     ],
                   ),
@@ -158,7 +158,7 @@ print('called;;;;;;;;;;;;;;;');
                           color: Colors.black,
                           fontWeight: FontWeight.bold,
                           fontFamily: '',
-                          fontSize: 17.r),
+                          fontSize: 13.r),
                     ),
                     SizedBox(
                       width: 10.w,
@@ -196,7 +196,7 @@ print('called;;;;;;;;;;;;;;;');
                   ),
                 Expanded(
                   child: SingleChildScrollView(
-                    physics: AlwaysScrollableScrollPhysics(
+                    physics: const AlwaysScrollableScrollPhysics(
                     ),
                     primary:false ,
                     controller: scrollController,
@@ -231,7 +231,7 @@ print('called;;;;;;;;;;;;;;;');
                                        boxShadow:  [
                                          BoxShadow(
                                            color: Colors.black.withOpacity(0.77),
-                                           offset: Offset(6, 9),
+                                           offset: const Offset(6, 9),
                                            blurRadius: 6,
                                          ),
                                        ],
@@ -241,37 +241,38 @@ print('called;;;;;;;;;;;;;;;');
                                        color: MyStyles.c2,
                                      ),
                                      height: 240.h,
-                                     width: 370.w,
+                                     width: 380.w,
                                      child: Row(
                                        children: [
                                          SizedBox(
-                                           width: 170.w,
+
+                                           width: 180.w,
                                            child: Column(
                                              children: [
                                                bulidItemColumn(
                                                    idx: idx,
                                                    text: goods2[idx].name,
-                                                   size: 15.r,
+                                                   size: 12.r,
                                                    color: Colors.white,
                                                    icon: Icons
                                                        .home_repair_service),
                                                bulidItemColumn(
                                                  idx: idx,
                                                  text: goods2[idx].price,
-                                                 size: 13.r,
+                                                 size: 12.r,
                                                  icon: Icons
                                                      .attach_money_rounded,
                                                ),
                                                bulidItemColumn(
                                                    idx: idx,
                                                    text: goods2[idx].user,
-                                                   size: 13.r,
+                                                   size: 12.r,
                                                    icon: Icons.person),
                                                bulidItemColumn(
                                                    idx: idx,
                                                    text: goods2[idx]
                                                        .location ?? '',
-                                                   size: 13.r,
+                                                   size: 12.r,
                                                    icon: Icons.location_on),
                                                Row(
                                                  mainAxisAlignment: MainAxisAlignment
@@ -282,12 +283,13 @@ print('called;;;;;;;;;;;;;;;');
                                                      alignment:
                                                      AlignmentDirectional
                                                          .centerEnd,
-                                                     width: 130.w,
+                                                     width: 140.w,
                                                      child: Text(
                                                        goods2[idx].phone,
                                                        style: MyStyles
                                                            .textsmall.copyWith(
-                                                           fontSize: 13.r,
+
+                                                           fontSize: 12.r,
                                                            color: Colors
                                                                .white),
                                                        textAlign: TextAlign
@@ -297,11 +299,11 @@ print('called;;;;;;;;;;;;;;;');
                                                      ),
                                                    ),
                                                    SizedBox(
-                                                     width: 10.w,
+                                                     width: 5.w,
                                                    ),
                                                    Icon(
                                                      Icons.phone,
-                                                     size: 17.r,
+                                                     size: 15.r,
                                                      color: Colors.white60,
                                                    ),
                                                  ],
@@ -322,18 +324,20 @@ print('called;;;;;;;;;;;;;;;');
                                                              .textsmall
                                                              .copyWith(
                                                              color: Colors
-                                                                 .orange),
+                                                                 .orange,fontSize:
+                                                         12.r),
                                                        )),
                                                    Text(
                                                      ' هاتف',
-                                                     style: MyStyles.textsmall,
+                                                     style: MyStyles.textsmall.copyWith(fontSize:
+                                                     12.r),
                                                    ),
                                                    SizedBox(
                                                      width: 10.w,
                                                    ),
                                                    Icon(
                                                      Icons.phone,
-                                                     size: 17.r,
+                                                     size: 15.r,
                                                      color: Colors.white60,
                                                    )
                                                  ],
@@ -647,8 +651,10 @@ print('called;;;;;;;;;;;;;;;');
                 text,
                 style: MyStyles.textsmall.copyWith(
                     fontSize: size ?? 20, color: color ?? Colors.white),
-                textAlign: TextAlign.end,
+
                 overflow: TextOverflow.ellipsis,
+                  textDirection :TextDirection.rtl,
+
               ),
             ),
             SizedBox(

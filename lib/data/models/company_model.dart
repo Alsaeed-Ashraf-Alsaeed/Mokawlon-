@@ -23,7 +23,7 @@ class UserModel {
     required this.hourlyRate,
     required this.goods,
     required this.projects,
-    this.commulativeRating=null,
+    this.commulativeRating,
     this.aboutMe = '',
   });
 

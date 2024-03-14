@@ -1,9 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:image/image.dart' as img;
 
 class Storage {
   FirebaseStorage storage = FirebaseStorage.instance;
@@ -43,7 +40,7 @@ Future<File> compressFile2(File file, int targetSize) async {
     currentSize = await result.length();
   }while (currentSize > targetSize && quality>=6);
 
-  return File(result!.path);
+  return File(result.path);
 }
 
 

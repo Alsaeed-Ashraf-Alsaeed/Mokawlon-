@@ -1,5 +1,7 @@
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -99,12 +101,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   width: 400.w,
                   height: 40.h,
                   color: Colors.black87,
-                  child: Text(
-                    eachWorker!.name,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: MyStyles.textMedium.copyWith(
-                      fontSize: 20.r,
+                  child: FittedBox(
+                    child: Text(
+                      eachWorker!.name,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: MyStyles.textMedium.copyWith(
+                        fontSize: 13.r,
+                      ),
                     ),
                   ),
                 ),
@@ -131,7 +135,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                       ),
                       fit: BoxFit.cover),
                 ),
-                padding: EdgeInsets.all(10.r),
+                padding: EdgeInsets.all(7.r),
                 width: 400.w,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -166,10 +170,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                 color: Colors.orangeAccent,
                               )),
                         if (currentUser.wasCustomer)
-                          Text(
-                            ' قييم ${eachWorker!.name.split(' ')[0]}',
-                            style: MyStyles.textsmall.copyWith(
-                                color: Colors.orangeAccent, fontSize: 17.r),
+                          FittedBox(
+                            child: Text(
+                              ' قييم ${eachWorker!.name.split(' ')[0]}',
+                              style: MyStyles.textsmall.copyWith(
+                                  color: Colors.orangeAccent, fontSize: 17.r),
+                            ),
                           ),
                         const Expanded(child: SizedBox()),
                         SizedBox(
@@ -238,7 +244,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                         text: eachWorker!.services.join(' * '),
                         icon: Icons.home_repair_service_sharp),
                     SizedBox(
-                      height: 10.w,
+                      height: 12.w,
                     ),
                     SizedBox(
                       width: 370.w,
@@ -255,7 +261,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                             child: Text(
                               'أضغط هنا',
                               style: MyStyles.textMedium.copyWith(
-                                  fontSize: 16.r,
+                                  fontSize: 12.r,
                                   fontFamily: 'font11',
                                   color: Colors.orangeAccent),
                               textAlign: TextAlign.end,
@@ -267,23 +273,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                           SelectableText(
                             eachWorker!.phone,
                             style: MyStyles.textMedium.copyWith(
-                                fontSize: 15.r,
+                                fontSize: 12.r,
                                 fontFamily: 'font11',
                                 color: Colors.orangeAccent),
                             textAlign: TextAlign.end,
                           ),
-                          Text(
-                            'للتواصل عبر الجوال ',
-                            style: MyStyles.textMedium
-                                .copyWith(fontSize: 17.r, fontFamily: 'font11'),
-                            textAlign: TextAlign.end,
+                          FittedBox(
+                            child: Text(
+                              'للتواصل عبر الجوال ',
+                              style: MyStyles.textMedium
+                                  .copyWith(fontSize: 12.r, fontFamily: 'font11'),
+                              textAlign: TextAlign.end,
+                            ),
                           ),
                           SizedBox(
                             width: 10.w,
                           ),
                           Icon(
                             Icons.phone,
-                            size: 25.r,
+                            size: 20.r,
                             color: Colors.white54,
                           )
                         ],
@@ -307,7 +315,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                             child: Text(
                               'أضغط هنا',
                               style: MyStyles.textMedium.copyWith(
-                                  fontSize: 17.r,
+                                  fontSize: 12.r,
                                   fontFamily: 'font11',
                                   color: Colors.orangeAccent),
                               textAlign: TextAlign.end,
@@ -316,18 +324,20 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                           SizedBox(
                             width: 10.w,
                           ),
-                          Text(
-                            'للتواصل عبر الواتس أب ',
-                            style: MyStyles.textMedium
-                                .copyWith(fontSize: 17.r, fontFamily: 'font11'),
-                            textAlign: TextAlign.end,
+                          FittedBox(
+                            child: Text(
+                              'للتواصل عبر الواتس أب ',
+                              style: MyStyles.textMedium
+                                  .copyWith(fontSize: 12.r, fontFamily: 'font11'),
+                              textAlign: TextAlign.end,
+                            ),
                           ),
                           SizedBox(
                             width: 10.w,
                           ),
                           Icon(
                             Icons.chat,
-                            size: 25.r,
+                            size: 20.r,
                             color: Colors.white54,
                           )
                         ],
@@ -417,16 +427,18 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.end,
                                         children: [
-                                          Text(
-                                            comments[idx].commenterName,
-                                            style: MyStyles.textsmall.copyWith(
-                                                color: Colors.orangeAccent),
+                                          FittedBox(
+                                            child: Text(
+                                              comments[idx].commenterName,
+                                              style: MyStyles.textsmall.copyWith(
+                                                  color: Colors.orangeAccent,fontSize: 13.r),
+                                            ),
                                           ),
                                           SizedBox(
                                               width: 290.w,
                                               child: Text(
                                                 comments[idx].body,
-                                                style: MyStyles.textsmall,
+                                                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
                                                 textAlign: TextAlign.end,
                                               )),
                                         ],
@@ -530,13 +542,15 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                       child: SingleChildScrollView(
                                         reverse: true,
                                         scrollDirection: Axis.horizontal,
-                                        child: Text(
-                                          projects[idx].name,
-                                          textAlign: TextAlign.end,
-                                          textDirection: TextDirection.rtl,
-                                          style: TextStyle(
-                                            fontSize: 15.r,
-                                            color: Colors.orangeAccent,
+                                        child: FittedBox(
+                                          child: Text(
+                                            projects[idx].name,
+                                            textAlign: TextAlign.end,
+                                            textDirection: TextDirection.rtl,
+                                            style: TextStyle(
+                                              fontSize: 13.r,
+                                              color: Colors.orangeAccent,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -546,11 +560,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                     ),
                                     SizedBox(
                                         width: 230.w,
-                                        height: 130.h,
+                                        height: 120.h,
                                         child: SingleChildScrollView(
                                             child: Text(
                                           projects[idx].comment,
-                                          style: MyStyles.textsmall,
+                                          style: MyStyles.textsmall.copyWith(fontSize: 11.r),
                                           textAlign: TextAlign.end,
                                         ))),
                                   ],
@@ -922,15 +936,17 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       flexibleSpace: Container(
         color: Colors.black54,
         child: FlexibleSpaceBar(
-          titlePadding: EdgeInsets.symmetric(vertical: 20.h),
+          titlePadding: EdgeInsets.symmetric(vertical: 13.h),
           background: Padding(
-            padding: EdgeInsets.only(top: 10.h),
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: MyStyles.textMedium
-                  .copyWith(fontSize: 15.r, fontFamily: 'font11'),
+            padding: EdgeInsets.only(top: 5.h),
+            child: FittedBox(
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: MyStyles.textMedium
+                    .copyWith(fontSize: 13.r, fontFamily: 'font11'),
+              ),
             ),
           ),
         ),
@@ -959,7 +975,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   text,
                   textDirection: TextDirection.rtl,
                   style: MyStyles.textMedium.copyWith(
-                    fontSize: 15.r,
+                    fontSize: 11.r,
                   ),
                 ),
               ),
@@ -969,7 +985,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
             ),
             Icon(
               icon,
-              size: 25.r,
+              size: 20.r,
               color: Colors.white54,
             )
           ],

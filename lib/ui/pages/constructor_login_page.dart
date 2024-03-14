@@ -167,7 +167,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                   onTap: () {
                     adjustCursor(phoneController, setState);
                   },
-                  perText: '+966',
+                  perText: '+20',
                   textAlign: TextAlign.start,
                   textDirection: TextDirection.ltr,
                   controller: phoneController,
@@ -255,7 +255,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                   services: userJobs,
                                   location: locationController.text.trim(),
                                   name: nameController.text.trim(),
-                                  phone: '+966${phoneController.text.trim()}',
+                                  phone: '+20${phoneController.text.trim()}',
                                   serial: '',
                                   stars: '',
                                   wasCustomer: false,
@@ -326,7 +326,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
 
   Row buildConditionsRow() {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         InkWell(
             onTap: () {
@@ -369,22 +370,27 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                   ));
             },
             child: Text(
-              '   للإطلاع علي الشروط إضغط هنا.....  ',
+              ' للإطلاع علي الشروط  .....  ',
               style: MyStyles.textsmall
-                  .copyWith(fontSize: 11.r, color: Colors.orangeAccent),
+                  .copyWith(fontSize: 10.r, color: Colors.orangeAccent),
             )),
         Text(
           'الموافقة على الشروط والأحكام ',
-          style: MyStyles.textsmall.copyWith(fontSize: 11.r),
+          style: MyStyles.textsmall.copyWith(fontSize: 10.r),
         ),
-        Checkbox(
-            side: const BorderSide(color: Colors.white),
-            activeColor: Colors.orangeAccent,
-            value: acceptConditions,
-            onChanged: (val) {
-              acceptConditions = val!;
-              setState(() {});
-            })
+        SizedBox(width: 5.w,),
+        SizedBox(
+          height: 20.h,
+          width: 10.w,
+          child: Checkbox(
+              side: const BorderSide(color: Colors.white),
+              activeColor: Colors.orangeAccent,
+              value: acceptConditions,
+              onChanged: (val) {
+                acceptConditions = val!;
+                setState(() {});
+              }),
+        )
       ],
     );
   }
@@ -469,7 +475,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                     adjustCursor(phoneController, setState);
                   },
                   textAlign: TextAlign.start,
-                  perText: '+966',
+                  perText: '+20',
                   textDirection: TextDirection.ltr,
                   controller: phoneController,
                   hint: 'رقم الجوال ',
@@ -563,7 +569,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                   services: userJobs,
                                   location: locationController.text.trim(),
                                   name: nameController.text.trim(),
-                                  phone: '+966${phoneController.text.trim()}',
+                                  phone: '+20${phoneController.text.trim()}',
                                   serial: seriallController.text.trim(),
                                   stars: '',
                                   wasCustomer: false,
@@ -754,7 +760,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
           height: 50.h,
           child: DropdownButtonHideUnderline(
             child: DropdownButton(
-                iconSize: 15.r,
+                iconSize: 10.r,
                 alignment: AlignmentDirectional.centerEnd,
                 hint: Text(
                   '  إضافه الخدمات ',

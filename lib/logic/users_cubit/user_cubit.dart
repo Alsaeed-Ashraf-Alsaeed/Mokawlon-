@@ -143,7 +143,7 @@ class UsersCubit extends Cubit<UserStates> {
       url = await storage.uploadImage(file, imageName);
       await usersFirestore.updateImageUrl(
           url: url, phone: phone, wasCustomer: currentUserModel!.wasCustomer);
-      currentUserModel!.imageUrl = url!;
+      currentUserModel!.imageUrl = url;
     }
 
     emit(UserDataStates(

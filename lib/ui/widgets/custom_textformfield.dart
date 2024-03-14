@@ -36,7 +36,7 @@ class CustomField extends StatelessWidget {
   bool? enabled = true;
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       height: height??60.h,
       width: width??340.w,
       child: TextFormField(
@@ -50,12 +50,14 @@ class CustomField extends StatelessWidget {
         textDirection: textDirection?? TextDirection.rtl,
         keyboardType: keyType,
         cursorColor: Colors.black,
-        cursorHeight: 20.h,
+        cursorHeight: 25.h,
+
+
         maxLines:maxLines??1 ,
         minLines: minLines??1,
         decoration: InputDecoration(
           contentPadding: EdgeInsets.symmetric(
-            horizontal: 10.w,
+            horizontal: 5.w,
             vertical: 5.h
           ),
 
@@ -64,7 +66,7 @@ class CustomField extends StatelessWidget {
             prefixIcon: icon,
             hintTextDirection: TextDirection.rtl,
             hintText: hint,
-            hintStyle: TextStyle(fontSize: 14.r),
+            hintStyle: TextStyle(fontSize: 12.r),
             fillColor: Colors.white,
             filled: true,
             enabledBorder: OutlineInputBorder(

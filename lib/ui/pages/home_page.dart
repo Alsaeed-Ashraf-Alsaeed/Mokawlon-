@@ -2,8 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:math';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
@@ -15,7 +13,6 @@ import 'package:marquee/marquee.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:http/http.dart' as http;
-import 'package:real_state/data/web_services/users_firestore/whats_app_messgae_api.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 
@@ -148,14 +145,14 @@ class _HomePageState extends State<HomePage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Container(
+                          SizedBox(
                             height: 30.h,
                             width: 80.w,
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: MyStyles.c2,
                               ),
-                              child: const Text("نعم"),
+                              child:  Text("نعم",style: MyStyles.textsmall,),
                               onPressed: () {
                                 Navigator.of(context).pop();
                                 pop = true;
@@ -165,14 +162,14 @@ class _HomePageState extends State<HomePage> {
                           SizedBox(
                             width: 40.w,
                           ),
-                          Container(
+                          SizedBox(
                             height: 30.h,
                             width: 80.w,
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: MyStyles.c2,
                               ),
-                              child: const Text("لا"),
+                              child:  Text("لا",style: MyStyles.textsmall),
                               onPressed: () {
                                 Navigator.of(context).pop();
                                 pop = false;
@@ -279,7 +276,7 @@ class _HomePageState extends State<HomePage> {
                                     borderRadius: BorderRadius.circular(200.r),
                                   ),
                                   child: userModel == null
-                                      ? SizedBox()
+                                      ? const SizedBox()
                                       : CircleAvatar(
                                           radius: 30.r,
                                           backgroundColor: MyStyles.c2,
@@ -308,7 +305,7 @@ class _HomePageState extends State<HomePage> {
               ),
               Center(
                 child: Container(
-                  constraints: BoxConstraints(),
+                  constraints: const BoxConstraints(),
                   height: 150.h,
                   width: 392.w,
                   decoration: BoxDecoration(
@@ -341,7 +338,7 @@ class _HomePageState extends State<HomePage> {
                         SizedBox(
                           height: 10.h,
                         ),
-                        Container(
+                        SizedBox(
                           width: 380.w,
                           height: 30.h,
                           child: Marquee(
@@ -377,7 +374,7 @@ class _HomePageState extends State<HomePage> {
                     onTap: () {
                       Navigator.of(context).push(MaterialPageRoute(
                           builder: (ctx) => BlocProvider.value(
-                              value: usersCubit, child: AskedServicesPage())));
+                              value: usersCubit, child: const AskedServicesPage())));
                     },
                     child: Text(
                       '< عرض المزيد',
@@ -407,7 +404,7 @@ class _HomePageState extends State<HomePage> {
                         MaterialPageRoute(
                             builder: (ctx) => BlocProvider.value(
                                   value: usersCubit,
-                                  child: GoodsPage(),
+                                  child: const GoodsPage(),
                                 )),
                       );
                     },
@@ -439,7 +436,7 @@ class _HomePageState extends State<HomePage> {
                         MaterialPageRoute(
                             builder: (ctx) => BlocProvider.value(
                                   value: usersCubit,
-                                  child: WorkersByRatingPage(),
+                                  child: const WorkersByRatingPage(),
                                 )),
                       );
                     },
@@ -469,7 +466,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget buildServicesListView(BuildContext context) {
-    return Container(
+    return SizedBox(
       height: 70.h,
       child: ListView.separated(
         reverse: true,
@@ -691,7 +688,7 @@ class _HomePageState extends State<HomePage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
+                        SizedBox(
                           width: 90.w,
                           child: Text(
                             askedServices[idx].customerName,
@@ -1081,7 +1078,7 @@ class _HomePageState extends State<HomePage> {
                                 ],
                               ),
                               SizedBox(
-                                width: 10.h,
+                                width: 5.w,
                               ),
                             ],
                           ),
@@ -1093,25 +1090,25 @@ class _HomePageState extends State<HomePage> {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.vertical(
                                     top: Radius.circular(20.r),
-                                    bottom: Radius.circular(40.r)),
+                                    bottom: Radius.circular(20.r)),
                                 color: Colors.black26,
                               ),
-                              height: 150,
+                              height: 135.h,
                               width: 330.w,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
                                   Text(
-                                    'نبذة عني',
+                                    ' .... نبذة عني ....',
                                     style: MyStyles.textsmall.copyWith(
-                                        color: Colors.white, fontSize: 20.r),
+                                        color: Colors.white, fontSize: 12.r),
                                   ),
                                   SizedBox(
                                     height: 5.h,
                                   ),
                                   SizedBox(
                                     width: 280.w,
-                                    height: 110.h,
+                                    height: 100.h,
                                     child: SingleChildScrollView(
                                       child: Text(
                                         userModel!.aboutMe.isEmpty
@@ -1389,13 +1386,13 @@ class _HomePageState extends State<HomePage> {
                                       },
                                       child: Icon(
                                         Icons.arrow_drop_down,
-                                        size: 40.r,
+                                        size: 30.r,
                                         color: Colors.white,
                                       ),
                                     ),
                                     Text(
                                       'حذف خدمة',
-                                      style: MyStyles.textsmall.copyWith(fontSize: 18.r),
+                                      style: MyStyles.textsmall.copyWith(fontSize: 12.r),
                                     ),
                                     SizedBox(
                                       width: 5.w,
@@ -1476,7 +1473,7 @@ class _HomePageState extends State<HomePage> {
                                   setTheState();
                                 },
                                 text: 'إضافه سلعة للبيع',
-                                height: 280.h,
+                                height: 320.h,
                                 hint: 'إسم السلعة هنا بأختصار...',
                                 controller: goodNameController,
                                 column: Column(
@@ -1528,7 +1525,7 @@ class _HomePageState extends State<HomePage> {
                                               child: Text(
                                                 'أرفق صوره للسلعه',
                                                 style: TextStyle(
-                                                    fontSize: 15.r,
+                                                    fontSize: 12.r,
                                                     color: Colors.black),
                                               ))),
                                     if (wasUploadingImage)
@@ -1536,21 +1533,30 @@ class _HomePageState extends State<HomePage> {
                                         color: MyStyles.c1,
                                       ),
                                     Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
                                         Text(
                                           'هل السلعة هي معدات ثقيلة للتأجير ؟',
-                                          style: MyStyles.textsmall,
+
+                                          style: MyStyles.textsmall.copyWith(fontSize: 10.r),
                                         ),
+
+                                        SizedBox(height: 10.h,),
                                         Transform.rotate(
+
                                           angle: pi,
-                                          child: Switch(
-                                              activeColor: Colors.white,
-                                              value: wasLargeEquipment,
-                                              onChanged: (val) {
-                                                wasLargeEquipment = val;
-                                                setState(() {});
-                                              }),
+                                          child: FittedBox(
+
+                                            child: Switch(
+                                            
+                                                materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,
+                                                activeColor: Colors.white,
+                                                value: wasLargeEquipment,
+                                                onChanged: (val) {
+                                                  wasLargeEquipment = val;
+                                                  setState(() {});
+                                                }),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1602,7 +1608,7 @@ class _HomePageState extends State<HomePage> {
                                           child: Text(
                                             'إضافه ...',
                                             style: TextStyle(
-                                                fontSize: 15.r,
+                                                fontSize: 12.r,
                                                 color: Colors.black),
                                           )),
                                   ],
@@ -1808,13 +1814,15 @@ class _HomePageState extends State<HomePage> {
                                                         false;
                                                     setTheState();
                                                   },
-                                                  child: Text(
-                                                    'قم بأضافه صوره مشروعك',
-                                                    style: TextStyle(
-                                                      fontSize: 15.r,
-                                                      color: Colors.white,
+                                                  child: FittedBox(
+                                                    child: Text(
+                                                      'قم بأضافه صوره مشروعك',
+                                                      style: TextStyle(
+                                                        fontSize: 15.r,
+                                                        color: Colors.white,
+                                                      ),
+                                                      textAlign: TextAlign.end,
                                                     ),
-                                                    textAlign: TextAlign.end,
                                                   ),
                                                 ),
                                               ),
@@ -1908,7 +1916,7 @@ class _HomePageState extends State<HomePage> {
                                       Text(
                                         'صفحتي كما تظهر لطالب الخدمه',
                                         style: TextStyle(
-                                            fontSize: 18.r,
+                                            fontSize: 12.r,
                                             color: Colors.white),
                                       ),
                                       SizedBox(
@@ -1942,7 +1950,7 @@ class _HomePageState extends State<HomePage> {
                                     Text(
                                       'تواصل معنا',
                                       style: MyStyles.textsmall
-                                          .copyWith(color: Colors.white,fontSize: 19.r),
+                                          .copyWith(color: Colors.white,fontSize: 12.r),
                                     ),
                                     SizedBox(
                                       width: 10.w,
@@ -1964,8 +1972,9 @@ class _HomePageState extends State<HomePage> {
                                       await SharedPreferences.getInstance();
                                   await pref1.remove('phone');
                                   await Future.delayed(
-                                      Duration(milliseconds: 1000));
-                                  Phoenix.rebirth(context);
+                                      const Duration(milliseconds: 1000));
+                                  await pref1.remove('phone');
+                                  await Phoenix.rebirth(context);
                                 },
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -1973,7 +1982,7 @@ class _HomePageState extends State<HomePage> {
                                     Text(
                                       'تسجيل الخروج',
                                       style: MyStyles.textsmall
-                                          .copyWith(color: Colors.white,fontSize: 19.r),
+                                          .copyWith(color: Colors.white,fontSize: 12.r),
                                     ),
                                     SizedBox(
                                       width: 5.w,
@@ -2029,20 +2038,20 @@ crossAxisAlignment: CrossAxisAlignment.center,
               Icon(
 
                 fieldBool ? Icons.arrow_drop_up : Icons.arrow_drop_down_rounded,
-                size: 40.r,
+                size: 30.r,
                 color: Colors.white,
 
               ),
               Text(
                 text,
-                style: MyStyles.textsmall.copyWith(fontSize: 18.r),
+                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
               ),
               SizedBox(
                 width: 10.w,
               ),
               Icon(
                 icon,
-                size: 25.r,
+                size: 15.r,
                 color: Colors.white,
               )
             ],
@@ -2065,6 +2074,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                 CustomField(
                     height: fieldHeight ?? 40.h,
                     keyType: keyType ?? TextInputType.text,
+
                     controller: controller,
                     width: 260.w,
                     hint: hint,
@@ -2100,7 +2110,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
             child: Text(
               txt,
               style:
-                  MyStyles.textMedium.copyWith(fontFamily: '', fontSize: size),
+                  MyStyles.textMedium.copyWith(fontFamily: '', fontSize: 10),
               textAlign: TextAlign.end,
             ),
           ),
@@ -2168,15 +2178,15 @@ crossAxisAlignment: CrossAxisAlignment.center,
         height: 28.h,
         width: width ?? 295.w,
         decoration: BoxDecoration(
-          boxShadow: [
+          boxShadow: const [
             BoxShadow(
               color: Colors.black87,
               blurRadius: 8,
               offset: Offset(3, 6), // Shadow position
             ),
           ],
-          borderRadius: BorderRadius.circular(7.r),
-          color: color ?? Colors.teal,
+          borderRadius: BorderRadius.circular(4.r),
+
         ),
         child: ElevatedButton(
           style:
@@ -2187,7 +2197,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Text(
                 text,
-                style: TextStyle(fontSize: 13.r, color: Colors.white),
+                style: TextStyle(fontSize: 10.r, color: Colors.white),
               ),
               SizedBox(
                 width: 4.w,
@@ -2226,7 +2236,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                     child: AlertDialog(
                       backgroundColor: Colors.white.withOpacity(0),
                       insetPadding: EdgeInsets.only(
-                          top: 150.h, bottom: 100.h, left: 35.w, right: 35.w),
+                          top: 100.h, bottom: 90.h, left: 35.w, right: 35.w),
                       contentPadding: EdgeInsets.zero,
                       content: Container(
                         padding: EdgeInsets.all(10.r),
@@ -2242,14 +2252,14 @@ crossAxisAlignment: CrossAxisAlignment.center,
                             ),
                             Text(
                               'معاهدة مقاولون',
-                              style: MyStyles.textMedium,
+                              style: MyStyles.textMedium.copyWith(fontSize: 15.r),
                             ),
                             SizedBox(
                               height: 20.h,
                             ),
                             Text(
                               '  بسم الله الرحمن الرحيم " وأوفوا بعهد الله إذا عاهدتم ولاتنقضوا الأيمان بعد توكيدها وقد جعلتم الله عليهم وكيلا',
-                              style: MyStyles.textsmall,
+                              style: MyStyles.textMedium.copyWith(fontSize: 12.r),
                               textAlign: TextAlign.center,
                             ),
                             SizedBox(
@@ -2258,7 +2268,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                             Text(
                               ' أتعهد وأقسم بالله أنا مقدم الخدمة أن أدفع عمولة مقاولون ومقدارها 1٪ من قيمة الخدمة المقدمة أو البيع ، سواء تم تقديم الخدمة أو البيع عن طريق الموقع أو بسببه ',
                               style:
-                                  MyStyles.textsmall.copyWith(fontSize: 17.r),
+                                  MyStyles.textsmall.copyWith(fontSize: 12.r),
                               textAlign: TextAlign.end,
                             ),
                             SizedBox(
@@ -2267,7 +2277,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                             Text(
                               ' كما أتعهد بدفع العمولة خلال 10 أيام من استلام مبلغ الخدمة أو البيعة ',
                               style:
-                                  MyStyles.textsmall.copyWith(fontSize: 17.r),
+                                  MyStyles.textsmall.copyWith(fontSize: 12.r),
                               textAlign: TextAlign.end,
                             ),
                             SizedBox(
@@ -2319,7 +2329,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                                   )),
                             ),
                             SizedBox(
-                              height: 20.h,
+                              height: 10.h,
                             ),
                           ],
                         ),
@@ -2354,7 +2364,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                   openCommissionBar
                       ? Icons.arrow_drop_up
                       : Icons.arrow_drop_down_rounded,
-                  size: 40.r,
+                  size: 30.r,
                   color: Colors.white,
                 )),
             SizedBox(
@@ -2363,7 +2373,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
             Text(
               'دفع العمولة',
               style: MyStyles.textsmall.copyWith(
-                  fontSize: 18.r, color: Colors.white),
+                  fontSize: 12.r, color: Colors.white),
               textAlign: TextAlign.end,
             ),
             SizedBox(
@@ -2371,14 +2381,14 @@ crossAxisAlignment: CrossAxisAlignment.center,
             ),
             Icon(
               Icons.warning_sharp,
-              size: 20.r,
+              size: 15.r,
               color: Colors.white,
             )
           ],
         ),
         AnimatedContainer(
           padding: EdgeInsets.all(10.r),
-          height: openCommissionBar ? 470.h : 0.h,
+          height: openCommissionBar ? 490.h : 0.h,
           duration: const Duration(milliseconds: 900),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(40.r),
@@ -2391,7 +2401,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                 Center(
                   child: Icon(
                     Icons.warning,
-                    size: 50.r,
+                    size: 40.r,
                     color: Colors.orange,
                   ),
                 ),
@@ -2400,8 +2410,11 @@ crossAxisAlignment: CrossAxisAlignment.center,
                 ),
                 Text(
                   'أدخل مبلغ الخدمه أو مبلغ المنتج هنا',
-                  style: MyStyles.textsmall.copyWith(color: Colors.white),
+                  style: MyStyles.textsmall.copyWith(color: Colors.white,fontSize: 12 ),
                   textAlign: TextAlign.end,
+                ),
+                SizedBox(
+                  height: 6.h,
                 ),
                 CustomField(
                     width: 300.w,
@@ -2419,7 +2432,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                     height: 30.h,
                     child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.black54),
+                            backgroundColor: Colors.blueGrey),
                         onPressed: () {
                           commession =
                               double.parse(commissonController.text) * 0.01;
@@ -2427,7 +2440,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                         },
                         child: Text(
                           'حساب العمولة',
-                          style: TextStyle(fontSize: 16.r, color: Colors.white),
+                          style: TextStyle(fontSize: 12.r, color: Colors.white),
                         ))),
                 SizedBox(
                   height: 5.h,
@@ -2457,7 +2470,8 @@ crossAxisAlignment: CrossAxisAlignment.center,
                 Divider(thickness: 1.w, color: MyStyles.c1),
                 Text(
                   'الدفع بإحدى الطرق في الأسفل',
-                  style: MyStyles.textsmall.copyWith(color: Colors.white),
+                  style: MyStyles.textsmall.copyWith(color: Colors.white, fontSize:
+                  12.r),
                   textAlign: TextAlign.end,
                 ),
                 Column(
@@ -2470,7 +2484,8 @@ crossAxisAlignment: CrossAxisAlignment.center,
                         child: Text(
                           ' الأولى , تحويل مبلغ العموله  علي  رقم الحساب المصرفي الدولي في الأسفل ',
                           style:
-                              MyStyles.textsmall.copyWith(color: Colors.white),
+                              MyStyles.textsmall.copyWith(color: Colors.white,fontSize:
+                              12.r),
                           textAlign: TextAlign.center,
                         )),
                     SizedBox(
@@ -2484,14 +2499,18 @@ crossAxisAlignment: CrossAxisAlignment.center,
                             SelectableText(
                               'SA9605000068204809109000',
                               style: MyStyles.textsmall
-                                  .copyWith(color: Colors.orangeAccent),
+                                  .copyWith(color: Colors.orangeAccent,fontSize:
+                                  12.r),
                               textAlign: TextAlign.end,
                             ),
-                            Text(
-                              '   IBAN',
-                              style: MyStyles.textsmall
-                                  .copyWith(color: Colors.orangeAccent),
-                              textAlign: TextAlign.end,
+                            FittedBox(
+                              child: Text(
+                                '   IBAN',
+                                style: MyStyles.textsmall
+                                    .copyWith(color: Colors.orangeAccent,fontSize:
+                                12.r),
+                                textAlign: TextAlign.end,
+                              ),
                             ),
                           ],
                         )),
@@ -2504,7 +2523,8 @@ crossAxisAlignment: CrossAxisAlignment.center,
                     width: 330.w,
                     child: Text(
                       'الثانية, الدفع من خلال موقع سله الخاص بمقاولون وذلك من خلال الضغط علي الرابط في الأسفل ',
-                      style: MyStyles.textsmall.copyWith(color: Colors.white),
+                      style: MyStyles.textsmall.copyWith(color: Colors.white,fontSize:
+                      12.r),
                       textAlign: TextAlign.center,
                     )),
                 SizedBox(
@@ -2512,7 +2532,8 @@ crossAxisAlignment: CrossAxisAlignment.center,
                     child: Text(
                       '',
                       style:
-                          MyStyles.textsmall.copyWith(color: Colors.redAccent),
+                          MyStyles.textsmall.copyWith(color: Colors.redAccent,fontSize:
+                          12.r),
                       textAlign: TextAlign.center,
                     )),
                 InkWell(

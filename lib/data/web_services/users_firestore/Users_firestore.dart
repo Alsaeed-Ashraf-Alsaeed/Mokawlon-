@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 
 import 'package:real_state/data/models/project.dart';
@@ -276,6 +275,7 @@ class UsersFirestore {
         return goodsDocsSnap;
       }
     }
+    return null;
   }
 
   Future<UserModel> getEachWorkerData(String phone) async {
@@ -391,6 +391,7 @@ class UsersFirestore {
         return askedServicesDocsSnaps;
       }
     }
+    return null;
   }
 
 
