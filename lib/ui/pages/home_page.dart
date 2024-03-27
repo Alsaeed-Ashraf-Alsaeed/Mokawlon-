@@ -66,6 +66,7 @@ class _HomePageState extends State<HomePage> {
   bool wasLargeEquipment = false;
   bool showUserServices = false;
   bool openAskForServiceBar = false;
+  bool isSiginingOut = false;
   TextEditingController nameController = TextEditingController();
   TextEditingController serviceController = TextEditingController();
   TextEditingController goodNameController = TextEditingController();
@@ -202,9 +203,13 @@ class _HomePageState extends State<HomePage> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                  
+                    Expanded(child: SizedBox()),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
+
+
                         SizedBox(
                           height: 8.h,
                         ),
@@ -936,7 +941,7 @@ class _HomePageState extends State<HomePage> {
 
                   children: [
                     Container(
-                      height: 325.h,
+                      height: 340.h,
                       decoration: BoxDecoration(
                         boxShadow: const [
                           BoxShadow(
@@ -1966,34 +1971,52 @@ class _HomePageState extends State<HomePage> {
                               SizedBox(
                                 height: 10.h,
                               ),
-                              InkWell(
-                                onTap: () async {
-                                  SharedPreferences pref1 =
-                                      await SharedPreferences.getInstance();
-                                  await pref1.remove('phone');
-                                  await Future.delayed(
-                                      const Duration(milliseconds: 1000));
-                                  await pref1.remove('phone');
-                                  await Phoenix.rebirth(context);
-                                },
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      'تسجيل الخروج',
-                                      style: MyStyles.textsmall
-                                          .copyWith(color: Colors.white,fontSize: 12.r),
-                                    ),
-                                    SizedBox(
-                                      width: 5.w,
-                                    ),
-                                    Icon(
-                                      Icons.power_settings_new,
-                                      size: 30.r,
-                                      color: Colors.red,
-                                    )
-                                  ],
-                                ),
+                              StatefulBuilder(
+                                builder: (context,setState) {
+                                  return Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if(isSiginingOut)
+                                      SizedBox(
+                                        width: 13.w,
+                                          height: 13.h,
+
+                                          child: const CircularProgressIndicator(color: Colors.red,)),
+                                      SizedBox(width: 10.w,),
+                                      InkWell(
+                                        onTap: () async {
+                                          isSiginingOut=true;
+                                          setState((){});
+                                          SharedPreferences pref1 =
+                                              await SharedPreferences.getInstance();
+                                          await pref1.remove('phone');
+                                          await Future.delayed(
+                                              const Duration(milliseconds: 1000));
+                                          await pref1.remove('phone');
+                                          await Phoenix.rebirth(context);
+                                        },
+                                        child: Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              'تسجيل الخروج',
+                                              style: MyStyles.textsmall
+                                                  .copyWith(color: Colors.white,fontSize: 12.r),
+                                            ),
+                                            SizedBox(
+                                              width: 5.w,
+                                            ),
+                                            Icon(
+                                              Icons.power_settings_new,
+                                              size: 30.r,
+                                              color: Colors.red,
+                                            )
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                }
                               ),
                               SizedBox(
                                 height:
@@ -2565,7 +2588,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
       'to': '/topics/services',
       'notification': {
         'body': ' ',
-        'title': ' تم طرح مشروع جديد  ، أطلع عليه ',
+        'title': ' تم طرح مشروع جديد   ',
       }
     };
     String url = 'https://fcm.googleapis.com/fcm/send';

@@ -1,4 +1,6 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/ui/widgets/custom_button.dart';
@@ -314,9 +316,15 @@ class FullGoodPage extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.end,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            txt1,
-            style: MyStyles.textsmall.copyWith(color: Colors.white70,fontSize: 17.r),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Text(
+                txt1,
+                style: MyStyles.textsmall.copyWith(color: Colors.white70,fontSize: 17.r),
+              ),
+            ),
           ),
           SizedBox(
             width: 10.w,
@@ -348,14 +356,19 @@ class FullGoodPage extends StatelessWidget {
       children: [
         SizedBox(
           width: 300.w.w,
-          child: Text(
-            text,
-            style: MyStyles.textsmall.copyWith(
-              fontSize: size ?? 20,
-              color: color ?? Colors.black,
+          child: FittedBox(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Text(
+                text,
+                style: MyStyles.textsmall.copyWith(
+                  fontSize: size ?? 20.r,
+                  color: color ?? Colors.black,
+                ),
+                textAlign: TextAlign.end,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            textAlign: TextAlign.end,
-            overflow: TextOverflow.ellipsis,
           ),
         ),
         SizedBox(

@@ -23,16 +23,26 @@ class CustomButton extends StatelessWidget {
       width: 135.w,
       height: 40.h,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(5.r),
+        borderRadius: BorderRadius.circular(7.r),
         border: Border.all(
           color: MyStyles.c1,
           width: 2.r
         ),
       ),
       child: ElevatedButton(
+
+
         style: ElevatedButton.styleFrom(
           padding: EdgeInsets.zero,
           backgroundColor: backColor,
+
+
+
+          shape:const ContinuousRectangleBorder(),
+
+
+
+
         ),
         onPressed: onPressed,
         child: Text(
