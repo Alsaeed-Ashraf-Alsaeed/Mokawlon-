@@ -1,6 +1,4 @@
 import 'dart:math';
-
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -14,7 +12,7 @@ import '../../ui/pages/otp_page.dart';
 
 class AuthCubit extends Cubit<AuthStates> {
   AuthCubit() : super(AuthInitialStates());
-  FirebaseAuth auth = FirebaseAuth.instance;
+
   TextEditingController smsController = TextEditingController();
   UsersFirestore usersFirestore = UsersFirestore();
   String phone = '';

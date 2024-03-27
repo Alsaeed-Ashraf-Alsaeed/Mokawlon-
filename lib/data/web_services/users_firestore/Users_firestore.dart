@@ -100,7 +100,7 @@ class UsersFirestore {
             .where('location', isEqualTo: location)
             .count()
             .get())
-            .count;
+            .count!;
       } else if (service != null && location == null && byRating == null) {
         allWorkersNumber = (await dB
             .collection('users')
@@ -108,7 +108,7 @@ class UsersFirestore {
             .where('services', arrayContains: service)
             .count()
             .get())
-            .count;
+            .count!;
       } else if (location != null && service == null && byRating == null) {
         allWorkersNumber = (await dB
             .collection('users')
@@ -116,21 +116,21 @@ class UsersFirestore {
             .where('location', isEqualTo: location)
             .count()
             .get())
-            .count;
+            .count!;
       } else if (location == null && service == null && byRating == null) {
         allWorkersNumber = (await dB
             .collection('users')
             .where('wasCustomer', isEqualTo: false)
             .count()
             .get())
-            .count;
+            .count!;
       } else if (byRating == true) {
         allWorkersNumber = (await dB
             .collection('users')
             .where('commulativeRating', isNull: false)
             .count()
             .get())
-            .count;
+            .count!;
       }
     }
 

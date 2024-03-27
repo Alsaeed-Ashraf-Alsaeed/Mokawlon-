@@ -63,18 +63,17 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyBnjwnGSlIch20sc5X_BrADLj1xMqVP7lM',
-    appId: '1:381966654879:ios:4b9ca9a766f54815beb1aa',
+    appId: '1:381966654879:ios:13a981d0f76b4104beb1aa',
     messagingSenderId: '381966654879',
     projectId: 'mokawlon-2c4da',
     storageBucket: 'mokawlon-2c4da.appspot.com',
     androidClientId: '381966654879-2m5dfm1fk4hrbivfhjoabg38335kdkm9.apps.googleusercontent.com',
-    iosClientId: '381966654879-02hcu3eraacpf7r335op60j3rlsgus0v.apps.googleusercontent.com',
-    iosBundleId: 'com.example.realState',
+    iosBundleId: 'com.example.realState199',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(
     apiKey: 'AIzaSyBnjwnGSlIch20sc5X_BrADLj1xMqVP7lM',
-    appId: '1:381966654879:ios:4b9ca9a766f54815beb1aa',
+    appId: '1:381966654879:ios:970225793d358e59beb1aa',
     messagingSenderId: '381966654879',
     projectId: 'mokawlon-2c4da',
     storageBucket: 'mokawlon-2c4da.appspot.com',

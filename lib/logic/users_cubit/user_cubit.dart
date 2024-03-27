@@ -25,7 +25,6 @@ class UsersCubit extends Cubit<UserStates> {
   UsersFirestore usersFirestore = UsersFirestore();
   UserModel? currentUserModel;
   Storage storage = Storage();
-
   late String phone;
   List<UserModel> workers = [];
   List<UserModel> workersByRating = [];

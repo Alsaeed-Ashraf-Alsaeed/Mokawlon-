@@ -29,10 +29,6 @@ void main() async {
   await setUserPhone();
 
 
-
-
-
-
   runApp( DevicePreview(
     enabled: false,
     tools: const [
@@ -44,7 +40,7 @@ void main() async {
 }
 
 Future<void> onBackgroundMessage(RemoteMessage handler) async {
-  print('recieved');
+
   return Future(() => null);
 }
 

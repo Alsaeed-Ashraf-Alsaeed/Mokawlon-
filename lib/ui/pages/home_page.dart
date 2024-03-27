@@ -48,7 +48,7 @@ class _HomePageState extends State<HomePage> {
   bool tapping = false;
   List<AskedService> askedServices = [];
   List<UserModel> workersByRatings = [];
-
+  FirebaseMessaging messaging = FirebaseMessaging.instance;
   bool wasAddingService = false;
   bool wasUploadingImage = false;
   String userName = '';
@@ -108,6 +108,7 @@ class _HomePageState extends State<HomePage> {
     usersCubit.paginateAllWorkersByRatings(true);
     subscribeToTopicServices();
     showCommissonPromise(null, null);
+    showNotificationRequest();
     super.initState();
   }
 
@@ -2361,6 +2362,7 @@ crossAxisAlignment: CrossAxisAlignment.center,
                   ),
                 ));
       }
+
       pref.setBool('showAgain', false);
     }
   }
@@ -2604,5 +2606,24 @@ crossAxisAlignment: CrossAxisAlignment.center,
     } catch (e) {
       print(e);
     }
+  }
+
+  void showNotificationRequest()async{
+  await    Future.delayed(const Duration(seconds: 2));
+    print("===== noti req called");
+  FirebaseMessaging messaging = FirebaseMessaging.instance;
+  SharedPreferences pref = await SharedPreferences.getInstance();
+ if(  pref.getBool('showAgain') ?? true){
+   NotificationSettings settings = await messaging.requestPermission(
+     alert: true,
+     announcement: false,
+     badge: true,
+     carPlay: false,
+     criticalAlert: false,
+     provisional: false,
+     sound: true,
+   );
+ }
+
   }
 }
