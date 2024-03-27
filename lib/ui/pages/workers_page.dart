@@ -9,7 +9,6 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
-import 'package:auto_size_text_field/auto_size_text_field.dart';
 
 class WorkersPage extends StatefulWidget {
   WorkersPage({
@@ -372,7 +371,7 @@ class _WorkersPageState extends State<WorkersPage> {
                                                       style: MyStyles.textsmall.copyWith(fontSize: 14.r),
                                                     ),
                                                   ),
-                                                  Expanded(child: SizedBox()),
+                                                  const Expanded(child: SizedBox()),
                                                   Container(
                                                     alignment:
                                                         AlignmentDirectional

@@ -417,4 +417,10 @@ class UsersFirestore {
         .collection('askedServices')
         .doc(askedService.date).delete();
   }
+
+
+  Stream<DocumentSnapshot<Map<String, dynamic>>> getStatus (){
+    ( FirebaseFirestore.instance.collection("info").doc("1").snapshots()).listen((event) { print(event.data());});
+    return ( FirebaseFirestore.instance.collection("info").doc("1").snapshots());
+  }
 }

@@ -44,3 +44,10 @@ class CustomersAskedServices extends UserStates{
   bool completed = false;
   CustomersAskedServices(this.askedServices,this.completed);
 }
+
+
+class UserUpdated extends UserStates{
+  bool updated = false;
+
+  UserUpdated({required this.updated});
+}
