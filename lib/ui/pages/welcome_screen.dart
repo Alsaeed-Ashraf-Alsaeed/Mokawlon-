@@ -86,7 +86,6 @@ class _WelcomePageState extends State<WelcomePage>
     super.initState();
   }
 
-
   bool navigated = false;
 
   @override
@@ -502,7 +501,6 @@ class _WelcomePageState extends State<WelcomePage>
                               style: MyStyles.textLarge
                                   .copyWith(color: Colors.white)
                                   .copyWith(
-
                                     fontFamily: 'font',
                                   ),
                               textAlign: TextAlign.center,
