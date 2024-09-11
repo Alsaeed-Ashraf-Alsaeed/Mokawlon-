@@ -27,10 +27,7 @@ class DefaultFirebaseOptions {
       case TargetPlatform.macOS:
         return macos;
       case TargetPlatform.windows:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return windows;
       case TargetPlatform.linux:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for linux - '
@@ -63,12 +60,12 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyBnjwnGSlIch20sc5X_BrADLj1xMqVP7lM',
-    appId: '1:381966654879:ios:13a981d0f76b4104beb1aa',
+    appId: '1:381966654879:ios:4fe3261742c0a8b3beb1aa',
     messagingSenderId: '381966654879',
     projectId: 'mokawlon-2c4da',
     storageBucket: 'mokawlon-2c4da.appspot.com',
     androidClientId: '381966654879-2m5dfm1fk4hrbivfhjoabg38335kdkm9.apps.googleusercontent.com',
-    iosBundleId: 'com.example.realState199',
+    iosBundleId: 'com.mokawlon78.mokawlon',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(
@@ -81,4 +78,15 @@ class DefaultFirebaseOptions {
     iosClientId: '381966654879-02hcu3eraacpf7r335op60j3rlsgus0v.apps.googleusercontent.com',
     iosBundleId: 'com.example.realState',
   );
+
+  static const FirebaseOptions windows = FirebaseOptions(
+    apiKey: 'AIzaSyAx7E45PQrSLNyjnVePIc2f3hlrgkMzfN0',
+    appId: '1:381966654879:web:58722d6badb6d105beb1aa',
+    messagingSenderId: '381966654879',
+    projectId: 'mokawlon-2c4da',
+    authDomain: 'mokawlon-2c4da.firebaseapp.com',
+    storageBucket: 'mokawlon-2c4da.appspot.com',
+    measurementId: 'G-WH324WWFQT',
+  );
+
 }
