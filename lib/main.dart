@@ -17,8 +17,6 @@ import 'firebase_options.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 void main() async {
-
-
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(
@@ -29,7 +27,7 @@ void main() async {
   await setUserPhone();
 
 
-  runApp( DevicePreview(
+  runApp(DevicePreview(
     enabled: false,
     tools: const [
       ...DevicePreview.defaultTools,
@@ -40,7 +38,6 @@ void main() async {
 }
 
 Future<void> onBackgroundMessage(RemoteMessage handler) async {
-
   return Future(() => null);
 }
 
@@ -69,12 +66,13 @@ class MyApp extends StatelessWidget {
         });
   }
 }
-Route onRouteGenerate(RouteSettings settings) {
 
+Route onRouteGenerate(RouteSettings settings) {
   switch (settings.name) {
     case '/':
       return MaterialPageRoute(
-          builder: (ctx) => userPhone == null
+          builder: (ctx) =>
+          userPhone == null
               ? const WelcomePage()
               : HomePage(
             phone: userPhone!,
@@ -91,9 +89,10 @@ Route onRouteGenerate(RouteSettings settings) {
       return MaterialPageRoute(builder: (ctx) => const WelcomePage());
   }
 }
+
 String? userPhone;
-Future setUserPhone()async{
+
+Future setUserPhone() async {
   SharedPreferences pref1 = await SharedPreferences.getInstance();
   userPhone = pref1.getString('phone');
-
 }
