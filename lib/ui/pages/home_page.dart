@@ -96,7 +96,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void setCurrentUserData() async {
-    userModel = await usersCubit.getCurrentUserData(widget.phone);
+    userModel = await usersCubit.getCurrentUserData(widget.phone)!;
   }
 
   @override
@@ -284,7 +284,7 @@ class _HomePageState extends State<HomePage> {
                                   child: userModel == null
                                       ? const SizedBox()
                                       : CircleAvatar(
-                                          radius: 30.r,
+                                          radius: 25.r,
                                           backgroundColor: MyStyles.c2,
                                           backgroundImage:
                                               userModel!.imageUrl.isEmpty
@@ -963,7 +963,7 @@ class _HomePageState extends State<HomePage> {
                       child: Column(
                         children: [
                           SizedBox(
-                            height: 30.h,
+                            height: 35.h,
                           ),
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1028,8 +1028,8 @@ class _HomePageState extends State<HomePage> {
                                 children: [
                                   Container(
                                     margin: EdgeInsets.all(5.r),
-                                    height: 110.h,
-                                    width: 110.h,
+                                    height: 90.h,
+                                    width: 90.w,
                                     clipBehavior: Clip.antiAliasWithSaveLayer,
                                     decoration: const BoxDecoration(
                                       color: Colors.black54,
