@@ -938,7 +938,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         child: FlexibleSpaceBar(
           titlePadding: EdgeInsets.symmetric(vertical: 13.h),
           background: Padding(
-            padding: EdgeInsets.all(Platform.isAndroid?10.r:20.r),
+            padding: EdgeInsets.all(Platform.isAndroid?10.r:14.r),
             child: FittedBox(
               child: Text(
                 title,
