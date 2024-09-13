@@ -936,14 +936,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         child: FlexibleSpaceBar(
           titlePadding: EdgeInsets.symmetric(vertical: 13.h),
           background: Padding(
-            padding: EdgeInsets.only(top: 5.h),
+            padding: EdgeInsets.all(10.r),
             child: FittedBox(
               child: Text(
                 title,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
                 style: MyStyles.textMedium
-                    .copyWith(fontSize: 13.r, fontFamily: 'font11'),
+                    .copyWith(fontSize: 5, ),
               ),
             ),
           ),
