@@ -1,4 +1,3 @@
-
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -57,7 +56,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       'أقسم أن التقيم الذي الذي أقوم بإضافته هو تقييم حقيقي و قائم علي تجربه حقيقه بيني وبين المقاول وأنا مسؤول أمام الله عن هذا التقييم  ';
 
   void setWorkerGoods() {
-
     workerGoods = eachWorker!.goods.map((e) => GoodModel.fromJson(e)).toList();
   }
 
@@ -217,7 +215,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                             direction: Axis.horizontal,
                             allowHalfRating: true,
                             itemCount: 5,
-                            itemPadding: const EdgeInsets.symmetric(horizontal: 2.0),
+                            itemPadding:
+                                const EdgeInsets.symmetric(horizontal: 2.0),
                             itemBuilder: (context, _) => Icon(
                               Icons.star,
                               color: Colors.amber,
@@ -281,8 +280,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                           FittedBox(
                             child: Text(
                               'للتواصل عبر الجوال ',
-                              style: MyStyles.textMedium
-                                  .copyWith(fontSize: 12.r, fontFamily: 'font11'),
+                              style: MyStyles.textMedium.copyWith(
+                                  fontSize: 12.r, fontFamily: 'font11'),
                               textAlign: TextAlign.end,
                             ),
                           ),
@@ -327,8 +326,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                           FittedBox(
                             child: Text(
                               'للتواصل عبر الواتس أب ',
-                              style: MyStyles.textMedium
-                                  .copyWith(fontSize: 12.r, fontFamily: 'font11'),
+                              style: MyStyles.textMedium.copyWith(
+                                  fontSize: 12.r, fontFamily: 'font11'),
                               textAlign: TextAlign.end,
                             ),
                           ),
@@ -430,15 +429,19 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                           FittedBox(
                                             child: Text(
                                               comments[idx].commenterName,
-                                              style: MyStyles.textsmall.copyWith(
-                                                  color: Colors.orangeAccent,fontSize: 13.r),
+                                              style: MyStyles.textsmall
+                                                  .copyWith(
+                                                      color:
+                                                          Colors.orangeAccent,
+                                                      fontSize: 13.r),
                                             ),
                                           ),
                                           SizedBox(
                                               width: 290.w,
                                               child: Text(
                                                 comments[idx].body,
-                                                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
+                                                style: MyStyles.textsmall
+                                                    .copyWith(fontSize: 12.r),
                                                 textAlign: TextAlign.end,
                                               )),
                                         ],
@@ -564,7 +567,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                         child: SingleChildScrollView(
                                             child: Text(
                                           projects[idx].comment,
-                                          style: MyStyles.textsmall.copyWith(fontSize: 11.r),
+                                          style: MyStyles.textsmall
+                                              .copyWith(fontSize: 11.r),
                                           textAlign: TextAlign.end,
                                         ))),
                                   ],
@@ -591,7 +595,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                           itemCount: projects.length,
                         )),
             ),
-
           ],
         ),
       ),
@@ -600,106 +603,102 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
   Column buildgoodsSliver() {
     return Column(
-            children: [
-              buildSliverAppBar('معرض المنتجات'),
-              SliverToBoxAdapter(
-                child: Container(
-                    height: 750.h,
-                    clipBehavior: Clip.antiAliasWithSaveLayer,
-                    decoration: const BoxDecoration(
-                      image: DecorationImage(
-                          image: AssetImage(
-                            'assets/images/back.jpg',
-                          ),
-                          fit: BoxFit.cover),
+      children: [
+        buildSliverAppBar('معرض المنتجات'),
+        SliverToBoxAdapter(
+          child: Container(
+              height: 750.h,
+              clipBehavior: Clip.antiAliasWithSaveLayer,
+              decoration: const BoxDecoration(
+                image: DecorationImage(
+                    image: AssetImage(
+                      'assets/images/back.jpg',
                     ),
-                    padding: EdgeInsets.all(10.r),
-                    width: 400.w,
-                    child: eachWorker!.goods.isEmpty
-                        ? Center(
-                            child: Text(
-                              '...... لا يوجد منتجات للبيع حتى الأن',
-                              style: MyStyles.textsmall,
-                            ),
-                          )
-                        : GridView.builder(
-                            physics: eachWorker!.projects.isEmpty
-                                ? const NeverScrollableScrollPhysics()
-                                : null,
-                            shrinkWrap: true,
-                            padding: EdgeInsets.only(top: 15.h),
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              crossAxisSpacing: 20.w,
-                              mainAxisSpacing: 20.h,
-                            ),
-                            itemBuilder: (ctx, idx) => Container(
+                    fit: BoxFit.cover),
+              ),
+              padding: EdgeInsets.all(10.r),
+              width: 400.w,
+              child: eachWorker!.goods.isEmpty
+                  ? Center(
+                      child: Text(
+                        '...... لا يوجد منتجات للبيع حتى الأن',
+                        style: MyStyles.textsmall,
+                      ),
+                    )
+                  : GridView.builder(
+                      physics: eachWorker!.projects.isEmpty
+                          ? const NeverScrollableScrollPhysics()
+                          : null,
+                      shrinkWrap: true,
+                      padding: EdgeInsets.only(top: 15.h),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 20.w,
+                        mainAxisSpacing: 20.h,
+                      ),
+                      itemBuilder: (ctx, idx) => Container(
+                        decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(20.r),
+                            color: Colors.black54,
+                            image: DecorationImage(
+                              image: NetworkImage(
+                                workerGoods[idx].imagesUrl,
+                              ),
+                              fit: BoxFit.cover,
+                            )),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Container(
+                              height: 80.h,
+                              width: 190.w,
                               decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(20.r),
-                                  color: Colors.black54,
-                                  image: DecorationImage(
-                                    image: NetworkImage(
-                                      workerGoods[idx].imagesUrl,
-                                    ),
-                                    fit: BoxFit.cover,
-                                  )),
+                                borderRadius: BorderRadius.circular(20.r),
+                                color: Colors.black87,
+                              ),
                               child: Column(
-                                mainAxisAlignment: MainAxisAlignment.end,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Container(
-                                    height: 80.h,
-                                    width: 190.w,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(20.r),
-                                      color: Colors.black87,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        SizedBox(
-                                          height: 5.h,
-                                        ),
-                                        Container(
-                                            padding: EdgeInsets.symmetric(
-                                                horizontal: 5.w),
-                                            alignment:
-                                                AlignmentDirectional.center,
-                                            width: 185.w,
-                                            child: SingleChildScrollView(
-                                              scrollDirection: Axis.horizontal,
-                                              reverse: true,
-                                              child: Text(
-                                                workerGoods[idx].name,
-                                                style: MyStyles.textsmall,
-                                              ),
-                                            )),
-                                        SizedBox(
-                                          height: 5.h,
-                                        ),
-                                        Container(
-                                            alignment:
-                                                AlignmentDirectional.center,
-                                            width: 180.w,
-                                            child: Text(
-                                              workerGoods[idx].price,
-                                              style: MyStyles.textsmall.copyWith(
-                                                  color: const Color.fromRGBO(
-                                                      231, 93, 93, 1.0)),
-                                            )),
-                                      ],
-                                    ),
+                                  SizedBox(
+                                    height: 5.h,
                                   ),
+                                  Container(
+                                      padding:
+                                          EdgeInsets.symmetric(horizontal: 5.w),
+                                      alignment: AlignmentDirectional.center,
+                                      width: 185.w,
+                                      child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        reverse: true,
+                                        child: Text(
+                                          workerGoods[idx].name,
+                                          style: MyStyles.textsmall,
+                                        ),
+                                      )),
+                                  SizedBox(
+                                    height: 5.h,
+                                  ),
+                                  Container(
+                                      alignment: AlignmentDirectional.center,
+                                      width: 180.w,
+                                      child: Text(
+                                        workerGoods[idx].price,
+                                        style: MyStyles.textsmall.copyWith(
+                                            color: const Color.fromRGBO(
+                                                231, 93, 93, 1.0)),
+                                      )),
                                 ],
                               ),
                             ),
-                            itemCount: workerGoods.length,
-                          )),
-              ),
-            ],
-          );
+                          ],
+                        ),
+                      ),
+                      itemCount: workerGoods.length,
+                    )),
+        ),
+      ],
+    );
   }
 
   Row buildCommissionRow({
@@ -791,7 +790,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                 ),
                 value: checkConfesssion,
                 onChanged: (val) {
-
                   checkConfesssion = val!;
                   setTheState();
                 }),
@@ -938,14 +936,15 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         child: FlexibleSpaceBar(
           titlePadding: EdgeInsets.symmetric(vertical: 13.h),
           background: Padding(
-            padding: EdgeInsets.all(Platform.isAndroid?10.r:14.r),
+            padding: EdgeInsets.all(Platform.isAndroid ? 10.r : 14.r),
             child: FittedBox(
               child: Text(
                 title,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
-                style: MyStyles.textMedium
-                    .copyWith(fontSize: 5, ),
+                style: MyStyles.textMedium.copyWith(
+                  fontSize: 5,
+                ),
               ),
             ),
           ),
