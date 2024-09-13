@@ -1,4 +1,6 @@
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
@@ -936,7 +938,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         child: FlexibleSpaceBar(
           titlePadding: EdgeInsets.symmetric(vertical: 13.h),
           background: Padding(
-            padding: EdgeInsets.all(10.r),
+            padding: EdgeInsets.all(Platform.isAndroid?10.r:20.r),
             child: FittedBox(
               child: Text(
                 title,
