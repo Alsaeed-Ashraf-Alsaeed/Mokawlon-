@@ -167,7 +167,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                   onTap: () {
                     adjustCursor(phoneController, setState);
                   },
-                  perText: '+20',
+                  perText: '+966',
                   textAlign: TextAlign.start,
                   textDirection: TextDirection.ltr,
                   controller: phoneController,
@@ -255,7 +255,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                   services: userJobs,
                                   location: locationController.text.trim(),
                                   name: nameController.text.trim(),
-                                  phone: '+20${phoneController.text.trim()}',
+                                  phone: '+966${phoneController.text.trim()}',
                                   serial: '',
                                   stars: '',
                                   wasCustomer: false,
@@ -475,7 +475,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                     adjustCursor(phoneController, setState);
                   },
                   textAlign: TextAlign.start,
-                  perText: '+20',
+                  perText: '+966',
                   textDirection: TextDirection.ltr,
                   controller: phoneController,
                   hint: 'رقم الجوال ',
@@ -569,7 +569,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                   services: userJobs,
                                   location: locationController.text.trim(),
                                   name: nameController.text.trim(),
-                                  phone: '+20${phoneController.text.trim()}',
+                                  phone: '+966${phoneController.text.trim()}',
                                   serial: seriallController.text.trim(),
                                   stars: '',
                                   wasCustomer: false,

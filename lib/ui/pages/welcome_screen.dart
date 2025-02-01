@@ -377,7 +377,7 @@ class _WelcomePageState extends State<WelcomePage>
           ),
           CustomField(
             textAlign: TextAlign.start,
-            perText: '+39',
+            perText: '+966',
             textDirection: TextDirection.ltr,
             onTap: () {
               adjustCursor(phoneController, setTheState);
@@ -409,11 +409,11 @@ class _WelcomePageState extends State<WelcomePage>
                       } else {
                         if (await BlocProvider.of<AuthCubit>(context)
                             .checkUserExistanceFromCubit(
-                                '+39${phoneController.text.trim()}')) {
+                                '+966${phoneController.text.trim()}')) {
                           await BlocProvider.of<AuthCubit>(context)
                               .verifyPhoneNumber2(
                             wasExisted: true,
-                            phone: '+39${phoneController.text.trim()}',
+                            phone: '+966${phoneController.text.trim()}',
                             context: context,
                             userModel: null,
                           );

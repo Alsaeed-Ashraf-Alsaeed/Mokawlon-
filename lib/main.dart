@@ -26,12 +26,10 @@ void main() async {
   FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
   await setUserPhone();
 
-
   runApp(DevicePreview(
     enabled: false,
     tools: const [
       ...DevicePreview.defaultTools,
-
     ],
     builder: (context) => Phoenix(child: const MyApp()),
   ));
@@ -71,12 +69,11 @@ Route onRouteGenerate(RouteSettings settings) {
   switch (settings.name) {
     case '/':
       return MaterialPageRoute(
-          builder: (ctx) =>
-          userPhone == null
+          builder: (ctx) => userPhone == null
               ? const WelcomePage()
               : HomePage(
-            phone: userPhone!,
-          ));
+                  phone: userPhone!,
+                ));
     case 'customer_login_page':
       return MaterialPageRoute(
         builder: (ctx) => const CustomerLoginPage(),
