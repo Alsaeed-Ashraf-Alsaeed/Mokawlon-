@@ -137,28 +137,27 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                   height: 10.h,
                 ),
                 InkWell(
-                  onTap: (){
+                  onTap: () {
                     searchedCites = AllCities.cities;
-                    setState(() {
-                    });
+                    setState(() {});
                   },
                   child: CustomField(
 
-                    enabled: false,
+                      enabled: false,
                       onTap: () {
                         adjustCursor(locationController, setState);
                         searchedCites = AllCities.cities;
                         setState(() {
 
                         });
-
                       },
                       onChanged: (val) {
                         searchForCity(val);
                       },
                       controller: locationController,
                       hint: 'مكان الأقامه(المدينه)',
-                      icon: Icon(Icons.place, size: 30.r, color: Colors.black54)),
+                      icon: Icon(
+                          Icons.place, size: 30.r, color: Colors.black54)),
                 ),
                 SizedBox(
                   height: 10.h,
@@ -194,40 +193,44 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                     reverse: true,
                     scrollDirection: Axis.horizontal,
                     itemCount: userJobs.length,
-                    itemBuilder: (ctx, idx) => Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(5.r),
-                        color: Colors.black54,
-                      ),
-                      padding: EdgeInsets.all(5.r),
-                      height: 20.h,
-                      child: Row(
-                        children: [
-                          InkWell(
-                            onTap: () {
-                              userJobs.removeWhere((e) => e == userJobs[idx]);
+                    itemBuilder: (ctx, idx) =>
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(5.r),
+                            color: Colors.black54,
+                          ),
+                          padding: EdgeInsets.all(5.r),
+                          height: 20.h,
+                          child: Row(
+                            children: [
+                              InkWell(
+                                onTap: () {
+                                  userJobs.removeWhere((e) =>
+                                  e == userJobs[idx]);
 
-                              setState(() {});
-                            },
-                            child: Icon(
-                              Icons.delete,
-                              size: 20.r,
-                              color: Colors.redAccent,
-                            ),
+                                  setState(() {});
+                                },
+                                child: Icon(
+                                  Icons.delete,
+                                  size: 20.r,
+                                  color: Colors.redAccent,
+                                ),
+                              ),
+                              SizedBox(
+                                width: 5.w,
+                              ),
+                              Text(
+                                userJobs[idx],
+                                style: MyStyles.textsmall.copyWith(
+                                    fontSize: 13.r),
+                              ),
+                            ],
                           ),
-                          SizedBox(
-                            width: 5.w,
-                          ),
-                          Text(
-                            userJobs[idx],
-                            style: MyStyles.textsmall.copyWith(fontSize: 13.r),
-                          ),
-                        ],
-                      ),
-                    ),
-                    separatorBuilder: (ctx, idx) => SizedBox(
-                      width: 5.w,
-                    ),
+                        ),
+                    separatorBuilder: (ctx, idx) =>
+                        SizedBox(
+                          width: 5.w,
+                        ),
                   ),
                 ),
                 buildConditionsRow(),
@@ -245,8 +248,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                   'الرجاء الموافقه علي الشروط والأحكام',
                                   context);
                             } else {
-                              if(userJobs.any((e) => jobs.any((element) => element==e))){
-
+                              if (userJobs.any((e) =>
+                                  jobs.any((element) => element == e))) {
                                 wasSignig = true;
                                 setState(() {});
                                 UserModel userModel = UserModel(
@@ -296,10 +299,11 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                 }
                                 wasSignig = false;
                                 setState(() {});
-                              }else{
-                                showAlertToast('برجاء أختيار خدمة أو أكثر من الخدمات الأساسية', context);
+                              } else {
+                                showAlertToast(
+                                    'برجاء أختيار خدمة أو أكثر من الخدمات الأساسية',
+                                    context);
                               }
-
                             }
                           },
                           child: Text(
@@ -346,7 +350,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                         style: MyStyles.textsmall,
                         textAlign: TextAlign.center,
                       ),
-                      Text(conditions,style: MyStyles.textsmall,textAlign: TextAlign.center,),
+                      Text(conditions, style: MyStyles.textsmall,
+                        textAlign: TextAlign.center,),
                       SizedBox(
                         height: 5.h,
                       ),
@@ -448,15 +453,15 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                 SizedBox(
                   height: 10.h,
                 ),
-        InkWell(
-          onTap: (){
-            searchedCites=AllCities.cities;
-            setState(() {
+                InkWell(
+                  onTap: () {
+                    searchedCites = AllCities.cities;
+                    setState(() {
 
-            });
-          },
+                    });
+                  },
                   child: CustomField(
-                    enabled: false,
+                      enabled: false,
                       onTap: () {
                         adjustCursor(locationController, setState);
                       },
@@ -465,7 +470,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                       },
                       controller: locationController,
                       hint: 'مكان الأقامه (المدينه)',
-                      icon: Icon(Icons.place, size: 30.r, color: Colors.black54)),
+                      icon: Icon(
+                          Icons.place, size: 30.r, color: Colors.black54)),
                 ),
                 SizedBox(
                   height: 10.h,
@@ -509,40 +515,44 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                     reverse: true,
                     scrollDirection: Axis.horizontal,
                     itemCount: userJobs.length,
-                    itemBuilder: (ctx, idx) => Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(5.r),
-                        color: Colors.black54,
-                      ),
-                      padding: EdgeInsets.all(5.r),
-                      height: 20.h,
-                      child: Row(
-                        children: [
-                          InkWell(
-                            onTap: () {
-                              userJobs.removeWhere((e) => e == userJobs[idx]);
+                    itemBuilder: (ctx, idx) =>
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(5.r),
+                            color: Colors.black54,
+                          ),
+                          padding: EdgeInsets.all(5.r),
+                          height: 20.h,
+                          child: Row(
+                            children: [
+                              InkWell(
+                                onTap: () {
+                                  userJobs.removeWhere((e) =>
+                                  e == userJobs[idx]);
 
-                              setState(() {});
-                            },
-                            child: Icon(
-                              Icons.delete,
-                              size: 20.r,
-                              color: Colors.redAccent,
-                            ),
+                                  setState(() {});
+                                },
+                                child: Icon(
+                                  Icons.delete,
+                                  size: 20.r,
+                                  color: Colors.redAccent,
+                                ),
+                              ),
+                              SizedBox(
+                                width: 5.w,
+                              ),
+                              Text(
+                                userJobs[idx],
+                                style: MyStyles.textsmall.copyWith(
+                                    fontSize: 13.r),
+                              ),
+                            ],
                           ),
-                          SizedBox(
-                            width: 5.w,
-                          ),
-                          Text(
-                            userJobs[idx],
-                            style: MyStyles.textsmall.copyWith(fontSize: 13.r),
-                          ),
-                        ],
-                      ),
-                    ),
-                    separatorBuilder: (ctx, idx) => SizedBox(
-                      width: 5.w,
-                    ),
+                        ),
+                    separatorBuilder: (ctx, idx) =>
+                        SizedBox(
+                          width: 5.w,
+                        ),
                   ),
                 ),
                 buildConditionsRow(),
@@ -560,7 +570,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                   'برجاء الموافقه علي الشروط والأحكام',
                                   context);
                             } else {
-                              if(userJobs.any((e) => jobs.any((element) => element==e))){
+                              if (userJobs.any((e) =>
+                                  jobs.any((element) => element == e))) {
                                 wasSignig = true;
                                 setState(() {});
                                 UserModel userModel = UserModel(
@@ -607,7 +618,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                         .timeout(const Duration(seconds: 7),
                                         onTimeout: () {
                                           showAlertToast(
-                                              'تحقق من قوه شبكه الأنترنت', context);
+                                              'تحقق من قوه شبكه الأنترنت',
+                                              context);
                                         });
                                     await Future.delayed(
                                         const Duration(seconds: 9));
@@ -615,10 +627,11 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                                 }
                                 wasSignig = false;
                                 setState(() {});
-                              }else{
-                                showAlertToast('برجاء أضافة خدمة أو أكثر من الخدمات الأساسية', context);
+                              } else {
+                                showAlertToast(
+                                    'برجاء أضافة خدمة أو أكثر من الخدمات الأساسية',
+                                    context);
                               }
-
                             }
                           },
                           child: Text(
@@ -651,8 +664,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
     } else {
       searchedCites = AllCities.cities
           .where((e) {
-            return e.toString().contains(text);
-          })
+        return e.toString().contains(text);
+      })
           .toList()
           .map((e) => e)
           .toSet()
@@ -682,7 +695,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
           },
           itemCount: searchedCites.length,
           padding: EdgeInsets.zero,
-          itemBuilder: (ctx, idx) => InkWell(
+          itemBuilder: (ctx, idx) =>
+              InkWell(
                 onTap: () {
                   controller.text = searchedCites[idx];
                   searchedCites = [];
@@ -693,7 +707,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                 child: Container(
                   color: MyStyles.c1,
                   padding:
-                      EdgeInsets.symmetric(vertical: 10.h, horizontal: 5.w),
+                  EdgeInsets.symmetric(vertical: 10.h, horizontal: 5.w),
                   width: 335.w,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
@@ -772,7 +786,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                 items: [
                   ...jobs
                       .map(
-                        (e) => DropdownMenuItem(
+                        (e) =>
+                        DropdownMenuItem(
                           onTap: () {
                             userJobs.add(e);
                             userJobs = userJobs.toSet().toList();
@@ -787,7 +802,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                             textAlign: TextAlign.end,
                           ),
                         ),
-                      )
+                  )
                       .toList(),
                 ],
                 onChanged: (val) {}),

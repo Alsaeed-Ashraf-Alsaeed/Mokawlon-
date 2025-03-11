@@ -22,8 +22,8 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
-  FirebaseMessaging.instance.getToken();
-  FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
+  // FirebaseMessaging.instance.getToken();
+  // FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
   await setUserPhone();
 
   runApp(DevicePreview(
