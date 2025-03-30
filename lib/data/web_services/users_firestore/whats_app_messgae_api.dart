@@ -8,7 +8,7 @@ class WhatsAppMessages {
   static const String authKey = 'kNgmkPrS6Pl16omLIbxVIEw6xBHonHNs6VTZM0lv9WAGGvuOPX';
 
   static Future sendWhatsAppMessage(String message,String number) async {
-    print('what app message called');
+
 
       await http.post(
         Uri.parse(baseUrl),

@@ -46,7 +46,7 @@ class _WorkersPageState extends State<WorkersPage> {
         if (scrollController.position.pixels >
             scrollController.position.maxScrollExtent - 500) {
           wasPaginating = true;
-          print('called workers');
+
           await usersCubit.paginateAllWorkersByServiceAndLocation(
               service: widget.job, location: widget.location);
           wasPaginating = false;

@@ -33,7 +33,7 @@ Future<File> compressFile2(File file, int targetSize) async {
       quality: quality,
     );
     int lenght = await result!.length();
-    print('========================= $lenght');
+
 
       quality -= 2;
 
@@ -59,7 +59,7 @@ Future<File> compressFile(File file) async {
     quality: 50,
   );
 
-  print('File =============${file.lengthSync()}');
+
   File resultFile = File(result!.path);
   int resultLenght = await resultFile.length();
 
@@ -74,11 +74,11 @@ Future<File> compressFile(File file) async {
 
         resultFile = File(result!.path);
         resultLenght = await resultFile.length();
-        print('last result lenght ************************** $resultLenght');
+
       }
     }
   } catch (e) {
-    print('=================$e');
+
   }
 
   return resultFile;

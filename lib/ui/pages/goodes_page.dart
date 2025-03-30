@@ -41,7 +41,7 @@ class _GoodsPageState extends State<GoodsPage> {
         if (scrollController.position.pixels >
             scrollController.position.maxScrollExtent-700.h) {
           ///////////////////////
-print('called;;;;;;;;;;;;;;;');
+
           wasPaginating = true;
 
           await usersCubit.paginateAllGoods(

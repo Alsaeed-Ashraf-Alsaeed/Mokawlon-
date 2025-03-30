@@ -95,7 +95,7 @@ class UsersCubit extends Cubit<UserStates> {
       workers.addAll(comingWorkers);
       emit(WorkersStates(workers, false));
     } catch (e) {
-      print('============$e');
+
       emit(WorkersStates(workers, true));
     }
   }
@@ -112,8 +112,8 @@ class UsersCubit extends Cubit<UserStates> {
       emit(WorkersByRatingStates(
           workersByRating: workersByRating, completed: false));
     } catch (e) {
-      print('erorrrrrrrrrrrr');
-      print(e);
+
+
       emit(WorkersByRatingStates(
           workersByRating: workersByRating, completed: true));
     }
@@ -256,7 +256,7 @@ class UsersCubit extends Cubit<UserStates> {
       askedServices.addAll(comingAskedServices);
       emit(CustomersAskedServices(askedServices, false));
     } catch (e) {
-      print(e);
+
       emit(CustomersAskedServices(askedServices, true));
     }
   }

@@ -128,7 +128,7 @@ class _OtpPageState extends State<OtpPage> {
   // }
 
   Future checkSmsCode() async {
-    print(widget.phone);
+
     if (widget.phone == '+201555767011') {
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(

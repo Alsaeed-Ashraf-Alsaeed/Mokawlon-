@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
-
 import 'package:real_state/data/models/project.dart';
 
 import '../../models/comment_model.dart';
@@ -48,29 +47,31 @@ class UsersFirestore {
         .collection('users')
         .doc(userModel.phone)
         .set(
-      userModel.toJson(),
-    );
+          userModel.toJson(),
+        );
   }
 
   Future<UserModel> gettUserDataByPhone(String phone) async {
     this.phone = phone;
     DocumentSnapshot documentSnapshot =
-    await FirebaseFirestore.instance.collection('users').doc(phone).get();
+        await FirebaseFirestore.instance.collection('users').doc(phone).get();
     return userModel =
         UserModel.fromJson(documentSnapshot.data() as Map<String, dynamic>);
   }
 
-  Future updateName({required String name,
-    required String phone,
-    required bool wasCustomer}) async {
+  Future updateName(
+      {required String name,
+      required String phone,
+      required bool wasCustomer}) async {
     await dB.collection('users').doc(phone).update({
       'name': name.trim(),
     });
   }
 
-  Future<void> updateImageUrl({required String url,
-    required String phone,
-    required bool wasCustomer}) async {
+  Future<void> updateImageUrl(
+      {required String url,
+      required String phone,
+      required bool wasCustomer}) async {
     await dB.collection('users').doc(phone).update({
       'imageUrl': url,
     });
@@ -94,42 +95,42 @@ class UsersFirestore {
     if (allWorkersNumber == 0) {
       if (service != null && location != null && byRating == null) {
         allWorkersNumber = (await dB
-            .collection('users')
-            .where('wasCustomer', isEqualTo: false)
-            .where('services', arrayContains: service)
-            .where('location', isEqualTo: location)
-            .count()
-            .get())
+                .collection('users')
+                .where('wasCustomer', isEqualTo: false)
+                .where('services', arrayContains: service)
+                .where('location', isEqualTo: location)
+                .count()
+                .get())
             .count!;
       } else if (service != null && location == null && byRating == null) {
         allWorkersNumber = (await dB
-            .collection('users')
-            .where('wasCustomer', isEqualTo: false)
-            .where('services', arrayContains: service)
-            .count()
-            .get())
+                .collection('users')
+                .where('wasCustomer', isEqualTo: false)
+                .where('services', arrayContains: service)
+                .count()
+                .get())
             .count!;
       } else if (location != null && service == null && byRating == null) {
         allWorkersNumber = (await dB
-            .collection('users')
-            .where('wasCustomer', isEqualTo: false)
-            .where('location', isEqualTo: location)
-            .count()
-            .get())
+                .collection('users')
+                .where('wasCustomer', isEqualTo: false)
+                .where('location', isEqualTo: location)
+                .count()
+                .get())
             .count!;
       } else if (location == null && service == null && byRating == null) {
         allWorkersNumber = (await dB
-            .collection('users')
-            .where('wasCustomer', isEqualTo: false)
-            .count()
-            .get())
+                .collection('users')
+                .where('wasCustomer', isEqualTo: false)
+                .count()
+                .get())
             .count!;
       } else if (byRating == true) {
         allWorkersNumber = (await dB
-            .collection('users')
-            .where('commulativeRating', isNull: false)
-            .count()
-            .get())
+                .collection('users')
+                .where('commulativeRating', isNull: false)
+                .count()
+                .get())
             .count!;
       }
     }
@@ -208,25 +209,25 @@ class UsersFirestore {
     if (allGoodsNumber == 0) {
       if (wasLargeEquipment != null && location != null) {
         allGoodsNumber = (await dB
-            .collectionGroup('goods')
-            .where('wasLargeEquipment', isEqualTo: true)
-            .where('location', isEqualTo: location)
-            .count()
-            .get())
+                .collectionGroup('goods')
+                .where('wasLargeEquipment', isEqualTo: true)
+                .where('location', isEqualTo: location)
+                .count()
+                .get())
             .count;
       } else if (wasLargeEquipment != null && location == null) {
         allGoodsNumber = (await dB
-            .collectionGroup('goods')
-            .where('wasLargeEquipment', isEqualTo: true)
-            .count()
-            .get())
+                .collectionGroup('goods')
+                .where('wasLargeEquipment', isEqualTo: true)
+                .count()
+                .get())
             .count;
       } else if (location != null && wasLargeEquipment == null) {
         allGoodsNumber = (await dB
-            .collectionGroup('goods')
-            .where('location', isEqualTo: location)
-            .count()
-            .get())
+                .collectionGroup('goods')
+                .where('location', isEqualTo: location)
+                .count()
+                .get())
             .count;
       } else if (location == null && wasLargeEquipment == null) {
         allGoodsNumber =
@@ -291,8 +292,8 @@ class UsersFirestore {
         .collection('goods')
         .doc(goodModel.date)
         .set(
-      goodModel.toJson(),
-    );
+          goodModel.toJson(),
+        );
   }
 
   Future updateUserHourRate(
@@ -314,8 +315,9 @@ class UsersFirestore {
     });
   }
 
-  Future addRating({required UserModel workerToBeRated,
-    required RateModel rateModel}) async {
+  Future addRating(
+      {required UserModel workerToBeRated,
+      required RateModel rateModel}) async {
     dB.collection('users').doc(workerToBeRated.phone).update({
       'assessments': FieldValue.arrayUnion([rateModel.toJson()]),
     });
@@ -361,24 +363,19 @@ class UsersFirestore {
   Future<List<DocumentSnapshot>?> paginateAskedServices() async {
     askedServicesFirestoreNumber ??=
         (await dB.collectionGroup('askedServices').count().get()).count;
-    print(askedServicesFirestoreNumber);
+
     Query query = dB
         .collectionGroup('askedServices')
         .orderBy('date', descending: true)
         .limit(3);
 
     if (askedServicesFirestoreNumber! > askedServicesDocsSnapsNumber) {
-      print(askedServicesDocsSnapsNumber);
       if (askedServicesDocsSnapsNumber == 0) {
-        await query.get().catchError((e) {
-          print(e);
-        });
+        await query.get().catchError((e) {});
         askedServicesDocsSnaps = (await query.get()).docs;
         lastAskedServiceDocSnap = askedServicesDocsSnaps.last;
         askedServicesDocsSnapsNumber += askedServicesDocsSnaps.length;
-        print('page 1');
 
-        print(askedServicesDocsSnaps);
         return askedServicesDocsSnaps;
       } else {
         askedServicesDocsSnaps =
@@ -386,41 +383,74 @@ class UsersFirestore {
                 .docs;
         lastAskedServiceDocSnap = askedServicesDocsSnaps.last;
         askedServicesDocsSnapsNumber += askedServicesDocsSnaps.length;
-        print('page 1');
-        print(askedServicesDocsSnaps);
+
         return askedServicesDocsSnaps;
       }
     }
     return null;
   }
 
-
   Future editAskedServiceDetails(String currentUserPhone,
       String askedServiceDate, String newDeatils) async {
-    dB.collection('users').doc(currentUserPhone)
+    dB
+        .collection('users')
+        .doc(currentUserPhone)
         .collection('askedServices')
-        .doc(askedServiceDate).update({
+        .doc(askedServiceDate)
+        .update({
       'serviceDetails': newDeatils,
     });
   }
 
-
   Future removeGood(GoodModel goodModel) async {
-    dB.collection('users')
+    dB
+        .collection('users')
         .doc(goodModel.phone)
         .collection('goods')
-        .doc(goodModel.date).delete();
+        .doc(goodModel.date)
+        .delete();
   }
-  Future removeAskedService(AskedService  askedService) async {
-    dB.collection('users')
+
+  Future removeAskedService(AskedService askedService) async {
+    dB
+        .collection('users')
         .doc(askedService.customerPhone)
         .collection('askedServices')
-        .doc(askedService.date).delete();
+        .doc(askedService.date)
+        .delete();
+  }
+
+  Stream<DocumentSnapshot<Map<String, dynamic>>> getStatus() {
+    (FirebaseFirestore.instance.collection("info").doc("1").snapshots())
+        .listen((event) {});
+    return (FirebaseFirestore.instance.collection("info").doc("1").snapshots());
+  }
+
+  Future<void> deleteUser(String phoneNumber) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(phoneNumber)
+          .delete();
+      print("User deleted successfully.");
+    } catch (e) {
+      print("Error deleting user: $e");
+    }
   }
 
 
-  Stream<DocumentSnapshot<Map<String, dynamic>>> getStatus (){
-    ( FirebaseFirestore.instance.collection("info").doc("1").snapshots()).listen((event) { print(event.data());});
-    return ( FirebaseFirestore.instance.collection("info").doc("1").snapshots());
+
+
+  void deleteUserByPhone(String phoneNumber) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(phoneNumber)
+          .delete();
+
+    } catch (e) {
+
+    }
   }
+
 }

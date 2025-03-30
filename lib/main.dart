@@ -14,7 +14,7 @@ import 'package:real_state/ui/pages/home_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +22,7 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
-  // FirebaseMessaging.instance.getToken();
-  // FirebaseMessaging.onBackgroundMessage(onBackgroundMessage);
+
   await setUserPhone();
 
   runApp(DevicePreview(
@@ -35,9 +34,6 @@ void main() async {
   ));
 }
 
-Future<void> onBackgroundMessage(RemoteMessage handler) async {
-  return Future(() => null);
-}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
