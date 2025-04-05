@@ -19,6 +19,7 @@ import 'package:real_state/shared.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/rate__model.dart';
+import '../../main.dart';
 
 class UsersCubit extends Cubit<UserStates> {
   UsersCubit() : super(UserInitialStates());
@@ -31,14 +32,19 @@ class UsersCubit extends Cubit<UserStates> {
   List<AskedService> askedServices = [];
   List<GoodModel> goods = [];
 
-  Future<UserModel> getCurrentUserData(phone) async {
-    this.phone = phone;
-    currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
+  Future<UserModel?> getCurrentUserData(phone) async {
+    if(!isGuestUser){
+      this.phone = phone;
+      currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
 
-    emit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
-    return currentUserModel!;
+      emit(UserDataStates(
+        userModel: currentUserModel!,
+      ));
+      return currentUserModel!;
+    }
+    return null ;
+
+
   }
 
   Future paginateAllGoods(

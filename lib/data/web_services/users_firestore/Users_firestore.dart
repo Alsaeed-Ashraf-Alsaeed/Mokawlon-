@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/project.dart';
+import 'package:real_state/main.dart';
 
 import '../../models/comment_model.dart';
 import '../../models/company_model.dart';
@@ -55,6 +56,7 @@ class UsersFirestore {
     this.phone = phone;
     DocumentSnapshot documentSnapshot =
         await FirebaseFirestore.instance.collection('users').doc(phone).get();
+
     return userModel =
         UserModel.fromJson(documentSnapshot.data() as Map<String, dynamic>);
   }

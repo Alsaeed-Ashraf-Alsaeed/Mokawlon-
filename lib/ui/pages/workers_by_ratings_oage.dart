@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 
 import 'package:real_state/data/models/company_model.dart';
 
@@ -9,6 +10,8 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
+
+import '../../main.dart';
 
 
 
@@ -148,10 +151,16 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                 } else {
                                   return InkWell(
                                     onTap: () {
-                                      Navigator.of(context).push(
-                                          MaterialPageRoute(
-                                              builder: (ctx) => EachWorkerPage(
-                                                  worker: workersByRatiings[idx])));
+                                      if(!isGuestUser){
+                                        Navigator.of(context).push(
+                                            MaterialPageRoute(
+                                                builder: (ctx) => EachWorkerPage(
+                                                    worker: workersByRatiings[idx])));
+                                      }else{
+                                        showToast('الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',context: context);
+                                      }
+
+
                                     },
                                     child: Column(
                                       mainAxisAlignment:

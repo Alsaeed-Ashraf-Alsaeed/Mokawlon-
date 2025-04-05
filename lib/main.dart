@@ -15,6 +15,7 @@ import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 
+bool isGuestUser = true;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

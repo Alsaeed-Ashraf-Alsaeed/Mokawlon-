@@ -110,11 +110,15 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                     padding: EdgeInsets.zero,
                     itemBuilder: (ctx, idx) => InkWell(
                       onTap: () {
-                        Navigator.of(context).push(MaterialPageRoute(
-                            builder: (ctx) => BlocProvider.value(
-                                value: usersCubit,
-                                child: FullAskedServcePoge(
-                                    askedService: askedServies[idx]))));
+                        if(!isGuestUser){
+                          Navigator.of(context).push(MaterialPageRoute(
+                              builder: (ctx) => BlocProvider.value(
+                                  value: usersCubit,
+                                  child: FullAskedServcePoge(
+                                      askedService: askedServies[idx]))));
+                        }
+
+
                       },
                       child: Stack(
                         children: [
@@ -199,6 +203,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                     SizedBox(
                                       height: 10.h,
                                     ),
+                                    if(!isGuestUser)
                                     if (askedServies[idx].customerPhone ==
                                         usersCubit.currentUserModel!.phone)
                                       InkWell(

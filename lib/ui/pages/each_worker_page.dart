@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -75,7 +76,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     eachWorker = widget.worker;
     setComments();
     setProjects();
-    currentUser = usersCubit.currentUserModel!;
+    if(!isGuestUser){
+      currentUser = usersCubit.currentUserModel!;
+    }
+
     super.initState();
   }
 
@@ -152,7 +156,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                       mainAxisAlignment: MainAxisAlignment.end,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        if (currentUser.wasCustomer)
+                        if (!isGuestUser||currentUser.wasCustomer)
                           InkWell(
                               onTap: () {
                                 showRateBar =
@@ -167,7 +171,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                 size: 45.r,
                                 color: Colors.orangeAccent,
                               )),
-                        if (currentUser.wasCustomer)
+                        if (!isGuestUser||currentUser.wasCustomer)
                           FittedBox(
                             child: Text(
                               ' قييم ${eachWorker!.name.split(' ')[0]}',

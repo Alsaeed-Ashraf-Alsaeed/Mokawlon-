@@ -16,6 +16,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
+import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
@@ -659,11 +660,18 @@ class _HomePageState extends State<HomePage> {
             padding: EdgeInsets.zero,
             itemBuilder: (ctx, idx) => InkWell(
               onTap: () {
-                Navigator.of(context).push(MaterialPageRoute(
-                    builder: (ctx) => BlocProvider.value(
-                        value: usersCubit,
-                        child: FullAskedServcePoge(
-                            askedService: askedServices[idx]))));
+
+                if(!isGuestUser){
+                  Navigator.of(context).push(MaterialPageRoute(
+                      builder: (ctx) => BlocProvider.value(
+                          value: usersCubit,
+                          child: FullAskedServcePoge(
+                              askedService: askedServices[idx]))));
+                }
+
+                showToast('الرجاء تسجيل الدخول للوصول إلى هذه الصفحة');
+
+
               },
               child: Container(
                 clipBehavior: Clip.antiAliasWithSaveLayer,

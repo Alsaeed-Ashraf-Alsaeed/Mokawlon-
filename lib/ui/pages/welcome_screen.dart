@@ -4,9 +4,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 
 import '../../logic/auth_cubit/auth_cubit.dart';
+import '../../main.dart';
 import '../../shared.dart';
 import '../../styles/my_style.dart';
 import '../widgets/custom_textformfield.dart';
+import 'home_page.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({Key? key}) : super(key: key);
@@ -169,107 +171,107 @@ class _WelcomePageState extends State<WelcomePage>
                         duration: const Duration(milliseconds: 800),
                         child: signUp
                             ? Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              margin: EdgeInsets.only(bottom: 10.h),
-                              height: 160.h,
-                              width: 160.w,
-                              clipBehavior: Clip.antiAliasWithSaveLayer,
-                              decoration: BoxDecoration(
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black87,
-                                    blurRadius: 10,
-                                    offset:
-                                    Offset(5, 12), // Shadow position
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    margin: EdgeInsets.only(bottom: 10.h),
+                                    height: 160.h,
+                                    width: 160.w,
+                                    clipBehavior: Clip.antiAliasWithSaveLayer,
+                                    decoration: BoxDecoration(
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black87,
+                                          blurRadius: 10,
+                                          offset:
+                                              Offset(5, 12), // Shadow position
+                                        ),
+                                      ],
+                                      borderRadius: BorderRadius.circular(10.r),
+                                    ),
+                                    child: ElevatedButton(
+                                      onPressed: () {
+                                        Navigator.of(context).pushNamed(
+                                          'constructor_login_page',
+                                        );
+                                      },
+                                      style: ElevatedButton.styleFrom(
+                                          backgroundColor: MyStyles.c2),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            'مقدم خدمه (مقاول) ',
+                                            style: MyStyles.textsmall.copyWith(
+                                                color: Colors.white,
+                                                fontSize: 16.r),
+                                            textAlign: TextAlign.center,
+                                            textDirection: TextDirection.rtl,
+                                          ),
+                                          SizedBox(
+                                            height: 6.h,
+                                          ),
+                                          Image.asset(
+                                            'assets/images/const.png',
+                                            height: 80.h,
+                                            width: 100.w,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 40.w,
+                                  ),
+                                  Container(
+                                    margin: EdgeInsets.only(bottom: 10.h),
+                                    height: 160.h,
+                                    width: 160.w,
+                                    clipBehavior: Clip.antiAliasWithSaveLayer,
+                                    decoration: BoxDecoration(
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black87,
+                                          blurRadius: 8,
+                                          offset:
+                                              Offset(6, 9), // Shadow position
+                                        ),
+                                      ],
+                                      borderRadius: BorderRadius.circular(10.r),
+                                    ),
+                                    child: ElevatedButton(
+                                      onPressed: () {
+                                        Navigator.of(context).pushNamed(
+                                          'customer_login_page',
+                                        );
+                                      },
+                                      style: ElevatedButton.styleFrom(
+                                          backgroundColor: MyStyles.c2),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            'طالب خدمه',
+                                            style: MyStyles.textsmall.copyWith(
+                                                color: Colors.white,
+                                                fontSize: 20.r,
+                                                fontFamily: 'font1'),
+                                            textDirection: TextDirection.rtl,
+                                          ),
+                                          Image.asset(
+                                            'assets/images/owner1.png',
+                                            height: 90.h,
+                                            width: 90,
+                                            fit: BoxFit.cover,
+                                          )
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ],
-                                borderRadius: BorderRadius.circular(10.r),
-                              ),
-                              child: ElevatedButton(
-                                onPressed: () {
-                                  Navigator.of(context).pushNamed(
-                                    'constructor_login_page',
-                                  );
-                                },
-                                style: ElevatedButton.styleFrom(
-                                    backgroundColor: MyStyles.c2),
-                                child: Column(
-                                  mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      'مقدم خدمه (مقاول) ',
-                                      style: MyStyles.textsmall.copyWith(
-                                          color: Colors.white,
-                                          fontSize: 16.r),
-                                      textAlign: TextAlign.center,
-                                      textDirection: TextDirection.rtl,
-                                    ),
-                                    SizedBox(
-                                      height: 6.h,
-                                    ),
-                                    Image.asset(
-                                      'assets/images/const.png',
-                                      height: 80.h,
-                                      width: 100.w,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 40.w,
-                            ),
-                            Container(
-                              margin: EdgeInsets.only(bottom: 10.h),
-                              height: 160.h,
-                              width: 160.w,
-                              clipBehavior: Clip.antiAliasWithSaveLayer,
-                              decoration: BoxDecoration(
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black87,
-                                    blurRadius: 8,
-                                    offset:
-                                    Offset(6, 9), // Shadow position
-                                  ),
-                                ],
-                                borderRadius: BorderRadius.circular(10.r),
-                              ),
-                              child: ElevatedButton(
-                                onPressed: () {
-                                  Navigator.of(context).pushNamed(
-                                    'customer_login_page',
-                                  );
-                                },
-                                style: ElevatedButton.styleFrom(
-                                    backgroundColor: MyStyles.c2),
-                                child: Column(
-                                  mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      'طالب خدمه',
-                                      style: MyStyles.textsmall.copyWith(
-                                          color: Colors.white,
-                                          fontSize: 20.r,
-                                          fontFamily: 'font1'),
-                                      textDirection: TextDirection.rtl,
-                                    ),
-                                    Image.asset(
-                                      'assets/images/owner1.png',
-                                      height: 90.h,
-                                      width: 90,
-                                      fit: BoxFit.cover,
-                                    )
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
+                              )
                             : buildLoginForm(),
                       ),
                       const Expanded(child: SizedBox()),
@@ -410,7 +412,6 @@ class _WelcomePageState extends State<WelcomePage>
                         return;
                       }
 
-
                       wasLoggingIn = true;
                       setState(() {});
                       if (phoneController.text.isEmpty) {
@@ -421,7 +422,7 @@ class _WelcomePageState extends State<WelcomePage>
                       } else {
                         if (await BlocProvider.of<AuthCubit>(context)
                             .checkUserExistanceFromCubit(
-                            '+966${phoneController.text.trim()}')) {
+                                '+966${phoneController.text.trim()}')) {
                           await BlocProvider.of<AuthCubit>(context)
                               .verifyPhoneNumber2(
                             wasExisted: true,
@@ -455,6 +456,27 @@ class _WelcomePageState extends State<WelcomePage>
           SizedBox(
             height: 10.h,
           ),
+          Center(
+            child: SizedBox(
+              child: InkWell(
+                onTap: () {
+                  isGuestUser = true;
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (ctx) => const HomePage(phone: 'guest'),
+                    ),
+                  );
+                },
+                child: Text(
+                  'الدخول كزائر',
+                  style: MyStyles.textsmall.copyWith(color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 10.h,
+          ),
         ],
       ),
     );
@@ -465,94 +487,93 @@ class _WelcomePageState extends State<WelcomePage>
       height: animationHeight,
       child: AnimatedBuilder(
         animation: stackOpacityController,
-        builder: (ctx, widget) =>
-            Opacity(
-              opacity: stackOpacityAnimation.value,
-              child: Container(
-                height: 800.h,
-                width: 400.w,
-                decoration: BoxDecoration(color: MyStyles.c2),
-                child: Stack(
+        builder: (ctx, widget) => Opacity(
+          opacity: stackOpacityAnimation.value,
+          child: Container(
+            height: 800.h,
+            width: 400.w,
+            decoration: BoxDecoration(color: MyStyles.c2),
+            child: Stack(
+              children: [
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        SlideTransition(
-                          position: logoAnimation,
-                          child: SizeTransition(
-                            sizeFactor: textAnimation,
-                            child: Padding(
-                                padding: const EdgeInsets.all(1),
-                                child: Center(
-                                    child: Image.asset(
-                                      'assets/images/main_logo.png',
-                                      height: 120.h,
-                                      width: 200.w,
-                                      fit: BoxFit.fitHeight,
-                                    ))),
-                          ),
-                        ),
-                        ScaleTransition(
-                          scale: dividerAnimation,
-                          child: Divider(
-                            endIndent: 60.w,
-                            indent: 60.w,
-                            color: Colors.white,
-                            thickness: 1.2.w,
-                          ),
-                        ),
-                        SizeTransition(
-                          axisAlignment: 0,
-                          axis: Axis.vertical,
-                          sizeFactor: textAnimation,
-                          child: SizedBox(
+                    SlideTransition(
+                      position: logoAnimation,
+                      child: SizeTransition(
+                        sizeFactor: textAnimation,
+                        child: Padding(
+                            padding: const EdgeInsets.all(1),
                             child: Center(
-                              child: FittedBox(
-                                child: Text(
-                                  '  .... مقاولون .... ',
-                                  style: MyStyles.textLarge
-                                      .copyWith(color: Colors.white)
-                                      .copyWith(
+                                child: Image.asset(
+                              'assets/images/main_logo.png',
+                              height: 120.h,
+                              width: 200.w,
+                              fit: BoxFit.fitHeight,
+                            ))),
+                      ),
+                    ),
+                    ScaleTransition(
+                      scale: dividerAnimation,
+                      child: Divider(
+                        endIndent: 60.w,
+                        indent: 60.w,
+                        color: Colors.white,
+                        thickness: 1.2.w,
+                      ),
+                    ),
+                    SizeTransition(
+                      axisAlignment: 0,
+                      axis: Axis.vertical,
+                      sizeFactor: textAnimation,
+                      child: SizedBox(
+                        child: Center(
+                          child: FittedBox(
+                            child: Text(
+                              '  .... مقاولون .... ',
+                              style: MyStyles.textLarge
+                                  .copyWith(color: Colors.white)
+                                  .copyWith(
                                     fontFamily: 'font',
                                   ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
+                              textAlign: TextAlign.center,
                             ),
                           ),
                         ),
-                        SizedBox(
-                          height: 60.h,
-                        ),
-                      ],
+                      ),
                     ),
-                    AnimatedBuilder(
-                        animation: containerAnimation,
-                        builder: (context, widget) {
-                          return Center(
-                            child: Container(
-                              height: 800.h,
-                              width: containerAnimation.value,
-                              color: Colors.white,
-                            ),
-                          );
-                        }),
-                    AnimatedBuilder(
-                        animation: container2Animation,
-                        builder: (context, widget) {
-                          return Center(
-                            child: Container(
-                              height: 800.h,
-                              width: container2Animation.value,
-                              color: MyStyles.c2,
-                            ),
-                          );
-                        }),
+                    SizedBox(
+                      height: 60.h,
+                    ),
                   ],
                 ),
-              ),
+                AnimatedBuilder(
+                    animation: containerAnimation,
+                    builder: (context, widget) {
+                      return Center(
+                        child: Container(
+                          height: 800.h,
+                          width: containerAnimation.value,
+                          color: Colors.white,
+                        ),
+                      );
+                    }),
+                AnimatedBuilder(
+                    animation: container2Animation,
+                    builder: (context, widget) {
+                      return Center(
+                        child: Container(
+                          height: 800.h,
+                          width: container2Animation.value,
+                          color: MyStyles.c2,
+                        ),
+                      );
+                    }),
+              ],
             ),
+          ),
+        ),
       ),
     );
   }
