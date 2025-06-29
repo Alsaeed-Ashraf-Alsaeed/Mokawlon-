@@ -93,6 +93,7 @@ class _HomePageState extends State<HomePage> {
   bool wasUploadingAskedService = false;
 
   bool wasCustomer() {
+    if(isGuestUser) return false;
     return userModel!.wasCustomer;
   }
 
@@ -190,7 +191,9 @@ class _HomePageState extends State<HomePage> {
         return pop;
       },
       child: Scaffold(
+        appBar: isGuestUser?AppBar(backgroundColor: MyStyles.c1,toolbarHeight: 20.h,):null,
         key: scafKey,
+
         endDrawer: buildDrawer(),
         body: Container(
           height: 800.h,
@@ -203,6 +206,7 @@ class _HomePageState extends State<HomePage> {
               SizedBox(
                 height: 27.h,
               ),
+              if(!isGuestUser)
               SizedBox(
                 height: 70.h,
                 child: Row(
@@ -784,9 +788,13 @@ class _HomePageState extends State<HomePage> {
             scrollDirection: Axis.horizontal,
             itemBuilder: (ctx, idx) => InkWell(
               onTap: () {
-                Navigator.of(context).push(MaterialPageRoute(
-                    builder: (ctx) =>
-                        EachWorkerPage(worker: workersByRatings[idx])));
+
+                if(!isGuestUser){
+                  Navigator.of(context).push(MaterialPageRoute(
+                      builder: (ctx) =>
+                          EachWorkerPage(worker: workersByRatings[idx])));
+                }
+
               },
               child: Stack(
                 children: [
@@ -940,584 +948,892 @@ class _HomePageState extends State<HomePage> {
       }
     }), builder: (context, states) {
       return Drawer(
+
         width: 300.w,
         backgroundColor: MyStyles.c1,
-        child: SingleChildScrollView(
-          child: SizedBox(
-            height: 800.h,
-            child: Center(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: [
-                    Container(
-                      height: 340.h,
-                      decoration: BoxDecoration(
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black87,
-                            blurRadius: 8,
-                            offset: Offset(3, 6), // Shadow position
+        child: SizedBox(
+          height: 800.h,
+          child: SingleChildScrollView(
+
+            child: Column(
+
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                Container(
+                  height: isGuestUser?200.h:340.h,
+                  decoration: BoxDecoration(
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black87,
+                        blurRadius: 8,
+                        offset: Offset(3, 6), // Shadow position
+                      ),
+                    ],
+                    image: const DecorationImage(
+                      image: AssetImage('assets/images/back.jpg'),
+                      fit: BoxFit.cover,
+                    ),
+                    borderRadius: BorderRadius.only(
+                      bottomLeft: Radius.circular(40.r),
+                      bottomRight: Radius.circular(40.r),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: 35.h,
+                      ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if(!isGuestUser)
+                              if (userModel!.wasCustomer)
+                                SizedBox(
+                                  height: 40.h,
+                                ),
+                              SizedBox(
+                                height: 5.h,
+                              ),
+
+
+                              buildUserRowData(
+                                  isGuestUser?'زائر':userModel!.name, Icons.person, 30),
+                              SizedBox(height: 9.h),
+                              if(!isGuestUser)
+                              if (userModel!.wasCustomer)
+                                SizedBox(
+                                  height: 10.h,
+                                ),
+
+                              buildUserRowData(
+                                  isGuestUser?'لا يوجد ': userModel!.phone, Icons.phone, 12),
+                              SizedBox(
+                                height: 2.h,
+                              ),
+
+                              if (!wasCustomer())
+                                buildUserRowData(
+                                  isGuestUser?'لا توجد خدمات ':  userModel!.services.join(' * '),
+                                  Icons.home_repair_service_sharp,
+                                  12,
+                                ),
+                              SizedBox(
+                                height: 2.h,
+                              ),
+
+                              if (!wasCustomer())
+                                Row(
+                                  children: [
+                                    Text(
+                                      isGuestUser?'':  'ريال \\ الساعه',
+                                      style: MyStyles.textsmall,
+                                    ),
+                                    Text(
+                                      isGuestUser?'لا يوجد سعر بالساعة للزائر  ': userModel!.hourlyRate,
+                                      style: MyStyles.textsmall,
+                                    ),
+                                    Icon(
+                                      Icons.attach_money_outlined,
+                                      size: 20.r,
+                                      color: Colors.blueGrey,
+                                    )
+                                  ],
+                                ),
+                            ],
+                          ),
+                          SizedBox(
+                            width: 10.w,
+                          ),
+
+                          if(isGuestUser)
+                            CircleAvatar(
+                              backgroundColor: Colors.white10,
+                              radius: 40.r,
+                              child: Icon(
+                                Icons.person,
+                                size: 40.r,
+                                color: Colors.orange,
+                              ),
+                            ),
+                          if(!isGuestUser)
+                          Stack(
+                            children: [
+                              if (wasUploadingImage == false)
+                                Positioned(
+                                  bottom: 1.h,
+                                  child: InkWell(
+                                    onTap: () async {
+                                      wasUploadingImage = true;
+                                      setState(() {});
+                                      await BlocProvider.of<UsersCubit>(
+                                              context)
+                                          .updateProfileImageUrl()
+                                          .onError((e, s) async {
+                                        wasUploadingImage = false;
+                                        setState(() {});
+                                      });
+                                      wasUploadingImage = false;
+                                      setState(() {});
+                                    },
+                                    child: CircleAvatar(
+                                      backgroundColor: Colors.black87,
+                                      radius: 20.r,
+                                      child: Icon(
+                                        Icons.add_a_photo,
+                                        size: 25.r,
+                                        color: Colors.orange,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (wasUploadingImage)
+                                const Center(
+                                  child: CircularProgressIndicator(
+                                    color: Colors.deepOrangeAccent,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          SizedBox(
+                            width: 5.w,
                           ),
                         ],
-                        image: const DecorationImage(
-                          image: AssetImage('assets/images/back.jpg'),
-                          fit: BoxFit.cover,
-                        ),
-                        borderRadius: BorderRadius.only(
-                          bottomLeft: Radius.circular(40.r),
-                          bottomRight: Radius.circular(40.r),
-                        ),
                       ),
-                      child: Column(
-                        children: [
-                          SizedBox(
-                            height: 35.h,
+                      SizedBox(
+                        height: 10.h,
+                      ),
+                      if(!isGuestUser)
+                      if (!wasCustomer())
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(20.r),
+                                bottom: Radius.circular(20.r)),
+                            color: Colors.black26,
                           ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.end,
+                          height: 135.h,
+                          width: 330.w,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              Column(
-                                mainAxisAlignment: MainAxisAlignment.start,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  if (userModel!.wasCustomer)
-                                    SizedBox(
-                                      height: 40.h,
-                                    ),
-                                  SizedBox(
-                                    height: 5.h,
-                                  ),
-                                  buildUserRowData(
-                                      userModel!.name, Icons.person, 15),
-                                  SizedBox(height: 9.h),
-                                  if (userModel!.wasCustomer)
-                                    SizedBox(
-                                      height: 10.h,
-                                    ),
-                                  buildUserRowData(
-                                      userModel!.phone, Icons.phone, 12),
-                                  SizedBox(
-                                    height: 2.h,
-                                  ),
-                                  if (!wasCustomer())
-                                    buildUserRowData(
-                                      userModel!.services.join(' * '),
-                                      Icons.home_repair_service_sharp,
-                                      12,
-                                    ),
-                                  SizedBox(
-                                    height: 2.h,
-                                  ),
-                                  if (!wasCustomer())
-                                    Row(
-                                      children: [
-                                        Text(
-                                          'ريال \\ الساعه',
-                                          style: MyStyles.textsmall,
-                                        ),
-                                        Text(
-                                          userModel!.hourlyRate,
-                                          style: MyStyles.textsmall,
-                                        ),
-                                        Icon(
-                                          Icons.attach_money_outlined,
-                                          size: 20.r,
-                                          color: Colors.blueGrey,
-                                        )
-                                      ],
-                                    ),
-                                ],
+                              Text(
+                                ' .... نبذة عني ....',
+                                style: MyStyles.textsmall.copyWith(
+                                    color: Colors.white, fontSize: 12.r),
                               ),
                               SizedBox(
-                                width: 10.w,
-                              ),
-                              Stack(
-                                children: [
-                                  Container(
-                                    margin: EdgeInsets.all(5.r),
-                                    height: 90.h,
-                                    width: 90.w,
-                                    clipBehavior: Clip.antiAliasWithSaveLayer,
-                                    decoration: const BoxDecoration(
-                                      color: Colors.black54,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: userModel!.imageUrl.isEmpty
-                                        ? Image.asset(
-                                            userModel!.wasCustomer
-                                                ? 'assets/images/owner1.png'
-                                                : 'assets/images/const.png',
-                                            fit: BoxFit.contain,
-                                          )
-                                        : Image.network(
-                                            userModel!.imageUrl,
-                                            fit: BoxFit.contain,
-                                          ),
-                                  ),
-                                  if (wasUploadingImage == false)
-                                    Positioned(
-                                      bottom: 1.h,
-                                      child: InkWell(
-                                        onTap: () async {
-                                          wasUploadingImage = true;
-                                          setState(() {});
-                                          await BlocProvider.of<UsersCubit>(
-                                                  context)
-                                              .updateProfileImageUrl()
-                                              .onError((e, s) async {
-                                            wasUploadingImage = false;
-                                            setState(() {});
-                                          });
-                                          wasUploadingImage = false;
-                                          setState(() {});
-                                        },
-                                        child: CircleAvatar(
-                                          backgroundColor: Colors.black87,
-                                          radius: 20.r,
-                                          child: Icon(
-                                            Icons.add_a_photo,
-                                            size: 25.r,
-                                            color: Colors.orange,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (wasUploadingImage)
-                                    const Center(
-                                      child: CircularProgressIndicator(
-                                        color: Colors.deepOrangeAccent,
-                                      ),
-                                    ),
-                                ],
+                                height: 5.h,
                               ),
                               SizedBox(
-                                width: 5.w,
+                                width: 280.w,
+                                height: 100.h,
+                                child: SingleChildScrollView(
+                                  child: Text(
+                                    userModel!.aboutMe.isEmpty
+                                        ? 'قم بأضافه نبذه عنك لكي تصل إلي أصحاب العمل'
+                                        : userModel!.aboutMe,
+                                    style: MyStyles.textsmall.copyWith(
+                                        color: Colors.white,
+                                        fontSize: 12.r),
+                                    textAlign: TextAlign.center,
+                                    textDirection: TextDirection.rtl,
+                                  ),
+                                ),
                               ),
                             ],
+                          ),
+                        ),
+                      if(!isGuestUser)
+                      if (wasCustomer())
+                        SizedBox(
+                          height: 125.h,
+                        ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  height:isGuestUser?180.h: 30.h,
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black87,
+                        blurRadius: 8,
+                        offset: Offset(3, 6), // Shadow position
+                      ),
+                    ],
+                    image: const DecorationImage(
+                      image: AssetImage('assets/images/back.jpg'),
+                      fit: BoxFit.cover,
+                    ),
+                    borderRadius: BorderRadius.only(
+                      topRight: Radius.circular(40.r),
+                      topLeft: Radius.circular(40.r),
+                    ),
+                  ),
+                  child: Container(
+                    width: 350.w,
+                    padding:
+                        EdgeInsets.only(left: 3.w, right: 1.w, top: 20.h),
+                    constraints: BoxConstraints(
+                      minHeight: 435.h,
+                    ),
+                    child: SingleChildScrollView(
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if(!isGuestUser)
+                          if (!wasCustomer()) buildCommissonColum(),
+                          SizedBox(
+                            height: 5.h,
+                          ),
+                          if(!isGuestUser)
+                          buildAnimatedColum(
+                            icon: Icons.drive_file_rename_outline,
+                            fieldBool: openUpdateNameBar,
+                            onTap: () {
+                              openUpdateNameBar =
+                                  openUpdateNameBar == false ? true : false;
+                              setTheState();
+                            },
+                            height: 140.h,
+                            text: 'عدل الأسم من هنا',
+                            controller: nameController,
+                            hint: 'الأسم الجديد هنا',
+                            column: Column(
+                              children: [
+                                if (wasUpdatingName == false)
+                                  buildDrawerButton(
+                                    text: 'تعديل الأسم',
+                                    icon: (Icons.edit),
+                                    width: 140.w,
+                                    onTap: () async {
+                                      if (nameController.text.length < 3) {
+                                        showToast(
+                                          'يجب ان لا يقل الأسم عن 3 أحرف',
+                                          position: StyledToastPosition.top,
+                                          context: context,
+                                          backgroundColor: Colors.red,
+                                          duration:
+                                              const Duration(seconds: 3),
+                                        );
+                                      } else {
+                                        wasUpdatingName = true;
+                                        setState(() {});
+                                        await BlocProvider.of<UsersCubit>(
+                                                context)
+                                            .updateNameFromCubit(
+                                                context: context,
+                                                name: nameController.text,
+                                                phone: widget.phone);
+                                        userName = nameController.text;
+                                        nameController.clear();
+                                        wasUpdatingName = false;
+                                        setState(() {});
+                                      }
+                                    },
+                                  ),
+                                if (wasUpdatingName)
+                                  const CircularProgressIndicator(
+                                    color: Colors.orange,
+                                  ),
+                              ],
+                            ),
                           ),
                           SizedBox(
                             height: 10.h,
                           ),
-                          if (!wasCustomer())
-                            Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(20.r),
-                                    bottom: Radius.circular(20.r)),
-                                color: Colors.black26,
-                              ),
-                              height: 135.h,
-                              width: 330.w,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
+
+                          if (isGuestUser||userModel!.wasCustomer)
+                            buildAnimatedColum(
+                              fieldBool: openAskForServiceBar,
+                              onTap: () {
+                                openAskForServiceBar =
+                                    openAskForServiceBar == true
+                                        ? false
+                                        : true;
+                                setState(() {});
+                              },
+                              text:
+                                  'ماذا تريد ؟ (أطلب تنفيذ خدمة أو مشروع) ',
+                              height: 190.h,
+                              fieldHeight: 100.h,
+                              maxLines: 5,
+                              hint: 'تفاصيل الخدمة ....',
+                              controller: askForServiceController,
+                              column: Column(
                                 children: [
-                                  Text(
-                                    ' .... نبذة عني ....',
-                                    style: MyStyles.textsmall.copyWith(
-                                        color: Colors.white, fontSize: 12.r),
-                                  ),
-                                  SizedBox(
-                                    height: 5.h,
-                                  ),
-                                  SizedBox(
-                                    width: 280.w,
-                                    height: 100.h,
-                                    child: SingleChildScrollView(
-                                      child: Text(
-                                        userModel!.aboutMe.isEmpty
-                                            ? 'قم بأضافه نبذه عنك لكي تصل إلي أصحاب العمل'
-                                            : userModel!.aboutMe,
-                                        style: MyStyles.textsmall.copyWith(
-                                            color: Colors.white,
-                                            fontSize: 12.r),
-                                        textAlign: TextAlign.center,
-                                        textDirection: TextDirection.rtl,
+                                  if (wasUploadingAskedService == false)
+                                    buildDrawerButton(
+                                        width: 200.w,
+                                        text: 'أنشر طلبك',
+                                        icon: Icons.share,
+                                        onTap: () async {
+                                          if (askForServiceController.text
+                                                  .split(' ')
+                                                  .length <
+                                              3) {
+                                            showAlertToast(
+                                                'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات',
+                                                context);
+                                          } else {
+                                            AskedService askedService =
+                                                AskedService(
+                                                    customerName: isGuestUser?'زائر':
+                                                        userModel!.name,
+                                                    customerImageUrl:
+                                                    isGuestUser?'': userModel!.imageUrl,
+                                                    customerPhone:
+                                                    isGuestUser?'0000':userModel!.phone,
+                                                    serviceDetails:
+                                                    askForServiceController
+                                                            .text,
+                                                    location:
+                                                    isGuestUser?'': userModel!.location,
+                                                    date: DateTime.now()
+                                                        .toString());
+                                            wasUploadingAskedService = true;
+                                            setState(() {});
+                                            await usersCubit
+                                                .uploadAskedService(
+                                                    askedService, context);
+                                            wasUploadingAskedService =
+                                                false;
+                                            askForServiceController.clear();
+                                            openAskForServiceBar = false;
+                                            setState(() {});
+                                            sendNotification();
+                                          }
+                                        }),
+                                  if (wasUploadingAskedService == true)
+                                    SizedBox(
+                                      height: 40.h,
+                                      width: 40.w,
+                                      child:
+                                          const CircularProgressIndicator(
+                                        color: Colors.white,
                                       ),
                                     ),
-                                  ),
                                 ],
                               ),
+                              icon: Icons.home_repair_service,
                             ),
-                          if (wasCustomer())
-                            SizedBox(
-                              height: 125.h,
-                            ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      height: 30.h,
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black87,
-                            blurRadius: 8,
-                            offset: Offset(3, 6), // Shadow position
-                          ),
-                        ],
-                        image: const DecorationImage(
-                          image: AssetImage('assets/images/back.jpg'),
-                          fit: BoxFit.cover,
-                        ),
-                        borderRadius: BorderRadius.only(
-                          topRight: Radius.circular(40.r),
-                          topLeft: Radius.circular(40.r),
-                        ),
-                      ),
-                      child: Container(
-                        width: 350.w,
-                        padding:
-                            EdgeInsets.only(left: 3.w, right: 1.w, top: 20.h),
-                        constraints: BoxConstraints(
-                          minHeight: 435.h,
-                        ),
-                        child: SingleChildScrollView(
-                          physics: const NeverScrollableScrollPhysics(),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              if (!wasCustomer()) buildCommissonColum(),
-                              SizedBox(
-                                height: 5.h,
-                              ),
-                              buildAnimatedColum(
-                                icon: Icons.drive_file_rename_outline,
-                                fieldBool: openUpdateNameBar,
+                          if(!isGuestUser)
+                          if (!wasCustomer())
+                            buildAnimatedColum(
+                                icon: Icons.home_repair_service,
+                                fieldBool: openUpdateServiceBar,
                                 onTap: () {
-                                  openUpdateNameBar =
-                                      openUpdateNameBar == false ? true : false;
+                                  openUpdateServiceBar =
+                                      openUpdateServiceBar == false
+                                          ? true
+                                          : false;
                                   setTheState();
                                 },
-                                height: 140.h,
-                                text: 'عدل الأسم من هنا',
-                                controller: nameController,
-                                hint: 'الأسم الجديد هنا',
+                                text: 'أضف خدمة جديدة',
+                                height: 150.h,
+                                hint: ' أسم الخدمة هنا ......',
+                                controller: serviceController,
                                 column: Column(
                                   children: [
-                                    if (wasUpdatingName == false)
+                                    SizedBox(
+                                      width: 10.w,
+                                    ),
+                                    if (wasAddingService == false)
                                       buildDrawerButton(
-                                        text: 'تعديل الأسم',
-                                        icon: (Icons.edit),
+                                        text: 'إضافه خدمه ',
+                                        icon: (Icons.design_services),
                                         width: 140.w,
                                         onTap: () async {
-                                          if (nameController.text.length < 3) {
-                                            showToast(
-                                              'يجب ان لا يقل الأسم عن 3 أحرف',
-                                              position: StyledToastPosition.top,
-                                              context: context,
-                                              backgroundColor: Colors.red,
-                                              duration:
-                                                  const Duration(seconds: 3),
-                                            );
+                                          if (userModel!.services.length >=
+                                              10) {
+                                            showAlertToast(
+                                                'لا يمكن إضافه كثر من 10 خدمات',
+                                                context);
                                           } else {
-                                            wasUpdatingName = true;
-                                            setState(() {});
-                                            await BlocProvider.of<UsersCubit>(
-                                                    context)
-                                                .updateNameFromCubit(
-                                                    context: context,
-                                                    name: nameController.text,
-                                                    phone: widget.phone);
-                                            userName = nameController.text;
-                                            nameController.clear();
-                                            wasUpdatingName = false;
-                                            setState(() {});
+                                            if (serviceController
+                                                    .text.length <
+                                                3) {
+                                              showToast(
+                                                'يجب ان لا تقل عدد الحروف عن 3 أحرف',
+                                                position:
+                                                    StyledToastPosition.top,
+                                                context: context,
+                                                backgroundColor: Colors.red,
+                                                duration: const Duration(
+                                                    seconds: 3),
+                                              );
+                                            } else {
+                                              wasAddingService = true;
+                                              setState(() {});
+                                              await BlocProvider.of<
+                                                      UsersCubit>(context)
+                                                  .addNewService(
+                                                      service:
+                                                          serviceController
+                                                              .text
+                                                              .trim(),
+                                                      context: context);
+                                              serviceController.clear();
+                                              wasAddingService = false;
+                                              setState(() {});
+                                              sendNotification();
+                                            }
                                           }
                                         },
                                       ),
-                                    if (wasUpdatingName)
+                                    if (wasAddingService)
                                       const CircularProgressIndicator(
                                         color: Colors.orange,
                                       ),
+                                    SizedBox(
+                                      height: 10.h,
+                                    ),
                                   ],
-                                ),
-                              ),
-                              SizedBox(
-                                height: 10.h,
-                              ),
-                              if (userModel!.wasCustomer)
-                                buildAnimatedColum(
-                                  fieldBool: openAskForServiceBar,
+                                )),
+                          SizedBox(
+                            height: 10.h,
+                          ),
+                          if(!isGuestUser)
+                          if (!wasCustomer())
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                InkWell(
                                   onTap: () {
-                                    openAskForServiceBar =
-                                        openAskForServiceBar == true
+                                    showUserServices =
+                                        showUserServices == true
                                             ? false
                                             : true;
                                     setState(() {});
                                   },
-                                  text:
-                                      'ماذا تريد ؟ (أطلب تنفيذ خدمة أو مشروع) ',
-                                  height: 190.h,
-                                  fieldHeight: 100.h,
-                                  maxLines: 5,
-                                  hint: 'تفاصيل الخدمة ....',
-                                  controller: askForServiceController,
-                                  column: Column(
-                                    children: [
-                                      if (wasUploadingAskedService == false)
-                                        buildDrawerButton(
-                                            width: 200.w,
-                                            text: 'أنشر طلبك',
-                                            icon: Icons.share,
-                                            onTap: () async {
-                                              if (askForServiceController.text
-                                                      .split(' ')
-                                                      .length <
-                                                  3) {
-                                                showAlertToast(
-                                                    'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات',
-                                                    context);
-                                              } else {
-                                                AskedService askedService =
-                                                    AskedService(
-                                                        customerName:
-                                                            userModel!.name,
-                                                        customerImageUrl:
-                                                            userModel!.imageUrl,
-                                                        customerPhone:
-                                                            userModel!.phone,
-                                                        serviceDetails:
-                                                            askForServiceController
-                                                                .text,
-                                                        location:
-                                                            userModel!.location,
-                                                        date: DateTime.now()
-                                                            .toString());
-                                                wasUploadingAskedService = true;
-                                                setState(() {});
-                                                await usersCubit
-                                                    .uploadAskedService(
-                                                        askedService, context);
-                                                wasUploadingAskedService =
-                                                    false;
-                                                askForServiceController.clear();
-                                                openAskForServiceBar = false;
-                                                setState(() {});
-                                                sendNotification();
-                                              }
-                                            }),
-                                      if (wasUploadingAskedService == true)
-                                        SizedBox(
-                                          height: 40.h,
-                                          width: 40.w,
-                                          child:
-                                              const CircularProgressIndicator(
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                    ],
+                                  child: Icon(
+                                    Icons.arrow_drop_down,
+                                    size: 30.r,
+                                    color: Colors.white,
                                   ),
-                                  icon: Icons.home_repair_service,
                                 ),
-                              if (!wasCustomer())
-                                buildAnimatedColum(
-                                    icon: Icons.home_repair_service,
-                                    fieldBool: openUpdateServiceBar,
-                                    onTap: () {
-                                      openUpdateServiceBar =
-                                          openUpdateServiceBar == false
-                                              ? true
-                                              : false;
-                                      setTheState();
-                                    },
-                                    text: 'أضف خدمة جديدة',
-                                    height: 150.h,
-                                    hint: ' أسم الخدمة هنا ......',
-                                    controller: serviceController,
-                                    column: Column(
+                                Text(
+                                  'حذف خدمة',
+                                  style: MyStyles.textsmall
+                                      .copyWith(fontSize: 12.r),
+                                ),
+                                SizedBox(
+                                  width: 5.w,
+                                ),
+                                Icon(
+                                  Icons.delete_sweep_outlined,
+                                  size: 27.r,
+                                  color: Colors.white,
+                                )
+                              ],
+                            ),
+                          AnimatedContainer(
+                            width: 280,
+                            height: showUserServices ? 170.h : 0,
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(10.r),
+                            ),
+                            padding: EdgeInsets.all(10.r),
+                            duration: const Duration(
+                              milliseconds: 700,
+                            ),
+                            child: ListView.separated(
+                                separatorBuilder: (ctx, idx) => SizedBox(
+                                      height: 10.h,
+                                    ),
+                                itemCount: userModel==null?0:userModel!.services.length,
+                                padding: EdgeInsets.zero,
+                                itemBuilder: (ctx, idx) => Row(
                                       children: [
                                         SizedBox(
-                                          width: 10.w,
+                                          width: 3.w,
                                         ),
-                                        if (wasAddingService == false)
-                                          buildDrawerButton(
-                                            text: 'إضافه خدمه ',
-                                            icon: (Icons.design_services),
-                                            width: 140.w,
-                                            onTap: () async {
-                                              if (userModel!.services.length >=
-                                                  10) {
-                                                showAlertToast(
-                                                    'لا يمكن إضافه كثر من 10 خدمات',
-                                                    context);
-                                              } else {
-                                                if (serviceController
-                                                        .text.length <
-                                                    3) {
-                                                  showToast(
-                                                    'يجب ان لا تقل عدد الحروف عن 3 أحرف',
-                                                    position:
-                                                        StyledToastPosition.top,
-                                                    context: context,
-                                                    backgroundColor: Colors.red,
-                                                    duration: const Duration(
-                                                        seconds: 3),
-                                                  );
-                                                } else {
-                                                  wasAddingService = true;
-                                                  setState(() {});
-                                                  await BlocProvider.of<
-                                                          UsersCubit>(context)
-                                                      .addNewService(
-                                                          service:
-                                                              serviceController
-                                                                  .text
-                                                                  .trim(),
-                                                          context: context);
-                                                  serviceController.clear();
-                                                  wasAddingService = false;
-                                                  setState(() {});
-                                                  sendNotification();
-                                                }
-                                              }
+                                        InkWell(
+                                            onTap: () {
+                                              usersCubit.removeUserService(
+                                                  userModel!.services[idx]);
+                                              userModel!.services
+                                                  .removeWhere((e) =>
+                                                      e ==
+                                                      userModel!
+                                                          .services[idx]);
+                                              setState(() {});
                                             },
-                                          ),
-                                        if (wasAddingService)
-                                          const CircularProgressIndicator(
-                                            color: Colors.orange,
-                                          ),
-                                        SizedBox(
-                                          height: 10.h,
+                                            child: Icon(
+                                              Icons.delete,
+                                              size: 30.r,
+                                              color: Colors.red,
+                                            )),
+                                        const Expanded(child: SizedBox()),
+                                        Text(
+                                          userModel!.services[idx],
+                                          style: MyStyles.textsmall,
                                         ),
+                                        SizedBox(
+                                          width: 7.w,
+                                        ),
+                                        Icon(
+                                          Icons.circle,
+                                          size: 14.r,
+                                          color: Colors.white,
+                                        ),
+                                        SizedBox(
+                                          width: 2.w,
+                                        )
                                       ],
                                     )),
-                              SizedBox(
-                                height: 10.h,
-                              ),
-                              if (!wasCustomer())
+                          ),
+                          SizedBox(
+                            height: 10.h,
+                          ),
+                          buildAnimatedColum(
+                            icon: Icons.sell,
+                            fieldBool: openUpdateGoodBar,
+                            onTap: () {
+                              openUpdateGoodBar =
+                                  openUpdateGoodBar == false ? true : false;
+                              setTheState();
+                            },
+                            text: 'إضافه سلعة للبيع',
+                            height: 320.h,
+                            hint: 'إسم السلعة هنا بأختصار...',
+                            controller: goodNameController,
+                            column: Column(
+                              children: [
+                                CustomField(
+                                    height: 40.h,
+                                    width: 260.w,
+                                    controller: goodPriceController,
+                                    keyType: TextInputType.phone,
+                                    hint: 'سعر السلعه',
+                                    onTap: () {
+                                      adjustCursor(
+                                          goodPriceController, setState);
+                                    }),
+                                SizedBox(
+                                  height: 10.h,
+                                ),
+                                if (!wasUploadingImage)
+                                  SizedBox(
+                                      width: 260.w,
+                                      child: ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  Colors.orange),
+                                          onPressed: () async {
+
+                                            try{
+                                              wasUploadingImage = true;
+                                              setState(() {});
+                                              File? file;
+                                              ImagePicker picker =
+                                              ImagePicker();
+                                              XFile? xFile =
+                                              await picker.pickImage(
+                                                  source: ImageSource
+                                                      .gallery);
+                                              if (xFile != null) {
+                                                String imageName =
+                                                path.basename(xFile.path);
+                                                file = File(xFile.path);
+                                                goodImageUrl =
+                                                await BlocProvider.of<
+                                                    UsersCubit>(
+                                                    context)
+                                                    .uploadImage(
+                                                    file, imageName);
+                                              }
+                                              wasUploadingImage = false;
+                                              setState(() {});
+                                            }catch(e){
+                                              print(e);
+                                            }
+
+
+                                          },
+                                          child: Text(
+                                            'أرفق صوره للسلعه',
+                                            style: TextStyle(
+                                                fontSize: 12.r,
+                                                color: Colors.black),
+                                          ))),
+                                if (wasUploadingImage)
+                                  LinearProgressIndicator(
+                                    color: MyStyles.c1,
+                                  ),
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
                                   children: [
-                                    InkWell(
-                                      onTap: () {
-                                        showUserServices =
-                                            showUserServices == true
-                                                ? false
-                                                : true;
-                                        setState(() {});
-                                      },
-                                      child: Icon(
-                                        Icons.arrow_drop_down,
-                                        size: 30.r,
-                                        color: Colors.white,
-                                      ),
-                                    ),
                                     Text(
-                                      'حذف خدمة',
+                                      'هل السلعة هي معدات ثقيلة للتأجير ؟',
                                       style: MyStyles.textsmall
-                                          .copyWith(fontSize: 12.r),
+                                          .copyWith(fontSize: 10.r),
                                     ),
                                     SizedBox(
-                                      width: 5.w,
+                                      height: 10.h,
                                     ),
-                                    Icon(
-                                      Icons.delete_sweep_outlined,
-                                      size: 27.r,
-                                      color: Colors.white,
-                                    )
+                                    Transform.rotate(
+                                      angle: pi,
+                                      child: FittedBox(
+                                        child: Switch(
+                                            materialTapTargetSize:
+                                                MaterialTapTargetSize
+                                                    .shrinkWrap,
+                                            activeColor: Colors.white,
+                                            value: wasLargeEquipment,
+                                            onChanged: (val) {
+                                              wasLargeEquipment = val;
+                                              setState(() {});
+                                            }),
+                                      ),
+                                    ),
                                   ],
                                 ),
-                              AnimatedContainer(
-                                width: 280,
-                                height: showUserServices ? 170.h : 0,
-                                decoration: BoxDecoration(
-                                  color: Colors.black54,
-                                  borderRadius: BorderRadius.circular(10.r),
-                                ),
-                                padding: EdgeInsets.all(10.r),
-                                duration: const Duration(
-                                  milliseconds: 700,
-                                ),
-                                child: ListView.separated(
-                                    separatorBuilder: (ctx, idx) => SizedBox(
-                                          height: 10.h,
-                                        ),
-                                    itemCount: userModel!.services.length,
-                                    padding: EdgeInsets.zero,
-                                    itemBuilder: (ctx, idx) => Row(
-                                          children: [
-                                            SizedBox(
-                                              width: 3.w,
-                                            ),
-                                            InkWell(
-                                                onTap: () {
-                                                  usersCubit.removeUserService(
-                                                      userModel!.services[idx]);
-                                                  userModel!.services
-                                                      .removeWhere((e) =>
-                                                          e ==
-                                                          userModel!
-                                                              .services[idx]);
-                                                  setState(() {});
-                                                },
-                                                child: Icon(
-                                                  Icons.delete,
-                                                  size: 30.r,
-                                                  color: Colors.red,
-                                                )),
-                                            const Expanded(child: SizedBox()),
-                                            Text(
-                                              userModel!.services[idx],
-                                              style: MyStyles.textsmall,
-                                            ),
-                                            SizedBox(
-                                              width: 7.w,
-                                            ),
-                                            Icon(
-                                              Icons.circle,
-                                              size: 14.r,
-                                              color: Colors.white,
-                                            ),
-                                            SizedBox(
-                                              width: 2.w,
-                                            )
-                                          ],
-                                        )),
+                                if (!wasUploadingImage)
+                                  ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.orange),
+                                      onPressed: () async {
+                                        wasUploadingImage = true;
+                                        setState(() {});
+                                        if (goodImageUrl.isEmpty ||
+                                            goodPriceController
+                                                .text.isEmpty ||
+                                            goodNameController
+                                                .text.isEmpty) {
+                                          showToast(
+                                              'يجب إضافه صوره للسلعه وعدم ترك أي الحقول فارغه',
+                                              context: context,
+                                              backgroundColor:
+                                                  Colors.redAccent,
+                                              position:
+                                                  StyledToastPosition.top);
+                                        } else {
+                                          GoodModel goodModel = GoodModel(
+                                              wasLargeEquipment:
+                                                  wasLargeEquipment,
+                                              location: userModel!.location,
+                                              name: goodNameController.text
+                                                  .trim(),
+                                              date:
+                                                  DateTime.now().toString(),
+                                              phone: isGuestUser ?'0000':userModel!.phone,
+                                              comment: 'comment',
+                                              user:isGuestUser ?'زائر': userModel!.name,
+                                              price:
+                                                  goodPriceController.text,
+                                              imagesUrl: goodImageUrl);
+                                          await BlocProvider.of<UsersCubit>(
+                                                  context)
+                                              .addNewGoodFromCubit2(
+                                                  goodModel, context);
+                                          goodNameController.clear();
+                                          goodPriceController.clear();
+                                          showCommissonPromise(true, 10);
+                                        }
+                                        wasUploadingImage = false;
+                                        setState(() {});
+                                      },
+                                      child: Text(
+                                        'إضافه ...',
+                                        style: TextStyle(
+                                            fontSize: 12.r,
+                                            color: Colors.black),
+                                      )),
+                              ],
+                            ),
+                          ),
+                          if(!isGuestUser)
+                          if (!wasCustomer())
+                            SizedBox(
+                              height: 10.h,
+                            ),
+                          if(!isGuestUser)
+                          if (!wasCustomer())
+                            buildAnimatedColum(
+                              keyType: TextInputType.phone,
+                              icon: Icons.attach_money_rounded,
+                              fieldBool: openUpdateHourEateBar,
+                              onTap: () {
+                                openUpdateHourEateBar =
+                                    openUpdateHourEateBar == false
+                                        ? true
+                                        : false;
+                                setTheState();
+                              },
+                              text: 'إضافة و تعديل سعر ساعة العمل',
+                              height: 150.h,
+                              hint: ' سعر ساعة العمل هنا ....',
+                              controller: hourRateController,
+                              column: Column(
+                                children: [
+                                  SizedBox(
+                                    width: 10.w,
+                                  ),
+                                  SizedBox(
+                                    width: 230.w,
+                                    child: buildDrawerButton(
+                                        text: 'تعديل سعر ساعة العمل ',
+                                        icon: Icons.attach_money,
+                                        onTap: () {
+                                          if (hourRateController
+                                              .text.isEmpty) {
+                                            showAlertToast(
+                                                'يجب إضافه سعر للساعه',
+                                                context);
+                                          } else {
+                                            wasUpdatingHourRate = true;
+                                            setState(() {});
+                                            BlocProvider.of<UsersCubit>(
+                                                    context)
+                                                .updateHourRateFormCubit(
+                                                    context: context,
+                                                    rate:
+                                                        ' ${hourRateController.text}   ');
+                                            wasUpdatingHourRate = false;
+                                            showDoneToast(
+                                                'تم التعديل بنجاح',
+                                                context);
+                                            hourRateController.clear();
+                                            setState(() {});
+                                          }
+                                        }),
+                                  ),
+                                ],
                               ),
-                              SizedBox(
-                                height: 10.h,
-                              ),
-                              buildAnimatedColum(
-                                icon: Icons.sell,
-                                fieldBool: openUpdateGoodBar,
+                            ),
+                          if(!isGuestUser)
+                          if (!wasCustomer())
+                            buildAnimatedColum(
+                                icon: Icons.my_library_books,
+                                fieldBool: openUpdateAboutMeBar,
                                 onTap: () {
-                                  openUpdateGoodBar =
-                                      openUpdateGoodBar == false ? true : false;
+                                  openUpdateAboutMeBar =
+                                      openUpdateAboutMeBar == false
+                                          ? true
+                                          : false;
                                   setTheState();
                                 },
-                                text: 'إضافه سلعة للبيع',
-                                height: 320.h,
-                                hint: 'إسم السلعة هنا بأختصار...',
-                                controller: goodNameController,
+                                text: 'نبذة عن نفسك',
+                                height: 150.h,
+                                hint: ' 30 كلمه...',
+                                controller: aboutMeController,
+                                column: Column(
+                                  children: [
+                                    SizedBox(
+                                      height: 10.h,
+                                    ),
+                                    buildDrawerButton(
+                                        width: 270.w,
+                                        text: 'إضغط هنا لإضافه النبذه',
+                                        icon: Icons.work,
+                                        onTap: () async {
+                                          if (aboutMeController
+                                              .text.isEmpty) {
+                                            showAlertToast(
+                                                'برجاء ملئ الحقل الخاص بالنبذه الشخصيه',
+                                                context);
+                                          } else {
+                                            if (aboutMeController.text
+                                                    .split(' ')
+                                                    .length >
+                                                40) {
+                                              showAlertToast(
+                                                  'يجب أن لا يتعدي عدد الكلمات 40 كلمه',
+                                                  context);
+                                            } else {
+                                              wasUpdatingAboutMe = true;
+                                              setTheState();
+                                              await BlocProvider.of<
+                                                      UsersCubit>(context)
+                                                  .updateUserAboutMe(
+                                                      aboutMeController
+                                                          .text,
+                                                      context);
+                                              wasUpdatingAboutMe = false;
+                                              aboutMeController.clear();
+                                              setTheState();
+                                            }
+                                          }
+                                        }),
+                                  ],
+                                )),
+                          if (!wasCustomer())
+                            if(!isGuestUser)
+                            buildAnimatedColum(
+                                icon: Icons.construction,
+                                fieldBool: openUpdateAddJobsDoneBar,
+                                onTap: () {
+                                  openUpdateAddJobsDoneBar =
+                                      openUpdateAddJobsDoneBar == false
+                                          ? true
+                                          : false;
+                                  setTheState();
+                                },
+                                text: ' أضافة مشاريعك وخبراتك السابقة',
+                                height: 380.h,
+                                hint: 'أسم المشروع......',
+                                controller: projectNameController,
                                 column: Column(
                                   children: [
                                     CustomField(
-                                        height: 40.h,
                                         width: 260.w,
-                                        controller: goodPriceController,
-                                        keyType: TextInputType.phone,
-                                        hint: 'سعر السلعه',
+                                        height: 200.h,
+                                        maxLines: 10,
+                                        controller:
+                                            projectCommentController,
+                                        hint:
+                                            'أضف تفاصيل أكثر عن المشروع......',
                                         onTap: () {
                                           adjustCursor(
-                                              goodPriceController, setState);
+                                              projectCommentController,
+                                              setState);
                                         }),
                                     SizedBox(
                                       height: 10.h,
                                     ),
-                                    if (!wasUploadingImage)
-                                      SizedBox(
-                                          width: 260.w,
-                                          child: ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                  backgroundColor:
-                                                      Colors.orange),
+                                    if (!wasUloadingProjectImage)
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 20.r,
+                                            backgroundColor: Colors.black45,
+                                            backgroundImage: projectImageUrl
+                                                    .isEmpty
+                                                ? const AssetImage(
+                                                        'assets/images/back.jpg')
+                                                    as ImageProvider
+                                                : NetworkImage(
+                                                    projectImageUrl),
+                                          ),
+                                          SizedBox(
+                                            width: 7.w,
+                                          ),
+                                          SizedBox(
+                                            width: 200.w,
+                                            height: 30.h,
+                                            child: ElevatedButton(
+                                              style:
+                                                  ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    Colors.orange,
+                                              ),
                                               onPressed: () async {
-                                                wasUploadingImage = true;
-                                                setState(() {});
+                                                wasUloadingProjectImage =
+                                                    true;
+                                                setTheState();
                                                 File? file;
                                                 ImagePicker picker =
                                                     ImagePicker();
@@ -1526,593 +1842,304 @@ class _HomePageState extends State<HomePage> {
                                                         source: ImageSource
                                                             .gallery);
                                                 if (xFile != null) {
-                                                  String imageName =
-                                                      path.basename(xFile.path);
                                                   file = File(xFile.path);
-                                                  goodImageUrl =
-                                                      await BlocProvider.of<
-                                                                  UsersCubit>(
-                                                              context)
+                                                  projectImageUrl =
+                                                      await usersCubit
                                                           .uploadImage(
-                                                              file, imageName);
+                                                              file,
+                                                              file.path
+                                                                  .split(
+                                                                      '/')
+                                                                  .last);
+                                                  setTheState();
                                                 }
-                                                wasUploadingImage = false;
-                                                setState(() {});
+                                                wasUloadingProjectImage =
+                                                    false;
+                                                setTheState();
                                               },
-                                              child: Text(
-                                                'أرفق صوره للسلعه',
-                                                style: TextStyle(
-                                                    fontSize: 12.r,
-                                                    color: Colors.black),
-                                              ))),
-                                    if (wasUploadingImage)
-                                      LinearProgressIndicator(
-                                        color: MyStyles.c1,
-                                      ),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          'هل السلعة هي معدات ثقيلة للتأجير ؟',
-                                          style: MyStyles.textsmall
-                                              .copyWith(fontSize: 10.r),
-                                        ),
-                                        SizedBox(
-                                          height: 10.h,
-                                        ),
-                                        Transform.rotate(
-                                          angle: pi,
-                                          child: FittedBox(
-                                            child: Switch(
-                                                materialTapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                                activeColor: Colors.white,
-                                                value: wasLargeEquipment,
-                                                onChanged: (val) {
-                                                  wasLargeEquipment = val;
-                                                  setState(() {});
-                                                }),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    if (!wasUploadingImage)
-                                      ElevatedButton(
-                                          style: ElevatedButton.styleFrom(
-                                              backgroundColor: Colors.orange),
-                                          onPressed: () async {
-                                            wasUploadingImage = true;
-                                            setState(() {});
-                                            if (goodImageUrl.isEmpty ||
-                                                goodPriceController
-                                                    .text.isEmpty ||
-                                                goodNameController
-                                                    .text.isEmpty) {
-                                              showToast(
-                                                  'يجب إضافه صوره للسلعه وعدم ترك أي الحقول فارغه',
-                                                  context: context,
-                                                  backgroundColor:
-                                                      Colors.redAccent,
-                                                  position:
-                                                      StyledToastPosition.top);
-                                            } else {
-                                              GoodModel goodModel = GoodModel(
-                                                  wasLargeEquipment:
-                                                      wasLargeEquipment,
-                                                  location: userModel!.location,
-                                                  name: goodNameController.text
-                                                      .trim(),
-                                                  date:
-                                                      DateTime.now().toString(),
-                                                  phone: userModel!.phone,
-                                                  comment: 'comment',
-                                                  user: userModel!.name,
-                                                  price:
-                                                      goodPriceController.text,
-                                                  imagesUrl: goodImageUrl);
-                                              await BlocProvider.of<UsersCubit>(
-                                                      context)
-                                                  .addNewGoodFromCubit2(
-                                                      goodModel, context);
-                                              goodNameController.clear();
-                                              goodPriceController.clear();
-                                              showCommissonPromise(true, 10);
-                                            }
-                                            wasUploadingImage = false;
-                                            setState(() {});
-                                          },
-                                          child: Text(
-                                            'إضافه ...',
-                                            style: TextStyle(
-                                                fontSize: 12.r,
-                                                color: Colors.black),
-                                          )),
-                                  ],
-                                ),
-                              ),
-                              if (!wasCustomer())
-                                SizedBox(
-                                  height: 10.h,
-                                ),
-                              if (!wasCustomer())
-                                buildAnimatedColum(
-                                  keyType: TextInputType.phone,
-                                  icon: Icons.attach_money_rounded,
-                                  fieldBool: openUpdateHourEateBar,
-                                  onTap: () {
-                                    openUpdateHourEateBar =
-                                        openUpdateHourEateBar == false
-                                            ? true
-                                            : false;
-                                    setTheState();
-                                  },
-                                  text: 'إضافة و تعديل سعر ساعة العمل',
-                                  height: 150.h,
-                                  hint: ' سعر ساعة العمل هنا ....',
-                                  controller: hourRateController,
-                                  column: Column(
-                                    children: [
-                                      SizedBox(
-                                        width: 10.w,
-                                      ),
-                                      SizedBox(
-                                        width: 230.w,
-                                        child: buildDrawerButton(
-                                            text: 'تعديل سعر ساعة العمل ',
-                                            icon: Icons.attach_money,
-                                            onTap: () {
-                                              if (hourRateController
-                                                  .text.isEmpty) {
-                                                showAlertToast(
-                                                    'يجب إضافه سعر للساعه',
-                                                    context);
-                                              } else {
-                                                wasUpdatingHourRate = true;
-                                                setState(() {});
-                                                BlocProvider.of<UsersCubit>(
-                                                        context)
-                                                    .updateHourRateFormCubit(
-                                                        context: context,
-                                                        rate:
-                                                            ' ${hourRateController.text}   ');
-                                                wasUpdatingHourRate = false;
-                                                showDoneToast(
-                                                    'تم التعديل بنجاح',
-                                                    context);
-                                                hourRateController.clear();
-                                                setState(() {});
-                                              }
-                                            }),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              if (!wasCustomer())
-                                buildAnimatedColum(
-                                    icon: Icons.my_library_books,
-                                    fieldBool: openUpdateAboutMeBar,
-                                    onTap: () {
-                                      openUpdateAboutMeBar =
-                                          openUpdateAboutMeBar == false
-                                              ? true
-                                              : false;
-                                      setTheState();
-                                    },
-                                    text: 'نبذة عن نفسك',
-                                    height: 150.h,
-                                    hint: ' 30 كلمه...',
-                                    controller: aboutMeController,
-                                    column: Column(
-                                      children: [
-                                        SizedBox(
-                                          height: 10.h,
-                                        ),
-                                        buildDrawerButton(
-                                            width: 270.w,
-                                            text: 'إضغط هنا لإضافه النبذه',
-                                            icon: Icons.work,
-                                            onTap: () async {
-                                              if (aboutMeController
-                                                  .text.isEmpty) {
-                                                showAlertToast(
-                                                    'برجاء ملئ الحقل الخاص بالنبذه الشخصيه',
-                                                    context);
-                                              } else {
-                                                if (aboutMeController.text
-                                                        .split(' ')
-                                                        .length >
-                                                    40) {
-                                                  showAlertToast(
-                                                      'يجب أن لا يتعدي عدد الكلمات 40 كلمه',
-                                                      context);
-                                                } else {
-                                                  wasUpdatingAboutMe = true;
-                                                  setTheState();
-                                                  await BlocProvider.of<
-                                                          UsersCubit>(context)
-                                                      .updateUserAboutMe(
-                                                          aboutMeController
-                                                              .text,
-                                                          context);
-                                                  wasUpdatingAboutMe = false;
-                                                  aboutMeController.clear();
-                                                  setTheState();
-                                                }
-                                              }
-                                            }),
-                                      ],
-                                    )),
-                              if (!wasCustomer())
-                                buildAnimatedColum(
-                                    icon: Icons.construction,
-                                    fieldBool: openUpdateAddJobsDoneBar,
-                                    onTap: () {
-                                      openUpdateAddJobsDoneBar =
-                                          openUpdateAddJobsDoneBar == false
-                                              ? true
-                                              : false;
-                                      setTheState();
-                                    },
-                                    text: ' أضافة مشاريعك وخبراتك السابقة',
-                                    height: 380.h,
-                                    hint: 'أسم المشروع......',
-                                    controller: projectNameController,
-                                    column: Column(
-                                      children: [
-                                        CustomField(
-                                            width: 260.w,
-                                            height: 200.h,
-                                            maxLines: 10,
-                                            controller:
-                                                projectCommentController,
-                                            hint:
-                                                'أضف تفاصيل أكثر عن المشروع......',
-                                            onTap: () {
-                                              adjustCursor(
-                                                  projectCommentController,
-                                                  setState);
-                                            }),
-                                        SizedBox(
-                                          height: 10.h,
-                                        ),
-                                        if (!wasUloadingProjectImage)
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              CircleAvatar(
-                                                radius: 20.r,
-                                                backgroundColor: Colors.black45,
-                                                backgroundImage: projectImageUrl
-                                                        .isEmpty
-                                                    ? const AssetImage(
-                                                            'assets/images/back.jpg')
-                                                        as ImageProvider
-                                                    : NetworkImage(
-                                                        projectImageUrl),
-                                              ),
-                                              SizedBox(
-                                                width: 7.w,
-                                              ),
-                                              SizedBox(
-                                                width: 200.w,
-                                                height: 30.h,
-                                                child: ElevatedButton(
-                                                  style:
-                                                      ElevatedButton.styleFrom(
-                                                    backgroundColor:
-                                                        Colors.orange,
+                                              child: FittedBox(
+                                                child: Text(
+                                                  'قم بأضافه صوره مشروعك',
+                                                  style: TextStyle(
+                                                    fontSize: 15.r,
+                                                    color: Colors.white,
                                                   ),
-                                                  onPressed: () async {
-                                                    wasUloadingProjectImage =
-                                                        true;
-                                                    setTheState();
-                                                    File? file;
-                                                    ImagePicker picker =
-                                                        ImagePicker();
-                                                    XFile? xFile =
-                                                        await picker.pickImage(
-                                                            source: ImageSource
-                                                                .gallery);
-                                                    if (xFile != null) {
-                                                      file = File(xFile.path);
-                                                      projectImageUrl =
-                                                          await usersCubit
-                                                              .uploadImage(
-                                                                  file,
-                                                                  file.path
-                                                                      .split(
-                                                                          '/')
-                                                                      .last);
-                                                      setTheState();
-                                                    }
-                                                    wasUloadingProjectImage =
-                                                        false;
-                                                    setTheState();
-                                                  },
-                                                  child: FittedBox(
-                                                    child: Text(
-                                                      'قم بأضافه صوره مشروعك',
-                                                      style: TextStyle(
-                                                        fontSize: 15.r,
-                                                        color: Colors.white,
-                                                      ),
-                                                      textAlign: TextAlign.end,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        if (wasUloadingProjectImage)
-                                          const LinearProgressIndicator(),
-                                        SizedBox(
-                                          height: 10.h,
-                                        ),
-                                        if (!wasUloadingProjectImage)
-                                          SizedBox(
-                                            width: 100.w,
-                                            height: 30.h,
-                                            child: ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: MyStyles.c2,
-                                              ),
-                                              onPressed: () async {
-                                                if (projectCommentController
-                                                        .text.isEmpty ||
-                                                    projectNameController
-                                                        .text.isEmpty ||
-                                                    projectImageUrl.isEmpty) {
-                                                  showAlertToast(
-                                                      'يجب وضع أسم و وصف للمشروع مع إرفاق صوره له',
-                                                      context);
-                                                } else {
-                                                  wasUloadingProjectImage =
-                                                      true;
-                                                  setTheState();
-                                                  await usersCubit.addNewProject(
-                                                      name:
-                                                          projectNameController
-                                                              .text
-                                                              .trim(),
-                                                      comment:
-                                                          projectCommentController
-                                                              .text
-                                                              .trim(),
-                                                      date: DateTime.now()
-                                                          .toString(),
-                                                      imageUrl:
-                                                          projectImageUrl);
-                                                  showDoneToast(
-                                                      'تم إضافة المشروع',
-                                                      context);
-                                                  projectImageUrl = '';
-                                                  projectNameController.clear();
-                                                  projectCommentController
-                                                      .clear();
-                                                  wasUloadingProjectImage =
-                                                      false;
-                                                  setTheState();
-                                                }
-                                              },
-                                              child: Text(
-                                                'تاكيد',
-                                                style: TextStyle(
-                                                  fontSize: 15.r,
-                                                  color: Colors.white,
+                                                  textAlign: TextAlign.end,
                                                 ),
                                               ),
                                             ),
                                           ),
-                                      ],
-                                    )),
-                              SizedBox(
-                                height: 10.h,
-                              ),
-                              if (!wasCustomer())
-                                InkWell(
-                                  onTap: () {
-                                    Navigator.of(context)
-                                        .push(MaterialPageRoute(
-                                      builder: (ctx) =>
-                                          EachWorkerPage(worker: userModel!),
-                                    ));
-                                  },
-                                  child: SingleChildScrollView(
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.arrow_back_ios_new,
-                                          size: 20.r,
-                                          color: Colors.white,
-                                        ),
-                                        SizedBox(
-                                          width: 10.h,
-                                        ),
-                                        Text(
-                                          'صفحتي كما تظهر لطالب الخدمه',
-                                          style: TextStyle(
-                                              fontSize: 12.r,
-                                              color: Colors.white),
-                                        ),
-                                        SizedBox(
-                                          width: 5.w,
-                                        ),
-                                        Icon(
-                                          Icons.person,
-                                          size: 25.r,
-                                          color: Colors.white,
-                                        )
-                                      ],
+                                        ],
+                                      ),
+                                    if (wasUloadingProjectImage)
+                                      const LinearProgressIndicator(),
+                                    SizedBox(
+                                      height: 10.h,
                                     ),
-                                  ),
-                                ),
-                              SizedBox(
-                                height: 20.h,
-                              ),
-                              if (wasCustomer())
-                                SizedBox(
-                                    height:
-                                        openAskForServiceBar ? 40.h : 190.h),
-                              InkWell(
-                                onTap: () {
-                                  launchUrl(
-                                    Uri.parse(
-                                        "whatsapp://send?phone=+966559020008"),
-                                  );
-                                },
+                                    if (!wasUloadingProjectImage)
+                                      SizedBox(
+                                        width: 100.w,
+                                        height: 30.h,
+                                        child: ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: MyStyles.c2,
+                                          ),
+                                          onPressed: () async {
+                                            if (projectCommentController
+                                                    .text.isEmpty ||
+                                                projectNameController
+                                                    .text.isEmpty ||
+                                                projectImageUrl.isEmpty) {
+                                              showAlertToast(
+                                                  'يجب وضع أسم و وصف للمشروع مع إرفاق صوره له',
+                                                  context);
+                                            } else {
+                                              wasUloadingProjectImage =
+                                                  true;
+                                              setTheState();
+                                              await usersCubit.addNewProject(
+                                                  name:
+                                                      projectNameController
+                                                          .text
+                                                          .trim(),
+                                                  comment:
+                                                      projectCommentController
+                                                          .text
+                                                          .trim(),
+                                                  date: DateTime.now()
+                                                      .toString(),
+                                                  imageUrl:
+                                                      projectImageUrl);
+                                              showDoneToast(
+                                                  'تم إضافة المشروع',
+                                                  context);
+                                              projectImageUrl = '';
+                                              projectNameController.clear();
+                                              projectCommentController
+                                                  .clear();
+                                              wasUloadingProjectImage =
+                                                  false;
+                                              setTheState();
+                                            }
+                                          },
+                                          child: Text(
+                                            'تاكيد',
+                                            style: TextStyle(
+                                              fontSize: 15.r,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                )),
+                          SizedBox(
+                            height: 10.h,
+                          ),
+                          if(!isGuestUser)
+                          if (!wasCustomer())
+                            InkWell(
+                              onTap: () {
+                                Navigator.of(context)
+                                    .push(MaterialPageRoute(
+                                  builder: (ctx) =>
+                                      EachWorkerPage(worker: userModel!),
+                                ));
+                              },
+                              child: SingleChildScrollView(
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
                                   children: [
-                                    Text(
-                                      'تواصل معنا',
-                                      style: MyStyles.textsmall.copyWith(
-                                          color: Colors.white, fontSize: 12.r),
+                                    Icon(
+                                      Icons.arrow_back_ios_new,
+                                      size: 20.r,
+                                      color: Colors.white,
                                     ),
                                     SizedBox(
-                                      width: 10.w,
+                                      width: 10.h,
+                                    ),
+                                    Text(
+                                      'صفحتي كما تظهر لطالب الخدمه',
+                                      style: TextStyle(
+                                          fontSize: 12.r,
+                                          color: Colors.white),
+                                    ),
+                                    SizedBox(
+                                      width: 5.w,
                                     ),
                                     Icon(
-                                      Icons.call_end,
-                                      size: 30.r,
-                                      color: Colors.white60,
+                                      Icons.person,
+                                      size: 25.r,
+                                      color: Colors.white,
                                     )
                                   ],
                                 ),
                               ),
-
-                              SizedBox(
-                                height: 10.h,
-                              ),
-                              StatefulBuilder(builder: (context, setState) {
-                                return Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    if (isSiginingOut)
-                                      SizedBox(
-                                          width: 13.w,
-                                          height: 13.h,
-                                          child:
-                                              const CircularProgressIndicator(
-                                            color: Colors.red,
-                                          )),
-                                    SizedBox(
-                                      width: 10.w,
-                                    ),
-                                    InkWell(
-                                      onTap: () async {
-                                        isSiginingOut = true;
-                                        setState(() {});
-                                        SharedPreferences pref1 =
-                                            await SharedPreferences
-                                                .getInstance();
-                                        await pref1.remove('phone');
-                                        await Future.delayed(
-                                            const Duration(milliseconds: 1000));
-                                        await pref1.remove('phone');
-                                        await Phoenix.rebirth(context);
-                                      },
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            'تسجيل الخروج',
-                                            style: MyStyles.textsmall.copyWith(
-                                                color: Colors.white,
-                                                fontSize: 12.r),
-                                          ),
-                                          SizedBox(
-                                            width: 5.w,
-                                          ),
-                                          Icon(
-                                            Icons.power_settings_new,
-                                            size: 30.r,
-                                            color: Colors.red,
-                                          )
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }),
-                              SizedBox(
+                            ),
+                          SizedBox(
+                            height: 20.h,
+                          ),
+                          if (wasCustomer())
+                            SizedBox(
                                 height:
-                                    10.h,
-                              ),
-                              StatefulBuilder(builder: (context, setState) {
-                                return Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    if (isSiginingOut)
-                                      SizedBox(
-                                          width: 13.w,
-                                          height: 13.h,
-                                          child:
+                                    openAskForServiceBar ? 40.h : 190.h),
+                          InkWell(
+                            onTap: () {
+                              launchUrl(
+                                Uri.parse(
+                                    "whatsapp://send?phone=+966559020008"),
+                              );
+                            },
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'تواصل معنا',
+                                  style: MyStyles.textsmall.copyWith(
+                                      color: Colors.white, fontSize: 12.r),
+                                ),
+                                SizedBox(
+                                  width: 10.w,
+                                ),
+                                Icon(
+                                  Icons.call_end,
+                                  size: 30.r,
+                                  color: Colors.white60,
+                                )
+                              ],
+                            ),
+                          ),
+
+                          SizedBox(
+                            height: 10.h,
+                          ),
+                          if(isGuestUser)
+                            SizedBox(height: 150.h,),
+                          StatefulBuilder(builder: (context, setState) {
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (isSiginingOut)
+                                  SizedBox(
+                                      width: 13.w,
+                                      height: 13.h,
+                                      child:
                                           const CircularProgressIndicator(
-                                            color: Colors.red,
-                                          )),
-                                    SizedBox(
-                                      width: 10.w,
-                                    ),
-                                    InkWell(
-                                      onTap: () async {
-                                        await UsersFirestore().deleteUser(userModel!.phone);
-                                        isSiginingOut = true;
-                                        setState(() {});
-                                        SharedPreferences pref1 =
+                                        color: Colors.red,
+                                      )),
+                                SizedBox(
+                                  width: 10.w,
+                                ),
+                                InkWell(
+                                  onTap: () async {
+                                    isSiginingOut = true;
+                                    setState(() {});
+                                    SharedPreferences pref1 =
                                         await SharedPreferences
                                             .getInstance();
-                                        await pref1.remove('phone');
-                                        await Future.delayed(
-                                            const Duration(milliseconds: 1000));
-                                        await pref1.remove('phone');
-                                        await Phoenix.rebirth(context);
-                                      },
-                                      child: Row(
-                                        mainAxisAlignment:
+                                    await pref1.remove('phone');
+                                    await Future.delayed(
+                                        const Duration(milliseconds: 1000));
+                                    await pref1.remove('phone');
+                                    await Phoenix.rebirth(context);
+                                  },
+                                  child: Row(
+                                    mainAxisAlignment:
                                         MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            'حذف الحساب',
-                                            style: MyStyles.textsmall.copyWith(
-                                                color: Colors.white,
-                                                fontSize: 12.r),
-                                          ),
-                                          SizedBox(
-                                            width: 5.w,
-                                          ),
-                                          Icon(
-                                            Icons.delete,
-                                            size: 30.r,
-                                            color: Colors.red,
-                                          )
-                                        ],
+                                    children: [
+                                      Text(
+                                        'تسجيل الخروج',
+                                        style: MyStyles.textsmall.copyWith(
+                                            color: Colors.white,
+                                            fontSize: 12.r),
                                       ),
-                                    ),
-                                  ],
-                                );
-                              }),
-                              SizedBox(
-                                height:
-                                20.h,
-                              ),
-                              SizedBox(
-                                height:
-                                MediaQuery.of(context).viewInsets.bottom,
-                              ),
-                            ],
+                                      SizedBox(
+                                        width: 5.w,
+                                      ),
+                                      Icon(
+                                        Icons.power_settings_new,
+                                        size: 30.r,
+                                        color: Colors.red,
+                                      )
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          }),
+                          SizedBox(
+                            height:
+                                10.h,
                           ),
-                        ),
+                          if(!isGuestUser)
+                          StatefulBuilder(builder: (context, setState) {
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (isSiginingOut)
+                                  SizedBox(
+                                      width: 13.w,
+                                      height: 13.h,
+                                      child:
+                                      const CircularProgressIndicator(
+                                        color: Colors.red,
+                                      )),
+                                SizedBox(
+                                  width: 10.w,
+                                ),
+                                InkWell(
+                                  onTap: () async {
+                                    await UsersFirestore().deleteUser(userModel!.phone);
+                                    isSiginingOut = true;
+                                    setState(() {});
+                                    SharedPreferences pref1 =
+                                    await SharedPreferences
+                                        .getInstance();
+                                    await pref1.remove('phone');
+                                    await Future.delayed(
+                                        const Duration(milliseconds: 1000));
+                                    await pref1.remove('phone');
+                                    await Phoenix.rebirth(context);
+                                  },
+                                  child: Row(
+                                    mainAxisAlignment:
+                                    MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        'حذف الحساب',
+                                        style: MyStyles.textsmall.copyWith(
+                                            color: Colors.white,
+                                            fontSize: 12.r),
+                                      ),
+                                      SizedBox(
+                                        width: 5.w,
+                                      ),
+                                      Icon(
+                                        Icons.delete,
+                                        size: 30.r,
+                                        color: Colors.red,
+                                      )
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          }),
+                          SizedBox(
+                            height:
+                            20.h,
+                          ),
+                          SizedBox(
+                            height:
+                            MediaQuery.of(context).viewInsets.bottom,
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -2212,7 +2239,7 @@ class _HomePageState extends State<HomePage> {
             scrollDirection: Axis.horizontal,
             child: Text(
               txt,
-              style: MyStyles.textMedium.copyWith(fontFamily: '', fontSize: 10),
+              style: MyStyles.textMedium.copyWith(fontFamily: '', fontSize: 12),
               textAlign: TextAlign.end,
             ),
           ),

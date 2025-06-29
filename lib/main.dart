@@ -1,21 +1,20 @@
 import 'package:device_preview/device_preview.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
-
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-
-import 'package:firebase_core/firebase_core.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
 import 'package:real_state/ui/pages/home_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'firebase_options.dart';
 
-bool isGuestUser = true;
+bool isGuestUser = false;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,7 +33,6 @@ void main() async {
     builder: (context) => Phoenix(child: const MyApp()),
   ));
 }
-
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
