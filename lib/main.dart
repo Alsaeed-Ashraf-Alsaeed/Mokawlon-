@@ -17,6 +17,7 @@ import 'firebase_options.dart';
 bool isGuestUser = false;
 
 void main() async {
+  isGuestUser = false;
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(

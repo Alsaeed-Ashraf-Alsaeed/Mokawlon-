@@ -948,15 +948,12 @@ class _HomePageState extends State<HomePage> {
       }
     }), builder: (context, states) {
       return Drawer(
-
         width: 300.w,
         backgroundColor: MyStyles.c1,
         child: SizedBox(
           height: 800.h,
           child: SingleChildScrollView(
-
             child: Column(
-
               mainAxisAlignment: MainAxisAlignment.start,
               children: [
                 Container(
@@ -1061,43 +1058,70 @@ class _HomePageState extends State<HomePage> {
                               ),
                             ),
                           if(!isGuestUser)
-                          Stack(
-                            children: [
-                              if (wasUploadingImage == false)
-                                Positioned(
-                                  bottom: 1.h,
-                                  child: InkWell(
-                                    onTap: () async {
-                                      wasUploadingImage = true;
-                                      setState(() {});
-                                      await BlocProvider.of<UsersCubit>(
-                                              context)
-                                          .updateProfileImageUrl()
-                                          .onError((e, s) async {
+                          SizedBox(
+
+                           height: 100.h,
+                            width: 100.w,
+                            child: Stack(
+                              children: [
+                                if(!isGuestUser)
+                                Container(
+                                  margin: EdgeInsets.all(5.r),
+                                  height: 110.h,
+                                  width: 110.h,
+                                  clipBehavior: Clip.antiAliasWithSaveLayer,
+                                  decoration: const BoxDecoration(
+                                    color: Colors.black54,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: userModel!.imageUrl.isEmpty
+                                      ? Image.asset(
+                                    userModel!.wasCustomer
+                                        ? 'assets/images/owner1.png'
+                                        : 'assets/images/const.png',
+                                    fit: BoxFit.contain,
+                                  )
+                                      : Image.network(
+                                    userModel!.imageUrl,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                                if (wasUploadingImage == false)
+                                  Positioned(
+                                    bottom: 1.h,
+                                    child: InkWell(
+                                      onTap: () async {
+                                        wasUploadingImage = true;
+                                        setState(() {});
+                                        await BlocProvider.of<UsersCubit>(
+                                                context)
+                                            .updateProfileImageUrl()
+                                            .onError((e, s) async {
+                                          wasUploadingImage = false;
+                                          setState(() {});
+                                        });
                                         wasUploadingImage = false;
                                         setState(() {});
-                                      });
-                                      wasUploadingImage = false;
-                                      setState(() {});
-                                    },
-                                    child: CircleAvatar(
-                                      backgroundColor: Colors.black87,
-                                      radius: 20.r,
-                                      child: Icon(
-                                        Icons.add_a_photo,
-                                        size: 25.r,
-                                        color: Colors.orange,
+                                      },
+                                      child: CircleAvatar(
+                                        backgroundColor: Colors.black87,
+                                        radius: 20.r,
+                                        child: Icon(
+                                          Icons.add_a_photo,
+                                          size: 25.r,
+                                          color: Colors.orange,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              if (wasUploadingImage)
-                                const Center(
-                                  child: CircularProgressIndicator(
-                                    color: Colors.deepOrangeAccent,
+                                if (wasUploadingImage)
+                                  const Center(
+                                    child: CircularProgressIndicator(
+                                      color: Colors.deepOrangeAccent,
+                                    ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                           SizedBox(
                             width: 5.w,
