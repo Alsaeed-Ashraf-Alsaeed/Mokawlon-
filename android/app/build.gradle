@@ -24,13 +24,13 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace "com.mokawlon78.real_state"
-    compileSdk = 34
+    compileSdk = 35
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId "com.mokawlon78.real_state"
         minSdkVersion = flutter.minSdkVersion
-        targetSdk = 34
+        targetSdk = 35
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
         multiDexEnabled = true
