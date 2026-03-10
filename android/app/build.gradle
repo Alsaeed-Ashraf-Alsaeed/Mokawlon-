@@ -29,7 +29,7 @@ android {
 
     defaultConfig {
         applicationId "com.mokawlon78.real_state"
-        minSdk = 23
+        minSdkVersion = flutter.minSdkVersion
         targetSdk = 34
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
