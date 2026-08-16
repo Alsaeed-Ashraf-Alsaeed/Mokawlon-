@@ -1,8 +1,26 @@
 import 'dart:convert';
 
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+/// Client for the WhatsApp gateway used to deliver verification codes.
+///
+/// SECURITY, KNOWN AND UNRESOLVED: [appkey] and [authKey] are compiled into the
+/// app. Anyone who unpacks the APK — which takes minutes and no skill — can
+/// read them and send WhatsApp messages billed to this account, to any number
+/// they like. Rotating the keys does not help; the replacements ship in the
+/// next build just the same.
+///
+/// The only real fix is to stop the device holding them: move the send behind
+/// a Cloud Function (or any server) that keeps the credentials, checks the
+/// caller, and rate limits per number. That cannot be deployed on this project
+/// today because its billing account is closed, so this is documented rather
+/// than fixed. It should be the first thing done once billing is restored.
+///
+/// Same shape of problem for the code itself: [_generateCode] in AuthCubit
+/// runs on the device, so the expected OTP exists in the app's memory before
+/// the user types it. Client-side verification stops casual guessing — which
+/// is what the attempt cap and cooldown are for — not a determined attacker.
 class WhatsAppMessages {
   static const String baseUrl = 'https://appsenders.com/api/create-message';
   static const String appkey = '93c768c2-8e1a-4e5a-9536-480021b2f7a6';
@@ -28,7 +46,10 @@ class WhatsAppMessages {
           )
           .timeout(const Duration(seconds: 30));
 
-      debugPrint(response.body);
+      // Debug only: the gateway echoes the message body, which contains the
+      // OTP. debugPrint is NOT stripped from release builds, so this was
+      // writing live verification codes into logcat on real devices.
+      if (kDebugMode) debugPrint(response.body);
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return false;

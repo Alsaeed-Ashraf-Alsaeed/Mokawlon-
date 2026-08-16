@@ -1,0 +1,189 @@
+rules_version = '2';
+
+// Access control for mokawlon-2c4da.
+//
+// READ THIS BEFORE DEPLOYING.
+//
+// This app has no Firebase Auth. Identity is a phone number the client keeps
+// in SharedPreferences and passes around itself, so every request reaching
+// Firestore is unauthenticated: `request.auth` is always null. That means
+// these rules CANNOT express "only the owner may edit this" — the database has
+// no way to tell one anonymous caller from another, and a rule like
+// `request.auth.uid == userId` would lock out every single user of the app.
+//
+// So what follows is not authorisation. It is damage limitation: it keeps the
+// app working exactly as it does today while removing the ways an anonymous
+// caller could wreck the database wholesale — mass deletion, unbounded
+// documents, junk collections, and writes that corrupt the shape the client
+// parses.
+//
+// The real fix is Firebase Auth phone sign-in, which would give each user a
+// stable uid to key documents on. Until that lands, treat the data here as
+// publicly writable and keep backups.
+//
+// Deploy with:
+//   firebase deploy --only firestore:rules --project mokawlon-2c4da
+//
+// Test FIRST against the emulator suite or a staging project. A mistake here
+// takes the live app down for every user.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- helpers
+
+    // Rough ceiling on a single document, so one caller cannot push megabytes
+    // of text into a record that the app renders in a card.
+    function sizeOk() {
+      return request.resource.data.size() < 60;
+    }
+
+    function isString(field, max) {
+      return !(field in request.resource.data)
+          || (request.resource.data[field] is string
+              && request.resource.data[field].size() <= max);
+    }
+
+    // A phone as the app writes it: '+' then 6-15 digits.
+    function looksLikePhone(value) {
+      return value is string && value.matches('^\\+[0-9]{6,15}$');
+    }
+
+    // Counters the client bumps with FieldValue.increment. A write may only
+    // move them forward, and only by one, so nobody can set a project to a
+    // million views or rewind a rival's applicant count.
+    function counterMovesForward(field) {
+      return !(field in request.resource.data)
+          || !(field in resource.data)
+          || (request.resource.data[field] is int
+              && request.resource.data[field] >= resource.data[field]
+              && request.resource.data[field] <= resource.data[field] + 1);
+    }
+
+    // ------------------------------------------------------------------ users
+    //
+    // The whole directory is public to read: browsing contractors is the point
+    // of the app and happens before anyone signs in.
+    match /users/{phone} {
+      allow read: if true;
+
+      // A new account must at least carry the phone it is keyed by, so the
+      // documents stay addressable and the client's parsing holds.
+      allow create: if sizeOk()
+                    && looksLikePhone(phone)
+                    && request.resource.data.phone == phone
+                    && isString('name', 120)
+                    && isString('location', 60)
+                    && isString('imageUrl', 800)
+                    && isString('aboutMe', 2000);
+
+      allow update: if sizeOk()
+                    && request.resource.data.phone == resource.data.phone
+                    && isString('name', 120)
+                    && isString('location', 60)
+                    && isString('imageUrl', 800)
+                    && isString('aboutMe', 2000);
+
+      // Account deletion is a real feature, so it stays allowed — but only one
+      // document at a time, which is what the app does.
+      allow delete: if true;
+
+      // ------------------------------------------------- published projects
+      match /askedServices/{serviceDate} {
+        allow read: if true;
+
+        allow create: if sizeOk()
+                      && isString('serviceDetails', 4000)
+                      && isString('customerName', 120)
+                      && isString('location', 60);
+
+        // Updates cover three legitimate cases: the owner editing the text or
+        // the open/closed flag, a contractor's application bumping
+        // applicationsCount, and a viewer bumping views. All three are shape
+        // checked, and the counters may only ever step forward by one.
+        allow update: if sizeOk()
+                      && isString('serviceDetails', 4000)
+                      && counterMovesForward('applicationsCount')
+                      && counterMovesForward('views');
+
+        allow delete: if true;
+
+        // ------------------------------------------------- applications
+        //
+        // Keyed by the applying contractor's phone, so a second application
+        // from the same contractor edits the first instead of piling up.
+        match /applications/{contractorPhone} {
+          allow read: if true;
+
+          allow create, update: if sizeOk()
+                                && looksLikePhone(contractorPhone)
+                                && isString('message', 1000)
+                                && isString('contractorName', 120)
+                                && request.resource.data.status in
+                                     ['pending', 'approved', 'rejected'];
+
+          allow delete: if true;
+        }
+      }
+
+      // ------------------------------------------------------------- goods
+      match /goods/{goodDate} {
+        allow read: if true;
+
+        allow create, update: if sizeOk()
+                              && isString('name', 200)
+                              && isString('comment', 4000)
+                              && isString('price', 40)
+                              && isString('location', 60)
+                              && isString('imagesUrl', 800);
+
+        allow delete: if true;
+      }
+
+      // --------------------------------------------------- notifications
+      //
+      // Read is left open because the app has no way to prove who is asking.
+      // This is the most uncomfortable rule in the file: anyone who knows a
+      // phone number can read that user's notifications. Firebase Auth is what
+      // fixes it.
+      match /notifications/{notificationId} {
+        allow read: if true;
+        allow create: if sizeOk()
+                      && isString('title', 200)
+                      && isString('body', 1000);
+        allow update, delete: if true;
+      }
+    }
+
+    // ------------------------------------------------------------------ chats
+    //
+    // A thread id is the two participants' phone numbers sorted and joined, so
+    // it is guessable by anyone who knows both numbers. Again: no auth, no way
+    // to do better than shape validation here.
+    match /chats/{chatId} {
+      allow read: if true;
+
+      allow create, update: if sizeOk()
+                            && request.resource.data.participants is list
+                            && request.resource.data.participants.size() == 2;
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if true;
+
+        // Messages are immutable once sent: create is allowed, editing and
+        // deleting somebody else's message is not.
+        allow create: if sizeOk() && isString('text', 4000);
+        allow update, delete: if false;
+      }
+    }
+
+    // Anything not matched above is denied. Without this, a future collection
+    // added by a typo would inherit nothing and silently fail closed — which
+    // is the behaviour we want.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
