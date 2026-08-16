@@ -25,7 +25,7 @@ class FullGoodPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: MyStyles.c1,
+      backgroundColor: Colors.white,
       body: SafeArea(
         bottom: false,
         child: Column(

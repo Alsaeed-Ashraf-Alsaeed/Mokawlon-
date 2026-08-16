@@ -202,7 +202,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     );
 
     final Widget body = Container(
-      color: MyStyles.c1,
+      color: Colors.white,
       child: SafeArea(
         // Pushed, the app bar already handles the status bar; embedded as a
         // tab, nothing above it does.
@@ -224,7 +224,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       child: widget.asTab
           ? body
           : Scaffold(
-              backgroundColor: MyStyles.c1,
+              backgroundColor: Colors.white,
               appBar: AppBar(
                 backgroundColor: MyStyles.c2,
                 elevation: 0,

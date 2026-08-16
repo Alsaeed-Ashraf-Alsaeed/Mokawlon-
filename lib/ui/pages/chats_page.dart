@@ -99,7 +99,7 @@ class _ChatsPageState extends State<ChatsPage> {
       return Container(color: MyStyles.c1, child: body);
     }
     return Scaffold(
-      backgroundColor: MyStyles.c1,
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: MyStyles.c2,
         foregroundColor: Colors.white,

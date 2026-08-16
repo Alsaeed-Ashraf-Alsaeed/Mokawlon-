@@ -83,7 +83,7 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: MyStyles.c1,
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: MyStyles.c2,
         foregroundColor: Colors.white,
@@ -360,7 +360,7 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
               width: double.infinity,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: MyStyles.c1,
+                  backgroundColor: Colors.white,
                   foregroundColor: MyStyles.c2,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12.r),

@@ -5,6 +5,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
@@ -12,6 +13,7 @@ import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
+import 'package:real_state/ui/widgets/project_card.dart';
 
 /// The requests tab.
 ///
@@ -116,7 +118,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: MyStyles.c1,
+      color: AppTheme.surface,
       child: SafeArea(
         bottom: false,
         child: BlocBuilder<UsersCubit, UserStates>(
@@ -281,116 +283,33 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(HomeStyle.cardRadius),
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (ctx) => BlocProvider.value(
-              value: usersCubit,
-              child: FullAskedServcePoge(askedService: askedService),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ProjectCard(
+          askedService: askedService,
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (ctx) => BlocProvider.value(
+                  value: usersCubit,
+                  child: FullAskedServcePoge(askedService: askedService),
+                ),
+              ),
+            );
+          },
+        ),
+        // The owner can close the project straight from the list — closing it
+        // is what stops the applications once they have chosen someone.
+        if (isMine)
+          Padding(
+            padding: EdgeInsets.only(top: 8.h),
+            child: AskedServiceStatusToggle(
+              askedService: askedService,
+              compact: true,
             ),
           ),
-        );
-      },
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
-        decoration: HomeStyle.card(image: HomeStyle.texture),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Row(
-              children: [
-                AskedServiceStatusBadge(isOpen: askedService.isOpen),
-                const Spacer(),
-                Expanded(
-                  flex: 5,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        askedService.customerName,
-                        textAlign: TextAlign.end,
-                        overflow: TextOverflow.ellipsis,
-                        style: MyStyles.textsmall.copyWith(fontSize: 13.r),
-                      ),
-                      if (askedService.location.isNotEmpty)
-                        Text(
-                          askedService.location,
-                          textAlign: TextAlign.end,
-                          overflow: TextOverflow.ellipsis,
-                          style: MyStyles.textsmall.copyWith(
-                            fontSize: 11.r,
-                            color: Colors.white60,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                SizedBox(width: 10.w),
-                RemoteAvatar(
-                  url: askedService.customerImageUrl,
-                  radius: 22.r,
-                  backgroundColor: Colors.black26,
-                  fallbackAsset: 'assets/images/owner1.png',
-                ),
-              ],
-            ),
-            SizedBox(height: 10.h),
-            Container(
-              width: double.infinity,
-              padding: EdgeInsets.all(8.r),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(10.r),
-              ),
-              child: Text(
-                askedService.serviceDetails,
-                textAlign: TextAlign.end,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
-              ),
-            ),
-            SizedBox(height: 8.h),
-            Row(
-              children: [
-                // The owner can close the request from the list, without
-                // opening it first — closing it is what stops the calls.
-                if (isMine)
-                  AskedServiceStatusToggle(
-                    askedService: askedService,
-                    compact: true,
-                  ),
-                const Spacer(),
-                if (askedService.views > 0) ...[
-                  Text(
-                    '${askedService.views}',
-                    style: MyStyles.textsmall
-                        .copyWith(fontSize: 11.r, color: Colors.white70),
-                  ),
-                  SizedBox(width: 4.w),
-                  Icon(Icons.visibility_outlined,
-                      size: 14.r, color: Colors.white70),
-                  SizedBox(width: 12.w),
-                ],
-                if (askedService.applicationsCount > 0) ...[
-                  Text(
-                    '${askedService.applicationsCount} طلب تقديم',
-                    style: MyStyles.textsmall.copyWith(
-                      fontSize: 11.r,
-                      color: Colors.white70,
-                    ),
-                  ),
-                  SizedBox(width: 4.w),
-                  Icon(Icons.how_to_reg,
-                      size: 14.r, color: Colors.white70),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }

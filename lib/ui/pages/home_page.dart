@@ -170,7 +170,7 @@ class _HomePageState extends State<HomePage>
         }
       },
       child: Scaffold(
-        backgroundColor: MyStyles.c1,
+        backgroundColor: Colors.white,
         body: SafeArea(
           bottom: false,
           child: FadeTransition(
@@ -201,7 +201,7 @@ class _HomePageState extends State<HomePage>
           ),
           child: NavigationBar(
             height: 64.h,
-            backgroundColor: MyStyles.c1,
+            backgroundColor: Colors.white,
             surfaceTintColor: Colors.transparent,
             indicatorColor: Colors.white.withValues(alpha: 0.6),
             selectedIndex: currentIndex.clamp(0, destinations.length - 1),

@@ -107,7 +107,7 @@ class _GoodsPageState extends State<GoodsPage> {
           return Container(
             height: 800.h,
             width: 400.w,
-            color: MyStyles.c1,
+            color: Colors.white,
             child: Column(
               children: [
                 Container(

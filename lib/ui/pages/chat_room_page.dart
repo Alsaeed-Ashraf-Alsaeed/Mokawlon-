@@ -84,7 +84,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: MyStyles.c1,
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: MyStyles.c2,
         foregroundColor: Colors.white,

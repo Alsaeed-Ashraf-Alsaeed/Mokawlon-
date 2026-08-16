@@ -103,7 +103,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
         child: Stack(
           children: [
             Container(
-              color: MyStyles.c1,
+              color: Colors.white,
               padding: const EdgeInsets.only(),
               child: Center(
                 child: Column(

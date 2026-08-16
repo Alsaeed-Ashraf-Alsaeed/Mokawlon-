@@ -397,6 +397,15 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => isSigningOut = true);
     final SharedPreferences pref = await SharedPreferences.getInstance();
     await pref.remove('phone');
+
+    // Clearing the stored phone is not enough. The route table reads the
+    // in-memory `userPhone`, which is only ever assigned by `setUserPhone()`
+    // inside `main()` — and `Phoenix.rebirth` rebuilds the widget tree without
+    // re-running `main()`. Leaving these set meant the rebirth landed straight
+    // back on HomePage, so signing out looked like it did nothing at all.
+    userPhone = null;
+    isGuestUser = false;
+
     if (!mounted) return;
     Phoenix.rebirth(context);
   }
@@ -426,6 +435,13 @@ class _ProfilePageState extends State<ProfilePage> {
 
     final SharedPreferences pref = await SharedPreferences.getInstance();
     await pref.remove('phone');
+
+    // Same as sign-out: the in-memory globals outlive `Phoenix.rebirth`, so
+    // without this a user who just deleted their account was returned to a
+    // home page backed by a document that no longer exists.
+    userPhone = null;
+    isGuestUser = false;
+
     if (!mounted) return;
     Phoenix.rebirth(context);
   }

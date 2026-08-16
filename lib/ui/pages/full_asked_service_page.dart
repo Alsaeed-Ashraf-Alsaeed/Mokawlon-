@@ -63,7 +63,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: MyStyles.c1,
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: MyStyles.c2,
         elevation: 0,

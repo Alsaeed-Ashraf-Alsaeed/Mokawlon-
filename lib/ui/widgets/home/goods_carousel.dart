@@ -6,6 +6,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/full_good_page.dart';
+import 'package:real_state/ui/widgets/good_card.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
@@ -18,7 +19,7 @@ class GoodsCarousel extends StatelessWidget {
   /// Optional call to action shown when nothing is on sale yet.
   final VoidCallback? onAddGood;
 
-  static double get _cardHeight => 128.h;
+  static double get _cardHeight => 130.h;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +27,7 @@ class GoodsCarousel extends StatelessWidget {
       buildWhen: (previous, current) => current is UserGoodsStates,
       builder: (context, states) {
         if (states is! UserGoodsStates) {
-          return SkeletonCarousel(height: _cardHeight, itemWidth: 104.w);
+          return SkeletonCarousel(height: _cardHeight, itemWidth: 260.w);
         }
 
         final List<GoodModel> goods = states.goods;
@@ -66,60 +67,12 @@ class _GoodCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double width = 104.w;
-    final double height = 124.h;
-
-    return PressableCard(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (ctx) => FullGoodPage(good: good)),
-        );
-      },
-      child: Container(
-        width: width,
-        height: height,
-        clipBehavior: Clip.antiAlias,
-        decoration: HomeStyle.card(),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            RemoteImage(
-              url: good.imagesUrl,
-              width: width,
-              height: height,
-              fallbackIcon: Icons.sell_outlined,
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 5.h),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.72),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Text(
-                      good.name,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: MyStyles.textMedium.copyWith(fontSize: 10.r),
-                    ),
-                    SizedBox(height: 2.h),
-                    Text(
-                      good.price,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: MyStyles.textMedium.copyWith(fontSize: 10.r),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+    return SizedBox(
+      width: 260.w,
+      child: GoodCard(
+        good: good,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (ctx) => FullGoodPage(good: good)),
         ),
       ),
     );

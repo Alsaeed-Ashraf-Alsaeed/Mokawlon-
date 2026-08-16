@@ -27,7 +27,7 @@ class BrowsePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: MyStyles.c1,
+      color: Colors.white,
       child: SafeArea(
         bottom: false,
         child: CustomScrollView(
