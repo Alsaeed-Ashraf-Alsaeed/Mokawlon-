@@ -11,11 +11,13 @@ import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/models/project.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../widgets/custom_textformfield.dart';
+import '../widgets/home/remote_image.dart';
 
 class EachWorkerPage extends StatefulWidget {
   EachWorkerPage({Key? key, required this.worker}) : super(key: key);
@@ -126,567 +128,477 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // The signed-in model arrives asynchronously; pick it up as soon as it is
     // there instead of staying null for the life of the page.
     currentUser ??= isGuestUser ? null : usersCubit.currentUserModel;
+
     return Scaffold(
-      body: SizedBox(
-        height: 800.h,
-        width: 400.w,
-        child: CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              backgroundColor: Colors.black,
-              pinned: true,
-              toolbarHeight: 0,
-              expandedHeight: 270.0.h,
-              bottom: PreferredSize(
-                preferredSize: Size(400.w, 80.h),
-                child: Container(
-                  padding: EdgeInsets.all(5.r),
-                  width: 400.w,
-                  height: 40.h,
-                  color: Colors.black87,
-                  child: FittedBox(
-                    child: Text(
-                      eachWorker!.name,
-                      textAlign: TextAlign.center,
-                      overflow: TextOverflow.ellipsis,
-                      style: MyStyles.textMedium.copyWith(
-                        fontSize: 13.r,
-                      ),
-                    ),
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'ملف المقاول'),
+      body: ListView(
+        controller: scrollController,
+        padding: EdgeInsets.only(bottom: 24.h),
+        children: [
+          _profileHeader(),
+          if (canAssess) buildRatingBar(),
+          _aboutCard(),
+          _servicesCard(),
+          _commentsCard(),
+          _projectsSection(),
+        ],
+      ),
+      bottomNavigationBar: _contactBar(),
+    );
+  }
+
+  /// Identity and the numbers people judge on, on one white card.
+  Widget _profileHeader() {
+    final double? rating = workerRate ?? _parsedRating;
+    return Container(
+      margin: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
+      padding: EdgeInsets.all(16.r),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        children: [
+          RemoteAvatar(
+            url: eachWorker!.imageUrl,
+            radius: 44.r,
+            backgroundColor: AppTheme.tint,
+            fallbackAsset: 'assets/images/const.png',
+          ),
+          SizedBox(height: 12.h),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  eachWorker!.name,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 19.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
                   ),
                 ),
               ),
-              flexibleSpace: FlexibleSpaceBar(
-                background: eachWorker!.imageUrl.isEmpty
-                    ? Image.asset(
-                        'assets/images/const.png',
-                        fit: BoxFit.fitHeight,
-                      )
-                    : Image.network(
-                        eachWorker!.imageUrl,
-                        fit: BoxFit.contain,
-                        // Firebase Storage answers 402 while billing is closed;
-                        // fall back to the bundled asset instead of a grey box.
-                        errorBuilder: (ctx, error, stack) => Image.asset(
-                          'assets/images/const.png',
-                          fit: BoxFit.fitHeight,
-                        ),
-                      ),
+              if (eachWorker!.serial.trim().isNotEmpty) ...[
+                SizedBox(width: 6.w),
+                Icon(Icons.verified, size: 19.r, color: AppTheme.accent),
+              ],
+            ],
+          ),
+          SizedBox(height: 4.h),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                eachWorker!.location,
+                style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
               ),
+              SizedBox(width: 4.w),
+              Icon(Icons.place_outlined,
+                  size: 14.r, color: AppTheme.textFaint),
+            ],
+          ),
+          SizedBox(height: 14.h),
+          Container(
+            padding: EdgeInsets.symmetric(vertical: 12.h),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(12.r),
             ),
-            SliverToBoxAdapter(
-              child: Container(
-                clipBehavior: Clip.antiAliasWithSaveLayer,
-                decoration: const BoxDecoration(
-                  image: DecorationImage(
-                      image: AssetImage(
-                        'assets/images/back.jpg',
-                      ),
-                      fit: BoxFit.cover),
+            child: Row(
+              children: [
+                _stat(
+                  rating == null ? 'جديد' : rating.toStringAsFixed(1),
+                  'التقييم',
+                  Icons.star,
+                  const Color(0xFFB26A00),
                 ),
-                padding: EdgeInsets.all(7.r),
-                width: 400.w,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    buildFirstSliverItems(
-                        text: eachWorker!.hourlyRate.isEmpty
-                            ? 'لم يحدد سعر الساعه حتي الأن'
-                            : '${eachWorker!.hourlyRate}ريال \\ الساعه',
-                        icon: Icons.attach_money_rounded),
-                    buildFirstSliverItems(
-                        text: eachWorker!.location, icon: Icons.location_on),
-                    SizedBox(
-                      height: 5.w,
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (canAssess)
-                          InkWell(
-                              onTap: () {
-                                showRateBar =
-                                    showRateBar == false ? true : false;
-                                setTheState();
-                              },
-                              splashColor: Colors.orangeAccent,
-                              child: Icon(
-                                !showRateBar
-                                    ? Icons.arrow_drop_down
-                                    : Icons.arrow_drop_up_outlined,
-                                size: 45.r,
-                                color: Colors.orangeAccent,
-                              )),
-                        if (canAssess)
-                          FittedBox(
-                            child: Text(
-                              ' قييم ${eachWorker!.name.split(' ')[0]}',
-                              style: MyStyles.textsmall.copyWith(
-                                  color: Colors.orangeAccent, fontSize: 17.r),
-                            ),
-                          ),
-                        // Guests keep the ratings read-only, with a prompt
-                        // instead of controls that cannot work for them.
-                        if (isGuestUser)
-                          FittedBox(
-                            child: Text(
-                              'سجّل الدخول للتقييم',
-                              style: MyStyles.textsmall.copyWith(
-                                  color: Colors.orangeAccent, fontSize: 14.r),
-                            ),
-                          ),
-                        const Expanded(child: SizedBox()),
-                        SizedBox(
-                          width: 15.w,
-                        ),
-                        Row(
-                          children: [
-                            Text(
-                              eachWorker!.commulativeRating == null
-                                  ? ""
-                                  : 'نجمة',
-                              style: MyStyles.textsmall.copyWith(
-                                  color: Colors.orangeAccent, fontSize: 17.r),
-                            ),
-                            SizedBox(
-                              width: 5.w,
-                            ),
-                            Text(
-                              eachWorker!.commulativeRating == null
-                                  ? ""
-                                  : ' ${eachWorker!.commulativeRating!.toStringAsPrecision(1)}',
-                              style: MyStyles.textsmall.copyWith(
-                                  color: Colors.orangeAccent, fontSize: 17.r),
-                            ),
-                          ],
-                        ),
-                        SizedBox(
-                          width: 10.w,
-                        ),
-                        if (eachWorker!.assessments.isNotEmpty)
-                          RatingBar.builder(
-                            textDirection: TextDirection.rtl,
-                            ignoreGestures: true,
-                            initialRating: double.parse(eachWorker!
-                                .commulativeRating!
-                                .toStringAsPrecision(1)),
-                            itemSize: 20.r,
-                            minRating: 0,
-                            direction: Axis.horizontal,
-                            allowHalfRating: true,
-                            itemCount: 5,
-                            itemPadding:
-                                const EdgeInsets.symmetric(horizontal: 2.0),
-                            itemBuilder: (context, _) => Icon(
-                              Icons.star,
-                              color: Colors.amber,
-                              size: 10.r,
-                            ),
-                            onRatingUpdate: (rating) {},
-                          ),
-                        if (eachWorker!.assessments.isEmpty)
-                          Text(' لا يوجد أي تقييمات حتى الأن',
-                              style: MyStyles.textsmall.copyWith(
-                                  color: Colors.orangeAccent, fontSize: 15.r)),
-                        SizedBox(
-                          width: 15.w,
-                        ),
-                        Icon(
-                          Icons.assessment_outlined,
-                          size: 25.r,
-                          color: Colors.white54,
-                        )
-                      ],
-                    ),
-                    if (canAssess) buildRatingBar(),
-                    buildFirstSliverItems(
-                        text: eachWorker!.services.join(' * '),
-                        icon: Icons.home_repair_service_sharp),
-                    SizedBox(
-                      height: 12.w,
-                    ),
-                    SizedBox(
-                      width: 370.w,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          InkWell(
-                            onTap: () => openExternal(
-                              Uri.parse('tel:${eachWorker!.phone}'),
-                              'تعذر فتح تطبيق الاتصال',
-                            ),
-                            child: Text(
-                              'أضغط هنا',
-                              style: MyStyles.textMedium.copyWith(
-                                  fontSize: 12.r,
-                                  fontFamily: 'font11',
-                                  color: Colors.orangeAccent),
-                              textAlign: TextAlign.end,
-                            ),
-                          ),
-                          SizedBox(
-                            width: 9.w,
-                          ),
-                          SelectableText(
-                            eachWorker!.phone,
-                            style: MyStyles.textMedium.copyWith(
-                                fontSize: 12.r,
-                                fontFamily: 'font11',
-                                color: Colors.orangeAccent),
-                            textAlign: TextAlign.end,
-                          ),
-                          FittedBox(
-                            child: Text(
-                              'للتواصل عبر الجوال ',
-                              style: MyStyles.textMedium.copyWith(
-                                  fontSize: 12.r, fontFamily: 'font11'),
-                              textAlign: TextAlign.end,
-                            ),
-                          ),
-                          SizedBox(
-                            width: 10.w,
-                          ),
-                          Icon(
-                            Icons.phone,
-                            size: 20.r,
-                            color: Colors.white54,
-                          )
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      height: 5.w,
-                    ),
-                    SizedBox(
-                      width: 370.w,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          InkWell(
-                            onTap: () => openExternal(
-                              Uri.parse(
-                                  'https://wa.me/${eachWorker!.phone.replaceAll(RegExp(r'[^0-9]'), '')}'
-                                  '?text=${Uri.encodeComponent('مرحبا أتواصل معك عبر منصة مقاولون')}'),
-                              'تعذر فتح الواتس أب، تأكد من تثبيته',
-                            ),
-                            child: Text(
-                              'أضغط هنا',
-                              style: MyStyles.textMedium.copyWith(
-                                  fontSize: 12.r,
-                                  fontFamily: 'font11',
-                                  color: Colors.orangeAccent),
-                              textAlign: TextAlign.end,
-                            ),
-                          ),
-                          SizedBox(
-                            width: 10.w,
-                          ),
-                          FittedBox(
-                            child: Text(
-                              'للتواصل عبر الواتس أب ',
-                              style: MyStyles.textMedium.copyWith(
-                                  fontSize: 12.r, fontFamily: 'font11'),
-                              textAlign: TextAlign.end,
-                            ),
-                          ),
-                          SizedBox(
-                            width: 10.w,
-                          ),
-                          Icon(
-                            Icons.chat,
-                            size: 20.r,
-                            color: Colors.white54,
-                          )
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      height: 5.w,
-                    ),
-                  ],
+                _statDivider(),
+                _stat('${eachWorker!.jobsDone.length}', 'أعمال منجزة',
+                    Icons.done_all, AppTheme.accent),
+                _statDivider(),
+                _stat(
+                  eachWorker!.hourlyRate.trim().isEmpty
+                      ? '—'
+                      : eachWorker!.hourlyRate,
+                  'سعر الساعة',
+                  Icons.payments_outlined,
+                  AppTheme.accent,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stat(String value, String label, IconData icon, Color color) {
+    return Expanded(
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 15.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
                 ),
               ),
-            ),
-            buildSliverAppBar('نبذه عن المقاول'),
-            SliverToBoxAdapter(
-              child: Container(
-                  clipBehavior: Clip.antiAliasWithSaveLayer,
-                  decoration: const BoxDecoration(
-                    image: DecorationImage(
-                        image: AssetImage(
-                          'assets/images/back.jpg',
-                        ),
-                        fit: BoxFit.cover),
-                  ),
-                  padding: EdgeInsets.all(10.r),
-                  width: 400.w,
-                  child: eachWorker!.aboutMe.isEmpty
-                      ? Center(
-                          child: Text(
-                            '...... لا يوجد نبذه شخصيه ',
-                            style: MyStyles.textsmall,
-                          ),
-                        )
-                      : Container(
-                          child: Text(
-                            eachWorker!.aboutMe,
-                            style: MyStyles.textsmall
-                                .copyWith(color: Colors.white),
-                            textAlign: TextAlign.center,
-                          ),
-                        )),
-            ),
-            buildSliverAppBar('تعليقات العملاء'),
-            SliverToBoxAdapter(
-              child: Container(
-                height: 240.h,
-                clipBehavior: Clip.antiAliasWithSaveLayer,
-                decoration: const BoxDecoration(
-                  image: DecorationImage(
-                      image: AssetImage(
-                        'assets/images/back.jpg',
-                      ),
-                      fit: BoxFit.cover),
-                ),
-                padding: EdgeInsets.all(10.r),
-                width: 400.w,
-                child: Stack(
-                  children: [
-                    comments.isEmpty
-                        ? Center(
-                            child: Text(
-                              '...... لا يوجد تعليقات',
-                              style: MyStyles.textsmall,
-                            ),
-                          )
-                        : Container(
-                            child: ListView.separated(
-                              physics: comments.isEmpty
-                                  ? const NeverScrollableScrollPhysics()
-                                  : null,
-                              itemCount: comments.length,
-                              controller: scrollController,
-                              padding: EdgeInsets.zero,
-                              itemBuilder: (ctx, idx) {
-                                return Container(
-                                  padding: EdgeInsets.all(5.r),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(10.r),
-                                    color: Colors.black45,
-                                  ),
-                                  width: 400.w,
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          FittedBox(
-                                            child: Text(
-                                              comments[idx].commenterName,
-                                              style: MyStyles.textsmall
-                                                  .copyWith(
-                                                      color:
-                                                          Colors.orangeAccent,
-                                                      fontSize: 13.r),
-                                            ),
-                                          ),
-                                          SizedBox(
-                                              width: 290.w,
-                                              child: Text(
-                                                comments[idx].body,
-                                                style: MyStyles.textsmall
-                                                    .copyWith(fontSize: 12.r),
-                                                textAlign: TextAlign.end,
-                                              )),
-                                        ],
-                                      ),
-                                      SizedBox(
-                                        width: 10.w,
-                                      ),
-                                      // `backgroundImage` has no error hook, so
-                                      // the network case is drawn as a clipped
-                                      // Image.network that can fall back.
-                                      ClipOval(
-                                        child: SizedBox(
-                                          width: 50.r,
-                                          height: 50.r,
-                                          child: comments[idx]
-                                                  .commenterImageUrl
-                                                  .isEmpty
-                                              ? Image.asset(
-                                                  'assets/images/owner1.png',
-                                                  fit: BoxFit.cover,
-                                                )
-                                              : Image.network(
-                                                  comments[idx]
-                                                      .commenterImageUrl,
-                                                  fit: BoxFit.cover,
-                                                  errorBuilder:
-                                                      (ctx, error, stack) =>
-                                                          Image.asset(
-                                                    'assets/images/owner1.png',
-                                                    fit: BoxFit.cover,
-                                                  ),
-                                                ),
-                                        ),
-                                      ),
-                                      SizedBox(
-                                        width: 5.w,
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                              separatorBuilder: (ctx, idx) => SizedBox(
-                                height: 10.h,
-                              ),
-                            ),
-                          ),
-                    if (canAssess)
-                      Positioned(
-                        bottom: 0,
-                        child: CircleAvatar(
-                          radius: 25.r,
-                          child: FloatingActionButton(
-                            backgroundColor: Colors.orangeAccent,
-                            elevation: 10.r,
-                            onPressed: () async {
-                              showCommentsDialog(context);
-                            },
-                            child: Icon(
-                              Icons.comment_rounded,
-                              size: 30.r,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      )
-                  ],
-                ),
-              ),
-            ),
-            buildSliverAppBar('معرض المشاريع'),
-            SliverToBoxAdapter(
-              child: Container(
-                  height: 230.h,
-                  clipBehavior: Clip.antiAliasWithSaveLayer,
-                  decoration: const BoxDecoration(
-                    image: DecorationImage(
-                        image: AssetImage(
-                          'assets/images/back.jpg',
-                        ),
-                        fit: BoxFit.cover),
-                  ),
-                  padding: EdgeInsets.all(10.r),
-                  width: 400.w,
-                  child: eachWorker!.projects.isEmpty
-                      ? Center(
-                          child: Text(
-                            '...... لايوجد مشاريع حتي الان',
-                            style: MyStyles.textsmall,
-                          ),
-                        )
-                      : ListView.separated(
-                          physics: eachWorker!.projects.isEmpty
-                              ? const NeverScrollableScrollPhysics()
-                              : null,
-                          padding: EdgeInsets.zero,
-                          itemBuilder: (ctx, idx) => Container(
-                            padding: EdgeInsets.all(5.r),
-                            width: 370.w,
-                            height: 180.h,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10.r),
-                              color: Colors.black45,
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    SizedBox(
-                                      height: 10.h,
-                                    ),
-                                    SizedBox(
-                                      width: 230.w,
-                                      child: SingleChildScrollView(
-                                        reverse: true,
-                                        scrollDirection: Axis.horizontal,
-                                        child: FittedBox(
-                                          child: Text(
-                                            projects[idx].name,
-                                            textAlign: TextAlign.end,
-                                            textDirection: TextDirection.rtl,
-                                            style: TextStyle(
-                                              fontSize: 13.r,
-                                              color: Colors.orangeAccent,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    SizedBox(
-                                      height: 5.h,
-                                    ),
-                                    SizedBox(
-                                        width: 230.w,
-                                        height: 120.h,
-                                        child: SingleChildScrollView(
-                                            child: Text(
-                                          projects[idx].comment,
-                                          style: MyStyles.textsmall
-                                              .copyWith(fontSize: 11.r),
-                                          textAlign: TextAlign.end,
-                                        ))),
-                                  ],
-                                ),
-                                SizedBox(
-                                  width: 9.w,
-                                ),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(20.r),
-                                  child: SizedBox(
-                                    height: 165.h,
-                                    width: 130.w,
-                                    child: projects[idx].imageUrl.isEmpty
-                                        ? Image.asset(
-                                            'assets/images/const.png',
-                                            fit: BoxFit.cover,
-                                          )
-                                        : Image.network(
-                                            projects[idx].imageUrl,
-                                            fit: BoxFit.cover,
-                                            errorBuilder:
-                                                (ctx, error, stack) =>
-                                                    Image.asset(
-                                              'assets/images/const.png',
-                                              fit: BoxFit.cover,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          separatorBuilder: (ctx, idx) => SizedBox(
-                            height: 10.h,
-                          ),
-                          itemCount: projects.length,
-                        )),
-            ),
-          ],
+              SizedBox(width: 4.w),
+              Icon(icon, size: 15.r, color: color),
+            ],
+          ),
+          SizedBox(height: 2.h),
+          Text(
+            label,
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statDivider() =>
+      Container(width: 1, height: 26.h, color: AppTheme.divider);
+
+  double? get _parsedRating {
+    final num? cumulative = eachWorker!.commulativeRating;
+    if (cumulative != null && cumulative > 0) {
+      return cumulative.toDouble().clamp(0, 5).toDouble();
+    }
+    final double? parsed = double.tryParse(eachWorker!.stars.trim());
+    if (parsed != null && parsed > 0) return parsed.clamp(0, 5).toDouble();
+    return null;
+  }
+
+  Widget _sectionCard({
+    required String title,
+    required IconData icon,
+    required Widget child,
+    Widget? action,
+  }) {
+    return Container(
+      margin: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (action != null) action,
+              const Spacer(),
+              Text(title, style: AppTheme.sectionTitle.copyWith(fontSize: 15.r)),
+              SizedBox(width: 6.w),
+              Icon(icon, size: 17.r, color: AppTheme.accent),
+            ],
+          ),
+          SizedBox(height: 12.h),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _aboutCard() {
+    final String about = eachWorker!.aboutMe.trim();
+    return _sectionCard(
+      title: 'نبذة',
+      icon: Icons.info_outline,
+      child: Text(
+        about.isEmpty ? 'لم يضف المقاول نبذة عنه بعد' : about,
+        textAlign: TextAlign.right,
+        textDirection: TextDirection.rtl,
+        style: TextStyle(
+          fontSize: 14.r,
+          height: 1.6,
+          color: about.isEmpty ? AppTheme.textFaint : AppTheme.textPrimary,
         ),
       ),
     );
   }
+
+  Widget _servicesCard() {
+    final List<String> services =
+        eachWorker!.services.map((e) => e.toString()).toList();
+    return _sectionCard(
+      title: 'الخدمات',
+      icon: Icons.handyman_outlined,
+      child: services.isEmpty
+          ? Text(
+              'لا توجد خدمات مضافة',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
+            )
+          : Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 6.w,
+              runSpacing: 6.h,
+              children: services.reversed
+                  .map((service) => AppChip(label: service))
+                  .toList(),
+            ),
+    );
+  }
+
+  Widget _commentsCard() {
+    return _sectionCard(
+      title: 'التقييمات (${comments.length})',
+      icon: Icons.reviews_outlined,
+      action: canAssess
+          ? TextButton.icon(
+              onPressed: () => showCommentsDialog(context),
+              icon: Icon(Icons.add_comment_outlined,
+                  size: 16.r, color: AppTheme.accent),
+              label: Text(
+                'أضف تقييم',
+                style: TextStyle(
+                  fontSize: 13.r,
+                  color: AppTheme.accent,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            )
+          : null,
+      child: comments.isEmpty
+          ? Text(
+              'لا توجد تقييمات بعد',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
+            )
+          : Column(
+              children: comments
+                  .take(6)
+                  .map((comment) => _commentTile(comment))
+                  .toList(),
+            ),
+    );
+  }
+
+  Widget _commentTile(CommentModel comment) {
+    return Container(
+      margin: EdgeInsets.only(bottom: 10.h),
+      padding: EdgeInsets.all(11.r),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            children: [
+              Text(
+                comment.date.length >= 10
+                    ? comment.date.substring(0, 10)
+                    : comment.date,
+                style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
+              ),
+              const Spacer(),
+              Text(
+                comment.commenterName,
+                style: TextStyle(
+                  fontSize: 13.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              SizedBox(width: 5.w),
+              Icon(Icons.person_outline, size: 14.r, color: AppTheme.textFaint),
+            ],
+          ),
+          SizedBox(height: 5.h),
+          Text(
+            comment.body,
+            textAlign: TextAlign.right,
+            textDirection: TextDirection.rtl,
+            style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _projectsSection() {
+    if (projects.isEmpty) {
+      return _sectionCard(
+        title: 'الأعمال السابقة',
+        icon: Icons.photo_library_outlined,
+        child: Text(
+          'لم يضف المقاول أعمالاً بعد',
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
+        ),
+      );
+    }
+
+    return _sectionCard(
+      title: 'الأعمال السابقة (${projects.length})',
+      icon: Icons.photo_library_outlined,
+      child: SizedBox(
+        height: 168.h,
+        child: ListView.separated(
+          reverse: true,
+          scrollDirection: Axis.horizontal,
+          itemCount: projects.length,
+          separatorBuilder: (ctx, idx) => SizedBox(width: 10.w),
+          itemBuilder: (ctx, idx) => _projectTile(projects[idx]),
+        ),
+      ),
+    );
+  }
+
+  Widget _projectTile(ProjectModel project) {
+    return Container(
+      width: 150.w,
+      clipBehavior: Clip.antiAlias,
+      decoration: AppTheme.outlinedCard,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 100.h,
+            child: RemoteImage(
+              url: project.imageUrl,
+              width: 150.w,
+              height: 100.h,
+              fit: BoxFit.cover,
+              backgroundColor: Colors.grey.shade200,
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.all(8.r),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  project.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(
+                    fontSize: 12.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                SizedBox(height: 2.h),
+                Text(
+                  project.comment,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Contact stays pinned so it is reachable from anywhere on a long profile.
+  /// Guests are sent to sign in rather than shown a dead pair of buttons.
+  Widget _contactBar() {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        14.w,
+        10.h,
+        14.w,
+        10.h + MediaQuery.of(context).padding.bottom,
+      ),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 8,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 48.h,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  if (isGuestUser) {
+                    showAlertToast(
+                        'الرجاء تسجيل الدخول للتواصل مع المقاول', context);
+                    return;
+                  }
+                  openExternal(
+                    Uri.parse('tel:${eachWorker!.phone}'),
+                    'تعذر فتح تطبيق الهاتف',
+                  );
+                },
+                icon: Icon(Icons.phone, size: 18.r, color: AppTheme.accent),
+                label: Text(
+                  'اتصال',
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    color: AppTheme.accent,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: AppTheme.accent),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: SizedBox(
+              height: 48.h,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  if (isGuestUser) {
+                    showAlertToast(
+                        'الرجاء تسجيل الدخول للتواصل مع المقاول', context);
+                    return;
+                  }
+                  openExternal(
+                    Uri.parse(
+                        'whatsapp://send?phone=${eachWorker!.phone}&text=مرحبا، أتواصل معك عبر منصة مقاولون'),
+                    'تعذر فتح واتساب',
+                  );
+                },
+                icon: Icon(Icons.chat, size: 18.r, color: Colors.white),
+                label: Text(
+                  'واتساب',
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  elevation: 0,
+                  backgroundColor: AppTheme.accent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
 
 
   Row buildCommissionRow({

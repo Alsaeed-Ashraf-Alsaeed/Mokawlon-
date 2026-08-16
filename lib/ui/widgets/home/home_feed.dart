@@ -138,6 +138,7 @@ class _HomeFeedViewState extends State<HomeFeedView> {
             AskedServicesCarousel(
               onCreateRequest: _isContractor ? null : widget.onRequestService,
             ),
+            const FeedSectionDivider(),
             SectionHeader(
               title: 'معرض المنتجات',
               onSeeMore: () {
@@ -154,6 +155,7 @@ class _HomeFeedViewState extends State<HomeFeedView> {
             GoodsCarousel(
               onAddGood: isGuestUser ? null : widget.onOpenProfile,
             ),
+            const FeedSectionDivider(),
             SectionHeader(
               title: 'الأفضل تَقْيِيمَا',
               onSeeMore: () {
@@ -168,9 +170,26 @@ class _HomeFeedViewState extends State<HomeFeedView> {
               },
             ),
             RatedWorkersCarousel(onBrowse: widget.onBrowseServices),
+            SizedBox(height: 20.h),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Breathing room and a hairline between feed sections.
+///
+/// The carousels sat directly against the next section's heading, so the three
+/// blocks read as one continuous list with no obvious boundary.
+class FeedSectionDivider extends StatelessWidget {
+  const FeedSectionDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 20.h, 16.w, 4.h),
+      child: Divider(height: 1.h, thickness: 1, color: Colors.black12),
     );
   }
 }
