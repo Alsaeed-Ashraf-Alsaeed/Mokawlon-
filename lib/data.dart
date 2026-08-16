@@ -297,3 +297,26 @@ List<String> jobs = [
 
 String serverKey =
     'AAAAWO78nZ8:APA91bEjorMvNbjOyLQU8xIyTcIWDS5wkPWHbaW2F_rg9D4opmzdxjaeXGWmIaBllMfEQWyyQxdlU8pEKhMCM9D774maayMgSN3ia55ZDUm2ex4Iji-A14nRxK5g5nUXTJ_D7Y4CfGqm';
+
+/// Phone numbers that may remove other people's posts from the listings.
+///
+/// This is a moderation convenience, not a security boundary, and it must not
+/// be mistaken for one. The app has no Firebase Auth: "who am I" is a phone
+/// number the client keeps in SharedPreferences and compares against this list
+/// itself. Anyone can put one of these numbers in their own prefs — or edit the
+/// APK — and gain the same delete rights, and Firestore has no way to tell the
+/// difference because every request arrives unauthenticated.
+///
+/// It lives here because the same two literals were pasted inline into
+/// asked_services_page and goodes_page, so revoking an admin meant remembering
+/// both call sites. Real moderation needs Auth plus a custom claim checked in
+/// firestore.rules.
+class Moderators {
+  static const List<String> phones = <String>[
+    '+966559020008',
+    '+966539783865',
+  ];
+
+  static bool contains(String? phone) =>
+      phone != null && phones.contains(phone);
+}

@@ -8,6 +8,7 @@ import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../data.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
@@ -509,12 +510,8 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                 ),
                             ],
                           ),
-                          if (askedServies[idx].customerPhone ==
-                                  userPhone ||
-                              userPhone ==
-                                  '+966559020008' ||
-                              userPhone ==
-                                  '+966539783865')
+                          if (askedServies[idx].customerPhone == userPhone ||
+                              Moderators.contains(userPhone))
                             Positioned(
                               top: 5.h,
                               left: 15.w,

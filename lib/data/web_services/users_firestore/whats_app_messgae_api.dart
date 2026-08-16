@@ -67,10 +67,26 @@ class WhatsAppMessages {
           }
         }
       } catch (_) {
-        // Non-JSON body: fall through and trust the HTTP status.
+        // Fall through to the non-JSON handling below.
       }
 
-      return true;
+      // A body that is not JSON is a failed send, not a successful one.
+      //
+      // This gateway answers HTTP 200 with a rendered PHP stack trace when it
+      // breaks — "ErrorException: Trying to access array offset on value of
+      // type bool ... BulkController.php on line 117" is what it is returning
+      // right now. The old code treated any unparseable body as success, so
+      // the app announced that a code had been sent and pushed the
+      // verification screen, leaving the user waiting for a message the
+      // gateway never delivered. Reporting the failure at least lets them
+      // retry instead of staring at an empty inbox.
+      final String body = response.body.trim();
+      final bool looksLikeError = body.isEmpty ||
+          body.startsWith('<') ||
+          body.contains('Exception') ||
+          body.contains('Fatal error');
+
+      return !looksLikeError;
     } catch (_) {
       return false;
     }

@@ -257,7 +257,8 @@ class _GoodsPageState extends State<GoodsPage> {
                                ),
 if(!isGuestUser)
                                if(goods2[idx].phone ==
-                                   usersCubit.phone||userPhone=='+966559020008'||userPhone=='+966539783865')
+                                   usersCubit.phone ||
+                                   Moderators.contains(userPhone))
                                  Positioned(
                                    top: 5.h,
                                    left: 15.w,
