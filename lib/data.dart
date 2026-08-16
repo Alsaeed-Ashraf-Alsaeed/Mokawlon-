@@ -295,8 +295,16 @@ List<String> jobs = [
   'أخرى',
 ];
 
-String serverKey =
-    'AAAAWO78nZ8:APA91bEjorMvNbjOyLQU8xIyTcIWDS5wkPWHbaW2F_rg9D4opmzdxjaeXGWmIaBllMfEQWyyQxdlU8pEKhMCM9D774maayMgSN3ia55ZDUm2ex4Iji-A14nRxK5g5nUXTJ_D7Y4CfGqm';
+// An FCM legacy server key used to live here, compiled into every APK and
+// referenced by nothing. A server key is not a client credential: it authorises
+// sending a push to any device registered to the project, so anyone who
+// unpacked the APK could have notified the entire user base as Mokawlon.
+//
+// Deleting the literal does not un-leak it — it has shipped in every release to
+// date and must be assumed public. Revoke it in the Firebase console
+// (Project settings → Cloud Messaging). Google decommissioned the legacy API in
+// June 2024, so nothing can be broken by revoking it, and any push work must
+// use the v1 API from a server, never from the app.
 
 /// Phone numbers that may remove other people's posts from the listings.
 ///
