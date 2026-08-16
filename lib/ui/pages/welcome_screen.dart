@@ -3,13 +3,20 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 
+import '../../data/countries.dart';
 import '../../logic/auth_cubit/auth_cubit.dart';
 import '../../main.dart';
-import '../../shared.dart';
 import '../../styles/my_style.dart';
-import '../widgets/custom_textformfield.dart';
+import '../widgets/country_code_picker.dart';
 import 'home_page.dart';
 
+/// Sign-in screen.
+///
+/// Laid out the way a phone-login screen normally is: white ground, logo, a
+/// single labelled field, one primary action, and the "create an account" line
+/// last. The previous version put the form on a dark green textured panel with
+/// the account-type tiles swapping in place of the login card, which is why it
+/// did not read as a login screen at all.
 class WelcomePage extends StatefulWidget {
   const WelcomePage({Key? key}) : super(key: key);
 
@@ -18,586 +25,538 @@ class WelcomePage extends StatefulWidget {
 }
 
 class _WelcomePageState extends State<WelcomePage>
-    with TickerProviderStateMixin {
-  late AnimationController dividerController;
+    with SingleTickerProviderStateMixin {
+  /// Drives the intro fade only. It never gates navigation, so tapping through
+  /// early cannot crash anything.
+  late final AnimationController _introController;
+  late final Animation<double> _logoFade;
+  late final Animation<double> _overlayFade;
 
-  late AnimationController textController;
-  late AnimationController logoController;
-  late AnimationController containerController;
-  late AnimationController container2Controller;
-  late AnimationController stackOpacityController;
+  final TextEditingController phoneController = TextEditingController();
+  final FocusNode _phoneFocus = FocusNode();
 
-  late Animation<double> dividerAnimation;
-  late Animation<Offset> logoAnimation;
-  late Animation<double> containerAnimation;
-  late Animation<double> container2Animation;
+  /// Chosen dial code for the phone field. Defaults to Saudi Arabia.
+  Country selectedCountry = Countries.saudiArabia;
 
-  late Animation<double> textAnimation;
-  late Animation<double> stackOpacityAnimation;
-  TextEditingController phoneController = TextEditingController();
-  bool signUp = false;
   bool wasLoggingIn = false;
+  bool _splashDone = false;
+  String? _phoneError;
 
   @override
   void initState() {
-    dividerController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1000));
-    containerController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 500));
-    container2Controller = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 300));
-    textController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 300));
-    logoController = AnimationController(
+    super.initState();
+    _introController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     );
-    stackOpacityController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 400),
+    _logoFade = CurvedAnimation(
+      parent: _introController,
+      curve: const Interval(0, 0.4, curve: Curves.easeOut),
     );
-    stackOpacityAnimation = Tween<double>(
-      begin: 1,
-      end: 0,
-    ).animate(
-      CurvedAnimation(parent: stackOpacityController, curve: Curves.bounceOut),
+    _overlayFade = Tween<double>(begin: 1, end: 0).animate(
+      CurvedAnimation(
+        parent: _introController,
+        curve: const Interval(0.6, 1, curve: Curves.easeIn),
+      ),
     );
-    dividerAnimation =
-        CurvedAnimation(parent: dividerController, curve: Curves.linear);
-    textAnimation =
-        CurvedAnimation(parent: dividerController, curve: Curves.linear);
-    logoAnimation = Tween<Offset>(
-      begin: const Offset(0, -0.8),
-      end: const Offset(0, 0),
-    ).animate(
-      CurvedAnimation(parent: logoController, curve: Curves.bounceOut),
-    );
-    containerAnimation = Tween<double>(
-      begin: 0,
-      end: 400.w,
-    ).animate(
-      CurvedAnimation(parent: containerController, curve: Curves.linear),
-    );
-    container2Animation = Tween<double>(
-      begin: 0,
-      end: 400.w,
-    ).animate(
-      CurvedAnimation(parent: container2Controller, curve: Curves.linear),
-    );
-    startAnimations();
-    super.initState();
+    _introController.addStatusListener(_onIntroStatus);
+    _introController.forward();
+    _phoneFocus.addListener(_onFocusChanged);
   }
 
-  bool navigated = false;
+  void _onIntroStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) _finishSplash();
+  }
+
+  void _onFocusChanged() => setState(() {});
+
+  /// Removes the overlay from the tree. Safe from the status listener or from a
+  /// tap that skips the intro.
+  void _finishSplash() {
+    if (!mounted || _splashDone) return;
+    _introController.value = 1;
+    setState(() => _splashDone = true);
+  }
+
+  @override
+  void dispose() {
+    _introController
+      ..removeStatusListener(_onIntroStatus)
+      ..dispose();
+    _phoneFocus
+      ..removeListener(_onFocusChanged)
+      ..dispose();
+    phoneController.dispose();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------- validation
+
+  /// Digits only, and a length that is plausible for a subscriber number once
+  /// the dial code is stripped off.
+  String? _validatePhone(String raw) {
+    final String value = raw.trim();
+    if (value.isEmpty) return 'برجاء إدخال رقم الجوال';
+    if (!RegExp(r'^[0-9]+$').hasMatch(value)) return 'برجاء إدخال أرقام فقط';
+    if (value.length < 6 || value.length > 15) return 'رقم الجوال غير صحيح';
+    return null;
+  }
+
+  // -------------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SingleChildScrollView(
-        child: Stack(
-          children: [
-            Container(
-              height: 800.h,
-              width: 400.w,
-              decoration: const BoxDecoration(),
-              child: Stack(
+      backgroundColor: Colors.white,
+      body: Stack(
+        children: [
+          _buildForm(),
+          if (!_splashDone) _buildIntroOverlay(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildForm() {
+    return SafeArea(
+      child: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        behavior: HitTestBehavior.opaque,
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(24.w, 0, 24.w, 24.h),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              // The Expanded spacer below only has a bounded height to divide
+              // because IntrinsicHeight measures the column first; without it
+              // the whole page fails to lay out and renders blank.
+              child: IntrinsicHeight(
+                child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    height: 800.h,
-                    width: 400.w,
-                    color: MyStyles.c1,
-                  ),
-                  Container(
-                    height: 388.h,
-                    width: 400.w,
-                    decoration: BoxDecoration(
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black87,
-                          blurRadius: 5,
-                          offset: Offset(6, 12), // Shadow position
-                        ),
-                      ],
-                      color: MyStyles.c2,
-                      borderRadius: BorderRadius.only(
-                          bottomRight: Radius.circular(60.r),
-                          bottomLeft: Radius.circular(60.r)),
+                  SizedBox(height: 32.h),
+                  Image.asset('assets/images/main_logo.png',
+                      height: 76.h, fit: BoxFit.contain),
+                  SizedBox(height: 28.h),
+                  Text(
+                    'أهلاً بك',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 26.r,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
                     ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        height: 40.h,
-                      ),
-                      Center(
-                        child: FittedBox(
-                          child: Text(
-                            '..... مقاولون ....',
-                            style: MyStyles.textLarge.copyWith(
-                                fontFamily: 'font',
-                                color: Colors.white,
-                                fontSize: 60.r),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        height: 20.h,
-                      ),
-                      Container(
-                        height: 300.h,
-                        width: 300.w,
-                        decoration: const BoxDecoration(
-                          image: DecorationImage(
-                              image: AssetImage('assets/images/login.png')),
-                        ),
-                      ),
-                      SizedBox(
-                        height: 20.h,
-                      ),
-                      if (signUp)
-                        Text(
-                          'إنشاء حساب جديد ',
-                          style: MyStyles.textMedium.copyWith(
-                              fontSize: 30.r,
-                              color: Colors.black,
-                              fontFamily: 'fon11'),
-                        ),
-                      SizedBox(
-                        height: 5.h,
-                      ),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 800),
-                        child: signUp
-                            ? Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    margin: EdgeInsets.only(bottom: 10.h),
-                                    height: 160.h,
-                                    width: 160.w,
-                                    clipBehavior: Clip.antiAliasWithSaveLayer,
-                                    decoration: BoxDecoration(
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          color: Colors.black87,
-                                          blurRadius: 10,
-                                          offset:
-                                              Offset(5, 12), // Shadow position
-                                        ),
-                                      ],
-                                      borderRadius: BorderRadius.circular(10.r),
-                                    ),
-                                    child: ElevatedButton(
-                                      onPressed: () {
-                                        Navigator.of(context).pushNamed(
-                                          'constructor_login_page',
-                                        );
-                                      },
-                                      style: ElevatedButton.styleFrom(
-                                          backgroundColor: MyStyles.c2),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            'مقدم خدمه (مقاول) ',
-                                            style: MyStyles.textsmall.copyWith(
-                                                color: Colors.white,
-                                                fontSize: 16.r),
-                                            textAlign: TextAlign.center,
-                                            textDirection: TextDirection.rtl,
-                                          ),
-                                          SizedBox(
-                                            height: 6.h,
-                                          ),
-                                          Image.asset(
-                                            'assets/images/const.png',
-                                            height: 80.h,
-                                            width: 100.w,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: 40.w,
-                                  ),
-                                  Container(
-                                    margin: EdgeInsets.only(bottom: 10.h),
-                                    height: 160.h,
-                                    width: 160.w,
-                                    clipBehavior: Clip.antiAliasWithSaveLayer,
-                                    decoration: BoxDecoration(
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          color: Colors.black87,
-                                          blurRadius: 8,
-                                          offset:
-                                              Offset(6, 9), // Shadow position
-                                        ),
-                                      ],
-                                      borderRadius: BorderRadius.circular(10.r),
-                                    ),
-                                    child: ElevatedButton(
-                                      onPressed: () {
-                                        Navigator.of(context).pushNamed(
-                                          'customer_login_page',
-                                        );
-                                      },
-                                      style: ElevatedButton.styleFrom(
-                                          backgroundColor: MyStyles.c2),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            'طالب خدمه',
-                                            style: MyStyles.textsmall.copyWith(
-                                                color: Colors.white,
-                                                fontSize: 20.r,
-                                                fontFamily: 'font1'),
-                                            textDirection: TextDirection.rtl,
-                                          ),
-                                          Image.asset(
-                                            'assets/images/owner1.png',
-                                            height: 90.h,
-                                            width: 90,
-                                            fit: BoxFit.cover,
-                                          )
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : buildLoginForm(),
-                      ),
-                      const Expanded(child: SizedBox()),
-                      Container(
-                        height: 50.h,
-                        width: 400.w,
-                        decoration: BoxDecoration(
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Colors.black87,
-                              blurRadius: 20,
-                              offset: Offset(6, 7), // Shadow position
-                            ),
-                          ],
+                  SizedBox(height: 6.h),
+                  Text(
+                    'سجّل دخولك بالجوال للمتابعة',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 14.r, color: Colors.black54),
+                  ),
+                  SizedBox(height: 30.h),
+                  Text(
+                    'رقم الجوال',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      color: Colors.black54,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 8.h),
+                  _phoneField(),
+                  if (_phoneError != null) ...[
+                    SizedBox(height: 6.h),
+                    Text(
+                      _phoneError!,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12.r, color: Colors.red[700]),
+                    ),
+                  ],
+                  SizedBox(height: 24.h),
+                  _primaryButton(),
+                  SizedBox(height: 12.h),
+                  SizedBox(
+                    height: 52.h,
+                    child: TextButton(
+                      onPressed: wasLoggingIn ? null : _continueAsGuest,
+                      child: Text(
+                        'الدخول كزائر',
+                        style: TextStyle(
+                          fontSize: 15.r,
                           color: MyStyles.c2,
-                          borderRadius: BorderRadius.only(
-                            topRight: Radius.circular(50.r),
-                            topLeft: Radius.circular(50.r),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (signUp)
-                              InkWell(
-                                  onTap: () {
-                                    signUp = false;
-                                    setState(() {});
-                                  },
-                                  child: Text(
-                                    'سجل دخول ',
-                                    style: MyStyles.textsmall
-                                        .copyWith(color: Colors.orangeAccent),
-                                  )),
-                            if (signUp)
-                              Text(
-                                'هل لديك حساب بالفعل ؟ ',
-                                style: MyStyles.textsmall
-                                    .copyWith(fontSize: 13.spMin),
-                              ),
-                            if (!signUp)
-                              InkWell(
-                                  onTap: () {
-                                    signUp = true;
-                                    setState(() {});
-                                  },
-                                  child: Text(
-                                    ' أضغط هنا ',
-                                    style: MyStyles.textsmall
-                                        .copyWith(color: Colors.orangeAccent),
-                                  )),
-                            if (!signUp)
-                              Text(
-                                ' إنشاء حساب جديد ؟  ',
-                                style: MyStyles.textsmall
-                                    .copyWith(fontSize: 13.spMin),
-                              ),
-                          ],
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ],
+                    ),
+                  ),
+                  SizedBox(height: 20.h),
+                  const Expanded(child: SizedBox()),
+                  _signUpLine(),
+                ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _phoneField() {
+    final bool focused = _phoneFocus.hasFocus;
+    return Container(
+      height: 56.h,
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(
+          color: _phoneError != null
+              ? Colors.red.shade300
+              : focused
+                  ? MyStyles.c2
+                  : Colors.grey.shade300,
+          width: focused ? 1.6 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          CountryCodePicker(
+            selected: selectedCountry,
+            enabled: !wasLoggingIn,
+            onChanged: (country) => setState(() => selectedCountry = country),
+          ),
+          Container(
+            width: 1,
+            height: 24.h,
+            color: Colors.grey.shade300,
+          ),
+          Expanded(
+            child: TextField(
+              controller: phoneController,
+              focusNode: _phoneFocus,
+              enabled: !wasLoggingIn,
+              keyboardType: TextInputType.phone,
+              // A phone number is a digit run: always left-to-right, even in an
+              // otherwise right-to-left screen.
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.left,
+              style: TextStyle(fontSize: 16.r, color: Colors.black87),
+              onChanged: (value) =>
+                  setState(() => _phoneError = _validatePhone(value)),
+              onSubmitted: (_) => _login(),
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
+                hintText: '5XXXXXXXX',
+                hintStyle: TextStyle(
+                    fontSize: 15.r, color: Colors.grey.shade400),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _primaryButton() {
+    return SizedBox(
+      height: 54.h,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          backgroundColor: MyStyles.c2,
+          disabledBackgroundColor: MyStyles.c2.withOpacity(0.5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14.r),
+          ),
+        ),
+        onPressed: wasLoggingIn ? null : _login,
+        child: wasLoggingIn
+            ? SizedBox(
+                height: 20.r,
+                width: 20.r,
+                child: const CircularProgressIndicator(
+                    strokeWidth: 2.4, color: Colors.white),
+              )
+            : Text(
+                'تسجيل الدخول',
+                style: TextStyle(
+                  fontSize: 16.r,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _signUpLine() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text('ليس لديك حساب؟ ',
+            style: TextStyle(fontSize: 14.r, color: Colors.black54)),
+        GestureDetector(
+          onTap: wasLoggingIn ? null : _openAccountTypeSheet,
+          child: Text(
+            'إنشاء حساب',
+            style: TextStyle(
+              fontSize: 14.r,
+              color: MyStyles.c2,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// One short fade, tap to skip.
+  Widget _buildIntroOverlay() {
+    return Positioned.fill(
+      child: FadeTransition(
+        opacity: _overlayFade,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _finishSplash,
+          child: Container(
+            color: MyStyles.c2,
+            alignment: Alignment.center,
+            child: FadeTransition(
+              opacity: _logoFade,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image.asset('assets/images/main_logo.png',
+                      height: 120.h, width: 200.w, fit: BoxFit.fitHeight),
+                  SizedBox(height: 12.h),
+                  Text(
+                    'مقاولون',
+                    style: TextStyle(
+                      fontSize: 34.r,
+                      color: Colors.white,
+                      fontFamily: 'font',
+                    ),
                   ),
                 ],
               ),
             ),
-            buildAnimationWidget(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------- actions
+
+  void _continueAsGuest() {
+    isGuestUser = true;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (ctx) => const HomePage(phone: 'guest'),
+      ),
+    );
+  }
+
+  /// Account type is a choice made on the way to registration, so it belongs in
+  /// a sheet on top of the login screen rather than replacing the login form.
+  Future<void> _openAccountTypeSheet() async {
+    FocusScope.of(context).unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22.r)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20.w, 18.h, 20.w, 20.h),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40.w,
+                  height: 4.h,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(4.r),
+                  ),
+                ),
+              ),
+              SizedBox(height: 18.h),
+              Text(
+                'نوع الحساب',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18.r,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black87,
+                ),
+              ),
+              SizedBox(height: 4.h),
+              Text(
+                'اختر كيف تريد استخدام التطبيق',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.r, color: Colors.black54),
+              ),
+              SizedBox(height: 18.h),
+              _AccountTypeTile(
+                title: 'مقدم خدمة (مقاول)',
+                subtitle: 'أعرض خدماتي وأتقدم على المشاريع',
+                asset: 'assets/images/const.png',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  Navigator.of(context).pushNamed('constructor_login_page');
+                },
+              ),
+              SizedBox(height: 12.h),
+              _AccountTypeTile(
+                title: 'طالب خدمة',
+                subtitle: 'أنشر مشروعي وأختار المقاول المناسب',
+                asset: 'assets/images/owner1.png',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  Navigator.of(context).pushNamed('customer_login_page');
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The store-review account, recognised either as the full number or as the
+  /// subscriber part typed on its own. Derived from [reviewerTestPhone] so the
+  /// number lives in exactly one place.
+  bool _isReviewerPhone(String raw) {
+    const String plain = reviewerTestPhone; // '+2015...'
+    return raw == plain ||
+        raw == plain.replaceFirst('+', '') ||
+        raw == plain.substring(3) ||
+        '${selectedCountry.dialCode}$raw' == plain;
+  }
+
+  Future<void> _login() async {
+    // Store-review shortcut. Deliberately bypasses validation and the existence
+    // check, and submits the canonical constant so the cubit's reviewer branch
+    // recognises it.
+    if (_isReviewerPhone(phoneController.text.trim())) {
+      await BlocProvider.of<AuthCubit>(context).verifyPhoneNumber2(
+        wasExisted: true,
+        phone: reviewerTestPhone,
+        context: context,
+        userModel: null,
+      );
+      return;
+    }
+
+    final String? error = _validatePhone(phoneController.text);
+    if (error != null) {
+      setState(() => _phoneError = error);
+      return;
+    }
+
+    final String phone =
+        '${selectedCountry.dialCode}${phoneController.text.trim()}';
+    final AuthCubit cubit = BlocProvider.of<AuthCubit>(context);
+
+    FocusScope.of(context).unfocus();
+    setState(() => wasLoggingIn = true);
+    try {
+      final bool exists = await cubit.checkUserExistanceFromCubit(phone);
+      if (!mounted) return;
+      if (exists) {
+        await cubit.verifyPhoneNumber2(
+          wasExisted: true,
+          phone: phone,
+          context: context,
+          userModel: null,
+        );
+        if (!mounted) return;
+        await Future<void>.delayed(const Duration(seconds: 3));
+      } else {
+        showToast(
+          'لا يوجد حساب على هذا الرقم، برجاء إنشاء حساب جديد',
+          position: StyledToastPosition.top,
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 5),
+          toastHorizontalMargin: 20,
+          context: context,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => wasLoggingIn = false);
+    }
+  }
+}
+
+/// One row in the account-type sheet.
+class _AccountTypeTile extends StatelessWidget {
+  const _AccountTypeTile({
+    required this.title,
+    required this.subtitle,
+    required this.asset,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final String asset;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14.r),
+      child: Container(
+        padding: EdgeInsets.all(14.r),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14.r),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48.r,
+              height: 48.r,
+              padding: EdgeInsets.all(6.r),
+              decoration: BoxDecoration(
+                color: MyStyles.c1,
+                borderRadius: BorderRadius.circular(12.r),
+              ),
+              child: Image.asset(asset, fit: BoxFit.contain),
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15.r,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
+                    ),
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 12.r, color: Colors.black54),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_left, size: 22.r, color: Colors.black38),
           ],
         ),
       ),
     );
-  }
-
-  void setTheState() {
-    setState(() {});
-  }
-
-  double animationHeight = 800.h;
-
-  Widget buildLoginForm() {
-    return Container(
-      width: 370.w,
-      margin: EdgeInsets.symmetric(vertical: 18.h, horizontal: 17.w),
-      decoration: BoxDecoration(
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black87,
-            blurRadius: 8,
-            offset: Offset(6, 9), // Shadow position
-          ),
-        ],
-        borderRadius: BorderRadius.circular(20.r),
-        color: MyStyles.c2,
-      ),
-      child: Column(
-        children: [
-          SizedBox(
-            height: 10.h,
-          ),
-          Text(
-            'تسجيل الدخول ',
-            style: MyStyles.textMedium,
-          ),
-          SizedBox(
-            height: 10.h,
-          ),
-          CustomField(
-            textAlign: TextAlign.start,
-            perText: '+39',
-            textDirection: TextDirection.ltr,
-            onTap: () {
-              adjustCursor(phoneController, setTheState);
-            },
-            controller: phoneController,
-            hint: 'رقم الجوال ',
-            keyType: TextInputType.phone,
-            icon: Icon(Icons.phone, size: 30.r, color: Colors.black54),
-          ),
-          SizedBox(
-            height: 20.h,
-          ),
-          if (wasLoggingIn == false)
-            SizedBox(
-                height: 40.h,
-                width: 280.w,
-                child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.black26,
-                    ),
-                    onPressed: () async {
-                      if (phoneController.text == '1555767011') {
-                        await BlocProvider.of<AuthCubit>(context)
-                            .verifyPhoneNumber2(
-                          wasExisted: true,
-                          phone: '+39${phoneController.text.trim()}',
-                          context: context,
-                          userModel: null,
-                        );
-                        return;
-                      }
-
-                      wasLoggingIn = true;
-                      setState(() {});
-                      if (phoneController.text.isEmpty) {
-                        showToast('برجاء إدخال رقم الهاتف',
-                            context: context,
-                            backgroundColor: Colors.red,
-                            position: StyledToastPosition.top);
-                      } else {
-                        if (await BlocProvider.of<AuthCubit>(context)
-                            .checkUserExistanceFromCubit(
-                                '+39${phoneController.text.trim()}')) {
-                          await BlocProvider.of<AuthCubit>(context)
-                              .verifyPhoneNumber2(
-                            wasExisted: true,
-                            phone: '+39${phoneController.text.trim()}',
-                            context: context,
-                            userModel: null,
-                          );
-                          await Future.delayed(const Duration(seconds: 3));
-                        } else {
-                          showToast(
-                              "لايوجد حساب علي هذا الرقم برجاء إنشاء حساب جديد ",
-                              position: StyledToastPosition.top,
-                              backgroundColor: Colors.red,
-                              duration: const Duration(seconds: 6),
-                              toastHorizontalMargin: 20,
-                              context: context);
-                        }
-                      }
-
-                      wasLoggingIn = false;
-                      setState(() {});
-                    },
-                    child: Text(
-                      'تسجيل الدخول',
-                      style: MyStyles.textsmall.copyWith(),
-                    ))),
-          if (wasLoggingIn == true)
-            const CircularProgressIndicator(
-              color: Colors.orangeAccent,
-            ),
-          SizedBox(
-            height: 10.h,
-          ),
-          Center(
-            child: SizedBox(
-              child: InkWell(
-                onTap: () {
-                  isGuestUser = true;
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (ctx) => const HomePage(phone: 'guest'),
-                    ),
-                  );
-                },
-                child: Text(
-                  'الدخول كزائر',
-                  style: MyStyles.textsmall.copyWith(color: Colors.white),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 10.h,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget buildAnimationWidget() {
-    return SizedBox(
-      height: animationHeight,
-      child: AnimatedBuilder(
-        animation: stackOpacityController,
-        builder: (ctx, widget) => Opacity(
-          opacity: stackOpacityAnimation.value,
-          child: Container(
-            height: 800.h,
-            width: 400.w,
-            decoration: BoxDecoration(color: MyStyles.c2),
-            child: Stack(
-              children: [
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    SlideTransition(
-                      position: logoAnimation,
-                      child: SizeTransition(
-                        sizeFactor: textAnimation,
-                        child: Padding(
-                            padding: const EdgeInsets.all(1),
-                            child: Center(
-                                child: Image.asset(
-                              'assets/images/main_logo.png',
-                              height: 120.h,
-                              width: 200.w,
-                              fit: BoxFit.fitHeight,
-                            ))),
-                      ),
-                    ),
-                    ScaleTransition(
-                      scale: dividerAnimation,
-                      child: Divider(
-                        endIndent: 60.w,
-                        indent: 60.w,
-                        color: Colors.white,
-                        thickness: 1.2.w,
-                      ),
-                    ),
-                    SizeTransition(
-                      axisAlignment: 0,
-                      axis: Axis.vertical,
-                      sizeFactor: textAnimation,
-                      child: SizedBox(
-                        child: Center(
-                          child: FittedBox(
-                            child: Text(
-                              '  .... مقاولون .... ',
-                              style: MyStyles.textLarge
-                                  .copyWith(color: Colors.white)
-                                  .copyWith(
-                                    fontFamily: 'font',
-                                  ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      height: 60.h,
-                    ),
-                  ],
-                ),
-                AnimatedBuilder(
-                    animation: containerAnimation,
-                    builder: (context, widget) {
-                      return Center(
-                        child: Container(
-                          height: 800.h,
-                          width: containerAnimation.value,
-                          color: Colors.white,
-                        ),
-                      );
-                    }),
-                AnimatedBuilder(
-                    animation: container2Animation,
-                    builder: (context, widget) {
-                      return Center(
-                        child: Container(
-                          height: 800.h,
-                          width: container2Animation.value,
-                          color: MyStyles.c2,
-                        ),
-                      );
-                    }),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> startAnimations() async {
-    dividerController.forward();
-    textController.forward();
-    await Future.delayed(const Duration(milliseconds: 1500));
-    logoController.forward();
-    await Future.delayed(const Duration(milliseconds: 1200));
-    containerController.forward();
-    await Future.delayed(const Duration(milliseconds: 300));
-    container2Controller.forward();
-    await Future.delayed(const Duration(milliseconds: 200));
-    stackOpacityController.forward();
-    await Future.delayed(const Duration(milliseconds: 300));
-    animationHeight = 0;
-    setState(() {});
-    await Future.delayed(const Duration(milliseconds: 300));
-    container2Controller.dispose();
-    containerController.dispose();
-    logoController.dispose();
-    dividerController.dispose();
-    textController.dispose();
-    stackOpacityController.dispose();
   }
 }

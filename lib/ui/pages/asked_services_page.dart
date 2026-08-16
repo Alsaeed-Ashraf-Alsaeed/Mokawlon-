@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../logic/users_cubit/user_cubit.dart';
@@ -24,31 +25,135 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
   List<AskedService> askedServies = [];
   ScrollController scrollController = ScrollController();
   TextEditingController editServiveController = TextEditingController();
+
+  /// True from the moment a page is requested until it resolves.
+  ///
+  /// It used to be set and cleared around a call that was never awaited, so it
+  /// was `false` again before the fetch had even started and guarded nothing.
   bool wasPaginating = false;
+
+  /// Mirrors the last state so the scroll listener can stop firing once the
+  /// list is exhausted or has failed, instead of re-requesting on every tick.
+  bool _completed = false;
+  bool _hasError = false;
+
+  AskedServiceFilter _filter = AskedServiceFilter.open;
+
   late UsersCubit usersCubit;
 
-  void scrollPagination() {
-    scrollController.addListener(() async {
-      if (wasPaginating == false) {
-        if (scrollController.position.pixels >
-            scrollController.position.maxScrollExtent - 500) {
-          ///////////////////////
+  void _onScroll() {
+    // The listener must stay synchronous: an `async` body can resume after the
+    // controller is disposed and then touch `.position`, which throws.
+    if (wasPaginating || _completed || _hasError) return;
+    if (!scrollController.hasClients) return;
 
-          wasPaginating = true;
+    final ScrollPosition position = scrollController.position;
+    // Roughly one screen from the bottom. The old trigger was a flat 500px,
+    // tuned back when a page held 3 items; with 15 per page it fired long
+    // before the user was anywhere near the end and pre-bought pages nobody
+    // ever scrolled to.
+    final double threshold =
+        position.maxScrollExtent - position.viewportDimension;
+    if (position.pixels < threshold) return;
 
-          await usersCubit.paginateAllAskedServices();
-          wasPaginating = false;
-        }
-      } else {}
+    _loadMore();
+  }
+
+  Future<void> _loadMore({bool reset = false}) async {
+    if (wasPaginating) return;
+    wasPaginating = true;
+    try {
+      await usersCubit.paginateAllAskedServices(filter: _filter, reset: reset);
+    } finally {
+      wasPaginating = false;
+    }
+  }
+
+  Future<void> _changeFilter(AskedServiceFilter filter) async {
+    if (filter == _filter) return;
+    setState(() {
+      _filter = filter;
+      _completed = false;
+      _hasError = false;
     });
+    // The cubit clears the loaded list and the Firestore cursor together for a
+    // new filter; keeping the old cursor would page straight past the newest
+    // matching requests.
+    await _loadMore(reset: true);
+    if (!mounted) return;
+    if (scrollController.hasClients) {
+      scrollController.jumpTo(scrollController.position.minScrollExtent);
+    }
+  }
+
+  /// الكل / المفتوحة / المغلقة selector.
+  ///
+  /// The filter pipeline (enum, Firestore query, cubit cursor reset) already
+  /// existed end to end; only this control was missing, so the page was pinned
+  /// to المفتوحة with no way for the user to see anything else.
+  Widget _buildFilterSelector() {
+    const Map<AskedServiceFilter, String> labels = {
+      AskedServiceFilter.all: 'الكل',
+      AskedServiceFilter.open: 'المفتوحة',
+      AskedServiceFilter.closed: 'المغلقة',
+    };
+
+    return SizedBox(
+      height: 34.h,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: labels.entries.map((entry) {
+          final bool selected = entry.key == _filter;
+          return Padding(
+            padding: EdgeInsetsDirectional.symmetric(horizontal: 5.w),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20.r),
+              onTap: wasPaginating ? null : () => _changeFilter(entry.key),
+              child: Container(
+                alignment: Alignment.center,
+                padding: EdgeInsetsDirectional.symmetric(horizontal: 16.w),
+                decoration: BoxDecoration(
+                  color: selected ? MyStyles.c2 : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20.r),
+                  border: Border.all(color: MyStyles.c2, width: 1),
+                ),
+                child: Text(
+                  entry.value,
+                  style: MyStyles.textsmall.copyWith(
+                    fontSize: 13.r,
+                    color: selected ? Colors.white : MyStyles.c2,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
   }
 
   @override
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
-    usersCubit.paginateAllAskedServices();
-    scrollPagination();
+    _filter = usersCubit.askedServicesFilter;
+    scrollController.addListener(_onScroll);
     super.initState();
+    // Contractors browse المفتوحة by default; anything else and they keep
+    // calling customers who already hired someone.
+    //
+    // `reset: true`, not `usersCubit.askedServicesFilter != _filter`: `_filter`
+    // is assigned from that exact field two lines up, so the comparison was
+    // always false and every open of this screen paged *forward* — 15 fresh
+    // reads each time, skipping the TTL cache the home feed had just filled.
+    _loadMore(reset: true);
+  }
+
+  @override
+  void dispose() {
+    scrollController.removeListener(_onScroll);
+    scrollController.dispose();
+    editServiveController.dispose();
+    super.dispose();
   }
 
   @override
@@ -57,6 +162,13 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
       body: BlocBuilder<UsersCubit, UserStates>(builder: (context, states) {
         if (states is CustomersAskedServices) {
           askedServies = states.askedServices;
+          // Mirror the cubit's terminal flags onto the scroll listener.
+          // They were declared and read but never assigned `true`, so once the
+          // list was exhausted every scroll tick re-requested the same
+          // already-finished page from Firestore.
+          _completed = states.completed;
+          _hasError = states.error != null;
+          _filter = states.filter;
           return Container(
             height: 800.h,
             width: 400.w,
@@ -100,9 +212,9 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                     ],
                   ),
                 ),
-                SizedBox(
-                  height: 20.h,
-                ),
+                SizedBox(height: 12.h),
+                _buildFilterSelector(),
+                SizedBox(height: 8.h),
                 Expanded(
                   child: ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -186,17 +298,13 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                         SizedBox(
                                           width: 10.w,
                                         ),
-                                        CircleAvatar(
-                                          backgroundColor: Colors.black26,
+                                        RemoteAvatar(
+                                          url: askedServies[idx]
+                                              .customerImageUrl,
                                           radius: 30.r,
-                                          backgroundImage: askedServies[idx]
-                                                  .customerImageUrl
-                                                  .isEmpty
-                                              ? const AssetImage(
-                                                      'assets/images/owner1.png')
-                                                  as ImageProvider
-                                              : NetworkImage(askedServies[idx]
-                                                  .customerImageUrl),
+                                          backgroundColor: Colors.black26,
+                                          fallbackAsset:
+                                              'assets/images/owner1.png',
                                         ),
                                       ],
                                     ),
@@ -238,16 +346,27 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                                           .styleFrom(
                                                               backgroundColor:
                                                                   Colors.white, disabledForegroundColor: Colors.black.withOpacity(0.38), disabledBackgroundColor: Colors.black.withOpacity(0.12)),
-                                                      onPressed: () {
-                                                        usersCubit
-                                                            .editAskedSeriveDetails(
-                                                                askedServies[
-                                                                        idx]
-                                                                    .date,
-                                                                editServiveController
-                                                                    .text);
+                                                      onPressed: () async {
+                                                        final bool ok =
+                                                            await usersCubit
+                                                                .editAskedSeriveDetails(
+                                                                    askedServies[
+                                                                            idx]
+                                                                        .date,
+                                                                    editServiveController
+                                                                        .text);
+                                                        if (!mounted) return;
                                                         Navigator.of(context)
                                                             .pop();
+                                                        if (ok) {
+                                                          showDoneToast(
+                                                              'تم تعديل الطلب',
+                                                              context);
+                                                        } else {
+                                                          showAlertToast(
+                                                              'تعذر تعديل الطلب، حاول مرة أخرى',
+                                                              context);
+                                                        }
                                                       },
                                                       child: Text(
                                                         'نشر',
@@ -437,15 +556,28 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                                       MainAxisAlignment.center,
                                                   children: [
                                                     ElevatedButton(
-                                                        onPressed: () {
-                                                          usersCubit
-                                                              .deleteAskedService(
-                                                                  askedServies[
-                                                                      idx]);
+                                                        onPressed: () async {
+                                                          // Await the delete,
+                                                          // then close. The
+                                                          // cubit already drops
+                                                          // the row locally, so
+                                                          // the paginate call
+                                                          // that used to follow
+                                                          // this only bought 15
+                                                          // extra reads.
+                                                          final bool ok =
+                                                              await usersCubit
+                                                                  .deleteAskedService(
+                                                                      askedServies[
+                                                                          idx]);
+                                                          if (!mounted) return;
                                                           Navigator.of(context)
                                                               .pop();
-                                                          usersCubit
-                                                              .paginateAllAskedServices();
+                                                          if (!ok) {
+                                                            showAlertToast(
+                                                                'تعذر حذف الطلب، حاول مرة أخرى',
+                                                                context);
+                                                          }
                                                         },
                                                         style: ElevatedButton
                                                             .styleFrom(

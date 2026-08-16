@@ -1,0 +1,355 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/countries.dart';
+import '../../../styles/my_style.dart';
+import '../country_code_picker.dart';
+
+/// Shared form furniture for the sign-in and registration screens.
+///
+/// These exist so all three auth screens read as one flow. The app-wide
+/// [CustomField] is deliberately not used here: its 3px corners and permanent
+/// outline belong to the older look, and restyling it would change every screen
+/// in the app at once.
+
+/// White page with a plain back-and-title bar — the standard registration
+/// chrome, replacing the tall green logo panel each page used to carry.
+class AuthScaffold extends StatelessWidget {
+  const AuthScaffold({
+    Key? key,
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  }) : super(key: key);
+
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        surfaceTintColor: Colors.white,
+        leading: IconButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: Icon(Icons.arrow_back, color: Colors.black87, size: 22.r),
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontSize: 17.r,
+            color: Colors.black87,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        child: GestureDetector(
+          onTap: () => FocusScope.of(context).unfocus(),
+          behavior: HitTestBehavior.opaque,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20.w, 4.h, 20.w, 28.h),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 14.r, color: Colors.black54),
+                ),
+                SizedBox(height: 22.h),
+                child,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Grey label above, bordered box below, error line under that.
+class AuthField extends StatelessWidget {
+  const AuthField({
+    Key? key,
+    required this.label,
+    required this.controller,
+    required this.hint,
+    this.error,
+    this.icon,
+    this.enabled = true,
+    this.keyboardType,
+    this.onChanged,
+    this.onSubmitted,
+  }) : super(key: key);
+
+  final String label;
+  final TextEditingController controller;
+  final String hint;
+  final String? error;
+  final IconData? icon;
+  final bool enabled;
+  final TextInputType? keyboardType;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    return AuthFieldShell(
+      label: label,
+      error: error,
+      // Arabic form: the leading icon belongs on the right, where the text
+      // starts. The phone field stays left-to-right on purpose.
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Row(
+        children: [
+          if (icon != null) ...[
+            SizedBox(width: 12.w),
+            Icon(icon, size: 20.r, color: Colors.black38),
+          ],
+          Expanded(
+            child: TextField(
+              controller: controller,
+              enabled: enabled,
+              keyboardType: keyboardType,
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 15.r, color: Colors.black87),
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
+                hintText: hint,
+                hintTextDirection: TextDirection.rtl,
+                hintStyle:
+                    TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
+              ),
+            ),
+          ),
+        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Phone entry: dial-code picker, divider, then the number left-to-right.
+class AuthPhoneField extends StatelessWidget {
+  const AuthPhoneField({
+    Key? key,
+    required this.controller,
+    required this.selected,
+    required this.onCountryChanged,
+    this.error,
+    this.enabled = true,
+    this.onChanged,
+  }) : super(key: key);
+
+  final TextEditingController controller;
+  final Country selected;
+  final ValueChanged<Country> onCountryChanged;
+  final String? error;
+  final bool enabled;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return AuthFieldShell(
+      label: 'رقم الجوال',
+      error: error,
+      child: Row(
+        children: [
+          CountryCodePicker(
+            selected: selected,
+            enabled: enabled,
+            onChanged: onCountryChanged,
+          ),
+          Container(width: 1, height: 24.h, color: Colors.grey.shade300),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              enabled: enabled,
+              keyboardType: TextInputType.phone,
+              // A phone number is a digit run: always left-to-right.
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.left,
+              style: TextStyle(fontSize: 15.r, color: Colors.black87),
+              onChanged: onChanged,
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
+                hintText: '5XXXXXXXX',
+                hintStyle:
+                    TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The label / box / error frame every auth input shares.
+class AuthFieldShell extends StatelessWidget {
+  const AuthFieldShell({
+    Key? key,
+    required this.label,
+    required this.child,
+    this.error,
+  }) : super(key: key);
+
+  final String label;
+  final Widget child;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          textAlign: TextAlign.right,
+          style: TextStyle(
+            fontSize: 13.r,
+            color: Colors.black54,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        SizedBox(height: 8.h),
+        Container(
+          height: 54.h,
+          decoration: BoxDecoration(
+            color: Colors.grey.shade50,
+            borderRadius: BorderRadius.circular(14.r),
+            border: Border.all(
+              color: error != null ? Colors.red.shade300 : Colors.grey.shade300,
+            ),
+          ),
+          child: child,
+        ),
+        if (error != null)
+          Padding(
+            padding: EdgeInsets.only(top: 6.h),
+            child: Text(
+              error!,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Full-width primary action, disabled with an inline spinner while busy.
+class AuthPrimaryButton extends StatelessWidget {
+  const AuthPrimaryButton({
+    Key? key,
+    required this.label,
+    required this.busy,
+    required this.onPressed,
+  }) : super(key: key);
+
+  final String label;
+  final bool busy;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 54.h,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          backgroundColor: MyStyles.c2,
+          disabledBackgroundColor: MyStyles.c2.withOpacity(0.5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14.r),
+          ),
+        ),
+        onPressed: busy ? null : onPressed,
+        child: busy
+            ? SizedBox(
+                height: 20.r,
+                width: 20.r,
+                child: const CircularProgressIndicator(
+                    strokeWidth: 2.4, color: Colors.white),
+              )
+            : Text(
+                label,
+                style: TextStyle(
+                  fontSize: 16.r,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// Terms checkbox with the agreement link inline, right-aligned for Arabic.
+class AuthTermsRow extends StatelessWidget {
+  const AuthTermsRow({
+    Key? key,
+    required this.value,
+    required this.onChanged,
+    required this.onShowTerms,
+  }) : super(key: key);
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final VoidCallback onShowTerms;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Expanded(
+          child: GestureDetector(
+            onTap: onShowTerms,
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'أوافق على ',
+                    style:
+                        TextStyle(fontSize: 13.r, color: Colors.black87),
+                  ),
+                  TextSpan(
+                    text: 'الشروط والأحكام',
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      color: MyStyles.c2,
+                      fontWeight: FontWeight.bold,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ],
+              ),
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.right,
+            ),
+          ),
+        ),
+        Checkbox(
+          side: BorderSide(color: Colors.grey.shade400),
+          activeColor: MyStyles.c2,
+          value: value,
+          onChanged: (val) => onChanged(val ?? false),
+        ),
+      ],
+    );
+  }
+}

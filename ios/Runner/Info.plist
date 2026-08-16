@@ -3,9 +3,14 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>ar</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ar</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Mokawlon</string>
+	<string>مقاولون</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -34,32 +39,22 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>UISupportedInterfaceOrientations~ipad</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
-    <string>We need access to your camera to take photos for your profile.</string>
-    <key>NSPhotoLibraryUsageDescription</key>
-    <string>We need access to your photo library to select and upload images.</string>
-    <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>We need permission to save images to your photo library.</string>
-    <key>LSApplicationQueriesSchemes</key>
-        <array>
-            <string>sms</string>
-            <string>tel</string>
-            <string>mailto</string>
-            <string>http</string>
-            <string>https</string>
-        </array>
-
-
+	<string>يستخدم مقاولون الكاميرا لتصوير أعمالك ومشاريعك المنجزة مباشرةً وإضافتها إلى ملفك الشخصي، ليتمكن العملاء من رؤية جودة عملك قبل التواصل معك.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>يحتاج مقاولون إلى الوصول إلى صورك لتختار صورة ملفك الشخصي وصور مشاريعك السابقة التي تُعرض للعملاء في إعلانك داخل التطبيق.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>يتيح لك مقاولون حفظ صور المشاريع والإعلانات في ألبوم الصور على جهازك، لترجع إليها أو تشاركها مع عملائك لاحقًا.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tel</string>
+		<string>whatsapp</string>
+	</array>
 </dict>
 </plist>

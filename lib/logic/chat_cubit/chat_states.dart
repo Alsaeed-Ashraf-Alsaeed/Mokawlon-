@@ -1,0 +1,52 @@
+import '../../data/models/chat_message_model.dart';
+import '../../data/models/chat_thread_model.dart';
+
+abstract class ChatStates {}
+
+class ChatInitialState extends ChatStates {}
+
+/// Conversation list.
+///
+/// `error` is kept separate from `completed` on purpose: the rest of this app
+/// conflated "no more data" with "the request failed", which is how every
+/// network error ended up looking like an empty list.
+class ChatThreadsState extends ChatStates {
+  ChatThreadsState({
+    required this.threads,
+    this.loading = false,
+    this.loadingMore = false,
+    this.completed = false,
+    this.error,
+  });
+
+  final List<ChatThreadModel> threads;
+  final bool loading;
+  final bool loadingMore;
+  final bool completed;
+  final String? error;
+
+  bool get hasError => error != null;
+  bool get isEmpty => threads.isEmpty && !loading && !hasError;
+}
+
+/// One open conversation.
+class ChatRoomState extends ChatStates {
+  ChatRoomState({
+    required this.messages,
+    this.loading = false,
+    this.loadingOlder = false,
+    this.reachedStart = false,
+    this.sending = false,
+    this.error,
+  });
+
+  /// Oldest first, so the list renders naturally bottom-up.
+  final List<ChatMessageModel> messages;
+  final bool loading;
+  final bool loadingOlder;
+  final bool reachedStart;
+  final bool sending;
+  final String? error;
+
+  bool get hasError => error != null;
+}

@@ -1,0 +1,208 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../../models/chat_message_model.dart';
+import '../../models/chat_thread_model.dart';
+
+/// One page of results plus the cursor needed to fetch the next one.
+///
+/// The cursor is returned to the caller rather than held in a field here. A
+/// shared cursor is exactly what let two live list screens corrupt each other
+/// elsewhere in this app.
+class ChatPage<T> {
+  const ChatPage({
+    required this.items,
+    required this.cursor,
+    required this.hasMore,
+  });
+
+  final List<T> items;
+  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final bool hasMore;
+}
+
+class ChatFirestore {
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  static const int threadsPageSize = 20;
+  static const int messagesPageSize = 25;
+
+  CollectionReference<Map<String, dynamic>> get _chats =>
+      _db.collection('chats');
+
+  CollectionReference<Map<String, dynamic>> _messages(String chatId) =>
+      _chats.doc(chatId).collection('messages');
+
+  /// Creates the thread if it does not exist, and returns its id.
+  ///
+  /// Uses `set(..., merge: true)` so calling it twice is harmless — the id is
+  /// deterministic, so a race between both participants opening the chat
+  /// converges instead of duplicating.
+  Future<String> openThread({
+    required String myPhone,
+    required String myName,
+    required String otherPhone,
+    required String otherName,
+  }) async {
+    final String chatId = ChatThreadModel.idFor(myPhone, otherPhone);
+    final DocumentReference<Map<String, dynamic>> ref = _chats.doc(chatId);
+
+    final DocumentSnapshot<Map<String, dynamic>> existing = await ref.get();
+    if (!existing.exists) {
+      await ref.set(<String, dynamic>{
+        'participants': <String>[myPhone, otherPhone],
+        'participantNames': <String, String>{
+          myPhone: myName,
+          otherPhone: otherName,
+        },
+        'lastMessageText': '',
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        'lastMessageSender': '',
+        'unread': <String, int>{myPhone: 0, otherPhone: 0},
+      });
+    }
+    return chatId;
+  }
+
+  /// Newest-first page of conversations.
+  Future<ChatPage<ChatThreadModel>> fetchThreads({
+    required String myPhone,
+    DocumentSnapshot<Map<String, dynamic>>? cursor,
+  }) async {
+    Query<Map<String, dynamic>> query = _chats
+        .where('participants', arrayContains: myPhone)
+        .orderBy('lastMessageAt', descending: true)
+        .limit(threadsPageSize);
+
+    if (cursor != null) query = query.startAfterDocument(cursor);
+
+    final QuerySnapshot<Map<String, dynamic>> snap = await query.get();
+    final List<ChatThreadModel> items = <ChatThreadModel>[];
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+      try {
+        items.add(ChatThreadModel.fromJson(doc.data(), doc.id));
+      } catch (_) {
+        // One malformed thread must not blank the whole list.
+      }
+    }
+
+    return ChatPage<ChatThreadModel>(
+      items: items,
+      cursor: snap.docs.isEmpty ? cursor : snap.docs.last,
+      // A short page proves the end without paying for a count() aggregation.
+      hasMore: snap.docs.length >= threadsPageSize,
+    );
+  }
+
+  /// Live window over the most recent messages only.
+  ///
+  /// Deliberately `limit`ed: streaming a whole history would re-read every
+  /// message on every attach and grow without bound.
+  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId) {
+    return _messages(chatId)
+        .orderBy('sentAt', descending: true)
+        .limit(messagesPageSize)
+        .snapshots()
+        .map((snap) {
+      final List<ChatMessageModel> items = <ChatMessageModel>[];
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+        try {
+          items.add(ChatMessageModel.fromJson(doc.data(), doc.id));
+        } catch (_) {
+          // Skip unreadable messages rather than failing the stream.
+        }
+      }
+      return items;
+    });
+  }
+
+  /// One-shot page of OLDER messages, for scroll-back.
+  Future<ChatPage<ChatMessageModel>> fetchOlderMessages({
+    required String chatId,
+    required DocumentSnapshot<Map<String, dynamic>> before,
+  }) async {
+    final QuerySnapshot<Map<String, dynamic>> snap = await _messages(chatId)
+        .orderBy('sentAt', descending: true)
+        .startAfterDocument(before)
+        .limit(messagesPageSize)
+        .get();
+
+    final List<ChatMessageModel> items = <ChatMessageModel>[];
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+      try {
+        items.add(ChatMessageModel.fromJson(doc.data(), doc.id));
+      } catch (_) {}
+    }
+
+    return ChatPage<ChatMessageModel>(
+      items: items,
+      cursor: snap.docs.isEmpty ? before : snap.docs.last,
+      hasMore: snap.docs.length >= messagesPageSize,
+    );
+  }
+
+  /// Raw snapshot for a message id, needed as a pagination cursor.
+  Future<DocumentSnapshot<Map<String, dynamic>>?> messageSnapshot(
+    String chatId,
+    String messageId,
+  ) async {
+    final DocumentSnapshot<Map<String, dynamic>> doc =
+        await _messages(chatId).doc(messageId).get();
+    return doc.exists ? doc : null;
+  }
+
+  /// Writes the message and refreshes the thread preview in ONE batch.
+  ///
+  /// Two separate writes would double the write cost of every message sent and
+  /// could leave the preview stale if the second one failed.
+  Future<void> sendMessage({
+    required String chatId,
+    required String senderPhone,
+    required String recipientPhone,
+    required String text,
+  }) async {
+    final String body = text.trim();
+    if (body.isEmpty) return;
+
+    final WriteBatch batch = _db.batch();
+    final DocumentReference<Map<String, dynamic>> messageRef =
+        _messages(chatId).doc();
+
+    batch.set(
+      messageRef,
+      ChatMessageModel(
+        id: messageRef.id,
+        senderPhone: senderPhone,
+        text: body,
+        sentAt: DateTime.now(),
+      ).toJson(),
+    );
+
+    batch.set(
+      _chats.doc(chatId),
+      <String, dynamic>{
+        'lastMessageText': body,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        'lastMessageSender': senderPhone,
+        'unread': <String, dynamic>{
+          recipientPhone: FieldValue.increment(1),
+        },
+      },
+      SetOptions(merge: true),
+    );
+
+    await batch.commit();
+  }
+
+  /// Clears my unread counter. One write, and only when it would change.
+  Future<void> markRead({
+    required String chatId,
+    required String myPhone,
+  }) async {
+    await _chats.doc(chatId).set(
+      <String, dynamic>{
+        'unread': <String, dynamic>{myPhone: 0},
+      },
+      SetOptions(merge: true),
+    );
+  }
+}

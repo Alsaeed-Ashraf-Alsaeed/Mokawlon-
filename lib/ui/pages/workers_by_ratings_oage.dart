@@ -9,6 +9,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
 import '../../main.dart';
@@ -37,19 +38,43 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
   late UsersCubit usersCubit;
 
 
-  void scrollPagination() {
-    scrollController.addListener(() async {
-      if (wasPaginating == false) {
-        if (scrollController.position.pixels >
-            scrollController.position.maxScrollExtent-500) {
-          wasPaginating = true;
+  /// Mirrors the cubit's terminal flags so the listener stops re-requesting an
+  /// exhausted or failed list. Without them every scroll tick past the end
+  /// re-fetched the same finished page — a billed read per tick.
+  bool _completed = false;
+  bool _hasError = false;
 
-          await usersCubit.paginateAllWorkersByRatings(null);
-          wasPaginating = false;
-        }
-      } else {
-      }
-    });
+  /// Stays synchronous. The old body was `async`, so it could resume after the
+  /// controller was disposed and then touch `.position`, which throws.
+  void _onScroll() {
+    if (wasPaginating || _completed || _hasError) return;
+    if (!scrollController.hasClients) return;
+
+    final ScrollPosition position = scrollController.position;
+    // One viewport of lookahead, instead of a flat 500px that fired long
+    // before the user was near the end.
+    if (position.pixels <
+        position.maxScrollExtent - position.viewportDimension) {
+      return;
+    }
+
+    _loadMore();
+  }
+
+  Future<void> _loadMore() async {
+    if (wasPaginating) return;
+    wasPaginating = true;
+    if (mounted) setState(() {});
+    try {
+      await usersCubit.paginateAllWorkersByRatings(null);
+    } finally {
+      wasPaginating = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void scrollPagination() {
+    scrollController.addListener(_onScroll);
   }
 
   @override
@@ -62,6 +87,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
 
   @override
   void dispose() {
+    scrollController.removeListener(_onScroll);
     scrollController.dispose();
     super.dispose();
   }
@@ -133,12 +159,28 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                       builder: (ctx, states) {
                         if (states is WorkersByRatingStates) {
                           workersByRatiings = states.workersByRating;
+                          _completed = states.completed;
+                          _hasError = states.error != null;
 
                           return Expanded(
                             child: ListView.separated(
                               controller: scrollController,
                               padding: EdgeInsets.zero,
                               itemBuilder: (ctx, idx) {
+                                // Last row is the footer: loading / retry /
+                                // "nothing more".
+                                if (workersByRatiings.isNotEmpty &&
+                                    idx == workersByRatiings.length) {
+                                  return ListEndFooter(
+                                    loading: wasPaginating,
+                                    completed: _completed,
+                                    error: _hasError
+                                        ? 'تعذر تحميل المزيد من المقاولين'
+                                        : null,
+                                    onRetry: _loadMore,
+                                    endLabel: 'لا يوجد مقاولون آخرون',
+                                  );
+                                }
                                 if (workersByRatiings.isEmpty) {
                                   return Center(
                                     child: Text(
@@ -386,22 +428,6 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                             ],
                                           ),
                                         ),
-                                        if (states.completed == false &&
-                                            idx == workersByRatiings.length - 1 &&
-                                            workersByRatiings.length > 3)
-                                          Column(
-                                            children: [
-                                              SizedBox(
-                                                height: 18.h,
-                                              ),
-                                              CircularProgressIndicator(
-                                                color: MyStyles.c2,
-                                              ),
-                                              SizedBox(
-                                                height: 25.h,
-                                              ),
-                                            ],
-                                          ),
                                       ],
                                     ),
                                   );
@@ -414,7 +440,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                   ),
                                 ],
                               ),
-                              itemCount: workersByRatiings.isEmpty ? 1 : workersByRatiings.length,
+                              itemCount: workersByRatiings.isEmpty ? 1 : workersByRatiings.length + 1,
                             ),
                           );
                         } else {

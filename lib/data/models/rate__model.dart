@@ -1,3 +1,5 @@
+import 'json_parsing.dart';
+
 class RateModel {
   String rateAdderPhone, date;
   double rate;
@@ -8,7 +10,7 @@ class RateModel {
     required this.rate,
   });
 
-  Map toJson() {
+  Map<String, dynamic> toJson() {
     return {
       'rateAdderPhone': rateAdderPhone,
       'date': date,
@@ -18,9 +20,11 @@ class RateModel {
 
   factory RateModel.fromJson(Map e) {
     return RateModel(
-      rateAdderPhone: e['rateAdderPhone'],
-      date: e['date'],
-      rate: e['rate'],
+      rateAdderPhone: asString(e['rateAdderPhone']),
+      date: asString(e['date']),
+      // Firestore collapses `4.0` to an int, so `e['rate'] as double` throws on
+      // every whole-number rating that round-tripped through the server.
+      rate: asDouble(e['rate']),
     );
   }
 }

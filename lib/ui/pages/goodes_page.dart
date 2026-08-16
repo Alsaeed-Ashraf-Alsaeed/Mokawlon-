@@ -8,9 +8,13 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/list_footer.dart';
+import 'package:real_state/ui/widgets/good_card.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data.dart';
+import '../../shared.dart';
 import 'full_good_page.dart';
 
 class GoodsPage extends StatefulWidget {
@@ -35,30 +39,61 @@ class _GoodsPageState extends State<GoodsPage> {
   bool wasLocationFiltering = false;
   bool wasLargeEquipmentFiltering = false;
 
-  void scrollPagination() {
-    scrollController.addListener(() async {
-      if (wasPaginating == false) {
-        if (scrollController.position.pixels >
-            scrollController.position.maxScrollExtent-700.h) {
-          ///////////////////////
+  /// Mirrors the last state so the listener stops re-requesting once the list
+  /// is exhausted or has failed.
+  bool _completed = false;
+  bool _hasError = false;
 
-          wasPaginating = true;
+  /// The listener must stay synchronous and must be a named method.
+  ///
+  /// It used to be an anonymous `async` closure, which meant (a) it could never
+  /// be removed, and (b) it resumed after the controller was disposed and then
+  /// touched `.position`, which throws.
+  void _onScroll() {
+    if (wasPaginating || _completed || _hasError) return;
+    if (!scrollController.hasClients) return;
 
-          await usersCubit.paginateAllGoods(
-              wasLargeEquipment: wasLargeEquipments, location: dropDownValue);
-          wasPaginating = false;
-        }
-      } else {
-      }
-    });
+    final ScrollPosition position = scrollController.position;
+    // One viewport of lookahead. The old flat `maxScrollExtent - 700.h` on an
+    // eagerly-built SingleChildScrollView pre-bought pages the user never
+    // scrolled to — 15 billed reads each.
+    if (position.pixels <
+        position.maxScrollExtent - position.viewportDimension) {
+      return;
+    }
+
+    _loadMore();
+  }
+
+  Future<void> _loadMore({bool reset = false}) async {
+    if (wasPaginating) return;
+    wasPaginating = true;
+    try {
+      await usersCubit.paginateAllGoods(
+        wasLargeEquipment: wasLargeEquipments,
+        location: dropDownValue,
+        reset: reset,
+      );
+    } finally {
+      wasPaginating = false;
+    }
   }
 
   @override
   void initState() {
-    scrollPagination();
+    scrollController.addListener(_onScroll);
     usersCubit = BlocProvider.of<UsersCubit>(context);
     usersCubit.emitWorkerGoodsStates();
     super.initState();
+  }
+
+  @override
+  void dispose() {
+    // This State had no `dispose()` at all: the controller and its listener
+    // leaked the whole State (and its UsersCubit reference) on every push/pop.
+    scrollController.removeListener(_onScroll);
+    scrollController.dispose();
+    super.dispose();
   }
 
   @override
@@ -67,6 +102,8 @@ class _GoodsPageState extends State<GoodsPage> {
       body: BlocBuilder<UsersCubit, UserStates>(builder: (context, states) {
         if (states is UserGoodsStates) {
           goods2 = (states).goods;
+          _completed = states.completed;
+          _hasError = states.error != null;
           return Container(
             height: 800.h,
             width: 400.w,
@@ -142,13 +179,19 @@ class _GoodsPageState extends State<GoodsPage> {
                                 location: dropDownValue,
                                 reset: true,
                               );
+                              // The page can be popped during the Firestore
+                              // round-trip; setState and .position both throw
+                              // on a dead State.
+                              if (!mounted) return;
                               wasLargeEquipmentFiltering = false;
                               setState(() {});
-                              scrollController.animateTo(
-                                  scrollController.position.minScrollExtent -
-                                      100,
-                                  duration: const Duration(milliseconds: 300),
-                                  curve: Curves.bounceOut);
+                              if (scrollController.hasClients) {
+                                scrollController.animateTo(
+                                    scrollController.position.minScrollExtent,
+                                    duration:
+                                        const Duration(milliseconds: 300),
+                                    curve: Curves.easeOut);
+                              }
                             }),
                       ),
                     ),
@@ -195,15 +238,31 @@ class _GoodsPageState extends State<GoodsPage> {
                     ],
                   ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                    ),
-                    primary:false ,
+                  // `ListView.builder`, not a Column inside a
+                  // SingleChildScrollView: the old form built every loaded
+                  // product — and every product image — eagerly, so memory and
+                  // layout cost grew with each page fetched and nothing was
+                  // ever recycled off-screen.
+                  child: ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    primary: false,
                     controller: scrollController,
-                    padding: EdgeInsets.zero,
-                   child: Column(
-                     children: List.generate(goods2.length, (idx) =>
-                         InkWell(
+                    padding: EdgeInsets.symmetric(horizontal: 14.w),
+                    // One extra row for the end-of-list footer.
+                    itemCount: goods2.length + 1,
+                    itemBuilder: (ctx, idx) {
+                      if (idx == goods2.length) {
+                        return ListEndFooter(
+                          loading: wasPaginating,
+                          completed: _completed,
+                          error: _hasError
+                              ? 'تعذر تحميل المزيد من المنتجات'
+                              : null,
+                          onRetry: () => _loadMore(),
+                          endLabel: 'لا توجد منتجات أخرى',
+                        );
+                      }
+                      return InkWell(
                            onTap: () {
                              Navigator.of(context).push(
                                  MaterialPageRoute(builder: (ctx) =>FullGoodPage(good: goods2[idx],)));
@@ -211,224 +270,17 @@ class _GoodsPageState extends State<GoodsPage> {
 
                            child: Stack(
                              children: [
-                               Column(
-                                 children: [
-                                   Container(
-                                     padding: EdgeInsets.symmetric(
-                                         horizontal: 10.w, vertical: 10.h),
-                                     margin: EdgeInsets.symmetric(
-                                         horizontal: 10.w, vertical: 2.h),
-                                     decoration: BoxDecoration(
-                                       image: const DecorationImage(
-
-                                           filterQuality: FilterQuality.none,
-                                           image: AssetImage(
-
-                                             'assets/images/back.jpg',
-
-                                           ),
-                                           fit: BoxFit.cover),
-                                       boxShadow:  [
-                                         BoxShadow(
-                                           color: Colors.black.withOpacity(0.77),
-                                           offset: const Offset(6, 9),
-                                           blurRadius: 6,
-                                         ),
-                                       ],
-                                       borderRadius: BorderRadius.circular(
-                                         10.r,
-                                       ),
-                                       color: MyStyles.c2,
-                                     ),
-                                     height: 240.h,
-                                     width: 380.w,
-                                     child: Row(
-                                       children: [
-                                         SizedBox(
-
-                                           width: 180.w,
-                                           child: Column(
-                                             children: [
-                                               bulidItemColumn(
-                                                   idx: idx,
-                                                   text: goods2[idx].name,
-                                                   size: 12.r,
-                                                   color: Colors.white,
-                                                   icon: Icons
-                                                       .home_repair_service),
-                                               bulidItemColumn(
-                                                 idx: idx,
-                                                 text: goods2[idx].price,
-                                                 size: 12.r,
-                                                 icon: Icons
-                                                     .attach_money_rounded,
-                                               ),
-                                               bulidItemColumn(
-                                                   idx: idx,
-                                                   text: goods2[idx].user,
-                                                   size: 12.r,
-                                                   icon: Icons.person),
-                                               bulidItemColumn(
-                                                   idx: idx,
-                                                   text: goods2[idx]
-                                                       .location ?? '',
-                                                   size: 12.r,
-                                                   icon: Icons.location_on),
-                                               Row(
-                                                 mainAxisAlignment: MainAxisAlignment
-                                                     .end,
-                                                 children: [
-                                                   Container(
-                                                     height: 20.h,
-                                                     alignment:
-                                                     AlignmentDirectional
-                                                         .centerEnd,
-                                                     width: 140.w,
-                                                     child: Text(
-                                                       goods2[idx].phone,
-                                                       style: MyStyles
-                                                           .textsmall.copyWith(
-
-                                                           fontSize: 12.r,
-                                                           color: Colors
-                                                               .white),
-                                                       textAlign: TextAlign
-                                                           .end,
-                                                       overflow: TextOverflow
-                                                           .ellipsis,
-                                                     ),
-                                                   ),
-                                                   SizedBox(
-                                                     width: 5.w,
-                                                   ),
-                                                   Icon(
-                                                     Icons.phone,
-                                                     size: 15.r,
-                                                     color: Colors.white60,
-                                                   ),
-                                                 ],
-                                               ),
-                                               Row(
-                                                 mainAxisAlignment: MainAxisAlignment
-                                                     .end,
-                                                 children: [
-                                                   InkWell(
-                                                       onTap: () {
-                                                         launchUrl(Uri.parse(
-                                                             'tel:${goods2[idx]
-                                                                 .phone}'));
-                                                       },
-                                                       child: Text(
-                                                         ' إضغط هنا',
-                                                         style: MyStyles
-                                                             .textsmall
-                                                             .copyWith(
-                                                             color: Colors
-                                                                 .orange,fontSize:
-                                                         12.r),
-                                                       )),
-                                                   Text(
-                                                     ' هاتف',
-                                                     style: MyStyles.textsmall.copyWith(fontSize:
-                                                     12.r),
-                                                   ),
-                                                   SizedBox(
-                                                     width: 10.w,
-                                                   ),
-                                                   Icon(
-                                                     Icons.phone,
-                                                     size: 15.r,
-                                                     color: Colors.white60,
-                                                   )
-                                                 ],
-                                               ),
-                                               Row(
-                                                 mainAxisAlignment: MainAxisAlignment
-                                                     .end,
-                                                 children: [
-                                                   InkWell(
-                                                       onTap: () {
-                                                         launchUrl(Uri.parse(
-                                                             'whatsapp://send?phone=${goods2[idx]
-                                                                 .phone}&text=مرحبا أتواصل معك بخصوص أعلان مقاولون '));
-                                                       },
-                                                       child: Text(
-                                                         ' إضغط هنا',
-                                                         style: MyStyles
-                                                             .textsmall
-                                                             .copyWith(
-                                                             color: Colors
-                                                                 .orange),
-                                                       )),
-                                                   Text(
-                                                     ' وتس أب',
-                                                     style: MyStyles.textsmall,
-                                                   ),
-                                                   SizedBox(
-                                                     width: 10.w,
-                                                   ),
-                                                   Icon(
-                                                     Icons.chat,
-                                                     size: 17.r,
-                                                     color: Colors.white60,
-                                                   )
-                                                 ],
-                                               ),
-                                               const Expanded(
-                                                   child: SizedBox()),
-                                               bulidItemColumn(
-                                                   idx: idx,
-                                                   text: goods2[idx].date
-                                                       .substring(0, 16),
-                                                   size: 13.r,
-                                                   icon: Icons
-                                                       .access_time_outlined),
-
-                                             ],
-                                           ),
-                                         ),
-                                         SizedBox(
-                                           width: 15.w,
-                                         ),
-                                         Container(
-                                           height: 220.h,
-                                           width: 165.w,
-                                           decoration: BoxDecoration(
-                                               borderRadius: BorderRadius
-                                                   .circular(10.r),
-                                               color: Colors.black26,
-                                               image: DecorationImage(
-                                                 filterQuality: FilterQuality.none,
-                                                 fit: BoxFit.cover,
-                                                 image: NetworkImage(
-                                                   goods2[idx].imagesUrl,
-                                                 ),
-                                               )),
-
-
-                                         ),
-                                       ],
+                               Padding(
+                                 padding: EdgeInsets.only(bottom: 12.h),
+                                 child: GoodCard(
+                                   good: goods2[idx],
+                                   onTap: () => Navigator.of(context).push(
+                                     MaterialPageRoute<void>(
+                                       builder: (ctx) =>
+                                           FullGoodPage(good: goods2[idx]),
                                      ),
                                    ),
-                                   SizedBox(height: 15.h,),
-                                   if (idx == goods2.length - 1)
-                                     if (states.completed == false)
-                                       if (goods2.length > 3)
-                                         Column(
-                                           children: [
-                                             SizedBox(
-                                               height: 10.h,
-                                             ),
-                                             Center(
-                                                 child: CircularProgressIndicator(
-                                                   color: MyStyles.c2,
-                                                 )),
-                                             SizedBox(
-                                               height: 10.h,
-                                             ),
-                                           ],
-                                         ),
-                                 ],
+                                 ),
                                ),
 if(!isGuestUser)
                                if(goods2[idx].phone ==
@@ -479,18 +331,29 @@ if(!isGuestUser)
                                                        children: [
                                                          ElevatedButton(
 
-                                                             onPressed: () {
-                                                               usersCubit
-                                                                   .deleteGood(
+                                                             onPressed: () async {
+                                                               // The cubit drops
+                                                               // the row locally;
+                                                               // the paginate
+                                                               // that used to
+                                                               // follow this was
+                                                               // 15 wasted reads.
+                                                               final bool ok =
+                                                                   await usersCubit
+                                                                       .deleteGood(
                                                                  goods2[idx],
                                                                );
+                                                               if (!mounted) {
+                                                                 return;
+                                                               }
                                                                Navigator.of(
-                                                                   context)
+                                                                       context)
                                                                    .pop();
-                                                               usersCubit
-                                                                   .paginateAllGoods(
-                                                                   wasLargeEquipment: wasLargeEquipments,
-                                                                   location: dropDownValue);
+                                                               if (!ok) {
+                                                                 showAlertToast(
+                                                                     'تعذر حذف المنتج، حاول مرة أخرى',
+                                                                     context);
+                                                               }
                                                              },
                                                              style: ElevatedButton
                                                                  .styleFrom(
@@ -542,8 +405,8 @@ if(!isGuestUser)
                                  ),
                              ],
                            ),
-                         )),
-                   ),
+                         );
+                    },
                   ),
                 ),
               ],
@@ -623,12 +486,15 @@ if(!isGuestUser)
               wasLargeEquipment: wasLargeEquipments,
             );
 
+            if (!mounted) return;
             wasLocationFiltering = false;
             setState(() {});
-            scrollController.animateTo(
-                scrollController.position.minScrollExtent - 100,
-                duration: const Duration(milliseconds: 3000),
-                curve: Curves.bounceOut);
+            if (scrollController.hasClients) {
+              scrollController.animateTo(
+                  scrollController.position.minScrollExtent,
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOut);
+            }
           }),
     );
   }

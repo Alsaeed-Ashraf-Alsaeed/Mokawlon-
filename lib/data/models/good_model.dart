@@ -1,3 +1,5 @@
+import 'json_parsing.dart';
+
 class GoodModel {
   String name, user, date, phone, comment, price, imagesUrl;
   bool wasLargeEquipment;
@@ -30,15 +32,18 @@ class GoodModel {
 
   factory GoodModel.fromJson(Map e) {
     return GoodModel(
-      name: e['name'],
-      date: e['date'],
-      phone: e['phone'],
-      comment: e['comment'],
-      price: e['price'],
-      imagesUrl: e['imagesUrl'],
-      user: e['user'],
-      wasLargeEquipment: e['wasLargeEquipment'],
-      location:e['location'],
+      name: asString(e['name']),
+      date: asString(e['date']),
+      phone: asString(e['phone']),
+      comment: asString(e['comment']),
+      // Stored as a String but semantically numeric: some documents hold a
+      // number here, which used to throw and kill the whole goods page.
+      price: asString(e['price']),
+      imagesUrl: asString(e['imagesUrl']),
+      user: asString(e['user']),
+      wasLargeEquipment: asBool(e['wasLargeEquipment']),
+      // Nullable by design — the UI treats a missing location as "unfiltered".
+      location: e['location'] == null ? null : asString(e['location']),
     );
   }
 }

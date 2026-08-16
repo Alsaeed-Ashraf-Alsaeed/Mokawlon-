@@ -1,0 +1,458 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/good_model.dart';
+import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/web_services/users_firestore/Users_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
+
+/// Owns the in-app notification inbox: one paginated list, one capped unread
+/// listener, and the writes that mutate them.
+///
+/// Nothing here polls, and the single stream subscription it opens is cancelled
+/// in [close].
+class NotificationsCubit extends Cubit<NotificationsStates> {
+  NotificationsCubit({
+    NotificationsFirestore? notificationsFirestore,
+    UsersFirestore? usersFirestore,
+  })  : notificationsFirestore =
+            notificationsFirestore ?? NotificationsFirestore(),
+        _usersFirestore = usersFirestore ?? UsersFirestore(),
+        super(NotificationsInitialState());
+
+  final NotificationsFirestore notificationsFirestore;
+
+  /// Used only to resolve `worker` deep links (a single document read), which
+  /// [UsersFirestore.getEachWorkerData] already implements.
+  final UsersFirestore _usersFirestore;
+
+  /// How long a loaded first page is reused before it is re-read.
+  ///
+  /// Re-entering the inbox is a common gesture; without this, every entry cost
+  /// another [NotificationsFirestore.pageSize] reads. New arrivals do not have
+  /// to wait for the TTL: they come in through the unread listener, which has
+  /// already paid for those documents.
+  static const Duration cacheTtl = Duration(minutes: 5);
+
+  /// Phone number of the signed-in user, or `''` for a guest.
+  ///
+  /// Deliberately not `late`: guests never sign in, so a `late` field would turn
+  /// every guest-triggered call into a `LateInitializationError`.
+  String phone = '';
+
+  List<NotificationModel> notifications = <NotificationModel>[];
+
+  /// Unread total, saturating at [NotificationsFirestore.unreadBadgeCap].
+  int unreadCount = 0;
+
+  /// `true` when the true total may exceed [unreadCount].
+  bool unreadCapped = false;
+
+  bool completed = false;
+
+  StreamSubscription<UnreadSnapshot>? _unreadSubscription;
+  DocumentSnapshot<Map<String, dynamic>>? _cursor;
+  DateTime? _firstPageLoadedAt;
+
+  /// Guards against the same page being requested twice concurrently - scroll
+  /// listeners fire repeatedly while a fetch is still in flight.
+  bool _loadingFirstPage = false;
+  bool _loadingMore = false;
+
+  bool get hasLoadedOnce => _firstPageLoadedAt != null;
+
+  bool get _isFresh {
+    final DateTime? loadedAt = _firstPageLoadedAt;
+    return loadedAt != null && DateTime.now().difference(loadedAt) < cacheTtl;
+  }
+
+  /// Binds the cubit to a signed-in user and starts the badge listener.
+  ///
+  /// Idempotent: calling it again with the same phone (every `initState` of the
+  /// shell, for instance) does not open a second listener. Guests are ignored.
+  void start(String phone) {
+    if (phone.isEmpty) return;
+    if (this.phone == phone && _unreadSubscription != null) return;
+
+    stop();
+    this.phone = phone;
+
+    _unreadSubscription = notificationsFirestore
+        .watchUnreadCount(phone)
+        .listen(_onUnreadSnapshot, onError: (Object error, StackTrace stack) {
+      _logError('watchUnreadCount', error, stack);
+      // A badge that cannot be counted is reported, never silently zeroed.
+      _safeEmit(NotificationsActionFailureState(
+        operation: 'watchUnreadCount',
+        error: _describeError(error),
+      ));
+    });
+  }
+
+  /// Cancels the listener and drops every cached document (sign-out, account
+  /// switch). Safe to call when nothing is running.
+  void stop() {
+    _unreadSubscription?.cancel();
+    _unreadSubscription = null;
+    phone = '';
+    notifications = <NotificationModel>[];
+    unreadCount = 0;
+    unreadCapped = false;
+    completed = false;
+    _cursor = null;
+    _firstPageLoadedAt = null;
+    _loadingFirstPage = false;
+    _loadingMore = false;
+  }
+
+  void _onUnreadSnapshot(UnreadSnapshot snapshot) {
+    unreadCount = snapshot.count;
+    unreadCapped = snapshot.capped;
+    _safeEmit(NotificationsUnreadState(
+      unreadCount: unreadCount,
+      capped: unreadCapped,
+    ));
+
+    // The unread documents were already billed by the badge listener, so fold
+    // them into the list rather than spending a page read to discover the same
+    // arrivals. Only meaningful once the inbox itself has been opened; before
+    // that there is no list to keep in sync.
+    if (!hasLoadedOnce || snapshot.unread.isEmpty) return;
+    if (_mergeAll(snapshot.unread)) _emitLoaded();
+  }
+
+  /// Upserts [incoming] into [notifications] by id. Returns whether anything
+  /// changed.
+  bool _mergeAll(List<NotificationModel> incoming) {
+    bool changed = false;
+    for (final NotificationModel item in incoming) {
+      final int index =
+          notifications.indexWhere((NotificationModel n) => n.id == item.id);
+      if (index == -1) {
+        notifications.add(item);
+        changed = true;
+      } else if (notifications[index].read != item.read) {
+        notifications[index] = item;
+        changed = true;
+      }
+    }
+    if (changed) _sort();
+    return changed;
+  }
+
+  void _sort() {
+    notifications.sort((NotificationModel a, NotificationModel b) =>
+        b.createdAt.compareTo(a.createdAt));
+  }
+
+  /// Loads (or re-serves) the newest page.
+  ///
+  /// Serves the in-memory list untouched while it is younger than [cacheTtl],
+  /// unless [force] is set - which is what pull-to-refresh and the retry button
+  /// pass.
+  Future<void> loadFirstPage({bool force = false}) async {
+    if (phone.isEmpty) {
+      _safeEmit(NotificationsLoadedState(
+        notifications: <NotificationModel>[],
+        completed: true,
+      ));
+      return;
+    }
+    if (_loadingFirstPage) return;
+
+    if (!force && _isFresh) {
+      _emitLoaded();
+      return;
+    }
+
+    _loadingFirstPage = true;
+    if (notifications.isEmpty) {
+      _safeEmit(NotificationsLoadingState());
+    }
+
+    try {
+      final NotificationsPageResult page =
+          await notificationsFirestore.fetchPage(phone: phone);
+
+      notifications = page.notifications;
+      _cursor = page.cursor;
+      completed = page.completed;
+      _firstPageLoadedAt = DateTime.now();
+      _sort();
+      _emitLoaded();
+    } catch (e, s) {
+      _logError('loadFirstPage', e, s);
+      // Do not cache a failure: the next attempt must hit the network again.
+      _firstPageLoadedAt = null;
+      if (notifications.isEmpty) {
+        _safeEmit(NotificationsErrorState(_describeError(e)));
+      } else {
+        _safeEmit(NotificationsLoadedState(
+          notifications: notifications,
+          completed: completed,
+          error: _describeError(e),
+        ));
+      }
+    } finally {
+      _loadingFirstPage = false;
+    }
+  }
+
+  /// Loads the page after the current cursor. A no-op once [completed].
+  Future<void> loadMore() async {
+    if (phone.isEmpty || completed || _loadingMore || _loadingFirstPage) return;
+    final DocumentSnapshot<Map<String, dynamic>>? cursor = _cursor;
+    if (cursor == null) return;
+
+    _loadingMore = true;
+    _safeEmit(NotificationsLoadedState(
+      notifications: notifications,
+      completed: completed,
+      loadingMore: true,
+    ));
+
+    try {
+      final NotificationsPageResult page = await notificationsFirestore
+          .fetchPage(phone: phone, startAfter: cursor);
+
+      _mergeAll(page.notifications);
+      // Keep the old cursor when the page came back empty, so a later retry
+      // resumes from the same place instead of restarting the collection.
+      _cursor = page.cursor ?? _cursor;
+      completed = page.completed;
+      _emitLoaded();
+    } catch (e, s) {
+      _logError('loadMore', e, s);
+      _safeEmit(NotificationsLoadedState(
+        notifications: notifications,
+        completed: completed,
+        error: _describeError(e),
+      ));
+    } finally {
+      _loadingMore = false;
+    }
+  }
+
+  Future<void> refresh() => loadFirstPage(force: true);
+
+  /// Flips one notification to read, optimistically.
+  ///
+  /// Already-read entries return immediately: re-writing `read: true` is a
+  /// billed write that changes nothing.
+  Future<void> markAsRead(NotificationModel notification) async {
+    if (notification.read || phone.isEmpty) return;
+
+    final int index = notifications
+        .indexWhere((NotificationModel n) => n.id == notification.id);
+    if (index != -1) {
+      notifications[index] = notifications[index].copyWith(read: true);
+      _emitLoaded();
+    }
+
+    try {
+      await notificationsFirestore.markAsRead(
+        phone: phone,
+        id: notification.id,
+      );
+    } catch (e, s) {
+      _logError('markAsRead', e, s);
+      if (index != -1 &&
+          index < notifications.length &&
+          notifications[index].id == notification.id) {
+        notifications[index] = notifications[index].copyWith(read: false);
+        _emitLoaded();
+      }
+      _safeEmit(NotificationsActionFailureState(
+        operation: 'markAsRead',
+        error: _describeError(e),
+      ));
+    }
+  }
+
+  /// Marks the whole inbox as read in batched commits.
+  Future<void> markAllAsRead() async {
+    if (phone.isEmpty) return;
+    if (unreadCount == 0 && !notifications.any((NotificationModel n) => !n.read)) {
+      return;
+    }
+
+    final List<NotificationModel> previous =
+        List<NotificationModel>.from(notifications);
+    notifications = notifications
+        .map((NotificationModel n) => n.read ? n : n.copyWith(read: true))
+        .toList();
+    _emitLoaded();
+
+    try {
+      await notificationsFirestore.markAllAsRead(phone);
+    } catch (e, s) {
+      _logError('markAllAsRead', e, s);
+      // Put the list back exactly as it was; the badge listener is the source
+      // of truth for the count and will correct itself.
+      notifications = previous;
+      _emitLoaded();
+      _safeEmit(NotificationsActionFailureState(
+        operation: 'markAllAsRead',
+        error: _describeError(e),
+      ));
+    }
+  }
+
+  /// Deletes one notification (swipe-to-dismiss), optimistically.
+  ///
+  /// The local removal happens before the first `await` so the list rebuilt by
+  /// `BlocBuilder` no longer contains the dismissed row - a `Dismissible` that
+  /// is still in the tree on the next frame throws.
+  Future<void> dismiss(NotificationModel notification) async {
+    if (phone.isEmpty) return;
+
+    final int index = notifications
+        .indexWhere((NotificationModel n) => n.id == notification.id);
+    if (index == -1) return;
+
+    final NotificationModel removed = notifications.removeAt(index);
+    _emitLoaded();
+
+    try {
+      await notificationsFirestore.delete(phone: phone, id: removed.id);
+    } catch (e, s) {
+      _logError('dismiss', e, s);
+      notifications.insert(index.clamp(0, notifications.length), removed);
+      _emitLoaded();
+      _safeEmit(NotificationsActionFailureState(
+        operation: 'dismiss',
+        error: _describeError(e),
+      ));
+    }
+  }
+
+  /// Writes a notification into another user's inbox.
+  ///
+  /// Call this from the flows where one user acts on another - after a rating,
+  /// a comment, a service request or interest in a good. Returns whether the
+  /// write landed: the notification is a side effect, so a caller should not
+  /// fail its primary action when this is `false`, but the failure is still
+  /// emitted as [NotificationsActionFailureState] and logged rather than
+  /// swallowed.
+  ///
+  /// Costs exactly one write. Do not call it for the acting user themselves -
+  /// nobody needs to be told about their own action.
+  Future<bool> sendNotification({
+    required String recipientPhone,
+    required NotificationType type,
+    required String title,
+    required String body,
+    String? targetId,
+    String? targetType,
+  }) async {
+    if (recipientPhone.isEmpty) return false;
+
+    try {
+      final NotificationModel created = await notificationsFirestore.create(
+        recipientPhone: recipientPhone,
+        type: type,
+        title: title,
+        body: body,
+        targetId: targetId,
+        targetType: targetType,
+      );
+
+      // Writing into one's own inbox is unusual but supported (system notices);
+      // reflect it locally instead of waiting for the listener.
+      if (recipientPhone == phone && hasLoadedOnce) {
+        if (_mergeAll(<NotificationModel>[created])) _emitLoaded();
+      }
+      return true;
+    } catch (e, s) {
+      _logError('sendNotification', e, s);
+      _safeEmit(NotificationsActionFailureState(
+        operation: 'sendNotification',
+        error: _describeError(e),
+      ));
+      return false;
+    }
+  }
+
+  /// Resolves a `worker` deep link. One document read; `null` when the account
+  /// is gone.
+  Future<UserModel?> loadTargetWorker(String workerPhone) async {
+    if (workerPhone.isEmpty) return null;
+    try {
+      return await _usersFirestore.getEachWorkerData(workerPhone);
+    } catch (e, s) {
+      _logError('loadTargetWorker', e, s);
+      return null;
+    }
+  }
+
+  /// Resolves a `good` deep link. One document read; `null` when it was
+  /// deleted.
+  Future<GoodModel?> loadTargetGood(String? targetId) async {
+    final NotificationTargetPath? path = NotificationTarget.split(targetId);
+    if (path == null) return null;
+    try {
+      return await notificationsFirestore.fetchGood(
+        ownerPhone: path.ownerPhone,
+        date: path.date,
+      );
+    } catch (e, s) {
+      _logError('loadTargetGood', e, s);
+      return null;
+    }
+  }
+
+  /// Resolves a `request` deep link. One document read; `null` when it was
+  /// deleted.
+  Future<AskedService?> loadTargetRequest(String? targetId) async {
+    final NotificationTargetPath? path = NotificationTarget.split(targetId);
+    if (path == null) return null;
+    try {
+      return await notificationsFirestore.fetchAskedService(
+        customerPhone: path.ownerPhone,
+        date: path.date,
+      );
+    } catch (e, s) {
+      _logError('loadTargetRequest', e, s);
+      return null;
+    }
+  }
+
+  void _emitLoaded() {
+    _safeEmit(NotificationsLoadedState(
+      notifications: notifications,
+      completed: completed,
+    ));
+  }
+
+  /// `emit` after `close()` throws; every emit from an async continuation or a
+  /// stream callback goes through here.
+  void _safeEmit(NotificationsStates state) {
+    if (isClosed) return;
+    emit(state);
+  }
+
+  /// Turns an exception into a short, stable identifier for the UI.
+  static String _describeError(Object error) {
+    if (error is FirebaseException) {
+      return error.code;
+    }
+    return error.toString();
+  }
+
+  static void _logError(String operation, Object error, StackTrace stackTrace) {
+    debugPrint('NotificationsCubit.$operation failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+
+  @override
+  Future<void> close() {
+    _unreadSubscription?.cancel();
+    _unreadSubscription = null;
+    return super.close();
+  }
+}

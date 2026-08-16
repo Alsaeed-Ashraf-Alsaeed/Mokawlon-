@@ -1,0 +1,518 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/good_model.dart';
+import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
+import 'package:real_state/shared.dart';
+import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/pages/each_worker_page.dart';
+import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/pages/full_good_page.dart';
+import 'package:real_state/ui/widgets/home/home_style.dart';
+import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
+import 'package:real_state/ui/widgets/notifications/notification_tile.dart';
+
+/// The in-app notification inbox.
+///
+/// Notifications are read out of Firestore when the user opens the app - there
+/// is no push delivery (see the TODO on [NotificationModel]).
+///
+/// Works in two shapes:
+///
+/// * pushed as its own route (the default), with an app bar; or
+/// * embedded as a bottom-navigation tab, with [asTab] set - then it renders no
+///   `Scaffold` of its own, exactly like `MyRequestsPage`.
+///
+/// Requires a [NotificationsCubit] above it in the tree.
+class NotificationsPage extends StatefulWidget {
+  const NotificationsPage({super.key, this.asTab = false});
+
+  final bool asTab;
+
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  late final NotificationsCubit notificationsCubit;
+  final ScrollController scrollController = ScrollController();
+
+  /// Id of the row whose deep link is currently being resolved, so its spinner
+  /// replaces the unread dot and a second tap cannot start a second fetch.
+  String? openingId;
+
+  @override
+  void initState() {
+    super.initState();
+    notificationsCubit = BlocProvider.of<NotificationsCubit>(context);
+    scrollController.addListener(onScroll);
+    // Serves the in-memory page when it is still fresh, so re-entering the
+    // inbox usually costs zero reads.
+    notificationsCubit.loadFirstPage();
+  }
+
+  @override
+  void dispose() {
+    scrollController.removeListener(onScroll);
+    scrollController.dispose();
+    super.dispose();
+  }
+
+  void onScroll() {
+    if (!scrollController.hasClients) return;
+    final ScrollPosition position = scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 200) {
+      // The cubit ignores this once the list is complete or a page is already
+      // in flight, so repeated scroll events cost nothing.
+      notificationsCubit.loadMore();
+    }
+  }
+
+  Future<void> onRefresh() => notificationsCubit.refresh();
+
+  Future<void> markAllAsRead() async {
+    if (notificationsCubit.unreadCount == 0) return;
+    await notificationsCubit.markAllAsRead();
+    if (!mounted) return;
+    showDoneToast('تم تحديد الكل كمقروء', context);
+  }
+
+  void onDismissed(NotificationModel notification) {
+    // Not awaited on purpose: `Dismissible` needs the row gone from the list in
+    // this same frame, and the cubit removes it before its first `await`.
+    // A failed delete puts the row back and emits a failure state, which the
+    // listener below turns into a toast.
+    notificationsCubit.dismiss(notification);
+    showDoneToast('تم حذف الإشعار', context);
+  }
+
+  /// Marks the entry read, then follows its deep link when it has one.
+  Future<void> openNotification(NotificationModel notification) async {
+    if (openingId != null) return;
+
+    await notificationsCubit.markAsRead(notification);
+    if (!mounted) return;
+    if (!notification.hasTarget) return;
+
+    // Captured before the awaits: using `context` afterwards is only safe
+    // behind a `mounted` check, and this widget may be gone by then.
+    final NavigatorState navigator = Navigator.of(context);
+
+    setState(() => openingId = notification.id);
+    try {
+      final Widget? destination = await resolveTarget(notification);
+      if (!mounted) return;
+      if (destination == null) {
+        showAlertToast('لم يعد هذا العنصر متاحا', context);
+        return;
+      }
+      navigator.push(MaterialPageRoute<void>(builder: (ctx) => destination));
+    } finally {
+      if (mounted) setState(() => openingId = null);
+    }
+  }
+
+  /// One document read, only on tap. `null` when the target was deleted or the
+  /// stored `targetType` is not one this build understands.
+  Future<Widget?> resolveTarget(NotificationModel notification) async {
+    switch (notification.targetType) {
+      case NotificationTarget.worker:
+        final UserModel? worker =
+            await notificationsCubit.loadTargetWorker(notification.targetId ?? '');
+        return worker == null ? null : EachWorkerPage(worker: worker);
+      case NotificationTarget.good:
+        final GoodModel? good =
+            await notificationsCubit.loadTargetGood(notification.targetId);
+        return good == null ? null : FullGoodPage(good: good);
+      case NotificationTarget.request:
+        final AskedService? request =
+            await notificationsCubit.loadTargetRequest(notification.targetId);
+        return request == null
+            ? null
+            : FullAskedServcePoge(askedService: request);
+      default:
+        return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget content = BlocConsumer<NotificationsCubit, NotificationsStates>(
+      listenWhen: (NotificationsStates previous, NotificationsStates current) =>
+          current is NotificationsActionFailureState,
+      listener: (BuildContext context, NotificationsStates state) {
+        if (state is NotificationsActionFailureState) {
+          showAlertToast(arabicNotificationsError(state.error), context);
+        }
+      },
+      buildWhen: (NotificationsStates previous, NotificationsStates current) =>
+          current is NotificationsLoadedState ||
+          current is NotificationsLoadingState ||
+          current is NotificationsErrorState,
+      builder: (BuildContext context, NotificationsStates state) {
+        if (state is NotificationsLoadingState) {
+          return Center(child: CircularProgressIndicator(color: MyStyles.c2));
+        }
+        if (state is NotificationsErrorState) {
+          return _NotificationsMessage(
+            icon: Icons.wifi_off_rounded,
+            message: arabicNotificationsError(state.error),
+            onRetry: onRefresh,
+          );
+        }
+
+        final List<NotificationModel> notifications =
+            state is NotificationsLoadedState
+                ? state.notifications
+                : notificationsCubit.notifications;
+        final bool loadingMore =
+            state is NotificationsLoadedState && state.loadingMore;
+        final String? pageError =
+            state is NotificationsLoadedState ? state.error : null;
+
+        if (notifications.isEmpty) {
+          return RefreshIndicator(
+            color: MyStyles.c2,
+            onRefresh: onRefresh,
+            child: _NotificationsMessage(
+              icon: Icons.notifications_off_outlined,
+              message: pageError == null
+                  ? 'لا توجد إشعارات'
+                  : arabicNotificationsError(pageError),
+              onRetry: pageError == null ? null : onRefresh,
+              scrollable: true,
+            ),
+          );
+        }
+
+        return RefreshIndicator(
+          color: MyStyles.c2,
+          onRefresh: onRefresh,
+          child: _buildList(
+            notifications: notifications,
+            loadingMore: loadingMore,
+            pageError: pageError,
+          ),
+        );
+      },
+    );
+
+    final Widget body = Container(
+      color: MyStyles.c1,
+      child: SafeArea(
+        // Pushed, the app bar already handles the status bar; embedded as a
+        // tab, nothing above it does.
+        top: widget.asTab,
+        bottom: false,
+        child: widget.asTab
+            ? Column(
+                children: [
+                  _InboxHeader(onMarkAll: markAllAsRead),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+      ),
+    );
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: widget.asTab
+          ? body
+          : Scaffold(
+              backgroundColor: MyStyles.c1,
+              appBar: AppBar(
+                backgroundColor: MyStyles.c2,
+                elevation: 0,
+                title: Text(
+                  'الإشعارات',
+                  style: MyStyles.textMedium.copyWith(fontSize: 17.r),
+                ),
+                actions: <Widget>[_MarkAllAction(onMarkAll: markAllAsRead)],
+              ),
+              body: body,
+            ),
+    );
+  }
+
+  Widget _buildList({
+    required List<NotificationModel> notifications,
+    required bool loadingMore,
+    required String? pageError,
+  }) {
+    // Day grouping is derived once per build rather than per row: entries are
+    // already newest-first, so a header is emitted whenever the calendar day
+    // changes. `rows` holds a `String` for a header and a `NotificationModel`
+    // for an item.
+    final DateTime now = DateTime.now();
+    final List<Object> rows = <Object>[];
+    int? currentBucket;
+    for (final NotificationModel notification in notifications) {
+      final int bucket = dayBucket(notification.createdAt);
+      if (bucket != currentBucket) {
+        currentBucket = bucket;
+        rows.add(arabicDayLabel(notification.createdAt, now: now));
+      }
+      rows.add(notification);
+    }
+
+    final bool hasFooter = loadingMore || pageError != null;
+
+    return ListView.builder(
+      controller: scrollController,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        HomeStyle.pagePaddingH,
+        4.h,
+        HomeStyle.pagePaddingH,
+        24.h,
+      ),
+      itemCount: rows.length + (hasFooter ? 1 : 0),
+      itemBuilder: (BuildContext ctx, int index) {
+        if (index >= rows.length) {
+          return _ListFooter(
+            loading: loadingMore,
+            error: pageError == null ? null : arabicNotificationsError(pageError),
+            onRetry: () => notificationsCubit.loadMore(),
+          );
+        }
+
+        final Object row = rows[index];
+        if (row is String) return NotificationDayHeader(label: row);
+
+        final NotificationModel notification = row as NotificationModel;
+        return Padding(
+          padding: EdgeInsets.only(bottom: 10.h),
+          child: Dismissible(
+            key: ValueKey<String>('notification-${notification.id}'),
+            background: const NotificationDismissBackground(),
+            secondaryBackground: const NotificationDismissBackground(),
+            onDismissed: (DismissDirection direction) =>
+                onDismissed(notification),
+            child: NotificationTile(
+              notification: notification,
+              busy: openingId == notification.id,
+              onTap: () => openNotification(notification),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Maps a `FirebaseException` code (or raw exception text) to Arabic copy.
+String arabicNotificationsError(String code) {
+  switch (code) {
+    case 'unavailable':
+    case 'deadline-exceeded':
+    case 'network-request-failed':
+      return 'تعذر الاتصال بالإنترنت، حاول مرة أخرى';
+    case 'permission-denied':
+    case 'unauthenticated':
+      return 'لا تملك صلاحية عرض الإشعارات';
+    case 'resource-exhausted':
+      return 'الخدمة مشغولة حاليا، حاول بعد قليل';
+    default:
+      return 'حدث خطأ، حاول مرة أخرى';
+  }
+}
+
+/// Header used when the inbox is embedded as a tab instead of pushed.
+class _InboxHeader extends StatelessWidget {
+  const _InboxHeader({required this.onMarkAll});
+
+  final Future<void> Function() onMarkAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        HomeStyle.pagePaddingH,
+        14.h,
+        HomeStyle.pagePaddingH,
+        4.h,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 4.w,
+            height: 20.h,
+            decoration: BoxDecoration(
+              color: MyStyles.c2,
+              borderRadius: BorderRadius.circular(4.r),
+            ),
+          ),
+          SizedBox(width: 8.w),
+          Text('الإشعارات', style: HomeStyle.sectionTitle),
+          const Expanded(child: SizedBox()),
+          _MarkAllAction(onMarkAll: onMarkAll, tint: MyStyles.c2),
+        ],
+      ),
+    );
+  }
+}
+
+/// "تحديد الكل كمقروء", disabled while there is nothing unread.
+class _MarkAllAction extends StatelessWidget {
+  const _MarkAllAction({required this.onMarkAll, this.tint});
+
+  final Future<void> Function() onMarkAll;
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = tint ?? Colors.white;
+
+    return BlocBuilder<NotificationsCubit, NotificationsStates>(
+      buildWhen: (NotificationsStates previous, NotificationsStates current) =>
+          current is NotificationsUnreadState ||
+          current is NotificationsLoadedState,
+      builder: (BuildContext context, NotificationsStates state) {
+        final NotificationsCubit cubit = context.read<NotificationsCubit>();
+        final bool enabled = cubit.unreadCount > 0 ||
+            cubit.notifications.any((NotificationModel n) => !n.read);
+
+        return Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: enabled ? onMarkAll : null,
+              borderRadius: BorderRadius.circular(12.r),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.done_all, size: 16.r, color: color),
+                    SizedBox(width: 5.w),
+                    Text(
+                      'تحديد الكل كمقروء',
+                      style: MyStyles.textsmall.copyWith(
+                        fontSize: 12.r,
+                        color: color,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Empty / error placeholder, optionally with a retry affordance.
+class _NotificationsMessage extends StatelessWidget {
+  const _NotificationsMessage({
+    required this.icon,
+    required this.message,
+    this.onRetry,
+    this.scrollable = false,
+  });
+
+  final IconData icon;
+  final String message;
+  final Future<void> Function()? onRetry;
+
+  /// Wraps the message in a scroll view so a `RefreshIndicator` above it still
+  /// responds to a pull on an otherwise empty screen.
+  final bool scrollable;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget column = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 46.r, color: MyStyles.c2.withValues(alpha: 0.6)),
+        SizedBox(height: 10.h),
+        Text(message, textAlign: TextAlign.center, style: HomeStyle.emptyState),
+        if (onRetry != null) ...[
+          SizedBox(height: 14.h),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: Icon(Icons.refresh, size: 18.r, color: MyStyles.c2),
+            label: Text(
+              'إعادة المحاولة',
+              style: HomeStyle.seeMore,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    if (!scrollable) {
+      return Center(
+        child: Padding(padding: HomeStyle.pagePadding, child: column),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (BuildContext ctx, BoxConstraints constraints) {
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: Padding(padding: HomeStyle.pagePadding, child: column),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Spinner (or "load failed, retry") under the last loaded page.
+class _ListFooter extends StatelessWidget {
+  const _ListFooter({
+    required this.loading,
+    required this.error,
+    required this.onRetry,
+  });
+
+  final bool loading;
+  final String? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: 16.h),
+        child: Center(
+          child: SizedBox(
+            width: 22.r,
+            height: 22.r,
+            child: CircularProgressIndicator(strokeWidth: 2, color: MyStyles.c2),
+          ),
+        ),
+      );
+    }
+
+    final String? message = error;
+    if (message == null) return const SizedBox.shrink();
+
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 12.h),
+      child: Column(
+        children: [
+          Text(message, textAlign: TextAlign.center, style: HomeStyle.emptyState),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: Icon(Icons.refresh, size: 18.r, color: MyStyles.c2),
+            label: Text('إعادة المحاولة', style: HomeStyle.seeMore),
+          ),
+        ],
+      ),
+    );
+  }
+}

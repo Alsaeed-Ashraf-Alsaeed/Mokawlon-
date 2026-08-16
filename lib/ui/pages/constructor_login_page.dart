@@ -2,14 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
-import 'package:real_state/shared.dart';
-import 'package:real_state/styles/my_style.dart';
-import 'package:real_state/ui/widgets/custom_textformfield.dart';
 
 import '../../data.dart';
+import '../../data/countries.dart';
 import '../../data/models/company_model.dart';
 import '../../logic/auth_cubit/auth_cubit.dart';
+import '../../shared.dart';
+import '../../styles/my_style.dart';
+import '../widgets/auth/auth_widgets.dart';
+import '../widgets/city_picker.dart';
 
+/// Contractor ("مقدم خدمة") registration — personal or company account.
+///
+/// Same standard sign-up chrome as the customer form; only the extra fields
+/// differ. The account-type switch stays at the top because it changes which
+/// fields below it apply.
 class ConstructorLoginPage extends StatefulWidget {
   const ConstructorLoginPage({super.key});
 
@@ -18,834 +25,497 @@ class ConstructorLoginPage extends StatefulWidget {
 }
 
 class ConstructorLoginPageState extends State<ConstructorLoginPage> {
-  TextEditingController nameController = TextEditingController();
+  final TextEditingController nameController = TextEditingController();
+  final TextEditingController locationController = TextEditingController();
+  final TextEditingController phoneController = TextEditingController();
+  final TextEditingController jobController = TextEditingController();
+  final TextEditingController seriallController = TextEditingController();
 
-  TextEditingController locationController = TextEditingController();
+  /// Chosen dial code. Replaces the hardcoded `+966` prefix.
+  Country selectedCountry = Countries.saudiArabia;
 
-  TextEditingController phoneController = TextEditingController();
-  TextEditingController jobController = TextEditingController();
-  TextEditingController seriallController = TextEditingController();
-  List searchedCites = [];
-  List<String> userJobs = [];
+  List<String> userJobs = <String>[];
 
-  bool wasPerson = true;
+  /// 1 = حساب شخصي, 2 = حساب شركات.
   int personAccount = 1;
+
   bool wasSignig = false;
   bool acceptConditions = false;
-  String value = '';
-  String date = '';
+
+  String? _nameError;
+  String? _cityError;
+  String? _phoneError;
+  String? _serialError;
+  String? _jobsError;
+
+  bool get _isCompany => personAccount == 2;
 
   @override
-  void initState() {
-    super.initState();
+  void dispose() {
+    nameController.dispose();
+    locationController.dispose();
+    phoneController.dispose();
+    jobController.dispose();
+    seriallController.dispose();
+    super.dispose();
   }
+
+  // ---------------------------------------------------------------- validation
+
+  String? _validateName(String raw) {
+    final String value = raw.trim();
+    if (value.isEmpty) {
+      return _isCompany ? 'برجاء إدخال اسم المؤسسة' : 'برجاء إدخال الاسم';
+    }
+    if (value.length < 3) return 'الاسم قصير جداً';
+    return null;
+  }
+
+  String? _validateCity(String raw) {
+    final String value = raw.trim();
+    if (value.isEmpty) return 'برجاء اختيار المدينة';
+    if (!AllCities.cities.contains(value)) {
+      return 'برجاء اختيار المدينة من القائمة';
+    }
+    return null;
+  }
+
+  String? _validatePhone(String raw) {
+    final String value = raw.trim();
+    if (value.isEmpty) return 'برجاء إدخال رقم الجوال';
+    if (!RegExp(r'^[0-9]+$').hasMatch(value)) return 'برجاء إدخال أرقام فقط';
+    if (value.length < 6 || value.length > 15) return 'رقم الجوال غير صحيح';
+    return null;
+  }
+
+  String? _validateSerial(String raw) {
+    if (!_isCompany) return null;
+    if (raw.trim().isEmpty) return 'برجاء إدخال رقم السجل التجاري';
+    return null;
+  }
+
+  /// The original rule: at least one of the chosen services must come from the
+  /// core list. It used to be written as `jobs.isEmpty` — the global constant,
+  /// which is never empty — so it never actually fired.
+  String? _validateJobs() {
+    if (userJobs.isEmpty || !userJobs.any((e) => jobs.contains(e))) {
+      return _isCompany
+          ? 'برجاء إضافة خدمة أو أكثر من الخدمات الأساسية'
+          : 'برجاء اختيار خدمة أو أكثر من الخدمات الأساسية';
+    }
+    return null;
+  }
+
+  /// Fills every inline error at once, before any model is built.
+  bool _validateAll() {
+    setState(() {
+      _nameError = _validateName(nameController.text);
+      _cityError = _validateCity(locationController.text);
+      _phoneError = _validatePhone(phoneController.text);
+      _serialError = _validateSerial(seriallController.text);
+      _jobsError = _validateJobs();
+    });
+    return _nameError == null &&
+        _cityError == null &&
+        _phoneError == null &&
+        _serialError == null &&
+        _jobsError == null;
+  }
+
+  // -------------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          color: MyStyles.c1,
-        ),
-        height: 800.h,
-        width: 400.w,
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 700),
-                height: personAccount == 1 ? 40 : 35.h,
-              ),
-              Image.asset(
-                'assets/images/main_logo.png',
-                height: personAccount == 1 ? 110.h : 100.h,
-                width: 300.h,
-                fit: BoxFit.contain,
-              ),
-              Text(
-                'مقاولون',
-                style: MyStyles.textLarge.copyWith(
-                    color: Colors.white, height: 1, fontFamily: 'font'),
-              ),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 600),
-                margin: EdgeInsets.symmetric(vertical: 18.h, horizontal: 17.w),
-                decoration: BoxDecoration(
-                  image: const DecorationImage(
-                      fit: BoxFit.cover,
-                      image: AssetImage('assets/images/back.jpg')),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.black87,
-                      blurRadius: 8,
-                      offset: Offset(6, 9), // Shadow position
-                    ),
-                  ],
-                  borderRadius: BorderRadius.circular(40.r),
-                  color: MyStyles.c2,
-                ),
-                height: personAccount == 1 ? 540.h : 575,
-                width: 400.w,
-                child: personAccount == 1
-                    ? buildPersonAccountForm()
-                    : buildCompanyAccountForm(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  ScrollController scrollController = ScrollController();
-
-  void setTheState() {}
-
-  Widget buildPersonAccountForm() {
-    return SingleChildScrollView(
-      child: Stack(
+    return AuthScaffold(
+      title: 'إنشاء حساب',
+      subtitle: 'حساب مقدم خدمة — اعرض خدماتك وتقدّم على المشاريع',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 10.h,
-                ),
-                Text(
-                  'إنشاء حساب',
-                  style: MyStyles.textMedium,
-                ),
-                SizedBox(
-                  height: 10.h,
-                ),
-                buildDropdownButton(),
-                SizedBox(
-                  height: 15.h,
-                ),
-                CustomField(
-                    onTap: () {
-                      adjustCursor(nameController, setState);
-                    },
-                    controller: nameController,
-                    hint: 'الأسم',
-                    icon: Icon(
-                      Icons.person,
-                      size: 30.r,
-                      color: Colors.black54,
-                    )),
-                SizedBox(
-                  height: 10.h,
-                ),
-                InkWell(
-                  onTap: () {
-                    searchedCites = AllCities.cities;
-                    setState(() {});
-                  },
-                  child: CustomField(
-
-                      enabled: false,
-                      onTap: () {
-                        adjustCursor(locationController, setState);
-                        searchedCites = AllCities.cities;
-                        setState(() {
-
-                        });
-                      },
-                      onChanged: (val) {
-                        searchForCity(val);
-                      },
-                      controller: locationController,
-                      hint: 'مكان الأقامه(المدينه)',
-                      icon: Icon(
-                          Icons.place, size: 30.r, color: Colors.black54)),
-                ),
-                SizedBox(
-                  height: 10.h,
-                ),
-                CustomField(
-                  onTap: () {
-                    adjustCursor(phoneController, setState);
-                  },
-                  perText: '+966',
-                  textAlign: TextAlign.start,
-                  textDirection: TextDirection.ltr,
-                  controller: phoneController,
-                  hint: 'رقم الجوال ',
-                  keyType: TextInputType.phone,
-                  icon: Icon(
-                    Icons.phone,
-                    size: 25.r,
-                    color: Colors.black54,
-                  ),
-                ),
-                SizedBox(
-                  height: 10.h,
-                ),
-                buildJobsRow(),
-                SizedBox(
-                  height: 5.h,
-                ),
-                SizedBox(
-                  height: 30.h,
-                  width: 340.w,
-                  child: ListView.separated(
-                    controller: scrollController,
-                    reverse: true,
-                    scrollDirection: Axis.horizontal,
-                    itemCount: userJobs.length,
-                    itemBuilder: (ctx, idx) =>
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(5.r),
-                            color: Colors.black54,
-                          ),
-                          padding: EdgeInsets.all(5.r),
-                          height: 20.h,
-                          child: Row(
-                            children: [
-                              InkWell(
-                                onTap: () {
-                                  userJobs.removeWhere((e) =>
-                                  e == userJobs[idx]);
-
-                                  setState(() {});
-                                },
-                                child: Icon(
-                                  Icons.delete,
-                                  size: 20.r,
-                                  color: Colors.redAccent,
-                                ),
-                              ),
-                              SizedBox(
-                                width: 5.w,
-                              ),
-                              Text(
-                                userJobs[idx],
-                                style: MyStyles.textsmall.copyWith(
-                                    fontSize: 13.r),
-                              ),
-                            ],
-                          ),
-                        ),
-                    separatorBuilder: (ctx, idx) =>
-                        SizedBox(
-                          width: 5.w,
-                        ),
-                  ),
-                ),
-                buildConditionsRow(),
-                if (wasSignig == false)
-                  SizedBox(
-                      height: 40.h,
-                      width: 280.w,
-                      child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.orangeAccent,
-                          ),
-                          onPressed: () async {
-                            if (acceptConditions == false) {
-                              showAlertToast(
-                                  'الرجاء الموافقه علي الشروط والأحكام',
-                                  context);
-                            } else {
-                              if (userJobs.any((e) =>
-                                  jobs.any((element) => element == e))) {
-                                wasSignig = true;
-                                setState(() {});
-                                UserModel userModel = UserModel(
-                                  date: DateTime.now().toUtc().toString(),
-                                  comments: [],
-                                  services: userJobs,
-                                  location: locationController.text.trim(),
-                                  name: nameController.text.trim(),
-                                  phone: '+966${phoneController.text.trim()}',
-                                  serial: '',
-                                  stars: '',
-                                  wasCustomer: false,
-                                  imageUrl: '',
-                                  jobsDone: [],
-                                  assessments: [],
-                                  hourlyRate: '',
-                                  goods: [],
-                                  projects: [],
-                                );
-
-                                if (nameController.text.isEmpty ||
-                                    locationController.text.isEmpty ||
-                                    phoneController.text.isEmpty ||
-                                    jobs.isEmpty) {
-                                  showToast('برجاء ملئ جميع الحقول',
-                                      context: context,
-                                      backgroundColor: Colors.red,
-                                      position: StyledToastPosition.top);
-                                } else {
-                                  if (await BlocProvider.of<AuthCubit>(context)
-                                      .checkUserExistanceFromCubit(
-                                      userModel.phone)) {
-                                    showToast("هذا الرقم مستخدم مسبقا",
-                                        position: StyledToastPosition.top,
-                                        backgroundColor: Colors.red,
-                                        context: context);
-                                  } else {
-                                    await BlocProvider.of<AuthCubit>(context)
-                                        .verifyPhoneNumber2(
-                                        wasExisted: false,
-                                        phone: userModel.phone,
-                                        context: context,
-                                        userModel: userModel);
-                                    await Future.delayed(
-                                        const Duration(seconds: 3));
-                                  }
-                                }
-                                wasSignig = false;
-                                setState(() {});
-                              } else {
-                                showAlertToast(
-                                    'برجاء أختيار خدمة أو أكثر من الخدمات الأساسية',
-                                    context);
-                              }
-                            }
-                          },
-                          child: Text(
-                            'إنشاء حساب',
-                            style: MyStyles.textsmall
-                                .copyWith(color: Colors.black),
-                          ))),
-                if (wasSignig == true)
-                  const CircularProgressIndicator(
-                    color: Colors.yellowAccent,
-                  ),
-              ],
-            ),
+          _buildAccountTypeSwitch(),
+          SizedBox(height: 20.h),
+          AuthField(
+            label: _isCompany ? 'اسم المؤسسة' : 'الاسم',
+            hint: _isCompany ? 'الاسم التجاري' : 'الاسم بالكامل',
+            icon: Icons.person_outline,
+            controller: nameController,
+            enabled: !wasSignig,
+            error: _nameError,
+            onChanged: (val) => setState(() => _nameError = _validateName(val)),
           ),
-          Positioned(
-              left: 13,
-              top: 220,
-              child: customSearchDelegate(
-                  controller: locationController, onTap: () {})),
-        ],
-      ),
-    );
-  }
-
-  Row buildConditionsRow() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        InkWell(
-            onTap: () {
-              showAlertDialog(
-                  context: context,
-                  content: Column(
-                    children: [
-                      Text(
-                        'اتفاقية الإستخدام',
-                        style: MyStyles.textsmall.copyWith(
-                            color: Colors.orangeAccent, fontSize: 24.r),
-                        textAlign: TextAlign.center,
-                      ),
-                      Text(
-                        'مقدمه',
-                        style: MyStyles.textsmall,
-                        textAlign: TextAlign.center,
-                      ),
-                      Text(conditions, style: MyStyles.textsmall,
-                        textAlign: TextAlign.center,),
-                      SizedBox(
-                        height: 5.h,
-                      ),
-                      SizedBox(
-                          height: 30.h,
-                          width: 240.w,
-                          child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.orangeAccent),
-                              onPressed: () {
-                                acceptConditions = true;
-                                setState(() {});
-                                Navigator.of(context).pop();
-                              },
-                              child: Text(
-                                'الموافقه علي الشروط',
-                                style: MyStyles.textsmall
-                                    .copyWith(color: Colors.black),
-                              ))),
-                    ],
-                  ));
-            },
-            child: Text(
-              ' للإطلاع علي الشروط  .....  ',
-              style: MyStyles.textsmall
-                  .copyWith(fontSize: 10.r, color: Colors.orangeAccent),
-            )),
-        Text(
-          'الموافقة على الشروط والأحكام ',
-          style: MyStyles.textsmall.copyWith(fontSize: 10.r),
-        ),
-        SizedBox(width: 5.w,),
-        SizedBox(
-          height: 20.h,
-          width: 10.w,
-          child: Checkbox(
-              side: const BorderSide(color: Colors.white),
-              activeColor: Colors.orangeAccent,
-              value: acceptConditions,
-              onChanged: (val) {
-                acceptConditions = val!;
-                setState(() {});
-              }),
-        )
-      ],
-    );
-  }
-
-  Widget buildConditonsText(String txt) {
-    return Column(
-      children: [
-        Text(
-          txt,
-          textAlign: TextAlign.end,
-          style: MyStyles.textsmall.copyWith(
-            fontSize: 16.r,
-            color: Colors.white,
+          SizedBox(height: 18.h),
+          CityField(
+            hint: 'اختر مكان العمل',
+            value: locationController.text,
+            enabled: !wasSignig,
+            error: _cityError,
+            onChanged: (city) => setState(() {
+              locationController.text = city;
+              _cityError = _validateCity(city);
+            }),
           ),
-        ),
-        SizedBox(
-          height: 20.h,
-        ),
-      ],
-    );
-  }
-
-  Widget buildCompanyAccountForm() {
-    return SingleChildScrollView(
-      child: Stack(
-        children: [
-          Center(
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 20.h,
-                ),
-                Text(
-                  'إنشاء حساب',
-                  style: MyStyles.textMedium,
-                ),
-                SizedBox(
-                  height: 10.h,
-                ),
-                buildDropdownButton(),
-                SizedBox(
-                  height: 10.h,
-                ),
-                CustomField(
-                    onTap: () {
-                      adjustCursor(nameController, setState);
-                    },
-                    controller: nameController,
-                    hint: 'أسم المؤسسة',
-                    icon: Icon(
-                      Icons.person,
-                      size: 30.r,
-                      color: Colors.black54,
-                    )),
-                SizedBox(
-                  height: 10.h,
-                ),
-                InkWell(
-                  onTap: () {
-                    searchedCites = AllCities.cities;
-                    setState(() {
-
-                    });
-                  },
-                  child: CustomField(
-                      enabled: false,
-                      onTap: () {
-                        adjustCursor(locationController, setState);
-                      },
-                      onChanged: (val) {
-                        searchForCity(val);
-                      },
-                      controller: locationController,
-                      hint: 'مكان الأقامه (المدينه)',
-                      icon: Icon(
-                          Icons.place, size: 30.r, color: Colors.black54)),
-                ),
-                SizedBox(
-                  height: 10.h,
-                ),
-                CustomField(
-                  onTap: () {
-                    adjustCursor(phoneController, setState);
-                  },
-                  textAlign: TextAlign.start,
-                  perText: '+966',
-                  textDirection: TextDirection.ltr,
-                  controller: phoneController,
-                  hint: 'رقم الجوال ',
-                  keyType: TextInputType.phone,
-                  icon: Icon(
-                    Icons.phone,
-                    size: 25.r,
-                    color: Colors.black54,
-                  ),
-                ),
-                SizedBox(
-                  height: 10.h,
-                ),
-                CustomField(
-                  onTap: () {
-                    adjustCursor(seriallController, setState);
-                  },
-                  controller: seriallController,
-                  hint: 'رقم السجل التجاري',
-                  icon: Icon(Icons.security, size: 30.r, color: Colors.black54),
-                ),
-                SizedBox(
-                  height: 10.h,
-                ),
-                buildJobsRow(),
-                SizedBox(
-                  height: 30.h,
-                  width: 340.w,
-                  child: ListView.separated(
-                    controller: scrollController,
-                    reverse: true,
-                    scrollDirection: Axis.horizontal,
-                    itemCount: userJobs.length,
-                    itemBuilder: (ctx, idx) =>
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(5.r),
-                            color: Colors.black54,
-                          ),
-                          padding: EdgeInsets.all(5.r),
-                          height: 20.h,
-                          child: Row(
-                            children: [
-                              InkWell(
-                                onTap: () {
-                                  userJobs.removeWhere((e) =>
-                                  e == userJobs[idx]);
-
-                                  setState(() {});
-                                },
-                                child: Icon(
-                                  Icons.delete,
-                                  size: 20.r,
-                                  color: Colors.redAccent,
-                                ),
-                              ),
-                              SizedBox(
-                                width: 5.w,
-                              ),
-                              Text(
-                                userJobs[idx],
-                                style: MyStyles.textsmall.copyWith(
-                                    fontSize: 13.r),
-                              ),
-                            ],
-                          ),
-                        ),
-                    separatorBuilder: (ctx, idx) =>
-                        SizedBox(
-                          width: 5.w,
-                        ),
-                  ),
-                ),
-                buildConditionsRow(),
-                if (wasSignig == false)
-                  SizedBox(
-                      height: 40.h,
-                      width: 280.w,
-                      child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.orangeAccent,
-                          ),
-                          onPressed: () async {
-                            if (!acceptConditions) {
-                              showAlertToast(
-                                  'برجاء الموافقه علي الشروط والأحكام',
-                                  context);
-                            } else {
-                              if (userJobs.any((e) =>
-                                  jobs.any((element) => element == e))) {
-                                wasSignig = true;
-                                setState(() {});
-                                UserModel userModel = UserModel(
-                                  date: DateTime.now().toString(),
-                                  comments: [],
-                                  services: userJobs,
-                                  location: locationController.text.trim(),
-                                  name: nameController.text.trim(),
-                                  phone: '+966${phoneController.text.trim()}',
-                                  serial: seriallController.text.trim(),
-                                  stars: '',
-                                  wasCustomer: false,
-                                  assessments: [],
-                                  jobsDone: [],
-                                  imageUrl: '',
-                                  hourlyRate: '',
-                                  goods: [],
-                                  projects: [],
-                                );
-                                if (nameController.text.isEmpty ||
-                                    locationController.text.isEmpty ||
-                                    phoneController.text.isEmpty ||
-                                    seriallController.text.isEmpty ||
-                                    jobs.isEmpty) {
-                                  showToast('برجاء ملئ جميع الحقول',
-                                      context: context,
-                                      backgroundColor: Colors.red,
-                                      position: StyledToastPosition.top);
-                                } else {
-                                  if (await BlocProvider.of<AuthCubit>(context)
-                                      .checkUserExistanceFromCubit(
-                                      userModel.phone)) {
-                                    showToast("هذا الرقم مستخدم مسبقا",
-                                        position: StyledToastPosition.top,
-                                        backgroundColor: Colors.red,
-                                        context: context);
-                                  } else {
-                                    await BlocProvider.of<AuthCubit>(context)
-                                        .verifyPhoneNumber2(
-                                        wasExisted: false,
-                                        phone: userModel.phone,
-                                        context: context,
-                                        userModel: userModel)
-                                        .timeout(const Duration(seconds: 7),
-                                        onTimeout: () {
-                                          showAlertToast(
-                                              'تحقق من قوه شبكه الأنترنت',
-                                              context);
-                                        });
-                                    await Future.delayed(
-                                        const Duration(seconds: 9));
-                                  }
-                                }
-                                wasSignig = false;
-                                setState(() {});
-                              } else {
-                                showAlertToast(
-                                    'برجاء أضافة خدمة أو أكثر من الخدمات الأساسية',
-                                    context);
-                              }
-                            }
-                          },
-                          child: Text(
-                            'إنشاء حساب',
-                            style: MyStyles.textsmall
-                                .copyWith(color: Colors.black),
-                          ))),
-                if (wasSignig == true)
-                  const CircularProgressIndicator(
-                    color: Colors.yellowAccent,
-                  ),
-              ],
-            ),
+          SizedBox(height: 18.h),
+          AuthPhoneField(
+            controller: phoneController,
+            selected: selectedCountry,
+            enabled: !wasSignig,
+            error: _phoneError,
+            onCountryChanged: (country) =>
+                setState(() => selectedCountry = country),
+            onChanged: (val) =>
+                setState(() => _phoneError = _validatePhone(val)),
           ),
-          Positioned(
-            top: 239.h,
-            left: 13.w,
-            child: customSearchDelegate(
-                controller: locationController, onTap: () {}),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void searchForCity(String text) {
-    if (text.isEmpty) {
-      searchedCites = [];
-      setState(() {});
-    } else {
-      searchedCites = AllCities.cities
-          .where((e) {
-        return e.toString().contains(text);
-      })
-          .toList()
-          .map((e) => e)
-          .toSet()
-          .toList();
-      setState(() {});
-    }
-  }
-
-  Widget customSearchDelegate({
-    required TextEditingController controller,
-    required Function onTap,
-  }) {
-    return SizedBox(
-      height: searchedCites.isEmpty ? 0 : 200.h,
-      width: searchedCites.isEmpty ? 0 : 339.w,
-      child: ListView.separated(
-          separatorBuilder: (ctx, idx) {
-            if (idx == searchedCites.length) {
-              return const SizedBox();
-            } else {
-              return Divider(
-                height: 1.h,
-                thickness: 2.w,
-                color: Colors.black54,
-              );
-            }
-          },
-          itemCount: searchedCites.length,
-          padding: EdgeInsets.zero,
-          itemBuilder: (ctx, idx) =>
-              InkWell(
-                onTap: () {
-                  controller.text = searchedCites[idx];
-                  searchedCites = [];
-                  setState(() {});
-
-                  onTap();
-                },
-                child: Container(
-                  color: MyStyles.c1,
-                  padding:
-                  EdgeInsets.symmetric(vertical: 10.h, horizontal: 5.w),
-                  width: 335.w,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Text(
-                        searchedCites[idx],
-                        textDirection: TextDirection.rtl,
-                        style: MyStyles.textsmall
-                            .copyWith(color: Colors.black, fontSize: 15.r),
-                      ),
-                      SizedBox(
-                        width: 5.w,
-                      ),
-                      Icon(
-                        Icons.map,
-                        size: 25.r,
-                        color: MyStyles.c2,
-                      ),
-                    ],
-                  ),
-                ),
-              )),
-    );
-  }
-
-  Row buildJobsRow() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        CustomField(
-          onTap: () {
-            adjustCursor(jobController, setState);
-          },
-          controller: jobController,
-          width: 150.w,
-          hint: 'إضافه خدمات أخري',
-          icon: InkWell(
-            child: Icon(
-              Icons.add,
-              size: 20.r,
-              color: Colors.black54,
-            ),
-            onTap: () {
-              if (jobController.text.isNotEmpty) {
-                userJobs.add(jobController.text);
-                userJobs = userJobs.toSet().toList();
-                jobController.clear();
-
-                setState(() {});
-              }
-            },
-          ),
-        ),
-        SizedBox(
-          width: 7.w,
-        ),
-        Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10.r),
-            color: Colors.black54,
-          ),
-          width: 150.w,
-          height: 50.h,
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton(
-                iconSize: 10.r,
-                alignment: AlignmentDirectional.centerEnd,
-                hint: Text(
-                  '  إضافه الخدمات ',
-                  style: MyStyles.textsmall.copyWith(fontSize: 15.r),
-                  textAlign: TextAlign.center,
-                ),
-                borderRadius: BorderRadius.circular(10.r),
-                dropdownColor: Colors.black87,
-                items: [
-                  ...jobs
-                      .map(
-                        (e) =>
-                        DropdownMenuItem(
-                          onTap: () {
-                            userJobs.add(e);
-                            userJobs = userJobs.toSet().toList();
-
-                            setState(() {});
-                          },
-                          alignment: AlignmentDirectional.centerEnd,
-                          value: e,
-                          child: Text(
-                            e,
-                            style: MyStyles.textsmall.copyWith(),
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                  )
-                      .toList(),
-                ],
-                onChanged: (val) {}),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget buildDropdownButton() {
-    return DropdownButtonHideUnderline(
-      child: Container(
-        height: 40.h,
-        decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10.r), color: Colors.black45),
-        child: DropdownButton(
-          borderRadius: BorderRadius.circular(15.r),
-          dropdownColor: MyStyles.c2,
-          alignment: AlignmentDirectional.centerEnd,
-          hint: const Text(''),
-          style: MyStyles.textsmall.copyWith(fontSize: 17.r),
-          value: personAccount,
-          items: const [
-            DropdownMenuItem(
-                value: 1,
-                child: Text(
-                  '  حساب شخصي   ',
-                  textDirection: TextDirection.rtl,
-                )),
-            DropdownMenuItem(
-              value: 2,
-              child: Text(
-                '  حساب شركات    ',
-                textDirection: TextDirection.rtl,
-              ),
+          if (_isCompany) ...[
+            SizedBox(height: 18.h),
+            AuthField(
+              label: 'السجل التجاري',
+              hint: 'رقم السجل التجاري',
+              icon: Icons.numbers,
+              controller: seriallController,
+              enabled: !wasSignig,
+              error: _serialError,
+              keyboardType: TextInputType.number,
+              onChanged: (val) =>
+                  setState(() => _serialError = _validateSerial(val)),
             ),
           ],
-          onChanged: (val) {
-            personAccount = val! ?? 1;
-            setState(() {});
-          },
+          SizedBox(height: 22.h),
+          _buildServices(),
+          SizedBox(height: 20.h),
+          AuthTermsRow(
+            value: acceptConditions,
+            onChanged: (val) => setState(() => acceptConditions = val),
+            onShowTerms: _showConditions,
+          ),
+          SizedBox(height: 22.h),
+          AuthPrimaryButton(
+            label: 'إنشاء حساب',
+            busy: wasSignig,
+            onPressed: _submit,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAccountTypeSwitch() {
+    return Container(
+      padding: EdgeInsets.all(4.r),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(14.r),
+      ),
+      // The default option reads first, which in Arabic means rightmost.
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Row(
+          children: [
+            Expanded(child: _typeTab('حساب شخصي', 1)),
+            Expanded(child: _typeTab('حساب شركات', 2)),
+          ],
         ),
       ),
     );
+  }
+
+  Widget _typeTab(String label, int value) {
+    final bool selected = personAccount == value;
+    return InkWell(
+      borderRadius: BorderRadius.circular(11.r),
+      onTap: () {
+        if (personAccount == value) return;
+        setState(() {
+          personAccount = value;
+          // Errors were computed for the other account shape.
+          _nameError = null;
+          _serialError = null;
+          _jobsError = null;
+        });
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: EdgeInsets.symmetric(vertical: 11.h),
+        decoration: BoxDecoration(
+          color: selected ? MyStyles.c2 : Colors.transparent,
+          borderRadius: BorderRadius.circular(11.r),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.rtl,
+          style: TextStyle(
+            fontSize: 14.r,
+            fontWeight: FontWeight.bold,
+            color: selected ? Colors.white : Colors.black54,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServices() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'الخدمات التي تقدمها',
+          textAlign: TextAlign.right,
+          style: TextStyle(
+            fontSize: 13.r,
+            color: Colors.black54,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        SizedBox(height: 8.h),
+        Container(
+          height: 54.h,
+          padding: EdgeInsets.symmetric(horizontal: 12.w),
+          decoration: BoxDecoration(
+            color: Colors.grey.shade50,
+            borderRadius: BorderRadius.circular(14.r),
+            border: Border.all(
+              color: _jobsError != null
+                  ? Colors.red.shade300
+                  : Colors.grey.shade300,
+            ),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              iconSize: 20.r,
+              alignment: AlignmentDirectional.centerEnd,
+              borderRadius: BorderRadius.circular(12.r),
+              dropdownColor: Colors.white,
+              hint: Text(
+                'اختر من الخدمات الأساسية',
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.end,
+                style: TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
+              ),
+              value: null,
+              items: jobs
+                  .map(
+                    (e) => DropdownMenuItem<String>(
+                      alignment: AlignmentDirectional.centerEnd,
+                      value: e,
+                      child: Text(
+                        e,
+                        textDirection: TextDirection.rtl,
+                        textAlign: TextAlign.end,
+                        style:
+                            TextStyle(color: Colors.black87, fontSize: 14.r),
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (val) {
+                if (val == null) return;
+                setState(() {
+                  userJobs = <String>{...userJobs, val}.toList();
+                  _jobsError = null;
+                });
+              },
+            ),
+          ),
+        ),
+        SizedBox(height: 10.h),
+        AuthField(
+          label: 'خدمة أخرى',
+          hint: 'أضف خدمة غير موجودة بالقائمة',
+          controller: jobController,
+          enabled: !wasSignig,
+          onSubmitted: (_) => _addTypedJob(),
+        ),
+        SizedBox(height: 8.h),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton.icon(
+            onPressed: _addTypedJob,
+            icon: Icon(Icons.add_circle_outline, size: 18.r, color: MyStyles.c2),
+            label: Text(
+              'إضافة',
+              style: TextStyle(
+                fontSize: 14.r,
+                color: MyStyles.c2,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+        if (userJobs.isNotEmpty)
+          Wrap(
+            spacing: 6.w,
+            runSpacing: 6.h,
+            alignment: WrapAlignment.end,
+            children: userJobs
+                .map(
+                  (job) => Container(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                    decoration: BoxDecoration(
+                      color: MyStyles.c1,
+                      borderRadius: BorderRadius.circular(20.r),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: () => setState(() {
+                            userJobs.remove(job);
+                            _jobsError = null;
+                          }),
+                          child: Icon(Icons.close,
+                              size: 15.r, color: Colors.black45),
+                        ),
+                        SizedBox(width: 6.w),
+                        Text(
+                          job,
+                          textDirection: TextDirection.rtl,
+                          style: TextStyle(
+                            fontSize: 13.r,
+                            color: MyStyles.c2,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        if (_jobsError != null)
+          Padding(
+            padding: EdgeInsets.only(top: 8.h),
+            child: Text(
+              _jobsError!,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _addTypedJob() {
+    final String value = jobController.text.trim();
+    if (value.isEmpty) return;
+    setState(() {
+      userJobs = <String>{...userJobs, value}.toList();
+      jobController.clear();
+      _jobsError = null;
+    });
+  }
+
+  Future<void> _showConditions() async {
+    await showAlertDialog(
+      context: context,
+      content: Column(
+        children: [
+          Text(
+            'اتفاقية الاستخدام',
+            style: MyStyles.textsmall
+                .copyWith(color: Colors.orangeAccent, fontSize: 24.r),
+            textAlign: TextAlign.center,
+          ),
+          Text('مقدمة',
+              style: MyStyles.textsmall, textAlign: TextAlign.center),
+          Text(conditions,
+              style: MyStyles.textsmall, textAlign: TextAlign.center),
+          SizedBox(height: 10.h),
+          SizedBox(
+            height: 34.h,
+            width: 240.w,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orangeAccent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+              ),
+              onPressed: () {
+                setState(() => acceptConditions = true);
+                Navigator.of(context).pop();
+              },
+              child: Text(
+                'الموافقة على الشروط',
+                style: MyStyles.textsmall.copyWith(color: Colors.black),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  // ------------------------------------------------------------------- submit
+
+  Future<void> _submit() async {
+    FocusScope.of(context).unfocus();
+
+    // Validation happens before a UserModel is ever constructed.
+    final bool fieldsOk = _validateAll();
+    if (_jobsError != null) {
+      showAlertToast(_jobsError!, context);
+      return;
+    }
+    if (!fieldsOk) {
+      showToast('برجاء ملء جميع الحقول',
+          context: context,
+          backgroundColor: Colors.red,
+          position: StyledToastPosition.top);
+      return;
+    }
+    if (!acceptConditions) {
+      showAlertToast('برجاء الموافقة على الشروط والأحكام', context);
+      return;
+    }
+
+    final UserModel userModel = UserModel(
+      date: DateTime.now().toUtc().toString(),
+      comments: [],
+      services: userJobs,
+      location: locationController.text.trim(),
+      name: nameController.text.trim(),
+      phone: '${selectedCountry.dialCode}${phoneController.text.trim()}',
+      serial: _isCompany ? seriallController.text.trim() : '',
+      stars: '',
+      wasCustomer: false,
+      imageUrl: '',
+      jobsDone: [],
+      assessments: [],
+      hourlyRate: '',
+      goods: [],
+      projects: [],
+    );
+
+    final AuthCubit cubit = BlocProvider.of<AuthCubit>(context);
+    setState(() => wasSignig = true);
+    try {
+      final bool exists =
+          await cubit.checkUserExistanceFromCubit(userModel.phone);
+      if (!mounted) return;
+      if (exists) {
+        showToast('هذا الرقم مستخدم مسبقاً',
+            position: StyledToastPosition.top,
+            backgroundColor: Colors.red,
+            context: context);
+        return;
+      }
+      await cubit
+          .verifyPhoneNumber2(
+        wasExisted: false,
+        phone: userModel.phone,
+        context: context,
+        userModel: userModel,
+      )
+          .timeout(const Duration(seconds: 7), onTimeout: () {
+        if (mounted) showAlertToast('تحقق من قوة شبكة الإنترنت', context);
+      });
+      if (!mounted) return;
+      await Future<void>.delayed(const Duration(seconds: 3));
+    } finally {
+      if (mounted) setState(() => wasSignig = false);
+    }
   }
 }

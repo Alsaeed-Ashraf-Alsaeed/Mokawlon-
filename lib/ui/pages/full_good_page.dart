@@ -1,385 +1,325 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/good_model.dart';
-import 'package:real_state/ui/widgets/custom_button.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../main.dart';
 import '../../styles/my_style.dart';
 
+/// One product, in full.
+///
+/// Rewritten. The previous version pinned itself to a `800.h` box holding a
+/// `450.h` image above a `400.h` details column — 850 of 800 — so on a real
+/// device the details were pushed off the bottom and the page rendered as an
+/// almost empty green screen. It also carried three separate blocks of
+/// commented-out contact rows left over from earlier attempts.
+///
+/// Now: a scrollable page that sizes to its content, with the contact actions
+/// pinned to the bottom where they can always be reached.
 class FullGoodPage extends StatelessWidget {
-  FullGoodPage({Key? key, required this.good}) : super(key: key);
-  GoodModel good;
+  const FullGoodPage({Key? key, required this.good}) : super(key: key);
+
+  final GoodModel good;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        height: 800.h,
-        width: 400.w,
-        padding: EdgeInsets.symmetric(horizontal: 0.w, vertical: 10.h),
-        decoration: BoxDecoration(
-          image: const DecorationImage(
-            filterQuality: FilterQuality.low,
-            fit: BoxFit.cover,
-            image: AssetImage('assets/images/back.jpg')
-          ),
-          color: MyStyles.c1,
-        ),
-        child: SingleChildScrollView(
-          child: Center(
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 30.h,
-                ),
-                // Container(
-                //   padding: EdgeInsets.symmetric(horizontal: 0.w),
-                //   alignment: AlignmentDirectional.center,
-                //
-                //     width: 380.w,
-                //
-                //     child: SingleChildScrollView(
-                //         scrollDirection: Axis.horizontal,
-                //         reverse: true,
-                //         child: Text(good.name,style: MyStyles.textMedium.copyWith(fontSize: 17.r),))),
-
-                Column(
+      backgroundColor: MyStyles.c1,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(bottom: 16.h),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Stack(
-                      children: [
-                        Container(
-                          clipBehavior: Clip.antiAliasWithSaveLayer,
-                          decoration: const BoxDecoration(
-                            color: Colors.black45,
-                          ),
-                          constraints: BoxConstraints(
-                            minWidth: 400.w,
-                            maxHeight: 450.h,
-                          ),
-                          child: Image.network(
-                            good.imagesUrl,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        Positioned(
-                          top: 5.h,
-                          right: 10.w,
-                          child: InkWell(
-                            onTap: (){
-                              Navigator.pop(context);
-                            },
-                            child: CircleAvatar(
-                              radius: 20.r,
-                              backgroundColor: MyStyles.c2.withOpacity(0.8),
-                              child: Icon(Icons.arrow_forward_ios,size: 25.r,color: Colors.white,),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(
-                      height: 15.w,
-                    ),
-                    SizedBox(
-                      width: 400.w.w,
-                      height: 400.h,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          SizedBox(
-                            width: 380.w,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              reverse: true,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    ' ريال سعودي ',
-                                    textAlign: TextAlign.end,
-                                    textWidthBasis: TextWidthBasis.parent,
-                                    style: TextStyle(
-                                      fontSize: 13.r,
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: 5.w,
-                                  ),
-                                  Text(
-                                    good.price,
-                                    textAlign: TextAlign.end,
-                                    style: TextStyle(
-                                      fontSize: 20.r,
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            width: 380.w,
-                            child: SingleChildScrollView(
-                              padding: EdgeInsets.zero,
-                              reverse: true,
-                              scrollDirection: Axis.horizontal,
-                              child: Text(
-                                good.name,
-
-                                textAlign: TextAlign.end,
-                                style: MyStyles.textsmall.copyWith(
-                                  color: MyStyles.c1,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Divider(
-                            height: 25.h,
-                            thickness: 0.w,
-                            color: MyStyles.c1,
-                          ),
-                          Text(
-                            'تفاصيل',
-                            style: MyStyles.textsmall.copyWith(
-                                color: Colors.white,
-                                fontSize: 16.r,
-                                fontWeight: FontWeight.bold),
-                          ),
-                          SizedBox(
-                            height: 10.h,
-                          ),
-                          buildDetailsItems(
-                              good.user, ': البائع ', Icons.person),
-                          buildDetailsItems(good.date.substring(0, 16),
-                              ': التاريخ ', Icons.date_range),
-                          buildDetailsItems(good.location! ?? '', ': المكان ',
-                              Icons.location_on),
-                          buildDetailsItems(
-                              good.phone ?? '', ': الهاتف ', Icons.phone),
-                          buildDetailsItems(
-                              good.wasLargeEquipment
-                                  ? 'يوجد تأجير'
-                                  : 'لايوجد تأجير',
-                              ': قابلية التأجير',
-                              Icons.dangerous_rounded),
-
-                          // Row(
-                          //   mainAxisAlignment: MainAxisAlignment.end,
-                          //   children: [
-                          //     Container(
-                          //       height: 20.h,
-                          //       alignment: AlignmentDirectional.centerEnd,
-                          //       width: 300.w,
-                          //       child: Text(
-                          //         good.phone,
-                          //         style: MyStyles.textsmall.copyWith(
-                          //             fontSize: 20.r, color: Colors.black,),
-                          //         textAlign: TextAlign.end,
-                          //         overflow: TextOverflow.ellipsis,
-                          //       ),
-                          //     ),
-                          //     SizedBox(
-                          //       width: 10.w,
-                          //     ),
-                          //     Icon(
-                          //       Icons.phone,
-                          //       size: 17.r,
-                          //       color: Colors.black,
-                          //     ),
-                          //   ],
-                          // ),
-                          // SizedBox(
-                          //   height: 10.h,
-                          // ),
-                          // Row(
-                          //   mainAxisAlignment: MainAxisAlignment.end,
-                          //   children: [
-                          //     InkWell(
-                          //         onTap: () {
-                          //           launchUrl(Uri.parse('tel:${good.phone}'));
-                          //         },
-                          //         child: Text(
-                          //           ' إضغط هنا',
-                          //           style: MyStyles.textsmall.copyWith(
-                          //               color: Colors.orange, fontSize: 17.r),
-                          //         )),
-                          //     Text(
-                          //       ' هاتف',
-                          //       style: MyStyles.textsmall
-                          //           .copyWith(fontSize: 17.r),
-                          //     ),
-                          //     SizedBox(
-                          //       width: 10.w,
-                          //     ),
-                          //     Icon(
-                          //       Icons.phone,
-                          //       size: 17.r,
-                          //       color: Colors.black,
-                          //     )
-                          //   ],
-                          // ),
-                          // SizedBox(
-                          //   height: 10.h,
-                          // ),
-                          // Row(
-                          //   mainAxisAlignment: MainAxisAlignment.end,
-                          //   children: [
-                          //     InkWell(
-                          //         onTap: () {
-                          //           launchUrl(Uri.parse(
-                          //               'whatsapp://send?phone=${good.phone}&text=مرحبا أتواصل معك بخصوص أعلان مقاولون '));
-                          //         },
-                          //         child: Text(
-                          //           ' إضغط هنا',
-                          //           style: MyStyles.textsmall.copyWith(
-                          //               color: Colors.orange, fontSize: 17.r),
-                          //         )),
-                          //     Text(
-                          //       ' وتس أب',
-                          //       style: MyStyles.textsmall
-                          //           .copyWith(fontSize: 17.r),
-                          //     ),
-                          //     SizedBox(
-                          //       width: 10.w,
-                          //     ),
-                          //     Icon(
-                          //       Icons.chat,
-                          //       size: 17.r,
-                          //       color: Colors.black,
-                          //     )
-                          //   ],
-                          // ),
-                          const Expanded(child: SizedBox()),
-                        ],
-                      ),
-                    ),
+                    _header(context),
+                    _titleAndPrice(),
+                    _detailsCard(),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
-      ),
-      bottomNavigationBar: Container(
-        height: 60.h,
-        decoration: BoxDecoration(
-          image: const DecorationImage(
-
-              image: AssetImage('assets/images/back.jpg',),
-            fit: BoxFit.cover,
-          ),
-          color: MyStyles.c1,
-        ),
-
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CustomButton(
-                backColor: Colors.black26,
-                textColor: Colors.white,
-                txt: 'واتساب',
-                onPressed: () {
-                  launchUrl(Uri.parse(
-                      'whatsapp://send?phone=${good.phone}&text=مرحبا أتواصل معك بخصوص أعلان مقاولون '));
-                }),
-            SizedBox(
-              width: 30.w,
-            ),
-            CustomButton(
-              backColor: Colors.black26,
-              textColor: Colors.white,
-              txt: 'هاتف',
-              onPressed: () {
-                launchUrl(Uri.parse('tel:${good.phone}'));
-              },
-            ),
+            if (!isGuestUser) _contactBar(context),
           ],
         ),
       ),
     );
   }
 
-  Container buildDetailsItems(String txt1, String txt2, IconData icon) {
-    return Container(
-
-      width: 380.w,
-      margin: EdgeInsets.only(bottom: 6.h),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              reverse: true,
+  Widget _header(BuildContext context) {
+    return Stack(
+      children: [
+        SizedBox(
+          height: 300.h,
+          width: double.infinity,
+          // A finite width: RemoteImage turns this into a cache size with
+          // `toInt()`, and `double.infinity.toInt()` throws "Unsupported
+          // operation: Infinity or NaN", which took the whole header down.
+          child: RemoteImage(
+            url: good.imagesUrl,
+            width: 400.w,
+            height: 300.h,
+            fit: BoxFit.cover,
+            backgroundColor: Colors.grey.shade300,
+          ),
+        ),
+        PositionedDirectional(
+          top: 10.h,
+          start: 12.w,
+          child: InkWell(
+            onTap: () => Navigator.of(context).pop(),
+            customBorder: const CircleBorder(),
+            child: CircleAvatar(
+              radius: 20.r,
+              backgroundColor: Colors.black.withOpacity(0.45),
+              child: Icon(Icons.arrow_back, size: 22.r, color: Colors.white),
+            ),
+          ),
+        ),
+        if (good.wasLargeEquipment)
+          PositionedDirectional(
+            top: 14.h,
+            end: 14.w,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+              decoration: BoxDecoration(
+                color: MyStyles.c2,
+                borderRadius: BorderRadius.circular(20.r),
+              ),
               child: Text(
-                txt1,
-                style: MyStyles.textsmall.copyWith(color: Colors.white70,fontSize: 17.r),
+                'متاح للتأجير',
+                style: TextStyle(
+                  fontSize: 12.r,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ),
-          SizedBox(
-            width: 10.w,
+      ],
+    );
+  }
+
+  Widget _titleAndPrice() {
+    return Container(
+      margin: EdgeInsets.fromLTRB(14.w, 14.h, 14.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            good.name,
+            textAlign: TextAlign.end,
+            textDirection: TextDirection.rtl,
+            style: TextStyle(
+              fontSize: 18.r,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
           ),
-          Text(txt2,
-              style: MyStyles.textsmall.copyWith(
-                color: Colors.white,
-                  fontSize: 17.r
-              )),
-          SizedBox(width: 5.w,),
-          Icon(
-            icon,
-            size: 20.r,
-            color: Colors.white,
-          )
+          SizedBox(height: 10.h),
+          _price(),
         ],
       ),
     );
   }
 
-  Row bulidItemColumn(
-      {required String text,
-      required double? size,
-      required IconData? icon,
-      Color? color}) {
+  /// Price is stored as free text — some rows hold '00', some hold words — so
+  /// an unusable value is labelled rather than printed as if it were a number.
+  Widget _price() {
+    final String raw = good.price.trim();
+    final double? value = double.tryParse(raw);
+    if (value == null || value <= 0) {
+      return Text(
+        'السعر عند الطلب',
+        style: TextStyle(fontSize: 14.r, color: Colors.black45),
+      );
+    }
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        SizedBox(
-          width: 300.w.w,
-          child: FittedBox(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Text(
-                text,
-                style: MyStyles.textsmall.copyWith(
-                  fontSize: size ?? 20.r,
-                  color: color ?? Colors.black,
+        Text(
+          ' ريال سعودي',
+          style: TextStyle(fontSize: 13.r, color: MyStyles.c2),
+        ),
+        SizedBox(width: 4.w),
+        Text(
+          raw,
+          style: TextStyle(
+            fontSize: 26.r,
+            fontWeight: FontWeight.bold,
+            color: MyStyles.c2,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _detailsCard() {
+    return Container(
+      margin: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Text(
+                'التفاصيل',
+                style: TextStyle(
+                  fontSize: 15.r,
+                  fontWeight: FontWeight.bold,
+                  color: MyStyles.c2,
                 ),
-                textAlign: TextAlign.end,
-                overflow: TextOverflow.ellipsis,
+              ),
+              SizedBox(width: 6.w),
+              Icon(Icons.info_outline, size: 17.r, color: MyStyles.c2),
+            ],
+          ),
+          SizedBox(height: 12.h),
+          _detailRow(Icons.person_outline, 'البائع', good.user),
+          if ((good.location ?? '').isNotEmpty)
+            _detailRow(Icons.place_outlined, 'المكان', good.location!),
+          _detailRow(
+            Icons.event_outlined,
+            'التاريخ',
+            good.date.length >= 16 ? good.date.substring(0, 16) : good.date,
+          ),
+          if (good.comment.trim().isNotEmpty) ...[
+            Divider(height: 24.h, color: Colors.black12),
+            Text(
+              good.comment,
+              textAlign: TextAlign.right,
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                fontSize: 14.r,
+                color: Colors.black87,
+                height: 1.6,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: 10.h),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              textDirection: TextDirection.rtl,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14.r, color: Colors.black87),
+            ),
+          ),
+          SizedBox(width: 10.w),
+          Text(
+            label,
+            style: TextStyle(fontSize: 13.r, color: Colors.black45),
+          ),
+          SizedBox(width: 6.w),
+          Icon(icon, size: 17.r, color: Colors.black38),
+        ],
+      ),
+    );
+  }
+
+  /// Pinned to the bottom: on the old page these buttons sat below a fixed
+  /// details block and were unreachable on shorter screens.
+  Widget _contactBar(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        14.w,
+        10.h,
+        14.w,
+        10.h + MediaQuery.of(context).padding.bottom,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 8,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 48.h,
+              child: OutlinedButton.icon(
+                onPressed: () => launchUrl(Uri.parse('tel:${good.phone}')),
+                icon: Icon(Icons.phone, size: 18.r, color: MyStyles.c2),
+                label: Text(
+                  'اتصال',
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    color: MyStyles.c2,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: MyStyles.c2),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-        SizedBox(
-          width: 8.w,
-        ),
-        Icon(
-          icon,
-          size: 20.r,
-          color: Colors.grey,
-        ),
-      ],
+          SizedBox(width: 10.w),
+          Expanded(
+            child: SizedBox(
+              height: 48.h,
+              child: ElevatedButton.icon(
+                onPressed: () => launchUrl(
+                  Uri.parse(
+                      'whatsapp://send?phone=${good.phone}&text=مرحبا، أتواصل معك بخصوص ${good.name} عبر منصة مقاولون'),
+                ),
+                icon: Icon(Icons.chat, size: 18.r, color: Colors.white),
+                label: Text(
+                  'واتساب',
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  elevation: 0,
+                  backgroundColor: MyStyles.c2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

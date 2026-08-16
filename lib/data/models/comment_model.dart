@@ -1,3 +1,5 @@
+import 'json_parsing.dart';
+
 class CommentModel {
   String body, date, commenterName, commenterImageUrl;
 
@@ -8,7 +10,7 @@ class CommentModel {
     required this.commenterImageUrl,
   });
 
-  Map toJson() {
+  Map<String, dynamic> toJson() {
     return {
       'body': body,
       'date': date,
@@ -19,10 +21,10 @@ class CommentModel {
 
   factory CommentModel.fromJson(Map e) {
     return CommentModel(
-      body: e['body'],
-      date: e['date'],
-      commenterName: e['commenterName'],
-      commenterImageUrl: e['commenterImageUrl'],
+      body: asString(e['body']),
+      date: asString(e['date']),
+      commenterName: asString(e['commenterName']),
+      commenterImageUrl: asString(e['commenterImageUrl']),
     );
   }
 }

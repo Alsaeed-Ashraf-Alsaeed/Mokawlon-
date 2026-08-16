@@ -1,10 +1,12 @@
-import 'package:device_preview/device_preview.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
@@ -24,15 +26,23 @@ void main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
+  // Firestore reads are the app's main running cost, so lean on the local
+  // cache as hard as possible.
+  //
+  // Persistence is on by default on mobile, but the cache is capped at 40MB
+  // and evicts silently once full — after which every list re-reads from the
+  // server. Uncapping it means a page already fetched stays free to re-render,
+  // and a cold launch can serve from disk instead of billing four queries.
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+  );
+
   await setUserPhone();
 
-  runApp(DevicePreview(
-    enabled: false,
-    tools: const [
-      ...DevicePreview.defaultTools,
-    ],
-    builder: (context) => Phoenix(child: const MyApp()),
-  ));
+  // DevicePreview was wrapping the app with `enabled: false` — it did nothing
+  // at runtime but shipped a debug tool inside every release build.
+  runApp(Phoenix(child: const MyApp()));
 }
 
 class MyApp extends StatelessWidget {
@@ -47,6 +57,9 @@ class MyApp extends StatelessWidget {
             providers: [
               BlocProvider<AuthCubit>(create: (ctx) => AuthCubit()),
               BlocProvider<UsersCubit>(create: (ctx) => UsersCubit()),
+              BlocProvider<ChatCubit>(create: (ctx) => ChatCubit()),
+              BlocProvider<NotificationsCubit>(
+                  create: (ctx) => NotificationsCubit()),
             ],
             child: MaterialApp(
               debugShowCheckedModeBanner: false,

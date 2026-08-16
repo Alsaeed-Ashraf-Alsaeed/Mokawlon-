@@ -9,6 +9,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
+import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
@@ -42,19 +43,45 @@ class _WorkersPageState extends State<WorkersPage> {
         service: widget.job, location: dropDownValue, reset: true);
   }
 
-  void scrollPagination() {
-    scrollController.addListener(() async {
-      if (wasPaginating == false) {
-        if (scrollController.position.pixels >
-            scrollController.position.maxScrollExtent - 500) {
-          wasPaginating = true;
+  /// Mirrors the cubit's terminal flags so the listener stops re-requesting an
+  /// exhausted or failed list. Without them every scroll tick past the end
+  /// re-fetched the same finished page — a billed read per tick.
+  bool _completed = false;
+  bool _hasError = false;
 
-          await usersCubit.paginateAllWorkersByServiceAndLocation(
-              service: widget.job, location: widget.location);
-          wasPaginating = false;
-        }
-      } else {}
-    });
+  /// Stays synchronous. The old body was `async`, so it could resume after the
+  /// controller was disposed and then touch `.position`, which throws.
+  void _onScroll() {
+    if (wasPaginating || _completed || _hasError) return;
+    if (!scrollController.hasClients) return;
+
+    final ScrollPosition position = scrollController.position;
+    // One viewport of lookahead. The old flat 500px was tuned when a page held
+    // a handful of rows; at the current page size it fired long before the user
+    // was near the end and pre-bought pages nobody scrolled to.
+    if (position.pixels <
+        position.maxScrollExtent - position.viewportDimension) {
+      return;
+    }
+
+    _loadMore();
+  }
+
+  Future<void> _loadMore() async {
+    if (wasPaginating) return;
+    wasPaginating = true;
+    if (mounted) setState(() {});
+    try {
+      await usersCubit.paginateAllWorkersByServiceAndLocation(
+          service: widget.job, location: widget.location);
+    } finally {
+      wasPaginating = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void scrollPagination() {
+    scrollController.addListener(_onScroll);
   }
 
   @override
@@ -72,6 +99,10 @@ class _WorkersPageState extends State<WorkersPage> {
   @override
   void dispose() {
     usersCubit.resetWorkersWhenDisposeWorkersPage();
+    scrollController.removeListener(_onScroll);
+    scrollController.dispose();
+    serviceController.dispose();
+    locationController.dispose();
     super.dispose();
   }
 
@@ -166,6 +197,8 @@ class _WorkersPageState extends State<WorkersPage> {
                       builder: (ctx, states) {
                         if (states is WorkersStates) {
                           workers = states.workers;
+                          _completed = states.completed;
+                          _hasError = states.error != null;
                           return Expanded(
                             child: ListView.separated(
                               physics: const AlwaysScrollableScrollPhysics(),
@@ -175,6 +208,21 @@ class _WorkersPageState extends State<WorkersPage> {
                               controller: scrollController,
                               padding: EdgeInsets.zero,
                               itemBuilder: (ctx, idx) {
+                                // Last row is the footer: loading / retry /
+                                // "nothing more", so the end of the list is
+                                // never mistaken for a stalled one.
+                                if (workers.isNotEmpty &&
+                                    idx == workers.length) {
+                                  return ListEndFooter(
+                                    loading: wasPaginating,
+                                    completed: _completed,
+                                    error: _hasError
+                                        ? 'تعذر تحميل المزيد من المقاولين'
+                                        : null,
+                                    onRetry: _loadMore,
+                                    endLabel: 'لا يوجد مقاولون آخرون',
+                                  );
+                                }
                                 if (workers.isEmpty) {
                                   return Center(
                                     child: Text(
@@ -429,22 +477,6 @@ class _WorkersPageState extends State<WorkersPage> {
                                             ],
                                           ),
                                         ),
-                                        if (states.completed == false &&
-                                            idx == workers.length - 1 &&
-                                            workers.length > 3)
-                                          Column(
-                                            children: [
-                                              SizedBox(
-                                                height: 18.h,
-                                              ),
-                                              CircularProgressIndicator(
-                                                color: MyStyles.c2,
-                                              ),
-                                              SizedBox(
-                                                height: 25.h,
-                                              ),
-                                            ],
-                                          ),
                                       ],
                                     ),
                                   );
@@ -457,7 +489,7 @@ class _WorkersPageState extends State<WorkersPage> {
                                   ),
                                 ],
                               ),
-                              itemCount: workers.isEmpty ? 1 : workers.length,
+                              itemCount: workers.isEmpty ? 1 : workers.length + 1,
                             ),
                           );
                         } else {

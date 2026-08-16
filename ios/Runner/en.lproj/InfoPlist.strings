@@ -1,0 +1,10 @@
+/* App name shown on the Home Screen */
+"CFBundleDisplayName" = "مقاولون";
+"CFBundleName" = "مقاولون";
+
+/* Camera and photo permissions — each must state a concrete user benefit */
+"NSCameraUsageDescription" = "Mokawlon uses the camera so you can photograph your completed jobs and projects directly and add them to your profile, letting clients see the quality of your work before they contact you.";
+
+"NSPhotoLibraryUsageDescription" = "Mokawlon needs access to your photos so you can choose your profile picture and the photos of past projects that clients see on your listing in the app.";
+
+"NSPhotoLibraryAddUsageDescription" = "Mokawlon lets you save project and listing photos to your device's photo library, so you can revisit them or share them with your clients later.";

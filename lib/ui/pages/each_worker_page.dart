@@ -1,18 +1,18 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../data/models/good_model.dart';
 import '../../data/models/project.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../widgets/custom_textformfield.dart';
@@ -30,8 +30,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   UserModel? eachWorker;
 
   late UsersCubit usersCubit;
+  late NotificationsCubit notificationsCubit;
   ScrollController scrollController = ScrollController();
-  List<GoodModel> workerGoods = [];
   List<ProjectModel> projects = [];
   List<CommentModel> comments = [];
   bool wasAddingCommet = false;
@@ -39,9 +39,27 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   bool checkConfesssion = false;
   bool wasAddingRating = false;
   bool openCommissionBar = false;
-  late UserModel currentUser;
+
+  /// Nullable on purpose: a guest never has one, and the old `late` field threw
+  /// a `LateInitializationError` the moment any build path read it. It is also
+  /// populated asynchronously by `UsersCubit`, so it can still be null for a
+  /// signed-in user who taps fast — every read goes through the helpers below.
+  UserModel? currentUser;
   double rate = 3;
   double? workerRate;
+
+  /// A user may never rate or comment on their own profile.
+  bool get isViewingSelf {
+    final UserModel? me = currentUser;
+    return me != null && me.phone.isNotEmpty && me.phone == eachWorker!.phone;
+  }
+
+  /// The owner's rule: a customer can rate and comment on a contractor, a
+  /// contractor cannot. Contractors and guests still see everything read-only.
+  bool get canAssess {
+    final UserModel? me = currentUser;
+    return !isGuestUser && me != null && me.wasCustomer && !isViewingSelf;
+  }
 
   void setProjects() {
     projects =
@@ -53,12 +71,24 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     setState(() {});
   }
 
+  /// `launchUrl` throws a `PlatformException` when no app can handle the URI
+  /// (WhatsApp not installed, an emulator with no dialer). It is asked first,
+  /// awaited, and any failure is shown as an Arabic toast instead of crashing.
+  Future<void> openExternal(Uri uri, String failureMessage) async {
+    bool launched = false;
+    try {
+      if (await canLaunchUrl(uri)) {
+        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      launched = false;
+    }
+    if (!mounted) return;
+    if (!launched) showAlertToast(failureMessage, context);
+  }
+
   String confession =
       'أقسم أن التقيم الذي الذي أقوم بإضافته هو تقييم حقيقي و قائم علي تجربه حقيقه بيني وبين المقاول وأنا مسؤول أمام الله عن هذا التقييم  ';
-
-  void setWorkerGoods() {
-    workerGoods = eachWorker!.goods.map((e) => GoodModel.fromJson(e)).toList();
-  }
 
   TextEditingController commentController = TextEditingController();
 
@@ -73,18 +103,29 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   @override
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
+    notificationsCubit = BlocProvider.of<NotificationsCubit>(context);
     eachWorker = widget.worker;
     setComments();
     setProjects();
-    if(!isGuestUser){
-      currentUser = usersCubit.currentUserModel!;
-    }
+    // No force-unwrap: `currentUserModel` is filled in asynchronously after
+    // sign-in, so it can legitimately still be null here.
+    currentUser = isGuestUser ? null : usersCubit.currentUserModel;
 
     super.initState();
   }
 
   @override
+  void dispose() {
+    scrollController.dispose();
+    commentController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // The signed-in model arrives asynchronously; pick it up as soon as it is
+    // there instead of staying null for the life of the page.
+    currentUser ??= isGuestUser ? null : usersCubit.currentUserModel;
     return Scaffold(
       body: SizedBox(
         height: 800.h,
@@ -124,6 +165,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                     : Image.network(
                         eachWorker!.imageUrl,
                         fit: BoxFit.contain,
+                        // Firebase Storage answers 402 while billing is closed;
+                        // fall back to the bundled asset instead of a grey box.
+                        errorBuilder: (ctx, error, stack) => Image.asset(
+                          'assets/images/const.png',
+                          fit: BoxFit.fitHeight,
+                        ),
                       ),
               ),
             ),
@@ -156,7 +203,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                       mainAxisAlignment: MainAxisAlignment.end,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        if (!isGuestUser||currentUser.wasCustomer)
+                        if (canAssess)
                           InkWell(
                               onTap: () {
                                 showRateBar =
@@ -171,12 +218,22 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                 size: 45.r,
                                 color: Colors.orangeAccent,
                               )),
-                        if (!isGuestUser||currentUser.wasCustomer)
+                        if (canAssess)
                           FittedBox(
                             child: Text(
                               ' قييم ${eachWorker!.name.split(' ')[0]}',
                               style: MyStyles.textsmall.copyWith(
                                   color: Colors.orangeAccent, fontSize: 17.r),
+                            ),
+                          ),
+                        // Guests keep the ratings read-only, with a prompt
+                        // instead of controls that cannot work for them.
+                        if (isGuestUser)
+                          FittedBox(
+                            child: Text(
+                              'سجّل الدخول للتقييم',
+                              style: MyStyles.textsmall.copyWith(
+                                  color: Colors.orangeAccent, fontSize: 14.r),
                             ),
                           ),
                         const Expanded(child: SizedBox()),
@@ -242,7 +299,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                         )
                       ],
                     ),
-                    buildRatingBar(),
+                    if (canAssess) buildRatingBar(),
                     buildFirstSliverItems(
                         text: eachWorker!.services.join(' * '),
                         icon: Icons.home_repair_service_sharp),
@@ -256,11 +313,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           InkWell(
-                            onTap: () {
-                              String whatsappUrl =
-                                  "whatsapp://send?phone=${eachWorker!.phone}";
-                              launchUrl(Uri.parse('tel:${eachWorker!.phone}'));
-                            },
+                            onTap: () => openExternal(
+                              Uri.parse('tel:${eachWorker!.phone}'),
+                              'تعذر فتح تطبيق الاتصال',
+                            ),
                             child: Text(
                               'أضغط هنا',
                               style: MyStyles.textMedium.copyWith(
@@ -310,11 +366,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           InkWell(
-                            onTap: () {
-                              String whatsappUrl =
-                                  "whatsapp://send?phone=${eachWorker!.phone}&text=مرحبا أتواصل معك عبر منصة مقاولون ";
-                              launchUrl(Uri.parse(whatsappUrl));
-                            },
+                            onTap: () => openExternal(
+                              Uri.parse(
+                                  'https://wa.me/${eachWorker!.phone.replaceAll(RegExp(r'[^0-9]'), '')}'
+                                  '?text=${Uri.encodeComponent('مرحبا أتواصل معك عبر منصة مقاولون')}'),
+                              'تعذر فتح الواتس أب، تأكد من تثبيته',
+                            ),
                             child: Text(
                               'أضغط هنا',
                               style: MyStyles.textMedium.copyWith(
@@ -453,18 +510,32 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                       SizedBox(
                                         width: 10.w,
                                       ),
-                                      CircleAvatar(
-                                        radius: 25.r,
-                                        backgroundColor: Colors.white54,
-                                        backgroundImage: comments[idx]
-                                                .commenterImageUrl
-                                                .isEmpty
-                                            ? const AssetImage(
-                                                    'assets/images/owner1.png')
-                                                as ImageProvider
-                                            : NetworkImage(
-                                                comments[idx].commenterImageUrl,
-                                              ),
+                                      // `backgroundImage` has no error hook, so
+                                      // the network case is drawn as a clipped
+                                      // Image.network that can fall back.
+                                      ClipOval(
+                                        child: SizedBox(
+                                          width: 50.r,
+                                          height: 50.r,
+                                          child: comments[idx]
+                                                  .commenterImageUrl
+                                                  .isEmpty
+                                              ? Image.asset(
+                                                  'assets/images/owner1.png',
+                                                  fit: BoxFit.cover,
+                                                )
+                                              : Image.network(
+                                                  comments[idx]
+                                                      .commenterImageUrl,
+                                                  fit: BoxFit.cover,
+                                                  errorBuilder:
+                                                      (ctx, error, stack) =>
+                                                          Image.asset(
+                                                    'assets/images/owner1.png',
+                                                    fit: BoxFit.cover,
+                                                  ),
+                                                ),
+                                        ),
                                       ),
                                       SizedBox(
                                         width: 5.w,
@@ -478,7 +549,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                               ),
                             ),
                           ),
-                    if (currentUser.wasCustomer)
+                    if (canAssess)
                       Positioned(
                         bottom: 0,
                         child: CircleAvatar(
@@ -580,15 +651,27 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                                 SizedBox(
                                   width: 9.w,
                                 ),
-                                Container(
-                                  height: 1650.h,
-                                  width: 130.w,
-                                  decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(20.r),
-                                      image: DecorationImage(
-                                          image: NetworkImage(
-                                              projects[idx].imageUrl),
-                                          fit: BoxFit.cover)),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(20.r),
+                                  child: SizedBox(
+                                    height: 165.h,
+                                    width: 130.w,
+                                    child: projects[idx].imageUrl.isEmpty
+                                        ? Image.asset(
+                                            'assets/images/const.png',
+                                            fit: BoxFit.cover,
+                                          )
+                                        : Image.network(
+                                            projects[idx].imageUrl,
+                                            fit: BoxFit.cover,
+                                            errorBuilder:
+                                                (ctx, error, stack) =>
+                                                    Image.asset(
+                                              'assets/images/const.png',
+                                              fit: BoxFit.cover,
+                                            ),
+                                          ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -605,105 +688,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  Column buildgoodsSliver() {
-    return Column(
-      children: [
-        buildSliverAppBar('معرض المنتجات'),
-        SliverToBoxAdapter(
-          child: Container(
-              height: 750.h,
-              clipBehavior: Clip.antiAliasWithSaveLayer,
-              decoration: const BoxDecoration(
-                image: DecorationImage(
-                    image: AssetImage(
-                      'assets/images/back.jpg',
-                    ),
-                    fit: BoxFit.cover),
-              ),
-              padding: EdgeInsets.all(10.r),
-              width: 400.w,
-              child: eachWorker!.goods.isEmpty
-                  ? Center(
-                      child: Text(
-                        '...... لا يوجد منتجات للبيع حتى الأن',
-                        style: MyStyles.textsmall,
-                      ),
-                    )
-                  : GridView.builder(
-                      physics: eachWorker!.projects.isEmpty
-                          ? const NeverScrollableScrollPhysics()
-                          : null,
-                      shrinkWrap: true,
-                      padding: EdgeInsets.only(top: 15.h),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 20.w,
-                        mainAxisSpacing: 20.h,
-                      ),
-                      itemBuilder: (ctx, idx) => Container(
-                        decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(20.r),
-                            color: Colors.black54,
-                            image: DecorationImage(
-                              image: NetworkImage(
-                                workerGoods[idx].imagesUrl,
-                              ),
-                              fit: BoxFit.cover,
-                            )),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Container(
-                              height: 80.h,
-                              width: 190.w,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20.r),
-                                color: Colors.black87,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SizedBox(
-                                    height: 5.h,
-                                  ),
-                                  Container(
-                                      padding:
-                                          EdgeInsets.symmetric(horizontal: 5.w),
-                                      alignment: AlignmentDirectional.center,
-                                      width: 185.w,
-                                      child: SingleChildScrollView(
-                                        scrollDirection: Axis.horizontal,
-                                        reverse: true,
-                                        child: Text(
-                                          workerGoods[idx].name,
-                                          style: MyStyles.textsmall,
-                                        ),
-                                      )),
-                                  SizedBox(
-                                    height: 5.h,
-                                  ),
-                                  Container(
-                                      alignment: AlignmentDirectional.center,
-                                      width: 180.w,
-                                      child: Text(
-                                        workerGoods[idx].price,
-                                        style: MyStyles.textsmall.copyWith(
-                                            color: const Color.fromRGBO(
-                                                231, 93, 93, 1.0)),
-                                      )),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      itemCount: workerGoods.length,
-                    )),
-        ),
-      ],
-    );
-  }
 
   Row buildCommissionRow({
     required text,
@@ -783,7 +767,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   color: Colors.white,
                 ),
                 activeColor: Colors.redAccent,
-                contentPadding: EdgeInsets.only(left: 17.w),
+                contentPadding: EdgeInsetsDirectional.only(start: 17.w),
                 title: Text(
                   "عند الموافق علي هذا الحقل فأنا أوافق علي هذا القسم وأصبح مسؤول بشكل كامل عن التقييم, وسوف يتم مراجعة التقييم إذا تم ثبوت أن التقييم غير صحيح سوف يتم حظر رقم الهاتف الخاص بك بشكل نهائي",
                   style: MyStyles.textsmall.copyWith(
@@ -808,30 +792,55 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                     style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.orange),
                     onPressed: () async {
+                      final UserModel? me = currentUser;
+                      // Belt and braces: the button is only built for a
+                      // customer, but never let a contractor, a guest or a
+                      // self-view slip a write through.
+                      if (!canAssess || me == null) {
+                        showAlertToast(
+                            'التقييم متاح للعملاء فقط', context);
+                        return;
+                      }
+                      if (!checkConfesssion) {
+                        showAlertToast('برجاء الموافقه علي شرط القسم', context);
+                        return;
+                      }
+
                       RateModel rateModel = RateModel(
-                        rateAdderPhone: currentUser.phone,
+                        rateAdderPhone: me.phone,
                         date: DateTime.now().toString(),
                         rate: rate,
                       );
                       wasAddingRating = true;
                       setTheState();
-                      eachWorker!.assessments.add(rateModel.toJson());
-                      if (checkConfesssion) {
-                        await BlocProvider.of<UsersCubit>(context)
-                            .addRatingsFromCubit(
-                                workerToBeRated: eachWorker!,
-                                rateModel: rateModel);
 
-                        setWorkerRating();
+                      try {
+                        await usersCubit.addRatingsFromCubit(
+                            workerToBeRated: eachWorker!,
+                            rateModel: rateModel);
+                      } catch (_) {
+                        if (!mounted) return;
                         wasAddingRating = false;
-                        showRateBar = false;
                         setTheState();
-                        showDoneToast('شكرا علي تقيمك', context);
-                      } else {
-                        showAlertToast('برجاء الموافقه علي شرط القسم', context);
+                        showAlertToast('تعذر إضافة التقييم، حاول مرة أخرى',
+                            context);
+                        return;
                       }
+
+                      // Only mirror the write locally once it landed, so a
+                      // failed call cannot leave a phantom rating on screen.
+                      eachWorker!.assessments.add(rateModel.toJson());
+                      setWorkerRating();
+
+                      if (!mounted) return;
                       wasAddingRating = false;
-                      setState(() {});
+                      showRateBar = false;
+                      setTheState();
+                      showDoneToast('شكرا علي تقيمك', context);
+
+                      // Side effect only: fired after the rating is stored and
+                      // never awaited into the success path.
+                      notifyRated(rater: me, rateModel: rateModel);
                     },
                     child: Text(
                       'أضف التقيم',
@@ -843,6 +852,47 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Tells the rated contractor about a new rating.
+  ///
+  /// Deliberately fire-and-forget: `sendNotification` already swallows and
+  /// reports its own failures, and a failed inbox write must never turn a
+  /// stored rating into an error on screen. Self-notification is impossible
+  /// here ([canAssess] blocks a self-view), but the guard is kept explicit.
+  void notifyRated({required UserModel rater, required RateModel rateModel}) {
+    final String recipient = eachWorker!.phone;
+    if (recipient.isEmpty || recipient == rater.phone) return;
+
+    notificationsCubit.sendNotification(
+      recipientPhone: recipient,
+      type: NotificationType.newRating,
+      title: 'تقييم جديد',
+      body:
+          '${rater.name} قام بتقييمك بـ ${rateModel.rate.toStringAsFixed(1)} من 5',
+      targetId: recipient,
+      targetType: NotificationTarget.worker,
+    );
+  }
+
+  /// Tells the commented-on contractor, with a short excerpt of the comment.
+  void notifyCommented(
+      {required UserModel commenter, required String commentBody}) {
+    final String recipient = eachWorker!.phone;
+    if (recipient.isEmpty || recipient == commenter.phone) return;
+
+    final String excerpt = commentBody.length > 60
+        ? '${commentBody.substring(0, 60)}...'
+        : commentBody;
+
+    notificationsCubit.sendNotification(
+      recipientPhone: recipient,
+      type: NotificationType.newComment,
+      title: 'تعليق جديد',
+      body: '${commenter.name}: $excerpt',
+      targetId: recipient,
+      targetType: NotificationTarget.worker,
     );
   }
 
@@ -889,39 +939,69 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
               ),
               child: const Text('إضافة التعليق'),
               onPressed: () async {
-                if (commentController.text.split(' ').length < 40 &&
-                    commentController.text.isNotEmpty) {
-                  CommentModel commentModel = CommentModel(
-                    body: commentController.text,
-                    date: DateTime.now().toString(),
-                    commenterName: currentUser.name,
-                    commenterImageUrl: currentUser.imageUrl,
-                  );
-                  widget.worker.comments.add(commentModel.toJson());
-                  BlocProvider.of<UsersCubit>(context)
-                      .addCommentToWorkerFromCubit(
+                final UserModel? me = currentUser;
+                if (!canAssess || me == null) {
+                  showAlertToast('التعليق متاح للعملاء فقط', context);
+                  return;
+                }
+                if (wasAddingCommet) return; // no double submit
+
+                // `trim()` first: the old check used `isNotEmpty`, so a body of
+                // spaces passed. Words are counted on a whitespace *run*, and a
+                // character cap is enforced separately - counting tokens alone
+                // let a single 50,000-character word straight through.
+                final String body = commentController.text.trim();
+                final int words = body.isEmpty
+                    ? 0
+                    : body.split(RegExp(r'\s+')).length;
+                if (body.isEmpty || words > 40 || body.length > 400) {
+                  showAlertToast(
+                      'يجب أن لا يتعدى التعليق 40 كلمه أو 400 حرف وألا يكون فارغا',
+                      context);
+                  return;
+                }
+
+                final CommentModel commentModel = CommentModel(
+                  body: body,
+                  date: DateTime.now().toString(),
+                  commenterName: me.name,
+                  commenterImageUrl: me.imageUrl,
+                );
+
+                wasAddingCommet = true;
+                try {
+                  await usersCubit.addCommentToWorkerFromCubit(
                     commentModel: commentModel,
                     workerPhone: eachWorker!.phone,
                   );
-
-                  comments.add(commentModel);
-                  comments.sort(
-                    (a, b) => b.date.compareTo(a.date),
-                  );
-
-                  setState(() {});
-                  if (comments.length > 2) {
-                    scrollController.animateTo(
-                        scrollController.position.minScrollExtent,
-                        duration: const Duration(milliseconds: 700),
-                        curve: Curves.linear);
-                  }
-                  Navigator.of(context).pop();
-                  showDoneToast('تم إضافه التعليق بنجاح', context);
-                } else {
-                  showAlertToast(
-                      'يجب أن لا يتعدى التعليق 40 كلمه أو يكون فارغا', context);
+                } catch (_) {
+                  wasAddingCommet = false;
+                  if (!mounted) return;
+                  showAlertToast('تعذر إضافة التعليق، حاول مرة أخرى', context);
+                  return;
                 }
+                wasAddingCommet = false;
+
+                // Mirrored locally only after the write landed.
+                widget.worker.comments.add(commentModel.toJson());
+                comments.add(commentModel);
+                comments.sort(
+                  (a, b) => b.date.compareTo(a.date),
+                );
+
+                if (!mounted) return;
+                commentController.clear();
+                setState(() {});
+                if (comments.length > 2 && scrollController.hasClients) {
+                  scrollController.animateTo(
+                      scrollController.position.minScrollExtent,
+                      duration: const Duration(milliseconds: 700),
+                      curve: Curves.linear);
+                }
+                Navigator.of(context).pop();
+                showDoneToast('تم إضافه التعليق بنجاح', context);
+
+                notifyCommented(commenter: me, commentBody: body);
               },
             ),
           ),
@@ -940,7 +1020,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         child: FlexibleSpaceBar(
           titlePadding: EdgeInsets.symmetric(vertical: 13.h),
           background: Padding(
-            padding: EdgeInsets.all(Platform.isAndroid ? 10.r : 14.r),
+            // `Platform` comes from dart:io and throws on web; this project has
+          // a web target, so the check goes through `defaultTargetPlatform`.
+          padding: EdgeInsets.all(
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                  ? 10.r
+                  : 14.r),
             child: FittedBox(
               child: Text(
                 title,

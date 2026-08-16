@@ -1,0 +1,265 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/home/home_style.dart';
+import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
+
+/// Icon that stands for one notification type.
+IconData notificationTypeIcon(NotificationType type) {
+  switch (type) {
+    case NotificationType.newRating:
+      return Icons.star_rounded;
+    case NotificationType.newComment:
+      return Icons.mode_comment_outlined;
+    case NotificationType.serviceRequested:
+      return Icons.assignment_outlined;
+    case NotificationType.goodInterest:
+      return Icons.shopping_bag_outlined;
+    case NotificationType.system:
+      return Icons.info_outline;
+  }
+}
+
+/// Accent colour for one notification type. Kept close to the app palette so
+/// the inbox still reads as the same product.
+Color notificationTypeColor(NotificationType type) {
+  switch (type) {
+    case NotificationType.newRating:
+      return const Color(0xFFE0A612);
+    case NotificationType.newComment:
+      return const Color(0xFF2E6FA8);
+    case NotificationType.serviceRequested:
+      return MyStyles.c2;
+    case NotificationType.goodInterest:
+      return const Color(0xFFC1612B);
+    case NotificationType.system:
+      return const Color(0xFF5B6B60);
+  }
+}
+
+/// Sticky-looking header introducing one calendar day's notifications.
+class NotificationDayHeader extends StatelessWidget {
+  const NotificationDayHeader({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4.w, 14.h, 4.w, 8.h),
+      child: Row(
+        children: [
+          Container(
+            width: 4.w,
+            height: 16.h,
+            decoration: BoxDecoration(
+              color: MyStyles.c2,
+              borderRadius: BorderRadius.circular(4.r),
+            ),
+          ),
+          SizedBox(width: 8.w),
+          Text(
+            label,
+            style: MyStyles.textMedium.copyWith(
+              color: MyStyles.c2,
+              fontSize: 14.r,
+            ),
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Container(
+              height: 1,
+              color: MyStyles.c2.withValues(alpha: 0.18),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One inbox row.
+///
+/// Unread entries are opaque white with a coloured leading rail and a dot;
+/// read ones fade back into the page so the difference survives a glance
+/// without relying on colour alone.
+class NotificationTile extends StatelessWidget {
+  const NotificationTile({
+    super.key,
+    required this.notification,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final NotificationModel notification;
+  final VoidCallback onTap;
+
+  /// A deep link for this row is being resolved.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool unread = !notification.read;
+    final Color accent = notificationTypeColor(notification.type);
+
+    return Semantics(
+      // Screen readers otherwise announce nothing about the read state.
+      label: unread ? 'إشعار غير مقروء' : 'إشعار مقروء',
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: busy ? null : onTap,
+          borderRadius: BorderRadius.circular(HomeStyle.cardRadius),
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+            decoration: BoxDecoration(
+              color: unread
+                  ? Colors.white
+                  : Colors.white.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(HomeStyle.cardRadius),
+              border: Border.all(
+                color: unread
+                    ? accent.withValues(alpha: 0.55)
+                    : Colors.transparent,
+                width: unread ? 1.2 : 0,
+              ),
+              boxShadow: unread ? HomeStyle.softShadow : null,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: EdgeInsets.all(8.r),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: unread ? 0.16 : 0.08),
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
+                  child: Icon(
+                    notificationTypeIcon(notification.type),
+                    size: 18.r,
+                    color: accent.withValues(alpha: unread ? 1 : 0.6),
+                  ),
+                ),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        notification.title,
+                        textAlign: TextAlign.start,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: MyStyles.textMedium.copyWith(
+                          fontSize: 14.r,
+                          color: unread ? Colors.black : Colors.black54,
+                          fontWeight:
+                              unread ? FontWeight.bold : FontWeight.w500,
+                        ),
+                      ),
+                      if (notification.body.isNotEmpty) ...[
+                        SizedBox(height: 4.h),
+                        Text(
+                          notification.body,
+                          textAlign: TextAlign.start,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: MyStyles.textsmall.copyWith(
+                            fontSize: 12.r,
+                            color: unread ? Colors.black87 : Colors.black45,
+                          ),
+                        ),
+                      ],
+                      SizedBox(height: 6.h),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.schedule,
+                            size: 12.r,
+                            color: Colors.black38,
+                          ),
+                          SizedBox(width: 4.w),
+                          Text(
+                            arabicRelativeTime(notification.createdAt),
+                            style: MyStyles.textsmall.copyWith(
+                              fontSize: 11.r,
+                              color: Colors.black45,
+                            ),
+                          ),
+                          if (notification.hasTarget) ...[
+                            SizedBox(width: 10.w),
+                            Text(
+                              'اضغط للعرض',
+                              style: MyStyles.textsmall.copyWith(
+                                fontSize: 11.r,
+                                color: MyStyles.c2.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                SizedBox(
+                  width: 16.r,
+                  height: 16.r,
+                  child: busy
+                      ? SizedBox(
+                          width: 14.r,
+                          height: 14.r,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: MyStyles.c2,
+                          ),
+                        )
+                      : unread
+                          ? Center(
+                              child: Container(
+                                width: 9.r,
+                                height: 9.r,
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The red panel revealed behind a row while it is being swiped away.
+class NotificationDismissBackground extends StatelessWidget {
+  const NotificationDismissBackground({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 20.w),
+      decoration: BoxDecoration(
+        color: Colors.redAccent.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(HomeStyle.cardRadius),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Icon(Icons.delete_outline, color: Colors.white, size: 20.r),
+          Text(
+            'حذف',
+            style: MyStyles.textsmall.copyWith(fontSize: 13.r),
+          ),
+        ],
+      ),
+    );
+  }
+}

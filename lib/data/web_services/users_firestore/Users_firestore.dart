@@ -1,46 +1,125 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/project.dart';
-import 'package:real_state/main.dart';
+import 'package:real_state/data/models/service_application_model.dart';
 
 import '../../models/comment_model.dart';
 import '../../models/company_model.dart';
 import '../../models/good_model.dart';
 import '../../models/rate__model.dart';
 
+/// Pagination position for one specific query shape.
+///
+/// Cursor state used to be a handful of instance fields on [UsersFirestore]
+/// (`lastWorkerDocSnap`, `lastGoodDocSnap`, ...), shared by every screen. Two
+/// list screens alive at once — the workers list and the workers-by-rating
+/// list, say — trampled each other's cursor and produced skipped or duplicated
+/// pages, each of them a billed read. One cursor per query shape fixes that.
+class _QueryCursor {
+  DocumentSnapshot? lastDoc;
+
+  /// Set once the server has nothing more to give, so repeated scroll events at
+  /// the bottom of a list stop issuing queries entirely.
+  bool exhausted = false;
+
+  void reset() {
+    lastDoc = null;
+    exhausted = false;
+  }
+}
+
 class UsersFirestore {
   FirebaseFirestore dB = FirebaseFirestore.instance;
-  late String phone;
-  late UserModel userModel;
 
-  String? currentUserDocId;
-  List<DocumentSnapshot> goodsDocsSnap = [];
-  int? allGoodsNumber = 0;
-  int allGoodsDocsSnapNumber = 0;
-  DocumentSnapshot? lastGoodDocSnap;
-  int? askedServicesFirestoreNumber;
-  int askedServicesDocsSnapsNumber = 0;
-  DocumentSnapshot? lastAskedServiceDocSnap;
+  /// Documents fetched per page.
+  ///
+  /// Was 3–4, which meant a single flick through the list fired several
+  /// sequential round trips (and several billed reads) before the user had even
+  /// stopped scrolling.
+  static const int pageSize = 15;
 
-  List<DocumentSnapshot> askedServicesDocsSnaps = [];
-  int allWorkersNumber = 0;
-  List<DocumentSnapshot> allWorkersDocsSnapsPerPage = [];
-  int allWorkersDocsSnapsNumber = 0;
-  DocumentSnapshot? lastWorkerDocSnap;
+  /// Phone number of the signed-in user, or `''` for a guest.
+  ///
+  /// Deliberately not `late`: guests never sign in, so a `late` field turned
+  /// every guest-triggered write into a `LateInitializationError`.
+  String phone = '';
+
+  /// Last profile loaded through [gettUserDataByPhone]; `null` for guests.
+  UserModel? userModel;
+
+  final Map<String, _QueryCursor> _cursors = <String, _QueryCursor>{};
+
+  /// Subcollections hanging off a `users/{phone}` document.
+  ///
+  /// Firestore does not cascade deletes, so account removal has to walk these
+  /// explicitly or the documents stay live in the collection-group queries.
+  static const List<String> _userSubcollections = <String>[
+    'goods',
+    'askedServices',
+  ];
+
+  /// The signed-in user's phone, or a clear failure for guests.
+  ///
+  /// Every write that targets `users/{phone}` without being handed an explicit
+  /// phone number goes through here.
+  String get _currentPhone {
+    if (phone.isEmpty) {
+      throw StateError(
+        'UsersFirestore.phone is not set: this action requires a signed-in user.',
+      );
+    }
+    return phone;
+  }
+
+  _QueryCursor _cursorFor(String key) =>
+      _cursors.putIfAbsent(key, () => _QueryCursor());
+
+  /// Runs one page of [buildQuery], advancing the cursor stored under
+  /// [cursorKey]. Returns `null` when there is nothing more to load.
+  ///
+  /// No `count()` aggregation is involved: a page shorter than [pageSize] (or
+  /// an empty one) already proves the end of the data, and the aggregations
+  /// were both an extra billed operation and a correctness trap — `count == 0`
+  /// doubled as the "not counted yet" sentinel, so a genuinely empty result
+  /// re-ran the aggregation on every single call.
+  Future<List<DocumentSnapshot>?> _paginate({
+    required String cursorKey,
+    required Query Function() buildQuery,
+    bool reset = false,
+  }) async {
+    final _QueryCursor cursor = _cursorFor(cursorKey);
+    if (reset) cursor.reset();
+    if (cursor.exhausted) return null;
+
+    Query query = buildQuery().limit(pageSize);
+    final DocumentSnapshot? lastDoc = cursor.lastDoc;
+    if (lastDoc != null) {
+      query = query.startAfterDocument(lastDoc);
+    }
+
+    final List<DocumentSnapshot> docs = (await query.get()).docs;
+
+    // Never `.last` on an unchecked list: an empty page is end-of-data, not
+    // `Bad state: No element`.
+    if (docs.isEmpty) {
+      cursor.exhausted = true;
+      return null;
+    }
+
+    cursor.lastDoc = docs.last;
+    if (docs.length < pageSize) cursor.exhausted = true;
+    return docs;
+  }
 
   Future<bool> checkUserExistance(String phone) async {
     QuerySnapshot querySnapshot = await FirebaseFirestore.instance
         .collection('users')
         .where('phone', isEqualTo: phone)
+        .limit(1)
         .get();
 
-    List<DocumentSnapshot> result = querySnapshot.docs;
-
-    if (result.isEmpty) {
-      return false;
-    } else {
-      return true;
-    }
+    return querySnapshot.docs.isNotEmpty;
   }
 
   Future storeUserData(UserModel userModel) async {
@@ -54,11 +133,17 @@ class UsersFirestore {
 
   Future<UserModel> gettUserDataByPhone(String phone) async {
     this.phone = phone;
-    DocumentSnapshot documentSnapshot =
+    final DocumentSnapshot<Map<String, dynamic>> documentSnapshot =
         await FirebaseFirestore.instance.collection('users').doc(phone).get();
 
-    return userModel =
-        UserModel.fromJson(documentSnapshot.data() as Map<String, dynamic>);
+    final Map<String, dynamic>? data = documentSnapshot.data();
+    if (data == null) {
+      throw StateError('No user document found for $phone.');
+    }
+
+    final UserModel loaded = UserModel.fromJson(data);
+    userModel = loaded;
+    return loaded;
   }
 
   Future updateName(
@@ -87,203 +172,63 @@ class UsersFirestore {
 
   Future<List<DocumentSnapshot>?> paginateAllWorkers(
       {bool? reset, String? service, String? location, bool? byRating}) async {
-    if (reset != null && reset) {
-      allWorkersNumber = 0;
-      allWorkersDocsSnapsNumber = 0;
-      allWorkersDocsSnapsPerPage = [];
-    }
+    final bool sortByRating = byRating == true;
 
-// this logic to get all workersnumber in all cases ;
-    if (allWorkersNumber == 0) {
-      if (service != null && location != null && byRating == null) {
-        allWorkersNumber = (await dB
-                .collection('users')
-                .where('wasCustomer', isEqualTo: false)
-                .where('services', arrayContains: service)
-                .where('location', isEqualTo: location)
-                .count()
-                .get())
-            .count!;
-      } else if (service != null && location == null && byRating == null) {
-        allWorkersNumber = (await dB
-                .collection('users')
-                .where('wasCustomer', isEqualTo: false)
-                .where('services', arrayContains: service)
-                .count()
-                .get())
-            .count!;
-      } else if (location != null && service == null && byRating == null) {
-        allWorkersNumber = (await dB
-                .collection('users')
-                .where('wasCustomer', isEqualTo: false)
-                .where('location', isEqualTo: location)
-                .count()
-                .get())
-            .count!;
-      } else if (location == null && service == null && byRating == null) {
-        allWorkersNumber = (await dB
-                .collection('users')
-                .where('wasCustomer', isEqualTo: false)
-                .count()
-                .get())
-            .count!;
-      } else if (byRating == true) {
-        allWorkersNumber = (await dB
-                .collection('users')
-                .where('commulativeRating', isNull: false)
-                .count()
-                .get())
-            .count!;
-      }
-    }
+    return _paginate(
+      // Each filter combination owns its cursor.
+      cursorKey: 'workers|${sortByRating ? 'rating' : 'date'}|$service|'
+          '$location',
+      reset: reset == true,
+      buildQuery: () {
+        if (sortByRating) {
+          return dB
+              .collection('users')
+              .where('commulativeRating', isNull: false)
+              .orderBy('commulativeRating', descending: true);
+        }
 
-    Query query = dB
-        .collection('users')
-        .where('wasCustomer', isEqualTo: false)
-        .where('services', arrayContains: service)
-        .where('location', isEqualTo: location)
-        .orderBy('date', descending: true)
-        .limit(4);
-
-// this logic to get the quesy in all cases
-    if (service != null && location != null && byRating == null) {
-      query = dB
-          .collection('users')
-          .where('wasCustomer', isEqualTo: false)
-          .where('services', arrayContains: service)
-          .where('location', isEqualTo: location)
-          .orderBy('date', descending: true)
-          .limit(4);
-    } else if (service != null && location == null && byRating == null) {
-      query = dB
-          .collection('users')
-          .where('wasCustomer', isEqualTo: false)
-          .where('services', arrayContains: service)
-          .orderBy('date', descending: true)
-          .limit(4);
-    } else if (location != null && service == null && byRating == null) {
-      query = dB
-          .collection('users')
-          .where('wasCustomer', isEqualTo: false)
-          .where('location', isEqualTo: location)
-          .orderBy('date', descending: true)
-          .limit(4);
-    } else if (location == null && service == null && byRating == null) {
-      query = dB
-          .collection('users')
-          .where('wasCustomer', isEqualTo: false)
-          .orderBy('date', descending: true)
-          .limit(4);
-    } else if (byRating != null && byRating) {
-      query = dB
-          .collection('users')
-          .where('commulativeRating', isNull: false)
-          .orderBy('commulativeRating', descending: true)
-          .limit(4);
-    }
-
-    if (allWorkersDocsSnapsNumber < allWorkersNumber) {
-      if (allWorkersDocsSnapsNumber == 0) {
-        allWorkersDocsSnapsPerPage = (await query.get()).docs;
-        lastWorkerDocSnap = allWorkersDocsSnapsPerPage.last;
-        allWorkersDocsSnapsNumber += allWorkersDocsSnapsPerPage.length;
-        return allWorkersDocsSnapsPerPage;
-      } else {
-        allWorkersDocsSnapsPerPage =
-            (await query.startAfterDocument(lastWorkerDocSnap!).get()).docs;
-        allWorkersDocsSnapsNumber += allWorkersDocsSnapsPerPage.length;
-        lastWorkerDocSnap = allWorkersDocsSnapsPerPage.last;
-        return allWorkersDocsSnapsPerPage;
-      }
-    } else {
-      return null;
-    }
+        Query query =
+            dB.collection('users').where('wasCustomer', isEqualTo: false);
+        if (service != null) {
+          query = query.where('services', arrayContains: service);
+        }
+        if (location != null) {
+          query = query.where('location', isEqualTo: location);
+        }
+        return query.orderBy('date', descending: true);
+      },
+    );
   }
 
   Future<List<DocumentSnapshot>?> paginateAllGoods(
       {bool? wasLargeEquipment, String? location, bool? reset}) async {
-    if (reset != null && reset) {
-      allGoodsDocsSnapNumber = 0;
-      goodsDocsSnap = [];
-      allGoodsNumber = 0;
-    }
-
-    if (allGoodsNumber == 0) {
-      if (wasLargeEquipment != null && location != null) {
-        allGoodsNumber = (await dB
-                .collectionGroup('goods')
-                .where('wasLargeEquipment', isEqualTo: true)
-                .where('location', isEqualTo: location)
-                .count()
-                .get())
-            .count;
-      } else if (wasLargeEquipment != null && location == null) {
-        allGoodsNumber = (await dB
-                .collectionGroup('goods')
-                .where('wasLargeEquipment', isEqualTo: true)
-                .count()
-                .get())
-            .count;
-      } else if (location != null && wasLargeEquipment == null) {
-        allGoodsNumber = (await dB
-                .collectionGroup('goods')
-                .where('location', isEqualTo: location)
-                .count()
-                .get())
-            .count;
-      } else if (location == null && wasLargeEquipment == null) {
-        allGoodsNumber =
-            (await dB.collectionGroup('goods').count().get()).count;
-      }
-    }
-    late Query query;
-
-    if (wasLargeEquipment != null && location != null) {
-      query = dB
-          .collectionGroup('goods')
-          .where('wasLargeEquipment', isEqualTo: true)
-          .where('location', isEqualTo: location)
-          .orderBy('date', descending: true)
-          .limit(4);
-    } else if (wasLargeEquipment != null && location == null) {
-      query = dB
-          .collectionGroup('goods')
-          .where('wasLargeEquipment', isEqualTo: true)
-          .orderBy('date', descending: true)
-          .limit(4);
-    } else if (location != null && wasLargeEquipment == null) {
-      query = dB
-          .collectionGroup('goods')
-          .where('location', isEqualTo: location)
-          .orderBy('date', descending: true)
-          .limit(4);
-    } else if (location == null && wasLargeEquipment == null) {
-      query = dB
-          .collectionGroup('goods')
-          .orderBy('date', descending: true)
-          .limit(4);
-    }
-
-    if (allGoodsDocsSnapNumber < allGoodsNumber!) {
-      if (allGoodsDocsSnapNumber == 0) {
-        goodsDocsSnap = (await query.get()).docs;
-        lastGoodDocSnap = goodsDocsSnap.last;
-        allGoodsDocsSnapNumber += goodsDocsSnap.length;
-        return goodsDocsSnap;
-      } else {
-        goodsDocsSnap =
-            (await query.startAfterDocument(lastGoodDocSnap!).get()).docs;
-        allGoodsDocsSnapNumber += goodsDocsSnap.length;
-        lastGoodDocSnap = goodsDocsSnap.last;
-        return goodsDocsSnap;
-      }
-    }
-    return null;
+    return _paginate(
+      cursorKey: 'goods|$wasLargeEquipment|$location',
+      reset: reset == true,
+      buildQuery: () {
+        Query query = dB.collectionGroup('goods');
+        if (wasLargeEquipment != null) {
+          // Preserves the original behaviour: a non-null value always filtered
+          // on `true`, and callers pass `null` for "no filter".
+          query = query.where('wasLargeEquipment', isEqualTo: true);
+        }
+        if (location != null) {
+          query = query.where('location', isEqualTo: location);
+        }
+        return query.orderBy('date', descending: true);
+      },
+    );
   }
 
   Future<UserModel> getEachWorkerData(String phone) async {
-    return UserModel.fromJson(
-        (await dB.collection('users').doc(phone).get()).data()!);
+    final DocumentSnapshot<Map<String, dynamic>> snapshot =
+        await dB.collection('users').doc(phone).get();
+
+    final Map<String, dynamic>? data = snapshot.data();
+    if (data == null) {
+      throw StateError('No user document found for $phone.');
+    }
+    return UserModel.fromJson(data);
   }
 
   Future addNewGood2(
@@ -300,13 +245,13 @@ class UsersFirestore {
 
   Future updateUserHourRate(
       {required String rate, required String phone}) async {
-    dB.collection('users').doc(phone).update({
+    await dB.collection('users').doc(phone).update({
       'hourlyRate': rate,
     });
   }
 
   Future updateAboutMe(String aboutMe) async {
-    dB.collection('users').doc(phone).update({
+    await dB.collection('users').doc(_currentPhone).update({
       'aboutMe': aboutMe,
     });
   }
@@ -317,44 +262,79 @@ class UsersFirestore {
     });
   }
 
+  /// Appends [rateModel] to the worker's assessments and recomputes the
+  /// cumulative average.
+  ///
+  /// Runs in a transaction so the average is derived from the *server's*
+  /// assessment list with the new rating included. The previous version
+  /// averaged a stale in-memory list — which excluded the rating being
+  /// submitted, and divided by zero (writing `NaN` into `commulativeRating`)
+  /// whenever that list was empty. `NaN` then poisoned
+  /// `orderBy('commulativeRating')` and crashed the rating widgets.
   Future addRating(
       {required UserModel workerToBeRated,
       required RateModel rateModel}) async {
-    dB.collection('users').doc(workerToBeRated.phone).update({
-      'assessments': FieldValue.arrayUnion([rateModel.toJson()]),
-    });
+    final DocumentReference<Map<String, dynamic>> workerRef =
+        dB.collection('users').doc(workerToBeRated.phone);
+    final Map<String, dynamic> newRating =
+        Map<String, dynamic>.from(rateModel.toJson());
 
-    List allRatings = [];
-    if (workerToBeRated.assessments.isNotEmpty) {
-      allRatings = workerToBeRated.assessments.map((e) => e['rate']).toList();
-    }
-    double newRate = 0;
-    double sumOfAllRatings = 0;
+    await dB.runTransaction((Transaction transaction) async {
+      final DocumentSnapshot<Map<String, dynamic>> snapshot =
+          await transaction.get(workerRef);
+      if (!snapshot.exists) {
+        throw StateError(
+          'Cannot rate ${workerToBeRated.phone}: user document no longer exists.',
+        );
+      }
 
-    for (var rate in allRatings) {
-      sumOfAllRatings += rate;
-    }
-    newRate = sumOfAllRatings / allRatings.length;
+      final List<dynamic> assessments = asList(snapshot.data()?['assessments']);
 
-    dB.collection('users').doc(workerToBeRated.phone).update({
-      'commulativeRating': newRate,
+      // The caller pushes this rating into its local copy optimistically, and a
+      // contended transaction is replayed; identify the rating by rater +
+      // timestamp so it is never counted twice.
+      final bool alreadyStored = assessments.any((dynamic stored) =>
+          stored is Map &&
+          stored['rateAdderPhone'] == rateModel.rateAdderPhone &&
+          stored['date'] == rateModel.date);
+      if (!alreadyStored) {
+        assessments.add(newRating);
+      }
+
+      double sumOfAllRatings = 0;
+      int ratingsCount = 0;
+      for (final dynamic stored in assessments) {
+        if (stored is Map && stored['rate'] != null) {
+          sumOfAllRatings += asDouble(stored['rate']);
+          ratingsCount++;
+        }
+      }
+
+      // Guard the division: an empty list must not produce NaN.
+      final double newRate =
+          ratingsCount == 0 ? 0 : sumOfAllRatings / ratingsCount;
+
+      transaction.update(workerRef, {
+        'assessments': assessments,
+        'commulativeRating': newRate,
+      });
     });
   }
 
   Future addProject(ProjectModel projectModel) async {
-    dB.collection('users').doc(phone).update({
+    await dB.collection('users').doc(_currentPhone).update({
       'projects': FieldValue.arrayUnion([projectModel.toJson()]),
     });
   }
 
   Future removeService(String userPhone, String service) async {
-    dB.collection('users').doc(userPhone).update({
+    await dB.collection('users').doc(userPhone).update({
       'services': FieldValue.arrayRemove([service]),
     });
   }
 
   Future addAskedService(AskedService askedService) async {
-    dB
+    await dB
         .collection('users')
         .doc(askedService.customerPhone)
         .collection('askedServices')
@@ -362,39 +342,198 @@ class UsersFirestore {
         .set(askedService.toJson());
   }
 
-  Future<List<DocumentSnapshot>?> paginateAskedServices() async {
-    askedServicesFirestoreNumber ??=
-        (await dB.collectionGroup('askedServices').count().get()).count;
+  /// One page of the newest asked services, optionally narrowed to open or
+  /// closed requests.
+  ///
+  /// The first page used to be fetched twice — `await query.get().catchError(...)`
+  /// followed by `(await query.get()).docs` — billing a duplicate read of this
+  /// collection-group query on every launch. (The discarded call could not even
+  /// swallow anything: its `catchError` callback returned `void` where a
+  /// `QuerySnapshot` was required, so it would have thrown a type error.)
+  ///
+  /// [filter] is applied **client-side, after the fetch**, deliberately.
+  /// `where('isOpen', isEqualTo: true)` does not match documents that lack the
+  /// field, and every `askedServices` document written before this feature
+  /// shipped lacks it — a server-side filter would therefore hide the entire
+  /// production backlog rather than showing it as open. The cost is a few
+  /// discarded reads per page while browsing المفتوحة.
+  ///
+  /// Backfill path, if the wasted reads ever matter: run a one-off script that
+  /// walks `collectionGroup('askedServices')` and `set({'isOpen': true},
+  /// SetOptions(merge: true))` on every document missing the field, then move
+  /// the filter into [buildQuery] as `.where('isOpen', isEqualTo: ...)` (which
+  /// also needs a composite `isOpen` + `date` index) and drop the post-filter
+  /// below. Do not do that before the backfill has finished.
+  ///
+  /// Returns `null` only on a genuine end-of-data. An empty **non-null** list
+  /// means "a page came back but nothing in it matched the filter" — the caller
+  /// must keep paging rather than treating it as the end.
+  Future<List<DocumentSnapshot>?> paginateAskedServices({
+    bool reset = false,
+    AskedServiceFilter filter = AskedServiceFilter.all,
+  }) async {
+    // The underlying query is identical for every filter, so all filters share
+    // one cursor: switching filters resets it rather than forking it.
+    final List<DocumentSnapshot>? page = await _paginate(
+      cursorKey: 'askedServices',
+      reset: reset,
+      buildQuery: () =>
+          dB.collectionGroup('askedServices').orderBy('date', descending: true),
+    );
 
-    Query query = dB
-        .collectionGroup('askedServices')
-        .orderBy('date', descending: true)
-        .limit(3);
+    if (page == null) return null;
+    if (filter == AskedServiceFilter.all) return page;
 
-    if (askedServicesFirestoreNumber! > askedServicesDocsSnapsNumber) {
-      if (askedServicesDocsSnapsNumber == 0) {
-        await query.get().catchError((e) {});
-        askedServicesDocsSnaps = (await query.get()).docs;
-        lastAskedServiceDocSnap = askedServicesDocsSnaps.last;
-        askedServicesDocsSnapsNumber += askedServicesDocsSnaps.length;
+    return page.where((DocumentSnapshot doc) {
+      final Object? data = doc.data();
+      final bool isOpen =
+          data is Map ? asBool(data['isOpen'], fallback: true) : true;
+      return filter.matches(isOpen);
+    }).toList();
+  }
 
-        return askedServicesDocsSnaps;
-      } else {
-        askedServicesDocsSnaps =
-            (await query.startAfterDocument(lastAskedServiceDocSnap!).get())
-                .docs;
-        lastAskedServiceDocSnap = askedServicesDocsSnaps.last;
-        askedServicesDocsSnapsNumber += askedServicesDocsSnaps.length;
+  /// Opens or closes one asked service.
+  ///
+  /// Written with `merge: true` so a legacy document that has never carried the
+  /// field gains it without any of its other fields being wiped — a plain
+  /// `set` would replace the whole document, and `update` would throw on a
+  /// document that somehow no longer exists.
+  ///
+  /// Failures propagate: the caller must not report success before the write
+  /// lands.
+  Future<void> setAskedServiceOpen({
+    required String phone,
+    required String date,
+    required bool isOpen,
+  }) async {
+    await dB
+        .collection('users')
+        .doc(phone)
+        .collection('askedServices')
+        .doc(date)
+        .set(<String, dynamic>{'isOpen': isOpen}, SetOptions(merge: true));
+  }
 
-        return askedServicesDocsSnaps;
-      }
+  /// Counts one more view on a request.
+  ///
+  /// `increment` rather than read-then-write, so two people opening the same
+  /// request at once cannot overwrite each other's count, and the caller never
+  /// pays a read to add one. Callers must deduplicate per user before calling —
+  /// this is one billed write every time it runs.
+  Future<void> incrementAskedServiceViews({
+    required String customerPhone,
+    required String serviceDate,
+  }) async {
+    await dB
+        .collection('users')
+        .doc(customerPhone)
+        .collection('askedServices')
+        .doc(serviceDate)
+        .set(
+      <String, dynamic>{'views': FieldValue.increment(1)},
+      SetOptions(merge: true),
+    );
+  }
+
+  CollectionReference<Map<String, dynamic>> _applications(
+          String customerPhone, String serviceDate) =>
+      dB
+          .collection('users')
+          .doc(customerPhone)
+          .collection('askedServices')
+          .doc(serviceDate)
+          .collection('applications');
+
+  /// Files (or re-files) a contractor's application for a request.
+  ///
+  /// The document id is the contractor's phone, so a second application from
+  /// the same contractor edits the first rather than adding a duplicate — and
+  /// the denormalised `applicationsCount` is only incremented the first time.
+  /// Both writes go in one batch so the counter can never drift away from the
+  /// subcollection.
+  ///
+  /// Returns `true` when this was a new application.
+  Future<bool> applyToAskedService({
+    required String customerPhone,
+    required String serviceDate,
+    required ServiceApplication application,
+  }) async {
+    final DocumentReference<Map<String, dynamic>> applicationRef =
+        _applications(customerPhone, serviceDate)
+            .doc(application.contractorPhone);
+
+    final bool isNew = !(await applicationRef.get()).exists;
+
+    final WriteBatch batch = dB.batch();
+    batch.set(applicationRef, application.toJson(), SetOptions(merge: true));
+    if (isNew) {
+      batch.set(
+        dB
+            .collection('users')
+            .doc(customerPhone)
+            .collection('askedServices')
+            .doc(serviceDate),
+        <String, dynamic>{'applicationsCount': FieldValue.increment(1)},
+        SetOptions(merge: true),
+      );
     }
-    return null;
+    await batch.commit();
+
+    return isNew;
+  }
+
+  /// Every application on one request, newest first.
+  ///
+  /// Not paginated: a single request collects a handful of applications, and
+  /// the owner needs to compare them all at once.
+  Future<List<ServiceApplication>> fetchAskedServiceApplications({
+    required String customerPhone,
+    required String serviceDate,
+  }) async {
+    final QuerySnapshot<Map<String, dynamic>> snapshot =
+        await _applications(customerPhone, serviceDate)
+            .orderBy('date', descending: true)
+            .limit(50)
+            .get();
+
+    return snapshot.docs
+        .map((doc) => ServiceApplication.fromJson(doc.data()))
+        .toList();
+  }
+
+  /// The signed-in contractor's own application, or `null` if they have not
+  /// applied. One document read, not a whole listing.
+  Future<ServiceApplication?> fetchMyApplication({
+    required String customerPhone,
+    required String serviceDate,
+    required String contractorPhone,
+  }) async {
+    final DocumentSnapshot<Map<String, dynamic>> snapshot =
+        await _applications(customerPhone, serviceDate)
+            .doc(contractorPhone)
+            .get();
+
+    final Map<String, dynamic>? data = snapshot.data();
+    if (data == null) return null;
+    return ServiceApplication.fromJson(data);
+  }
+
+  /// Accepts or rejects one application.
+  Future<void> setApplicationStatus({
+    required String customerPhone,
+    required String serviceDate,
+    required String contractorPhone,
+    required ServiceApplicationStatus status,
+  }) async {
+    await _applications(customerPhone, serviceDate).doc(contractorPhone).set(
+      <String, dynamic>{'status': status.name},
+      SetOptions(merge: true),
+    );
   }
 
   Future editAskedServiceDetails(String currentUserPhone,
       String askedServiceDate, String newDeatils) async {
-    dB
+    await dB
         .collection('users')
         .doc(currentUserPhone)
         .collection('askedServices')
@@ -405,7 +544,7 @@ class UsersFirestore {
   }
 
   Future removeGood(GoodModel goodModel) async {
-    dB
+    await dB
         .collection('users')
         .doc(goodModel.phone)
         .collection('goods')
@@ -414,7 +553,7 @@ class UsersFirestore {
   }
 
   Future removeAskedService(AskedService askedService) async {
-    dB
+    await dB
         .collection('users')
         .doc(askedService.customerPhone)
         .collection('askedServices')
@@ -422,37 +561,40 @@ class UsersFirestore {
         .delete();
   }
 
-  Stream<DocumentSnapshot<Map<String, dynamic>>> getStatus() {
-    (FirebaseFirestore.instance.collection("info").doc("1").snapshots())
-        .listen((event) {});
-    return (FirebaseFirestore.instance.collection("info").doc("1").snapshots());
-  }
-
+  /// Deletes the account document **and** its subcollections.
+  ///
+  /// Firestore leaves subcollections behind when a parent document is deleted,
+  /// so `goods` and `askedServices` used to survive account deletion forever and
+  /// stay visible in the collection-group queries behind the home page.
   Future<void> deleteUser(String phoneNumber) async {
-    try {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(phoneNumber)
-          .delete();
-      print("User deleted successfully.");
-    } catch (e) {
-      print("Error deleting user: $e");
+    final DocumentReference<Map<String, dynamic>> userRef =
+        dB.collection('users').doc(phoneNumber);
+
+    for (final String subcollection in _userSubcollections) {
+      await _deleteCollection(userRef.collection(subcollection));
     }
+
+    await userRef.delete();
   }
 
+  /// Deletes every document in [collection] in batches.
+  Future<void> _deleteCollection(
+    CollectionReference<Map<String, dynamic>> collection, {
+    int batchSize = 100,
+  }) async {
+    while (true) {
+      final QuerySnapshot<Map<String, dynamic>> snapshot =
+          await collection.limit(batchSize).get();
+      if (snapshot.docs.isEmpty) return;
 
+      final WriteBatch batch = dB.batch();
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
+          in snapshot.docs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
 
-
-  void deleteUserByPhone(String phoneNumber) async {
-    try {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(phoneNumber)
-          .delete();
-
-    } catch (e) {
-
+      if (snapshot.docs.length < batchSize) return;
     }
   }
-
 }
