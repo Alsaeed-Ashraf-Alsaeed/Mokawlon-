@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 class CustomField extends StatelessWidget {
@@ -18,6 +19,8 @@ class CustomField extends StatelessWidget {
         this.maxLines,
         this.enabled,
         this.minLines,
+        this.maxLength,
+        this.inputFormatters,
       })
       : super(key: key);
   String hint;
@@ -34,6 +37,16 @@ class CustomField extends StatelessWidget {
   int? maxLines;
   int? minLines;
   bool? enabled = true;
+
+  /// Hard cap enforced by the field itself.
+  ///
+  /// Every form in the app was unbounded: whatever was pasted in went to
+  /// Firestore verbatim. A document over 1 MiB is rejected outright, and long
+  /// values wreck the cards that print them, so the limit belongs at the point
+  /// of entry rather than as a check somebody has to remember to write.
+  final int? maxLength;
+
+  final List<TextInputFormatter>? inputFormatters;
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -55,7 +68,12 @@ class CustomField extends StatelessWidget {
 
         maxLines:maxLines??1 ,
         minLines: minLines??1,
+        maxLength: maxLength,
+        inputFormatters: inputFormatters,
         decoration: InputDecoration(
+          // The counter is noise on a short single-line field; it only earns
+          // its place where the user is writing enough to approach the cap.
+          counterText: (maxLength != null && (maxLines ?? 1) > 1) ? null : '',
           contentPadding: EdgeInsets.symmetric(
             horizontal: 5.w,
             vertical: 5.h

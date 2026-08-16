@@ -107,6 +107,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               icon: Icons.person_outline,
               controller: nameController,
               enabled: !wasSignig,
+              maxLength: 60,
               error: _nameError,
               onChanged: (val) =>
                   setState(() => _nameError = _validateName(val)),

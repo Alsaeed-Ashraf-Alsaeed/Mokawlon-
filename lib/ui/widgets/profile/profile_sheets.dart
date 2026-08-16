@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -24,6 +25,61 @@ import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 
 const String _genericFailure = 'تعذر إتمام العملية, برجاء المحاولة مرة أخرى';
 const String _imageFailure = 'تعذر رفع الصورة, برجاء المحاولة مرة أخرى';
+
+/// Length caps for everything these sheets write.
+///
+/// None of these existed. Each field went to Firestore at whatever length was
+/// pasted into it, which is a problem in three separate ways: a document over
+/// 1 MiB is refused by Firestore with an error the sheet reports as a generic
+/// failure; a 40 000-character name is rendered by every card that lists the
+/// user; and the values are echoed to other people's screens, so an unbounded
+/// field is the app's cheapest way to disrupt every listing at once.
+///
+/// The numbers are generous — they exist to bound the damage, not to police
+/// what people write.
+class _Limits {
+  const _Limits._();
+
+  static const int name = 60;
+  static const int aboutMe = 600;
+  static const int serviceDetails = 1000;
+  static const int goodName = 100;
+  static const int price = 9;
+  static const int projectComment = 600;
+
+  /// Words, counted the way a reader would.
+  ///
+  /// The about-me check used `split(' ')`, which treats a newline as part of a
+  /// word — so 200 lines separated only by line breaks counted as one word and
+  /// sailed past the limit.
+  static int wordCount(String text) => text
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((String word) => word.isNotEmpty)
+      .length;
+}
+
+/// A price or hourly rate the app can actually use.
+///
+/// Both fields were validated as "not empty" only, while asking for
+/// [TextInputType.phone] — a keyboard that offers `+ * # ,` and, on most
+/// Android keyboards, letters as well. Anything typed was stored as a string
+/// and later handed to `double.tryParse`, so "غالي" was saved happily and then
+/// displayed as "السعر عند الطلب" — the seller sets a price and the listing
+/// shows none, with nothing anywhere telling them why.
+String? _priceError(String raw) {
+  final String text = raw.trim();
+  if (text.isEmpty) return 'الحقل مطلوب';
+  final double? value = double.tryParse(text);
+  if (value == null) return 'أدخل رقماً صحيحاً';
+  if (value <= 0) return 'يجب أن يكون الرقم أكبر من صفر';
+  return null;
+}
+
+/// Digits and a single decimal point, applied as the user types.
+final List<TextInputFormatter> _priceFormatters = <TextInputFormatter>[
+  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+];
 
 Future<bool> showEditNameSheet(
   BuildContext context, {
@@ -161,6 +217,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
           width: double.infinity,
           height: 46.h,
           controller: nameController,
+          maxLength: _Limits.name,
           hint: 'الأسم الجديد هنا',
           onTap: () => adjustCursor(nameController, setState),
         ),
@@ -206,7 +263,7 @@ class _AboutMeSheetState extends State<_AboutMeSheet> {
       setState(() => error = 'برجاء ملئ الحقل الخاص بالنبذه الشخصيه');
       return;
     }
-    if (aboutMe.split(' ').length > 40) {
+    if (_Limits.wordCount(aboutMe) > 40) {
       setState(() => error = 'يجب أن لا يتعدي عدد الكلمات 40 كلمه');
       return;
     }
@@ -233,7 +290,9 @@ class _AboutMeSheetState extends State<_AboutMeSheet> {
   Widget build(BuildContext context) {
     return ProfileSheet(
       title: 'نبذة عن نفسك',
-      subtitle: ' 30 كلمه...',
+      // The limit enforced above is 40; the subtitle said 30, so a user who
+      // trusted it and wrote 35 words was rejected for no reason they could see.
+      subtitle: 'حتى 40 كلمة...',
       icon: Icons.my_library_books,
       children: [
         if (error != null) ProfileErrorBanner(message: error!),
@@ -241,8 +300,9 @@ class _AboutMeSheetState extends State<_AboutMeSheet> {
           width: double.infinity,
           height: 120.h,
           maxLines: 6,
+          maxLength: _Limits.aboutMe,
           controller: aboutMeController,
-          hint: ' 30 كلمه...',
+          hint: 'حتى 40 كلمة...',
           onTap: () => adjustCursor(aboutMeController, setState),
         ),
         SizedBox(height: 14.h),
@@ -282,8 +342,9 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
   }
 
   Future<void> _save() async {
-    if (rateController.text.trim().isEmpty) {
-      setState(() => error = 'يجب إضافه سعر للساعه');
+    final String? rateError = _priceError(rateController.text);
+    if (rateError != null) {
+      setState(() => error = 'سعر الساعة: $rateError');
       return;
     }
 
@@ -321,7 +382,9 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
         CustomField(
           width: double.infinity,
           height: 46.h,
-          keyType: TextInputType.phone,
+          keyType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: _priceFormatters,
+          maxLength: _Limits.price,
           controller: rateController,
           hint: ' سعر ساعة العمل هنا ....',
           onTap: () => adjustCursor(rateController, setState),
@@ -363,7 +426,7 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
 
   Future<void> _publish() async {
     final String details = detailsController.text.trim();
-    if (details.split(' ').where((w) => w.isNotEmpty).length < 3) {
+    if (_Limits.wordCount(details) < 3) {
       setState(() => error = 'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات');
       return;
     }
@@ -408,6 +471,7 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
           width: double.infinity,
           height: 130.h,
           maxLines: 6,
+          maxLength: _Limits.serviceDetails,
           controller: detailsController,
           hint: 'تفاصيل الخدمة ....',
           onTap: () => adjustCursor(detailsController, setState),
@@ -482,12 +546,15 @@ class _AddGoodSheetState extends State<_AddGoodSheet> {
   }
 
   Future<void> _save() async {
-    if (imageUrl.isEmpty ||
-        priceController.text.trim().isEmpty ||
-        nameController.text.trim().isEmpty) {
+    if (imageUrl.isEmpty || nameController.text.trim().isEmpty) {
       setState(
         () => error = 'يجب إضافه صوره للسلعه وعدم ترك أي الحقول فارغه',
       );
+      return;
+    }
+    final String? goodPriceError = _priceError(priceController.text);
+    if (goodPriceError != null) {
+      setState(() => error = 'سعر السلعة: $goodPriceError');
       return;
     }
 
@@ -533,6 +600,7 @@ class _AddGoodSheetState extends State<_AddGoodSheet> {
           width: double.infinity,
           height: 46.h,
           controller: nameController,
+          maxLength: _Limits.goodName,
           hint: 'إسم السلعة هنا بأختصار...',
           onTap: () => adjustCursor(nameController, setState),
         ),
@@ -541,7 +609,9 @@ class _AddGoodSheetState extends State<_AddGoodSheet> {
           width: double.infinity,
           height: 46.h,
           controller: priceController,
-          keyType: TextInputType.phone,
+          keyType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: _priceFormatters,
+          maxLength: _Limits.price,
           hint: 'سعر السلعه',
           onTap: () => adjustCursor(priceController, setState),
         ),
@@ -691,6 +761,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
           width: double.infinity,
           height: 46.h,
           controller: nameController,
+          maxLength: _Limits.goodName,
           hint: 'أسم المشروع......',
           onTap: () => adjustCursor(nameController, setState),
         ),
@@ -699,6 +770,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
           width: double.infinity,
           height: 130.h,
           maxLines: 8,
+          maxLength: _Limits.projectComment,
           controller: commentController,
           hint: 'أضف تفاصيل أكثر عن المشروع......',
           onTap: () => adjustCursor(commentController, setState),

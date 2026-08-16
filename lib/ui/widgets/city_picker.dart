@@ -13,23 +13,29 @@ import '../../styles/my_style.dart';
 /// accounts silently never matched any city filter. Picking from the list is
 /// the only way the two sides stay in sync.
 ///
-/// 'الكل' is a filter-only value and is never offered as a place of residence.
+/// 'الكل' is a filter-only value and is never offered as a place of residence,
+/// so it appears only when [includeAll] is set. Filter screens must set it:
+/// without it the sheet has no entry that clears the filter, and a user who
+/// picks a city is stuck with some city forever — there is no way back to the
+/// unfiltered list short of leaving the page.
 Future<String?> showCityPicker(
   BuildContext context, {
   String? selected,
+  bool includeAll = false,
 }) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _CitySheet(selected: selected),
+    builder: (_) => _CitySheet(selected: selected, includeAll: includeAll),
   );
 }
 
 class _CitySheet extends StatefulWidget {
-  const _CitySheet({this.selected});
+  const _CitySheet({this.selected, this.includeAll = false});
 
   final String? selected;
+  final bool includeAll;
 
   @override
   State<_CitySheet> createState() => _CitySheetState();
@@ -40,10 +46,15 @@ class _CitySheetState extends State<_CitySheet> {
 
   static const String _allSentinel = 'الكل';
 
-  List<String> get _all => AllCities.cities
-      .where((c) => c != _allSentinel)
-      .map((c) => c.toString())
-      .toList();
+  List<String> get _all {
+    final List<String> cities = AllCities.cities
+        .where((c) => c != _allSentinel)
+        .map((c) => c.toString())
+        .toList();
+    // Pinned to the top rather than left in place: it is the reset, not a
+    // region, and the user reaches for it after having already scrolled.
+    return widget.includeAll ? <String>[_allSentinel, ...cities] : cities;
+  }
 
   late List<String> _results = _all;
 
@@ -146,6 +157,7 @@ class _CitySheetState extends State<_CitySheet> {
                       itemBuilder: (ctx, index) {
                         final String city = _results[index];
                         final bool isSelected = city == widget.selected;
+                        final bool isAll = city == _allSentinel;
                         return InkWell(
                           onTap: () => Navigator.of(ctx).pop(city),
                           child: Padding(
@@ -159,18 +171,22 @@ class _CitySheetState extends State<_CitySheet> {
                                       size: 18.r, color: MyStyles.c2),
                                 if (isSelected) SizedBox(width: 8.w),
                                 Text(
-                                  city,
+                                  isAll ? 'كل المناطق' : city,
                                   textDirection: TextDirection.rtl,
                                   style: TextStyle(
                                     fontSize: 15.r,
-                                    color: isSelected
+                                    color: isSelected || isAll
                                         ? MyStyles.c2
                                         : Colors.black87,
-                                    fontWeight: isSelected
+                                    fontWeight: isSelected || isAll
                                         ? FontWeight.bold
                                         : FontWeight.normal,
                                   ),
                                 ),
+                                if (isAll) SizedBox(width: 8.w),
+                                if (isAll)
+                                  Icon(Icons.public,
+                                      size: 17.r, color: MyStyles.c2),
                               ],
                             ),
                           ),

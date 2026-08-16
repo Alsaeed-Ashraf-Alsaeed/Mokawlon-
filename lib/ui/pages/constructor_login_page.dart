@@ -140,6 +140,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
             icon: Icons.person_outline,
             controller: nameController,
             enabled: !wasSignig,
+            maxLength: 60,
             error: _nameError,
             onChanged: (val) => setState(() => _nameError = _validateName(val)),
           ),
@@ -173,6 +174,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
               icon: Icons.numbers,
               controller: seriallController,
               enabled: !wasSignig,
+              maxLength: 20,
               error: _serialError,
               keyboardType: TextInputType.number,
               onChanged: (val) =>
@@ -324,6 +326,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
           hint: 'أضف خدمة غير موجودة بالقائمة',
           controller: jobController,
           enabled: !wasSignig,
+          maxLength: 40,
           onSubmitted: (_) => _addTypedJob(),
         ),
         SizedBox(height: 8.h),

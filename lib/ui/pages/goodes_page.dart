@@ -10,9 +10,8 @@ import 'package:real_state/main.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
+import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/good_card.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../data.dart';
 import '../../shared.dart';
@@ -407,70 +406,73 @@ if(!isGuestUser)
     );
   }
 
+  /// The same searchable sheet the workers page uses, in place of a
+  /// `DropdownButton` that listed all ~90 regions in one unsearchable menu.
+  ///
+  /// It also fixes a mismatch: the dropdown's `value` was the raw list entry
+  /// including 'الكل', which it then passed to the query as a location, so
+  /// selecting it searched for products whose city is literally "الكل" and
+  /// returned nothing. Here it clears the filter instead.
   Widget buildDropdownButtonCities() {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 5.r),
-      alignment: AlignmentDirectional.centerEnd,
-      height: 40.h,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10.r),
+    final bool isAll = dropDownValue == null || dropDownValue == 'الكل';
+    return InkWell(
+      borderRadius: BorderRadius.circular(12.r),
+      onTap: wasLocationFiltering ? null : _pickCity,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 9.h),
+        decoration: BoxDecoration(
+          color: isAll ? Colors.grey.shade100 : AppTheme.tint,
+          borderRadius: BorderRadius.circular(12.r),
+          border:
+              Border.all(color: isAll ? AppTheme.border : AppTheme.accent),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.keyboard_arrow_down, size: 18.r, color: AppTheme.accent),
+            SizedBox(width: 4.w),
+            Text(
+              isAll ? 'كل المناطق' : dropDownValue.toString(),
+              style: TextStyle(
+                fontSize: 13.r,
+                color: AppTheme.accent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            SizedBox(width: 4.w),
+            Icon(Icons.place_outlined, size: 15.r, color: AppTheme.accent),
+          ],
+        ),
       ),
-      child: DropdownButton(
-          underline: Divider(
-            thickness: 0.w,
-            color: MyStyles.c1,
-            height: 5.h,
-            indent: 5.w,
-            endIndent: 15.w,
-          ),
-          dropdownColor: MyStyles.c1,
-          icon: Icon(
-            Icons.arrow_drop_down,
-            size: 30.r,
-            color: MyStyles.c2,
-          ),
-          alignment: AlignmentDirectional.centerEnd,
-          value: dropDownValue,
-          style: MyStyles.textsmall.copyWith(fontSize: 20.r),
-          hint: Text(
-            '    أختر المنطقة',
-            textAlign: TextAlign.end,
-            style: MyStyles.textsmall.copyWith(color: Colors.black),
-          ),
-          iconEnabledColor: Colors.white,
-          items: AllCities.cities
-              .map((e) =>
-              DropdownMenuItem(
-                alignment: AlignmentDirectional.centerEnd,
-                value: e,
-                child: Text(
-                  e,
-                  textAlign: TextAlign.end,
-                  style: MyStyles.textsmall.copyWith(color: Colors.black87),
-                ),
-              ))
-              .toList(),
-          onChanged: (val) async {
-            wasLocationFiltering = true;
-            dropDownValue = val;
-            setState(() {});
-            await usersCubit.paginateAllGoods(
-              reset: true,
-              location: dropDownValue,
-              wasLargeEquipment: wasLargeEquipments,
-            );
-
-            if (!mounted) return;
-            wasLocationFiltering = false;
-            setState(() {});
-            if (scrollController.hasClients) {
-              scrollController.animateTo(
-                  scrollController.position.minScrollExtent,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOut);
-            }
-          }),
     );
+  }
+
+  Future<void> _pickCity() async {
+    final String? picked = await showCityPicker(
+      context,
+      selected: dropDownValue?.toString(),
+      includeAll: true,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      dropDownValue = picked == 'الكل' ? null : picked;
+      wasLocationFiltering = true;
+      _completed = false;
+      _hasError = false;
+    });
+
+    await usersCubit.paginateAllGoods(
+      reset: true,
+      location: dropDownValue,
+      wasLargeEquipment: wasLargeEquipments,
+    );
+
+    if (!mounted) return;
+    setState(() => wasLocationFiltering = false);
+    if (scrollController.hasClients) {
+      scrollController.jumpTo(scrollController.position.minScrollExtent);
+    }
   }
 
   Row bulidItemColumn({required int idx,

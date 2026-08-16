@@ -145,12 +145,11 @@ class _CommissionPanelState extends State<CommissionPanel> {
           ),
           SizedBox(height: 8.h),
           InkWell(
-            onTap: () {
-              launchUrl(
-                Uri.parse('https://salla.sa/muqawloon/vXAGRRZ'),
-                mode: LaunchMode.externalApplication,
-              );
-            },
+            onTap: () => openExternalUri(
+              context,
+              Uri.parse('https://salla.sa/muqawloon/vXAGRRZ'),
+              failureMessage: 'تعذر فتح الرابط على هذا الجهاز',
+            ),
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 6.h),
               child: Text(

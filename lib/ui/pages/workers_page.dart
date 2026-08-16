@@ -1,10 +1,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
-import 'package:real_state/data.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
@@ -12,7 +10,6 @@ import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/contractor_card.dart';
-import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
@@ -254,8 +251,14 @@ class _WorkersPageState extends State<WorkersPage> {
   /// The searchable sheet, instead of a bare DropdownButton listing every
   /// region with no way to search.
   Future<void> _pickCity() async {
-    final String? picked =
-        await showCityPicker(context, selected: dropDownValue?.toString());
+    final String? picked = await showCityPicker(
+      context,
+      selected: dropDownValue?.toString(),
+      // Without this the sheet has no 'الكل' row, so the `picked == 'الكل'`
+      // branch below was unreachable and the city filter, once set, could
+      // never be widened again.
+      includeAll: true,
+    );
     if (picked == null || !mounted) return;
 
     setState(() {

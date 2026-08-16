@@ -1,6 +1,57 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.mokawlon78.real_state">
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!--
+      Required from Android 13 (API 33) to show a notification at all. This app
+      targets 36, so without it every push is delivered to the device and then
+      silently dropped by the system — the failure looks exactly like push not
+      working, with nothing in the logs.
+
+      `PushService.requestPermission` is what actually prompts; on API 32 and
+      below the permission does not exist and the prompt resolves as granted.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      Package visibility, required since Android 11 (API 30) — this app targets
+      36.
+
+      Without it an app cannot see which other apps can handle an intent, so
+      `canLaunchUrl` answers false for every URI below even when the handler is
+      installed. That is not a theoretical filter: the contractor page guards
+      its WhatsApp and call buttons with `canLaunchUrl`, so on any Android 11+
+      phone — which is nearly all of them — the app told users WhatsApp was
+      unavailable and refused to open a chat that would have worked. Contacting
+      a contractor is the app's main action, and it was failing closed.
+
+      The `<package>` entries are for the `whatsapp:` custom scheme, which
+      resolves reliably only when the target package is named outright.
+
+      iOS solves the same problem with LSApplicationQueriesSchemes, which
+      ios/Runner/Info.plist already declares; only Android was missing it.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="whatsapp" />
+        </intent>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
    <application
         android:label="مقاولون"
         android:name="${applicationName}"
@@ -31,6 +82,18 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!--
+          The channel a push lands in when the app is backgrounded or dead.
+
+          Android 8+ refuses to display a notification whose channel does not
+          exist. This value must stay identical to the `channelId` the
+          `pushToUser` helper in functions/index.js sends — if the two drift,
+          notifications are accepted by the device and never shown.
+        -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="mokawlon_default" />
 
     </application>
 </manifest>

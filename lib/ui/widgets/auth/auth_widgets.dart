@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/countries.dart';
@@ -86,6 +87,7 @@ class AuthField extends StatelessWidget {
     this.keyboardType,
     this.onChanged,
     this.onSubmitted,
+    this.maxLength,
   }) : super(key: key);
 
   final String label;
@@ -97,6 +99,11 @@ class AuthField extends StatelessWidget {
   final TextInputType? keyboardType;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
+
+  /// Bounds what reaches Firestore. The registration name field was unbounded,
+  /// so the name printed on every card this account appears in was whatever
+  /// length the user pasted.
+  final int? maxLength;
 
   @override
   Widget build(BuildContext context) {
@@ -123,8 +130,10 @@ class AuthField extends StatelessWidget {
               style: TextStyle(fontSize: 15.r, color: Colors.black87),
               onChanged: onChanged,
               onSubmitted: onSubmitted,
+              maxLength: maxLength,
               decoration: InputDecoration(
                 border: InputBorder.none,
+                counterText: '',
                 contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
                 hintText: hint,
                 hintTextDirection: TextDirection.rtl,
@@ -177,6 +186,15 @@ class AuthPhoneField extends StatelessWidget {
               controller: controller,
               enabled: enabled,
               keyboardType: TextInputType.phone,
+              // The number is validated as digits-only and 6-15 long, but
+              // nothing stopped the user typing letters, spaces or a second
+              // '+' and only learning it was wrong on submit. Rejecting the
+              // keystroke says the same thing sooner, and the dial code is
+              // already supplied by the picker to the left.
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(15),
+              ],
               // A phone number is a digit run: always left-to-right.
               textDirection: TextDirection.ltr,
               textAlign: TextAlign.left,
