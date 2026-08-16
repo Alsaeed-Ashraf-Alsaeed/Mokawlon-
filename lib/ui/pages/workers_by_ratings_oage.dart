@@ -9,6 +9,8 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
@@ -109,43 +111,17 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Container(
-                      alignment: AlignmentDirectional.center,
-                      width: 400.w,
-                      height: 100.h,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.only(
-                          bottomRight: Radius.circular(20.r),
-                          bottomLeft: Radius.circular(20.r),
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black,
-                            blurRadius: 8,
-                            offset: Offset(6, 9),
-                          ),
-                        ],
-                        image: const DecorationImage(
-                          image: AssetImage(
-                            'assets/images/back.jpg',
-                          ),
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      child: Column(
+                    SizedBox(height: 10.h),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(16.w, 6.h, 16.w, 6.h),
+                      child: Row(
                         children: [
-                          SizedBox(height: 50.h,),
+                          const Spacer(),
+                          Text('الأفضل تقييماً', style: AppTheme.sectionTitle),
+                          SizedBox(width: 8.w),
+                          Container(
+                              width: 3.w, height: 18.h, color: AppTheme.accent),
                         ],
-                      ),
-                    ),
-                    SizedBox(
-                      height: 10.h,
-                    ),
-                    Text(
-                      'المقاولون  ',
-                      style: MyStyles.textMedium.copyWith(
-                        color: MyStyles.c2,
-                        fontSize: 25,
                       ),
                     ),
                     BlocBuilder<UsersCubit, UserStates>(
@@ -183,255 +159,35 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                 }
                                 if (workersByRatiings.isEmpty) {
                                   return Center(
-                                    child: Text(
-                                      '\n\n\n .... لا يوجد أي مقاول لتنفيذ الخدمه حتي لأن...  \n',
-                                      style: MyStyles.textMedium.copyWith(
-                                          color: Colors.black54,
-                                          fontSize: 20.r),
-                                    ),
-                                  );
-                                } else {
-                                  return InkWell(
-                                    onTap: () {
-                                      if(!isGuestUser){
-                                        Navigator.of(context).push(
-                                            MaterialPageRoute(
-                                                builder: (ctx) => EachWorkerPage(
-                                                    worker: workersByRatiings[idx])));
-                                      }else{
-                                        showToast('الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',context: context);
-                                      }
-
-
-                                    },
-                                    child: Column(
-                                      mainAxisAlignment:
-                                      MainAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          margin: EdgeInsets.symmetric(
-                                              horizontal: 10.r),
-                                          padding: EdgeInsets.symmetric(
-                                              horizontal: 10.r, vertical: 10.h),
-                                          decoration: BoxDecoration(
-                                            boxShadow: const [
-                                              BoxShadow(
-                                                  color: Colors.black,
-                                                  blurRadius: 8,
-                                                  offset: Offset(6, 9)),
-                                            ],
-                                            image: const DecorationImage(
-                                              image: AssetImage(
-                                                  'assets/images/back.jpg'),
-                                              fit: BoxFit.cover,
-                                            ),
-                                            borderRadius:
-                                            BorderRadius.circular(8.r),
-                                            color: Colors.green,
-                                          ),
-                                          height: 195.h,
-                                          width: 380.w,
-                                          child: Row(
-                                            mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                            children: [
-                                              Column(
-                                                mainAxisAlignment:
-                                                MainAxisAlignment.start,
-                                                crossAxisAlignment:
-                                                CrossAxisAlignment.end,
-                                                children: [
-                                                  Container(
-                                                    alignment:
-                                                    AlignmentDirectional
-                                                        .centerEnd,
-                                                    width: 185.w,
-                                                    height: 30.h,
-                                                    child: Text(
-                                                      workersByRatiings[idx].name,
-                                                      style: MyStyles.textsmall.copyWith(fontSize: 13.r),
-                                                      overflow:
-                                                      TextOverflow.ellipsis,
-
-                                                    ),
-                                                  ),
-                                                  SizedBox(
-                                                    width: 185.w,
-                                                    height: 25.h,
-                                                    child: Text(
-                                                      workersByRatiings[idx]
-                                                          .services
-                                                          .isEmpty
-                                                          ? 'لم يقدم أي خدمات حتي الان'
-                                                          : workersByRatiings[idx]
-                                                          .services
-                                                          .join(' * '),
-                                                      style: MyStyles.textsmall
-                                                          .copyWith(
-                                                          color: Colors
-                                                              .white54),
-                                                      textAlign: TextAlign.end,
-                                                      overflow:
-                                                      TextOverflow.ellipsis,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    workersByRatiings[idx].location,
-                                                    style: MyStyles.textsmall
-                                                        .copyWith(
-                                                        color:
-                                                        Colors.white54,fontSize: 13.r),
-                                                  ),
-                                                  Row(
-                                                    children: [
-                                                      Text(
-                                                        workersByRatiings[idx]
-                                                            .assessments
-                                                            .isEmpty
-                                                            ? ''
-                                                            : ' نجمه ',
-                                                        style: MyStyles
-                                                            .textsmall
-                                                            .copyWith(
-                                                            color: Colors
-                                                                .orangeAccent,
-                                                            fontSize: 13.r),
-                                                      ),
-                                                      Text(
-                                                        workersByRatiings[idx]
-                                                            .assessments
-                                                            .isEmpty
-                                                            ? ''
-                                                            : double.parse(workersByRatiings[
-                                                        idx]
-                                                            .commulativeRating!
-                                                            .toStringAsPrecision(
-                                                            2)
-                                                            .toString())
-                                                            .toString(),
-                                                        style: MyStyles
-                                                            .textsmall
-                                                            .copyWith(
-                                                            color: Colors
-                                                                .orangeAccent,
-                                                            fontSize: 13.r),
-                                                      ),
-                                                      SizedBox(
-                                                        width: 5.w,
-                                                      ),
-                                                      workersByRatiings[idx]
-                                                          .assessments
-                                                          .isEmpty
-                                                          ? Text(
-                                                          'لا يوجد تقيمات حتي الأن',
-                                                          style: MyStyles
-                                                              .textsmall
-                                                              .copyWith(
-                                                              color: Colors
-                                                                  .orangeAccent,
-                                                              fontSize:
-                                                              13.r))
-                                                          : RatingBar.builder(
-                                                        textDirection:
-                                                        TextDirection
-                                                            .rtl,
-                                                        ignoreGestures:
-                                                        true,
-                                                        initialRating: double
-                                                            .parse(workersByRatiings[
-                                                        idx]
-                                                            .commulativeRating!
-                                                            .toStringAsPrecision(
-                                                            1)),
-                                                        itemSize: 20.r,
-                                                        minRating: 0,
-                                                        direction: Axis
-                                                            .horizontal,
-                                                        allowHalfRating:
-                                                        true,
-                                                        itemCount: 5,
-                                                        itemPadding:
-                                                        const EdgeInsets
-                                                            .symmetric(
-                                                            horizontal:
-                                                            2.0),
-                                                        itemBuilder:
-                                                            (context,
-                                                            _) =>
-                                                            Icon(
-                                                              Icons.star,
-                                                              color: Colors
-                                                                  .amber,
-                                                              size: 10.r,
-                                                            ),
-                                                        onRatingUpdate:
-                                                            (rating) {},
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  Container(
-                                                    alignment:
-                                                    AlignmentDirectional
-                                                        .centerEnd,
-                                                    width: 185.w,
-                                                    height: 30.h,
-                                                    child: SelectableText(
-                                                      workersByRatiings[idx].phone,
-                                                      style: MyStyles.textsmall,
-                                                    ),
-                                                  ),
-                                                  Container(
-                                                    alignment:
-                                                    AlignmentDirectional
-                                                        .centerEnd,
-                                                    width: 185.w,
-                                                    height: 30.h,
-                                                    child: SelectableText(
-                                                      workersByRatiings[idx]
-                                                          .date
-                                                          .substring(0, 16),
-                                                      style: MyStyles.textsmall
-                                                          .copyWith(
-                                                          fontSize: 12.r),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              SizedBox(
-                                                width: 20.w,
-                                              ),
-                                              Container(
-                                                height: 155.h,
-                                                width: 140.w,
-                                                clipBehavior:
-                                                Clip.antiAliasWithSaveLayer,
-                                                decoration: BoxDecoration(
-                                                  borderRadius:
-                                                  BorderRadius.circular(
-                                                      10.r),
-                                                ),
-                                                child: workersByRatiings[idx]
-                                                    .imageUrl
-                                                    .isEmpty
-                                                    ? Image.asset(
-                                                    'assets/images/default.png')
-                                                    : FadeInImage(
-                                                  placeholder: const AssetImage(
-                                                      'assets/images/loading2.gif'),
-                                                  image: NetworkImage(
-                                                    workersByRatiings[idx]
-                                                        .imageUrl,
-                                                  ),
-                                                  fit: BoxFit.cover,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
+                                    child: Padding(
+                                      padding: EdgeInsets.all(24.r),
+                                      child: Text(
+                                        'لا يوجد مقاولون مقيّمون بعد',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            fontSize: 15.r,
+                                            color: AppTheme.textSecondary),
+                                      ),
                                     ),
                                   );
                                 }
+                                return ContractorCard(
+                                  worker: workersByRatiings[idx],
+                                  onTap: () {
+                                    if (isGuestUser) {
+                                      showToast(
+                                          'الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',
+                                          context: context);
+                                      return;
+                                    }
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (ctx) => EachWorkerPage(
+                                            worker: workersByRatiings[idx]),
+                                      ),
+                                    );
+                                  },
+                                );
                               },
                               separatorBuilder: (ctx, idx) => Column(
                                 children: [

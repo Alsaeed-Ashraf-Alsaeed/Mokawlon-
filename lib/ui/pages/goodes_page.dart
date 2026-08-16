@@ -8,6 +8,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/good_card.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
@@ -110,46 +111,18 @@ class _GoodsPageState extends State<GoodsPage> {
             color: Colors.white,
             child: Column(
               children: [
-                Container(
-                  width: 400.w,
-                  height: 100.h,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.only(
-                      bottomRight: Radius.circular(40.r),
-                      bottomLeft: Radius.circular(40.r),
-                    ),
-                    boxShadow:  [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.77),
-                        blurRadius: 10,
-                        offset: const Offset(6, 9),
-                      ),
-                    ],
-                    image: const DecorationImage(
-                      filterQuality: FilterQuality.none,
-                      image: AssetImage(
-                        'assets/images/back.jpg',
-                      ),
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  child: Column(
+                // A plain title on white, in place of the dark textured
+                // banner with a heavy drop shadow.
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 6.h),
+                  child: Row(
                     children: [
-                      SizedBox(
-                        height: 40.h,
-                      ),
-                      FittedBox(
-                        child: Text(
-                          ' ...... جميع المعروضات .... ',
-                          style:
-                          MyStyles.textMedium.copyWith(color: Colors.white,fontSize: 22.r),
-                        ),
-                      ),
+                      const Spacer(),
+                      Text('جميع المعروضات', style: AppTheme.sectionTitle),
+                      SizedBox(width: 8.w),
+                      Container(width: 3.w, height: 18.h, color: AppTheme.accent),
                     ],
                   ),
-                ),
-                SizedBox(
-                  height: 20.h,
                 ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
