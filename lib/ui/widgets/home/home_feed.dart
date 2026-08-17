@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,7 +7,6 @@ import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/asked_services_page.dart';
-import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/goodes_page.dart';
 import 'package:real_state/ui/pages/workers_by_ratings_oage.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
@@ -46,30 +44,30 @@ class _HomeFeedViewState extends State<HomeFeedView> {
   final TextEditingController searchController = TextEditingController();
   String query = '';
 
-  /// Background refresh of the feed.
-  ///
-  /// Three minutes, not seconds: each tick costs three Firestore queries, and
-  /// reads are this project's main running cost. It also skips while the user
-  /// is searching, so a refresh cannot yank the list out from under them.
-  static const Duration _pollInterval = Duration(minutes: 3);
-  Timer? _pollTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
-  }
-
-  Future<void> _poll() async {
-    if (!mounted) return;
-    if (query.trim().isNotEmpty) return;
-    await _refresh();
-  }
+  // There is deliberately no background poll here.
+  //
+  // This used to be a `Timer.periodic` on a three-minute interval firing
+  // [_refresh], which is three `reset: true` paginations. Two things made that
+  // far more expensive than the interval suggests:
+  //
+  //  * `paginateAllAskedServices` skips the 5-minute TTL cache whenever
+  //    `reset` is set, so that query really did cost a full page of reads on
+  //    every single tick;
+  //  * the home tab lives in the shell's `IndexedStack` and is never disposed,
+  //    so the timer kept firing while the user was in chats, in their profile,
+  //    or had the app in the background — a Dart timer is not suspended when
+  //    an Android app is backgrounded, and nothing here watched
+  //    `AppLifecycleState`.
+  //
+  // That came to several hundred billed reads per hour per installed app, for
+  // a screen nobody was necessarily looking at. Firestore reads are this
+  // project's main running cost, so the refresh is now user-driven: the
+  // `RefreshIndicator` below calls [_refresh] on a pull, and the cubit's
+  // 5-minute TTL already re-reads the first page when the tab is re-entered
+  // after going stale.
 
   @override
   void dispose() {
-    // An uncancelled timer keeps firing queries after the screen is gone.
-    _pollTimer?.cancel();
     searchController.dispose();
     super.dispose();
   }
@@ -118,7 +116,6 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           if (searching)
             FeedSearchResults(query: query)
           else ...[
-            const CostEstimatorBanner(),
             const RecentlyViewedRow(),
             // Shown to everyone. Contractors were previously excluded, which
             // was backwards: they are the side that applies to projects.
@@ -329,69 +326,3 @@ class HomeGreetingCard extends StatelessWidget {
 }
 
 
-/// Entry point for the build-cost calculator.
-///
-/// Sits high in the feed on purpose: "كم يكلف؟" is a construction client's
-/// first question, and answering it costs nothing to serve — the calculation is
-/// pure arithmetic on the device, with no Firestore or Storage involved.
-class CostEstimatorBanner extends StatelessWidget {
-  const CostEstimatorBanner({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        HomeStyle.pagePaddingH,
-        8.h,
-        HomeStyle.pagePaddingH,
-        4.h,
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16.r),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const CostEstimatorPage(),
-          ),
-        ),
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
-          decoration: BoxDecoration(
-            color: MyStyles.c2,
-            borderRadius: BorderRadius.circular(16.r),
-            boxShadow: HomeStyle.cardShadow,
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: EdgeInsets.all(9.r),
-                decoration: BoxDecoration(
-                  color: MyStyles.c1,
-                  borderRadius: BorderRadius.circular(11.r),
-                ),
-                child: Icon(Icons.calculate_outlined,
-                    size: 20.r, color: MyStyles.c2),
-              ),
-              SizedBox(width: 12.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('حاسبة تكلفة البناء',
-                        style: MyStyles.textsmall.copyWith(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
-                    SizedBox(height: 2.h),
-                    Text(
-                      'احسب تكلفة مشروعك التقديرية خلال ثوانٍ',
-                      style: TextStyle(fontSize: 10.r, color: Colors.white70),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_left, color: Colors.white70, size: 20.r),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
