@@ -11,8 +11,11 @@ import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/project.dart';
 
+import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/Users_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/firebase_storage.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:path/path.dart';
 import 'package:real_state/shared.dart';
@@ -25,10 +28,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../main.dart';
 
 class UsersCubit extends Cubit<UserStates> {
-  UsersCubit() : super(UserInitialStates());
+  UsersCubit({NotificationsFirestore? notificationsFirestore})
+      : _notifications = notificationsFirestore ?? NotificationsFirestore(),
+        super(UserInitialStates());
   UsersFirestore usersFirestore = UsersFirestore();
   UserModel? currentUserModel;
   Storage storage = Storage();
+
+  /// Writes inbox documents, which is also what triggers push delivery — see
+  /// [NotificationEvents]. Held here rather than reached for through a
+  /// `BuildContext` because the flows below already own the facts a
+  /// notification needs (who acted, on whose request), and a cubit that had to
+  /// be handed a context to announce its own writes would leave every caller
+  /// free to forget.
+  final NotificationsFirestore _notifications;
 
   /// Phone number of the signed-in user, or `''` for a guest.
   ///
@@ -155,7 +168,9 @@ class UsersCubit extends Cubit<UserStates> {
         return;
       }
 
-      goods.addAll(page.map((e) => GoodModel.fromJson(e.data() as Map)));
+      goods.addAll(page
+          .map((e) => GoodModel.fromJson(e.data() as Map))
+          .where((GoodModel good) => !BlockedUsers.instance.contains(good.phone)));
       _markLoaded(key, completed: false);
       emit(UserGoodsStates(goods: goods, completed: false));
     } catch (e, s) {
@@ -178,8 +193,50 @@ class UsersCubit extends Cubit<UserStates> {
         workersByRating: workersByRating, completed: false));
   }
 
+  /// Re-emits the requests already in memory, without touching Firestore.
+  ///
+  /// The projects page needs a [CustomersAskedServices] on the wire before it
+  /// can render anything, and the last state emitted is usually some other
+  /// screen's. Calling `paginateAllAskedServices` just to get one would fetch
+  /// the *next* page — a billed read per visit — because the first-page guard
+  /// only fires when the in-memory list is empty. This says "here is what we
+  /// already have" for free; the page falls back to a real fetch when the list
+  /// is genuinely empty.
+  void emitAskedServicesStates() {
+    emit(CustomersAskedServices(
+      askedServices,
+      _completedFor('$_askedServicesKey|${askedServicesFilter.name}'),
+      filter: askedServicesFilter,
+    ));
+  }
+
   void resetWorkersWhenDisposeWorkersPage() {
     workers = [];
+  }
+
+  /// Drops every blocked author's content out of the lists already in memory.
+  ///
+  /// The pagination methods filter as they map documents, which covers anything
+  /// fetched *after* a block. It does not cover the far more likely case: the
+  /// user blocks someone from a card they are looking at right now, goes back,
+  /// and finds that person still sitting in the feed they came from — because
+  /// that list was loaded before the block and is cached until the next reset.
+  ///
+  /// Re-emits all four feeds so whichever one is on screen rebuilds. Emitting
+  /// to pages that are not mounted costs nothing.
+  void purgeBlockedFromLoadedLists() {
+    bool contains(String? phone) => BlockedUsers.instance.contains(phone);
+
+    workers.removeWhere((UserModel w) => contains(w.phone));
+    workersByRating.removeWhere((UserModel w) => contains(w.phone));
+    goods.removeWhere((GoodModel g) => contains(g.phone));
+    askedServices.removeWhere((AskedService s) => contains(s.customerPhone));
+
+    emit(WorkersStates(workers, _completedFor(_workersKey ?? '')));
+    emit(WorkersByRatingStates(
+        workersByRating: workersByRating, completed: _completedFor(_ratingsKey)));
+    emit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
+    emitAskedServicesStates();
   }
 
   Future paginateAllWorkersByServiceAndLocation(
@@ -220,7 +277,10 @@ class UsersCubit extends Cubit<UserStates> {
         return;
       }
 
-      workers.addAll(page.map((e) => UserModel.fromJson(e.data() as Map)));
+      workers.addAll(page
+          .map((e) => UserModel.fromJson(e.data() as Map))
+          .where((UserModel worker) =>
+              !BlockedUsers.instance.contains(worker.phone)));
       _markLoaded(key, completed: false);
       emit(WorkersStates(workers, false));
     } catch (e, s) {
@@ -259,8 +319,10 @@ class UsersCubit extends Cubit<UserStates> {
         return;
       }
 
-      workersByRating
-          .addAll(page.map((e) => UserModel.fromJson(e.data() as Map)));
+      workersByRating.addAll(page
+          .map((e) => UserModel.fromJson(e.data() as Map))
+          .where((UserModel worker) =>
+              !BlockedUsers.instance.contains(worker.phone)));
       _markLoaded(key, completed: false);
       emit(WorkersByRatingStates(
           workersByRating: workersByRating, completed: false));
@@ -339,9 +401,17 @@ class UsersCubit extends Cubit<UserStates> {
           break;
         }
 
-        askedServices
-            .addAll(page.map((e) => AskedService.fromJson(e.data() as Map)));
-        added += page.length;
+        // Counted after filtering, not before: the loop keeps fetching while
+        // `added == 0`, so a page that held nothing but blocked customers has
+        // to read as "found nothing" and pull the next one.
+        final List<AskedService> visible = page
+            .map((e) => AskedService.fromJson(e.data() as Map))
+            .where((AskedService service) =>
+                !BlockedUsers.instance.contains(service.customerPhone))
+            .toList();
+
+        askedServices.addAll(visible);
+        added += visible.length;
       }
 
       _markLoaded(key, completed: completed);
@@ -355,6 +425,107 @@ class UsersCubit extends Cubit<UserStates> {
     } finally {
       _inFlight.remove(key);
     }
+  }
+
+  // ===========================================================================
+  // "طلباتي" — the signed-in customer's own requests.
+  //
+  // Its own list, its own cursor and its own state, fed by a direct query on
+  // `users/{phone}/askedServices`. The screen used to render
+  // [askedServices] — the global browse feed — filtered by `customerPhone` on
+  // the client, which billed a page of everybody's requests per page of the
+  // caller's own and hid their requests entirely once the platform had
+  // [UsersFirestore.pageSize] newer ones from other people.
+  // ===========================================================================
+
+  List<AskedService> myAskedServices = [];
+
+  /// Which slice of [myAskedServices] is loaded. Defaults to الكل: a customer
+  /// looking at their own posts wants all of them, open and closed.
+  AskedServiceFilter myAskedServicesFilter = AskedServiceFilter.all;
+
+  static const String _myAskedServicesKey = 'myAskedServices';
+
+  /// See [_askedServicesMaxRoundsPerCall] — the open/closed filter runs
+  /// client-side here too, so a full page can still contribute nothing.
+  Future<void> paginateMyAskedServices({
+    AskedServiceFilter? filter,
+    bool reset = false,
+  }) async {
+    final String? me = currentUserModel?.phone ?? (phone.isEmpty ? null : phone);
+    final AskedServiceFilter wanted = filter ?? myAskedServicesFilter;
+
+    if (isGuestUser || me == null || me.isEmpty) {
+      myAskedServicesFilter = wanted;
+      emit(MyAskedServices(const <AskedService>[], true, filter: wanted));
+      return;
+    }
+
+    final String key = '$_myAskedServicesKey|$me|${wanted.name}';
+    if (_inFlight.contains(key)) return;
+
+    final bool filterChanged = wanted != myAskedServicesFilter;
+    final bool wantsFirstPage =
+        reset || filterChanged || myAskedServices.isEmpty;
+
+    if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
+      myAskedServicesFilter = wanted;
+      emit(MyAskedServices(myAskedServices, _completedFor(key), filter: wanted));
+      return;
+    }
+
+    if (wantsFirstPage) myAskedServices = [];
+    myAskedServicesFilter = wanted;
+    _inFlight.add(key);
+
+    try {
+      bool completed = false;
+      bool isFirstRound = wantsFirstPage;
+      int added = 0;
+
+      for (int round = 0;
+          round < _askedServicesMaxRoundsPerCall && added == 0;
+          round++) {
+        final List<DocumentSnapshot>? page =
+            await usersFirestore.paginateMyAskedServices(
+          phone: me,
+          reset: isFirstRound,
+          filter: wanted,
+        );
+        isFirstRound = false;
+
+        if (page == null) {
+          completed = true;
+          break;
+        }
+
+        myAskedServices
+            .addAll(page.map((e) => AskedService.fromJson(e.data() as Map)));
+        added += page.length;
+      }
+
+      _markLoaded(key, completed: completed);
+      emit(MyAskedServices(myAskedServices, completed, filter: wanted));
+    } catch (e, s) {
+      _logError('paginateMyAskedServices', e, s);
+      _loadedAt.remove(key);
+      emit(MyAskedServices(myAskedServices, true,
+          error: _describeError(e), filter: wanted));
+    } finally {
+      _inFlight.remove(key);
+    }
+  }
+
+  /// Re-emits "طلباتي" from the current in-memory list.
+  void _emitMyAskedServices() {
+    emit(MyAskedServices(
+      myAskedServices,
+      _completedFor(
+        '$_myAskedServicesKey|${currentUserModel?.phone ?? phone}'
+        '|${myAskedServicesFilter.name}',
+      ),
+      filter: myAskedServicesFilter,
+    ));
   }
 
   /// Closes ("تم العثور على مقاول") or reopens one request, and reports whether
@@ -386,9 +557,13 @@ class UsersCubit extends Cubit<UserStates> {
       );
 
       askedService.isOpen = isOpen;
-      // The list may hold a different instance deserialized from the same
-      // document (the detail page is handed one object, the list another).
-      for (final AskedService loaded in askedServices) {
+      // The lists may hold a different instance deserialized from the same
+      // document (the detail page is handed one object, the list another), and
+      // "طلباتي" holds its own copies of the same requests.
+      for (final AskedService loaded in <AskedService>[
+        ...askedServices,
+        ...myAskedServices,
+      ]) {
         if (loaded.customerPhone == askedService.customerPhone &&
             loaded.date == askedService.date) {
           loaded.isOpen = isOpen;
@@ -397,6 +572,22 @@ class UsersCubit extends Cubit<UserStates> {
 
       emit(CustomersAskedServices(askedServices, _completedFor(key),
           filter: askedServicesFilter));
+      _emitMyAskedServices();
+
+      // Closing is the one that matters — a contractor whose offer is still
+      // outstanding is otherwise left waiting on a request that has already
+      // been filled — but reopening is announced too, because it is the moment
+      // an offer they wrote off becomes live again.
+      await _notifyApplicants(
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+        event: NotificationEvents.requestOpenChanged(
+          customerName: askedService.customerName,
+          isOpen: isOpen,
+          customerPhone: askedService.customerPhone,
+          serviceDate: askedService.date,
+        ),
+      );
       return true;
     } catch (e, s) {
       _logError('setAskedServiceOpenFromCubit', e, s);
@@ -446,6 +637,22 @@ class UsersCubit extends Cubit<UserStates> {
       emit(CustomersAskedServices(
           askedServices, _completedFor('$_askedServicesKey|${askedServicesFilter.name}'),
           filter: askedServicesFilter));
+    }
+
+    // Only a genuinely new application is announced. Re-filing edits the same
+    // document (the id is the contractor's phone), and pushing "عرض جديد" every
+    // time a contractor fixes a typo in their message would train the customer
+    // to ignore the notification that matters.
+    if (isNew) {
+      await _notify(
+        recipient: askedService.customerPhone,
+        event: NotificationEvents.applicationFiled(
+          contractorName: me.name,
+          contractorPhone: me.phone,
+          customerPhone: askedService.customerPhone,
+          serviceDate: askedService.date,
+        ),
+      );
     }
   }
 
@@ -514,6 +721,30 @@ class UsersCubit extends Cubit<UserStates> {
     );
     // Only after the write lands.
     application.status = status;
+
+    // A decision on somebody's application is the single most awaited event in
+    // this app — the contractor has no other way to learn it happened, because
+    // nothing in the UI polls the application they filed.
+    // Moving an application back to pending is a correction, not news, so it
+    // stays silent.
+    NotificationEvent? event;
+    if (status == ServiceApplicationStatus.approved) {
+      event = NotificationEvents.applicationApproved(
+        customerName: askedService.customerName,
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+      );
+    } else if (status == ServiceApplicationStatus.rejected) {
+      event = NotificationEvents.applicationRejected(
+        customerName: askedService.customerName,
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+      );
+    }
+
+    if (event != null) {
+      await _notify(recipient: application.contractorPhone, event: event);
+    }
   }
 
   Future updateNameFromCubit(
@@ -641,10 +872,15 @@ class UsersCubit extends Cubit<UserStates> {
     askedServices.sort(
       (b, a) => a.date.compareTo(b.date),
     );
+    // "طلباتي" reads its own collection, so a freshly published request has to
+    // be mirrored into it too or the customer publishes and sees nothing.
+    myAskedServices.add(askedService);
+    myAskedServices.sort((b, a) => a.date.compareTo(b.date));
     showDoneToast('تم نشر الطلب', context);
 
     emit(CustomersAskedServices(askedServices, false,
         filter: askedServicesFilter));
+    _emitMyAskedServices();
   }
 
   /// Returns `true` only when Firestore accepted the edit.
@@ -663,11 +899,28 @@ class UsersCubit extends Cubit<UserStates> {
         askedServiceDate,
         newDeatils,
       );
-      for (final AskedService s in askedServices) {
+      for (final AskedService s in <AskedService>[
+        ...askedServices,
+        ...myAskedServices,
+      ]) {
         if (s.date == askedServiceDate) s.serviceDetails = newDeatils;
       }
       emit(CustomersAskedServices(askedServices, false,
           filter: askedServicesFilter));
+      _emitMyAskedServices();
+
+      // Addressed from the edit itself, not from the loaded list: a request
+      // being edited from a screen that never paged it in is still a request
+      // its applicants priced an offer against.
+      await _notifyApplicants(
+        customerPhone: me.phone,
+        serviceDate: askedServiceDate,
+        event: NotificationEvents.requestEdited(
+          customerName: me.name,
+          customerPhone: me.phone,
+          serviceDate: askedServiceDate,
+        ),
+      );
       return true;
     } catch (e, s) {
       _logError('editAskedSeriveDetails', e, s);
@@ -691,15 +944,113 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
+  // ===========================================================================
+  // Notifications
+  //
+  // Every helper here is best-effort and never throws: the action each one
+  // announces has already committed, so a failed inbox write must not be
+  // reported to the user as a failed action. Failures are logged, not
+  // swallowed silently.
+  // ===========================================================================
+
+  /// Announces [event] to one person.
+  ///
+  /// Skips the acting user: nobody needs to be told about their own action, and
+  /// it would be a billed write to do it.
+  Future<void> _notify({
+    required String recipient,
+    required NotificationEvent event,
+  }) async {
+    if (recipient.isEmpty || recipient == phone) return;
+    try {
+      await _notifications.createEvent(
+        recipientPhone: recipient,
+        event: event,
+      );
+    } catch (e, s) {
+      _logError('_notify', e, s);
+    }
+  }
+
+  /// Announces [event] to everyone who applied to [askedService].
+  ///
+  /// Costs one query (up to 50 documents) plus one write per applicant, which
+  /// is why it is reserved for the three things that genuinely invalidate an
+  /// offer somebody already made — the request being closed, re-scoped, or
+  /// withdrawn — and is never attached to a view or a counter bump.
+  ///
+  /// [applications] lets a caller pass a list it has already paid for. The
+  /// delete flow **must** use it: the applicants have to be read before the
+  /// request goes away.
+  Future<void> _notifyApplicants({
+    required String customerPhone,
+    required String serviceDate,
+    required NotificationEvent event,
+    List<ServiceApplication>? applications,
+  }) async {
+    try {
+      final List<ServiceApplication> recipients = applications ??
+          await usersFirestore.fetchAskedServiceApplications(
+            customerPhone: customerPhone,
+            serviceDate: serviceDate,
+          );
+      if (recipients.isEmpty) return;
+
+      await _notifications.createEventForMany(
+        recipients:
+            recipients.map((ServiceApplication a) => a.contractorPhone),
+        event: event,
+        excludePhone: phone,
+      );
+    } catch (e, s) {
+      _logError('_notifyApplicants', e, s);
+    }
+  }
+
+  /// Reads the applicants for [askedService] without letting a failure reach
+  /// the caller — used to capture them before a delete removes the request.
+  Future<List<ServiceApplication>> _applicantsOrEmpty(
+      AskedService askedService) async {
+    try {
+      return await usersFirestore.fetchAskedServiceApplications(
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+      );
+    } catch (e, s) {
+      _logError('_applicantsOrEmpty', e, s);
+      return <ServiceApplication>[];
+    }
+  }
+
   /// Returns `true` only when the delete landed. See [deleteGood].
   Future<bool> deleteAskedService(AskedService askedService) async {
+    // Read the applicants *before* the request is removed — afterwards there is
+    // nothing left to read them from, and these are precisely the people who
+    // need to hear that the job they bid on is gone.
+    final List<ServiceApplication> applicants =
+        await _applicantsOrEmpty(askedService);
+
     try {
       await usersFirestore.removeAskedService(askedService);
       askedServices.removeWhere((s) =>
           s.customerPhone == askedService.customerPhone &&
           s.date == askedService.date);
+      myAskedServices.removeWhere((s) =>
+          s.customerPhone == askedService.customerPhone &&
+          s.date == askedService.date);
       emit(CustomersAskedServices(askedServices, false,
           filter: askedServicesFilter));
+      _emitMyAskedServices();
+
+      await _notifyApplicants(
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+        applications: applicants,
+        event: NotificationEvents.requestWithdrawn(
+          customerName: askedService.customerName,
+          customerPhone: askedService.customerPhone,
+        ),
+      );
       return true;
     } catch (e, s) {
       _logError('deleteAskedService', e, s);

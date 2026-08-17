@@ -1,12 +1,11 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/main.dart';
-import 'package:real_state/ui/widgets/custom_textformfield.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/list_footer.dart';
+import 'package:real_state/ui/widgets/project_card.dart';
 
 import '../../data.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -15,6 +14,28 @@ import '../../shared.dart';
 import '../../styles/my_style.dart';
 import 'full_asked_service_page.dart';
 
+/// The full list of published projects.
+///
+/// Rewritten onto [ProjectCard] and the white/green language the rest of the
+/// app now uses. What it replaced was the last screen still drawing the old
+/// look — a `back.jpg` banner with a heavy drop shadow over hand-rolled dark
+/// slabs — and the divergence was not only visual:
+///
+///  * every card published the customer's phone number, with call and WhatsApp
+///    buttons, to anyone signed in. The detail page stopped doing that when
+///    apply→approve→chat shipped ("contact happens through the chat that
+///    approval opens"); the list was simply never brought along, so the number
+///    a customer gave us to receive an OTP was readable by every contractor on
+///    the platform straight from the listing;
+///  * `currentUserModel!.phone` ran for every row, and `currentUserModel` is
+///    null for a signed-in user whose profile has not loaded yet — a null-check
+///    crash on the whole list, not just the row;
+///  * `date.substring(0, 16)` threw on any request whose stored date was
+///    shorter than 16 characters;
+///  * the end of the list was a bare spinner, so "loading", "that's all" and
+///    "the fetch failed" were indistinguishable, and a failure had no retry;
+///  * an empty result — which the المغلقة filter produces on a young account —
+///    rendered as a blank screen.
 class AskedServicesPage extends StatefulWidget {
   const AskedServicesPage({Key? key}) : super(key: key);
 
@@ -63,10 +84,12 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
   Future<void> _loadMore({bool reset = false}) async {
     if (wasPaginating) return;
     wasPaginating = true;
+    if (mounted) setState(() {});
     try {
       await usersCubit.paginateAllAskedServices(filter: _filter, reset: reset);
     } finally {
       wasPaginating = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -84,6 +107,282 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
     if (!mounted) return;
     if (scrollController.hasClients) {
       scrollController.jumpTo(scrollController.position.minScrollExtent);
+    }
+  }
+
+  @override
+  void initState() {
+    usersCubit = BlocProvider.of<UsersCubit>(context);
+    scrollController.addListener(_onScroll);
+    // The page renders off a `CustomersAskedServices` state, and whatever the
+    // cubit emitted last is usually some other screen's. Nothing here asked for
+    // one, so arriving from anywhere but the feed left the page on its spinner
+    // forever. Re-emit what is already loaded — free — and only hit Firestore
+    // when there is genuinely nothing to show.
+    if (usersCubit.askedServices.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadMore(reset: true);
+      });
+    } else {
+      usersCubit.emitAskedServicesStates();
+    }
+    super.initState();
+  }
+
+  @override
+  void dispose() {
+    scrollController.removeListener(_onScroll);
+    scrollController.dispose();
+    editServiveController.dispose();
+    super.dispose();
+  }
+
+  /// The phone the app believes it is signed in as.
+  ///
+  /// Read from the cubit when the profile has loaded and from the cached
+  /// `userPhone` otherwise, so ownership still resolves during the window in
+  /// which `currentUserModel` is still null.
+  String? get _myPhone =>
+      isGuestUser ? null : (usersCubit.currentUserModel?.phone ?? userPhone);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      // The page is pushed from the feed's "عرض المزيد" and had no app bar at
+      // all, so there was no visible way back out of it.
+      appBar: AppTheme.appBar(context, 'المشاريع المعروضة'),
+      body: BlocBuilder<UsersCubit, UserStates>(
+        buildWhen: (previous, current) => current is CustomersAskedServices,
+        builder: (context, states) {
+          if (states is! CustomersAskedServices) {
+            return Center(
+                child: CircularProgressIndicator(color: AppTheme.accent));
+          }
+
+          askedServies = states.askedServices;
+          // Mirror the cubit's terminal flags onto the scroll listener.
+          // They were declared and read but never assigned, so once the list
+          // was exhausted every scroll tick re-requested the same
+          // already-finished page from Firestore.
+          _completed = states.completed;
+          _hasError = states.error != null;
+          _filter = states.filter;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(height: 10.h),
+              _buildFilterSelector(),
+              SizedBox(height: 8.h),
+              Expanded(
+                child: askedServies.isEmpty && !wasPaginating
+                    ? _emptyState()
+                    : ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        controller: scrollController,
+                        padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 20.h),
+                        // One extra row for the end-of-list footer.
+                        itemCount: askedServies.length + 1,
+                        separatorBuilder: (ctx, idx) => SizedBox(height: 10.h),
+                        itemBuilder: (ctx, idx) {
+                          if (idx == askedServies.length) {
+                            return ListEndFooter(
+                              loading: wasPaginating,
+                              completed: _completed,
+                              error: _hasError
+                                  ? 'تعذر تحميل المزيد من المشاريع'
+                                  : null,
+                              onRetry: () => _loadMore(),
+                              endLabel: 'لا توجد مشاريع أخرى',
+                            );
+                          }
+                          return _row(askedServies[idx]);
+                        },
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _row(AskedService askedService) {
+    final String? me = _myPhone;
+    final bool isMine = me != null && askedService.customerPhone == me;
+    // The guest check matters: `userPhone` keeps its last signed-in value after
+    // a sign-out, so a moderator who signs out and browses as a guest was still
+    // offered a delete button on every card.
+    final bool canDelete =
+        isMine || (!isGuestUser && Moderators.contains(userPhone));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ProjectCard(
+          askedService: askedService,
+          onTap: () {
+            if (isGuestUser) {
+              showAlertToast('الرجاء تسجيل الدخول لعرض المشروع', context);
+              return;
+            }
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (ctx) => BlocProvider.value(
+                  value: usersCubit,
+                  child: FullAskedServcePoge(askedService: askedService),
+                ),
+              ),
+            );
+          },
+        ),
+        if (isMine || canDelete)
+          Padding(
+            padding: EdgeInsets.only(top: 6.h),
+            child: Row(
+              children: [
+                if (canDelete)
+                  _cardAction(
+                    label: 'حذف',
+                    icon: Icons.delete_outline,
+                    color: Colors.red.shade700,
+                    onTap: () => _confirmDelete(askedService),
+                  ),
+                if (canDelete && isMine) SizedBox(width: 8.w),
+                if (isMine)
+                  _cardAction(
+                    label: 'تعديل',
+                    icon: Icons.edit_outlined,
+                    color: AppTheme.accent,
+                    onTap: () => _editDetails(askedService),
+                  ),
+                const Spacer(),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Owner controls as labelled buttons under the card.
+  ///
+  /// They used to be a bare red ✕ floating over the card's top-left corner,
+  /// with no label and no counterpart for editing.
+  Widget _cardAction({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10.r),
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10.r),
+          border: Border.all(color: color.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15.r, color: color),
+            SizedBox(width: 5.w),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.r,
+                color: color,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    final String message = _filter == AskedServiceFilter.closed
+        ? 'لا توجد مشاريع مغلقة'
+        : _filter == AskedServiceFilter.open
+            ? 'لا توجد مشاريع مفتوحة حالياً'
+            : 'لا توجد مشاريع معروضة بعد';
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.all(24.r),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.assignment_outlined, size: 46.r, color: AppTheme.accent),
+            SizedBox(height: 10.h),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style:
+                  TextStyle(fontSize: 15.r, color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(AskedService askedService) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.card,
+        shape: RoundedRectangleBorder(borderRadius: AppTheme.radius),
+        content: Text(
+          'هل تريد حذف المشروع ؟',
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.rtl,
+          style: TextStyle(fontSize: 15.r, color: AppTheme.textPrimary),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text('لا',
+                style: TextStyle(fontSize: 14.r, color: AppTheme.textSecondary)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('نعم',
+                style: TextStyle(fontSize: 14.r, color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final bool ok = await usersCubit.deleteAskedService(askedService);
+    if (!mounted) return;
+    if (!ok) showAlertToast('تعذر حذف المشروع، حاول مرة أخرى', context);
+  }
+
+  Future<void> _editDetails(AskedService askedService) async {
+    editServiveController.text = askedService.serviceDetails;
+
+    final String? updated = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _EditDetailsDialog(controller: editServiveController),
+    );
+
+    if (updated == null || !mounted) return;
+
+    final bool ok =
+        await usersCubit.editAskedSeriveDetails(askedService.date, updated);
+    if (!mounted) return;
+    if (ok) {
+      showDoneToast('تم تعديل الطلب', context);
+    } else {
+      showAlertToast('تعذر تعديل الطلب، حاول مرة أخرى', context);
     }
   }
 
@@ -123,6 +422,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                   style: MyStyles.textsmall.copyWith(
                     fontSize: 13.r,
                     color: selected ? Colors.white : MyStyles.c2,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
@@ -132,526 +432,87 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
       ),
     );
   }
+}
+
+/// Edit sheet for a project's description.
+///
+/// Stateful so the "نشر" button can be disabled while the field is empty: the
+/// old dialog posted whatever was in the box, so clearing it and pressing نشر
+/// wrote an empty description over a live request.
+class _EditDetailsDialog extends StatefulWidget {
+  const _EditDetailsDialog({required this.controller});
+
+  final TextEditingController controller;
 
   @override
-  void initState() {
-    usersCubit = BlocProvider.of<UsersCubit>(context);
-    _filter = usersCubit.askedServicesFilter;
-    scrollController.addListener(_onScroll);
-    super.initState();
-    // Contractors browse المفتوحة by default; anything else and they keep
-    // calling customers who already hired someone.
-    //
-    // `reset: true`, not `usersCubit.askedServicesFilter != _filter`: `_filter`
-    // is assigned from that exact field two lines up, so the comparison was
-    // always false and every open of this screen paged *forward* — 15 fresh
-    // reads each time, skipping the TTL cache the home feed had just filled.
-    _loadMore(reset: true);
-  }
+  State<_EditDetailsDialog> createState() => _EditDetailsDialogState();
+}
 
-  @override
-  void dispose() {
-    scrollController.removeListener(_onScroll);
-    scrollController.dispose();
-    editServiveController.dispose();
-    super.dispose();
-  }
+class _EditDetailsDialogState extends State<_EditDetailsDialog> {
+  /// Long enough to be a description, short enough not to be a wall. Matches
+  /// the publish form's own cap.
+  static const int _maxLength = 1000;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: BlocBuilder<UsersCubit, UserStates>(builder: (context, states) {
-        if (states is CustomersAskedServices) {
-          askedServies = states.askedServices;
-          // Mirror the cubit's terminal flags onto the scroll listener.
-          // They were declared and read but never assigned `true`, so once the
-          // list was exhausted every scroll tick re-requested the same
-          // already-finished page from Firestore.
-          _completed = states.completed;
-          _hasError = states.error != null;
-          _filter = states.filter;
-          return Container(
-            height: 800.h,
-            width: 400.w,
-            color: MyStyles.c1,
-            child: Column(
-              children: [
-                Container(
-                  width: 400.w,
-                  height: 110.h,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.only(
-                      bottomRight: Radius.circular(40.r),
-                      bottomLeft: Radius.circular(40.r),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.77),
-                        blurRadius: 8,
-                        offset: const Offset(6, 9),
-                      ),
-                    ],
-                    image: const DecorationImage(
-                      image: AssetImage(
-                        'assets/images/back.jpg',
-                      ),
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        height: 55.h,
-                      ),
-                      FittedBox(
-                        child: Text(
-                          ' ..... المشاريع المعروضة .... ',
-                          style:
-                              MyStyles.textMedium.copyWith(color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 12.h),
-                _buildFilterSelector(),
-                SizedBox(height: 8.h),
-                Expanded(
-                  child: ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    controller: scrollController,
-                    padding: EdgeInsets.zero,
-                    itemBuilder: (ctx, idx) => InkWell(
-                      onTap: () {
-                        if(!isGuestUser){
-                          Navigator.of(context).push(MaterialPageRoute(
-                              builder: (ctx) => BlocProvider.value(
-                                  value: usersCubit,
-                                  child: FullAskedServcePoge(
-                                      askedService: askedServies[idx]))));
-                        }
+    final String text = widget.controller.text.trim();
+    final bool valid = text.length >= 10 && text.length <= _maxLength;
 
-
-                      },
-                      child: Stack(
-                        children: [
-                          Column(
-                            children: [
-                              Container(
-                                padding: EdgeInsets.symmetric(
-                                    horizontal: 10.w, vertical: 10.h),
-                                margin: EdgeInsets.symmetric(
-                                    horizontal: 10.w, vertical: 2.h),
-                                decoration: BoxDecoration(
-                                  image: const DecorationImage(
-                                      image:
-                                          AssetImage('assets/images/back.jpg'),
-                                      fit: BoxFit.cover),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.77),
-                                      offset: const Offset(6, 9),
-                                      blurRadius: 6,
-                                    ),
-                                  ],
-                                  borderRadius: BorderRadius.circular(
-                                    10.r,
-                                  ),
-                                  color: MyStyles.c2,
-                                ),
-                                constraints: BoxConstraints(
-                                  minHeight: 100.h,
-                                ),
-                                width: 370.w,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.end,
-                                          children: [
-                                            SizedBox(
-                                              width: 100.w,
-                                              child: Text(
-                                                askedServies[idx].customerName,
-                                                textAlign: TextAlign.end,
-                                                style:
-                                                    MyStyles.textsmall.copyWith(
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                            ),
-                                            Text(
-                                              askedServies[idx].location,
-                                              style: MyStyles.textsmall
-                                                  .copyWith(
-                                                      fontSize: 12.r,
-                                                      color: Colors.white60),
-                                            ),
-                                          ],
-                                        ),
-                                        SizedBox(
-                                          width: 10.w,
-                                        ),
-                                        RemoteAvatar(
-                                          url: askedServies[idx]
-                                              .customerImageUrl,
-                                          radius: 30.r,
-                                          backgroundColor: Colors.black26,
-                                          fallbackAsset:
-                                              'assets/images/owner1.png',
-                                        ),
-                                      ],
-                                    ),
-                                    SizedBox(
-                                      height: 10.h,
-                                    ),
-                                    if(!isGuestUser)
-                                    if (askedServies[idx].customerPhone ==
-                                        usersCubit.currentUserModel!.phone)
-                                      InkWell(
-                                        onTap: () {
-                                          editServiveController.text =
-                                              askedServies[idx].serviceDetails;
-                                          showAlertDialog(
-                                            context: context,
-                                            content: Column(
-                                              children: [
-                                                CustomField(
-                                                  height: 200.h,
-                                                  minLines: 5,
-                                                  maxLines: 9,
-                                                  controller:
-                                                      editServiveController,
-                                                  hint: '',
-                                                  onTap: () {
-                                                    adjustCursor(
-                                                        editServiveController,
-                                                        setState);
-                                                  },
-                                                ),
-                                                SizedBox(
-                                                  height: 20.h,
-                                                ),
-                                                SizedBox(
-                                                  width: 170.w,
-                                                  height: 30.h,
-                                                  child: ElevatedButton(
-                                                      style: ElevatedButton
-                                                          .styleFrom(
-                                                              backgroundColor:
-                                                                  Colors.white, disabledForegroundColor: Colors.black.withOpacity(0.38), disabledBackgroundColor: Colors.black.withOpacity(0.12)),
-                                                      onPressed: () async {
-                                                        final bool ok =
-                                                            await usersCubit
-                                                                .editAskedSeriveDetails(
-                                                                    askedServies[
-                                                                            idx]
-                                                                        .date,
-                                                                    editServiveController
-                                                                        .text);
-                                                        if (!mounted) return;
-                                                        Navigator.of(context)
-                                                            .pop();
-                                                        if (ok) {
-                                                          showDoneToast(
-                                                              'تم تعديل الطلب',
-                                                              context);
-                                                        } else {
-                                                          showAlertToast(
-                                                              'تعذر تعديل الطلب، حاول مرة أخرى',
-                                                              context);
-                                                        }
-                                                      },
-                                                      child: Text(
-                                                        'نشر',
-                                                        style: MyStyles
-                                                            .textsmall
-                                                            .copyWith(
-                                                                color: Colors
-                                                                    .black),
-                                                      )),
-                                                )
-                                              ],
-                                            ),
-                                          );
-                                        },
-                                        child: Row(
-                                          children: [
-                                            Text(
-                                              'تعديل المشروع',
-                                              style: MyStyles.textsmall,
-                                            ),
-                                            SizedBox(
-                                              width: 10.w,
-                                            ),
-                                            Icon(
-                                              Icons.edit,
-                                              size: 20.r,
-                                              color: Colors.white,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    Container(
-                                      constraints: BoxConstraints(
-                                        maxHeight: 500.h,
-                                      ),
-                                      padding: EdgeInsets.all(10.r),
-                                      decoration: BoxDecoration(
-                                        borderRadius:
-                                            BorderRadius.circular(5.r),
-                                        color: Colors.black26,
-                                      ),
-                                      width: 350.w,
-                                      child: SingleChildScrollView(
-                                        child: Text(
-                                          askedServies[idx].serviceDetails,
-                                          style: MyStyles.textsmall.copyWith(fontSize: 14.r),
-                                          textAlign: TextAlign.end,
-                                        ),
-                                      ),
-                                    ),
-                                    SizedBox(
-                                      height: 10.h,
-                                    ),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        ElevatedButton(
-                                          onPressed: () {
-                                            launchUrl(Uri.parse(
-                                                'whatsapp://send?phone=${askedServies[idx].customerPhone}&text=مرحبا أتواصل معك  عبر منصة مقاولون '));
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                              padding: EdgeInsets.zero,
-                                              backgroundColor:
-                                                  Colors.red.withOpacity(0),
-                                              elevation: 0),
-                                          child: Row(
-                                            children: [
-                                              Text(
-                                                '  تواصل عبر الوتساب ',
-                                                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
-                                              ),
-                                              Icon(
-                                                Icons.chat,
-                                                size: 20.r,
-                                                color: Colors.white,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        SizedBox(
-                                          width: 30.w,
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () {
-                                            launchUrl(Uri.parse(
-                                                'tel://${askedServies[idx].customerPhone}'));
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                              padding: EdgeInsets.zero,
-                                              backgroundColor:
-                                                  Colors.red.withOpacity(0),
-                                              elevation: 0),
-                                          child: Row(
-                                            children: [
-                                              Text(
-                                                '  تواصل عبر الهاتف ',
-                                                style: MyStyles.textsmall.copyWith(fontSize: 12.r),
-                                              ),
-                                              Icon(
-                                                Icons.phone,
-                                                size: 20.r,
-                                                color: Colors.white,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    SizedBox(
-                                      height: 10.h,
-                                    ),
-                                    SizedBox(
-                                      width: 360.w,
-                                      child: Text(
-                                        askedServies[idx].date.substring(0, 16),
-                                        style: MyStyles.textsmall.copyWith(
-                                            fontSize: 12.r,
-                                            color: Colors.white60),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (idx == askedServies.length - 1 &&
-                                  !states.completed)
-                                Column(
-                                  children: [
-                                    SizedBox(
-                                      height: 20.h,
-                                    ),
-                                    SizedBox(
-                                        width: 30.w,
-                                        height: 10.h,
-                                        child: CircularProgressIndicator(
-                                          color: MyStyles.c2,
-                                        )),
-                                  ],
-                                ),
-                            ],
-                          ),
-                          if (askedServies[idx].customerPhone == userPhone ||
-                              Moderators.contains(userPhone))
-                            Positioned(
-                              top: 5.h,
-                              left: 15.w,
-                              child: InkWell(
-                                onTap: () {
-                                  showModalBottomSheet(
-                                      backgroundColor:
-                                          Colors.white54.withOpacity(0),
-                                      context: context,
-                                      builder: (ctx) => Container(
-                                            clipBehavior:
-                                                Clip.antiAliasWithSaveLayer,
-                                            decoration: BoxDecoration(
-                                                color: Colors.black54,
-                                                borderRadius: BorderRadius.only(
-                                                  topRight:
-                                                      Radius.circular(20.r),
-                                                  topLeft:
-                                                      Radius.circular(20.r),
-                                                )),
-                                            height: 170.h,
-                                            child: Column(
-                                              children: [
-                                                SizedBox(
-                                                  height: 40.h,
-                                                ),
-                                                Text(
-                                                  'هل تريد مسح المشروع ؟',
-                                                  style: MyStyles.textsmall
-                                                      .copyWith(
-                                                          fontFamily: '',
-                                                          color: Colors.white),
-                                                ),
-                                                SizedBox(
-                                                  height: 20.h,
-                                                ),
-                                                Row(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  children: [
-                                                    ElevatedButton(
-                                                        onPressed: () async {
-                                                          // Await the delete,
-                                                          // then close. The
-                                                          // cubit already drops
-                                                          // the row locally, so
-                                                          // the paginate call
-                                                          // that used to follow
-                                                          // this only bought 15
-                                                          // extra reads.
-                                                          final bool ok =
-                                                              await usersCubit
-                                                                  .deleteAskedService(
-                                                                      askedServies[
-                                                                          idx]);
-                                                          if (!mounted) return;
-                                                          Navigator.of(context)
-                                                              .pop();
-                                                          if (!ok) {
-                                                            showAlertToast(
-                                                                'تعذر حذف الطلب، حاول مرة أخرى',
-                                                                context);
-                                                          }
-                                                        },
-                                                        style: ElevatedButton
-                                                            .styleFrom(
-                                                          backgroundColor:
-                                                              MyStyles.c2,
-                                                        ),
-                                                        child: Text(
-                                                          'نعم',
-                                                          style: MyStyles
-                                                              .textsmall
-                                                              .copyWith(
-                                                                  color: Colors
-                                                                      .white),
-                                                        )),
-                                                    SizedBox(
-                                                      width: 50.w,
-                                                    ),
-                                                    ElevatedButton(
-                                                        style: ElevatedButton
-                                                            .styleFrom(
-                                                          backgroundColor:
-                                                              MyStyles.c2,
-                                                        ),
-                                                        onPressed: () {
-                                                          Navigator.of(context)
-                                                              .pop();
-                                                        },
-                                                        child: Text(
-                                                          'لا',
-                                                          style: MyStyles
-                                                              .textsmall,
-                                                        )),
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                          ));
-                                },
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.close,
-                                      size: 25.r,
-                                      color: Colors.red,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    separatorBuilder: (ctx, idx) => SizedBox(
-                      height: 15.h,
-                    ),
-                    itemCount: askedServies.length,
-                  ),
+    return AlertDialog(
+      backgroundColor: AppTheme.card,
+      shape: RoundedRectangleBorder(borderRadius: AppTheme.radius),
+      title: Text(
+        'تعديل تفاصيل المشروع',
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.rtl,
+        style: TextStyle(
+          fontSize: 15.r,
+          fontWeight: FontWeight.bold,
+          color: AppTheme.textPrimary,
+        ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: widget.controller,
+              onChanged: (_) => setState(() {}),
+              minLines: 5,
+              maxLines: 9,
+              maxLength: _maxLength,
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 14.r, color: AppTheme.textPrimary),
+              decoration: InputDecoration(
+                counterText: '${text.length}/$_maxLength',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12.r),
                 ),
-              ],
-            ),
-          );
-        } else {
-          return Container(
-            height: 800.h,
-            width: 400.w,
-            color: MyStyles.c1,
-            child: Center(
-                child: SizedBox(
-              height: 40.h,
-              width: 40.w,
-              child: CircularProgressIndicator(
-                color: MyStyles.c2,
+                errorText: text.isEmpty
+                    ? 'التفاصيل مطلوبة'
+                    : text.length < 10
+                        ? 'التفاصيل قصيرة جداً'
+                        : null,
               ),
-            )),
-          );
-        }
-      }),
+            ),
+          ],
+        ),
+      ),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('إلغاء',
+              style: TextStyle(fontSize: 14.r, color: AppTheme.textSecondary)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
+          onPressed: valid ? () => Navigator.of(context).pop(text) : null,
+          child: Text('نشر',
+              style: TextStyle(fontSize: 14.r, color: Colors.white)),
+        ),
+      ],
     );
   }
 }

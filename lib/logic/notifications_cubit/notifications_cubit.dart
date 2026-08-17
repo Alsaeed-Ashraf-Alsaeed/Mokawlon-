@@ -7,8 +7,10 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/Users_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 
 /// Owns the in-app notification inbox: one paginated list, one capped unread
@@ -59,6 +61,17 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   DocumentSnapshot<Map<String, dynamic>>? _cursor;
   DateTime? _firstPageLoadedAt;
 
+  /// The last badge snapshot, kept **unfiltered**.
+  ///
+  /// Blocking somebody has to update the badge straight away, and that is a
+  /// purely local change — the server sends nothing, so there is no new
+  /// snapshot to recompute from. Holding the raw one means the badge can be
+  /// re-derived against the new block list without paying for another read.
+  UnreadSnapshot _lastUnread = UnreadSnapshot.none;
+
+  /// Whether [_onBlockListChanged] is currently attached to [BlockedUsers].
+  bool _watchingBlocks = false;
+
   /// Guards against the same page being requested twice concurrently - scroll
   /// listeners fire repeatedly while a fetch is still in flight.
   bool _loadingFirstPage = false;
@@ -81,6 +94,13 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
 
     stop();
     this.phone = phone;
+
+    // Blocking is local-first, so the inbox has to react to it directly rather
+    // than waiting for a server snapshot that will never come.
+    if (!_watchingBlocks) {
+      BlockedUsers.instance.addListener(_onBlockListChanged);
+      _watchingBlocks = true;
+    }
 
     _unreadSubscription = notificationsFirestore
         .watchUnreadCount(phone)
@@ -106,24 +126,74 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     completed = false;
     _cursor = null;
     _firstPageLoadedAt = null;
+    _lastUnread = UnreadSnapshot.none;
     _loadingFirstPage = false;
     _loadingMore = false;
   }
 
+  /// Drops entries whose actor the user has blocked.
+  ///
+  /// `BlockedUsers.contains` is synchronous and local-first, so this costs
+  /// nothing and works offline and for guests. Filtering here rather than in
+  /// [NotificationsFirestore] is deliberate: the query layer decides
+  /// `completed` from how many documents came back, and hiding some of them
+  /// underneath it would make a page of entirely-blocked notifications look
+  /// like the end of the inbox.
+  ///
+  /// Entries with no `actorPhone` — the welcome notice, and anything written
+  /// before the field existed — are always kept.
+  static List<NotificationModel> _visible(List<NotificationModel> items) {
+    return items
+        .where((NotificationModel n) =>
+            !BlockedUsers.instance.contains(n.actorPhone))
+        .toList();
+  }
+
   void _onUnreadSnapshot(UnreadSnapshot snapshot) {
-    unreadCount = snapshot.count;
-    unreadCapped = snapshot.capped;
-    _safeEmit(NotificationsUnreadState(
-      unreadCount: unreadCount,
-      capped: unreadCapped,
-    ));
+    _lastUnread = snapshot;
+    final List<NotificationModel> unread = _applyUnread();
 
     // The unread documents were already billed by the badge listener, so fold
     // them into the list rather than spending a page read to discover the same
     // arrivals. Only meaningful once the inbox itself has been opened; before
     // that there is no list to keep in sync.
-    if (!hasLoadedOnce || snapshot.unread.isEmpty) return;
-    if (_mergeAll(snapshot.unread)) _emitLoaded();
+    if (!hasLoadedOnce || unread.isEmpty) return;
+    if (_mergeAll(unread)) _emitLoaded();
+  }
+
+  /// Recomputes the badge from [_lastUnread] against the current block list,
+  /// emits it, and returns the visible unread entries.
+  ///
+  /// The badge is counted **after** filtering, or blocking somebody would leave
+  /// a number on the bell that nothing in the list accounts for.
+  List<NotificationModel> _applyUnread() {
+    final List<NotificationModel> unread = _visible(_lastUnread.unread);
+    unreadCount = unread.length;
+    // "20+" is only still honest if nothing was filtered out of the capped
+    // page; once something was, the count is exact.
+    unreadCapped = _lastUnread.capped && unread.length == _lastUnread.count;
+
+    _safeEmit(NotificationsUnreadState(
+      unreadCount: unreadCount,
+      capped: unreadCapped,
+    ));
+    return unread;
+  }
+
+  /// Re-filters everything on screen when the user blocks or unblocks somebody.
+  ///
+  /// Only the badge and the loaded page are recomputed — no read is issued. An
+  /// *unblock* therefore does not immediately bring old entries back into the
+  /// list; they return on the next refresh, which is the cheap and much less
+  /// important direction of the two.
+  void _onBlockListChanged() {
+    if (isClosed) return;
+
+    _applyUnread();
+
+    final int before = notifications.length;
+    notifications = _visible(notifications);
+    if (notifications.length != before) _emitLoaded();
   }
 
   /// Upserts [incoming] into [notifications] by id. Returns whether anything
@@ -179,7 +249,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       final NotificationsPageResult page =
           await notificationsFirestore.fetchPage(phone: phone);
 
-      notifications = page.notifications;
+      notifications = _visible(page.notifications);
       _cursor = page.cursor;
       completed = page.completed;
       _firstPageLoadedAt = DateTime.now();
@@ -220,7 +290,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       final NotificationsPageResult page = await notificationsFirestore
           .fetchPage(phone: phone, startAfter: cursor);
 
-      _mergeAll(page.notifications);
+      _mergeAll(_visible(page.notifications));
       // Keep the old cursor when the page came back empty, so a later retry
       // resumes from the same place instead of restarting the collection.
       _cursor = page.cursor ?? _cursor;
@@ -349,6 +419,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     required String body,
     String? targetId,
     String? targetType,
+    String? actorPhone,
   }) async {
     if (recipientPhone.isEmpty) return false;
 
@@ -360,6 +431,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
         body: body,
         targetId: targetId,
         targetType: targetType,
+        actorPhone: actorPhone,
       );
 
       // Writing into one's own inbox is unusual but supported (system notices);
@@ -375,6 +447,54 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
         error: _describeError(e),
       ));
       return false;
+    }
+  }
+
+  /// [sendNotification], addressed by a [NotificationEvent] from the catalogue.
+  ///
+  /// This is the call every feature should use. Passing a catalogue entry keeps
+  /// the copy for an event in one auditable file, and keeps a call site from
+  /// having to know which [NotificationType] an event belongs to.
+  Future<bool> sendEvent({
+    required String recipientPhone,
+    required NotificationEvent event,
+  }) {
+    return sendNotification(
+      recipientPhone: recipientPhone,
+      type: event.type,
+      title: event.title,
+      body: event.body,
+      targetId: event.targetId,
+      targetType: event.targetType,
+      actorPhone: event.actorPhone,
+    );
+  }
+
+  /// Fans one event out to a group, in batched commits.
+  ///
+  /// [excludePhone] drops the acting user, so a customer who edits their own
+  /// request is not told about it. Returns how many inboxes were written to, or
+  /// `0` when the fan-out failed — like [sendNotification], the failure is
+  /// reported and logged but never thrown, because the action being announced
+  /// has already committed.
+  Future<int> sendEventToMany({
+    required Iterable<String> recipients,
+    required NotificationEvent event,
+    String? excludePhone,
+  }) async {
+    try {
+      return await notificationsFirestore.createEventForMany(
+        recipients: recipients,
+        event: event,
+        excludePhone: excludePhone ?? phone,
+      );
+    } catch (e, s) {
+      _logError('sendEventToMany', e, s);
+      _safeEmit(NotificationsActionFailureState(
+        operation: 'sendEventToMany',
+        error: _describeError(e),
+      ));
+      return 0;
     }
   }
 
@@ -453,6 +573,12 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   Future<void> close() {
     _unreadSubscription?.cancel();
     _unreadSubscription = null;
+    // BlockedUsers is an app-lifetime singleton: a listener left attached here
+    // would keep this cubit alive and fire into it after close.
+    if (_watchingBlocks) {
+      BlockedUsers.instance.removeListener(_onBlockListChanged);
+      _watchingBlocks = false;
+    }
     return super.close();
   }
 }

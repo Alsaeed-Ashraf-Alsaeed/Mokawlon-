@@ -98,6 +98,29 @@ class CustomersAskedServices extends UserStates with PaginationErrorState {
   });
 }
 
+/// The signed-in customer's own requests ("طلباتي").
+///
+/// Deliberately a separate state and a separate list from
+/// [CustomersAskedServices]: that one backs the browse feed and the home
+/// carousel, and is re-filtered and re-paged by them. Sharing it meant "طلباتي"
+/// and the feed fought over the same list and the same cursor.
+class MyAskedServices extends UserStates with PaginationErrorState {
+  final List<AskedService> askedServices;
+  final bool completed;
+
+  @override
+  final String? error;
+
+  final AskedServiceFilter filter;
+
+  MyAskedServices(
+    this.askedServices,
+    this.completed, {
+    this.error,
+    this.filter = AskedServiceFilter.all,
+  });
+}
+
 class UserUpdated extends UserStates {
   bool updated = false;
 

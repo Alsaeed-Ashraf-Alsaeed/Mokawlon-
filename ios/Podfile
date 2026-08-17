@@ -36,7 +36,34 @@ target 'Runner' do
   end
 end
 
+# gRPC 1.62.5 (pulled in by cloud_firestore 4.x) writes `Traits::template CallSeqFactory(...)`
+# with no template argument list. Clang from Xcode 16 onwards rejects that as
+# "a template argument list is expected after a name prefixed by the template keyword".
+# We cannot move off 1.62.5 without upgrading firebase_core/cloud_firestore, which require
+# Dart 3 while this package is pinned to language version 2.19. Patch the vendored source
+# instead, on every pod install so a clean checkout builds.
+def patch_grpc_template_keyword(installer)
+  needle = 'Traits::template CallSeqFactory('
+  replacement = 'Traits::CallSeqFactory('
+  %w[gRPC-Core gRPC-C++].each do |pod|
+    path = File.join(installer.sandbox.root, pod, 'src/core/lib/promise/detail/basic_seq.h')
+    next unless File.exist?(path)
+
+    source = File.read(path)
+    next unless source.include?(needle)
+
+    # CocoaPods installs pod sources read-only; restore the mode after rewriting.
+    mode = File.stat(path).mode
+    File.chmod(0o644, path)
+    File.write(path, source.sub(needle, replacement))
+    File.chmod(mode, path)
+    Pod::UI.puts "[patch] removed stray `template` keyword in #{pod}/basic_seq.h"
+  end
+end
+
 post_install do |installer|
+  patch_grpc_template_keyword(installer)
+
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|

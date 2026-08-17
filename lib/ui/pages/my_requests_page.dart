@@ -58,9 +58,32 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
   void initState() {
     super.initState();
     _usersCubit = BlocProvider.of<UsersCubit>(context);
-    _filter = _usersCubit.askedServicesFilter;
+    // Two different lists behind one screen: a customer sees their own
+    // requests, read straight from `users/{phone}/askedServices`; a contractor
+    // sees the global feed. They keep separate filters because "الكل" is the
+    // right default for your own posts and "المفتوحة" for the work feed.
+    _filter = widget.onlyMine
+        ? _usersCubit.myAskedServicesFilter
+        : _usersCubit.askedServicesFilter;
     _scrollController.addListener(_onScroll);
     _loadMore(reset: true);
+  }
+
+  /// `onlyMine` is derived from `currentUserModel.wasCustomer`, which arrives
+  /// asynchronously — so the shell can rebuild this page with the other value
+  /// after the first load. The two modes read different lists, so the switch
+  /// has to re-fetch or the screen sits on the wrong (usually empty) one.
+  @override
+  void didUpdateWidget(covariant MyRequestsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onlyMine != oldWidget.onlyMine) {
+      _filter = widget.onlyMine
+          ? _usersCubit.myAskedServicesFilter
+          : _usersCubit.askedServicesFilter;
+      _completed = false;
+      _error = null;
+      _loadMore(reset: true);
+    }
   }
 
   @override
@@ -91,7 +114,13 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
     _paginating = true;
     if (mounted) setState(() {});
     try {
-      await _usersCubit.paginateAllAskedServices(filter: _filter, reset: reset);
+      if (widget.onlyMine) {
+        await _usersCubit.paginateMyAskedServices(
+            filter: _filter, reset: reset);
+      } else {
+        await _usersCubit.paginateAllAskedServices(
+            filter: _filter, reset: reset);
+      }
     } finally {
       _paginating = false;
       if (mounted) setState(() {});
@@ -122,20 +151,30 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
       child: SafeArea(
         bottom: false,
         child: BlocBuilder<UsersCubit, UserStates>(
-          buildWhen: (previous, current) => current is CustomersAskedServices,
+          buildWhen: (previous, current) => widget.onlyMine
+              ? current is MyAskedServices
+              : current is CustomersAskedServices,
           builder: (context, states) {
-            List<AskedService> all = _usersCubit.askedServices;
-            if (states is CustomersAskedServices) {
-              all = states.askedServices;
+            // No client-side `customerPhone` filter any more: when `onlyMine`
+            // is set the query itself only ever returns this user's requests,
+            // so nothing paged in is thrown away and nothing of theirs can be
+            // pushed out of reach by other people's newer posts.
+            List<AskedService> requests = widget.onlyMine
+                ? _usersCubit.myAskedServices
+                : _usersCubit.askedServices;
+            if (widget.onlyMine && states is MyAskedServices) {
+              requests = states.askedServices;
+              _completed = states.completed;
+              _error = states.error;
+              _filter = states.filter;
+            } else if (!widget.onlyMine && states is CustomersAskedServices) {
+              requests = states.askedServices;
               _completed = states.completed;
               _error = states.error;
               _filter = states.filter;
             }
 
             final String? myPhone = _usersCubit.currentUserModel?.phone;
-            final List<AskedService> requests = widget.onlyMine
-                ? all.where((s) => s.customerPhone == myPhone).toList()
-                : all;
 
             return Column(
               children: [

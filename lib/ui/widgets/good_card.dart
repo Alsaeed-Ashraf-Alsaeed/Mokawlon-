@@ -48,18 +48,30 @@ class GoodCard extends StatelessWidget {
         ),
         // An explicit height: a list item is laid out with an unbounded height,
         // so a Row that stretches its children has nothing to stretch to and
-        // collapses the card to nothing.
-        height: 122.w,
+        // collapses the card to nothing. A uniform height is also what makes a
+        // listing scannable, so this stays fixed rather than growing per card.
+        //
+        // It must be measured in the same unit as everything stacked inside it.
+        // This was 122.w while the padding and gaps below were `.h`: ScreenUtil
+        // scales those by the display's height ratio and `.w` by its width
+        // ratio, so on anything taller than the 400x800 design the contents grew
+        // faster than the box holding them. A name that wrapped to a second line
+        // then overflowed — the marketplace list painted the yellow-and-black
+        // stripe over the seller row, "BOTTOM OVERFLOWED BY 1.7 PIXELS".
+        //
+        // The value covers the worst case the card can actually produce: a
+        // two-line name (`maxLines: 2`), the price chip, and the seller row.
+        height: 138.w,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: 118.w,
-              height: 122.w,
+              height: 138.w,
               child: RemoteImage(
                 url: good.imagesUrl,
                 width: 118.w,
-                height: 118.w,
+                height: 138.w,
                 // Neutral, not the page's green: a green placeholder made the
                 // image area read as background showing through the card.
                 backgroundColor: Colors.grey.shade200,
@@ -67,7 +79,8 @@ class GoodCard extends StatelessWidget {
             ),
             Expanded(
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+                // `.w` throughout, to stay in step with the card's height above.
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.w),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -91,9 +104,9 @@ class GoodCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    SizedBox(height: 6.h),
+                    SizedBox(height: 6.w),
                     _priceLine(),
-                    SizedBox(height: 6.h),
+                    SizedBox(height: 6.w),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
@@ -158,7 +171,7 @@ class GoodCard extends StatelessWidget {
     return Align(
       alignment: AlignmentDirectional.centerEnd,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
         decoration: BoxDecoration(
           color: MyStyles.c1,
           borderRadius: BorderRadius.circular(8.r),

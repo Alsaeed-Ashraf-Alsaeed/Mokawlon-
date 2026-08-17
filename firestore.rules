@@ -60,6 +60,32 @@ service cloud.firestore {
               && request.resource.data[field] <= resource.data[field] + 1);
     }
 
+    // ------------------------------------------------------ collection groups
+    //
+    // The home feed runs `collectionGroup('askedServices')` and the materials
+    // marketplace runs `collectionGroup('goods')`. Firestore does NOT match
+    // those against the nested `match /users/{phone}/askedServices/{id}` and
+    // `.../goods/{id}` blocks below — a collection group query is authorised
+    // only by a rule whose path begins with a recursive wildcard, because the
+    // query is not rooted at any one user document.
+    //
+    // Without these two rules both screens fail with `permission-denied` for
+    // every user, signed in or not, and render empty. That is the same shape of
+    // failure a missing composite index already caused on the chat tab, and it
+    // is invisible until the rules are actually deployed. Verified against the
+    // emulator: removing either block turns the corresponding screen empty.
+    //
+    // Read-only on purpose. Every write still goes through the specific
+    // `users/{phone}/...` paths below, which is where the shape checks live —
+    // a recursive wildcard granting writes would bypass all of them.
+    match /{path=**}/askedServices/{serviceDate} {
+      allow read: if true;
+    }
+
+    match /{path=**}/goods/{goodDate} {
+      allow read: if true;
+    }
+
     // ------------------------------------------------------------------ users
     //
     // The whole directory is public to read: browsing contractors is the point
@@ -124,6 +150,32 @@ service cloud.firestore {
 
           allow delete: if true;
         }
+
+        // --------------------------------------------- staged payment plan
+        //
+        // One document per project, at the fixed id 'agreement': the stages
+        // the customer and the approved contractor agreed on, and how far each
+        // one has got. No money moves through the app — this is a shared
+        // record, and its whole protection is that both parties read the same
+        // document, so neither can change it without the other seeing.
+        //
+        // Without Firebase Auth these rules cannot tell the customer from the
+        // contractor from a stranger, so they do what the rest of this file
+        // does: bound the shape, and stop anyone turning it into a dumping
+        // ground. `stages` is capped at 30 entries so a caller cannot push an
+        // unbounded list into a document the client renders as a list of cards.
+        match /plan/{planId} {
+          allow read: if true;
+
+          allow create, update: if sizeOk()
+                                && planId == 'agreement'
+                                && request.resource.data.stages is list
+                                && request.resource.data.stages.size() <= 30
+                                && isString('contractorPhone', 20)
+                                && isString('contractorName', 120);
+
+          allow delete: if true;
+        }
       }
 
       // ------------------------------------------------------------- goods
@@ -153,6 +205,73 @@ service cloud.firestore {
                       && isString('body', 1000);
         allow update, delete: if true;
       }
+
+      // ------------------------------------------------------ push tokens
+      //
+      // One document per device, keyed by the FCM registration token, written
+      // by PushService when a user signs in and deleted when they sign out.
+      //
+      // Reading is denied outright — and this is the one collection in the file
+      // where that costs nothing, because no client ever needs to read it. Only
+      // `onNotificationCreated` and `onChatMessageCreated` read these, through
+      // the Admin SDK, which bypasses rules entirely. Leaving them readable
+      // would hand anyone who knows a phone number the tokens needed to target
+      // that user's devices directly.
+      //
+      // Writes stay open like the rest of this file: without Firebase Auth
+      // there is no way to prove the writer is the owner of {phone}. The damage
+      // is bounded to shape and size — a caller can register a junk token,
+      // which FCM rejects and the server then prunes on the next send.
+      match /fcmTokens/{tokenId} {
+        allow read: if false;
+
+        allow create, update: if sizeOk()
+                              && request.resource.data.token is string
+                              && request.resource.data.token.size() <= 4096
+                              && isString('platform', 20);
+
+        // Sign-out has to be able to retire a device.
+        allow delete: if true;
+      }
+
+      // The owner's Guideline 1.2 block list, mirrored so it follows them to a
+      // new device. Read is open like the rest of `users/{phone}` — it holds
+      // nothing but phone numbers this user has hidden from their own feed, and
+      // the client needs to read its own list back at sign-in. Without Auth
+      // there is no way to scope that read to the owner alone.
+      match /blocked/{blockedPhone} {
+        allow read: if true;
+
+        allow create, update: if sizeOk() && looksLikePhone(blockedPhone);
+
+        // Unblocking is a first-class action, so delete stays open.
+        allow delete: if true;
+      }
+    }
+
+    // ---------------------------------------------------------------- reports
+    //
+    // App Store Guideline 1.2 content reports, read by moderators out of band.
+    //
+    // Write-only from the app: a client may file a report and may never read,
+    // edit, or delete one. That asymmetry is the point — reports are the one
+    // thing in this database an abusive user would most want to erase, and
+    // unlike everything else here the app never needs to read them back.
+    // `status` is left to whatever triages them.
+    match /reports/{reportId} {
+      allow read: if false;
+
+      allow create: if sizeOk()
+                    && looksLikePhone(request.resource.data.reportedPhone)
+                    && isString('reporterPhone', 20)
+                    && isString('kind', 40)
+                    && isString('reason', 40)
+                    && isString('details', 500)
+                    && isString('contentId', 200)
+                    && isString('contentSummary', 1000)
+                    && request.resource.data.status == 'pending';
+
+      allow update, delete: if false;
     }
 
     // ------------------------------------------------------------------ chats

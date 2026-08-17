@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -6,7 +8,9 @@ import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
@@ -40,6 +44,50 @@ void main() async {
 
   await setUserPhone();
 
+  // Before the first feed is built: every list filters blocked authors out as
+  // it maps documents to models, and that check has to be synchronous. Loading
+  // it late would render a blocked user's card and then remove it.
+  await BlockedUsers.instance.load();
+  if (userPhone != null) {
+    // Not awaited: this only adds blocks made on the user's *other* devices,
+    // and a slow network must not hold up the first frame.
+    unawaited(BlockedUsers.instance.syncFromServer(userPhone!));
+  }
+
+  // Before the first frame, and before sign-in: a push that *launched* the app
+  // is readable exactly once, from `getInitialMessage`, and it is gone by the
+  // time any screen could ask for it. Registering this user's device token is a
+  // separate step and happens once the home shell knows who they are.
+  //
+  // Never allowed to block startup — push failing must not cost a launch.
+  //
+  // The try/catch alone did not achieve that, and on iOS it cost every launch:
+  //
+  // `getInitialMessage` does not complete until firebase_messaging's iOS plugin
+  // sets `_initialNotificationGathered`, which it does only from its
+  // `UIApplicationDidFinishLaunchingNotification` observer. Flutter's UIScene
+  // migration registers plugins from `didInitializeImplicitFlutterEngine`,
+  // which runs *after* that notification has already been posted — so with
+  // firebase_messaging 14.7.10 the observer is installed too late, the flag is
+  // never set, and the returned Future never completes. A hang is not an
+  // exception, so nothing below ever ran and the app sat on the launch image
+  // forever. Verified on the iOS 26 simulator.
+  //
+  // The timeout bounds it. Everything except the launch-tap lookup is already
+  // wired by the time `initialize` reaches that call, so the only thing given
+  // up in the timeout case is routing a notification that *launched* the app —
+  // which is strictly better than not launching.
+  try {
+    await PushService.instance
+        .initialize()
+        .timeout(const Duration(seconds: 5));
+  } on TimeoutException {
+    debugPrint('Push initialisation timed out; starting without it.');
+  } catch (e, s) {
+    debugPrint('Push initialisation failed: $e');
+    debugPrintStack(stackTrace: s);
+  }
+
   // DevicePreview was wrapping the app with `enabled: false` — it did nothing
   // at runtime but shipped a debug tool inside every release build.
   runApp(Phoenix(child: const MyApp()));
@@ -62,6 +110,11 @@ class MyApp extends StatelessWidget {
                   create: (ctx) => NotificationsCubit()),
             ],
             child: MaterialApp(
+              // Owned by PushService: a notification tap has to be able to
+              // navigate when no screen of ours is mounted. It sits inside the
+              // MultiBlocProvider above, so routing a tap can still reach the
+              // app-wide cubits.
+              navigatorKey: PushService.instance.navigatorKey,
               debugShowCheckedModeBanner: false,
               title: 'مقاولون',
               theme: ThemeData(

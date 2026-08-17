@@ -1,60 +1,86 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict>
-	<key>CFBundleDevelopmentRegion</key>
-	<string>ar</string>
-	<key>CFBundleLocalizations</key>
-	<array>
+	<dict>
+		<key>CADisableMinimumFrameDurationOnPhone</key>
+		<true/>
+		<key>CFBundleDevelopmentRegion</key>
 		<string>ar</string>
-		<string>en</string>
-	</array>
-	<key>CFBundleDisplayName</key>
-	<string>مقاولون</string>
-	<key>CFBundleExecutable</key>
-	<string>$(EXECUTABLE_NAME)</string>
-	<key>CFBundleIdentifier</key>
-	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string>mokawlon</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>$(FLUTTER_BUILD_NAME)</string>
-	<key>CFBundleSignature</key>
-	<string>????</string>
-	<key>CFBundleVersion</key>
-	<string>$(FLUTTER_BUILD_NUMBER)</string>
-	<key>LSRequiresIPhoneOS</key>
-	<true/>
-	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen</string>
-	<key>UIMainStoryboardFile</key>
-	<string>Main</string>
-	<key>UISupportedInterfaceOrientations</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>CADisableMinimumFrameDurationOnPhone</key>
-	<true/>
-	<key>UIApplicationSupportsIndirectInputEvents</key>
-	<true/>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
-	<key>NSCameraUsageDescription</key>
-	<string>يستخدم مقاولون الكاميرا لتصوير أعمالك ومشاريعك المنجزة مباشرةً وإضافتها إلى ملفك الشخصي، ليتمكن العملاء من رؤية جودة عملك قبل التواصل معك.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>يحتاج مقاولون إلى الوصول إلى صورك لتختار صورة ملفك الشخصي وصور مشاريعك السابقة التي تُعرض للعملاء في إعلانك داخل التطبيق.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>يتيح لك مقاولون حفظ صور المشاريع والإعلانات في ألبوم الصور على جهازك، لترجع إليها أو تشاركها مع عملائك لاحقًا.</string>
-	<key>LSApplicationQueriesSchemes</key>
-	<array>
-		<string>tel</string>
-		<string>whatsapp</string>
-	</array>
-</dict>
+		<key>CFBundleDisplayName</key>
+		<string>مقاولون</string>
+		<key>CFBundleExecutable</key>
+		<string>$(EXECUTABLE_NAME)</string>
+		<key>CFBundleIdentifier</key>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<key>CFBundleInfoDictionaryVersion</key>
+		<string>6.0</string>
+		<key>CFBundleLocalizations</key>
+		<array>
+			<string>ar</string>
+			<string>en</string>
+		</array>
+		<key>CFBundleName</key>
+		<string>mokawlon</string>
+		<key>CFBundlePackageType</key>
+		<string>APPL</string>
+		<key>CFBundleShortVersionString</key>
+		<string>$(FLUTTER_BUILD_NAME)</string>
+		<key>CFBundleSignature</key>
+		<string>????</string>
+		<key>CFBundleVersion</key>
+		<string>$(FLUTTER_BUILD_NUMBER)</string>
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false/>
+		<key>LSApplicationQueriesSchemes</key>
+		<array>
+			<string>tel</string>
+			<string>whatsapp</string>
+		</array>
+		<key>LSRequiresIPhoneOS</key>
+		<true/>
+		<key>NSCameraUsageDescription</key>
+		<string>يستخدم مقاولون الكاميرا لتصوير أعمالك ومشاريعك المنجزة مباشرةً وإضافتها إلى ملفك الشخصي، ليتمكن العملاء من رؤية جودة عملك قبل التواصل معك.</string>
+		<key>NSPhotoLibraryAddUsageDescription</key>
+		<string>يتيح لك مقاولون حفظ صور المشاريع والإعلانات في ألبوم الصور على جهازك، لترجع إليها أو تشاركها مع عملائك لاحقًا.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>يحتاج مقاولون إلى الوصول إلى صورك لتختار صورة ملفك الشخصي وصور مشاريعك السابقة التي تُعرض للعملاء في إعلانك داخل التطبيق.</string>
+		<key>UIApplicationSceneManifest</key>
+		<dict>
+			<key>UIApplicationSupportsMultipleScenes</key>
+			<false/>
+			<key>UISceneConfigurations</key>
+			<dict>
+				<key>UIWindowSceneSessionRoleApplication</key>
+				<array>
+					<dict>
+						<key>UISceneClassName</key>
+						<string>UIWindowScene</string>
+						<key>UISceneConfigurationName</key>
+						<string>flutter</string>
+						<key>UISceneDelegateClassName</key>
+						<string>FlutterSceneDelegate</string>
+						<key>UISceneStoryboardFile</key>
+						<string>Main</string>
+					</dict>
+				</array>
+			</dict>
+		</dict>
+		<key>UIApplicationSupportsIndirectInputEvents</key>
+		<true/>
+		<key>UILaunchStoryboardName</key>
+		<string>LaunchScreen</string>
+		<key>UIMainStoryboardFile</key>
+		<string>Main</string>
+		<!-- Portrait only. Every screen is laid out against ScreenUtil's 400x800
+	     design size and the app never calls SystemChrome.setPreferredOrientations,
+	     so landscape renders a stretched, clipped RTL layout. Android has shipped
+	     without an orientation lock; this pins iOS to the orientation the UI was
+	     actually designed for rather than reproducing that. -->
+		<key>UISupportedInterfaceOrientations</key>
+		<array>
+			<string>UIInterfaceOrientationPortrait</string>
+		</array>
+		<key>UIStatusBarHidden</key>
+		<false/>
+	</dict>
 </plist>

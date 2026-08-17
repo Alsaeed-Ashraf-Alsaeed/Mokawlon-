@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/web_services/users_firestore/Users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -9,6 +10,8 @@ import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/ui/pages/blocked_accounts_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/home/commission_panel.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
@@ -236,6 +239,12 @@ class _ProfilePageState extends State<ProfilePage> {
           onTap: _contactSupport,
         ),
         ProfileTile(
+          title: 'الحسابات المحظورة',
+          value: 'إدارة من حظرتهم',
+          icon: Icons.block,
+          onTap: _openBlockedAccounts,
+        ),
+        ProfileTile(
           title: isGuestUser ? 'تسجيل الدخول' : 'تسجيل الخروج',
           icon: Icons.power_settings_new,
           destructive: !isGuestUser,
@@ -256,6 +265,16 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   // ----------------------------------------------------------------- flows
+
+  /// Reachable for guests too: browsing is possible without an account, so the
+  /// block list has to be manageable without one.
+  void _openBlockedAccounts() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const BlockedAccountsPage(),
+      ),
+    );
+  }
 
   Future<void> _updateProfileImage() async {
     if (!_isSignedIn) {
@@ -376,17 +395,14 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _contactSupport() async {
-    bool launched = false;
-    try {
-      launched = await launchUrl(
-        Uri.parse('whatsapp://send?phone=+966559020008'),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (e) {
-      launched = false;
-    }
-    if (!mounted || launched) return;
-    showAlertToast('تعذر فتح الواتساب على هذا الجهاز', context);
+    await openExternalUri(
+      context,
+      whatsAppUri(
+        phone: Moderators.phones.first,
+        message: 'مرحبا، أحتاج مساعدة بخصوص تطبيق مقاولون',
+      ),
+      failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
+    );
   }
 
   void _requireSignIn() {
@@ -395,6 +411,12 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _signOut() async {
     setState(() => isSigningOut = true);
+
+    // Retire this device's push token before the identity behind it is gone.
+    // Without it the next person to sign in on this phone keeps receiving the
+    // previous user's notifications — a privacy leak, not a stale badge.
+    await PushService.instance.unbind();
+
     final SharedPreferences pref = await SharedPreferences.getInstance();
     await pref.remove('phone');
 
@@ -424,6 +446,12 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!confirmed || !mounted) return;
 
     setState(() => isDeletingAccount = true);
+
+    // Before the account document goes: `deleteUser` removes the user's
+    // subcollections, so retiring the token first keeps this device from being
+    // left registered against an account that no longer exists.
+    await PushService.instance.unbind();
+
     try {
       await UsersFirestore().deleteUser(user.phone);
     } catch (e) {

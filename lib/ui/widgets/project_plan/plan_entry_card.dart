@@ -1,0 +1,101 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/asked_service_model.dart';
+import '../../../main.dart';
+import '../../../styles/app_theme.dart';
+import '../../pages/project_plan_page.dart';
+
+/// The door into the payment schedule, shown on a project once the customer has
+/// approved a contractor.
+///
+/// Costs **zero** extra Firestore reads: it is drawn from the application list
+/// the project page has already fetched and paid for, and the plan document
+/// itself is not touched until somebody taps through.
+///
+/// Deliberately not shown before approval — until then there is no second party
+/// to agree with, and offering the customer a payment schedule against nobody
+/// would be an invitation to draft something they then have to redo.
+class PlanEntryCard extends StatelessWidget {
+  const PlanEntryCard({
+    Key? key,
+    required this.askedService,
+    required this.contractorPhone,
+    required this.contractorName,
+  }) : super(key: key);
+
+  final AskedService askedService;
+  final String contractorPhone;
+  final String contractorName;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: EdgeInsets.only(top: 14.h),
+      decoration: AppTheme.cardDecoration,
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ProjectPlanPage(
+                  customerPhone: askedService.customerPhone,
+                  serviceDate: askedService.date,
+                  contractorPhone: contractorPhone,
+                  contractorName: contractorName,
+                  // Guests have no identity to act with, so they arrive with an
+                  // empty phone and the page renders read-only. Never
+                  // force-unwrapped: `userPhone` is null until sign-in.
+                  viewerPhone: isGuestUser ? '' : (userPhone ?? ''),
+                ),
+              ),
+            );
+          },
+          child: Padding(
+            padding: EdgeInsets.all(14.r),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 40.r,
+                  height: 40.r,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppTheme.tint,
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                  child: Icon(Icons.receipt_long_outlined,
+                      size: 21.r, color: AppTheme.accent),
+                ),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'مراحل المشروع والدفعات',
+                        textAlign: TextAlign.right,
+                        style: AppTheme.title.copyWith(fontSize: 14.r),
+                      ),
+                      SizedBox(height: 3.h),
+                      Text(
+                        'اتفقا على المراحل والمبالغ، وتابعا التنفيذ والسداد',
+                        textAlign: TextAlign.right,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.caption,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_left, size: 22.r, color: AppTheme.accent),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

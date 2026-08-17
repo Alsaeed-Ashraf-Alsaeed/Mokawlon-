@@ -57,6 +57,29 @@ class UsersFirestore {
   static const List<String> _userSubcollections = <String>[
     'goods',
     'askedServices',
+    // Firestore keeps a subcollection alive after its parent document is
+    // deleted, so anything omitted here outlives the account forever.
+    //
+    // `fcmTokens` matters most: a token left on file is a device that keeps
+    // being pushed to for an account that no longer exists. `notifications`
+    // was already being orphaned before push existed — an inbox nobody can
+    // open, still readable by anyone who knows the phone number.
+    'notifications',
+    'fcmTokens',
+    // Guideline 1.2's block list. Local-first, but the mirrored copy is still
+    // this user's data and has to go with the account.
+    'blocked',
+  ];
+
+  /// Subcollections hanging off each `askedServices/{date}` document.
+  ///
+  /// A second level Firestore will not cascade either. Deleting the request
+  /// document left every contractor's application underneath it live, keyed by
+  /// the contractor's phone — other people's personal data, surviving inside a
+  /// deleted account's subtree with no document above it to find them by.
+  static const List<String> _askedServiceSubcollections = <String>[
+    'applications',
+    'plan',
   ];
 
   /// The signed-in user's phone, or a clear failure for guests.
@@ -392,6 +415,57 @@ class UsersFirestore {
     }).toList();
   }
 
+  /// One page of **this user's own** requests, newest first.
+  ///
+  /// Reads `users/{phone}/askedServices` directly rather than paging the
+  /// `collectionGroup` and filtering by `customerPhone` on the client, which is
+  /// what "طلباتي" used to do. That was wrong in two ways at once: it billed a
+  /// page of every customer's requests to surface at most a handful of the
+  /// caller's own, and — because the screen stops paging as soon as a page
+  /// yields nothing to show — a customer whose newest request had fallen out of
+  /// the newest [pageSize] platform-wide was told they had no requests at all.
+  ///
+  /// The `date` descending index this needs at collection scope is already
+  /// declared in `firestore.indexes.json` (`askedServices.date`, DESCENDING,
+  /// COLLECTION).
+  ///
+  /// [filter] is applied client-side for the same reason as in
+  /// [paginateAskedServices]: documents written before the `isOpen` field
+  /// existed do not match a server-side equality on it. The waste is bounded
+  /// here — these are only ever the caller's own documents.
+  ///
+  /// Returns `null` only on a genuine end-of-data; an empty non-null list means
+  /// the page held nothing matching the filter, so keep paging.
+  Future<List<DocumentSnapshot>?> paginateMyAskedServices({
+    required String phone,
+    bool reset = false,
+    AskedServiceFilter filter = AskedServiceFilter.all,
+  }) async {
+    if (phone.isEmpty) return null;
+
+    // Keyed by phone so switching account cannot resume from the previous
+    // user's cursor. All three filters share one cursor, as above.
+    final List<DocumentSnapshot>? page = await _paginate(
+      cursorKey: 'myAskedServices|$phone',
+      reset: reset,
+      buildQuery: () => dB
+          .collection('users')
+          .doc(phone)
+          .collection('askedServices')
+          .orderBy('date', descending: true),
+    );
+
+    if (page == null) return null;
+    if (filter == AskedServiceFilter.all) return page;
+
+    return page.where((DocumentSnapshot doc) {
+      final Object? data = doc.data();
+      final bool isOpen =
+          data is Map ? asBool(data['isOpen'], fallback: true) : true;
+      return filter.matches(isOpen);
+    }).toList();
+  }
+
   /// Opens or closes one asked service.
   ///
   /// Written with `merge: true` so a legacy document that has never carried the
@@ -570,11 +644,35 @@ class UsersFirestore {
     final DocumentReference<Map<String, dynamic>> userRef =
         dB.collection('users').doc(phoneNumber);
 
+    // Two levels down first: once the askedServices documents are gone there is
+    // no way left to enumerate what was hanging underneath them.
+    await _deleteAskedServiceSubcollections(userRef);
+
     for (final String subcollection in _userSubcollections) {
       await _deleteCollection(userRef.collection(subcollection));
     }
 
     await userRef.delete();
+  }
+
+  /// Clears `applications` and `plan` out of every one of this user's requests.
+  ///
+  /// Runs before the requests themselves are deleted, because a Firestore
+  /// subcollection is only reachable through its parent's path — delete the
+  /// parent first and these documents are still billed, still there, and no
+  /// longer discoverable by any query this app can make.
+  Future<void> _deleteAskedServiceSubcollections(
+    DocumentReference<Map<String, dynamic>> userRef,
+  ) async {
+    final QuerySnapshot<Map<String, dynamic>> services =
+        await userRef.collection('askedServices').get();
+
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> service
+        in services.docs) {
+      for (final String subcollection in _askedServiceSubcollections) {
+        await _deleteCollection(service.reference.collection(subcollection));
+      }
+    }
   }
 
   /// Deletes every document in [collection] in batches.

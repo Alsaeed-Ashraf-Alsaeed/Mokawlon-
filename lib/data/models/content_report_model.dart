@@ -1,0 +1,118 @@
+/// One user's report of another user's content.
+///
+/// Exists to satisfy App Store Review Guideline 1.2, which requires a
+/// marketplace carrying user-generated content to give users a way to flag
+/// objectionable material. Reports are written to the top-level `reports`
+/// collection and read by the moderators listed in `Moderators`.
+///
+/// The app has no Firebase Auth, so [reporterPhone] is the phone this device
+/// has in SharedPreferences and is self-asserted like every other identity in
+/// this codebase. It is recorded so a moderator can follow up, not trusted.
+library;
+
+/// What the reporter says is wrong with the content.
+///
+/// The wire value is the enum name, so these must not be renamed without a
+/// migration — existing report documents would stop mapping back.
+enum ReportReason {
+  spam,
+  offensive,
+  scam,
+  prohibitedGoods,
+  impersonation,
+  other,
+}
+
+extension ReportReasonLabel on ReportReason {
+  /// The Arabic label shown in the report sheet.
+  String get label {
+    switch (this) {
+      case ReportReason.spam:
+        return 'محتوى مكرر أو إعلان مزعج';
+      case ReportReason.offensive:
+        return 'محتوى مسيء أو غير لائق';
+      case ReportReason.scam:
+        return 'محاولة نصب أو احتيال';
+      case ReportReason.prohibitedGoods:
+        return 'سلعة أو خدمة ممنوعة';
+      case ReportReason.impersonation:
+        return 'انتحال شخصية أو حساب مزيف';
+      case ReportReason.other:
+        return 'سبب آخر';
+    }
+  }
+}
+
+/// The kind of thing being reported, so a moderator can find it again.
+enum ReportedContentKind { profile, good, askedService, chatMessage, comment }
+
+extension ReportedContentKindLabel on ReportedContentKind {
+  String get label {
+    switch (this) {
+      case ReportedContentKind.profile:
+        return 'حساب';
+      case ReportedContentKind.good:
+        return 'سلعة';
+      case ReportedContentKind.askedService:
+        return 'طلب خدمة';
+      case ReportedContentKind.chatMessage:
+        return 'محادثة';
+      case ReportedContentKind.comment:
+        return 'تعليق';
+    }
+  }
+}
+
+class ContentReport {
+  ContentReport({
+    required this.reporterPhone,
+    required this.reportedPhone,
+    required this.kind,
+    required this.reason,
+    required this.details,
+    required this.contentId,
+    required this.contentSummary,
+    required this.createdAt,
+    this.status = 'pending',
+  });
+
+  /// Who filed it. Empty for a guest — guests can browse, so they can report.
+  final String reporterPhone;
+
+  /// Whose content it is. This is what [BlockedUsers] blocks on.
+  final String reportedPhone;
+
+  final ReportedContentKind kind;
+  final ReportReason reason;
+
+  /// Free text the reporter typed. May be empty.
+  final String details;
+
+  /// Document id / date key of the reported item, so a moderator can locate it.
+  /// Empty when the whole account is being reported.
+  final String contentId;
+
+  /// A short excerpt of the reported content, captured at report time.
+  ///
+  /// Kept because the author can delete the content the moment it is reported,
+  /// which would otherwise leave the moderator with nothing to judge.
+  final String contentSummary;
+
+  final DateTime createdAt;
+
+  /// `pending` until a moderator resolves it. Nothing in the app writes any
+  /// other value yet; it exists so triage has somewhere to record a decision.
+  final String status;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'reporterPhone': reporterPhone,
+        'reportedPhone': reportedPhone,
+        'kind': kind.name,
+        'reason': reason.name,
+        'details': details,
+        'contentId': contentId,
+        'contentSummary': contentSummary,
+        'createdAt': createdAt.toIso8601String(),
+        'status': status,
+      };
+}

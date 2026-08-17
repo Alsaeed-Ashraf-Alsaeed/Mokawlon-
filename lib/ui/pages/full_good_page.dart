@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/good_model.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../main.dart';
+import '../../shared.dart';
 import '../../styles/my_style.dart';
+import '../widgets/moderation/moderation_menu.dart';
 
 /// One product, in full.
 ///
@@ -43,7 +50,7 @@ class FullGoodPage extends StatelessWidget {
                 ),
               ),
             ),
-            if (!isGuestUser) _contactBar(context),
+            if (!isGuestUser) _GoodContactBar(good: good),
           ],
         ),
       ),
@@ -80,9 +87,33 @@ class FullGoodPage extends StatelessWidget {
             ),
           ),
         ),
+        // Report/block, mirroring the back button on the other side. This page
+        // has no AppBar, so the Guideline 1.2 actions get the same floating
+        // treatment rather than a bar added just to hold them.
+        PositionedDirectional(
+          top: 10.h,
+          end: 8.w,
+          // radius 24 (48pt across), not the back button's 20: a
+          // PopupMenuButton carries a 48pt minimum tap target and overflows a
+          // smaller parent.
+          child: CircleAvatar(
+            radius: 24.r,
+            backgroundColor: Colors.black.withOpacity(0.45),
+            child: ModerationMenu(
+              authorPhone: good.phone,
+              authorName: good.user,
+              kind: ReportedContentKind.good,
+              contentId: good.date,
+              contentSummary: '${good.name} — ${good.comment}',
+              onBlocked: () => Navigator.of(context).maybePop(),
+            ),
+          ),
+        ),
         if (good.wasLargeEquipment)
           PositionedDirectional(
-            top: 14.h,
+            // Cleared below the moderation button, which now occupies the
+            // top-end corner.
+            top: 58.h,
             end: 14.w,
             child: Container(
               padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
@@ -245,9 +276,65 @@ class FullGoodPage extends StatelessWidget {
     );
   }
 
-  /// Pinned to the bottom: on the old page these buttons sat below a fixed
-  /// details block and were unreachable on shorter screens.
-  Widget _contactBar(BuildContext context) {
+}
+
+/// The pinned contact actions, and the notification they raise.
+///
+/// Split out of [FullGoodPage] — which is stateless — because "has this visit
+/// already told the seller?" is state, and without it a buyer who taps call and
+/// then WhatsApp would ping the seller twice for one approach.
+class _GoodContactBar extends StatefulWidget {
+  const _GoodContactBar({required this.good});
+
+  final GoodModel good;
+
+  @override
+  State<_GoodContactBar> createState() => _GoodContactBarState();
+}
+
+class _GoodContactBarState extends State<_GoodContactBar> {
+  bool _announced = false;
+
+  GoodModel get good => widget.good;
+
+  /// Tells the seller that somebody opened a contact channel about this good.
+  ///
+  /// This is the event `NotificationType.goodInterest` was defined for and
+  /// which nothing ever raised — a seller had no way at all to learn that a
+  /// buyer had reached out through the app.
+  ///
+  /// Fire-and-forget: opening the dialler must not wait on a Firestore write.
+  void _announceInterest() {
+    if (_announced || isGuestUser) return;
+
+    final UsersCubit usersCubit = context.read<UsersCubit>();
+    final UserModel? me = usersCubit.currentUserModel;
+    if (me == null) return;
+
+    // A seller browsing their own listing is not a lead.
+    if (good.phone.isEmpty || good.phone == me.phone) return;
+
+    _announced = true;
+    context.read<NotificationsCubit>().sendEvent(
+          recipientPhone: good.phone,
+          event: NotificationEvents.goodInterest(
+            interestedName: me.name,
+            interestedPhone: me.phone,
+            goodName: good.name,
+            ownerPhone: good.phone,
+            goodDate: good.date,
+          ),
+        );
+  }
+
+  /// Announces the lead, then opens the external app.
+  void _contact(Uri uri, String failureMessage) {
+    _announceInterest();
+    openExternalUri(context, uri, failureMessage: failureMessage);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: EdgeInsets.fromLTRB(
         14.w,
@@ -271,7 +358,10 @@ class FullGoodPage extends StatelessWidget {
             child: SizedBox(
               height: 48.h,
               child: OutlinedButton.icon(
-                onPressed: () => launchUrl(Uri.parse('tel:${good.phone}')),
+                onPressed: () => _contact(
+                  Uri.parse('tel:${good.phone}'),
+                  'تعذر فتح تطبيق الهاتف على هذا الجهاز',
+                ),
                 icon: Icon(Icons.phone, size: 18.r, color: MyStyles.c2),
                 label: Text(
                   'اتصال',
@@ -295,9 +385,13 @@ class FullGoodPage extends StatelessWidget {
             child: SizedBox(
               height: 48.h,
               child: ElevatedButton.icon(
-                onPressed: () => launchUrl(
-                  Uri.parse(
-                      'whatsapp://send?phone=${good.phone}&text=مرحبا، أتواصل معك بخصوص ${good.name} عبر منصة مقاولون'),
+                onPressed: () => _contact(
+                  whatsAppUri(
+                    phone: good.phone,
+                    message:
+                        'مرحبا، أتواصل معك بخصوص ${good.name} عبر منصة مقاولون',
+                  ),
+                  'تعذر فتح الواتساب على هذا الجهاز',
                 ),
                 icon: Icon(Icons.chat, size: 18.r, color: Colors.white),
                 label: Text(

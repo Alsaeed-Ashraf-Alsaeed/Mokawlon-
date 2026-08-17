@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
@@ -235,6 +236,7 @@ class NotificationsFirestore {
     required String body,
     String? targetId,
     String? targetType,
+    String? actorPhone,
   }) async {
     final DocumentReference<Map<String, dynamic>> ref =
         _inbox(recipientPhone).doc();
@@ -248,6 +250,7 @@ class NotificationsFirestore {
       createdAt: DateTime.now(),
       targetId: targetId,
       targetType: targetType,
+      actorPhone: actorPhone,
     );
 
     final Map<String, dynamic> data = model.toJson();
@@ -255,6 +258,82 @@ class NotificationsFirestore {
     await ref.set(data);
 
     return model;
+  }
+
+  /// [create], addressed by a [NotificationEvent] from the catalogue.
+  ///
+  /// Prefer this over [create] everywhere: it keeps the copy for an event in
+  /// `NotificationEvents` instead of at the call site.
+  Future<NotificationModel> createEvent({
+    required String recipientPhone,
+    required NotificationEvent event,
+  }) {
+    return create(
+      recipientPhone: recipientPhone,
+      type: event.type,
+      title: event.title,
+      body: event.body,
+      targetId: event.targetId,
+      targetType: event.targetType,
+      actorPhone: event.actorPhone,
+    );
+  }
+
+  /// Writes the same event into many inboxes in one batched commit.
+  ///
+  /// Used by the fan-outs where one action affects a group — a customer closing,
+  /// editing or deleting a request has to reach everyone who applied to it.
+  ///
+  /// Still one billed write per recipient (Firestore has no bulk-write
+  /// primitive), but a batch is a single round trip and applies atomically, so
+  /// half the applicants cannot be told a request closed while the rest hear
+  /// nothing. [recipients] is deduplicated and blank entries are dropped, so a
+  /// caller may pass a raw list straight from a query.
+  ///
+  /// Returns the number of inboxes actually written to.
+  Future<int> createEventForMany({
+    required Iterable<String> recipients,
+    required NotificationEvent event,
+    String? excludePhone,
+  }) async {
+    final Set<String> targets = <String>{
+      for (final String phone in recipients)
+        if (phone.trim().isNotEmpty) phone.trim(),
+    }..remove(excludePhone);
+
+    if (targets.isEmpty) return 0;
+
+    int written = 0;
+    final List<String> ordered = targets.toList(growable: false);
+
+    // Chunked for the same reason markAllAsRead is: Firestore hard-caps a batch
+    // at 500 operations.
+    for (int start = 0; start < ordered.length; start += _markAllBatchSize) {
+      final int end = (start + _markAllBatchSize).clamp(0, ordered.length);
+      final WriteBatch batch = dB.batch();
+
+      for (final String phone in ordered.sublist(start, end)) {
+        final DocumentReference<Map<String, dynamic>> ref = _inbox(phone).doc();
+        final Map<String, dynamic> data = NotificationModel(
+          id: ref.id,
+          type: event.type,
+          title: event.title,
+          body: event.body,
+          read: false,
+          createdAt: DateTime.now(),
+          targetId: event.targetId,
+          targetType: event.targetType,
+          actorPhone: event.actorPhone,
+        ).toJson();
+        data['createdAt'] = FieldValue.serverTimestamp();
+        batch.set(ref, data);
+      }
+
+      await batch.commit();
+      written += end - start;
+    }
+
+    return written;
   }
 
   /// Resolves a `good` deep link - exactly one document read, on tap only.

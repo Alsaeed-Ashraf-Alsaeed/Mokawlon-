@@ -19,7 +19,13 @@ class GoodsCarousel extends StatelessWidget {
   /// Optional call to action shown when nothing is on sale yet.
   final VoidCallback? onAddGood;
 
-  static double get _cardHeight => 130.h;
+  /// Matches `GoodCard`'s own height, in the same unit it uses.
+  ///
+  /// This row hands each card a tight height, so a value measured in `.h` while
+  /// the card measured itself in `.w` meant the two disagreed by the display's
+  /// aspect ratio — the carousel happened to be the roomier of the two here,
+  /// which is why the overflow only ever showed up in the vertical listing.
+  static double get _cardHeight => 138.w;
 
   @override
   Widget build(BuildContext context) {

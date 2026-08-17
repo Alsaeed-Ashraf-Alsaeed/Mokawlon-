@@ -6,6 +6,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/browse_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
@@ -61,6 +62,11 @@ class _HomePageState extends State<HomePage>
     usersCubit.paginateAllWorkersByRatings(true);
     if (!isGuestUser) {
       BlocProvider.of<NotificationsCubit>(context).start(widget.phone);
+      // Files this device's FCM token against the signed-in user, asking for
+      // notification permission first. Idempotent and never throws, so it is
+      // safe to run on every build of the shell; unawaited because nothing on
+      // this screen depends on its outcome.
+      PushService.instance.bind(widget.phone);
     }
     super.initState();
   }

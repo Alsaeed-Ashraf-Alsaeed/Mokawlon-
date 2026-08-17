@@ -5,8 +5,9 @@ import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
@@ -16,8 +17,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/models/project.dart';
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../data/models/content_report_model.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/remote_image.dart';
+import '../widgets/moderation/moderation_menu.dart';
 
 class EachWorkerPage extends StatefulWidget {
   EachWorkerPage({Key? key, required this.worker}) : super(key: key);
@@ -73,20 +76,50 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     setState(() {});
   }
 
-  /// `launchUrl` throws a `PlatformException` when no app can handle the URI
-  /// (WhatsApp not installed, an emulator with no dialer). It is asked first,
-  /// awaited, and any failure is shown as an Arabic toast instead of crashing.
-  Future<void> openExternal(Uri uri, String failureMessage) async {
-    bool launched = false;
-    try {
-      if (await canLaunchUrl(uri)) {
-        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-    } catch (_) {
-      launched = false;
-    }
-    if (!mounted) return;
-    if (!launched) showAlertToast(failureMessage, context);
+  /// Opens an external app, reporting failure as an Arabic toast.
+  ///
+  /// The `canLaunchUrl` pre-check this used to make was the reason the WhatsApp
+  /// and call buttons did nothing on modern Android: from API 30 that call
+  /// answers out of the manifest's `<queries>` list, which this app did not
+  /// have, so it returned false for WhatsApp on every phone that had WhatsApp
+  /// installed and the launch was skipped without ever being attempted.
+  Future<void> openExternal(Uri uri, String failureMessage) {
+    // Both contact buttons on this page (call and WhatsApp) come through here,
+    // so the contractor is told about a lead from one place rather than from
+    // each button.
+    notifyContacted();
+    return openExternalUri(context, uri, failureMessage: failureMessage);
+  }
+
+  /// Whether this visit has already announced itself to the contractor.
+  ///
+  /// Tapping call and then WhatsApp in the same visit is one lead, not two, and
+  /// a contractor who gets pinged twice for one customer stops reading the
+  /// notification. Scoped to the page instance on purpose: coming back days
+  /// later genuinely is a new approach, so it is not persisted the way
+  /// `registerAskedServiceView` persists a view.
+  bool _announcedContact = false;
+
+  /// Tells the contractor somebody opened a contact channel to them.
+  ///
+  /// Fire-and-forget, like the rating and comment notices below: opening the
+  /// dialler must not wait on a Firestore write, and must not fail if it fails.
+  void notifyContacted() {
+    if (_announcedContact || isGuestUser || isViewingSelf) return;
+
+    final UserModel? me = currentUser;
+    final String recipient = eachWorker?.phone ?? '';
+    if (me == null || recipient.isEmpty || recipient == me.phone) return;
+
+    _announcedContact = true;
+    notificationsCubit.sendEvent(
+      recipientPhone: recipient,
+      event: NotificationEvents.contractorContacted(
+        customerName: me.name,
+        customerPhone: me.phone,
+        workerPhone: recipient,
+      ),
+    );
   }
 
   String confession =
@@ -131,12 +164,29 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'ملف المقاول'),
+      appBar: AppTheme.appBar(
+        context,
+        'ملف المقاول',
+        actions: <Widget>[
+          ModerationMenu(
+            authorPhone: widget.worker.phone,
+            authorName: widget.worker.name,
+            kind: ReportedContentKind.profile,
+            contentId: widget.worker.phone,
+            contentSummary: widget.worker.aboutMe,
+            iconColor: Colors.black87,
+            // The profile being blocked is the one on screen, so staying here
+            // would leave the user looking at content they just hid.
+            onBlocked: () => Navigator.of(context).maybePop(),
+          ),
+        ],
+      ),
       body: ListView(
         controller: scrollController,
         padding: EdgeInsets.only(bottom: 24.h),
         children: [
           _profileHeader(),
+          if (canAssess) _rateToggle(),
           if (canAssess) buildRatingBar(),
           _aboutCard(),
           _servicesCard(),
@@ -570,8 +620,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                     return;
                   }
                   openExternal(
-                    Uri.parse(
-                        'whatsapp://send?phone=${eachWorker!.phone}&text=مرحبا، أتواصل معك عبر منصة مقاولون'),
+                    whatsAppUri(
+                      phone: eachWorker!.phone,
+                      message: 'مرحبا، أتواصل معك عبر منصة مقاولون',
+                    ),
                     'تعذر فتح واتساب',
                   );
                 },
@@ -625,6 +677,43 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           textAlign: TextAlign.end,
         ),
       ],
+    );
+  }
+
+  /// Opens and closes [buildRatingBar].
+  ///
+  /// Without this the rating panel was unreachable: `showRateBar` was declared
+  /// `false` and the only assignment to it anywhere was the `= false` that runs
+  /// *after* a rating is submitted, so the panel was permanently collapsed to
+  /// `0.h` and no customer could rate anybody.
+  Widget _rateToggle() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
+      child: SizedBox(
+        height: 44.h,
+        child: OutlinedButton.icon(
+          onPressed: () => setState(() => showRateBar = !showRateBar),
+          icon: Icon(
+            showRateBar ? Icons.expand_less : Icons.star_outline,
+            size: 18.r,
+            color: AppTheme.accent,
+          ),
+          label: Text(
+            showRateBar ? 'إخفاء التقييم' : 'قيم هذا المقاول',
+            style: TextStyle(
+              fontSize: 14.r,
+              color: AppTheme.accent,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            side: BorderSide(color: AppTheme.accent),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12.r),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -777,14 +866,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     final String recipient = eachWorker!.phone;
     if (recipient.isEmpty || recipient == rater.phone) return;
 
-    notificationsCubit.sendNotification(
+    notificationsCubit.sendEvent(
       recipientPhone: recipient,
-      type: NotificationType.newRating,
-      title: 'تقييم جديد',
-      body:
-          '${rater.name} قام بتقييمك بـ ${rateModel.rate.toStringAsFixed(1)} من 5',
-      targetId: recipient,
-      targetType: NotificationTarget.worker,
+      event: NotificationEvents.newRating(
+        raterName: rater.name,
+        raterPhone: rater.phone,
+        rate: rateModel.rate,
+        workerPhone: recipient,
+      ),
     );
   }
 
@@ -794,35 +883,42 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     final String recipient = eachWorker!.phone;
     if (recipient.isEmpty || recipient == commenter.phone) return;
 
-    final String excerpt = commentBody.length > 60
-        ? '${commentBody.substring(0, 60)}...'
-        : commentBody;
-
-    notificationsCubit.sendNotification(
+    notificationsCubit.sendEvent(
       recipientPhone: recipient,
-      type: NotificationType.newComment,
-      title: 'تعليق جديد',
-      body: '${commenter.name}: $excerpt',
-      targetId: recipient,
-      targetType: NotificationTarget.worker,
+      event: NotificationEvents.newComment(
+        commenterName: commenter.name,
+        commenterPhone: commenter.phone,
+        comment: commentBody,
+        workerPhone: recipient,
+      ),
     );
   }
 
+  /// Recomputes the local average after a rating is stored.
+  ///
+  /// Every value goes through [asDouble] and entries that are not rating maps
+  /// are skipped. Reading `e['rate']` raw threw `NoSuchMethodError` on a
+  /// non-map entry and `type 'String' is not a subtype of type 'num'` on the
+  /// legacy documents that store `rate` as text — and because this runs
+  /// *after* the write has landed but *before* `wasAddingRating` is cleared,
+  /// that exception left the rating saved on the server while the page kept
+  /// its progress bar up forever, with no toast and no way to retry.
+  ///
+  /// An empty list no longer divides by zero: `0/0` is `NaN`, which
+  /// `_parsedRating` then rejects, silently reverting the display to `stars`.
   void setWorkerRating() {
-    List allRatings = [];
-    if (eachWorker!.assessments.isNotEmpty) {
-      allRatings = eachWorker!.assessments.map((e) => e['rate']).toList();
-    }
-
-    double newRate = 0;
     double sumOfAllRatings = 0;
+    int ratingsCount = 0;
 
-    for (var rate in allRatings) {
-      sumOfAllRatings += rate;
+    for (final dynamic stored in eachWorker!.assessments) {
+      if (stored is Map && stored['rate'] != null) {
+        sumOfAllRatings += asDouble(stored['rate']);
+        ratingsCount++;
+      }
     }
 
-    newRate = sumOfAllRatings / allRatings.length;
-    eachWorker!.commulativeRating = newRate;
+    eachWorker!.commulativeRating =
+        ratingsCount == 0 ? 0 : sumOfAllRatings / ratingsCount;
   }
 
   void showCommentsDialog(BuildContext context) {

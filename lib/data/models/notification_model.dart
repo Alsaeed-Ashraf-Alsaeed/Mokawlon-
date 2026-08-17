@@ -12,6 +12,22 @@ enum NotificationType {
   newComment,
   serviceRequested,
   goodInterest,
+
+  /// A contractor's application was accepted or rejected by the customer.
+  applicationUpdate,
+
+  /// A request somebody applied to changed under them - closed, reopened,
+  /// edited or withdrawn.
+  requestUpdate,
+
+  /// Somebody tapped call or WhatsApp on a profile or a good, i.e. a lead.
+  contactRequest,
+
+  /// A chat message. Delivered as push only (see the class doc below); the enum
+  /// entry exists so a push payload can name its own kind and the client can
+  /// route a tap on it.
+  newMessage,
+
   system,
 }
 
@@ -27,6 +43,14 @@ extension NotificationTypeWire on NotificationType {
         return 'serviceRequested';
       case NotificationType.goodInterest:
         return 'goodInterest';
+      case NotificationType.applicationUpdate:
+        return 'applicationUpdate';
+      case NotificationType.requestUpdate:
+        return 'requestUpdate';
+      case NotificationType.contactRequest:
+        return 'contactRequest';
+      case NotificationType.newMessage:
+        return 'newMessage';
       case NotificationType.system:
         return 'system';
     }
@@ -64,6 +88,12 @@ class NotificationTarget {
   static const String good = 'good';
   static const String request = 'request';
 
+  /// A chat thread; [targetId] is the deterministic `chats/{chatId}` id.
+  ///
+  /// Only ever carried by a *push* payload, never by an inbox document - chat
+  /// does not write into this collection (see [NotificationModel]).
+  static const String chat = 'chat';
+
   /// Builds the `'{ownerPhone}/{date}'` id used by [good] and [request].
   static String compose(String ownerPhone, String date) => '$ownerPhone/$date';
 
@@ -90,18 +120,23 @@ class NotificationTargetPath {
 
 /// One entry of `users/{phone}/notifications/{id}`.
 ///
-/// These are **in-app** notifications only: the inbox is read from Firestore
-/// when the user opens the app. There is no push delivery.
+/// A document here is both the in-app inbox entry **and** the trigger for push
+/// delivery: the `onNotificationCreated` Cloud Function watches this
+/// subcollection and pushes the same title/body to the recipient's registered
+/// devices over the FCM HTTP v1 API.
 ///
-/// TODO(push): layer FCM on top of this collection once the Firebase billing
-/// account is reopened and a server exists to hold the service-account
-/// credentials. The old client posted to `https://fcm.googleapis.com/fcm/send`
-/// with a hard-coded server key; that endpoint was decommissioned in June 2024
-/// and a key shipped inside the APK was never safe. The correct shape is a
-/// Cloud Function (or any trusted backend) that watches this subcollection with
-/// an `onCreate` trigger and calls the HTTP v1 API - which means the document
-/// written here stays the single source of truth either way, and no field on
-/// this model has to change.
+/// That is the whole contract, and it is what makes "every event notifies"
+/// cheap to hold true: a feature that writes one of these documents gets push
+/// for free and never touches a device token, an API key, or the network.
+/// Nothing on the client may post to FCM directly - the old build shipped a
+/// hard-coded server key inside the APK and posted to
+/// `https://fcm.googleapis.com/fcm/send`, an endpoint decommissioned in June
+/// 2024 and a key that was never safe to ship.
+///
+/// The one deliberate exception is chat: messages push straight from
+/// `onChatMessageCreated` without writing here, because a thread already has
+/// its own unread counter and one inbox document per message would double the
+/// write cost of sending a message and bury every other notification.
 class NotificationModel {
   /// Firestore document id. Empty only for a model that has not been written
   /// yet.
@@ -117,6 +152,21 @@ class NotificationModel {
   final String? targetId;
   final String? targetType;
 
+  /// Phone of the user whose action caused this, or `null` for a system notice
+  /// that nobody triggered (the welcome entry).
+  ///
+  /// Carried so a block can be honoured. Without it neither side can tell who a
+  /// notification came from: `onNotificationCreated` could not decide whether to
+  /// suppress the push, and the inbox could not decide whether to draw the row.
+  /// A user who blocks somebody and then keeps getting pushes from them has not
+  /// been given "a mechanism to block abusive users" in any sense Apple's
+  /// Guideline 1.2 review would accept.
+  ///
+  /// Nullable, and old documents have no field at all — those stay visible,
+  /// which is the right default: a notification whose origin is unknown is not
+  /// evidence that it came from someone blocked.
+  final String? actorPhone;
+
   const NotificationModel({
     required this.id,
     required this.type,
@@ -126,6 +176,7 @@ class NotificationModel {
     required this.createdAt,
     this.targetId,
     this.targetType,
+    this.actorPhone,
   });
 
   /// Whether tapping this entry can open anything.
@@ -144,6 +195,7 @@ class NotificationModel {
       'createdAt': Timestamp.fromDate(createdAt),
       'targetId': targetId,
       'targetType': targetType,
+      'actorPhone': actorPhone,
     };
   }
 
@@ -159,6 +211,7 @@ class NotificationModel {
       createdAt: parseNotificationDate(e['createdAt']),
       targetId: _asNullableString(e['targetId']),
       targetType: _asNullableString(e['targetType']),
+      actorPhone: _asNullableString(e['actorPhone']),
     );
   }
 
@@ -175,6 +228,7 @@ class NotificationModel {
       createdAt: createdAt,
       targetId: targetId,
       targetType: targetType,
+      actorPhone: actorPhone,
     );
   }
 }

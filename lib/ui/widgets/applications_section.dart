@@ -13,6 +13,7 @@ import '../../styles/my_style.dart';
 import '../pages/chat_room_page.dart';
 import '../pages/each_worker_page.dart';
 import 'home/remote_image.dart';
+import 'project_plan/plan_entry_card.dart';
 
 /// The apply / review / approve loop on a service request.
 ///
@@ -53,6 +54,18 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   bool get _isContractor {
     final me = _usersCubit.currentUserModel;
     return !isGuestUser && me != null && !me.wasCustomer;
+  }
+
+  /// The application the customer has approved, or `null` while nobody is
+  /// hired yet.
+  ///
+  /// Read off the list this widget has already fetched — deciding whether to
+  /// offer the payment schedule costs no extra Firestore reads.
+  ServiceApplication? get _approvedApplication {
+    for (final ServiceApplication application in _applications) {
+      if (application.isApproved) return application;
+    }
+    return null;
   }
 
   @override
@@ -395,6 +408,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   style: MyStyles.textsmall),
             ),
           ),
+          // Only once hired: before approval there is no agreement to track.
+          if (_mine != null && _mine!.isApproved)
+            PlanEntryCard(
+              askedService: widget.askedService,
+              contractorPhone: _mine!.contractorPhone,
+              contractorName: _mine!.contractorName,
+            ),
         ],
       ),
     );
@@ -425,6 +445,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             )
           else
             ..._applications.map(_applicationTile),
+          // Appears the moment somebody is hired — the point at which there are
+          // two parties with something to agree on.
+          if (_approvedApplication != null)
+            PlanEntryCard(
+              askedService: widget.askedService,
+              contractorPhone: _approvedApplication!.contractorPhone,
+              contractorName: _approvedApplication!.contractorName,
+            ),
         ],
       ),
     );

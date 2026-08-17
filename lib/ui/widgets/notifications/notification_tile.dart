@@ -16,6 +16,14 @@ IconData notificationTypeIcon(NotificationType type) {
       return Icons.assignment_outlined;
     case NotificationType.goodInterest:
       return Icons.shopping_bag_outlined;
+    case NotificationType.applicationUpdate:
+      return Icons.how_to_reg_outlined;
+    case NotificationType.requestUpdate:
+      return Icons.update_outlined;
+    case NotificationType.contactRequest:
+      return Icons.phone_in_talk_outlined;
+    case NotificationType.newMessage:
+      return Icons.forum_outlined;
     case NotificationType.system:
       return Icons.info_outline;
   }
@@ -33,6 +41,14 @@ Color notificationTypeColor(NotificationType type) {
       return MyStyles.c2;
     case NotificationType.goodInterest:
       return const Color(0xFFC1612B);
+    case NotificationType.applicationUpdate:
+      return const Color(0xFF2F8F5B);
+    case NotificationType.requestUpdate:
+      return const Color(0xFF7A5AA8);
+    case NotificationType.contactRequest:
+      return const Color(0xFF1F7A8C);
+    case NotificationType.newMessage:
+      return const Color(0xFF2E6FA8);
     case NotificationType.system:
       return const Color(0xFF5B6B60);
   }

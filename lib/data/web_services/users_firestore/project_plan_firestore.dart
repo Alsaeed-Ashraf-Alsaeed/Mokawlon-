@@ -1,0 +1,194 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../../models/project_plan_model.dart';
+
+/// Data access for the staged payment schedule that hangs off one project.
+///
+/// The whole plan is **one document** at
+/// `users/{customerPhone}/askedServices/{serviceDate}/plan/agreement`.
+///
+/// Read budget, which is the binding constraint on this project:
+///
+/// * opening the plan is exactly **one** document read, whatever the number of
+///   stages — a subcollection would have billed one read per stage, so an
+///   eight-stage villa would cost eight reads every time either party looked;
+/// * the entry point on the project page costs **zero** extra reads: whether a
+///   plan is worth offering is decided from the applications the page has
+///   already paid for;
+/// * there is no listener anywhere in this file. A live plan would re-bill on
+///   every change for both participants for the life of the project, and a
+///   payment schedule that refreshes when you pull it is good enough;
+/// * the document id is fixed (`agreement`), so there is no query, no
+///   `orderBy`, and therefore **no composite index** to go missing in
+///   production. A missing index has already taken the chat tab down for every
+///   user of this app once.
+///
+/// A status change costs one read plus one write, because it runs in a
+/// transaction. That is deliberate and it is the one place the read budget is
+/// knowingly spent: the stages are a list inside a single document, so a blind
+/// `set` would silently overwrite whatever the other party changed a second
+/// earlier. On a record of who owes whom money, a lost update is not an
+/// acceptable trade for one read.
+class ProjectPlanFirestore {
+  ProjectPlanFirestore({FirebaseFirestore? firestore})
+      : dB = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseFirestore dB;
+
+  /// Fixed document id. One plan per project, and two people opening it at the
+  /// same moment converge on the same document instead of racing to create two.
+  static const String _planDocId = 'agreement';
+
+  DocumentReference<Map<String, dynamic>> _planRef({
+    required String customerPhone,
+    required String serviceDate,
+  }) {
+    if (customerPhone.isEmpty || serviceDate.isEmpty) {
+      throw ArgumentError(
+        'A project plan needs both a customer phone and a service date.',
+      );
+    }
+    return dB
+        .collection('users')
+        .doc(customerPhone)
+        .collection('askedServices')
+        .doc(serviceDate)
+        .collection('plan')
+        .doc(_planDocId);
+  }
+
+  /// The plan for one project, or `null` when none has been drafted yet.
+  ///
+  /// `null` is the normal state for most projects, not an error — every project
+  /// posted before this feature shipped has no plan document, and the UI treats
+  /// that as "no plan yet" rather than as a failure.
+  Future<ProjectPlan?> fetchPlan({
+    required String customerPhone,
+    required String serviceDate,
+  }) async {
+    final DocumentSnapshot<Map<String, dynamic>> snapshot =
+        await _planRef(customerPhone: customerPhone, serviceDate: serviceDate)
+            .get();
+
+    final Map<String, dynamic>? data = snapshot.data();
+    if (data == null) return null;
+    return ProjectPlan.fromJson(data);
+  }
+
+  /// Creates or replaces the agreed stages.
+  ///
+  /// Only the customer who owns the project edits the structure, so this writes
+  /// the stage list wholesale. Editing the stages **clears the contractor's
+  /// acceptance**: if the amounts change after they agreed, they have to agree
+  /// again, otherwise "accepted" on the contractor's screen would silently come
+  /// to mean something they never saw.
+  ///
+  /// Failures propagate — the caller must not report success before the write
+  /// lands.
+  Future<void> savePlan({
+    required String customerPhone,
+    required String serviceDate,
+    required ProjectPlan plan,
+    required bool resetAcceptance,
+  }) async {
+    final String now = DateTime.now().toString();
+    final Map<String, dynamic> data = plan.toJson();
+    data['updatedAt'] = now;
+    if (data['createdAt'] == '') data['createdAt'] = now;
+    if (resetAcceptance) {
+      data['acceptedByContractor'] = false;
+      data['acceptedAt'] = '';
+    }
+
+    // `merge: true` so a field a newer build adds is not wiped by an older one.
+    await _planRef(customerPhone: customerPhone, serviceDate: serviceDate)
+        .set(data, SetOptions(merge: true));
+  }
+
+  /// Records the contractor's agreement to the plan as it currently stands.
+  ///
+  /// Two fields only, merged in, so it cannot disturb the stage list.
+  Future<String> acceptPlan({
+    required String customerPhone,
+    required String serviceDate,
+  }) async {
+    final String now = DateTime.now().toString();
+    await _planRef(customerPhone: customerPhone, serviceDate: serviceDate).set(
+      <String, dynamic>{
+        'acceptedByContractor': true,
+        'acceptedAt': now,
+        'updatedAt': now,
+      },
+      SetOptions(merge: true),
+    );
+    return now;
+  }
+
+  /// Moves one stage to [next], validated against the **server's** copy.
+  ///
+  /// Re-reading inside the transaction is what makes a double tap, a stale
+  /// screen, or both parties acting at once safe: the move is re-checked
+  /// against whatever the document actually says at commit time, not against
+  /// what this device last saw. A stage that somebody else has already advanced
+  /// throws [StateError] instead of silently skipping a step — and, on a
+  /// payment record, skipping "approved" straight to "paid" is exactly the kind
+  /// of silent skip that starts an argument.
+  ///
+  /// Returns the timestamp written onto the stage.
+  Future<String> updateStageStatus({
+    required String customerPhone,
+    required String serviceDate,
+    required String stageId,
+    required StageStatus next,
+  }) async {
+    final DocumentReference<Map<String, dynamic>> ref =
+        _planRef(customerPhone: customerPhone, serviceDate: serviceDate);
+    final String now = DateTime.now().toString();
+
+    await dB.runTransaction((Transaction transaction) async {
+      final DocumentSnapshot<Map<String, dynamic>> snapshot =
+          await transaction.get(ref);
+      final Map<String, dynamic>? data = snapshot.data();
+      if (data == null) {
+        throw StateError('لم تعد خطة المشروع موجودة');
+      }
+
+      final ProjectPlan plan = ProjectPlan.fromJson(data);
+
+      ProjectStage? target;
+      for (final ProjectStage stage in plan.stages) {
+        if (stage.id == stageId) {
+          target = stage;
+          break;
+        }
+      }
+      if (target == null) {
+        throw StateError('لم تعد هذه المرحلة موجودة في الخطة');
+      }
+
+      if (!target.canAdvance(next)) {
+        throw StateError('تم تحديث هذه المرحلة بالفعل، حدّث الصفحة');
+      }
+
+      target.status = next;
+      target.updatedAt = now;
+
+      transaction.update(ref, <String, dynamic>{
+        'stages':
+            plan.stages.map((ProjectStage s) => s.toJson()).toList(),
+        'updatedAt': now,
+      });
+    });
+
+    return now;
+  }
+
+  /// Removes the plan entirely. Used when the customer wants to start over.
+  Future<void> deletePlan({
+    required String customerPhone,
+    required String serviceDate,
+  }) async {
+    await _planRef(customerPhone: customerPhone, serviceDate: serviceDate)
+        .delete();
+  }
+}

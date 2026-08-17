@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/whats_app_messgae_api.dart';
 import 'package:real_state/logic/auth_cubit/auth_states.dart';
 import 'package:real_state/shared.dart';
@@ -33,9 +35,16 @@ enum OtpResult {
 }
 
 class AuthCubit extends Cubit<AuthStates> {
-  AuthCubit() : super(AuthInitialStates());
+  AuthCubit({NotificationsFirestore? notificationsFirestore})
+      : _notifications = notificationsFirestore ?? NotificationsFirestore(),
+        super(AuthInitialStates());
 
   UsersFirestore usersFirestore = UsersFirestore();
+
+  /// Used for exactly one thing: the welcome entry written when an account is
+  /// created. See [storeUserDataFromCubit].
+  final NotificationsFirestore _notifications;
+
   String phone = '';
 
   // ===========================================================================
@@ -83,8 +92,35 @@ class AuthCubit extends Cubit<AuthStates> {
     return await usersFirestore.checkUserExistance(phone);
   }
 
+  /// Creates the account document, then drops a welcome entry into its inbox.
+  ///
+  /// The welcome is written after the account, never before: a notification
+  /// filed under a phone with no user document would be an orphan if the
+  /// account write failed.
+  ///
+  /// It is deliberately the one notification that does **not** arrive as a
+  /// push. No device token is on file yet — `PushService.bind` runs when the
+  /// home shell first builds, a moment later — so this lands as an inbox row
+  /// and an unread badge, which is exactly what it is for: the new user's first
+  /// sight of the inbox is something in it rather than an empty screen.
+  ///
+  /// Best-effort, like every other notification in this app: a failed welcome
+  /// must not turn a created account into a failed sign-up.
   Future storeUserDataFromCubit(UserModel userModel) async {
     await usersFirestore.storeUserData(userModel);
+
+    try {
+      await _notifications.createEvent(
+        recipientPhone: userModel.phone,
+        event: NotificationEvents.welcome(
+          name: userModel.name,
+          isCustomer: userModel.wasCustomer,
+        ),
+      );
+    } catch (e, s) {
+      debugPrint('AuthCubit.storeUserDataFromCubit welcome failed: $e');
+      debugPrintStack(stackTrace: s);
+    }
   }
 
   /// Seconds the caller must wait before another code may be requested.

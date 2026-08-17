@@ -10,7 +10,9 @@ import '../../shared.dart';
 import '../../styles/my_style.dart';
 import '../widgets/applications_section.dart';
 import '../widgets/asked_service_status.dart';
+import '../../data/models/content_report_model.dart';
 import '../widgets/custom_textformfield.dart';
+import '../widgets/moderation/moderation_menu.dart';
 
 /// One published service request.
 ///
@@ -91,6 +93,16 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               onPressed: _confirmDelete,
               icon: Icon(Icons.delete_outline, size: 22.r, color: Colors.white),
             ),
+          // Hides itself on your own request, so it never sits beside the
+          // owner's edit/delete pair.
+          ModerationMenu(
+            authorPhone: widget.askedService.customerPhone,
+            authorName: widget.askedService.customerName,
+            kind: ReportedContentKind.askedService,
+            contentId: widget.askedService.date,
+            contentSummary: widget.askedService.serviceDetails,
+            onBlocked: () => Navigator.of(context).maybePop(),
+          ),
         ],
       ),
       body: SingleChildScrollView(

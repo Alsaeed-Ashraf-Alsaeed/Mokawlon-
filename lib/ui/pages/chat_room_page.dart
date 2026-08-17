@@ -3,9 +3,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/chat_message_model.dart';
+import '../../data/models/content_report_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
 import '../../styles/my_style.dart';
+import '../widgets/moderation/moderation_menu.dart';
 
 /// One conversation. Newest at the bottom, older loaded by scrolling up.
 class ChatRoomPage extends StatefulWidget {
@@ -89,6 +91,18 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         backgroundColor: MyStyles.c2,
         foregroundColor: Colors.white,
         title: Text(widget.otherName, style: MyStyles.textsmall),
+        actions: <Widget>[
+          ModerationMenu(
+            authorPhone: widget.otherPhone,
+            authorName: widget.otherName,
+            kind: ReportedContentKind.chatMessage,
+            contentId: widget.chatId,
+            // One-to-one chat is the surface Apple probes hardest on 1.2, and
+            // the moderator needs the thread id to read what was actually sent.
+            contentSummary: 'محادثة بين ${widget.myPhone} و ${widget.otherPhone}',
+            onBlocked: () => Navigator.of(context).maybePop(),
+          ),
+        ],
       ),
       body: Column(
         children: [

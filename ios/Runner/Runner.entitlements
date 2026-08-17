@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict/>
+<dict>
+	<!-- firebase_messaging calls registerForRemoteNotifications; without this
+	     entitlement APNs never issues a token and PushService silently files no
+	     device token at all. Xcode rewrites the value to "production" when the
+	     archive is signed with a distribution profile, so "development" here is
+	     correct for both. Requires the Push Notifications capability to be
+	     enabled on the com.mokawlon78.mokawlon App ID in the developer portal —
+	     that part cannot be done from the repo.
+
+	     Deliberately no UIBackgroundModes/remote-notification: every push this
+	     app sends carries a notification block that the system draws itself, and
+	     declaring a background mode the app does not use invites a 2.5.4
+	     rejection. -->
+	<key>aps-environment</key>
+	<string>development</string>
+</dict>
 </plist>
