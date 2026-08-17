@@ -176,7 +176,16 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
               _buildFilterSelector(),
               SizedBox(height: 8.h),
               Expanded(
-                child: askedServies.isEmpty && !wasPaginating
+                // The empty-state art replaces the list only when the list is
+                // genuinely finished. While more pages may exist the ListView
+                // stays mounted so its footer — and the "عرض المزيد" fallback
+                // inside it — remains reachable: an empty list has nothing to
+                // scroll, so the scroll listener can never fire, and without a
+                // visible control there is no way to reach the next page.
+                child: askedServies.isEmpty &&
+                        !wasPaginating &&
+                        _completed &&
+                        !_hasError
                     ? _emptyState()
                     : ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
@@ -194,6 +203,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
                                   ? 'تعذر تحميل المزيد من المشاريع'
                                   : null,
                               onRetry: () => _loadMore(),
+                              onLoadMore: () => _loadMore(),
                               endLabel: 'لا توجد مشاريع أخرى',
                             );
                           }

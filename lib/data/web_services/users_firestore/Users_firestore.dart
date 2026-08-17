@@ -29,6 +29,42 @@ class _QueryCursor {
   }
 }
 
+/// One page of documents, together with whether anything is left behind it.
+///
+/// The pagination methods used to return `List<DocumentSnapshot>?`, where
+/// `null` meant end-of-data and an empty-but-non-null list meant "a page did
+/// arrive, but a client-side filter rejected every row, so keep paging". Two
+/// states that read almost identically at the call site, and every caller had
+/// to remember the difference or silently stop a list early.
+///
+/// Reporting [exhausted] alongside the documents also fixes an off-by-one the
+/// old shape could not express: when the final page comes back short, the
+/// cursor knows it is spent, but the caller only found out on the *next* call.
+/// Until then every list advertised one more page than existed.
+class QueryPage {
+  const QueryPage(this.docs, {required this.exhausted});
+
+  /// Nothing left to read — and no query was issued to find that out.
+  static const QueryPage end =
+      QueryPage(<DocumentSnapshot>[], exhausted: true);
+
+  final List<DocumentSnapshot> docs;
+
+  /// No further page exists behind this one.
+  final bool exhausted;
+
+  bool get isEmpty => docs.isEmpty;
+  bool get isNotEmpty => docs.isNotEmpty;
+  int get length => docs.length;
+
+  /// The same page with [docs] narrowed, for the wrappers that post-filter.
+  ///
+  /// Keeps the cursor's verdict intact: filtering every row out of a page says
+  /// nothing about whether more pages exist.
+  QueryPage withDocs(List<DocumentSnapshot> filtered) =>
+      QueryPage(filtered, exhausted: exhausted);
+}
+
 class UsersFirestore {
   FirebaseFirestore dB = FirebaseFirestore.instance;
 
@@ -99,21 +135,24 @@ class UsersFirestore {
       _cursors.putIfAbsent(key, () => _QueryCursor());
 
   /// Runs one page of [buildQuery], advancing the cursor stored under
-  /// [cursorKey]. Returns `null` when there is nothing more to load.
+  /// [cursorKey].
+  ///
+  /// Always returns a page; end-of-data is [QueryPage.end], and once a cursor is
+  /// spent no further query is issued for it at all.
   ///
   /// No `count()` aggregation is involved: a page shorter than [pageSize] (or
   /// an empty one) already proves the end of the data, and the aggregations
   /// were both an extra billed operation and a correctness trap — `count == 0`
   /// doubled as the "not counted yet" sentinel, so a genuinely empty result
   /// re-ran the aggregation on every single call.
-  Future<List<DocumentSnapshot>?> _paginate({
+  Future<QueryPage> _paginate({
     required String cursorKey,
     required Query Function() buildQuery,
     bool reset = false,
   }) async {
     final _QueryCursor cursor = _cursorFor(cursorKey);
     if (reset) cursor.reset();
-    if (cursor.exhausted) return null;
+    if (cursor.exhausted) return QueryPage.end;
 
     Query query = buildQuery().limit(pageSize);
     final DocumentSnapshot? lastDoc = cursor.lastDoc;
@@ -127,12 +166,15 @@ class UsersFirestore {
     // `Bad state: No element`.
     if (docs.isEmpty) {
       cursor.exhausted = true;
-      return null;
+      return QueryPage.end;
     }
 
     cursor.lastDoc = docs.last;
-    if (docs.length < pageSize) cursor.exhausted = true;
-    return docs;
+    // A short page means the server had nothing more to give. Recorded on the
+    // cursor *and* handed back, so the caller can mark the list complete now
+    // rather than after one more round trip.
+    cursor.exhausted = docs.length < pageSize;
+    return QueryPage(docs, exhausted: cursor.exhausted);
   }
 
   Future<bool> checkUserExistance(String phone) async {
@@ -193,7 +235,7 @@ class UsersFirestore {
     });
   }
 
-  Future<List<DocumentSnapshot>?> paginateAllWorkers(
+  Future<QueryPage> paginateAllWorkers(
       {bool? reset, String? service, String? location, bool? byRating}) async {
     final bool sortByRating = byRating == true;
 
@@ -223,7 +265,7 @@ class UsersFirestore {
     );
   }
 
-  Future<List<DocumentSnapshot>?> paginateAllGoods(
+  Future<QueryPage> paginateAllGoods(
       {bool? wasLargeEquipment, String? location, bool? reset}) async {
     return _paginate(
       cursorKey: 'goods|$wasLargeEquipment|$location',
@@ -391,28 +433,27 @@ class UsersFirestore {
   /// Returns `null` only on a genuine end-of-data. An empty **non-null** list
   /// means "a page came back but nothing in it matched the filter" — the caller
   /// must keep paging rather than treating it as the end.
-  Future<List<DocumentSnapshot>?> paginateAskedServices({
+  Future<QueryPage> paginateAskedServices({
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,
   }) async {
     // The underlying query is identical for every filter, so all filters share
     // one cursor: switching filters resets it rather than forking it.
-    final List<DocumentSnapshot>? page = await _paginate(
+    final QueryPage page = await _paginate(
       cursorKey: 'askedServices',
       reset: reset,
       buildQuery: () =>
           dB.collectionGroup('askedServices').orderBy('date', descending: true),
     );
 
-    if (page == null) return null;
     if (filter == AskedServiceFilter.all) return page;
 
-    return page.where((DocumentSnapshot doc) {
+    return page.withDocs(page.docs.where((DocumentSnapshot doc) {
       final Object? data = doc.data();
       final bool isOpen =
           data is Map ? asBool(data['isOpen'], fallback: true) : true;
       return filter.matches(isOpen);
-    }).toList();
+    }).toList());
   }
 
   /// One page of **this user's own** requests, newest first.
@@ -436,16 +477,16 @@ class UsersFirestore {
   ///
   /// Returns `null` only on a genuine end-of-data; an empty non-null list means
   /// the page held nothing matching the filter, so keep paging.
-  Future<List<DocumentSnapshot>?> paginateMyAskedServices({
+  Future<QueryPage> paginateMyAskedServices({
     required String phone,
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,
   }) async {
-    if (phone.isEmpty) return null;
+    if (phone.isEmpty) return QueryPage.end;
 
     // Keyed by phone so switching account cannot resume from the previous
     // user's cursor. All three filters share one cursor, as above.
-    final List<DocumentSnapshot>? page = await _paginate(
+    final QueryPage page = await _paginate(
       cursorKey: 'myAskedServices|$phone',
       reset: reset,
       buildQuery: () => dB
@@ -455,15 +496,14 @@ class UsersFirestore {
           .orderBy('date', descending: true),
     );
 
-    if (page == null) return null;
     if (filter == AskedServiceFilter.all) return page;
 
-    return page.where((DocumentSnapshot doc) {
+    return page.withDocs(page.docs.where((DocumentSnapshot doc) {
       final Object? data = doc.data();
       final bool isOpen =
           data is Map ? asBool(data['isOpen'], fallback: true) : true;
       return filter.matches(isOpen);
-    }).toList();
+    }).toList());
   }
 
   /// Opens or closes one asked service.

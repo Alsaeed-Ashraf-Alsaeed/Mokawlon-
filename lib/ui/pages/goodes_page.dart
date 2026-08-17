@@ -231,6 +231,7 @@ class _GoodsPageState extends State<GoodsPage> {
                               ? 'تعذر تحميل المزيد من المنتجات'
                               : null,
                           onRetry: () => _loadMore(),
+                          onLoadMore: () => _loadMore(),
                           endLabel: 'لا توجد منتجات أخرى',
                         );
                       }

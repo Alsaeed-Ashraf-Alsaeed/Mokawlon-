@@ -15,6 +15,7 @@ class ListEndFooter extends StatelessWidget {
     required this.completed,
     this.error,
     this.onRetry,
+    this.onLoadMore,
     this.endLabel = 'لا توجد عناصر أخرى',
   }) : super(key: key);
 
@@ -28,6 +29,19 @@ class ListEndFooter extends StatelessWidget {
   final String? error;
 
   final VoidCallback? onRetry;
+
+  /// Asks for the next page directly.
+  ///
+  /// Lists normally advance from their scroll listener, which fires a viewport
+  /// early, so in a healthy list this button is never seen — by the time the
+  /// footer scrolls into view [loading] is already true.
+  ///
+  /// It exists for the case the scroll listener cannot cover: a list holding
+  /// too few rows to scroll while more pages still exist. The projects screen
+  /// reaches that state whenever the open/closed filter rejects everything in
+  /// the first few pages — nothing to show, nothing to scroll, and previously
+  /// no way to reach page five.
+  final VoidCallback? onLoadMore;
 
   final String endLabel;
 
@@ -100,6 +114,26 @@ class ListEndFooter extends StatelessWidget {
               color: MyStyles.c2.withOpacity(0.3),
             ),
           ],
+        ),
+      );
+    }
+
+    // Not loading, not finished: more pages exist and nothing is fetching them.
+    if (onLoadMore != null) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: 10.h),
+        child: Center(
+          child: TextButton(
+            onPressed: onLoadMore,
+            child: Text(
+              'عرض المزيد',
+              style: TextStyle(
+                fontSize: 13.r,
+                color: MyStyles.c2,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
         ),
       );
     }

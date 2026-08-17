@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:real_state/data/models/service_application_model.dart';
 
@@ -64,9 +65,20 @@ class UsersCubit extends Cubit<UserStates> {
   final Map<String, DateTime> _loadedAt = <String, DateTime>{};
   final Map<String, bool> _completedByKey = <String, bool>{};
 
-  /// Guards against the same page being requested twice concurrently — scroll
-  /// listeners fire repeatedly while a fetch is still in flight.
-  final Set<String> _inFlight = <String>{};
+  /// Loads currently running, keyed the same way as [_loadedAt].
+  ///
+  /// Scroll listeners fire repeatedly while a fetch is in flight, so a second
+  /// request for the same key must not issue a second query. It used to return
+  /// immediately, which stopped the duplicate query but also silently threw the
+  /// request away: a pull-to-refresh landing while a load-more was in flight
+  /// did nothing, and `Future.wait` over several paginations resolved before
+  /// the work had actually finished, so the refresh spinner stopped early.
+  ///
+  /// Callers now wait for the running load and then re-evaluate. A duplicate
+  /// scroll request finds the freshness guard satisfied and returns without
+  /// querying; a refresh (`reset: true`) skips that guard and goes to the
+  /// network, which is what was asked for.
+  final Map<String, Completer<void>> _inFlight = <String, Completer<void>>{};
 
   String? _goodsKey;
   String? _workersKey;
@@ -81,6 +93,29 @@ class UsersCubit extends Cubit<UserStates> {
       );
     }
     return phone;
+  }
+
+  /// Waits out every load already running for [key].
+  ///
+  /// A loop rather than a single await: two callers can be parked on the same
+  /// completer, and the first one released may start a fresh load that the
+  /// second still has to wait behind.
+  Future<void> _awaitInFlight(String key) async {
+    while (_inFlight[key] != null) {
+      await _inFlight[key]!.future;
+    }
+  }
+
+  /// Registers a load against [key] for the duration of [body].
+  Future<void> _runGuarded(String key, Future<void> Function() body) async {
+    final Completer<void> completer = Completer<void>();
+    _inFlight[key] = completer;
+    try {
+      await body();
+    } finally {
+      _inFlight.remove(key);
+      completer.complete();
+    }
   }
 
   bool _isFresh(String key) {
@@ -138,50 +173,50 @@ class UsersCubit extends Cubit<UserStates> {
         wasLargeEquipment == false ? null : wasLargeEquipment;
     final String key = 'goods|$equipmentFilter|$location';
 
-    if (_inFlight.contains(key)) return;
+    await _awaitInFlight(key);
 
     final bool filterChanged = _goodsKey != null && _goodsKey != key;
     final bool wantsFirstPage =
         reset == true || filterChanged || goods.isEmpty;
 
-    // Same filter, recently loaded: serve what is already in memory.
-    if (wantsFirstPage && !filterChanged && goods.isNotEmpty && _isFresh(key)) {
+    // Same filter, recently loaded, and not an explicit refresh: serve what is
+    // already in memory.
+    //
+    // `reset != true` is what makes pull-to-refresh work. Without it a refresh
+    // of an already-loaded list satisfied this guard and re-emitted the cached
+    // page, so the gesture spun and changed nothing until the TTL lapsed.
+    //
+    // Deliberately not conditioned on `goods.isNotEmpty`: a genuinely empty
+    // result is a result, and re-querying it on every visit to the page billed
+    // a read to re-learn that the collection is still empty.
+    if (wantsFirstPage && !filterChanged && reset != true && _isFresh(key)) {
       emit(UserGoodsStates(goods: goods, completed: _completedFor(key)));
       return;
     }
 
     if (wantsFirstPage) goods = [];
     _goodsKey = key;
-    _inFlight.add(key);
 
-    try {
-      final List<DocumentSnapshot>? page = await usersFirestore.paginateAllGoods(
-        wasLargeEquipment: equipmentFilter,
-        location: location,
-        reset: wantsFirstPage,
-      );
+    await _runGuarded(key, () async {
+      try {
+        final QueryPage page = await usersFirestore.paginateAllGoods(
+          wasLargeEquipment: equipmentFilter,
+          location: location,
+          reset: wantsFirstPage,
+        );
 
-      // `null`/empty here is a genuine end-of-data, not a failure.
-      if (page == null || page.isEmpty) {
-        _markLoaded(key, completed: true);
-        emit(UserGoodsStates(goods: goods, completed: true));
-        return;
+        goods.addAll(page.docs.map((e) => GoodModel.fromJson(e.data() as Map)).where(
+            (GoodModel good) => !BlockedUsers.instance.contains(good.phone)));
+        _markLoaded(key, completed: page.exhausted);
+        emit(UserGoodsStates(goods: goods, completed: page.exhausted));
+      } catch (e, s) {
+        _logError('paginateAllGoods', e, s);
+        // Do not cache a failure: the next attempt must hit the network again.
+        _loadedAt.remove(key);
+        emit(UserGoodsStates(
+            goods: goods, completed: true, error: _describeError(e)));
       }
-
-      goods.addAll(page
-          .map((e) => GoodModel.fromJson(e.data() as Map))
-          .where((GoodModel good) => !BlockedUsers.instance.contains(good.phone)));
-      _markLoaded(key, completed: false);
-      emit(UserGoodsStates(goods: goods, completed: false));
-    } catch (e, s) {
-      _logError('paginateAllGoods', e, s);
-      // Do not cache a failure: the next attempt must hit the network again.
-      _loadedAt.remove(key);
-      emit(UserGoodsStates(
-          goods: goods, completed: true, error: _describeError(e)));
-    } finally {
-      _inFlight.remove(key);
-    }
+    });
   }
 
   void emitWorkerGoodsStates() {
@@ -243,99 +278,85 @@ class UsersCubit extends Cubit<UserStates> {
       {String? location, String? service, bool? reset}) async {
     final String key = 'workers|$service|$location';
 
-    if (_inFlight.contains(key)) return;
+    await _awaitInFlight(key);
 
     final bool filterChanged = _workersKey != null && _workersKey != key;
     final bool wantsFirstPage =
         reset == true || filterChanged || workers.isEmpty;
 
-    if (wantsFirstPage &&
-        !filterChanged &&
-        workers.isNotEmpty &&
-        _isFresh(key)) {
+    // See [paginateAllGoods] for why `reset != true` and the absent
+    // `isNotEmpty` check both matter.
+    if (wantsFirstPage && !filterChanged && reset != true && _isFresh(key)) {
       emit(WorkersStates(workers, _completedFor(key)));
       return;
     }
 
     if (wantsFirstPage) workers = [];
     _workersKey = key;
-    _inFlight.add(key);
 
     emit(WorkersLoadingStates());
 
-    try {
-      final List<DocumentSnapshot>? page =
-          await usersFirestore.paginateAllWorkers(
-        location: location,
-        reset: wantsFirstPage,
-        service: service,
-      );
+    await _runGuarded(key, () async {
+      try {
+        final QueryPage page = await usersFirestore.paginateAllWorkers(
+          location: location,
+          reset: wantsFirstPage,
+          service: service,
+        );
 
-      if (page == null || page.isEmpty) {
-        _markLoaded(key, completed: true);
-        emit(WorkersStates(workers, true));
-        return;
+        workers.addAll(page.docs
+            .map((e) => UserModel.fromJson(e.data() as Map))
+            .where((UserModel worker) =>
+                !BlockedUsers.instance.contains(worker.phone)));
+        _markLoaded(key, completed: page.exhausted);
+        emit(WorkersStates(workers, page.exhausted));
+      } catch (e, s) {
+        _logError('paginateAllWorkersByServiceAndLocation', e, s);
+        _loadedAt.remove(key);
+        emit(WorkersStates(workers, true, _describeError(e)));
       }
-
-      workers.addAll(page
-          .map((e) => UserModel.fromJson(e.data() as Map))
-          .where((UserModel worker) =>
-              !BlockedUsers.instance.contains(worker.phone)));
-      _markLoaded(key, completed: false);
-      emit(WorkersStates(workers, false));
-    } catch (e, s) {
-      _logError('paginateAllWorkersByServiceAndLocation', e, s);
-      _loadedAt.remove(key);
-      emit(WorkersStates(workers, true, _describeError(e)));
-    } finally {
-      _inFlight.remove(key);
-    }
+    });
   }
 
   Future paginateAllWorkersByRatings(bool? reset) async {
     const String key = _ratingsKey;
 
-    if (_inFlight.contains(key)) return;
+    await _awaitInFlight(key);
 
     final bool wantsFirstPage = reset == true || workersByRating.isEmpty;
 
-    if (wantsFirstPage && workersByRating.isNotEmpty && _isFresh(key)) {
+    // See [paginateAllGoods]. This one is called as
+    // `paginateAllWorkersByRatings(true)` by the home pull-to-refresh, so
+    // without `reset != true` the top-rated carousel never refreshed at all.
+    if (wantsFirstPage && reset != true && _isFresh(key)) {
       emit(WorkersByRatingStates(
           workersByRating: workersByRating, completed: _completedFor(key)));
       return;
     }
 
     if (wantsFirstPage) workersByRating = [];
-    _inFlight.add(key);
 
-    try {
-      final List<DocumentSnapshot>? page = await usersFirestore
-          .paginateAllWorkers(byRating: true, reset: wantsFirstPage);
+    await _runGuarded(key, () async {
+      try {
+        final QueryPage page = await usersFirestore.paginateAllWorkers(
+            byRating: true, reset: wantsFirstPage);
 
-      if (page == null || page.isEmpty) {
-        _markLoaded(key, completed: true);
+        workersByRating.addAll(page.docs
+            .map((e) => UserModel.fromJson(e.data() as Map))
+            .where((UserModel worker) =>
+                !BlockedUsers.instance.contains(worker.phone)));
+        _markLoaded(key, completed: page.exhausted);
         emit(WorkersByRatingStates(
-            workersByRating: workersByRating, completed: true));
-        return;
+            workersByRating: workersByRating, completed: page.exhausted));
+      } catch (e, s) {
+        _logError('paginateAllWorkersByRatings', e, s);
+        _loadedAt.remove(key);
+        emit(WorkersByRatingStates(
+            workersByRating: workersByRating,
+            completed: true,
+            error: _describeError(e)));
       }
-
-      workersByRating.addAll(page
-          .map((e) => UserModel.fromJson(e.data() as Map))
-          .where((UserModel worker) =>
-              !BlockedUsers.instance.contains(worker.phone)));
-      _markLoaded(key, completed: false);
-      emit(WorkersByRatingStates(
-          workersByRating: workersByRating, completed: false));
-    } catch (e, s) {
-      _logError('paginateAllWorkersByRatings', e, s);
-      _loadedAt.remove(key);
-      emit(WorkersByRatingStates(
-          workersByRating: workersByRating,
-          completed: true,
-          error: _describeError(e)));
-    } finally {
-      _inFlight.remove(key);
-    }
+    });
   }
 
   /// Which slice of the requests is currently loaded (الكل / المفتوحة /
@@ -362,7 +383,7 @@ class UsersCubit extends Cubit<UserStates> {
     final AskedServiceFilter wanted = filter ?? askedServicesFilter;
     final String key = '$_askedServicesKey|${wanted.name}';
 
-    if (_inFlight.contains(key)) return;
+    await _awaitInFlight(key);
 
     final bool filterChanged = wanted != askedServicesFilter;
     final bool wantsFirstPage = reset || filterChanged || askedServices.isEmpty;
@@ -380,51 +401,50 @@ class UsersCubit extends Cubit<UserStates> {
     // cursor would skip straight past the newest matching requests.
     if (wantsFirstPage) askedServices = [];
     askedServicesFilter = wanted;
-    _inFlight.add(key);
 
-    try {
-      bool completed = false;
-      bool isFirstRound = wantsFirstPage;
-      int added = 0;
+    await _runGuarded(key, () async {
+      try {
+        bool completed = false;
+        bool isFirstRound = wantsFirstPage;
+        int added = 0;
 
-      for (int round = 0;
-          round < _askedServicesMaxRoundsPerCall && added == 0;
-          round++) {
-        final List<DocumentSnapshot>? page = await usersFirestore
-            .paginateAskedServices(reset: isFirstRound, filter: wanted);
-        isFirstRound = false;
+        for (int round = 0;
+            round < _askedServicesMaxRoundsPerCall && added == 0;
+            round++) {
+          final QueryPage page = await usersFirestore
+              .paginateAskedServices(reset: isFirstRound, filter: wanted);
+          isFirstRound = false;
 
-        // `null` is a genuine end-of-data. An empty list is not: it means the
-        // page held only requests the filter rejected, so keep going.
-        if (page == null) {
-          completed = true;
-          break;
+          // Counted after filtering, not before: the loop keeps fetching while
+          // `added == 0`, so a page that held nothing but blocked customers has
+          // to read as "found nothing" and pull the next one.
+          final List<AskedService> visible = page.docs
+              .map((e) => AskedService.fromJson(e.data() as Map))
+              .where((AskedService service) =>
+                  !BlockedUsers.instance.contains(service.customerPhone))
+              .toList();
+
+          askedServices.addAll(visible);
+          added += visible.length;
+
+          // Checked after the rows are taken, so the last page's contents are
+          // never dropped on the way out.
+          if (page.exhausted) {
+            completed = true;
+            break;
+          }
         }
 
-        // Counted after filtering, not before: the loop keeps fetching while
-        // `added == 0`, so a page that held nothing but blocked customers has
-        // to read as "found nothing" and pull the next one.
-        final List<AskedService> visible = page
-            .map((e) => AskedService.fromJson(e.data() as Map))
-            .where((AskedService service) =>
-                !BlockedUsers.instance.contains(service.customerPhone))
-            .toList();
-
-        askedServices.addAll(visible);
-        added += visible.length;
+        _markLoaded(key, completed: completed);
+        emit(CustomersAskedServices(askedServices, completed, filter: wanted));
+      } catch (e, s) {
+        _logError('paginateAllAskedServices', e, s);
+        // Do not cache a failure: the retry row must hit the network again.
+        _loadedAt.remove(key);
+        emit(CustomersAskedServices(askedServices, true,
+            error: _describeError(e), filter: wanted));
       }
-
-      _markLoaded(key, completed: completed);
-      emit(CustomersAskedServices(askedServices, completed, filter: wanted));
-    } catch (e, s) {
-      _logError('paginateAllAskedServices', e, s);
-      // Do not cache a failure: the retry row must hit the network again.
-      _loadedAt.remove(key);
-      emit(CustomersAskedServices(askedServices, true,
-          error: _describeError(e), filter: wanted));
-    } finally {
-      _inFlight.remove(key);
-    }
+    });
   }
 
   // ===========================================================================
@@ -462,7 +482,7 @@ class UsersCubit extends Cubit<UserStates> {
     }
 
     final String key = '$_myAskedServicesKey|$me|${wanted.name}';
-    if (_inFlight.contains(key)) return;
+    await _awaitInFlight(key);
 
     final bool filterChanged = wanted != myAskedServicesFilter;
     final bool wantsFirstPage =
@@ -476,44 +496,42 @@ class UsersCubit extends Cubit<UserStates> {
 
     if (wantsFirstPage) myAskedServices = [];
     myAskedServicesFilter = wanted;
-    _inFlight.add(key);
 
-    try {
-      bool completed = false;
-      bool isFirstRound = wantsFirstPage;
-      int added = 0;
+    await _runGuarded(key, () async {
+      try {
+        bool completed = false;
+        bool isFirstRound = wantsFirstPage;
+        int added = 0;
 
-      for (int round = 0;
-          round < _askedServicesMaxRoundsPerCall && added == 0;
-          round++) {
-        final List<DocumentSnapshot>? page =
-            await usersFirestore.paginateMyAskedServices(
-          phone: me,
-          reset: isFirstRound,
-          filter: wanted,
-        );
-        isFirstRound = false;
+        for (int round = 0;
+            round < _askedServicesMaxRoundsPerCall && added == 0;
+            round++) {
+          final QueryPage page = await usersFirestore.paginateMyAskedServices(
+            phone: me,
+            reset: isFirstRound,
+            filter: wanted,
+          );
+          isFirstRound = false;
 
-        if (page == null) {
-          completed = true;
-          break;
+          myAskedServices.addAll(
+              page.docs.map((e) => AskedService.fromJson(e.data() as Map)));
+          added += page.length;
+
+          if (page.exhausted) {
+            completed = true;
+            break;
+          }
         }
 
-        myAskedServices
-            .addAll(page.map((e) => AskedService.fromJson(e.data() as Map)));
-        added += page.length;
+        _markLoaded(key, completed: completed);
+        emit(MyAskedServices(myAskedServices, completed, filter: wanted));
+      } catch (e, s) {
+        _logError('paginateMyAskedServices', e, s);
+        _loadedAt.remove(key);
+        emit(MyAskedServices(myAskedServices, true,
+            error: _describeError(e), filter: wanted));
       }
-
-      _markLoaded(key, completed: completed);
-      emit(MyAskedServices(myAskedServices, completed, filter: wanted));
-    } catch (e, s) {
-      _logError('paginateMyAskedServices', e, s);
-      _loadedAt.remove(key);
-      emit(MyAskedServices(myAskedServices, true,
-          error: _describeError(e), filter: wanted));
-    } finally {
-      _inFlight.remove(key);
-    }
+    });
   }
 
   /// Re-emits "طلباتي" from the current in-memory list.

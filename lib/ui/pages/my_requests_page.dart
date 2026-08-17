@@ -183,7 +183,16 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                 ),
                 _filterChips(),
                 SizedBox(height: 8.h),
-                if (requests.isEmpty && !_paginating)
+                // The empty-state art replaces the list only when the list is
+                // genuinely finished. While more pages may exist the ListView
+                // stays mounted so its footer — and the "عرض المزيد" fallback
+                // inside it — remains reachable: an empty list has nothing to
+                // scroll, so the scroll listener can never fire, and without a
+                // visible control there is no way to reach the next page.
+                if (requests.isEmpty &&
+                    !_paginating &&
+                    _completed &&
+                    _error == null)
                   Expanded(child: _emptyState())
                 else
                   Expanded(
@@ -207,6 +216,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                                 ? null
                                 : 'تعذر تحميل المزيد من الطلبات',
                             onRetry: () => _loadMore(),
+                            onLoadMore: () => _loadMore(),
                             endLabel: 'لا توجد طلبات أخرى',
                           );
                         }

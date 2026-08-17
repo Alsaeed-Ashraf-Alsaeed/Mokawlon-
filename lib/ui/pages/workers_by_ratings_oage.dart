@@ -154,6 +154,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                                         ? 'تعذر تحميل المزيد من المقاولين'
                                         : null,
                                     onRetry: _loadMore,
+                                    onLoadMore: _loadMore,
                                     endLabel: 'لا يوجد مقاولون آخرون',
                                   );
                                 }

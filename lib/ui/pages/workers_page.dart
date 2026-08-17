@@ -131,7 +131,16 @@ class _WorkersPageState extends State<WorkersPage> {
                 _completed = states.completed;
                 _hasError = states.error != null;
 
-                if (workers.isEmpty && !wasPaginating) {
+                // The empty-state art replaces the list only when the list is
+                // genuinely finished. While more pages may exist the ListView
+                // stays mounted so its footer — and the "عرض المزيد" fallback
+                // inside it — remains reachable: an empty list has nothing to
+                // scroll, so the scroll listener can never fire, and without a
+                // visible control there is no way to reach the next page.
+                if (workers.isEmpty &&
+                    !wasPaginating &&
+                    _completed &&
+                    !_hasError) {
                   return Center(
                     child: Padding(
                       padding: EdgeInsets.all(24.r),
@@ -167,6 +176,7 @@ class _WorkersPageState extends State<WorkersPage> {
                             ? 'تعذر تحميل المزيد من المقاولين'
                             : null,
                         onRetry: _loadMore,
+                        onLoadMore: _loadMore,
                         endLabel: 'لا يوجد مقاولون آخرون',
                       );
                     }
