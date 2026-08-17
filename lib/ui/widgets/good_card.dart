@@ -91,7 +91,7 @@ class GoodCard extends StatelessWidget {
                         Expanded(
                           child: Text(
                             good.name,
-                            textAlign: TextAlign.end,
+                            textAlign: TextAlign.right,
                             textDirection: TextDirection.rtl,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -113,7 +113,7 @@ class GoodCard extends StatelessWidget {
                         Flexible(
                           child: Text(
                             good.user,
-                            textAlign: TextAlign.end,
+                            textAlign: TextAlign.right,
                             textDirection: TextDirection.rtl,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

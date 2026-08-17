@@ -167,7 +167,7 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
               children: [
                 Text(
                   'أضف حتى 10 خدمات تظهر لأصحاب العمل',
-                  textAlign: TextAlign.end,
+                  textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
                   style: MyStyles.textsmall
                       .copyWith(color: Colors.black54, fontSize: 11.r),
@@ -241,7 +241,7 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
                             ),
                             child: Text(
                               service,
-                              textAlign: TextAlign.end,
+                              textAlign: TextAlign.right,
                               textDirection: TextDirection.rtl,
                               overflow: TextOverflow.ellipsis,
                               style: MyStyles.textsmall.copyWith(
@@ -363,7 +363,7 @@ class _ProjectCard extends StatelessWidget {
                 children: [
                   Text(
                     project.name,
-                    textAlign: TextAlign.end,
+                    textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     style: MyStyles.textsmall.copyWith(
                       color: MyStyles.c2,
@@ -374,7 +374,7 @@ class _ProjectCard extends StatelessWidget {
                   SizedBox(height: 4.h),
                   Text(
                     project.comment,
-                    textAlign: TextAlign.end,
+                    textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,

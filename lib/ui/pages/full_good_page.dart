@@ -148,7 +148,7 @@ class FullGoodPage extends StatelessWidget {
         children: [
           Text(
             good.name,
-            textAlign: TextAlign.end,
+            textAlign: TextAlign.right,
             textDirection: TextDirection.rtl,
             style: TextStyle(
               fontSize: 18.r,
@@ -257,7 +257,7 @@ class FullGoodPage extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              textAlign: TextAlign.end,
+              textAlign: TextAlign.right,
               textDirection: TextDirection.rtl,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

@@ -291,7 +291,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
               hint: Text(
                 'اختر من الخدمات الأساسية',
                 textDirection: TextDirection.rtl,
-                textAlign: TextAlign.end,
+                textAlign: TextAlign.right,
                 style: TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
               ),
               value: null,
@@ -303,7 +303,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                       child: Text(
                         e,
                         textDirection: TextDirection.rtl,
-                        textAlign: TextAlign.end,
+                        textAlign: TextAlign.right,
                         style:
                             TextStyle(color: Colors.black87, fontSize: 14.r),
                       ),

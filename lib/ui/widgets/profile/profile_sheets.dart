@@ -639,7 +639,7 @@ class _AddGoodSheetState extends State<_AddGoodSheet> {
             Flexible(
               child: Text(
                 'هل السلعة هي معدات ثقيلة للتأجير ؟',
-                textAlign: TextAlign.end,
+                textAlign: TextAlign.right,
                 textDirection: TextDirection.rtl,
                 style: MyStyles.textsmall
                     .copyWith(color: Colors.black87, fontSize: 12.r),

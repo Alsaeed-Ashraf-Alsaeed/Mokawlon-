@@ -228,7 +228,7 @@ Future<bool> showConfirmDialog(
       ),
       content: Text(
         message,
-        textAlign: TextAlign.end,
+        textAlign: TextAlign.right,
         textDirection: TextDirection.rtl,
         style: MyStyles.textsmall.copyWith(
           color: Colors.black87,

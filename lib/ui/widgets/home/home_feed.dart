@@ -10,7 +10,6 @@ import 'package:real_state/ui/pages/asked_services_page.dart';
 import 'package:real_state/ui/pages/goodes_page.dart';
 import 'package:real_state/ui/pages/workers_by_ratings_oage.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
-import 'package:real_state/ui/widgets/home/feed_search.dart';
 import 'package:real_state/ui/widgets/home/goods_carousel.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
@@ -41,9 +40,6 @@ class HomeFeedView extends StatefulWidget {
 }
 
 class _HomeFeedViewState extends State<HomeFeedView> {
-  final TextEditingController searchController = TextEditingController();
-  String query = '';
-
   // There is deliberately no background poll here.
   //
   // This used to be a `Timer.periodic` on a three-minute interval firing
@@ -65,12 +61,6 @@ class _HomeFeedViewState extends State<HomeFeedView> {
   // `RefreshIndicator` below calls [_refresh] on a pull, and the cubit's
   // 5-minute TTL already re-reads the first page when the tab is re-entered
   // after going stale.
-
-  @override
-  void dispose() {
-    searchController.dispose();
-    super.dispose();
-  }
 
   Future<void> _refresh() async {
     final UsersCubit usersCubit = context.read<UsersCubit>();
@@ -95,7 +85,6 @@ class _HomeFeedViewState extends State<HomeFeedView> {
   @override
   Widget build(BuildContext context) {
     final UsersCubit usersCubit = context.read<UsersCubit>();
-    final bool searching = query.trim().isNotEmpty;
 
     return RefreshIndicator(
       color: MyStyles.c2,
@@ -105,70 +94,58 @@ class _HomeFeedViewState extends State<HomeFeedView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.only(top: 4.h, bottom: 28.h),
         children: [
-          FeedSearchField(
-            controller: searchController,
-            onChanged: (value) => setState(() => query = value),
-            onClear: () {
-              searchController.clear();
-              setState(() => query = '');
+          const RecentlyViewedRow(),
+          // Shown to everyone. Contractors were previously excluded, which
+          // was backwards: they are the side that applies to projects.
+          SectionHeader(
+            title: 'المشاريع المعروضة',
+            onSeeMore: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (ctx) => BlocProvider.value(
+                    value: usersCubit,
+                    child: const AskedServicesPage(),
+                  ),
+                ),
+              );
             },
           ),
-          if (searching)
-            FeedSearchResults(query: query)
-          else ...[
-            const RecentlyViewedRow(),
-            // Shown to everyone. Contractors were previously excluded, which
-            // was backwards: they are the side that applies to projects.
-            SectionHeader(
-              title: 'المشاريع المعروضة',
-              onSeeMore: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (ctx) => BlocProvider.value(
-                      value: usersCubit,
-                      child: const AskedServicesPage(),
-                    ),
+          AskedServicesCarousel(
+            onCreateRequest: _isContractor ? null : widget.onRequestService,
+          ),
+          const FeedSectionDivider(),
+          SectionHeader(
+            title: 'معرض المنتجات',
+            onSeeMore: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (ctx) => BlocProvider.value(
+                    value: usersCubit,
+                    child: const GoodsPage(),
                   ),
-                );
-              },
-            ),
-            AskedServicesCarousel(
-              onCreateRequest: _isContractor ? null : widget.onRequestService,
-            ),
-            const FeedSectionDivider(),
-            SectionHeader(
-              title: 'معرض المنتجات',
-              onSeeMore: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (ctx) => BlocProvider.value(
-                      value: usersCubit,
-                      child: const GoodsPage(),
-                    ),
+                ),
+              );
+            },
+          ),
+          GoodsCarousel(
+            onAddGood: isGuestUser ? null : widget.onOpenProfile,
+          ),
+          const FeedSectionDivider(),
+          SectionHeader(
+            title: 'الأفضل تَقْيِيمَا',
+            onSeeMore: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (ctx) => BlocProvider.value(
+                    value: usersCubit,
+                    child: const WorkersByRatingPage(),
                   ),
-                );
-              },
-            ),
-            GoodsCarousel(
-              onAddGood: isGuestUser ? null : widget.onOpenProfile,
-            ),
-            const FeedSectionDivider(),
-            SectionHeader(
-              title: 'الأفضل تَقْيِيمَا',
-              onSeeMore: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (ctx) => BlocProvider.value(
-                      value: usersCubit,
-                      child: const WorkersByRatingPage(),
-                    ),
-                  ),
-                );
-              },
-            ),
-            RatedWorkersCarousel(onBrowse: widget.onBrowseServices),
-            SizedBox(height: 20.h),
-          ],
+                ),
+              );
+            },
+          ),
+          RatedWorkersCarousel(onBrowse: widget.onBrowseServices),
+          SizedBox(height: 20.h),
         ],
       ),
     );
@@ -324,5 +301,3 @@ class HomeGreetingCard extends StatelessWidget {
     );
   }
 }
-
-

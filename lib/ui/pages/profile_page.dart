@@ -9,6 +9,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
@@ -88,7 +89,9 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: MyStyles.c1,
+      // White, like every other tab. This was the last screen still on the
+      // light-green ground, which made "حسابي" read as a different app.
+      color: AppTheme.surface,
       child: SafeArea(
         bottom: false,
         child: BlocBuilder<UsersCubit, UserStates>(

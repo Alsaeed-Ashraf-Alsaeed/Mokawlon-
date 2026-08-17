@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
@@ -56,7 +57,7 @@ class ProfileGroup extends StatelessWidget {
             padding: EdgeInsetsDirectional.only(bottom: 8.h, end: 4.w),
             child: Text(
               title,
-              textAlign: TextAlign.end,
+              textAlign: TextAlign.right,
               textDirection: TextDirection.rtl,
               style: MyStyles.textMedium.copyWith(
                 color: MyStyles.c2,
@@ -149,7 +150,7 @@ class ProfileTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      textAlign: TextAlign.end,
+                      textAlign: TextAlign.right,
                       textDirection: TextDirection.rtl,
                       style: MyStyles.textsmall.copyWith(
                         color: destructive ? accent : Colors.black87,
@@ -161,7 +162,7 @@ class ProfileTile extends StatelessWidget {
                       SizedBox(height: 3.h),
                       Text(
                         value!,
-                        textAlign: TextAlign.end,
+                        textAlign: TextAlign.right,
                         textDirection: TextDirection.rtl,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -193,7 +194,17 @@ class ProfileTile extends StatelessWidget {
 }
 
 /// The profile header: avatar (tap to change), name (tap to edit), role, city
-/// and - for contractors - rating / completed jobs / hourly rate.
+/// and — for contractors — rating / completed jobs / hourly rate.
+///
+/// Rewritten as an ordinary profile header. It used to be the dark textured
+/// `back.jpg` slab with white text, sitting on a light-green page — the last
+/// screen in the app still drawing the old look, and the reason "حسابي" felt
+/// like a different app from every other tab. The avatar was also a 92pt box
+/// holding a 44r `CircleAvatar`, so the image sat off-centre inside its own
+/// frame and the camera badge floated away from the edge it was meant to hug.
+///
+/// Now: white ground, one centred circular avatar with the camera badge on its
+/// rim, the name under it, and the numbers in a quiet tinted strip.
 class ProfileHeaderCard extends StatelessWidget {
   const ProfileHeaderCard({
     super.key,
@@ -230,17 +241,24 @@ class ProfileHeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final UserModel? u = user;
+    final String name = isGuest
+        ? 'زائر'
+        : ((u?.name ?? '').trim().isEmpty ? 'بدون اسم' : u!.name);
 
     return Container(
       margin: EdgeInsetsDirectional.symmetric(
         horizontal: HomeStyle.pagePaddingH,
       ),
-      padding: EdgeInsetsDirectional.symmetric(horizontal: 14.w, vertical: 18.h),
-      decoration: HomeStyle.card(image: HomeStyle.texture),
+      padding: EdgeInsetsDirectional.symmetric(horizontal: 16.w, vertical: 22.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(HomeStyle.cardRadius),
+        border: Border.all(color: AppTheme.border),
+      ),
       child: Column(
         children: [
           _buildAvatar(u),
-          SizedBox(height: 12.h),
+          SizedBox(height: 14.h),
           InkWell(
             borderRadius: BorderRadius.circular(10.r),
             onTap: (isGuest || u == null) ? null : onEditName,
@@ -254,39 +272,39 @@ class ProfileHeaderCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (!isGuest && u != null) ...[
-                    Icon(
-                      Icons.edit,
-                      size: 15.r,
-                      color: Colors.white.withValues(alpha: 0.75),
-                    ),
+                    Icon(Icons.edit_outlined,
+                        size: 15.r, color: AppTheme.textFaint),
                     SizedBox(width: 6.w),
                   ],
                   Flexible(
                     child: Text(
-                      isGuest ? 'زائر' : ((u?.name ?? '').trim().isEmpty
-                          ? 'بدون اسم'
-                          : u!.name),
+                      name,
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.rtl,
                       overflow: TextOverflow.ellipsis,
-                      style: MyStyles.textMedium.copyWith(fontSize: 17.r),
+                      style: TextStyle(
+                        fontSize: 19.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          SizedBox(height: 6.h),
+          SizedBox(height: 8.h),
           _rolePill(),
           SizedBox(height: 8.h),
           _cityRow(u),
           if (_isContractor) ...[
-            SizedBox(height: 14.h),
+            SizedBox(height: 18.h),
             Container(
-              padding: EdgeInsetsDirectional.symmetric(vertical: 10.h),
+              padding: EdgeInsetsDirectional.symmetric(vertical: 12.h),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.28),
+                color: Colors.grey.shade50,
                 borderRadius: BorderRadius.circular(12.r),
+                border: Border.all(color: AppTheme.border),
               ),
               child: Row(
                 children: [
@@ -296,7 +314,7 @@ class ProfileHeaderCard extends StatelessWidget {
                       (u?.hourlyRate ?? '').trim().isEmpty
                           ? '—'
                           : '${u!.hourlyRate.trim()} ريال',
-                      Icons.attach_money,
+                      Icons.payments_outlined,
                     ),
                   ),
                   _statDivider(),
@@ -309,7 +327,7 @@ class ProfileHeaderCard extends StatelessWidget {
                   ),
                   _statDivider(),
                   Expanded(
-                    child: _stat('التقييم', _ratingLabel, Icons.star),
+                    child: _stat('التقييم', _ratingLabel, Icons.star_rounded),
                   ),
                 ],
               ),
@@ -322,8 +340,8 @@ class ProfileHeaderCard extends StatelessWidget {
 
   Widget _statDivider() => Container(
         width: 1,
-        height: 26.h,
-        color: Colors.white.withValues(alpha: 0.2),
+        height: 28.h,
+        color: AppTheme.border,
       );
 
   Widget _stat(String label, String value, IconData icon) {
@@ -338,25 +356,23 @@ class ProfileHeaderCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: MyStyles.textsmall.copyWith(
+                style: TextStyle(
                   fontSize: 13.r,
                   fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
                 ),
               ),
             ),
             SizedBox(width: 4.w),
-            Icon(icon, size: 14.r, color: Colors.orange),
+            Icon(icon, size: 14.r, color: AppTheme.accent),
           ],
         ),
-        SizedBox(height: 2.h),
+        SizedBox(height: 3.h),
         Text(
           label,
           textAlign: TextAlign.center,
           textDirection: TextDirection.rtl,
-          style: MyStyles.textsmall.copyWith(
-            fontSize: 10.r,
-            color: Colors.white70,
-          ),
+          style: TextStyle(fontSize: 10.5.r, color: AppTheme.textSecondary),
         ),
       ],
     );
@@ -366,13 +382,17 @@ class ProfileHeaderCard extends StatelessWidget {
     return Container(
       padding: EdgeInsetsDirectional.symmetric(horizontal: 12.w, vertical: 4.h),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
+        color: AppTheme.tint,
         borderRadius: BorderRadius.circular(20.r),
       ),
       child: Text(
         _roleLabel,
         textDirection: TextDirection.rtl,
-        style: MyStyles.textsmall.copyWith(fontSize: 11.r),
+        style: TextStyle(
+          fontSize: 11.5.r,
+          fontWeight: FontWeight.bold,
+          color: AppTheme.accent,
+        ),
       ),
     );
   }
@@ -391,69 +411,96 @@ class ProfileHeaderCard extends StatelessWidget {
             textAlign: TextAlign.center,
             textDirection: TextDirection.rtl,
             overflow: TextOverflow.ellipsis,
-            style: MyStyles.textsmall.copyWith(
-              fontSize: 12.r,
-              color: Colors.white70,
-            ),
+            style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary),
           ),
         ),
         SizedBox(width: 5.w),
-        Icon(Icons.location_on_outlined, size: 15.r, color: Colors.white70),
+        Icon(Icons.location_on_outlined,
+            size: 15.r, color: AppTheme.textFaint),
       ],
     );
   }
 
+  /// One circle, sized by the avatar itself.
+  ///
+  /// The badge is placed with `Positioned` inside a `Stack` sized to the
+  /// circle's real diameter, so it sits on the rim rather than at the corner of
+  /// an oversized invisible box.
   Widget _buildAvatar(UserModel? u) {
+    final double diameter = 96.r;
+
+    Widget circle;
     if (isGuest || u == null) {
-      return CircleAvatar(
-        backgroundColor: Colors.black26,
-        radius: 42.r,
-        child: Icon(Icons.person, size: 42.r, color: Colors.orange),
+      circle = CircleAvatar(
+        radius: diameter / 2,
+        backgroundColor: AppTheme.tint,
+        child: Icon(Icons.person, size: diameter * 0.5, color: AppTheme.accent),
+      );
+    } else {
+      // RemoteAvatar already degrades to an asset / icon when the network
+      // image fails — Storage is currently answering 402 for every file.
+      circle = RemoteAvatar(
+        url: u.imageUrl,
+        radius: diameter / 2,
+        backgroundColor: AppTheme.tint,
+        fallbackAsset: u.wasCustomer
+            ? 'assets/images/owner1.png'
+            : 'assets/images/const.png',
       );
     }
 
     return SizedBox(
-      width: 92.r,
-      height: 92.r,
+      width: diameter,
+      height: diameter,
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          // RemoteAvatar already degrades to an asset / icon when the network
-          // image fails - Storage is currently answering 402 for every file.
-          RemoteAvatar(
-            url: u.imageUrl,
-            radius: 44.r,
-            backgroundColor: Colors.black54,
-            fallbackAsset: u.wasCustomer
-                ? 'assets/images/owner1.png'
-                : 'assets/images/const.png',
+          // A ring in the page's own green, so the avatar reads as a portrait
+          // rather than a floating cut-out.
+          Container(
+            width: diameter,
+            height: diameter,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: AppTheme.tint, width: 3),
+            ),
+            child: ClipOval(child: circle),
           ),
           if (uploadingAvatar)
             Positioned.fill(
-              child: Center(
-                child: SizedBox(
-                  width: 28.r,
-                  height: 28.r,
-                  child: const CircularProgressIndicator(
-                    color: Colors.deepOrangeAccent,
-                    strokeWidth: 2.5,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.black.withValues(alpha: 0.45),
+                ),
+                child: Center(
+                  child: SizedBox(
+                    width: 26.r,
+                    height: 26.r,
+                    child: const CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2.5,
+                    ),
                   ),
                 ),
               ),
             )
-          else
-            PositionedDirectional(
-              bottom: 0,
-              start: 0,
+          else if (!isGuest && u != null)
+            Positioned(
+              right: 0,
+              bottom: 2.h,
               child: InkWell(
                 onTap: onChangeAvatar,
-                child: CircleAvatar(
-                  backgroundColor: Colors.black87,
-                  radius: 16.r,
-                  child: Icon(
-                    Icons.add_a_photo,
-                    size: 17.r,
-                    color: Colors.orange,
+                customBorder: const CircleBorder(),
+                child: Container(
+                  padding: EdgeInsets.all(6.r),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppTheme.accent,
+                    border: Border.all(color: AppTheme.card, width: 2),
                   ),
+                  child: Icon(Icons.photo_camera_outlined,
+                      size: 15.r, color: Colors.white),
                 ),
               ),
             ),
@@ -557,7 +604,7 @@ class ProfileErrorBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              textAlign: TextAlign.end,
+              textAlign: TextAlign.right,
               textDirection: TextDirection.rtl,
               style: MyStyles.textsmall.copyWith(
                 color: Colors.red.shade700,
@@ -630,7 +677,7 @@ class ProfileSheet extends StatelessWidget {
                         children: [
                           Text(
                             title,
-                            textAlign: TextAlign.end,
+                            textAlign: TextAlign.right,
                             textDirection: TextDirection.rtl,
                             style: MyStyles.textMedium.copyWith(
                               color: MyStyles.c2,
@@ -641,7 +688,7 @@ class ProfileSheet extends StatelessWidget {
                             SizedBox(height: 2.h),
                             Text(
                               subtitle!,
-                              textAlign: TextAlign.end,
+                              textAlign: TextAlign.right,
                               textDirection: TextDirection.rtl,
                               style: MyStyles.textsmall.copyWith(
                                 color: Colors.black54,

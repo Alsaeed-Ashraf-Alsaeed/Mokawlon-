@@ -528,7 +528,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   project.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
+                  textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
                   style: TextStyle(
                     fontSize: 12.r,
@@ -541,7 +541,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   project.comment,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
+                  textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
                   style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
                 ),
