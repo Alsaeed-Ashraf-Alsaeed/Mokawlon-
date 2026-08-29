@@ -4,6 +4,7 @@ import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
@@ -728,6 +729,12 @@ class _ProfilePageState extends State<ProfilePage> {
     // previous user's notifications — a privacy leak, not a stale badge.
     await PushService.instance.unbind();
 
+    // End the Firebase session too. Clearing the stored phone only hides the
+    // account from this app's own routing; the session outlives it, refreshes
+    // itself, and would leave the next person on this device holding a valid
+    // `request.auth.uid` for the account that just signed out.
+    await Session.signOut();
+
     final SharedPreferences pref = await SharedPreferences.getInstance();
     await pref.remove('phone');
 
@@ -771,6 +778,10 @@ class _ProfilePageState extends State<ProfilePage> {
       showAlertToast('تعذر حذف الحساب, برجاء المحاولة مرة أخرى', context);
       return;
     }
+
+    // Same reasoning as sign-out: a session that outlives the account document
+    // it names is worse than no session at all.
+    await Session.signOut();
 
     final SharedPreferences pref = await SharedPreferences.getInstance();
     await pref.remove('phone');

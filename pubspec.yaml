@@ -63,6 +63,7 @@ dependencies:
   # declared explicitly — same reason as `path` above.
   cached_network_image: ^3.3.1
   flutter_cache_manager: ^3.3.1
+  firebase_auth: ^4.16.0
 
 
 dependency_overrides:

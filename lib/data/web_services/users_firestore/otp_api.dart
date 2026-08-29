@@ -5,15 +5,20 @@ import 'package:http/http.dart' as http;
 /// Result of a server-side OTP call.
 ///
 /// Renamed from `OtpResult` to leave that name to `AuthCubit`'s enum, which is
-/// what the UI codes against today. Nothing calls [OtpApi] yet: the Cloud
-/// Functions it targets cannot be deployed while the project's billing account
-/// is closed. It is kept as the drop-in replacement for the client-side
-/// mitigation in `AuthCubit` once billing is restored.
+/// what the UI codes against today.
 class OtpApiResult {
   final bool success;
   final String? errorCode;
 
-  OtpApiResult(this.success, [this.errorCode]);
+  /// Firebase custom token minted by `verifyOtp` for the number just proven.
+  ///
+  /// Present only on a successful verification, and `null` when the server
+  /// could not mint one. It is a bearer credential: exchange it for a session
+  /// and drop it. Never log it, never persist it — `FirebaseAuth` keeps the
+  /// resulting session itself, in the platform's own secure storage.
+  final String? sessionToken;
+
+  OtpApiResult(this.success, [this.errorCode, this.sessionToken]);
 
   /// Arabic copy for the toasts the login and OTP pages already show.
   String get message {
@@ -61,7 +66,10 @@ class OtpApi {
           jsonDecode(response.body) as Map<String, dynamic>;
 
       if (response.statusCode == 200 && payload['success'] == true) {
-        return OtpApiResult(true);
+        // `token` is absent on requestOtp and may be null on verifyOtp when
+        // minting failed; both are read the same way and mean "no session".
+        final Object? token = payload['token'];
+        return OtpApiResult(true, null, token is String && token.isNotEmpty ? token : null);
       }
       return OtpApiResult(false, payload['error'] as String?);
     } catch (_) {

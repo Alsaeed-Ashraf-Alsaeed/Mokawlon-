@@ -4,6 +4,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/otp_api.dart';
+import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/logic/auth_cubit/auth_states.dart';
 import 'package:real_state/logic/auth_cubit/otp_challenge.dart';
 import 'package:real_state/shared.dart';
@@ -100,7 +101,25 @@ class AuthCubit extends Cubit<AuthStates> {
   /// pending code — there is no local challenge left to disagree with.
   Future<OtpResult> verifyCode(String input, {required String phone}) async {
     final OtpApiResult result = await OtpApi.verifyOtp(phone, input);
-    if (result.success) return OtpResult.success;
+    if (result.success) {
+      // The code was right, so this is the one moment the app can prove who it
+      // is. `verifyOtp` mints a Firebase custom token for exactly this, and
+      // exchanging it here is what puts a real `request.auth.uid` behind every
+      // later Firestore call.
+      //
+      // A failed exchange is not a failed login *yet*: the rules still allow
+      // unauthenticated access, so refusing here would lock users out over a
+      // Firebase hiccup while gaining nothing. The moment
+      // `firestore.rules` requires `request.auth.uid == phone`, this has to
+      // become `if (!signedIn) return OtpResult.networkError;` — otherwise a
+      // user would be told they are logged in and then find every screen
+      // empty.
+      final bool signedIn = await Session.signIn(result.sessionToken);
+      if (!signedIn) {
+        debugPrint('AuthCubit: verified $phone but no Firebase session.');
+      }
+      return OtpResult.success;
+    }
 
     switch (result.errorCode) {
       case 'wrong_code':

@@ -63,6 +63,41 @@ const MAX_SENDS_PER_IP_PER_DAY = 40;
 const MAX_SENDS_PER_IP_PER_HOUR = 12;
 const HOUR_MS = 60 * 60 * 1000;
 
+/// Who receives a content report.
+///
+/// Must stay in step with `Moderators.phones` in `lib/data.dart`, which is the
+/// same list on the client side — it decides who is shown the delete controls
+/// on a listing. Duplicated rather than shared because the two runtimes have no
+/// common source, and a report notified to nobody is worse than one notified to
+/// a stale number: the number at least bounces visibly in the logs.
+const MODERATOR_PHONES = ['+966559020008', '+966539783865'];
+
+/// Arabic labels for the wire values of `ReportReason` and
+/// `ReportedContentKind` in `lib/data/models/content_report_model.dart`.
+///
+/// The enum's own `label` getters live in Dart and cannot be reached from here,
+/// so a moderator would otherwise get a push reading "prohibitedGoods". An
+/// unknown key falls back to the raw value, which is ugly but still actionable
+/// — it never blocks the notification.
+const REASON_LABELS = {
+  spam: 'محتوى مكرر أو إعلان مزعج',
+  offensive: 'محتوى مسيء أو غير لائق',
+  scam: 'محاولة احتيال',
+  prohibitedGoods: 'سلعة أو خدمة ممنوعة',
+  impersonation: 'انتحال شخصية',
+  other: 'سبب آخر',
+};
+
+const KIND_LABELS = {
+  profile: 'ملف شخصي',
+  good: 'سلعة',
+  askedService: 'طلب خدمة',
+  chatMessage: 'رسالة',
+  comment: 'تعليق',
+  offer: 'عرض سعر',
+  ideaPhoto: 'صورة عمل',
+};
+
 /// Reduces '+966 55 123 4567' and friends to the bare digits Meta expects.
 function normalizePhone(raw) {
   if (typeof raw !== 'string') return null;
@@ -1170,5 +1205,88 @@ exports.onChatMessageCreated = onDocumentCreated(
     });
 
     console.log('onChatMessageCreated', {chatId, delivered});
+  },
+);
+
+/// Report filed -> the moderators are told.
+///
+/// The report form promises the user, in writing, that "نراجع كل بلاغ خلال ٢٤
+/// ساعة" — every report reviewed within 24 hours. Until this existed nothing
+/// read the `reports` collection at all: a report was written to a drawer
+/// nobody opened, and the only way to find one was to know it was there and go
+/// looking in the Firebase console. App Store Guideline 1.2 asks for a
+/// reporting mechanism *and* a timely response, and Apple has rejected apps for
+/// stating a response time with no process behind it.
+///
+/// This does not moderate anything. It removes the one step that depended on
+/// somebody remembering: a report now reaches a person the moment it is filed.
+/// Acting on it is still human work, and the moderators already have the powers
+/// — they can delete a good or a request from inside the app.
+///
+/// Push rather than an inbox document, deliberately. A moderator's inbox is
+/// their own notifications feed, and filing reports into it would bury the
+/// personal notifications they are also a normal user of. The report itself is
+/// already the durable record; this is only the doorbell.
+exports.onContentReportCreated = onDocumentCreated(
+  {
+    document: 'reports/{reportId}',
+    region: TRIGGER_REGION,
+  },
+  async (event) => {
+    const snapshot = event.data;
+    if (!snapshot) return;
+
+    const report = snapshot.data() || {};
+    const reportedPhone = report.reportedPhone || '';
+    const kind = report.kind || 'unknown';
+    const reason = report.reason || 'unknown';
+
+    // The summary is user-written text and can be any length; a lock screen
+    // shows about this much, and it keeps the payload well inside FCM's 4KB.
+    const summary = typeof report.contentSummary === 'string' ?
+      report.contentSummary.trim() : '';
+    const shortSummary = summary.length > 90 ?
+      `${summary.slice(0, 90)}...` : summary;
+
+    const title = 'بلاغ جديد';
+    const body = shortSummary ?
+      `${REASON_LABELS[reason] || reason} — ${shortSummary}` :
+      `${REASON_LABELS[reason] || reason} — ${KIND_LABELS[kind] || kind}`;
+
+    // Sent to every moderator rather than one: a single moderator who has
+    // notifications off, or has simply stopped using the app, would silently
+    // absorb every report in the queue.
+    const results = await Promise.all(
+      MODERATOR_PHONES.map((phone) => pushToUser(phone, {
+        title,
+        body,
+        data: {
+          type: 'contentReport',
+          targetType: 'report',
+          targetId: event.params.reportId,
+          reportedPhone,
+          kind,
+          reason,
+        },
+      }).catch((err) => {
+        // One moderator's dead token must not stop the others being told.
+        console.error('report push failed', {phone, detail: err.message});
+        return 0;
+      })),
+    );
+
+    const delivered = results.reduce((sum, n) => sum + n, 0);
+
+    // Logged unconditionally, and this is the important half: if every
+    // moderator has push disabled the report still leaves a trace in the
+    // function log with the id needed to find it. `delivered: 0` is the signal
+    // that the doorbell is broken and the console is the only route left.
+    console.log('onContentReportCreated', {
+      reportId: event.params.reportId,
+      reportedPhone,
+      kind,
+      reason,
+      delivered,
+    });
   },
 );
