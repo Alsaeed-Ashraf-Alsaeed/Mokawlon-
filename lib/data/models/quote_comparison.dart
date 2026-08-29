@@ -1,0 +1,191 @@
+import 'service_application_model.dart';
+
+/// How the customer wants the offers on their project ordered.
+///
+/// Persisted nowhere — this is a view preference that lives as long as the
+/// screen. Naming the constants rather than passing a comparator around keeps
+/// the sort testable without a widget.
+enum QuoteSort {
+  /// Newest offer first. The order the list has always had, and still the
+  /// default: a customer opening their project wants to see what has just
+  /// arrived, not to be re-ranked without asking.
+  newest,
+
+  /// Cheapest first.
+  cheapest,
+
+  /// Shortest stated duration first.
+  fastest;
+
+  String get label {
+    switch (this) {
+      case QuoteSort.newest:
+        return 'الأحدث';
+      case QuoteSort.cheapest:
+        return 'الأقل سعرًا';
+      case QuoteSort.fastest:
+        return 'الأسرع تنفيذًا';
+    }
+  }
+}
+
+/// What the offers on one project add up to, for the bar above the list.
+///
+/// Every field is derived only from applications that actually carry the value
+/// in question. An offer priced "after a site visit" is not a cheap offer, and
+/// letting it fall into [lowestPrice] as a zero would make the headline number
+/// on the customer's screen a lie.
+class QuoteSummary {
+  const QuoteSummary({
+    required this.total,
+    required this.quotedCount,
+    required this.lowestPrice,
+    required this.highestPrice,
+    required this.averagePrice,
+    required this.shortestDurationDays,
+  });
+
+  /// Every **live** offer on the project, priced or not. Withdrawn and
+  /// rejected offers are excluded — see [QuoteSummary.of].
+  final int total;
+
+  /// How many of them named a price.
+  final int quotedCount;
+
+  final num lowestPrice;
+  final num highestPrice;
+  final num averagePrice;
+
+  /// `0` when nobody stated a duration.
+  final int shortestDurationDays;
+
+  /// Whether there is enough here to be worth showing a comparison bar.
+  ///
+  /// One priced offer is a price, not a comparison — the bar would just restate
+  /// the single card underneath it.
+  bool get isComparable => quotedCount >= 2;
+
+  /// The spread between the cheapest and the dearest offer.
+  ///
+  /// This is the number that tells a customer whether they are looking at a
+  /// market rate or at an outlier, and it is the reason the bar exists.
+  num get spread => highestPrice - lowestPrice;
+
+  static const QuoteSummary empty = QuoteSummary(
+    total: 0,
+    quotedCount: 0,
+    lowestPrice: 0,
+    highestPrice: 0,
+    averagePrice: 0,
+    shortestDurationDays: 0,
+  );
+
+  /// Folds a list of applications into one summary. Pure, allocation-light, and
+  /// cheap enough to recompute on every rebuild rather than cache.
+  /// [now] decides which offers have lapsed; it defaults to the wall clock and
+  /// exists so a whole screen can be judged against one instant.
+  factory QuoteSummary.of(List<ServiceApplication> applications,
+      {DateTime? now}) {
+    if (applications.isEmpty) return empty;
+    final DateTime at = now ?? DateTime.now();
+
+    num lowest = 0;
+    num highest = 0;
+    num sum = 0;
+    int quoted = 0;
+    int shortest = 0;
+    int live = 0;
+
+    for (final ServiceApplication application in applications) {
+      // Withdrawn, rejected and lapsed offers are history. Any of them setting
+      // the floor of the range would leave the customer comparing live bids
+      // against a price nobody is willing to honour any more.
+      if (!application.isActionableAt(at)) continue;
+      live++;
+      if (application.hasPrice) {
+        final num price = application.price;
+        if (quoted == 0 || price < lowest) lowest = price;
+        if (price > highest) highest = price;
+        sum += price;
+        quoted++;
+      }
+      if (application.hasDuration) {
+        final int days = application.durationDays;
+        if (shortest == 0 || days < shortest) shortest = days;
+      }
+    }
+
+    return QuoteSummary(
+      total: live,
+      quotedCount: quoted,
+      lowestPrice: lowest,
+      highestPrice: highest,
+      // Guarded: an all-unpriced list must not divide by zero. A stored NaN has
+      // already poisoned an `orderBy` in this codebase once.
+      averagePrice: quoted == 0 ? 0 : sum / quoted,
+      shortestDurationDays: shortest,
+    );
+  }
+}
+
+/// Orders [applications] for display, without mutating the caller's list.
+///
+/// Two rules hold for every sort:
+///
+/// * an approved offer is pinned to the top. Once somebody is hired, the list
+///   stops being a shortlist and becomes a record of who was hired, and burying
+///   them under a cheaper offer they beat is just confusing;
+/// * a withdrawn, rejected or lapsed offer sinks beneath every live one, in
+///   every sort — it is still worth seeing, but it is not a bid any more;
+/// * an offer missing the field being sorted on sinks to the bottom rather than
+///   being dropped. It is still a real application from a real contractor, and
+///   hiding it because they want to see the site first would quietly punish the
+///   most honest answer a contractor can give.
+///
+/// Ties fall back to newest-first so the order is total and stable — two offers
+/// at the same price must not swap places between rebuilds.
+List<ServiceApplication> sortApplications(
+  List<ServiceApplication> applications,
+  QuoteSort sort, {
+  DateTime? now,
+}) {
+  final DateTime at = now ?? DateTime.now();
+  final List<ServiceApplication> ordered =
+      List<ServiceApplication>.from(applications);
+
+  ordered.sort((ServiceApplication a, ServiceApplication b) {
+    if (a.isApproved != b.isApproved) return a.isApproved ? -1 : 1;
+
+    // Anything the customer can no longer act on falls beneath everything they
+    // can, whatever the sort. It stays in the list — the customer may well want
+    // to see that a bid was made and withdrawn, or that a price has lapsed —
+    // but never above an offer that still stands.
+    final bool aLive = a.isActionableAt(at);
+    final bool bLive = b.isActionableAt(at);
+    if (aLive != bLive) return aLive ? -1 : 1;
+
+    switch (sort) {
+      case QuoteSort.cheapest:
+        if (a.hasPrice != b.hasPrice) return a.hasPrice ? -1 : 1;
+        if (a.hasPrice && a.price != b.price) {
+          return a.price.compareTo(b.price);
+        }
+        break;
+      case QuoteSort.fastest:
+        if (a.hasDuration != b.hasDuration) return a.hasDuration ? -1 : 1;
+        if (a.hasDuration && a.durationDays != b.durationDays) {
+          return a.durationDays.compareTo(b.durationDays);
+        }
+        break;
+      case QuoteSort.newest:
+        break;
+    }
+
+    // Dates are the app-wide `DateTime.now().toString()` format, which is
+    // lexicographically ordered, so comparing the strings is comparing the
+    // instants — and it cannot throw on a malformed one the way `parse` can.
+    return b.date.compareTo(a.date);
+  });
+
+  return ordered;
+}

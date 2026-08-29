@@ -3,18 +3,18 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
-import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/asked_services_page.dart';
 import 'package:real_state/ui/pages/goodes_page.dart';
+import 'package:real_state/ui/pages/idea_gallery_page.dart';
 import 'package:real_state/ui/pages/workers_by_ratings_oage.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/home/goods_carousel.dart';
-import 'package:real_state/ui/widgets/home/home_style.dart';
+import 'package:real_state/ui/widgets/home/home_header.dart';
+import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/home/recently_viewed.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 
 /// The home tab: a summary and entry point, not a copy of every other tab.
@@ -74,6 +74,7 @@ class _HomeFeedViewState extends State<HomeFeedView> {
       // actually refreshed. It also bypassed the 5-minute TTL cache entirely,
       // because that guard only runs on the first-page path.
       usersCubit.paginateAllAskedServices(reset: true),
+      usersCubit.paginateIdeas(reset: true),
     ]);
   }
 
@@ -82,222 +83,96 @@ class _HomeFeedViewState extends State<HomeFeedView> {
     return !isGuestUser && user != null && !user.wasCustomer;
   }
 
+  /// Carries the existing cubit into a pushed route, which every "see more"
+  /// destination on this feed needs.
+  void _push(Widget page) {
+    final UsersCubit usersCubit = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) =>
+            BlocProvider<UsersCubit>.value(value: usersCubit, child: page),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final UsersCubit usersCubit = context.read<UsersCubit>();
 
     return RefreshIndicator(
-      color: MyStyles.c2,
+      color: AppTheme.accent,
       backgroundColor: Colors.white,
+      // Clears the header's tint band, so the spinner does not land on top of
+      // the greeting.
+      edgeOffset: 8.h,
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.only(top: 4.h, bottom: 28.h),
-        children: [
+        padding: EdgeInsets.only(bottom: 28.h),
+        children: <Widget>[
+          HomeHeader(onOpenProfile: widget.onOpenProfile),
           const RecentlyViewedRow(),
+          const SectionDivider(),
+          // First of the three, and deliberately above the requests carousel.
+          // This is the top of the funnel: a customer who does not yet know
+          // what they want browses pictures, saves a few, and publishes a
+          // request out of them — which is what fills the section below.
+          SectionHeader(
+            // The gallery's trade filter lives on the cubit and outlives the
+            // gallery page, so this carousel can be showing a narrowed slice.
+            // Naming it is the difference between a user thinking the platform
+            // is quiet and knowing it is filtered — the same reason the
+            // requests header below says so.
+            title: usersCubit.ideasTrade == null
+                ? 'أفكار من أعمال المقاولين'
+                : 'أفكار في ${usersCubit.ideasTrade}',
+            subtitle: 'تصفح الأعمال المنفذة واحفظ ما يعجبك',
+            icon: Icons.photo_library_outlined,
+            onSeeMore: () => _push(const IdeaGalleryPage()),
+          ),
+          IdeasCarousel(
+            onAddProject: _isContractor ? widget.onOpenProfile : null,
+          ),
+          const SectionDivider(),
           // Shown to everyone. Contractors were previously excluded, which
           // was backwards: they are the side that applies to projects.
           SectionHeader(
-            title: 'المشاريع المعروضة',
-            onSeeMore: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (ctx) => BlocProvider.value(
-                    value: usersCubit,
-                    child: const AskedServicesPage(),
-                  ),
-                ),
-              );
-            },
+            // The carousel renders `usersCubit.askedServices`, which is the
+            // one shared feed list — and it stays narrowed to the contractor's
+            // trades once they have used "تناسب خدماتي" on the requests tab.
+            // Naming that here is the difference between a contractor thinking
+            // the platform is quiet and knowing it is filtered.
+            title: _isContractor && usersCubit.askedServicesTrades.isNotEmpty
+                ? 'مشاريع تناسب تخصصاتك'
+                : 'المشاريع المعروضة',
+            subtitle: 'طلبات منشورة في انتظار عروض الأسعار',
+            icon: Icons.work_outline,
+            onSeeMore: () => _push(const AskedServicesPage()),
           ),
           AskedServicesCarousel(
             onCreateRequest: _isContractor ? null : widget.onRequestService,
           ),
-          const FeedSectionDivider(),
+          const SectionDivider(),
           SectionHeader(
             title: 'معرض المنتجات',
-            onSeeMore: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (ctx) => BlocProvider.value(
-                    value: usersCubit,
-                    child: const GoodsPage(),
-                  ),
-                ),
-              );
-            },
+            subtitle: 'مواد ومعدات معروضة للبيع',
+            icon: Icons.storefront_outlined,
+            onSeeMore: () => _push(const GoodsPage()),
           ),
           GoodsCarousel(
             onAddGood: isGuestUser ? null : widget.onOpenProfile,
           ),
-          const FeedSectionDivider(),
+          const SectionDivider(),
           SectionHeader(
             title: 'الأفضل تَقْيِيمَا',
-            onSeeMore: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (ctx) => BlocProvider.value(
-                    value: usersCubit,
-                    child: const WorkersByRatingPage(),
-                  ),
-                ),
-              );
-            },
+            subtitle: 'مقاولون حصلوا على أعلى التقييمات',
+            icon: Icons.workspace_premium_outlined,
+            onSeeMore: () => _push(const WorkersByRatingPage()),
           ),
           RatedWorkersCarousel(onBrowse: widget.onBrowseServices),
           SizedBox(height: 20.h),
         ],
       ),
-    );
-  }
-}
-
-/// Breathing room and a hairline between feed sections.
-///
-/// The carousels sat directly against the next section's heading, so the three
-/// blocks read as one continuous list with no obvious boundary.
-class FeedSectionDivider extends StatelessWidget {
-  const FeedSectionDivider({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16.w, 20.h, 16.w, 4.h),
-      child: Divider(height: 1.h, thickness: 1, color: Colors.black12),
-    );
-  }
-}
-
-/// Greeting + one obvious next step for the current role.
-class HomeGreetingCard extends StatelessWidget {
-  const HomeGreetingCard({
-    super.key,
-    required this.onOpenProfile,
-    required this.onRequestService,
-    required this.onBrowseServices,
-    required this.onBrowseRequests,
-  });
-
-  final VoidCallback onOpenProfile;
-  final VoidCallback onRequestService;
-  final VoidCallback onBrowseServices;
-  final VoidCallback onBrowseRequests;
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocBuilder<UsersCubit, UserStates>(
-      builder: (context, states) {
-        final UserModel? user = context.read<UsersCubit>().currentUserModel;
-        final bool guest = isGuestUser || user == null;
-        final bool customer = !guest && user.wasCustomer;
-
-        final String name = guest ? 'زائر' : user.name;
-        final String actionText = guest
-            ? 'تصفح الخدمات'
-            : customer
-                ? 'اطلب خدمة'
-                : 'تصفح الطلبات';
-        final IconData actionIcon = guest
-            ? Icons.grid_view_rounded
-            : customer
-                ? Icons.add
-                : Icons.assignment_outlined;
-        final VoidCallback action = guest
-            ? onBrowseServices
-            : customer
-                ? onRequestService
-                : onBrowseRequests;
-
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            HomeStyle.pagePaddingH,
-            10.h,
-            HomeStyle.pagePaddingH,
-            2.h,
-          ),
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
-            decoration: HomeStyle.card(image: HomeStyle.texture),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            'أهلا بك',
-                            textAlign: TextAlign.end,
-                            style: MyStyles.textsmall.copyWith(
-                              color: Colors.white70,
-                              fontSize: 12.r,
-                            ),
-                          ),
-                          SizedBox(height: 2.h),
-                          Text(
-                            name,
-                            textAlign: TextAlign.end,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: MyStyles.textMedium.copyWith(fontSize: 16.r),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: 12.w),
-                    GestureDetector(
-                      onTap: onOpenProfile,
-                      child: guest
-                          ? CircleAvatar(
-                              radius: 26.r,
-                              backgroundColor: Colors.black26,
-                              child: Icon(
-                                Icons.person,
-                                size: 26.r,
-                                color: Colors.orange,
-                              ),
-                            )
-                          : RemoteAvatar(
-                              url: user.imageUrl,
-                              radius: 26.r,
-                              backgroundColor: Colors.black54,
-                              fallbackAsset: user.wasCustomer
-                                  ? 'assets/images/owner1.png'
-                                  : 'assets/images/default.png',
-                            ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 12.h),
-                SizedBox(
-                  width: double.infinity,
-                  height: 36.h,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: MyStyles.c1,
-                      foregroundColor: MyStyles.c2,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                    ),
-                    onPressed: action,
-                    icon: Icon(actionIcon, size: 16.r),
-                    label: Text(
-                      actionText,
-                      style: MyStyles.textsmall.copyWith(
-                        color: MyStyles.c2,
-                        fontSize: 13.r,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

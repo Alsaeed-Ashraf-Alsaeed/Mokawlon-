@@ -3,6 +3,9 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
 import '../../styles/app_theme.dart';
+import 'request/save_contractor_button.dart';
+import 'request/verified_badge.dart';
+import 'home/animations.dart';
 import 'home/remote_image.dart';
 
 /// One contractor, in a list or a carousel.
@@ -44,11 +47,41 @@ class ContractorCard extends StatelessWidget {
 
   bool get _isCompany => worker.serial.trim().isNotEmpty;
 
+  Widget _busyPill() {
+    const Color amber = Color(0xFFB07A05);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+      decoration: BoxDecoration(
+        color: amber.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.event_busy_outlined, size: 11.r, color: amber),
+          SizedBox(width: 3.w),
+          Flexible(
+            child: Text(
+              'غير متاح حاليًا',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 9.r, color: amber, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    // A dip rather than a ripple: these cards sit on a white page with a soft
+    // shadow, and an ink splash bounded by the card's radius was barely
+    // visible against the tint. Scaling the whole card gives the tap somewhere
+    // to land on every background.
+    return PressableCard(
       onTap: onTap,
-      borderRadius: AppTheme.radius,
       child: Container(
         width: width,
         padding: EdgeInsets.all(14.r),
@@ -57,25 +90,34 @@ class ContractorCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Logical order throughout: avatar and name lead, the rating and
+            // save affordances trail. Written back to front before, which
+            // rendered correctly only while the app resolved as LTR — see the
+            // `locale:` note in `main.dart`.
             Row(
               children: [
-                _ratingPill(),
-                const Spacer(),
+                RemoteAvatar(
+                  url: worker.imageUrl,
+                  radius: 24.r,
+                  backgroundColor: AppTheme.tint,
+                  fallbackAsset: 'assets/images/const.png',
+                ),
+                SizedBox(width: 10.w),
                 Expanded(
                   flex: 5,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.start,
                         children: [
                           Flexible(
                             child: Text(
                               worker.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
+                              textAlign: TextAlign.start,
                               style: TextStyle(
                                 fontSize: 14.r,
                                 fontWeight: FontWeight.bold,
@@ -83,37 +125,57 @@ class ContractorCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (worker.isVerified) ...[
+                            SizedBox(width: 4.w),
+                            VerifiedBadge(user: worker, size: 14.r),
+                          ],
+                          // Was `Icons.verified` — a second fake trust badge,
+                          // drawn for anyone whose commercial-registration
+                          // field was non-empty at signup. It sat beside the
+                          // real one, so a card could show two checkmarks with
+                          // only one of them meaning anything.
+                          //
+                          // Company-vs-individual is genuinely useful, so it
+                          // stays — as a business icon, which describes the
+                          // account rather than vouching for it.
                           if (_isCompany) ...[
                             SizedBox(width: 5.w),
-                            Icon(Icons.verified,
-                                size: 15.r, color: AppTheme.accent),
+                            Tooltip(
+                              message: 'حساب منشأة',
+                              child: Icon(Icons.business_center_outlined,
+                                  size: 14.r, color: AppTheme.textFaint),
+                            ),
                           ],
                         ],
                       ),
                       SizedBox(height: 2.h),
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.start,
                         children: [
+                          Icon(Icons.place_outlined,
+                              size: 12.r, color: AppTheme.textFaint),
+                          SizedBox(width: 3.w),
                           Text(
                             worker.location,
                             style: TextStyle(
                                 fontSize: 11.r, color: AppTheme.textSecondary),
                           ),
-                          SizedBox(width: 3.w),
-                          Icon(Icons.place_outlined,
-                              size: 12.r, color: AppTheme.textFaint),
                         ],
                       ),
                     ],
                   ),
                 ),
-                SizedBox(width: 10.w),
-                RemoteAvatar(
-                  url: worker.imageUrl,
-                  radius: 24.r,
-                  backgroundColor: AppTheme.tint,
-                  fallbackAsset: 'assets/images/const.png',
-                ),
+                const Spacer(),
+                // Only ever shown when it is *bad* news. A green "available"
+                // badge on every card is decoration; the one thing a customer
+                // needs told is which contractors will not be picking up.
+                if (!worker.isAvailable) ...[
+                  Flexible(child: _busyPill()),
+                  SizedBox(width: 6.w),
+                ],
+                _ratingPill(),
+                SaveContractorButton(
+                    contractorPhone: worker.phone, size: 18.r),
               ],
             ),
             if (worker.services.isNotEmpty) ...[
@@ -123,15 +185,15 @@ class ContractorCard extends StatelessWidget {
             if (worker.jobsDone.isNotEmpty) ...[
               SizedBox(height: 8.h),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.start,
                 children: [
+                  Icon(Icons.done_all, size: 13.r, color: AppTheme.accent),
+                  SizedBox(width: 4.w),
                   Text(
                     '${worker.jobsDone.length} عمل منجز',
                     style: TextStyle(
                         fontSize: 11.r, color: AppTheme.textSecondary),
                   ),
-                  SizedBox(width: 4.w),
-                  Icon(Icons.done_all, size: 13.r, color: AppTheme.accent),
                 ],
               ),
             ],
@@ -167,18 +229,22 @@ class ContractorCard extends StatelessWidget {
     final List<String> shown = all.take(3).toList();
     final int extra = all.length - shown.length;
 
+    // `start` plus natural order: a `Wrap` lays its children out along the
+    // ambient direction, so under RTL the first trade lands at the right and
+    // the "+N" ends up last, on the left. The list used to be reversed by hand
+    // to fake that under LTR.
     return Wrap(
-      alignment: WrapAlignment.end,
+      alignment: WrapAlignment.start,
       spacing: 5.w,
       runSpacing: 5.h,
       children: [
+        ...shown.map((service) => AppChip(label: service)),
         if (extra > 0)
           AppChip(
             label: '+$extra',
             color: AppTheme.textSecondary,
             background: Colors.grey.shade100,
           ),
-        ...shown.reversed.map((service) => AppChip(label: service)),
       ],
     );
   }

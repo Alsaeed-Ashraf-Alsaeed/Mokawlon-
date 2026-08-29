@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
@@ -6,7 +7,9 @@ import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import '../../data/countries.dart';
 import '../../logic/auth_cubit/auth_cubit.dart';
 import '../../main.dart';
+import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
+import '../widgets/home/animations.dart';
 import '../widgets/country_code_picker.dart';
 import 'home_page.dart';
 
@@ -24,14 +27,7 @@ class WelcomePage extends StatefulWidget {
   State<WelcomePage> createState() => _WelcomePageState();
 }
 
-class _WelcomePageState extends State<WelcomePage>
-    with SingleTickerProviderStateMixin {
-  /// Drives the intro fade only. It never gates navigation, so tapping through
-  /// early cannot crash anything.
-  late final AnimationController _introController;
-  late final Animation<double> _logoFade;
-  late final Animation<double> _overlayFade;
-
+class _WelcomePageState extends State<WelcomePage> {
   final TextEditingController phoneController = TextEditingController();
   final FocusNode _phoneFocus = FocusNode();
 
@@ -39,50 +35,18 @@ class _WelcomePageState extends State<WelcomePage>
   Country selectedCountry = Countries.saudiArabia;
 
   bool wasLoggingIn = false;
-  bool _splashDone = false;
   String? _phoneError;
 
   @override
   void initState() {
     super.initState();
-    _introController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    _logoFade = CurvedAnimation(
-      parent: _introController,
-      curve: const Interval(0, 0.4, curve: Curves.easeOut),
-    );
-    _overlayFade = Tween<double>(begin: 1, end: 0).animate(
-      CurvedAnimation(
-        parent: _introController,
-        curve: const Interval(0.6, 1, curve: Curves.easeIn),
-      ),
-    );
-    _introController.addStatusListener(_onIntroStatus);
-    _introController.forward();
     _phoneFocus.addListener(_onFocusChanged);
-  }
-
-  void _onIntroStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) _finishSplash();
   }
 
   void _onFocusChanged() => setState(() {});
 
-  /// Removes the overlay from the tree. Safe from the status listener or from a
-  /// tap that skips the intro.
-  void _finishSplash() {
-    if (!mounted || _splashDone) return;
-    _introController.value = 1;
-    setState(() => _splashDone = true);
-  }
-
   @override
   void dispose() {
-    _introController
-      ..removeStatusListener(_onIntroStatus)
-      ..dispose();
     _phoneFocus
       ..removeListener(_onFocusChanged)
       ..dispose();
@@ -108,12 +72,7 @@ class _WelcomePageState extends State<WelcomePage>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Stack(
-        children: [
-          _buildForm(),
-          if (!_splashDone) _buildIntroOverlay(),
-        ],
-      ),
+      body: _buildForm(),
     );
   }
 
@@ -135,23 +94,48 @@ class _WelcomePageState extends State<WelcomePage>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(height: 32.h),
-                  Image.asset('assets/images/main_logo.png',
-                      height: 76.h, fit: BoxFit.contain),
+                  FadeSlideIn(
+                    // Tinted, not drawn as-is: the artwork is the mark in
+                    // *white* on transparency, made for the green panel this
+                    // screen used to sit on, so against the white ground it
+                    // was rebuilt onto it rendered as a barely visible ghost.
+                    // `color` fills its alpha with the brand green (`Image`
+                    // blends with `BlendMode.srcIn` by default), which beats
+                    // shipping a second, green copy of the same file.
+                    //
+                    // `splash_mark.png` rather than `main_logo.png`: the
+                    // latter carries a rectangle of very-low-alpha pixels
+                    // around the mark, invisible while it was drawn white but
+                    // a faint green box once tinted. The splash asset is a
+                    // clean alpha extraction of the same mark.
+                    child: Image.asset(
+                      'assets/images/splash_mark.png',
+                      height: 76.h,
+                      fit: BoxFit.contain,
+                      color: MyStyles.c2,
+                    ),
+                  ),
                   SizedBox(height: 28.h),
-                  Text(
-                    'أهلاً بك',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 26.r,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+                  FadeSlideIn(
+                    delay: const Duration(milliseconds: 60),
+                    child: Text(
+                      'أهلاً بك',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 26.r,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
                     ),
                   ),
                   SizedBox(height: 6.h),
-                  Text(
-                    'سجّل دخولك بالجوال للمتابعة',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 14.r, color: Colors.black54),
+                  FadeSlideIn(
+                    delay: const Duration(milliseconds: 110),
+                    child: Text(
+                      'سجّل دخولك بالجوال للمتابعة',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 14.r, color: Colors.black54),
+                    ),
                   ),
                   SizedBox(height: 30.h),
                   Text(
@@ -165,14 +149,22 @@ class _WelcomePageState extends State<WelcomePage>
                   ),
                   SizedBox(height: 8.h),
                   _phoneField(),
-                  if (_phoneError != null) ...[
-                    SizedBox(height: 6.h),
-                    Text(
-                      _phoneError!,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(fontSize: 12.r, color: Colors.red[700]),
-                    ),
-                  ],
+                  AnimatedSize(
+                    duration: AppMotion.fast,
+                    curve: AppMotion.emphasized,
+                    alignment: Alignment.topCenter,
+                    child: _phoneError == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: EdgeInsets.only(top: 6.h),
+                            child: Text(
+                              _phoneError!,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                  fontSize: 12.r, color: Colors.red[700]),
+                            ),
+                          ),
+                  ),
                   SizedBox(height: 24.h),
                   _primaryButton(),
                   SizedBox(height: 12.h),
@@ -219,42 +211,56 @@ class _WelcomePageState extends State<WelcomePage>
           width: focused ? 1.6 : 1,
         ),
       ),
-      child: Row(
-        children: [
-          CountryCodePicker(
-            selected: selectedCountry,
-            enabled: !wasLoggingIn,
-            onChanged: (country) => setState(() => selectedCountry = country),
-          ),
-          Container(
-            width: 1,
-            height: 24.h,
-            color: Colors.grey.shade300,
-          ),
-          Expanded(
-            child: TextField(
-              controller: phoneController,
-              focusNode: _phoneFocus,
+      // Left-to-right for the same reason as `AuthPhoneField`: under
+      // `Locale('ar')` this Row otherwise renders the dial code to the *right*
+      // of the digits, so the number reads back-to-front. The country code is
+      // the first component of a phone number, so it belongs on the left.
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(
+          children: [
+            CountryCodePicker(
+              selected: selectedCountry,
               enabled: !wasLoggingIn,
-              keyboardType: TextInputType.phone,
-              // A phone number is a digit run: always left-to-right, even in an
-              // otherwise right-to-left screen.
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.left,
-              style: TextStyle(fontSize: 16.r, color: Colors.black87),
-              onChanged: (value) =>
-                  setState(() => _phoneError = _validatePhone(value)),
-              onSubmitted: (_) => _login(),
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
-                hintText: '5XXXXXXXX',
-                hintStyle: TextStyle(
-                    fontSize: 15.r, color: Colors.grey.shade400),
+              onChanged: (country) => setState(() => selectedCountry = country),
+            ),
+            Container(
+              width: 1,
+              height: 24.h,
+              color: Colors.grey.shade300,
+            ),
+            Expanded(
+              child: TextField(
+                controller: phoneController,
+                focusNode: _phoneFocus,
+                enabled: !wasLoggingIn,
+                keyboardType: TextInputType.phone,
+                // Matches `AuthPhoneField`. This screen validated on submit but
+                // accepted any keystroke, so a number typed with spaces, a
+                // second '+' or Arabic-Indic digits looked fine until it was
+                // rejected. The other entry point to the same flow refused
+                // those as they were typed; the two now agree.
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(15),
+                ],
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.left,
+                style: TextStyle(fontSize: 16.r, color: Colors.black87),
+                onChanged: (value) =>
+                    setState(() => _phoneError = _validatePhone(value)),
+                onSubmitted: (_) => _login(),
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
+                  hintText: '5XXXXXXXX',
+                  hintStyle: TextStyle(
+                      fontSize: 15.r, color: Colors.grey.shade400),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -266,7 +272,7 @@ class _WelcomePageState extends State<WelcomePage>
         style: ElevatedButton.styleFrom(
           elevation: 0,
           backgroundColor: MyStyles.c2,
-          disabledBackgroundColor: MyStyles.c2.withOpacity(0.5),
+          disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14.r),
           ),
@@ -309,42 +315,6 @@ class _WelcomePageState extends State<WelcomePage>
           ),
         ),
       ],
-    );
-  }
-
-  /// One short fade, tap to skip.
-  Widget _buildIntroOverlay() {
-    return Positioned.fill(
-      child: FadeTransition(
-        opacity: _overlayFade,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _finishSplash,
-          child: Container(
-            color: MyStyles.c2,
-            alignment: Alignment.center,
-            child: FadeTransition(
-              opacity: _logoFade,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Image.asset('assets/images/main_logo.png',
-                      height: 120.h, width: 200.w, fit: BoxFit.fitHeight),
-                  SizedBox(height: 12.h),
-                  Text(
-                    'مقاولون',
-                    style: TextStyle(
-                      fontSize: 34.r,
-                      color: Colors.white,
-                      fontFamily: 'font',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -553,7 +523,9 @@ class _AccountTypeTile extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_left, size: 22.r, color: Colors.black38),
+            // `chevron_right` is the one Material mirrors into a left-facing
+            // arrow under RTL — the direction this tile opens in.
+            Icon(Icons.chevron_right, size: 22.r, color: Colors.black38),
           ],
         ),
       ),

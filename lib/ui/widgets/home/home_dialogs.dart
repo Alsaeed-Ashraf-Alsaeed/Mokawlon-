@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/shared.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,34 +53,68 @@ Future<void> showCommissionPledgeDialog(BuildContext context) {
           content: Container(
             padding: EdgeInsets.all(10.r),
             clipBehavior: Clip.antiAliasWithSaveLayer,
+            // White with green accents, like every other surface in the app.
+            // This was a black slab with a 40px radius and an orange checkbox —
+            // the single darkest thing left in a white product, and the first
+            // dialog a new contractor ever sees.
             decoration: BoxDecoration(
-              color: Colors.black87,
-              borderRadius: BorderRadius.circular(40.r),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20.r),
+              // A white card on a white page needs a shadow to have an edge at
+              // all; the barrier scrim alone left it bleeding into the feed
+              // behind it.
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  blurRadius: 28,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
             child: SingleChildScrollView(
               child: Column(
                 children: [
                   SizedBox(height: 10.h),
+                  Container(
+                    width: 52.r,
+                    height: 52.r,
+                    decoration: BoxDecoration(
+                        color: AppTheme.tint, shape: BoxShape.circle),
+                    alignment: Alignment.center,
+                    child: Icon(Icons.handshake_outlined,
+                        size: 26.r, color: AppTheme.accent),
+                  ),
+                  SizedBox(height: 12.h),
                   Text(
                     'معاهدة مقاولون',
-                    style: MyStyles.textMedium.copyWith(fontSize: 15.r),
+                    style: MyStyles.textMedium
+                        .copyWith(fontSize: 16.r, color: AppTheme.accent),
                   ),
                   SizedBox(height: 20.h),
                   Text(
                     '  بسم الله الرحمن الرحيم " وأوفوا بعهد الله إذا عاهدتم ولاتنقضوا الأيمان بعد توكيدها وقد جعلتم الله عليهم وكيلا',
-                    style: MyStyles.textMedium.copyWith(fontSize: 12.r),
+                    style: MyStyles.textMedium.copyWith(
+                        fontSize: 12.r,
+                        color: AppTheme.textSecondary,
+                        height: 1.6),
                     textAlign: TextAlign.center,
                   ),
                   SizedBox(height: 20.h),
                   Text(
                     ' أتعهد وأقسم بالله أنا مقدم الخدمة أن أدفع عمولة مقاولون ومقدارها 1٪ من قيمة الخدمة المقدمة أو البيع ، سواء تم تقديم الخدمة أو البيع عن طريق الموقع أو بسببه ',
-                    style: MyStyles.textsmall.copyWith(fontSize: 12.r),
+                    style: MyStyles.textsmall.copyWith(
+                        fontSize: 12.r,
+                        color: AppTheme.textPrimary,
+                        height: 1.6),
                     textAlign: TextAlign.end,
                   ),
                   SizedBox(height: 30.h),
                   Text(
                     ' كما أتعهد بدفع العمولة خلال 10 أيام من استلام مبلغ الخدمة أو البيعة ',
-                    style: MyStyles.textsmall.copyWith(fontSize: 12.r),
+                    style: MyStyles.textsmall.copyWith(
+                        fontSize: 12.r,
+                        color: AppTheme.textPrimary,
+                        height: 1.6),
                     textAlign: TextAlign.end,
                   ),
                   SizedBox(height: 20.h),
@@ -88,13 +123,15 @@ Future<void> showCommissionPledgeDialog(BuildContext context) {
                     children: [
                       Text(
                         'أتعهد وأقسم بذلك',
-                        style: MyStyles.textsmall,
+                        style: MyStyles.textsmall.copyWith(
+                            color: AppTheme.textPrimary,
+                            fontWeight: FontWeight.bold),
                         textAlign: TextAlign.center,
                       ),
                       Checkbox(
-                        activeColor: Colors.orangeAccent,
-                        checkColor: Colors.black,
-                        side: const BorderSide(color: Colors.white),
+                        activeColor: AppTheme.accent,
+                        checkColor: Colors.white,
+                        side: BorderSide(color: AppTheme.border),
                         value: agree,
                         onChanged: (val) {
                           agree = val ?? false;
@@ -104,11 +141,16 @@ Future<void> showCommissionPledgeDialog(BuildContext context) {
                     ],
                   ),
                   SizedBox(
-                    height: 30.h,
+                    height: 44.h,
                     width: 250.w,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white),
+                        backgroundColor: AppTheme.accent,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                      ),
                       onPressed: () {
                         if (agree) {
                           Navigator.of(ctx).pop();
@@ -120,8 +162,9 @@ Future<void> showCommissionPledgeDialog(BuildContext context) {
                       child: Text(
                         'إستخدام التطبيق',
                         style: MyStyles.textsmall.copyWith(
-                          color: Colors.black,
+                          color: Colors.white,
                           fontSize: 14.r,
+                          fontWeight: FontWeight.bold,
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -145,13 +188,14 @@ Future<bool> showExitConfirmSheet(BuildContext context) async {
     context: context,
     builder: (ctx) => Container(
       decoration: BoxDecoration(
-        color: MyStyles.c1,
+        color: Colors.white,
         borderRadius: BorderRadius.only(
           topRight: Radius.circular(20.r),
           topLeft: Radius.circular(20.r),
         ),
       ),
-      height: 200.h,
+      height: 200.h + MediaQuery.paddingOf(ctx).bottom,
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(ctx).bottom),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -214,7 +258,10 @@ Future<bool> showConfirmDialog(
   final bool? result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: MyStyles.c1,
+      // White, matching the surface every other sheet and card in the app
+      // sits on. The green title, black body and coloured buttons all keep
+      // their contrast against it.
+      backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20.r),
       ),

@@ -3,7 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/build_cost.dart';
+import '../../styles/app_theme.dart';
+import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
+import '../widgets/home/animations.dart';
 import '../widgets/home/home_style.dart';
 
 /// حاسبة تكلفة البناء — an indicative build-cost estimate.
@@ -84,70 +87,84 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: MyStyles.c2,
-        foregroundColor: Colors.white,
-        title: Text('حاسبة تكلفة البناء', style: MyStyles.textsmall),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 32.h),
-        children: [
-          _card(
-            title: 'مساحة المشروع',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: _areaController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.end,
-                  decoration: InputDecoration(
-                    hintText: 'مساحة الدور الواحد',
-                    suffixText: 'م²',
-                    errorText: _areaError,
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10.r),
-                      borderSide: BorderSide.none,
+      // The shared white chrome, not the old dark-green bar.
+      appBar: AppTheme.appBar(context, 'حاسبة تكلفة البناء'),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 32.h),
+          children: [
+            _card(
+              title: 'مساحة المشروع',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _areaController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.end,
+                    decoration: InputDecoration(
+                      hintText: 'مساحة الدور الواحد',
+                      suffixText: 'م²',
+                      errorText: _areaError,
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10.r),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(height: 14.h),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text('عدد الأدوار',
-                      style: MyStyles.textsmall
-                          .copyWith(color: Colors.black87, fontSize: 12.r)),
-                ),
-                SizedBox(height: 6.h),
-                _floorStepper(),
-              ],
+                  SizedBox(height: 14.h),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text('عدد الأدوار',
+                        style: MyStyles.textsmall
+                            .copyWith(color: Colors.black87, fontSize: 12.r)),
+                  ),
+                  SizedBox(height: 6.h),
+                  _floorStepper(),
+                ],
+              ),
             ),
-          ),
-          _card(
-            title: 'مستوى التنفيذ',
-            child: Column(
-              children: BuildStage.values
-                  .map((stage) => _stageTile(stage))
-                  .toList(growable: false),
+            _card(
+              title: 'مستوى التنفيذ',
+              child: Column(
+                children: BuildStage.values
+                    .map((stage) => _stageTile(stage))
+                    .toList(growable: false),
+              ),
             ),
-          ),
-          _card(
-            title: 'المدينة',
-            child: Wrap(
-              spacing: 8.w,
-              runSpacing: 8.h,
-              children: CostRegion.values.map(_regionChip).toList(),
+            _card(
+              title: 'المدينة',
+              child: Wrap(
+                spacing: 8.w,
+                runSpacing: 8.h,
+                children: CostRegion.values.map(_regionChip).toList(),
+              ),
             ),
-          ),
-          SizedBox(height: 6.h),
-          if (_estimate != null) _result(_estimate!),
-          SizedBox(height: 14.h),
-          _disclaimer(),
-        ],
+            SizedBox(height: 6.h),
+            // AnimatedSize + a switcher: the card grows into place instead of the
+            // list jumping by its full height the instant an area is typed, and
+            // a changed input cross-fades rather than snapping.
+            AnimatedSize(
+              duration: AppMotion.medium,
+              curve: AppMotion.emphasized,
+              alignment: Alignment.topCenter,
+              child: AnimatedSwitcher(
+                duration: AppMotion.medium,
+                switchInCurve: AppMotion.enter,
+                child: _estimate == null
+                    ? _awaitingInput()
+                    : _result(_estimate!),
+              ),
+            ),
+            SizedBox(height: 14.h),
+            _disclaimer(),
+          ],
+        ),
       ),
     );
   }
@@ -315,8 +332,18 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
     return Container(
       padding: EdgeInsets.all(16.r),
       decoration: BoxDecoration(
-        color: MyStyles.c2,
-        borderRadius: BorderRadius.circular(16.r),
+        // A gradient, not a flat fill: this panel is the one thing on the
+        // screen that is an answer rather than an input, and depth is what
+        // separates it from the three form cards above it.
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: <Color>[
+            MyStyles.c2,
+            Color.lerp(MyStyles.c2, Colors.black, 0.22)!,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18.r),
         boxShadow: HomeStyle.cardShadow,
       ),
       child: Column(
@@ -329,10 +356,22 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
           Directionality(
             textDirection: TextDirection.ltr,
             child: FittedBox(
-              child: Text(
-                '${BuildCostCalculator.formatSar(estimate.low)} - '
-                '${BuildCostCalculator.formatSar(estimate.high)}',
-                style: MyStyles.textMedium.copyWith(fontSize: 26.r),
+              // Counts up on first sight and rolls between values as the area,
+              // storeys or region change — this is the number the whole screen
+              // exists to produce, and it used to just blink.
+              child: AnimatedCount(
+                value: estimate.high,
+                builder: (BuildContext context, double high) {
+                  // Both ends share one animation so the range stays coherent
+                  // mid-roll instead of the two numbers crossing.
+                  final double fraction =
+                      estimate.high == 0 ? 1 : high / estimate.high;
+                  return Text(
+                    '${BuildCostCalculator.formatSar(estimate.low * fraction)} - '
+                    '${BuildCostCalculator.formatSar(high)}',
+                    style: MyStyles.textMedium.copyWith(fontSize: 26.r),
+                  );
+                },
               ),
             ),
           ),
@@ -340,13 +379,12 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
               style: MyStyles.textsmall
                   .copyWith(color: Colors.white70, fontSize: 11.r)),
           SizedBox(height: 12.h),
-          Divider(color: Colors.white24, height: 1),
+          const Divider(color: Colors.white24, height: 1),
           SizedBox(height: 12.h),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _stat('المساحة الإجمالية',
-                  '${estimate.totalArea.round()} م²'),
+              _stat('المساحة الإجمالية', '${estimate.totalArea.round()} م²'),
               _stat(
                 'سعر المتر',
                 '${estimate.perSquareMetreLow.round()} - '
@@ -394,14 +432,45 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
     );
   }
 
+  /// Stands where the result will be, before there is one.
+  ///
+  /// The switcher previously held a zero-height box until an area was typed,
+  /// so the page was three form cards and then nothing — with no indication
+  /// that an answer was going to appear below them at all.
+  Widget _awaitingInput() {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(vertical: 26.h, horizontal: 16.w),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(18.r),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.20)),
+      ),
+      child: Column(
+        children: <Widget>[
+          Icon(Icons.calculate_outlined, size: 30.r, color: AppTheme.accent),
+          SizedBox(height: 10.h),
+          Text(
+            'أدخل مساحة الدور لعرض التكلفة التقديرية',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Non-negotiable: this is an estimate, and saying so plainly is what keeps
   /// it useful rather than a source of disputes.
   Widget _disclaimer() {
     return Container(
       padding: EdgeInsets.all(12.r),
       decoration: BoxDecoration(
-        color: Colors.white70,
+        // Was `Colors.white70` on a white page, which drew no box at all — the
+        // small print read as loose grey text at the bottom of the screen.
+        color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.07)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,8 +482,8 @@ class _CostEstimatorPageState extends State<CostEstimatorPage> {
               'هذا تقدير استرشادي فقط ويعتمد على متوسطات السوق. التكلفة الفعلية '
               'تختلف حسب التصميم، نوع التربة، المواد المختارة، وأسعار السوق وقت '
               'التنفيذ. اطلب عرض سعر من المقاولين للحصول على تكلفة دقيقة.',
-              style: TextStyle(
-                  fontSize: 10.r, color: Colors.black54, height: 1.6),
+              style:
+                  TextStyle(fontSize: 10.r, color: Colors.black54, height: 1.6),
             ),
           ),
         ],

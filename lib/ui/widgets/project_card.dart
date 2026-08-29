@@ -4,6 +4,10 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../styles/app_theme.dart';
 import 'home/remote_image.dart';
+import 'notifications/arabic_relative_time.dart';
+import 'request/budget_chip.dart';
+import 'request/site_photos.dart';
+import 'request/trade_picker.dart';
 
 /// One published project (service request).
 ///
@@ -44,22 +48,46 @@ class ProjectCard extends StatelessWidget {
         decoration: AppTheme.cardDecoration,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
+          // The carousel hands every card the same fixed height, so a short
+          // request left a band of empty white above the footer while a long
+          // one filled the card — the two read as different components. Taking
+          // the whole height and letting the description absorb the slack puts
+          // the footer on the same baseline across the row.
+          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
           children: [
             _header(),
             SizedBox(height: 10.h),
-            Text(
-              askedService.serviceDetails,
-              textAlign: TextAlign.right,
-              textDirection: TextDirection.rtl,
-              maxLines: compact ? 3 : 4,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13.r,
-                color: AppTheme.textPrimary,
-                height: 1.5,
+            if (compact) Expanded(child: _description()) else _description(),
+            // What a contractor scans for before reading the description: is
+            // this my trade, and is the money in my range. Both render nothing
+            // when unstated, so an uncategorised request keeps the card it
+            // always had.
+            if (askedService.services.isNotEmpty ||
+                askedService.hasBudget ||
+                (compact && askedService.hasImages)) ...[
+              SizedBox(height: 10.h),
+              Wrap(
+                spacing: 5.w,
+                runSpacing: 5.h,
+                alignment: WrapAlignment.end,
+                children: [
+                  // The carousel card has no room for a thumbnail, but "there
+                  // are photos on this one" is still the thing that decides
+                  // whether it is worth opening.
+                  if (compact && askedService.hasImages)
+                    AppChip(
+                      label: '${askedService.images.length} صور',
+                      icon: Icons.photo_camera_outlined,
+                    ),
+                  BudgetChip(askedService: askedService, compact: compact),
+                  TradeChips(
+                    services: askedService.services,
+                    compact: compact,
+                    max: compact ? 2 : 3,
+                  ),
+                ],
               ),
-            ),
+            ],
             SizedBox(height: 10.h),
             Divider(height: 1.h, color: AppTheme.divider),
             SizedBox(height: 8.h),
@@ -70,22 +98,72 @@ class ProjectCard extends StatelessWidget {
     );
   }
 
+  /// The description, with the site photo beside it when there is one.
+  ///
+  /// Beside rather than above: a photo banner across the top of every card
+  /// would push the trade, the budget and the age below the fold, and those are
+  /// what the list is scanned for. A thumbnail answers "what is this job" at a
+  /// glance and the viewer is one tap away on the detail page.
+  ///
+  /// The compact carousel card is left as text only. It is already showing
+  /// three lines in a 200-wide box, and taking half that width for a 64px
+  /// square would leave room for about four words.
+  Widget _description() {
+    final Widget text = Text(
+      askedService.serviceDetails,
+      textAlign: TextAlign.right,
+      textDirection: TextDirection.rtl,
+      maxLines: compact ? 3 : 4,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 13.r,
+        color: AppTheme.textPrimary,
+        height: 1.5,
+      ),
+    );
+
+    if (compact || !askedService.hasImages) return text;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SitePhotoThumbnail(urls: askedService.images, size: 64.r),
+        SizedBox(width: 10.w),
+        Expanded(child: text),
+      ],
+    );
+  }
+
+  /// Avatar first, status pill last.
+  ///
+  /// Written in *logical* order — leading child first — and left to the
+  /// ambient `Directionality` to place, which puts the avatar on the right and
+  /// the pill on the left in this app's RTL. It used to be written back to
+  /// front, with the pill first and the avatar last, because the app had no
+  /// locale and every layout resolved as LTR; that hand-mirroring produced the
+  /// right picture only for as long as the direction stayed wrong. See the
+  /// `locale:` note in `main.dart`.
   Widget _header() {
     return Row(
       children: [
-        _statusPill(),
-        const Spacer(),
+        RemoteAvatar(
+          url: askedService.customerImageUrl,
+          radius: 21.r,
+          backgroundColor: AppTheme.tint,
+          fallbackAsset: 'assets/images/owner1.png',
+        ),
+        SizedBox(width: 10.w),
         Expanded(
           flex: 5,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 askedService.customerName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
+                textAlign: TextAlign.start,
                 style: TextStyle(
                   fontSize: 14.r,
                   fontWeight: FontWeight.bold,
@@ -94,28 +172,23 @@ class ProjectCard extends StatelessWidget {
               ),
               SizedBox(height: 2.h),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.start,
                 children: [
+                  Icon(Icons.place_outlined,
+                      size: 12.r, color: AppTheme.textFaint),
+                  SizedBox(width: 3.w),
                   Text(
                     askedService.location,
                     style: TextStyle(
                         fontSize: 11.r, color: AppTheme.textSecondary),
                   ),
-                  SizedBox(width: 3.w),
-                  Icon(Icons.place_outlined,
-                      size: 12.r, color: AppTheme.textFaint),
                 ],
               ),
             ],
           ),
         ),
-        SizedBox(width: 10.w),
-        RemoteAvatar(
-          url: askedService.customerImageUrl,
-          radius: 21.r,
-          backgroundColor: AppTheme.tint,
-          fallbackAsset: 'assets/images/owner1.png',
-        ),
+        const Spacer(),
+        _statusPill(),
       ],
     );
   }
@@ -135,10 +208,36 @@ class ProjectCard extends StatelessWidget {
   /// has had. Both are hidden at zero rather than shown as "0", because a
   /// project posted before these counters existed would otherwise read as
   /// ignored.
+  /// The project's age, read the way a person would say it.
+  ///
+  /// A truncated timestamp made every project look equally current, so a
+  /// four-month-old request — usually one that is already built — sat in the
+  /// feed looking exactly like this morning's. "منذ 4 أشهر" is the cheapest
+  /// signal a contractor has for not wasting an evening pricing it.
+  ///
+  /// Falls back to the old truncation for a date that will not parse, rather
+  /// than showing nothing.
   String get _dateLabel {
     final String raw = askedService.date;
+    final DateTime? posted = DateTime.tryParse(raw);
+    if (posted != null) return arabicRelativeTime(posted);
+
     final int cut = compact ? 10 : 16;
     return raw.length >= cut ? raw.substring(0, cut) : raw;
+  }
+
+  /// Whether this project has been sitting open long enough to be worth
+  /// flagging.
+  ///
+  /// Only ever shown on an *open* project: a closed one is finished business
+  /// and its age is not news. Ninety days is deliberately conservative — real
+  /// construction requests do stay open for months, so this says "check before
+  /// you quote", not "this is dead".
+  bool get _isStale {
+    if (!askedService.isOpen) return false;
+    final DateTime? posted = DateTime.tryParse(askedService.date);
+    if (posted == null) return false;
+    return DateTime.now().difference(posted).inDays >= 90;
   }
 
   Widget _footer() {
@@ -151,6 +250,15 @@ class ProjectCard extends StatelessWidget {
           ),
         if (askedService.applicationsCount > 0 && askedService.views > 0)
           SizedBox(width: 6.w),
+        if (_isStale) ...[
+          const AppChip(
+            label: 'طلب قديم',
+            icon: Icons.history,
+            color: Color(0xFFB07A05),
+            background: Color(0x14B07A05),
+          ),
+          SizedBox(width: 6.w),
+        ],
         if (askedService.views > 0)
           AppChip(
             label: '${askedService.views} مشاهدة',
@@ -166,17 +274,17 @@ class ProjectCard extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
+              SizedBox(width: 4.w),
               Flexible(
                 child: Text(
                   _dateLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
+                  textAlign: TextAlign.start,
                   style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
                 ),
               ),
-              SizedBox(width: 4.w),
-              Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
             ],
           ),
         ),

@@ -7,8 +7,10 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/goodes_page.dart';
+import 'package:real_state/ui/pages/idea_gallery_page.dart';
 import 'package:real_state/ui/pages/workers_by_ratings_oage.dart';
 import 'package:real_state/ui/pages/workers_page.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/service_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -118,7 +120,18 @@ class _BrowsePageState extends State<BrowsePage> {
         HomeStyle.pagePaddingH,
         0,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Full width, above the pair, and the only card on this tab with the
+          // brand green behind it. A third card in the row would have squeezed
+          // all three below a readable label at this design width, and the
+          // gallery is not a peer of the other two: it is the way into the
+          // marketplace for somebody who cannot yet name the trade they need,
+          // which is exactly the person staring at a grid of 44 of them.
+          _GalleryBanner(onTap: () => _push(const IdeaGalleryPage())),
+          SizedBox(height: 12.h),
+          Row(
         children: [
           Expanded(
             child: _ShortcutCard(
@@ -134,6 +147,8 @@ class _BrowsePageState extends State<BrowsePage> {
               icon: Icons.sell_outlined,
               onTap: () => _push(const GoodsPage()),
             ),
+          ),
+        ],
           ),
         ],
       ),
@@ -168,8 +183,11 @@ class _BrowsePageState extends State<BrowsePage> {
             hintText: 'ابحث عن خدمة',
             hintTextDirection: TextDirection.rtl,
             hintStyle: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
-            suffixIcon: Icon(Icons.search, color: AppTheme.accent, size: 21.r),
-            prefixIcon: _query.isEmpty
+            // Prefix/suffix are direction-aware — prefix sits at the start
+            // edge, which is the right one here — so the magnifier leads the
+            // field and the clear button trails it.
+            prefixIcon: Icon(Icons.search, color: AppTheme.accent, size: 21.r),
+            suffixIcon: _query.isEmpty
                 ? null
                 : IconButton(
                     tooltip: 'مسح البحث',
@@ -196,19 +214,11 @@ class _BrowsePageState extends State<BrowsePage> {
         HomeStyle.pagePaddingH,
         10.h,
       ),
+      // Accent bar and title lead, the view toggle trails — logical order, so
+      // RTL puts the heading on the right. It was written back to front while
+      // the app resolved as LTR; see the `locale:` note in `main.dart`.
       child: Row(
         children: [
-          _viewToggle(),
-          const Spacer(),
-          if (_query.trim().isNotEmpty) ...[
-            Text(
-              '$count نتيجة',
-              style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
-            ),
-            SizedBox(width: 8.w),
-          ],
-          Text('الخدمات', style: HomeStyle.sectionTitle),
-          SizedBox(width: 8.w),
           Container(
             width: 4.w,
             height: 20.h,
@@ -217,6 +227,17 @@ class _BrowsePageState extends State<BrowsePage> {
               borderRadius: BorderRadius.circular(4.r),
             ),
           ),
+          SizedBox(width: 8.w),
+          Text('الخدمات', style: HomeStyle.sectionTitle),
+          if (_query.trim().isNotEmpty) ...[
+            SizedBox(width: 8.w),
+            Text(
+              '$count نتيجة',
+              style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+            ),
+          ],
+          const Spacer(),
+          _viewToggle(),
         ],
       ),
     );
@@ -281,18 +302,20 @@ class _BrowsePageState extends State<BrowsePage> {
   }
 
   Widget _empty() {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 40.h),
-      child: Column(
-        children: [
-          Icon(Icons.search_off, size: 44.r, color: AppTheme.accent),
-          SizedBox(height: 10.h),
-          Text(
-            'لا توجد خدمة بهذا الاسم',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15.r, color: AppTheme.textSecondary),
-          ),
-        ],
+    return FadeSlideIn(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 40.h),
+        child: Column(
+          children: [
+            Icon(Icons.search_off, size: 44.r, color: AppTheme.accent),
+            SizedBox(height: 10.h),
+            Text(
+              'لا توجد خدمة بهذا الاسم',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 15.r, color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -310,9 +333,13 @@ class _BrowsePageState extends State<BrowsePage> {
           childAspectRatio: 1.45,
         ),
         delegate: SliverChildBuilderDelegate(
-          (context, idx) => _GridTile(
-            job: results[idx],
-            onTap: () => _push(WorkersPage(job: results[idx])),
+          (context, idx) => EntranceAnimation(
+            index: idx,
+            horizontal: false,
+            child: _GridTile(
+              job: results[idx],
+              onTap: () => _push(WorkersPage(job: results[idx])),
+            ),
           ),
           childCount: results.length,
         ),
@@ -325,11 +352,15 @@ class _BrowsePageState extends State<BrowsePage> {
       padding: EdgeInsets.symmetric(horizontal: HomeStyle.pagePaddingH),
       sliver: SliverList(
         delegate: SliverChildBuilderDelegate(
-          (context, idx) => Padding(
-            padding: EdgeInsets.only(bottom: 8.h),
-            child: _ListRow(
-              job: results[idx],
-              onTap: () => _push(WorkersPage(job: results[idx])),
+          (context, idx) => EntranceAnimation(
+            index: idx,
+            horizontal: false,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 8.h),
+              child: _ListRow(
+                job: results[idx],
+                onTap: () => _push(WorkersPage(job: results[idx])),
+              ),
             ),
           ),
           childCount: results.length,
@@ -351,9 +382,11 @@ class _GridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(HomeStyle.chipRadius),
+    return PressableCard(
       onTap: onTap,
+      // A little more dip than a full-width card: on a small tile a 3% scale
+      // is hard to see.
+      scale: 0.95,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 10.h),
         decoration: BoxDecoration(
@@ -404,8 +437,7 @@ class _ListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(HomeStyle.chipRadius),
+    return PressableCard(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 11.h),
@@ -414,13 +446,24 @@ class _ListRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(HomeStyle.chipRadius),
           border: Border.all(color: AppTheme.border),
         ),
+        // Trade icon leads, chevron trails. `chevron_right` rather than
+        // `chevron_left`: Material mirrors it under RTL, so it is drawn
+        // pointing left — the direction "open this" travels here.
         child: Row(
           children: [
-            Icon(Icons.chevron_left, size: 20.r, color: AppTheme.textFaint),
+            Container(
+              padding: EdgeInsets.all(8.r),
+              decoration: BoxDecoration(
+                color: AppTheme.tint,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(serviceIcon(job), size: 19.r, color: AppTheme.accent),
+            ),
+            SizedBox(width: 10.w),
             Expanded(
               child: Text(
                 job.trim(),
-                textAlign: TextAlign.end,
+                textAlign: TextAlign.start,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -430,15 +473,7 @@ class _ListRow extends StatelessWidget {
                 ),
               ),
             ),
-            SizedBox(width: 10.w),
-            Container(
-              padding: EdgeInsets.all(8.r),
-              decoration: BoxDecoration(
-                color: AppTheme.tint,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(serviceIcon(job), size: 19.r, color: AppTheme.accent),
-            ),
+            Icon(Icons.chevron_right, size: 20.r, color: AppTheme.textFaint),
           ],
         ),
       ),
@@ -471,10 +506,12 @@ class _ShortcutCard extends StatelessWidget {
         ),
         child: Row(
           children: [
+            Icon(icon, size: 22.r, color: MyStyles.c2),
+            SizedBox(width: 8.w),
             Expanded(
               child: Text(
                 title,
-                textAlign: TextAlign.end,
+                textAlign: TextAlign.start,
                 overflow: TextOverflow.ellipsis,
                 style: MyStyles.textsmall.copyWith(
                   color: MyStyles.c2,
@@ -483,8 +520,74 @@ class _ShortcutCard extends StatelessWidget {
                 ),
               ),
             ),
-            SizedBox(width: 8.w),
-            Icon(icon, size: 22.r, color: MyStyles.c2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The way into معرض الأفكار from the services tab.
+///
+/// Deliberately loud. Every other route into this app asks the user to name a
+/// trade first, and a customer who knows they want "a nicer bathroom" and not
+/// "مبلط" has nowhere to start — this is the entry that does not ask.
+class _GalleryBanner extends StatelessWidget {
+  const _GalleryBanner({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PressableCard(
+      onTap: onTap,
+      scale: 0.98,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 13.h),
+        decoration: BoxDecoration(
+          color: AppTheme.accent,
+          borderRadius: BorderRadius.circular(HomeStyle.cardRadius),
+          boxShadow: HomeStyle.softShadow,
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: EdgeInsets.all(9.r),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(12.r),
+              ),
+              child: Icon(Icons.photo_library_outlined,
+                  size: 21.r, color: Colors.white),
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'معرض الأفكار',
+                    style: TextStyle(
+                      fontSize: 15.r,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    'تصفح أعمالا منفذة، احفظ ما يعجبك، واطلب مثله',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.r,
+                      color: Colors.white.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.arrow_forward_ios, size: 13.r, color: Colors.white),
           ],
         ),
       ),

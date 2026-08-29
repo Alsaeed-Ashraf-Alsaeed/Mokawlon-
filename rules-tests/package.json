@@ -1,0 +1,21 @@
+{
+  "name": "mokawlon-rules-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Security-rules tests for firestore.rules, run against the Firestore emulator.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 rules.test.js counters-and-paths.test.js verification.test.js",
+    "test:emulator": "cd .. && firebase emulators:exec --only firestore --project mokawlon-test \"npm --prefix rules-tests test\"",
+    "test:fanout": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/fanout.test.js\"",
+    "test:storage": "cd .. && firebase emulators:exec --only storage --project mokawlon-test \"node --test rules-tests/storage.test.js\"",
+    "test:wathq": "node --test wathq.test.js",
+    "test:verification": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/verification-trigger.test.js\""
+  },
+  "dependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.13.2"
+  },
+  "devDependencies": {
+    "firebase-admin": "^13.10.0"
+  }
+}

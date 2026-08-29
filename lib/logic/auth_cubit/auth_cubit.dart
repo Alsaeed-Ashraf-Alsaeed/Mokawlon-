@@ -1,17 +1,21 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/whats_app_messgae_api.dart';
+import 'package:real_state/data/web_services/users_firestore/otp_api.dart';
 import 'package:real_state/logic/auth_cubit/auth_states.dart';
+import 'package:real_state/logic/auth_cubit/otp_challenge.dart';
 import 'package:real_state/shared.dart';
 
-import '../../data/web_services/users_firestore/Users_firestore.dart';
+import '../../data/web_services/users_firestore/users_firestore.dart';
 
 import '../../ui/pages/otp_page.dart';
+
+// Re-exported so screens that import this file for `OtpResult` keep
+// compiling now that the state machine lives in its own file.
+export 'package:real_state/logic/auth_cubit/otp_challenge.dart'
+    show OtpChallenge, OtpResult;
 
 /// The single store-review test number.
 ///
@@ -22,21 +26,12 @@ import '../../ui/pages/otp_page.dart';
 /// out. Delete this constant to remove the bypass everywhere at once.
 const String reviewerTestPhone = '+201555767011';
 
-/// Outcome of a single [AuthCubit.verifyCode] attempt.
-enum OtpResult {
-  success,
-  wrongCode,
-  expired,
-  tooManyAttempts,
-
-  /// No code has been issued (or the last one was consumed/cleared): the user
-  /// has to request a new one.
-  noPendingCode,
-}
-
 class AuthCubit extends Cubit<AuthStates> {
-  AuthCubit({NotificationsFirestore? notificationsFirestore})
-      : _notifications = notificationsFirestore ?? NotificationsFirestore(),
+  AuthCubit({
+    NotificationsFirestore? notificationsFirestore,
+    OtpChallenge? otpChallenge,
+  })  : _notifications = notificationsFirestore ?? NotificationsFirestore(),
+        _otp = otpChallenge ?? OtpChallenge(),
         super(AuthInitialStates());
 
   UsersFirestore usersFirestore = UsersFirestore();
@@ -46,47 +41,10 @@ class AuthCubit extends Cubit<AuthStates> {
   final NotificationsFirestore _notifications;
 
   String phone = '';
+  /// Expiry, single use, the attempt cap and the resend cooldown, all in one
+  /// testable place. See [OtpChallenge].
+  final OtpChallenge _otp;
 
-  // ===========================================================================
-  // OTP
-  //
-  // TODO(server): this is client-side *mitigation*, not authentication. The code
-  // still lives on the device that is being verified, so a determined attacker
-  // with a patched build can bypass it. Real verification has to happen on a
-  // server that owns the code and the send: once Firebase billing is restored,
-  // deploy the `requestOtp` / `verifyOtp` Cloud Functions and replace the two
-  // bodies below with calls to them (see `data/web_services/.../otp_api.dart`,
-  // which is already shaped for exactly that swap). The public contract here —
-  // `verifyPhoneNumber2`, [verifyCode], [secondsUntilResend] — is designed so
-  // that swap does not touch the UI.
-  // ===========================================================================
-
-  /// Number of digits in a generated code. Six digits = 1e6 possibilities,
-  /// versus the previous `nextInt(10000)` which could emit a single digit.
-  static const int _otpLength = 6;
-
-  /// How long a code stays valid after it is sent.
-  static const Duration _otpLifetime = Duration(minutes: 5);
-
-  /// Minimum delay between two sends to the same number.
-  static const Duration _resendCooldown = Duration(seconds: 60);
-
-  /// Wrong guesses allowed before the code is burned.
-  static const int _maxAttempts = 5;
-
-  /// Cryptographically secure source — `Random()` is a predictable PRNG, so the
-  /// previous codes were guessable from a couple of observed samples.
-  final Random _secureRandom = Random.secure();
-
-  /// The pending code. Private on purpose: it is never a widget parameter and
-  /// never travels inside an emitted state, so nothing outside this cubit can
-  /// read it.
-  String? _pendingCode;
-  String? _pendingPhone;
-  DateTime? _codeIssuedAt;
-  DateTime? _lastSentAt;
-  int _attempts = 0;
-  bool _attemptsExhausted = false;
 
   Future<bool> checkUserExistanceFromCubit(String phone) async {
     return await usersFirestore.checkUserExistance(phone);
@@ -126,78 +84,74 @@ class AuthCubit extends Cubit<AuthStates> {
   /// Seconds the caller must wait before another code may be requested.
   ///
   /// Returns `0` when a resend is allowed right now.
-  int secondsUntilResend() {
-    final DateTime? sentAt = _lastSentAt;
-    if (sentAt == null) return 0;
+  int secondsUntilResend() => _otp.secondsUntilResend();
 
-    final Duration remaining =
-        _resendCooldown - DateTime.now().difference(sentAt);
-    if (remaining.isNegative || remaining.inMicroseconds == 0) return 0;
-    return (remaining.inMilliseconds / 1000).ceil();
-  }
-
-  /// Checks [input] against the pending code.
+  /// Checks [input] against the code the **server** issued for [phone].
   ///
-  /// Consumes the code on success so it cannot be replayed, and burns it after
-  /// [_maxAttempts] wrong guesses.
-  OtpResult verifyCode(String input) {
-    if (_attemptsExhausted) return OtpResult.tooManyAttempts;
+  /// Verification moved off the device along with generation. Previously
+  /// `OtpChallenge` both minted the code and checked it, which meant the
+  /// expected answer sat in the app's memory before the user typed anything —
+  /// a cap on guessing, not a barrier to anyone willing to read it. Expiry,
+  /// the attempt cap and single use are now enforced by `verifyOtp` against a
+  /// peppered hash the client never sees.
+  ///
+  /// [phone] is passed explicitly rather than read from local state because
+  /// the screen already knows it, and the server is the only thing holding a
+  /// pending code — there is no local challenge left to disagree with.
+  Future<OtpResult> verifyCode(String input, {required String phone}) async {
+    final OtpApiResult result = await OtpApi.verifyOtp(phone, input);
+    if (result.success) return OtpResult.success;
 
-    final String? code = _pendingCode;
-    final DateTime? issuedAt = _codeIssuedAt;
-    if (code == null || issuedAt == null) return OtpResult.noPendingCode;
-
-    if (DateTime.now().difference(issuedAt) > _otpLifetime) {
-      _clearPendingCode();
-      return OtpResult.expired;
-    }
-
-    _attempts++;
-
-    if (_normalizeDigits(input) != code) {
-      if (_attempts >= _maxAttempts) {
-        _attemptsExhausted = true;
-        _clearPendingCode();
+    switch (result.errorCode) {
+      case 'wrong_code':
+        return OtpResult.wrongCode;
+      case 'expired':
+        return OtpResult.expired;
+      case 'too_many_attempts':
         return OtpResult.tooManyAttempts;
-      }
-      return OtpResult.wrongCode;
+      case 'no_pending_code':
+        return OtpResult.noPendingCode;
+      case 'network':
+        return OtpResult.networkError;
+      default:
+        // An unrecognised server error is not a wrong code. Reporting it as one
+        // would tell a user with the right code to try again until the attempt
+        // cap burns their session.
+        return OtpResult.networkError;
     }
-
-    // Single use: clear before returning so a replay cannot succeed.
-    _clearPendingCode();
-    return OtpResult.success;
   }
 
   /// Phone number the pending code was sent to, or `null` when none is pending.
-  String? get pendingPhone => _pendingPhone;
+  String? get pendingPhone => _otp.pendingPhone;
 
-  String _generateCode() => _secureRandom
-      .nextInt(pow(10, _otpLength).toInt())
-      .toString()
-      .padLeft(_otpLength, '0');
+  /// Sends a fresh code to [phone] **without navigating**.
+  ///
+  /// [verifyPhoneNumber2] both sends and pushes the OTP screen, so the OTP
+  /// screen could not call it to resend — doing so would stack a second copy
+  /// of itself. Without this there was no resend at all: the screen simply
+  /// told the user to press back and start again, which throws away the
+  /// pending challenge and makes them retype their number.
+  ///
+  /// Returns `null` when a code is on its way, or an Arabic message explaining
+  /// why not. The cooldown is enforced here rather than in the UI so it cannot
+  /// be bypassed by rebuilding the screen.
+  Future<String?> resendCodeTo(String phone) async {
+    // The store-review account never has a code sent to it and never expects
+    // one, so a resend is a no-op rather than a failure.
+    if (phone == reviewerTestPhone) return null;
 
-  void _clearPendingCode() {
-    _pendingCode = null;
-    _codeIssuedAt = null;
+    final int wait = secondsUntilResend();
+    if (wait > 0) return 'برجاء الانتظار $wait ثانية قبل طلب كود جديد';
+
+    final OtpApiResult result = await OtpApi.requestOtp(phone);
+    if (!result.success) return result.message;
+
+    // Starts the countdown on the resend button. The code itself stays on the
+    // server — see [OtpChallenge.noteSent].
+    _otp.noteSent(phone: phone);
+    return null;
   }
 
-  /// Normalizes user input: trims, drops separators, and folds Arabic-Indic
-  /// digits (٠-٩ and ۰-۹, which Arabic keyboards emit) to ASCII.
-  static String _normalizeDigits(String input) {
-    final StringBuffer buffer = StringBuffer();
-    for (final int rune in input.runes) {
-      if (rune >= 0x30 && rune <= 0x39) {
-        buffer.writeCharCode(rune);
-      } else if (rune >= 0x0660 && rune <= 0x0669) {
-        // Arabic-Indic
-        buffer.writeCharCode(rune - 0x0660 + 0x30);
-      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
-        // Extended Arabic-Indic
-        buffer.writeCharCode(rune - 0x06F0 + 0x30);
-      }
-    }
-    return buffer.toString();
-  }
 
   Future<void> verifyPhoneNumber2({
     required String phone,
@@ -207,7 +161,7 @@ class AuthCubit extends Cubit<AuthStates> {
   }) async {
     // Rate-limit resends per number.
     final int wait = secondsUntilResend();
-    if (wait > 0 && _pendingPhone == phone) {
+    if (wait > 0 && _otp.pendingPhone == phone) {
       showAlertToast('برجاء الانتظار $wait ثانية قبل طلب كود جديد', context);
       return;
     }
@@ -232,31 +186,26 @@ class AuthCubit extends Cubit<AuthStates> {
       return;
     }
 
-    final String smsCode = _generateCode();
+    final OtpApiResult result = await OtpApi.requestOtp(phone);
 
-    final bool sent = await WhatsAppMessages.sendWhatsAppMessage(
-        '   مرحبا بك في مقاولون, رقم التأكيد هو $smsCode ', phone);
-
-    // The gateway call takes seconds and every caller can be popped while it is
-    // in flight — constructor_login_page even races it against a 7s timeout.
+    // The call takes seconds and every caller can be popped while it is in
+    // flight — constructor_login_page even races it against a 7s timeout.
     // Touching a dead context here throws instead of showing the toast.
     if (!context.mounted) return;
 
     // Previously the send result was discarded, so a failed send still pushed
-    // the OTP page and the user waited for a code that never arrived.
-    if (!sent) {
-      showAlertToast(
-          'تعذر إرسال كود التحقق، برجاء التحقق من الإنترنت والمحاولة مرة أخرى',
-          context);
+    // the OTP page and the user waited for a code that never arrived. The
+    // server distinguishes a cooldown from a daily cap from a delivery
+    // failure, and `OtpApiResult.message` carries the right Arabic for each.
+    if (!result.success) {
+      showAlertToast(result.message, context);
       return;
     }
 
-    _pendingCode = smsCode;
-    _pendingPhone = phone;
-    _codeIssuedAt = DateTime.now();
-    _lastSentAt = DateTime.now();
-    _attempts = 0;
-    _attemptsExhausted = false;
+    // Only once the server confirms the send: starting the cooldown on a code
+    // that was never delivered leaves the user waiting on a message that is
+    // not coming, with a live cooldown blocking the retry.
+    _otp.noteSent(phone: phone);
 
     showDoneToast(
         'جاري إرسالة كود التحقق علي رقم الهاتف برجاء إدخال الكود في الأسفل فور وصوله',

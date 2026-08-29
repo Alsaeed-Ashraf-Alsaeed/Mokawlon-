@@ -9,6 +9,8 @@ import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
+import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/full_good_page.dart';
@@ -121,8 +123,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<Widget?> resolveTarget(NotificationModel notification) async {
     switch (notification.targetType) {
       case NotificationTarget.worker:
-        final UserModel? worker =
-            await notificationsCubit.loadTargetWorker(notification.targetId ?? '');
+        final UserModel? worker = await notificationsCubit
+            .loadTargetWorker(notification.targetId ?? '');
         return worker == null ? null : EachWorkerPage(worker: worker);
       case NotificationTarget.good:
         final GoodModel? good =
@@ -141,7 +143,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final Widget content = BlocConsumer<NotificationsCubit, NotificationsStates>(
+    final Widget content =
+        BlocConsumer<NotificationsCubit, NotificationsStates>(
       listenWhen: (NotificationsStates previous, NotificationsStates current) =>
           current is NotificationsActionFailureState,
       listener: (BuildContext context, NotificationsStates state) {
@@ -155,7 +158,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
           current is NotificationsErrorState,
       builder: (BuildContext context, NotificationsStates state) {
         if (state is NotificationsLoadingState) {
-          return Center(child: CircularProgressIndicator(color: MyStyles.c2));
+          // Shaped like the rows that replace it. A spinner alone on a white
+          // screen gives no sense of how much is coming.
+          return SkeletonList(
+            count: 7,
+            itemHeight: 76.h,
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+          );
         }
         if (state is NotificationsErrorState) {
           return _NotificationsMessage(
@@ -276,7 +285,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
         if (index >= rows.length) {
           return _ListFooter(
             loading: loadingMore,
-            error: pageError == null ? null : arabicNotificationsError(pageError),
+            error:
+                pageError == null ? null : arabicNotificationsError(pageError),
             onRetry: () => notificationsCubit.loadMore(),
           );
         }
@@ -285,18 +295,22 @@ class _NotificationsPageState extends State<NotificationsPage> {
         if (row is String) return NotificationDayHeader(label: row);
 
         final NotificationModel notification = row as NotificationModel;
-        return Padding(
-          padding: EdgeInsets.only(bottom: 10.h),
-          child: Dismissible(
-            key: ValueKey<String>('notification-${notification.id}'),
-            background: const NotificationDismissBackground(),
-            secondaryBackground: const NotificationDismissBackground(),
-            onDismissed: (DismissDirection direction) =>
-                onDismissed(notification),
-            child: NotificationTile(
-              notification: notification,
-              busy: openingId == notification.id,
-              onTap: () => openNotification(notification),
+        return EntranceAnimation(
+          index: index,
+          horizontal: false,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: 10.h),
+            child: Dismissible(
+              key: ValueKey<String>('notification-${notification.id}'),
+              background: const NotificationDismissBackground(),
+              secondaryBackground: const NotificationDismissBackground(),
+              onDismissed: (DismissDirection direction) =>
+                  onDismissed(notification),
+              child: NotificationTile(
+                notification: notification,
+                busy: openingId == notification.id,
+                onTap: () => openNotification(notification),
+              ),
             ),
           ),
         );
@@ -429,31 +443,21 @@ class _NotificationsMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Widget column = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 46.r, color: MyStyles.c2.withValues(alpha: 0.6)),
-        SizedBox(height: 10.h),
-        Text(message, textAlign: TextAlign.center, style: HomeStyle.emptyState),
-        if (onRetry != null) ...[
-          SizedBox(height: 14.h),
-          TextButton.icon(
-            onPressed: onRetry,
-            icon: Icon(Icons.refresh, size: 18.r, color: MyStyles.c2),
-            label: Text(
-              'إعادة المحاولة',
-              style: HomeStyle.seeMore,
-            ),
-          ),
-        ],
-      ],
+    // The shared empty state, kept inside this widget's scroll wrapper: the
+    // wrapper is what lets a RefreshIndicator above still respond to a pull on
+    // an otherwise empty screen, which AppEmptyState on its own would not.
+    //
+    // `onRetry` is only ever passed on a failure, so it doubles as the signal
+    // for which tone to use.
+    final Widget column = AppEmptyState(
+      icon: icon,
+      title: message,
+      actionLabel: onRetry == null ? null : 'إعادة المحاولة',
+      onAction: onRetry == null ? null : () => onRetry!(),
+      tone: onRetry == null ? EmptyStateTone.neutral : EmptyStateTone.error,
     );
 
-    if (!scrollable) {
-      return Center(
-        child: Padding(padding: HomeStyle.pagePadding, child: column),
-      );
-    }
+    if (!scrollable) return column;
 
     return LayoutBuilder(
       builder: (BuildContext ctx, BoxConstraints constraints) {
@@ -461,9 +465,7 @@ class _NotificationsMessage extends StatelessWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Center(
-              child: Padding(padding: HomeStyle.pagePadding, child: column),
-            ),
+            child: column,
           ),
         );
       },
@@ -492,7 +494,8 @@ class _ListFooter extends StatelessWidget {
           child: SizedBox(
             width: 22.r,
             height: 22.r,
-            child: CircularProgressIndicator(strokeWidth: 2, color: MyStyles.c2),
+            child:
+                CircularProgressIndicator(strokeWidth: 2, color: MyStyles.c2),
           ),
         ),
       );
@@ -505,7 +508,8 @@ class _ListFooter extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: 12.h),
       child: Column(
         children: [
-          Text(message, textAlign: TextAlign.center, style: HomeStyle.emptyState),
+          Text(message,
+              textAlign: TextAlign.center, style: HomeStyle.emptyState),
           TextButton.icon(
             onPressed: onRetry,
             icon: Icon(Icons.refresh, size: 18.r, color: MyStyles.c2),

@@ -32,4 +32,14 @@ const Map<int, int> _letterFoldings = <int, int>{
   0x0671: 0x0627, // ٱ -> ا
   0x0629: 0x0647, // ة -> ه
   0x0649: 0x064A, // ى -> ي
+  // Hamza carriers. After the alef forms these are the commonest place Arabic
+  // spelling varies in typed input: "كهربائي" is routinely typed "كهرباىي" or
+  // "كهربايي", and "مسؤول" as "مسئول" or "مسوول". Folding the carrier onto its
+  // bare letter makes all of those one word.
+  //
+  // Widening a folding can only ever make more queries match, never fewer, so
+  // this cannot take a result away from an existing search.
+  0x0626: 0x064A, // ئ -> ي
+  0x0624: 0x0648, // ؤ -> و
+  0x0621: 0x0627, // ء -> ا
 };

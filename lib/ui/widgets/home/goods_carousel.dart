@@ -4,12 +4,10 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
-import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/full_good_page.dart';
 import 'package:real_state/ui/widgets/good_card.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 
 /// "معرض المنتجات" carousel.
@@ -25,6 +23,10 @@ class GoodsCarousel extends StatelessWidget {
   /// the card measured itself in `.w` meant the two disagreed by the display's
   /// aspect ratio — the carousel happened to be the roomier of the two here,
   /// which is why the overflow only ever showed up in the vertical listing.
+  /// Must match `GoodCard`'s own fixed height. Deliberately *not* trimmed
+  /// when the feed was tightened: that figure is a fix for a real overflow —
+  /// see the long note on `height:` in `good_card.dart` — and the room the
+  /// fold needed was found in the chrome instead.
   static double get _cardHeight => 138.w;
 
   @override
@@ -50,7 +52,7 @@ class GoodsCarousel extends StatelessWidget {
         return SizedBox(
           height: _cardHeight,
           child: ListView.separated(
-            reverse: true,
+            // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: HomeStyle.pagePaddingH),
             itemCount: goods.length,

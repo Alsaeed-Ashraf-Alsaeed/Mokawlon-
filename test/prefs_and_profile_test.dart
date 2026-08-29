@@ -1,0 +1,253 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/content_report_model.dart';
+import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/models/profile_completeness.dart';
+import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/logic/favourites/bid_defaults.dart';
+import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+UserModel _contractor({
+  List<dynamic>? services,
+  String hourlyRate = '',
+  String aboutMe = '',
+  String imageUrl = '',
+  List<dynamic>? projects,
+  bool wasCustomer = false,
+}) {
+  return UserModel(
+    name: 'مقاول',
+    location: 'الرياض',
+    date: '',
+    serial: '',
+    services: services ?? <dynamic>[],
+    comments: <dynamic>[],
+    phone: '+966500000001',
+    stars: '',
+    wasCustomer: wasCustomer,
+    jobsDone: <dynamic>[],
+    assessments: <dynamic>[],
+    imageUrl: imageUrl,
+    hourlyRate: hourlyRate,
+    goods: <dynamic>[],
+    projects: projects ?? <dynamic>[],
+    aboutMe: aboutMe,
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await NotificationPrefs.instance.load();
+    await BidDefaults.instance.load();
+  });
+
+  group('notification channels', () {
+    test('every wire type maps to a channel', () {
+      // A total mapping: a type added later cannot silently become unroutable.
+      for (final NotificationType type in NotificationType.values) {
+        expect(channelFor(type), isNotNull);
+      }
+    });
+
+    test('messages cannot be muted', () {
+      // A direct message is a person waiting for an answer.
+      expect(NotificationChannel.messages.canMute, isFalse);
+      expect(NotificationChannel.matchingProjects.canMute, isTrue);
+    });
+
+    test('everything is on by default', () {
+      for (final NotificationChannel channel in NotificationChannel.values) {
+        expect(NotificationPrefs.instance.isEnabled(channel), isTrue);
+      }
+      expect(NotificationPrefs.instance.allows(NotificationType.newRating),
+          isTrue);
+    });
+
+    test('muting a channel suppresses exactly its own types', () async {
+      await NotificationPrefs.instance
+          .setMuted(NotificationChannel.reputationAndLeads, true);
+
+      expect(NotificationPrefs.instance.allows(NotificationType.newRating),
+          isFalse);
+      expect(NotificationPrefs.instance.allows(NotificationType.newComment),
+          isFalse);
+      // Work in flight is a different channel and must be untouched.
+      expect(
+          NotificationPrefs.instance.allows(NotificationType.applicationUpdate),
+          isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.newMessage),
+          isTrue);
+    });
+
+    test('muting messages is refused even if asked directly', () async {
+      await NotificationPrefs.instance
+          .setMuted(NotificationChannel.messages, true);
+      expect(NotificationPrefs.instance.allows(NotificationType.newMessage),
+          isTrue);
+    });
+
+    test('a stage update is never lost to the matching-projects switch',
+        () async {
+      // `serviceRequested` carries both "a project you might want" and "your
+      // project moved"; it is grouped with work in flight so muting new
+      // projects cannot cost somebody a stage approval.
+      await NotificationPrefs.instance
+          .setMuted(NotificationChannel.matchingProjects, true);
+      expect(
+          NotificationPrefs.instance.allows(NotificationType.serviceRequested),
+          isTrue);
+    });
+
+    test('the choice survives a restart', () async {
+      await NotificationPrefs.instance
+          .setMuted(NotificationChannel.reputationAndLeads, true);
+      await NotificationPrefs.instance.load();
+      expect(
+        NotificationPrefs.instance.isMuted(NotificationChannel.reputationAndLeads),
+        isTrue,
+      );
+    });
+  });
+
+  group('ProfileCompleteness', () {
+    test('a customer is never nagged', () {
+      final ProfileCompleteness result =
+          ProfileCompleteness.of(_contractor(wasCustomer: true));
+      expect(result.percent, 100);
+      expect(result.shouldPrompt, isFalse);
+      expect(result.gaps, isEmpty);
+    });
+
+    test('an empty contractor profile scores zero', () {
+      final ProfileCompleteness result =
+          ProfileCompleteness.of(_contractor());
+      expect(result.percent, 0);
+      expect(result.shouldPrompt, isTrue);
+    });
+
+    test('trades are the first thing to fix, because work cannot reach them',
+        () {
+      // The feature that routes new projects by trade cannot see a contractor
+      // with no services at all.
+      expect(ProfileCompleteness.of(_contractor()).topGap!.label,
+          'أضف تخصصاتك');
+    });
+
+    test('the weights sum to a full profile', () {
+      final ProfileCompleteness full = ProfileCompleteness.of(_contractor(
+        services: <dynamic>['كهربائي'],
+        hourlyRate: '120',
+        aboutMe: 'خبرة عشر سنوات',
+        imageUrl: 'https://example.com/a.png',
+        projects: <dynamic>[<String, dynamic>{'name': 'فيلا'}],
+      ));
+      expect(full.percent, 100);
+      expect(full.isComplete, isTrue);
+      expect(full.shouldPrompt, isFalse);
+    });
+
+    test('a whitespace-only field does not count as filled in', () {
+      final ProfileCompleteness result =
+          ProfileCompleteness.of(_contractor(aboutMe: '   '));
+      expect(result.gaps.any((ProfileGap g) => g.label == 'اكتب نبذة عنك'),
+          isTrue);
+    });
+
+    test('the prompt stops before 100%', () {
+      // Everything that earns work, portfolio skipped: informative, not nagged.
+      final ProfileCompleteness result = ProfileCompleteness.of(_contractor(
+        services: <dynamic>['كهربائي'],
+        hourlyRate: '120',
+        aboutMe: 'خبرة',
+        imageUrl: 'https://example.com/a.png',
+      ));
+      expect(result.percent, 90);
+      expect(result.shouldPrompt, isFalse);
+    });
+
+    test('gaps come back most costly first', () {
+      final List<ProfileGap> gaps = ProfileCompleteness.of(_contractor()).gaps;
+      for (int i = 1; i < gaps.length; i++) {
+        expect(gaps[i - 1].weight, greaterThanOrEqualTo(gaps[i].weight));
+      }
+    });
+  });
+
+  group('BidDefaults', () {
+    test('nothing is pre-filled until something is set', () {
+      expect(BidDefaults.instance.hasAny, isFalse);
+      expect(BidDefaults.instance.message, '');
+      expect(BidDefaults.instance.materials, QuoteMaterials.unspecified);
+    });
+
+    test('defaults round-trip across a restart', () async {
+      await BidDefaults.instance.save(
+        message: 'خبرة 12 سنة في التشطيبات',
+        validDays: 30,
+        materials: QuoteMaterials.included,
+      );
+      await BidDefaults.instance.load();
+
+      expect(BidDefaults.instance.message, 'خبرة 12 سنة في التشطيبات');
+      expect(BidDefaults.instance.validDays, 30);
+      expect(BidDefaults.instance.materials, QuoteMaterials.included);
+      expect(BidDefaults.instance.hasAny, isTrue);
+    });
+
+    test('an absurd validity window is clamped', () async {
+      await BidDefaults.instance.save(
+        message: '',
+        validDays: 999999,
+        materials: QuoteMaterials.unspecified,
+      );
+      expect(BidDefaults.instance.validDays, kMaxQuoteDurationDays);
+    });
+
+    test('a negative window reads as open-ended', () async {
+      await BidDefaults.instance.save(
+        message: '',
+        validDays: -5,
+        materials: QuoteMaterials.unspecified,
+      );
+      expect(BidDefaults.instance.validDays, 0);
+    });
+
+    test('the message is capped at the offer field\'s own limit', () async {
+      await BidDefaults.instance.save(
+        message: 'ا' * 5000,
+        validDays: 0,
+        materials: QuoteMaterials.unspecified,
+      );
+      expect(BidDefaults.instance.message.length, BidDefaults.maxMessageLength);
+    });
+
+    test('clearing resets everything', () async {
+      await BidDefaults.instance.save(
+        message: 'شيء',
+        validDays: 10,
+        materials: QuoteMaterials.excluded,
+      );
+      await BidDefaults.instance.clear();
+      expect(BidDefaults.instance.hasAny, isFalse);
+    });
+  });
+
+  group('reportable content', () {
+    test('an offer is reportable, and labelled', () {
+      // It was the only user-written surface in the app with no way to report
+      // it — Guideline 1.2 asks for every kind, not most kinds.
+      expect(ReportedContentKind.values, contains(ReportedContentKind.offer));
+      expect(ReportedContentKind.offer.label, 'عرض سعر');
+    });
+
+    test('every kind still has a label', () {
+      for (final ReportedContentKind kind in ReportedContentKind.values) {
+        expect(kind.label, isNotEmpty);
+      }
+    });
+  });
+}

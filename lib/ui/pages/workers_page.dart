@@ -1,8 +1,8 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
+import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
@@ -11,16 +11,19 @@ import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/empty_state.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
 class WorkersPage extends StatefulWidget {
-  WorkersPage({
+  const WorkersPage({
     Key? key,
     this.job,
     this.location,
   }) : super(key: key);
-  String? job;
-  String? location;
+
+  final String? job;
+  final String? location;
 
   @override
   State<WorkersPage> createState() => _WorkersPageState();
@@ -28,9 +31,31 @@ class WorkersPage extends StatefulWidget {
 
 class _WorkersPageState extends State<WorkersPage> {
   TextEditingController serviceController = TextEditingController();
-  var dropDownValue;
+
+  /// The active city filter; `null` means كل المناطق.
+  ///
+  /// Was two shadowing pieces of state — an untyped `dropDownValue` holding the
+  /// picked label and a *reassigned* `widget.location` holding the query value.
+  /// Writing to a widget field is discarded the moment the parent rebuilds, and
+  /// the two disagreed about 'الكل' (the label kept it, the query nulled it),
+  /// so different call sites read different filters.
+  String? _location;
 
   TextEditingController locationController = TextEditingController();
+
+  final TextEditingController _nameController = TextEditingController();
+
+  /// A free-text filter over the contractors already loaded.
+  ///
+  /// The directory could only be narrowed by trade and city, so somebody who
+  /// had been given a name — the way most contractors are actually found in
+  /// this market — had no way to look it up. Folded through `normalizeArabic`,
+  /// so "عبدالله" is found by "عبد الله" spelled either way.
+  ///
+  /// Client-side over the loaded pages, for the same reason the request feed's
+  /// search is: Firestore has no substring search, and the alternatives are far
+  /// outside this project's read budget.
+  String _nameQuery = '';
 
   bool wasPaginating = false;
   bool wasPaginatingAccordingToLocation = false;
@@ -38,9 +63,22 @@ class _WorkersPageState extends State<WorkersPage> {
   ScrollController scrollController = ScrollController();
   late UsersCubit usersCubit;
 
+  List<UserModel> _applyNameQuery(List<UserModel> source) {
+    final String needle = normalizeArabic(_nameQuery.trim());
+    if (needle.isEmpty) return source;
+    return source
+        .where((UserModel w) => normalizeArabic(w.name).contains(needle))
+        .toList();
+  }
+
+  void _clearNameQuery() {
+    _nameController.clear();
+    setState(() => _nameQuery = '');
+  }
+
   Future<void> paginateAccordingToServiceAndLocation() async {
     await usersCubit.paginateAllWorkersByServiceAndLocation(
-        service: widget.job, location: dropDownValue, reset: true);
+        service: widget.job, location: _location, reset: true);
   }
 
   /// Mirrors the cubit's terminal flags so the listener stops re-requesting an
@@ -73,7 +111,7 @@ class _WorkersPageState extends State<WorkersPage> {
     if (mounted) setState(() {});
     try {
       await usersCubit.paginateAllWorkersByServiceAndLocation(
-          service: widget.job, location: widget.location);
+          service: widget.job, location: _location);
     } finally {
       wasPaginating = false;
       if (mounted) setState(() {});
@@ -87,9 +125,10 @@ class _WorkersPageState extends State<WorkersPage> {
   @override
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
+    _location = widget.location;
     usersCubit.paginateAllWorkersByServiceAndLocation(
       service: widget.job,
-      location: widget.location,
+      location: _location,
       reset: true,
     );
     scrollPagination();
@@ -98,6 +137,7 @@ class _WorkersPageState extends State<WorkersPage> {
 
   @override
   void dispose() {
+    _nameController.dispose();
     usersCubit.resetWorkersWhenDisposeWorkersPage();
     scrollController.removeListener(_onScroll);
     scrollController.dispose();
@@ -110,118 +150,181 @@ class _WorkersPageState extends State<WorkersPage> {
     setState(() {});
   }
 
+  /// Widens the filter back to every region, from the empty state's action.
+  Future<void> _clearCityFilter() async {
+    setState(() {
+      _location = null;
+      wasPaginatingAccordingToLocation = true;
+      _completed = false;
+      _hasError = false;
+    });
+
+    await usersCubit.paginateAllWorkersByServiceAndLocation(
+      service: widget.job,
+      location: null,
+      reset: true,
+    );
+
+    if (!mounted) return;
+    setState(() => wasPaginatingAccordingToLocation = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, widget.job ?? 'المقاولون'),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _filterBar(),
-          Expanded(
-            child: BlocBuilder<UsersCubit, UserStates>(
-              buildWhen: (previous, current) => current is WorkersStates,
-              builder: (ctx, states) {
-                if (states is! WorkersStates) {
-                  return Center(
-                      child: CircularProgressIndicator(color: AppTheme.accent));
-                }
-                workers = states.workers;
-                _completed = states.completed;
-                _hasError = states.error != null;
+      body: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _filterBar(),
+            _nameSearchField(),
+            Expanded(
+              child: BlocBuilder<UsersCubit, UserStates>(
+                buildWhen: (previous, current) => current is WorkersStates,
+                builder: (ctx, states) {
+                  if (states is! WorkersStates) {
+                    // A skeleton in the shape of the contractor cards that are
+                    // about to land, rather than a spinner in the middle of an
+                    // empty page: the layout does not jump when the data
+                    // arrives, and the wait reads as this list loading rather
+                    // than as the app hanging.
+                    return const SkeletonList();
+                  }
+                  workers = states.workers;
+                  _completed = states.completed;
+                  _hasError = states.error != null;
 
-                // The empty-state art replaces the list only when the list is
-                // genuinely finished. While more pages may exist the ListView
-                // stays mounted so its footer — and the "عرض المزيد" fallback
-                // inside it — remains reachable: an empty list has nothing to
-                // scroll, so the scroll listener can never fire, and without a
-                // visible control there is no way to reach the next page.
-                if (workers.isEmpty &&
-                    !wasPaginating &&
-                    _completed &&
-                    !_hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24.r),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.engineering_outlined,
-                              size: 46.r, color: AppTheme.accent),
-                          SizedBox(height: 10.h),
-                          Text(
-                            'لا يوجد مقاولون لهذه الخدمة حالياً',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 15.r, color: AppTheme.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
+                  final List<UserModel> visible = _applyNameQuery(workers);
 
-                return ListView.separated(
-                  controller: scrollController,
-                  padding: EdgeInsets.fromLTRB(14.w, 6.h, 14.w, 20.h),
-                  itemCount: workers.length + 1,
-                  separatorBuilder: (ctx, idx) => SizedBox(height: 10.h),
-                  itemBuilder: (ctx, idx) {
-                    if (idx == workers.length) {
-                      return ListEndFooter(
-                        loading: wasPaginating,
-                        completed: _completed,
-                        error: _hasError
-                            ? 'تعذر تحميل المزيد من المقاولين'
-                            : null,
-                        onRetry: _loadMore,
-                        onLoadMore: _loadMore,
-                        endLabel: 'لا يوجد مقاولون آخرون',
+                  // The empty-state art replaces the list only when the list is
+                  // genuinely finished. While more pages may exist the ListView
+                  // stays mounted so its footer — and the "عرض المزيد" fallback
+                  // inside it — remains reachable: an empty list has nothing to
+                  // scroll, so the scroll listener can never fire, and without a
+                  // visible control there is no way to reach the next page.
+                  if (visible.isEmpty &&
+                      !wasPaginating &&
+                      _completed &&
+                      !_hasError) {
+                    // Names which filter emptied the list. "لا يوجد مقاولون
+                    // لهذه الخدمة" under an active name search would be a false
+                    // statement about the trade.
+                    if (_nameQuery.trim().isNotEmpty) {
+                      return AppEmptyState(
+                        icon: Icons.person_search_outlined,
+                        title: 'لا يوجد مقاول بهذا الاسم في القائمة المحمّلة',
+                        message: 'جرّب اسمًا آخر، أو حمّل المزيد من المقاولين.',
+                        actionLabel: 'مسح البحث',
+                        onAction: _clearNameQuery,
                       );
                     }
-                    return ContractorCard(
-                      worker: workers[idx],
-                      onTap: () {
-                        if (isGuestUser) {
-                          showToast(
-                              'الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',
-                              context: context);
-                          return;
-                        }
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (ctx) =>
-                                EachWorkerPage(worker: workers[idx]),
-                          ),
-                        );
-                      },
+                    return AppEmptyState(
+                      icon: Icons.engineering_outlined,
+                      title: 'لا يوجد مقاولون لهذه الخدمة حالياً',
+                      message: _location == null
+                          ? 'جرب خدمة أخرى، أو عد لاحقاً — يسجل مقاولون جدد باستمرار.'
+                          : 'لا يوجد مقاولون لهذه الخدمة في ${_location!}. جرب اختيار كل المناطق.',
+                      actionLabel: _location == null ? null : 'كل المناطق',
+                      onAction:
+                          _location == null ? null : () => _clearCityFilter(),
                     );
-                  },
-                );
-              },
+                  }
+
+                  return ListView.separated(
+                    controller: scrollController,
+                    padding: EdgeInsets.fromLTRB(14.w, 6.h, 14.w, 20.h),
+                    itemCount: visible.length + 1,
+                    separatorBuilder: (ctx, idx) => SizedBox(height: 10.h),
+                    itemBuilder: (ctx, idx) {
+                      if (idx == visible.length) {
+                        return ListEndFooter(
+                          loading: wasPaginating,
+                          completed: _completed,
+                          error: _hasError
+                              ? 'تعذر تحميل المزيد من المقاولين'
+                              : null,
+                          onRetry: _loadMore,
+                          onLoadMore: _loadMore,
+                          endLabel: 'لا يوجد مقاولون آخرون',
+                        );
+                      }
+                      return ContractorCard(
+                        worker: visible[idx],
+                        onTap: () {
+                          if (isGuestUser) {
+                            showToast(
+                                'الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',
+                                context: context);
+                            return;
+                          }
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (ctx) =>
+                                  EachWorkerPage(worker: visible[idx]),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   /// City filter, on the page itself rather than inside a dark banner.
+  Widget _nameSearchField() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 6.h),
+      child: TextField(
+        controller: _nameController,
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
+        onChanged: (String value) => setState(() => _nameQuery = value),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: 'ابحث باسم المقاول',
+          hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+          prefixIcon: Icon(Icons.person_search_outlined,
+              size: 18.r, color: AppTheme.accent),
+          suffixIcon: _nameQuery.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'مسح البحث',
+                  icon:
+                      Icon(Icons.close, size: 16.r, color: AppTheme.textFaint),
+                  onPressed: _clearNameQuery,
+                ),
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10.r),
+            borderSide: BorderSide(color: AppTheme.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10.r),
+            borderSide: BorderSide(color: AppTheme.border),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _filterBar() {
-    final bool isAll = dropDownValue == null || dropDownValue == 'الكل';
+    final bool isAll = _location == null;
     return Padding(
       padding: EdgeInsets.fromLTRB(14.w, 8.h, 14.w, 4.h),
       child: Row(
+        // The city chip leads and the spinner trails, so RTL puts the chip
+        // against the right edge. See the `locale:` note in `main.dart`.
         children: [
-          if (wasPaginatingAccordingToLocation)
-            SizedBox(
-              height: 18.r,
-              width: 18.r,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: AppTheme.accent),
-            ),
-          const Spacer(),
           InkWell(
             borderRadius: BorderRadius.circular(12.r),
             onTap: _pickCity,
@@ -236,11 +339,11 @@ class _WorkersPageState extends State<WorkersPage> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.keyboard_arrow_down,
-                      size: 18.r, color: AppTheme.accent),
+                  Icon(Icons.place_outlined,
+                      size: 15.r, color: AppTheme.accent),
                   SizedBox(width: 4.w),
                   Text(
-                    isAll ? 'كل المناطق' : dropDownValue.toString(),
+                    isAll ? 'كل المناطق' : _location!,
                     style: TextStyle(
                       fontSize: 13.r,
                       color: AppTheme.accent,
@@ -248,11 +351,20 @@ class _WorkersPageState extends State<WorkersPage> {
                     ),
                   ),
                   SizedBox(width: 4.w),
-                  Icon(Icons.place_outlined, size: 15.r, color: AppTheme.accent),
+                  Icon(Icons.keyboard_arrow_down,
+                      size: 18.r, color: AppTheme.accent),
                 ],
               ),
             ),
           ),
+          const Spacer(),
+          if (wasPaginatingAccordingToLocation)
+            SizedBox(
+              height: 18.r,
+              width: 18.r,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: AppTheme.accent),
+            ),
         ],
       ),
     );
@@ -263,7 +375,7 @@ class _WorkersPageState extends State<WorkersPage> {
   Future<void> _pickCity() async {
     final String? picked = await showCityPicker(
       context,
-      selected: dropDownValue?.toString(),
+      selected: _location ?? 'الكل',
       // Without this the sheet has no 'الكل' row, so the `picked == 'الكل'`
       // branch below was unreachable and the city filter, once set, could
       // never be widened again.
@@ -272,8 +384,7 @@ class _WorkersPageState extends State<WorkersPage> {
     if (picked == null || !mounted) return;
 
     setState(() {
-      dropDownValue = picked;
-      widget.location = picked == 'الكل' ? null : picked;
+      _location = picked == 'الكل' ? null : picked;
       wasPaginatingAccordingToLocation = true;
       _completed = false;
       _hasError = false;
@@ -281,7 +392,7 @@ class _WorkersPageState extends State<WorkersPage> {
 
     await usersCubit.paginateAllWorkersByServiceAndLocation(
       service: widget.job,
-      location: widget.location,
+      location: _location,
       reset: true,
     );
 

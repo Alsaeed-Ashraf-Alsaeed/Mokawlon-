@@ -1,0 +1,185 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../data/web_services/users_firestore/favourites_firestore.dart';
+
+/// The contractors the person using this device has shortlisted.
+///
+/// The app lists 44 trades across thirteen regions. A customer who finds a
+/// contractor they like, backs out to compare one more, and then cannot find
+/// them again has lost the only thing the directory was for — and the app gave
+/// them no way to hold onto anyone.
+///
+/// Built exactly like [BlockedUsers], and for the same reasons:
+///
+/// * [contains] is **synchronous**, because cards decide whether to draw a
+///   filled heart while the list is scrolling past. An async check per card
+///   would cost a read each and flicker on every rebuild.
+/// * It works offline and for guests, who can browse the directory and so are
+///   exactly the people most likely to want to keep a name.
+/// * It is mirrored to Firestore so a shortlist survives a new device, but a
+///   failed mirror never costs the save on this device.
+///
+/// A singleton rather than a cubit: the directory, the carousels and the
+/// contractor profile all consult it, and some of them from widgets with no
+/// provider in scope.
+class SavedIdStore extends ChangeNotifier {
+  SavedIdStore({
+    required String prefsKey,
+    required String remoteCollection,
+  })  : _prefsKey = prefsKey,
+        _remote = FavouritesFirestore(collection: remoteCollection);
+
+  final String _prefsKey;
+  final FavouritesFirestore _remote;
+
+  final Set<String> _saved = <String>{};
+
+  SharedPreferences? _prefs;
+
+  /// Saved phones, newest first is not preserved — this is a set, and the
+  /// shortlist screen orders by whatever the directory hands back.
+  List<String> get all => List<String>.unmodifiable(_saved);
+
+  bool get isEmpty => _saved.isEmpty;
+
+  int get count => _saved.length;
+
+  /// Null-tolerant so a card can pass a model field straight in.
+  bool contains(String? phone) => phone != null && _saved.contains(phone);
+
+  /// Loads from disk. Never throws: a device that cannot read its own
+  /// preferences must still launch, and the cost is an empty shortlist until
+  /// next time.
+  Future<void> load() async {
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      _saved
+        ..clear()
+        ..addAll(_prefs?.getStringList(_prefsKey) ?? const <String>[]);
+    } catch (e, s) {
+      debugPrint('SavedIdStore.load failed: $e');
+      debugPrintStack(stackTrace: s);
+    }
+  }
+
+  /// Merges the server's copy in once the app knows who the user is.
+  ///
+  /// A union, not a replace: a save made offline has not reached Firestore yet
+  /// and must not be undone by a sync that predates it. The cost of that choice
+  /// is that an unsave made on another device does not propagate here — the
+  /// right trade for a shortlist, where losing an entry is the worse failure.
+  Future<void> syncFromServer(String ownerPhone) async {
+    if (ownerPhone.isEmpty) return;
+    try {
+      final List<String> remote = await _remote.fetchSaved(ownerPhone);
+      if (remote.isEmpty) return;
+      final int before = _saved.length;
+      _saved.addAll(remote);
+      if (_saved.length != before) {
+        await _persist();
+        notifyListeners();
+      }
+    } catch (e, s) {
+      debugPrint('SavedIdStore.syncFromServer failed: $e');
+      debugPrintStack(stackTrace: s);
+    }
+  }
+
+  /// Saves or unsaves, and reports which it did — so the caller can toast the
+  /// right sentence without re-deriving it.
+  Future<bool> toggle(String phone, {required String ownerPhone}) async {
+    if (phone.isEmpty) return false;
+    if (_saved.contains(phone)) {
+      await unsave(phone, ownerPhone: ownerPhone);
+      return false;
+    }
+    await save(phone, ownerPhone: ownerPhone);
+    return true;
+  }
+
+  Future<void> save(String phone, {required String ownerPhone}) async {
+    if (phone.isEmpty || !_saved.add(phone)) return;
+
+    // Persisted and announced first, so the heart fills immediately and the
+    // save survives a failed mirror.
+    await _persist();
+    notifyListeners();
+
+    if (ownerPhone.isEmpty) return;
+    try {
+      await _remote.save(ownerPhone: ownerPhone, itemId: phone);
+    } catch (e, s) {
+      debugPrint('SavedIdStore.save mirror failed: $e');
+      debugPrintStack(stackTrace: s);
+    }
+  }
+
+  Future<void> unsave(String phone, {required String ownerPhone}) async {
+    if (!_saved.remove(phone)) return;
+
+    await _persist();
+    notifyListeners();
+
+    if (ownerPhone.isEmpty) return;
+    try {
+      await _remote.unsave(ownerPhone: ownerPhone, itemId: phone);
+    } catch (e, s) {
+      debugPrint('SavedIdStore.unsave mirror failed: $e');
+      debugPrintStack(stackTrace: s);
+    }
+  }
+
+  /// Drops the in-memory list on sign-out.
+  ///
+  /// The persisted copy stays: it is this *device's* shortlist and covers
+  /// guests too. Clearing it would mean signing out silently discards it.
+  void clearInMemory() {
+    _saved.clear();
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    try {
+      _prefs ??= await SharedPreferences.getInstance();
+      await _prefs?.setStringList(_prefsKey, _saved.toList());
+    } catch (e, s) {
+      debugPrint('SavedIdStore._persist failed: $e');
+      debugPrintStack(stackTrace: s);
+    }
+  }
+}
+
+/// The contractors this device has shortlisted. Keyed by phone.
+final SavedIdStore savedContractorsStore = SavedIdStore(
+  prefsKey: 'savedContractors',
+  remoteCollection: 'saved',
+);
+
+/// The listings this device has shortlisted.
+///
+/// Keyed by `ownerPhone|date`, because a listing's date is only unique within
+/// its own seller's subcollection — two people can post at the same
+/// millisecond, and a bare date would let one person's save shadow another's.
+final SavedIdStore savedGoodsStore = SavedIdStore(
+  prefsKey: 'savedGoods',
+  remoteCollection: 'savedGoods',
+);
+
+/// Back-compatible handle on the contractor shortlist.
+///
+/// Every existing call site and test says `SavedContractors.instance`; keeping
+/// that name pointing at the shared store means generalising the storage cost
+/// nothing at the edges.
+abstract class SavedContractors {
+  static SavedIdStore get instance => savedContractorsStore;
+}
+
+/// The listings shortlist, addressed the same way.
+abstract class SavedGoods {
+  static SavedIdStore get instance => savedGoodsStore;
+
+  /// The id a listing is saved under.
+  static String idFor({required String ownerPhone, required String date}) =>
+      '$ownerPhone|$date';
+}

@@ -122,8 +122,13 @@ class ProfileTile extends StatelessWidget {
     } else if (trailing != null) {
       lead = trailing!;
     } else if (showChevron && onTap != null) {
+      // `chevron_right`, not `chevron_left`. Material's directional icons
+      // carry `matchTextDirection: true`, so this one is *drawn* pointing left
+      // under RTL — which is the direction "open this" travels here. Naming
+      // the left one instead used to give the same picture only because the
+      // app resolved as LTR; see the `locale:` note in `main.dart`.
       lead = Icon(
-        Icons.chevron_left,
+        Icons.chevron_right,
         size: 22.r,
         color: Colors.black.withValues(alpha: 0.35),
       );
@@ -139,18 +144,29 @@ class ProfileTile extends StatelessWidget {
           horizontal: 14.w,
           vertical: 13.h,
         ),
+        // Icon box, then the labels, then the chevron — logical order, so RTL
+        // puts the icon on the right and the chevron out on the left.
         child: Row(
           children: [
-            lead,
+            Container(
+              padding: EdgeInsetsDirectional.all(7.r),
+              decoration: BoxDecoration(
+                color: destructive
+                    ? Colors.red.withValues(alpha: 0.10)
+                    : MyStyles.c1,
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Icon(icon, size: 18.r, color: accent),
+            ),
             Expanded(
               child: Padding(
                 padding: EdgeInsetsDirectional.only(start: 10.w, end: 10.w),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
-                      textAlign: TextAlign.right,
+                      textAlign: TextAlign.start,
                       textDirection: TextDirection.rtl,
                       style: MyStyles.textsmall.copyWith(
                         color: destructive ? accent : Colors.black87,
@@ -162,7 +178,7 @@ class ProfileTile extends StatelessWidget {
                       SizedBox(height: 3.h),
                       Text(
                         value!,
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.start,
                         textDirection: TextDirection.rtl,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -176,16 +192,7 @@ class ProfileTile extends StatelessWidget {
                 ),
               ),
             ),
-            Container(
-              padding: EdgeInsetsDirectional.all(7.r),
-              decoration: BoxDecoration(
-                color: destructive
-                    ? Colors.red.withValues(alpha: 0.10)
-                    : MyStyles.c1,
-                borderRadius: BorderRadius.circular(10.r),
-              ),
-              child: Icon(icon, size: 18.r, color: accent),
-            ),
+            lead,
           ],
         ),
       ),
@@ -668,12 +675,23 @@ class ProfileSheet extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: 14.h),
+                // Icon leads the sheet's heading, then the title block, then
+                // the slack — logical order, so RTL puts both against the
+                // right edge. See the `locale:` note in `main.dart`.
                 Row(
                   children: [
-                    const Expanded(child: SizedBox()),
+                    Container(
+                      padding: EdgeInsetsDirectional.all(7.r),
+                      decoration: BoxDecoration(
+                        color: MyStyles.c1,
+                        borderRadius: BorderRadius.circular(10.r),
+                      ),
+                      child: Icon(icon, size: 18.r, color: MyStyles.c2),
+                    ),
+                    SizedBox(width: 8.w),
                     Flexible(
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             title,
@@ -699,15 +717,7 @@ class ProfileSheet extends StatelessWidget {
                         ],
                       ),
                     ),
-                    SizedBox(width: 8.w),
-                    Container(
-                      padding: EdgeInsetsDirectional.all(7.r),
-                      decoration: BoxDecoration(
-                        color: MyStyles.c1,
-                        borderRadius: BorderRadius.circular(10.r),
-                      ),
-                      child: Icon(icon, size: 18.r, color: MyStyles.c2),
-                    ),
+                    const Expanded(child: SizedBox()),
                   ],
                 ),
                 SizedBox(height: 16.h),

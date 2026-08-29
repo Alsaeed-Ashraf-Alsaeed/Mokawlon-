@@ -125,7 +125,8 @@ class _ReportSheetState extends State<_ReportSheet> {
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
           ),
-          padding: EdgeInsets.fromLTRB(18.w, 14.h, 18.w, 18.h),
+          padding: EdgeInsets.fromLTRB(
+              18.w, 14.h, 18.w, 18.h + MediaQuery.paddingOf(context).bottom),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -157,25 +158,39 @@ class _ReportSheetState extends State<_ReportSheet> {
                       .copyWith(color: Colors.black54, fontSize: 13.r),
                 ),
                 SizedBox(height: 14.h),
-                ...ReportReason.values.map(
-                  (ReportReason reason) => RadioListTile<ReportReason>(
-                    value: reason,
-                    groupValue: _reason,
-                    onChanged: _sending
-                        ? null
-                        : (ReportReason? picked) {
-                            if (picked != null) {
-                              setState(() => _reason = picked);
-                            }
-                          },
-                    activeColor: MyStyles.c2,
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      reason.label,
-                      style: MyStyles.textsmall
-                          .copyWith(color: Colors.black, fontSize: 15.r),
-                    ),
+                // Selection state moved from each tile onto a RadioGroup
+                // ancestor. The inner Column repeats the parent's mainAxisSize
+                // and crossAxisAlignment so wrapping the tiles does not shift
+                // the layout of this sheet.
+                RadioGroup<ReportReason>(
+                  groupValue: _reason,
+                  // RadioGroup.onChanged is non-nullable, so "disabled while
+                  // sending" cannot be expressed by passing null the way it was
+                  // on the individual tiles. The guard moves into the callback,
+                  // and `enabled` on each tile keeps the greyed-out appearance.
+                  onChanged: (ReportReason? picked) {
+                    if (_sending || picked == null) return;
+                    setState(() => _reason = picked);
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: ReportReason.values
+                        .map(
+                          (ReportReason reason) => RadioListTile<ReportReason>(
+                            value: reason,
+                            enabled: !_sending,
+                            activeColor: MyStyles.c2,
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text(
+                              reason.label,
+                              style: MyStyles.textsmall.copyWith(
+                                  color: Colors.black, fontSize: 15.r),
+                            ),
+                          ),
+                        )
+                        .toList(),
                   ),
                 ),
                 SizedBox(height: 8.h),
@@ -260,8 +275,8 @@ Future<bool> confirmBlock(
       child: AlertDialog(
         title: Text(
           'حظر $displayName',
-          style: MyStyles.textsmall
-              .copyWith(color: Colors.black, fontSize: 18.r),
+          style:
+              MyStyles.textsmall.copyWith(color: Colors.black, fontSize: 18.r),
         ),
         content: Text(
           'لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر '

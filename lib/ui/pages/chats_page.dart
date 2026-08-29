@@ -5,7 +5,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
+import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/home/animations.dart';
+import '../widgets/notifications/arabic_relative_time.dart';
 import 'chat_room_page.dart';
 
 /// Conversation list. One query, paginated — the thread carries its own last
@@ -81,11 +85,16 @@ class _ChatsPageState extends State<ChatsPage> {
     final Widget body = BlocBuilder<ChatCubit, ChatStates>(
       buildWhen: (_, s) => s is ChatThreadsState,
       builder: (context, state) {
-        if (state is! ChatThreadsState) {
-          return Center(child: CircularProgressIndicator(color: MyStyles.c2));
-        }
-        if (state.loading && state.threads.isEmpty) {
-          return Center(child: CircularProgressIndicator(color: MyStyles.c2));
+        // A skeleton shaped like the list, not a spinner on an empty screen:
+        // the page keeps its layout while the threads land instead of jumping
+        // from a centred dot to a full list.
+        if (state is! ChatThreadsState ||
+            (state.loading && state.threads.isEmpty)) {
+          return SkeletonList(
+            count: 6,
+            itemHeight: 84.h,
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+          );
         }
         if (state.hasError && state.threads.isEmpty) {
           return _errorView(state.error!);
@@ -96,22 +105,56 @@ class _ChatsPageState extends State<ChatsPage> {
     );
 
     if (widget.asTab) {
-      return Container(color: MyStyles.c1, child: body);
+      // White, like every other tab in the shell. This was the light-green
+      // wash the app used before the white-and-green rework, and the chats tab
+      // was the last screen still painting it — sitting between the white home
+      // feed and the white profile, it read as a different app. (It also made
+      // the empty state's tinted disc invisible: same green, same page.)
+      //
+      // The `SafeArea` is load-bearing: the shell stopped insetting its body so
+      // the home feed's header could reach the status bar, and this was the one
+      // tab that had been relying on it. Without it the first thread sits under
+      // the clock.
+      return Container(
+        color: AppTheme.surface,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              // The tab had no title of any kind, so a list of names opened
+              // with nothing saying what the list was.
+              Padding(
+                padding: EdgeInsets.fromLTRB(18.w, 14.h, 18.w, 6.h),
+                child: Text(
+                  'المحادثات',
+                  style: TextStyle(
+                    fontSize: 20.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Expanded(child: body),
+            ],
+          ),
+        ),
+      );
     }
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: MyStyles.c2,
-        foregroundColor: Colors.white,
-        title: Text('المحادثات', style: MyStyles.textsmall),
+      backgroundColor: AppTheme.surface,
+      // The shared white chrome, not the old dark-green bar.
+      appBar: AppTheme.appBar(context, 'المحادثات'),
+      body: SafeArea(
+        top: false,
+        child: body,
       ),
-      body: body,
     );
   }
 
   Widget _list(ChatThreadsState state) {
     return RefreshIndicator(
-      color: MyStyles.c2,
+      color: AppTheme.accent,
       onRefresh: () => _cubit.loadThreads(widget.myPhone, reset: true),
       child: ListView.builder(
         controller: _scroll,
@@ -119,7 +162,7 @@ class _ChatsPageState extends State<ChatsPage> {
         itemCount: state.threads.length + 1,
         itemBuilder: (context, index) {
           if (index == state.threads.length) return _footer(state);
-          return _tile(state.threads[index]);
+          return _tile(state.threads[index], index);
         },
       ),
     );
@@ -135,8 +178,8 @@ class _ChatsPageState extends State<ChatsPage> {
           child: SizedBox(
             width: 20.r,
             height: 20.r,
-            child:
-                CircularProgressIndicator(strokeWidth: 2, color: MyStyles.c2),
+            child: CircularProgressIndicator(
+                strokeWidth: 2, color: AppTheme.accent),
           ),
         ),
       );
@@ -160,66 +203,177 @@ class _ChatsPageState extends State<ChatsPage> {
     return SizedBox(height: 12.h);
   }
 
-  Widget _tile(ChatThreadModel thread) {
+  /// One conversation.
+  ///
+  /// Was a `ListTile` on a `Colors.white` / `Colors.white70` background — two
+  /// whites on a white page, which is not a distinction anybody can see, so a
+  /// thread with unread messages looked exactly like one without. Unread is now
+  /// carried by a tinted card, a green rule down the leading edge and a bold
+  /// name, and the row finally says *when* the last message arrived.
+  Widget _tile(ChatThreadModel thread, int index) {
     final int unread = thread.unreadFor(widget.myPhone);
+    final bool isUnread = unread > 0;
     final String name = thread.otherName(widget.myPhone);
 
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
-      decoration: BoxDecoration(
-        color: unread > 0 ? Colors.white : Colors.white70,
-        borderRadius: BorderRadius.circular(12.r),
-      ),
-      child: ListTile(
-        onTap: () => _open(thread),
-        leading: CircleAvatar(
-          backgroundColor: MyStyles.c2,
-          child: Text(
-            name.isEmpty ? '؟' : name.characters.first,
-            style: const TextStyle(color: Colors.white),
-          ),
-        ),
-        title: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: MyStyles.textsmall.copyWith(
-            color: Colors.black87,
-            fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
-          ),
-        ),
-        subtitle: Text(
-          thread.lastMessageText.isEmpty
-              ? 'لا توجد رسائل بعد'
-              : thread.lastMessageText,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: MyStyles.textsmall
-              .copyWith(color: Colors.black54, fontSize: 11.r),
-        ),
-        trailing: unread > 0
-            ? Container(
-                padding: EdgeInsets.all(6.r),
-                decoration:
-                    BoxDecoration(color: MyStyles.c2, shape: BoxShape.circle),
-                child: Text(
-                  unread > 99 ? '99+' : '$unread',
-                  style: TextStyle(color: Colors.white, fontSize: 10.r),
+    return EntranceAnimation(
+      index: index,
+      horizontal: false,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 4.h),
+        child: PressableCard(
+          onTap: () => _open(thread),
+          scale: 0.98,
+          child: Container(
+            padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 12.h),
+            decoration: BoxDecoration(
+              color: isUnread
+                  ? AppTheme.tint.withValues(alpha: 0.28)
+                  : AppTheme.card,
+              borderRadius: BorderRadius.circular(16.r),
+              border: Border.all(
+                color: isUnread
+                    ? AppTheme.accent.withValues(alpha: 0.28)
+                    : Colors.black.withValues(alpha: 0.07),
+              ),
+              boxShadow: isUnread ? null : AppTheme.shadow,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 22.r,
+                  backgroundColor: isUnread
+                      ? AppTheme.accent
+                      : AppTheme.tint.withValues(alpha: 0.7),
+                  child: Text(
+                    name.isEmpty ? '؟' : name.characters.first,
+                    style: TextStyle(
+                      color: isUnread ? Colors.white : AppTheme.accent,
+                      fontSize: 16.r,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
-              )
-            : null,
+                SizedBox(width: 11.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14.r,
+                                color: AppTheme.textPrimary,
+                                fontWeight: isUnread
+                                    ? FontWeight.bold
+                                    : FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 8.w),
+                          // When, not just what. A conversation list with no
+                          // times cannot be scanned for the one that moved.
+                          Text(
+                            arabicRelativeTime(thread.lastMessageAt),
+                            style: TextStyle(
+                              fontSize: 10.r,
+                              color: isUnread
+                                  ? AppTheme.accent
+                                  : AppTheme.textFaint,
+                              fontWeight:
+                                  isUnread ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+                        ],
+                      ),
+                      // Which project this conversation is about. Omitted
+                      // entirely for threads created before the label existed,
+                      // rather than leaving a blank line where it would go.
+                      if (thread.projectSummary.trim().isNotEmpty) ...<Widget>[
+                        SizedBox(height: 4.h),
+                        Row(
+                          children: <Widget>[
+                            Icon(Icons.assignment_outlined,
+                                size: 11.r, color: AppTheme.accent),
+                            SizedBox(width: 3.w),
+                            Expanded(
+                              child: Text(
+                                thread.projectSummary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 10.r, color: AppTheme.accent),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      SizedBox(height: 4.h),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              thread.lastMessageText.isEmpty
+                                  ? 'لا توجد رسائل بعد'
+                                  : thread.lastMessageText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5.r,
+                                color: isUnread
+                                    ? AppTheme.textPrimary
+                                    : AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                          if (isUnread) ...<Widget>[
+                            SizedBox(width: 8.w),
+                            Container(
+                              constraints: BoxConstraints(minWidth: 19.r),
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 6.w, vertical: 2.h),
+                              decoration: BoxDecoration(
+                                color: AppTheme.accent,
+                                borderRadius: BorderRadius.circular(20.r),
+                              ),
+                              child: Text(
+                                unread > 99 ? '99+' : '$unread',
+                                // A numeral: kept LTR so bidi reordering
+                                // cannot turn "99+" into "+99".
+                                textDirection: TextDirection.ltr,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.r,
+                                  fontWeight: FontWeight.bold,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _emptyView() => Center(
-        child: Padding(
-          padding: EdgeInsets.all(24.r),
-          child: Text(
-            'لا توجد محادثات',
-            style: MyStyles.textsmall.copyWith(color: Colors.black54),
-          ),
-        ),
+  Widget _emptyView() => const AppEmptyState(
+        icon: Icons.chat_bubble_outline,
+        title: 'لا توجد محادثات',
+        message: 'ستظهر هنا محادثاتك مع المقاولين والعملاء بعد أول رسالة.',
       );
 
   Widget _errorView(String message) => Center(

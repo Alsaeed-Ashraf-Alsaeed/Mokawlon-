@@ -21,7 +21,18 @@ class ChatPage<T> {
 }
 
 class ChatFirestore {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  ChatFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
+
+  final FirebaseFirestore? _injectedDb;
+
+  /// Bound lazily, never as a field default.
+  ///
+  /// `FirebaseFirestore.instance` throws if Firebase has not been initialised,
+  /// and a field default made that throw at *construction* — so building a
+  /// cubit that holds one of these required a live Firebase before any method
+  /// was called. Resolving on first use defers the throw to the call that
+  /// actually needs a database, and lets tests inject a fake.
+  FirebaseFirestore get _db => _injectedDb ?? FirebaseFirestore.instance;
 
   static const int threadsPageSize = 20;
   static const int messagesPageSize = 25;
@@ -37,11 +48,19 @@ class ChatFirestore {
   /// Uses `set(..., merge: true)` so calling it twice is harmless — the id is
   /// deterministic, so a race between both participants opening the chat
   /// converges instead of duplicating.
+  /// [projectSummary] labels what the conversation is about, and is written
+  /// **only when the thread is first created**.
+  ///
+  /// Never updated on a later `openThread` for the same pair: the label
+  /// describes how the conversation began, and rewriting it when the same two
+  /// people talk about a second project would relabel history they can both
+  /// scroll back through.
   Future<String> openThread({
     required String myPhone,
     required String myName,
     required String otherPhone,
     required String otherName,
+    String projectSummary = '',
   }) async {
     final String chatId = ChatThreadModel.idFor(myPhone, otherPhone);
     final DocumentReference<Map<String, dynamic>> ref = _chats.doc(chatId);
@@ -58,6 +77,7 @@ class ChatFirestore {
         'lastMessageAt': FieldValue.serverTimestamp(),
         'lastMessageSender': '',
         'unread': <String, int>{myPhone: 0, otherPhone: 0},
+        'projectSummary': projectSummary,
       });
     }
     return chatId;

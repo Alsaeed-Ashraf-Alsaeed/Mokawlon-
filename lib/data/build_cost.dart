@@ -206,6 +206,15 @@ abstract class BuildCostCalculator {
     required BuildStage stage,
     required CostRegion region,
   }) {
+    // `isFinite` first: NaN fails *every* comparison, so `NaN < minArea` and
+    // `NaN > maxArea` are both false and a NaN area would sail through the
+    // range check below, produce an all-NaN estimate, and then throw from
+    // `formatSar` (`double.nan.round()` is an UnsupportedError) when the UI
+    // rendered it. `double.tryParse('NaN')` really does return NaN, so this is
+    // one paste away in any caller that does not filter its input — today only
+    // the digits-only formatter on the estimator screen stands in the way, and
+    // that is the wrong place for the invariant to live.
+    if (!areaPerFloor.isFinite) return null;
     if (areaPerFloor < minArea || areaPerFloor > maxArea) return null;
     if (floors < 1 || floors > maxFloors) return null;
 
@@ -229,6 +238,11 @@ abstract class BuildCostCalculator {
   /// Western digits with thousands separators: the Saudi commercial
   /// convention, and consistent with the numerals used elsewhere in the app.
   static String formatSar(double value) {
+    // `round()` throws UnsupportedError on NaN and both infinities. This is a
+    // public formatter, so it must not be the thing that takes a screen down
+    // when a caller hands it a value the calculator would have rejected.
+    if (!value.isFinite) return '—';
+
     final String whole = value.round().toString();
     final StringBuffer out = StringBuffer();
     for (int i = 0; i < whole.length; i++) {

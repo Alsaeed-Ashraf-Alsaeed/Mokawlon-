@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 
@@ -152,68 +153,78 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
       // The page is pushed from the feed's "عرض المزيد" and had no app bar at
       // all, so there was no visible way back out of it.
       appBar: AppTheme.appBar(context, 'المشاريع المعروضة'),
-      body: BlocBuilder<UsersCubit, UserStates>(
-        buildWhen: (previous, current) => current is CustomersAskedServices,
-        builder: (context, states) {
-          if (states is! CustomersAskedServices) {
-            return Center(
-                child: CircularProgressIndicator(color: AppTheme.accent));
-          }
+      body: SafeArea(
+        top: false,
+        child: BlocBuilder<UsersCubit, UserStates>(
+          buildWhen: (previous, current) => current is CustomersAskedServices,
+          builder: (context, states) {
+            if (states is! CustomersAskedServices) {
+              return const SkeletonList();
+            }
 
-          askedServies = states.askedServices;
-          // Mirror the cubit's terminal flags onto the scroll listener.
-          // They were declared and read but never assigned, so once the list
-          // was exhausted every scroll tick re-requested the same
-          // already-finished page from Firestore.
-          _completed = states.completed;
-          _hasError = states.error != null;
-          _filter = states.filter;
+            askedServies = states.askedServices;
+            // Mirror the cubit's terminal flags onto the scroll listener.
+            // They were declared and read but never assigned, so once the list
+            // was exhausted every scroll tick re-requested the same
+            // already-finished page from Firestore.
+            _completed = states.completed;
+            _hasError = states.error != null;
+            _filter = states.filter;
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(height: 10.h),
-              _buildFilterSelector(),
-              SizedBox(height: 8.h),
-              Expanded(
-                // The empty-state art replaces the list only when the list is
-                // genuinely finished. While more pages may exist the ListView
-                // stays mounted so its footer — and the "عرض المزيد" fallback
-                // inside it — remains reachable: an empty list has nothing to
-                // scroll, so the scroll listener can never fire, and without a
-                // visible control there is no way to reach the next page.
-                child: askedServies.isEmpty &&
-                        !wasPaginating &&
-                        _completed &&
-                        !_hasError
-                    ? _emptyState()
-                    : ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        controller: scrollController,
-                        padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 20.h),
-                        // One extra row for the end-of-list footer.
-                        itemCount: askedServies.length + 1,
-                        separatorBuilder: (ctx, idx) => SizedBox(height: 10.h),
-                        itemBuilder: (ctx, idx) {
-                          if (idx == askedServies.length) {
-                            return ListEndFooter(
-                              loading: wasPaginating,
-                              completed: _completed,
-                              error: _hasError
-                                  ? 'تعذر تحميل المزيد من المشاريع'
-                                  : null,
-                              onRetry: () => _loadMore(),
-                              onLoadMore: () => _loadMore(),
-                              endLabel: 'لا توجد مشاريع أخرى',
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: 10.h),
+                _buildFilterSelector(),
+                SizedBox(height: 8.h),
+                Expanded(
+                  // The empty-state art replaces the list only when the list is
+                  // genuinely finished. While more pages may exist the ListView
+                  // stays mounted so its footer — and the "عرض المزيد" fallback
+                  // inside it — remains reachable: an empty list has nothing to
+                  // scroll, so the scroll listener can never fire, and without a
+                  // visible control there is no way to reach the next page.
+                  child: askedServies.isEmpty &&
+                          !wasPaginating &&
+                          _completed &&
+                          !_hasError
+                      ? _emptyState()
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          controller: scrollController,
+                          padding: EdgeInsets.fromLTRB(14.w, 8.h, 14.w, 20.h),
+                          // One extra row for the end-of-list footer.
+                          itemCount: askedServies.length + 1,
+                          // Wider than the padding inside a card, so the space
+                          // between two projects reads as a gap between cards
+                          // and not as more of the same card.
+                          separatorBuilder: (ctx, idx) =>
+                              SizedBox(height: 16.h),
+                          itemBuilder: (ctx, idx) {
+                            if (idx == askedServies.length) {
+                              return ListEndFooter(
+                                loading: wasPaginating,
+                                completed: _completed,
+                                error: _hasError
+                                    ? 'تعذر تحميل المزيد من المشاريع'
+                                    : null,
+                                onRetry: () => _loadMore(),
+                                onLoadMore: () => _loadMore(),
+                                endLabel: 'لا توجد مشاريع أخرى',
+                              );
+                            }
+                            return EntranceAnimation(
+                              index: idx,
+                              horizontal: false,
+                              child: _row(askedServies[idx]),
                             );
-                          }
-                          return _row(askedServies[idx]);
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -330,8 +341,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
             Text(
               message,
               textAlign: TextAlign.center,
-              style:
-                  TextStyle(fontSize: 15.r, color: AppTheme.textSecondary),
+              style: TextStyle(fontSize: 15.r, color: AppTheme.textSecondary),
             ),
           ],
         ),
@@ -356,11 +366,12 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text('لا',
-                style: TextStyle(fontSize: 14.r, color: AppTheme.textSecondary)),
+                style:
+                    TextStyle(fontSize: 14.r, color: AppTheme.textSecondary)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red.shade700),
+            style:
+                ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text('نعم',
                 style: TextStyle(fontSize: 14.r, color: Colors.white)),

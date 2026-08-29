@@ -7,6 +7,8 @@ import '../../logic/project_plan_cubit/project_plan_cubit.dart';
 import '../../logic/project_plan_cubit/project_plan_states.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/home/animations.dart';
+import '../widgets/project_plan/plan_share.dart';
 import '../widgets/project_plan/plan_widgets.dart';
 import 'project_plan_editor_page.dart';
 
@@ -26,6 +28,7 @@ class ProjectPlanPage extends StatelessWidget {
     required this.contractorPhone,
     required this.contractorName,
     required this.viewerPhone,
+    this.quotedTotal = 0,
   }) : super(key: key);
 
   final String customerPhone;
@@ -35,6 +38,13 @@ class ProjectPlanPage extends StatelessWidget {
 
   /// `''` for a guest, who gets the read-only view.
   final String viewerPhone;
+
+  /// The accepted offer's price, or `0` when there was none.
+  ///
+  /// Only ever used to pre-fill the editor for a plan that does not exist yet.
+  /// A plan already on the server is the record of what the two parties agreed,
+  /// and nothing derived from a quote may reach in and rewrite it.
+  final num quotedTotal;
 
   @override
   Widget build(BuildContext context) {
@@ -49,13 +59,16 @@ class ProjectPlanPage extends StatelessWidget {
         contractorName: contractorName,
         viewerPhone: viewerPhone,
       )..load(),
-      child: const _ProjectPlanView(),
+      child: _ProjectPlanView(quotedTotal: quotedTotal),
     );
   }
 }
 
 class _ProjectPlanView extends StatefulWidget {
-  const _ProjectPlanView({Key? key}) : super(key: key);
+  const _ProjectPlanView({Key? key, required this.quotedTotal})
+      : super(key: key);
+
+  final num quotedTotal;
 
   @override
   State<_ProjectPlanView> createState() => _ProjectPlanViewState();
@@ -66,8 +79,17 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
   String? _reportedError;
 
   Future<void> _openEditor(ProjectPlanCubit cubit, ProjectPlan? plan) async {
-    final List<ProjectStage> initial =
-        plan == null ? ProjectPlan.defaultStages() : plan.stages;
+    // A first draft opens on the accepted offer, split across the customary
+    // stages, instead of on five zeros. Before quotes existed the customer had
+    // to invent these amounts, which is how a "shared record of what was
+    // agreed" ended up recording a number the contractor had never named.
+    //
+    // Only ever a pre-fill of an editable form: `stagesFromQuote` is not
+    // reached once a plan exists, and nothing is written until the customer
+    // presses save.
+    final List<ProjectStage> initial = plan == null
+        ? ProjectPlan.stagesFromQuote(widget.quotedTotal)
+        : plan.stages;
 
     final List<ProjectStage>? edited =
         await Navigator.of(context).push<List<ProjectStage>>(
@@ -99,6 +121,76 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
       showDoneToast('تم حفظ الخطة', context);
     }
     // A failure is surfaced by the BlocListener below, from `actionError`.
+  }
+
+  /// Asks for the sentence that goes with a move.
+  ///
+  /// Optional, and skippable with one tap — a note the user is forced to write
+  /// is a note that says "تم". It is asked for on the moves that carry a claim
+  /// somebody may later dispute: finishing a stage, and handing one back.
+  /// Starting work and confirming payment speak for themselves.
+  ///
+  /// Returns `null` if the sheet was dismissed, which cancels the move.
+  Future<String?> _askForNote(StageStatus next) async {
+    final TextEditingController controller = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (BuildContext ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text(
+              next == StageStatus.submitted ? 'ماذا أنجزت؟' : 'ما الذي ينقص؟',
+              style: AppTheme.title,
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  next == StageStatus.submitted
+                      ? 'اكتب سطرًا عما تم إنجازه. سيظهر للعميل مع المرحلة، ويبقى '
+                          'مسجلًا للطرفين.'
+                      : 'وضّح للمقاول سبب إعادة المرحلة للتنفيذ. سيظهر له مع '
+                          'المرحلة.',
+                  textAlign: TextAlign.right,
+                  style: AppTheme.caption.copyWith(height: 1.6),
+                ),
+                SizedBox(height: 12.h),
+                TextField(
+                  controller: controller,
+                  maxLines: 3,
+                  maxLength: ProjectStage.maxNoteLength,
+                  textAlign: TextAlign.right,
+                  style: AppTheme.body,
+                  decoration: InputDecoration(
+                    hintText: 'اختياري',
+                    hintStyle: AppTheme.caption,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10.r),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('إلغاء',
+                    style: TextStyle(color: AppTheme.textSecondary)),
+              ),
+              TextButton(
+                // Pops the text, which may legitimately be empty — that is
+                // "continue without a note", not a cancellation.
+                onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+                child: Text('متابعة', style: TextStyle(color: AppTheme.accent)),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   Future<void> _confirmAndAdvance(
@@ -141,9 +233,27 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
       if (confirmed != true || !mounted) return;
     }
 
-    final bool ok = await cubit.advanceStage(stage, next);
+    // The two moves that make a claim the other side may dispute get a note.
+    String note = '';
+    if (next == StageStatus.submitted ||
+        (next == StageStatus.inProgress &&
+            stage.status == StageStatus.submitted)) {
+      final String? entered = await _askForNote(next);
+      if (entered == null || !mounted) return;
+      note = entered;
+    }
+
+    final bool ok = await cubit.advanceStage(stage, next, note: note);
     if (!mounted || !ok) return;
     showDoneToast('تم تحديث المرحلة', context);
+  }
+
+  Future<void> _rate(ProjectPlanCubit cubit, double rate) async {
+    // The cubit routes on role and re-checks it; the page never decides who is
+    // being rated.
+    final bool ok = await cubit.submitRating(rate);
+    if (!mounted || !ok) return;
+    showDoneToast('شكرا على تقييمك', context);
   }
 
   @override
@@ -158,6 +268,23 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
           context,
           'مراحل المشروع والدفعات',
           actions: <Widget>[
+            BlocBuilder<ProjectPlanCubit, ProjectPlanStates>(
+              builder: (BuildContext ctx, ProjectPlanStates state) {
+                if (state is! ProjectPlanReady || state.plan == null) {
+                  return const SizedBox.shrink();
+                }
+                return PlanShareButton(
+                  plan: state.plan!,
+                  // Whichever party the viewer is not. A guest gets no
+                  // recipient and so gets copy-only.
+                  otherPartyPhone: cubit.isCustomer
+                      ? cubit.contractorPhone
+                      : cubit.isContractor
+                          ? cubit.customerPhone
+                          : '',
+                );
+              },
+            ),
             BlocBuilder<ProjectPlanCubit, ProjectPlanStates>(
               builder: (BuildContext ctx, ProjectPlanStates state) {
                 if (!cubit.isCustomer) return const SizedBox.shrink();
@@ -176,37 +303,41 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
             ),
           ],
         ),
-        body: BlocConsumer<ProjectPlanCubit, ProjectPlanStates>(
-          listener: (BuildContext ctx, ProjectPlanStates state) {
-            // A failed write must never pass silently — but it must also not
-            // blank a plan that is on screen and readable, so it is a toast,
-            // not a page state.
-            if (state is ProjectPlanReady &&
-                state.actionError != null &&
-                state.actionError != _reportedError) {
-              _reportedError = state.actionError;
-              showAlertToast(state.actionError!, ctx);
-            } else if (state is ProjectPlanReady && state.actionError == null) {
-              _reportedError = null;
-            }
-          },
-          builder: (BuildContext ctx, ProjectPlanStates state) {
-            if (state is ProjectPlanLoading || state is ProjectPlanInitial) {
-              return Center(
-                child: CircularProgressIndicator(color: AppTheme.accent),
-              );
-            }
+        body: SafeArea(
+          top: false,
+          child: BlocConsumer<ProjectPlanCubit, ProjectPlanStates>(
+            listener: (BuildContext ctx, ProjectPlanStates state) {
+              // A failed write must never pass silently — but it must also not
+              // blank a plan that is on screen and readable, so it is a toast,
+              // not a page state.
+              if (state is ProjectPlanReady &&
+                  state.actionError != null &&
+                  state.actionError != _reportedError) {
+                _reportedError = state.actionError;
+                showAlertToast(state.actionError!, ctx);
+              } else if (state is ProjectPlanReady &&
+                  state.actionError == null) {
+                _reportedError = null;
+              }
+            },
+            builder: (BuildContext ctx, ProjectPlanStates state) {
+              if (state is ProjectPlanLoading || state is ProjectPlanInitial) {
+                // Stage-shaped placeholders rather than a spinner: the plan is a
+                // list of cards, and the layout should not jump when it lands.
+                return SkeletonList(count: 4, itemHeight: 76.h);
+              }
 
-            if (state is ProjectPlanFailure) {
-              return _errorView(state.message, cubit);
-            }
+              if (state is ProjectPlanFailure) {
+                return _errorView(state.message, cubit);
+              }
 
-            final ProjectPlanReady ready = state as ProjectPlanReady;
-            final ProjectPlan? plan = ready.plan;
+              final ProjectPlanReady ready = state as ProjectPlanReady;
+              final ProjectPlan? plan = ready.plan;
 
-            if (plan == null) return _emptyView(cubit, ready);
-            return _planView(cubit, ready, plan);
-          },
+              if (plan == null) return _emptyView(cubit, ready);
+              return _planView(cubit, ready, plan);
+            },
+          ),
         ),
       ),
     );
@@ -271,8 +402,12 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
             SizedBox(height: 8.h),
             Text(
               cubit.isCustomer
-                  ? 'قسّم المشروع إلى مراحل واضحة، وحدّد المبلغ المستحق عند إنجاز كل '
-                      'مرحلة. سيرى المقاول الخطة نفسها، وكل خطوة تُسجَّل للطرفين.'
+                  ? (widget.quotedTotal > 0
+                      ? 'سنبدأ بالمبلغ المتفق عليه (${formatRiyals(widget.quotedTotal)}) '
+                          'مقسّمًا على مراحل التنفيذ المعتادة، وتستطيع تعديل كل مرحلة '
+                          'ومبلغها قبل الحفظ.'
+                      : 'قسّم المشروع إلى مراحل واضحة، وحدّد المبلغ المستحق عند إنجاز كل '
+                          'مرحلة. سيرى المقاول الخطة نفسها، وكل خطوة تُسجَّل للطرفين.')
                   : 'عندما يضع العميل مراحل المشروع ومبالغها ستظهر هنا، ويمكنك '
                       'الموافقة عليها ومتابعة تنفيذها.',
               textAlign: TextAlign.center,
@@ -325,6 +460,13 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
         padding: EdgeInsets.only(bottom: 28.h),
         children: <Widget>[
           PlanSummaryCard(plan: plan),
+          PlanCompletionCard(
+            plan: plan,
+            isCustomer: cubit.isCustomer,
+            isContractor: cubit.isContractor,
+            busy: state.saving,
+            onRate: (double rate) => _rate(cubit, rate),
+          ),
           PlanAcceptanceBanner(
             plan: plan,
             isContractor: cubit.isContractor,

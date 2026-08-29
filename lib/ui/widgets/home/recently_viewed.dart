@@ -109,20 +109,54 @@ class RecentlyViewedRow extends StatelessWidget {
                 snapshot.data ?? <RecentContractor>[];
             if (items.isEmpty) return const SizedBox.shrink();
 
-            return SizedBox(
-              height: 92.h,
-              child: ListView.separated(
-                reverse: true,
-                scrollDirection: Axis.horizontal,
-                padding:
-                    EdgeInsets.symmetric(horizontal: HomeStyle.pagePaddingH),
-                itemCount: items.length,
-                separatorBuilder: (ctx, idx) => SizedBox(width: 12.w),
-                itemBuilder: (ctx, idx) => EntranceAnimation(
-                  index: idx,
-                  child: _RecentAvatar(contractor: items[idx]),
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // Unlabelled, this row of faces read as decoration. Naming it
+                // is what turns it into a way back to a contractor you were
+                // just looking at.
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    HomeStyle.pagePaddingH,
+                    8.h,
+                    HomeStyle.pagePaddingH,
+                    6.h,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.history,
+                        size: 15.r,
+                        color: MyStyles.c2.withValues(alpha: 0.7),
+                      ),
+                      SizedBox(width: 6.w),
+                      Text(
+                        'شوهد مؤخرًا',
+                        style: MyStyles.textsmall.copyWith(
+                          color: Colors.black54,
+                          fontSize: 12.r,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                SizedBox(
+                  height: 92.h,
+                  child: ListView.separated(
+                    // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(
+                        horizontal: HomeStyle.pagePaddingH),
+                    itemCount: items.length,
+                    separatorBuilder: (ctx, idx) => SizedBox(width: 12.w),
+                    itemBuilder: (ctx, idx) => EntranceAnimation(
+                      index: idx,
+                      child: _RecentAvatar(contractor: items[idx]),
+                    ),
+                  ),
+                ),
+              ],
             );
           },
         );

@@ -34,17 +34,30 @@ abstract class AppTheme {
 
   /// Shadow soft enough to separate a white card from a white page without
   /// turning the screen grey.
+  ///
+  /// Two stops, not one. A single 6% fill spread over a 10px blur puts almost
+  /// no ink anywhere: on a white page it left the cards with no discernible
+  /// edge, so a list of them read as one continuous sheet. The tight contact
+  /// stop draws the line under the card; the wide one does the lifting.
   static List<BoxShadow> get shadow => <BoxShadow>[
         BoxShadow(
-          color: Colors.black.withOpacity(0.06),
-          blurRadius: 10,
-          offset: const Offset(0, 3),
+          color: Colors.black.withValues(alpha: 0.05),
+          blurRadius: 2,
+          offset: const Offset(0, 1),
+        ),
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.07),
+          blurRadius: 14,
+          offset: const Offset(0, 5),
         ),
       ];
 
+  /// The hairline is what actually draws the card's edge; the shadow only
+  /// lifts it off the page. On white, shadow alone is not enough at this size.
   static BoxDecoration get cardDecoration => BoxDecoration(
         color: card,
         borderRadius: radius,
+        border: Border.all(color: Colors.black.withValues(alpha: 0.07)),
         boxShadow: shadow,
       );
 

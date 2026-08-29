@@ -1,0 +1,153 @@
+# Enabling APNs for Mokawlon (iOS push notifications)
+
+Push is fully implemented in the app and on the server. What is missing is the
+Apple-side configuration, and none of it can be done from this repository — it
+needs the Apple Developer account and the Firebase console.
+
+Until all of section 1–3 is done, **iOS push fails silently**. Nothing throws,
+no error appears in the app, and `PushService` simply never files a token. That
+silence is the reason this document exists: there is no failure to debug, only
+an absence.
+
+| | |
+|---|---|
+| Bundle ID | `com.mokawlon78.mokawlon` |
+| Apple Team ID | `93R4RNFHX5` |
+| Firebase project | `mokawlon-2c4da` |
+| Firebase iOS app ID | `1:381966654879:ios:4fe3261742c0a8b3beb1aa` |
+
+---
+
+## What is already done in the repo
+
+- `ios/Runner/Runner.entitlements` declares `aps-environment`, which is what
+  makes `registerForRemoteNotifications` return a device token.
+- `lib/logic/push/push_service.dart` requests permission, reads the FCM token,
+  files it at `users/{phone}/fcmTokens`, and renews it on `onTokenRefresh`.
+- `functions/index.js` sends every push through `pushToUser()` using the Admin
+  SDK. No credential ships in the app.
+- Deliberately **no** `UIBackgroundModes` / `remote-notification`. Every push
+  this app sends carries a `notification` block that the system draws itself,
+  and declaring an unused background mode invites a Guideline 2.5.4 rejection.
+
+---
+
+## 1. Turn on the Push Notifications capability for the App ID
+
+1. Go to <https://developer.apple.com/account/resources/identifiers/list>.
+2. Open the identifier `com.mokawlon78.mokawlon`.
+3. Tick **Push Notifications**, then **Save**.
+
+> Saving this **invalidates every existing provisioning profile** for the App
+> ID. With automatic signing, Xcode regenerates them the next time it builds —
+> which is why the archive must be rebuilt after this step, not before. With
+> manual signing, regenerate and download the profiles yourself.
+
+Without this, the `aps-environment` entitlement still signs without complaint
+and APNs simply never issues a token. This is the single most common reason
+"push doesn't work" on a build that looks correctly configured.
+
+## 2. Create an APNs Authentication Key (`.p8`)
+
+Use a **key**, not a certificate. A key never expires, one key covers every app
+in the team, and — the part that matters here — a single key serves both the
+sandbox and production APNs environments. Certificates expire annually and are
+per-environment, which is how teams end up with push that works in TestFlight
+and dies in the App Store.
+
+1. Go to <https://developer.apple.com/account/resources/authkeys/list>.
+2. Press **+**, name it (e.g. `Mokawlon APNs`).
+3. Tick **Apple Push Notifications service (APNs)** → **Continue** →
+   **Register**.
+4. **Download the `.p8`.** Apple allows this exactly once — there is no second
+   chance, and a lost key must be revoked and replaced.
+5. Record the **Key ID** (10 characters, also in the filename
+   `AuthKey_XXXXXXXXXX.p8`).
+
+Store the `.p8` in the team password manager. It is a credential that can send
+push to every user; it must never be committed to this repository.
+
+## 3. Upload the key to Firebase
+
+1. Firebase console → project `mokawlon-2c4da` → **Project settings** →
+   **Cloud Messaging**.
+2. Under **Apple app configuration**, find the iOS app
+   (`com.mokawlon78.mokawlon`).
+3. Under **APNs Authentication Key**, press **Upload**, and provide:
+   - the `.p8` file,
+   - the **Key ID** from step 2,
+   - the **Team ID** `93R4RNFHX5`.
+
+FCM now holds everything it needs to reach APNs on this app's behalf.
+
+---
+
+## 4. Rebuild and verify
+
+The entitlement value does not need editing. `Runner.entitlements` says
+`development`, and Xcode rewrites it to `production` when the archive is signed
+with a distribution profile — so the one file is correct for both a debug run
+on a device and an App Store build.
+
+Verify in this order; each step tells you something the next one assumes.
+
+**a. The capability reached the build.** After archiving:
+
+```sh
+codesign -d --entitlements - /path/to/Runner.app
+```
+
+Expect `aps-environment` in the output. If it is missing, step 1 did not take
+or the profile predates it.
+
+**b. A device token is issued.** Push cannot be tested on the simulator — APNs
+requires real hardware. Run on a physical device, sign in, and confirm a
+document appears under `users/{phone}/fcmTokens` in Firestore.
+
+If it does not: on iOS, `FirebaseMessaging.getToken()` returns `null` until
+APNs has handed Firebase its own token. `PushService._syncToken` treats that as
+normal and returns quietly, so an empty `fcmTokens` collection is the symptom of
+steps 1–3 being incomplete — not of a bug in the app.
+
+**c. Delivery works.** Easiest real path: send a chat message to that account
+from a second device. `onChatMessageCreated` calls `pushToUser`, and the
+notification should arrive. Firebase console → **Messaging** → **Send test
+message** with the token from step b also works, and isolates Apple-side
+configuration from the Cloud Functions.
+
+---
+
+## Known limitation: notification taps that launch the app
+
+`firebase_messaging` is pinned at **14.7.10**, which predates Flutter's UIScene
+lifecycle. Its iOS plugin only sets `_initialNotificationGathered` from a
+`UIApplicationDidFinishLaunchingNotification` observer, and Flutter now registers
+plugins from `didInitializeImplicitFlutterEngine` (see `AppDelegate.swift`),
+which runs *after* that notification has already been posted. The observer is
+installed too late, the flag is never set, and `getInitialMessage()` never
+completes.
+
+Unfixed, this hung the app on the launch image forever — it never reached
+`runApp`. `main.dart` now bounds the call with a 5-second timeout so the app
+always starts.
+
+The cost of that workaround: a notification **tap that launches the app from
+cold** does not deep-link to its target. Everything else works — banners while
+running, taps while the app is backgrounded (`onMessageOpenedApp`), and badges.
+
+Upgrading `firebase_messaging` to a version with UIScene support restores it
+properly. That upgrade needs Dart 3, which this package is not on (the pubspec
+pins language version 2.19), so it is a larger piece of work than a version
+bump — see the note in `ios/Podfile`.
+
+---
+
+## Cheat sheet
+
+| Symptom | Cause |
+|---|---|
+| No document under `users/{phone}/fcmTokens` | Step 1 not done, or profile predates it |
+| Token exists, nothing is delivered | Step 3 not done, or wrong Key ID / Team ID |
+| Works on debug, dies on TestFlight | A certificate was used instead of a `.p8` key |
+| Nothing at all on simulator | Expected — APNs needs real hardware |
+| Cold-launch tap does not deep-link | Known `firebase_messaging` 14.7.10 limitation |

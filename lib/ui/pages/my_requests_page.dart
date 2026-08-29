@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/main.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
+import 'package:real_state/ui/widgets/empty_state.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
-import 'package:real_state/ui/widgets/home/profile_section.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
@@ -54,6 +56,59 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
 
   AskedServiceFilter _filter = AskedServiceFilter.open;
 
+  /// Whether a contractor is looking at the requests matching their own trades
+  /// rather than at everything posted in the Kingdom.
+  ///
+  /// Defaults **on**, and is only safe to default on because an uncategorised
+  /// request matches everyone: the back catalogue and anything posted without a
+  /// category still arrive. A contractor whose profile lists no services at all
+  /// gets the unfiltered feed, because filtering by an empty set would show
+  /// them nothing.
+  bool _matchMyTrades = true;
+
+  /// The signed-in contractor's own services, or empty for anyone else.
+  List<String> get _myTrades {
+    if (widget.onlyMine || isGuestUser) return const <String>[];
+    final UserModel? me = _usersCubit.currentUserModel;
+    if (me == null || me.wasCustomer) return const <String>[];
+    return <String>[
+      for (final dynamic service in me.services)
+        if (service is String && service.trim().isNotEmpty) service.trim(),
+    ];
+  }
+
+  /// What to actually narrow the feed to right now.
+  List<String> get _activeTrades =>
+      _matchMyTrades ? _myTrades : const <String>[];
+
+  final TextEditingController _searchController = TextEditingController();
+
+  /// The live search box's contents.
+  ///
+  /// Narrows what is already loaded rather than issuing a query — Firestore has
+  /// no substring search, and the alternatives are outside this project's read
+  /// budget. See [AskedService.matchesQuery].
+  String _query = '';
+
+  /// The trades the currently loaded page was fetched with.
+  ///
+  /// `currentUserModel` is loaded asynchronously by the shell, so this screen
+  /// can mount, fetch, and settle before the contractor's own services are
+  /// known — at which point [_activeTrades] silently becomes non-empty while
+  /// the list on screen is still the unfiltered one. Remembering what was
+  /// actually fetched is what lets [didUpdateWidget] notice and re-fetch,
+  /// instead of leaving the toggle reading "تناسب تخصصاتك" over a feed that was
+  /// never narrowed.
+  List<String> _loadedTrades = const <String>[];
+
+  static bool _sameTrades(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -82,6 +137,19 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
           : _usersCubit.askedServicesFilter;
       _completed = false;
       _error = null;
+      _loadedTrades = const <String>[];
+      _loadMore(reset: true);
+      return;
+    }
+
+    // The shell rebuilds this page once the signed-in user's document lands.
+    // If that is what finally revealed the contractor's trades, the feed on
+    // screen was fetched without them and has to be fetched again.
+    if (!widget.onlyMine &&
+        !_paginating &&
+        !_sameTrades(_activeTrades, _loadedTrades)) {
+      _completed = false;
+      _error = null;
       _loadMore(reset: true);
     }
   }
@@ -90,6 +158,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -118,8 +187,10 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
         await _usersCubit.paginateMyAskedServices(
             filter: _filter, reset: reset);
       } else {
+        final List<String> trades = _activeTrades;
         await _usersCubit.paginateAllAskedServices(
-            filter: _filter, reset: reset);
+            filter: _filter, trades: trades, reset: reset);
+        _loadedTrades = trades;
       }
     } finally {
       _paginating = false;
@@ -174,6 +245,12 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
               _filter = states.filter;
             }
 
+            if (_query.trim().isNotEmpty) {
+              requests = requests
+                  .where((AskedService r) => r.matchesQuery(_query))
+                  .toList();
+            }
+
             final String? myPhone = _usersCubit.currentUserModel?.phone;
 
             return Column(
@@ -182,6 +259,8 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                   title: widget.onlyMine ? 'طلباتي' : 'المشاريع المعروضة',
                 ),
                 _filterChips(),
+                _searchField(),
+                _tradeMatchToggle(),
                 SizedBox(height: 8.h),
                 // The empty-state art replaces the list only when the list is
                 // genuinely finished. While more pages may exist the ListView
@@ -220,10 +299,14 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                             endLabel: 'لا توجد طلبات أخرى',
                           );
                         }
-                        return _RequestCard(
-                          askedService: requests[idx],
-                          usersCubit: _usersCubit,
-                          isMine: requests[idx].customerPhone == myPhone,
+                        return EntranceAnimation(
+                          index: idx,
+                          horizontal: false,
+                          child: _RequestCard(
+                            askedService: requests[idx],
+                            usersCubit: _usersCubit,
+                            isMine: requests[idx].customerPhone == myPhone,
+                          ),
                         );
                       },
                     ),
@@ -279,42 +362,152 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
     );
   }
 
-  Widget _emptyState() {
-    return Center(
-      child: Padding(
-        padding: HomeStyle.pagePadding,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.assignment_outlined,
-              size: 46.r,
-              color: MyStyles.c2.withValues(alpha: 0.6),
-            ),
-            SizedBox(height: 10.h),
-            Text(
-              widget.onlyMine
-                  ? 'لا توجد طلبات خاصة بك حتى الآن'
-                  : _filter == AskedServiceFilter.closed
-                      ? 'لا توجد مشاريع مغلقة'
-                      : 'لا توجد مشاريع معروضة حاليا',
-              textAlign: TextAlign.center,
-              style: HomeStyle.emptyState,
-            ),
-            if (widget.onCreateRequest != null) ...[
-              SizedBox(height: 16.h),
-              SizedBox(
-                width: 200.w,
-                child: ProfileActionButton(
-                  text: 'أنشر طلبك',
-                  icon: Icons.share,
-                  onTap: widget.onCreateRequest!,
+  Widget _searchField() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          HomeStyle.pagePaddingH, 10.h, HomeStyle.pagePaddingH, 0),
+      child: TextField(
+        controller: _searchController,
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
+        onChanged: (String value) => setState(() => _query = value),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: 'ابحث في المشاريع المحمّلة',
+          hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+          prefixIcon: Icon(Icons.search, size: 18.r, color: AppTheme.accent),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'مسح البحث',
+                  icon: Icon(Icons.close, size: 16.r,
+                      color: AppTheme.textFaint),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                  },
                 ),
-              ),
-            ],
-          ],
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10.r),
+            borderSide: BorderSide(color: AppTheme.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10.r),
+            borderSide: BorderSide(color: AppTheme.border),
+          ),
         ),
       ),
+    );
+  }
+
+  /// "تناسب خدماتي" — the contractor's work feed, narrowed to what they do.
+  ///
+  /// Shown only to a signed-in contractor who has listed at least one service.
+  /// For anybody else there is nothing to match against, and a switch that
+  /// cannot change the list is a control that does nothing.
+  Widget _tradeMatchToggle() {
+    final List<String> mine = _myTrades;
+    if (mine.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(HomeStyle.pagePaddingH, 8.h,
+          HomeStyle.pagePaddingH, 0),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12.r),
+        onTap: _paginating ? null : _toggleTradeMatch,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 9.h),
+          decoration: BoxDecoration(
+            color: _matchMyTrades ? AppTheme.tint : Colors.transparent,
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(
+              color: _matchMyTrades ? AppTheme.accent : AppTheme.border,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                _matchMyTrades
+                    ? Icons.filter_alt
+                    : Icons.filter_alt_off_outlined,
+                size: 17.r,
+                color: _matchMyTrades ? AppTheme.accent : AppTheme.textFaint,
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  _matchMyTrades
+                      ? 'مشاريع تناسب تخصصاتك (${mine.length})'
+                      : 'كل المشاريع المعروضة',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 12.r,
+                    fontWeight: FontWeight.bold,
+                    color: _matchMyTrades
+                        ? AppTheme.accent
+                        : AppTheme.textSecondary,
+                  ),
+                ),
+              ),
+              Switch(
+                value: _matchMyTrades,
+                activeThumbColor: AppTheme.accent,
+                onChanged: _paginating ? null : (_) => _toggleTradeMatch(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleTradeMatch() async {
+    if (_paginating) return;
+    setState(() {
+      _matchMyTrades = !_matchMyTrades;
+      _completed = false;
+      _error = null;
+    });
+    // Same contract as the open/closed filter: the cubit drops the list and the
+    // Firestore cursor together, so the narrowed feed starts from the newest
+    // matching request rather than from wherever the last page ended.
+    await _loadMore(reset: true);
+    if (!mounted) return;
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(_scrollController.position.minScrollExtent);
+    }
+  }
+
+  Widget _emptyState() {
+    // The copy stays filter-specific — "لا توجد مشاريع" under an active trade
+    // filter reads as "there is no work", a different and much worse claim
+    // than "none in your trades right now". Only the presentation is shared.
+    final String title = widget.onlyMine
+        ? 'لا توجد طلبات خاصة بك حتى الآن'
+        : _query.trim().isNotEmpty
+            ? 'لا توجد نتائج لبحثك'
+            : _matchMyTrades && _myTrades.isNotEmpty
+                ? 'لا توجد مشاريع تناسب تخصصاتك حالياً'
+                : _filter == AskedServiceFilter.closed
+                    ? 'لا توجد مشاريع مغلقة'
+                    : 'لا توجد مشاريع معروضة حالياً';
+
+    final String? message = widget.onlyMine
+        ? 'انشر أول طلب لك وسيصلك إشعار فور تقديم المقاولين لعروضهم.'
+        : _query.trim().isNotEmpty
+            ? 'جرّب كلمة أخرى، أو حمّل المزيد من المشاريع.'
+            : _matchMyTrades && _myTrades.isNotEmpty
+                ? 'جرّب عرض كل المشاريع بدلاً من تخصصاتك فقط.'
+                : null;
+
+    return AppEmptyState(
+      icon: Icons.assignment_outlined,
+      title: title,
+      message: message,
+      actionLabel: widget.onCreateRequest == null ? null : 'أنشر طلبك',
+      onAction: widget.onCreateRequest,
     );
   }
 }

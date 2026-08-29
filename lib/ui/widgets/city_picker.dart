@@ -74,9 +74,13 @@ class _CitySheetState extends State<_CitySheet> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
-        height: 560.h,
+        // Grown by the home-indicator inset and padded by the same amount, so
+        // the list is as tall as before and its last row is still tappable.
+        height: 560.h + MediaQuery.paddingOf(context).bottom,
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(22.r)),
@@ -146,8 +150,7 @@ class _CitySheetState extends State<_CitySheet> {
                   ? Center(
                       child: Text(
                         'لا توجد نتائج',
-                        style:
-                            TextStyle(fontSize: 14.r, color: Colors.black45),
+                        style: TextStyle(fontSize: 14.r, color: Colors.black45),
                       ),
                     )
                   : ListView.separated(

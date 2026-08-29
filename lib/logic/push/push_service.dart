@@ -71,6 +71,14 @@ class PushService {
   /// document and so [_syncToken] can skip a write that would change nothing.
   String? _token;
 
+  /// A tap that *launched* the app, held until there is somewhere to route it.
+  ///
+  /// FCM hands this over exactly once, from [FirebaseMessaging.getInitialMessage],
+  /// and only during [initialize] — which `main()` runs *before* `runApp`. So
+  /// it arrives strictly earlier than the navigator it needs. Parked here and
+  /// spent by [routeLaunchTap]; see both for the rest of the story.
+  RemoteMessage? _launchMessage;
+
   bool _initialized = false;
 
   StreamSubscription<String>? _refreshSub;
@@ -113,12 +121,42 @@ class PushService {
 
     // A push that launched the app from terminated is delivered here exactly
     // once, and never on the stream above.
+    //
+    // Parked rather than handled. Routing it here silently did nothing: this
+    // runs before `runApp`, so [navigatorKey] has no `currentContext` yet and
+    // [_handleTap] took its `context == null` early return every time. Tapping
+    // a notification for a cold-started app therefore opened the app and threw
+    // the notification away. [routeLaunchTap] spends it once a screen exists.
     try {
-      final RemoteMessage? initial = await _messaging.getInitialMessage();
-      if (initial != null) _handleTap(initial);
+      _launchMessage = await _messaging.getInitialMessage();
     } catch (e, s) {
       _log('getInitialMessage', e, s);
     }
+  }
+
+  /// Opens whatever a notification that *launched* the app pointed at, now
+  /// that there is a navigator and a screen underneath to return to.
+  ///
+  /// Called by [SplashPage] once it has put the destination on screen, which
+  /// is the earliest moment both of those are true. Pass the signed-in number,
+  /// or `null` for a guest or signed-out launch — there is no inbox to open
+  /// without an account, so the message is discarded rather than left to fire
+  /// at some later, arbitrary point.
+  ///
+  /// Spends the message either way: a launch tap is a one-shot event, and a
+  /// second call must not reopen the same screen.
+  void routeLaunchTap({String? phone}) {
+    final RemoteMessage? message = _launchMessage;
+    _launchMessage = null;
+    if (message == null || phone == null || phone.isEmpty) return;
+
+    // [bind] is what normally fills this in, and it has not necessarily got
+    // there yet — the home shell calls it from `initState` and it awaits a
+    // permission prompt first. [_openChat] needs the number *now*, and falls
+    // back to the inbox without it.
+    if (_phone.isEmpty) _phone = phone;
+
+    _handleTap(message);
   }
 
   /// Asks for notification permission.
@@ -302,6 +340,7 @@ class PushService {
     _refreshSub = null;
     _openedSub = null;
     _foregroundSub = null;
+    _launchMessage = null;
     _initialized = false;
   }
 }

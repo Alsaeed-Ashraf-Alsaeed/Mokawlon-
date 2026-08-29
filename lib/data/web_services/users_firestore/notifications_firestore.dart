@@ -74,10 +74,22 @@ class UnreadSnapshot {
 ///   rather than one write per notification,
 /// * deep-link resolution costs exactly one document read, and only on tap.
 class NotificationsFirestore {
-  NotificationsFirestore({FirebaseFirestore? firestore})
-      : dB = firestore ?? FirebaseFirestore.instance;
+  NotificationsFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
-  final FirebaseFirestore dB;
+  final FirebaseFirestore? _injectedDb;
+
+  /// Bound lazily, never in the initializer list.
+  ///
+  /// `FirebaseFirestore.instance` throws if Firebase has not been initialised
+  /// yet, and an initializer-list binding made that throw at *construction* —
+  /// so building a cubit (which constructs these eagerly as field defaults)
+  /// required a live Firebase before a single method was called. That turned an
+  /// initialisation failure into a crash on a screen that may never touch the
+  /// database, and it made the pure logic in the cubits untestable.
+  ///
+  /// Resolving on first use keeps injection working for tests and defers the
+  /// throw to the call that actually needs a database.
+  FirebaseFirestore get dB => _injectedDb ?? FirebaseFirestore.instance;
 
   /// Documents fetched per page of the inbox.
   static const int pageSize = 20;

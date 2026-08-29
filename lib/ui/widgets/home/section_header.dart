@@ -1,63 +1,161 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 
 /// One consistent treatment for every home section title, with the optional
 /// "عرض المزيد" affordance always in the same place.
+///
+/// The title now carries an icon badge and a line of explanation. A feed of
+/// three near-identical carousels under three bold green words gave a new user
+/// nothing to tell them apart; saying what each list *is* costs one small grey
+/// line and removes the guesswork.
 class SectionHeader extends StatelessWidget {
-  const SectionHeader({super.key, required this.title, this.onSeeMore});
+  const SectionHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.icon,
+    this.onSeeMore,
+  });
 
   final String title;
+
+  /// One line saying what this section holds. Optional.
+  final String? subtitle;
+
+  /// Drawn on a tinted square beside the title, so the eye can find a section
+  /// again on a second scroll without re-reading it.
+  final IconData? icon;
+
   final VoidCallback? onSeeMore;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
+      // Trimmed from 18/12: the divider above already separates this from the
+      // section before it, so the header does not need to pay for the gap a
+      // second time. Three headers at the old figures cost ~48dp of the fold.
       padding: EdgeInsets.fromLTRB(
         HomeStyle.pagePaddingH,
-        18.h,
+        8.h,
         HomeStyle.pagePaddingH,
-        10.h,
+        4.h,
       ),
       child: Row(
-        children: [
-          if (onSeeMore != null)
-            InkWell(
-              onTap: onSeeMore,
-              borderRadius: BorderRadius.circular(20.r),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 4.h),
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Container(
+              padding: EdgeInsets.all(6.r),
+              decoration: BoxDecoration(
+                color: AppTheme.tint.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(11.r),
+              ),
+              child: Icon(icon, size: 17.r, color: AppTheme.accent),
+            ),
+            SizedBox(width: 10.w),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                if (subtitle != null) ...<Widget>[
+                  SizedBox(height: 2.h),
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.r,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (onSeeMore != null) ...<Widget>[
+            SizedBox(width: 8.w),
+            // Same dip as the cards below it, so every tappable thing on the
+            // feed answers a press the same way.
+            PressableCard(
+              onTap: onSeeMore!,
+              scale: 0.94,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                decoration: BoxDecoration(
+                  color: AppTheme.tint.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(20.r),
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.arrow_back_ios_new,
-                      size: 11.r,
-                      color: MyStyles.c2,
+                  children: <Widget>[
+                    Text(
+                      'الكل',
+                      style: TextStyle(
+                        fontSize: 11.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.accent,
+                      ),
                     ),
-                    SizedBox(width: 4.w),
-                    Text('عرض المزيد', style: HomeStyle.seeMore),
+                    SizedBox(width: 3.w),
+                    // The *forward* chevron: Material mirrors it under RTL,
+                    // so it points left — where "more" is, in Arabic.
+                    Icon(
+                      Icons.arrow_forward_ios,
+                      size: 10.r,
+                      color: AppTheme.accent,
+                    ),
                   ],
                 ),
               ),
             ),
-          const Expanded(child: SizedBox()),
-          Text(
-            title,
-            textAlign: TextAlign.end,
-            style: HomeStyle.sectionTitle,
-          ),
-          SizedBox(width: 8.w),
-          Container(
-            width: 4.w,
-            height: 20.h,
-            decoration: BoxDecoration(
-              color: MyStyles.c2,
-              borderRadius: BorderRadius.circular(4.r),
-            ),
-          ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+/// A full-bleed band marking the boundary between two feed sections.
+///
+/// The feed is white cards on a white page, and the only thing between one
+/// carousel and the next heading was an 8px gap — so the three sections read
+/// as one long list and the headings looked like rows inside it. A tinted band
+/// running edge to edge is the cheapest thing that says "new section" without
+/// adding another heading or boxing the carousels in (which would cost them
+/// their bleed off the screen edge).
+class SectionDivider extends StatelessWidget {
+  const SectionDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Tight on purpose. At 9.h with an 18.h margin this was ~21dp of nothing
+    // between every pair of sections, and on a 640dp-tall phone three of them
+    // cost enough height to push the last carousel entirely under the bottom
+    // bar. It only has to read as a seam.
+    return Container(
+      height: 4.h,
+      margin: EdgeInsets.only(top: 4.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: 0.40),
+        border: Border(
+          top: BorderSide(color: AppTheme.accent.withValues(alpha: 0.10)),
+          bottom: BorderSide(color: AppTheme.accent.withValues(alpha: 0.10)),
+        ),
       ),
     );
   }
@@ -89,58 +187,79 @@ class SectionPlaceholder extends StatelessWidget {
       margin: HomeStyle.pagePadding,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.35),
+        color: AppTheme.tint.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(HomeStyle.cardRadius),
-        border: Border.all(
-          color: MyStyles.c2.withValues(alpha: 0.25),
-        ),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.18)),
       ),
       child: loading
           ? SizedBox(
               width: 26.r,
               height: 26.r,
-              child: CircularProgressIndicator(color: MyStyles.c2),
+              child: CircularProgressIndicator(color: AppTheme.accent),
             )
-          : Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon ?? Icons.inbox_outlined,
-                  size: 26.r,
-                  color: MyStyles.c2.withValues(alpha: 0.7),
-                ),
-                SizedBox(height: 6.h),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12.w),
-                  child: Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: HomeStyle.emptyState,
-                  ),
-                ),
-                if (actionText != null && onAction != null) ...[
-                  SizedBox(height: 8.h),
-                  TextButton.icon(
-                    onPressed: onAction,
-                    style: TextButton.styleFrom(
-                      foregroundColor: MyStyles.c2,
-                      padding: EdgeInsets.symmetric(
-                          horizontal: 12.w, vertical: 2.h),
-                      minimumSize: Size(0, 28.h),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          : FadeSlideIn(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Container(
+                    padding: EdgeInsets.all(11.r),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: HomeStyle.softShadow,
                     ),
-                    icon: Icon(Icons.add, size: 15.r),
-                    label: Text(
-                      actionText!,
-                      style: MyStyles.textsmall.copyWith(
-                        color: MyStyles.c2,
-                        fontSize: 12.r,
-                        fontWeight: FontWeight.bold,
+                    child: Icon(
+                      icon ?? Icons.inbox_outlined,
+                      size: 22.r,
+                      color: AppTheme.accent,
+                    ),
+                  ),
+                  SizedBox(height: 10.h),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12.w),
+                    child: Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5.r,
+                        color: AppTheme.textSecondary,
                       ),
                     ),
                   ),
+                  if (actionText != null && onAction != null) ...<Widget>[
+                    SizedBox(height: 10.h),
+                    PressableCard(
+                      onTap: onAction!,
+                      scale: 0.94,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16.w,
+                          vertical: 8.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accent,
+                          borderRadius: BorderRadius.circular(20.r),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              actionText!,
+                              style: TextStyle(
+                                fontSize: 12.r,
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            SizedBox(width: 5.w),
+                            Icon(Icons.add, size: 15.r, color: Colors.white),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
     );
   }

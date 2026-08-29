@@ -6,7 +6,11 @@ import '../../data/models/chat_message_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
+import '../../styles/app_theme.dart';
+import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/home/animations.dart';
 import '../widgets/moderation/moderation_menu.dart';
 
 /// One conversation. Newest at the bottom, older loaded by scrolling up.
@@ -33,6 +37,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   final ScrollController _scroll = ScrollController();
   late final ChatCubit _cubit;
 
+  /// Whether the composer holds anything worth sending. Tracked so the send
+  /// button can show that it is live, instead of looking identical whether or
+  /// not tapping it will do something.
+  bool _canSend = false;
+
   @override
   void initState() {
     super.initState();
@@ -40,6 +49,13 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     _cubit.watchRoom(widget.chatId);
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
     _scroll.addListener(_onScroll);
+    _composer.addListener(_onComposerChanged);
+  }
+
+  void _onComposerChanged() {
+    final bool can = _composer.text.trim().isNotEmpty;
+    if (can == _canSend) return;
+    setState(() => _canSend = can);
   }
 
   @override
@@ -47,7 +63,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
-    _composer.dispose();
+    _composer
+      ..removeListener(_onComposerChanged)
+      ..dispose();
     // Detach the live listener — leaving it attached keeps billing reads.
     _cubit.leaveRoom();
     super.dispose();
@@ -87,10 +105,36 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
+      // White chrome like the rest of the app, and the other party's avatar
+      // beside their name — a conversation screen whose header is just a
+      // string could be with anybody.
       appBar: AppBar(
-        backgroundColor: MyStyles.c2,
-        foregroundColor: Colors.white,
-        title: Text(widget.otherName, style: MyStyles.textsmall),
+        backgroundColor: AppTheme.surface,
+        surfaceTintColor: AppTheme.surface,
+        elevation: 0,
+        foregroundColor: AppTheme.textPrimary,
+        titleSpacing: 0,
+        title: Row(
+          children: <Widget>[
+            // An initial, not a photo: this screen is handed a name and two
+            // phone numbers, never an image URL, so a RemoteAvatar here would
+            // render the same generic placeholder for every conversation.
+            _InitialAvatar(name: widget.otherName),
+            SizedBox(width: 10.w),
+            Expanded(
+              child: Text(
+                widget.otherName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
         actions: <Widget>[
           ModerationMenu(
             authorPhone: widget.otherPhone,
@@ -114,9 +158,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
                   return const SizedBox.shrink();
                 }
                 if (state.loading && state.messages.isEmpty) {
-                  return Center(
-                    child: CircularProgressIndicator(color: MyStyles.c2),
-                  );
+                  return const _MessageSkeleton();
                 }
                 if (state.messages.isEmpty) {
                   return _empty();
@@ -131,14 +173,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     );
   }
 
-  Widget _empty() => Center(
-        child: Padding(
-          padding: EdgeInsets.all(24.r),
-          child: Text(
-            'ابدأ المحادثة برسالة',
-            style: MyStyles.textsmall.copyWith(color: Colors.black54),
-          ),
-        ),
+  Widget _empty() => const AppEmptyState(
+        icon: Icons.forum_outlined,
+        title: 'ابدأ المحادثة برسالة',
+        message: 'اكتب رسالتك في الأسفل — سيصل إشعار للطرف الآخر فوراً.',
       );
 
   Widget _messageList(ChatRoomState state) {
@@ -182,12 +220,23 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         margin: EdgeInsets.symmetric(vertical: 4.h),
         padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
         decoration: BoxDecoration(
-          color: mine ? MyStyles.c2 : Colors.white,
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(14.r),
-            topRight: Radius.circular(14.r),
-            bottomLeft: Radius.circular(mine ? 14.r : 2.r),
-            bottomRight: Radius.circular(mine ? 2.r : 14.r),
+          // An incoming bubble was pure white on a pure white page, with no
+          // border and no shadow — invisible except for the text inside it.
+          color: mine ? MyStyles.c2 : const Color(0xFFF1F3F2),
+          border: mine
+              ? null
+              : Border.all(color: Colors.black.withValues(alpha: 0.05)),
+          // Directional, not physical: the *side* a bubble sits on is chosen
+          // with `AlignmentDirectional` above, so the clipped corner that
+          // points back at its sender has to follow the same axis. Naming
+          // bottomLeft/bottomRight put the tail on the wrong corner as soon as
+          // the app started resolving RTL — under which the sender's own
+          // bubbles move to the left. See the `locale:` note in `main.dart`.
+          borderRadius: BorderRadiusDirectional.only(
+            topStart: Radius.circular(14.r),
+            topEnd: Radius.circular(14.r),
+            bottomStart: Radius.circular(mine ? 14.r : 2.r),
+            bottomEnd: Radius.circular(mine ? 2.r : 14.r),
           ),
         ),
         child: Column(
@@ -236,7 +285,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
                   hintText: 'اكتب رسالتك',
                   hintStyle: MyStyles.textsmall.copyWith(color: Colors.black38),
                   filled: true,
-                  fillColor: MyStyles.c1.withOpacity(0.4),
+                  fillColor: MyStyles.c1.withValues(alpha: 0.4),
                   contentPadding:
                       EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
                   border: OutlineInputBorder(
@@ -247,12 +296,22 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
               ),
             ),
             SizedBox(width: 6.w),
-            CircleAvatar(
-              radius: 20.r,
-              backgroundColor: MyStyles.c2,
-              child: IconButton(
-                icon: Icon(Icons.send, size: 18.r, color: Colors.white),
-                onPressed: _send,
+            // Dims and shrinks slightly while there is nothing to send.
+            AnimatedScale(
+              scale: _canSend ? 1 : 0.9,
+              duration: AppMotion.fast,
+              curve: AppMotion.enter,
+              child: AnimatedOpacity(
+                opacity: _canSend ? 1 : 0.45,
+                duration: AppMotion.fast,
+                child: CircleAvatar(
+                  radius: 20.r,
+                  backgroundColor: MyStyles.c2,
+                  child: IconButton(
+                    icon: Icon(Icons.send, size: 18.r, color: Colors.white),
+                    onPressed: _canSend ? _send : null,
+                  ),
+                ),
               ),
             ),
           ],
@@ -276,5 +335,81 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     final String h = at.hour.toString().padLeft(2, '0');
     final String m = at.minute.toString().padLeft(2, '0');
     return '$h:$m';
+  }
+}
+
+/// Placeholder bubbles while the first page of a conversation loads.
+///
+/// Alternating sides and widths so it reads as a conversation arriving rather
+/// than as a list of identical grey bars.
+class _MessageSkeleton extends StatelessWidget {
+  const _MessageSkeleton();
+
+  static const List<bool> _sides = <bool>[false, true, false, false, true];
+  static const List<double> _widths = <double>[0.55, 0.4, 0.7, 0.35, 0.6];
+
+  @override
+  Widget build(BuildContext context) {
+    final double maxWidth = MediaQuery.sizeOf(context).width;
+
+    return ShimmerScope(
+      child: ListView.builder(
+        reverse: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+        itemCount: _sides.length,
+        itemBuilder: (BuildContext context, int index) => Align(
+          alignment: _sides[index]
+              ? AlignmentDirectional.centerEnd
+              : AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 5.h),
+            child: SkeletonBox(
+              width: maxWidth * _widths[index],
+              height: 40.h,
+              radius: 14.r,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A circle carrying the first letter of the other party's name.
+class _InitialAvatar extends StatelessWidget {
+  const _InitialAvatar({required this.name});
+
+  final String name;
+
+  /// First non-space character, or a person glyph when the name is empty or is
+  /// really just a phone number.
+  String? get _initial {
+    final String trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+    final String first = trimmed.characters.first;
+    return RegExp(r'[0-9+]').hasMatch(first) ? null : first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String? initial = _initial;
+
+    return Container(
+      width: 34.r,
+      height: 34.r,
+      decoration: BoxDecoration(color: AppTheme.tint, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: initial == null
+          ? Icon(Icons.person, size: 19.r, color: AppTheme.accent)
+          : Text(
+              initial,
+              style: TextStyle(
+                fontSize: 15.r,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.accent,
+              ),
+            ),
+    );
   }
 }

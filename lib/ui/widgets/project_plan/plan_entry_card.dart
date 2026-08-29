@@ -22,11 +22,21 @@ class PlanEntryCard extends StatelessWidget {
     required this.askedService,
     required this.contractorPhone,
     required this.contractorName,
+    this.quotedTotal = 0,
   }) : super(key: key);
 
   final AskedService askedService;
   final String contractorPhone;
   final String contractorName;
+
+  /// The price on the offer the customer accepted, or `0` when it was quoted
+  /// "after a site visit".
+  ///
+  /// Read off the application list the project page already fetched, so
+  /// carrying it here still costs nothing. It is used only to pre-fill the
+  /// plan editor the first time the plan is drafted; it is never written to
+  /// Firestore on its own, and it never overwrites a plan that exists.
+  final num quotedTotal;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +59,7 @@ class PlanEntryCard extends StatelessWidget {
                   // empty phone and the page renders read-only. Never
                   // force-unwrapped: `userPhone` is null until sign-in.
                   viewerPhone: isGuestUser ? '' : (userPhone ?? ''),
+                  quotedTotal: quotedTotal,
                 ),
               ),
             );
@@ -81,7 +92,9 @@ class PlanEntryCard extends StatelessWidget {
                       ),
                       SizedBox(height: 3.h),
                       Text(
-                        'اتفقا على المراحل والمبالغ، وتابعا التنفيذ والسداد',
+                        quotedTotal > 0
+                            ? 'ابدأ من المبلغ المتفق عليه، وقسّمه على مراحل التنفيذ والسداد'
+                            : 'اتفقا على المراحل والمبالغ، وتابعا التنفيذ والسداد',
                         textAlign: TextAlign.right,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,

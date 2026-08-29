@@ -4,6 +4,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/project_plan_model.dart';
 import '../../styles/app_theme.dart';
+import '../../styles/motion.dart';
+import '../widgets/home/animations.dart';
 import '../widgets/project_plan/plan_widgets.dart';
 
 /// Where the customer writes down what the stages are and what each is worth.
@@ -159,7 +161,16 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
               ),
             ),
             SizedBox(height: 6.h),
-            for (int i = 0; i < _drafts.length; i++) _stageRow(i),
+            for (int i = 0; i < _drafts.length; i++)
+              EntranceAnimation(
+                index: i,
+                horizontal: false,
+                // Keyed by identity, not position: without this Flutter reuses
+                // the element at a given index, so deleting a middle stage
+                // re-runs the entrance on every row below it.
+                key: ValueKey<Object>(_drafts[i]),
+                child: _stageRow(i),
+              ),
             Padding(
               padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
               child: SizedBox(
@@ -180,15 +191,26 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
                 ),
               ),
             ),
-            if (_error != null)
-              Padding(
-                padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 13.r, color: Colors.red.shade700),
-                ),
-              ),
+            // Grows in rather than shoving the button up the instant a
+            // validation message appears.
+            AnimatedSize(
+              duration: AppMotion.medium,
+              curve: AppMotion.emphasized,
+              alignment: Alignment.topCenter,
+              child: _error == null
+                  ? const SizedBox(width: double.infinity)
+                  : FadeSlideIn(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
+                        child: Text(
+                          _error!,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                              fontSize: 13.r, color: Colors.red.shade700),
+                        ),
+                      ),
+                    ),
+            ),
           ],
         ),
         bottomNavigationBar: _totalBar(),
@@ -308,12 +330,19 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
                 children: <Widget>[
                   Text('الإجمالي', style: AppTheme.caption),
                   SizedBox(height: 2.h),
-                  Text(
-                    formatRiyals(_total),
-                    style: TextStyle(
-                      fontSize: 16.r,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.textPrimary,
+                  // Rolls as stages are added, removed or re-priced: this is
+                  // the figure both parties are agreeing to, and it changed
+                  // silently on every keystroke.
+                  AnimatedCount(
+                    value: _total.toDouble(),
+                    duration: AppMotion.medium,
+                    builder: (BuildContext context, double value) => Text(
+                      formatRiyals(value),
+                      style: TextStyle(
+                        fontSize: 16.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
                     ),
                   ),
                 ],

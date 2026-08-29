@@ -123,7 +123,8 @@ class _AskedServiceStatusToggleState extends State<AskedServiceStatusToggle> {
             topLeft: Radius.circular(20.r),
           ),
         ),
-        height: 200.h,
+        height: 200.h + MediaQuery.paddingOf(ctx).bottom,
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(ctx).bottom),
         child: Column(
           children: [
             SizedBox(height: 30.h),

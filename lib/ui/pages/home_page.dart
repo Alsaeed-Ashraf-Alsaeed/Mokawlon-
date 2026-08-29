@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
+import 'package:real_state/styles/motion.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
@@ -34,11 +35,11 @@ class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
   late final UsersCubit usersCubit;
 
-  /// Short cross fade when switching tabs. The IndexedStack itself is never
-  /// rebuilt from scratch, so tab state survives the transition.
+  /// Drives the fade-through when switching tabs. The IndexedStack itself is
+  /// never rebuilt from scratch, so tab state survives the transition.
   late final AnimationController tabFade = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: AppMotion.medium,
     value: 1,
   );
 
@@ -60,6 +61,9 @@ class _HomePageState extends State<HomePage>
     usersCubit.paginateAllGoods();
     usersCubit.paginateAllAskedServices();
     usersCubit.paginateAllWorkersByRatings(true);
+    // The idea gallery's first page. Cheapest feed in the app per item shown —
+    // one contractor document yields as many photos as they have published.
+    usersCubit.paginateIdeas();
     if (!isGuestUser) {
       BlocProvider.of<NotificationsCubit>(context).start(widget.phone);
       // Files this device's FCM token against the signed-in user, asking for
@@ -177,10 +181,24 @@ class _HomePageState extends State<HomePage>
       },
       child: Scaffold(
         backgroundColor: Colors.white,
-        body: SafeArea(
-          bottom: false,
-          child: FadeTransition(
-            opacity: tabFade,
+        // Deliberately *not* wrapped in a `SafeArea`. Every tab below already
+        // carries its own — a `Scaffold` with an app bar on the chats tab, an
+        // explicit `SafeArea` on the other three — so the outer one only ever
+        // added a second inset, and it stopped the home feed's tinted header
+        // from reaching the status bar. A header that stops short of the top
+        // edge leaves a white band above it that reads as a rendering fault.
+        body: AnimatedBuilder(
+            animation: tabFade,
+            builder: (BuildContext context, Widget? child) => Opacity(
+              opacity: tabFade.value,
+              child: Transform.scale(
+                // Barely perceptible on its own; together with the fade it
+                // reads as the new tab settling into place rather than two
+                // screens dissolving through each other.
+                scale: 0.98 + (0.02 * tabFade.value),
+                child: child,
+              ),
+            ),
             child: IndexedStack(
               index: currentIndex,
               children: List<Widget>.generate(
@@ -191,7 +209,6 @@ class _HomePageState extends State<HomePage>
               ),
             ),
           ),
-        ),
         bottomNavigationBar: NavigationBarTheme(
           data: NavigationBarThemeData(
             labelTextStyle: WidgetStatePropertyAll<TextStyle>(
@@ -213,18 +230,53 @@ class _HomePageState extends State<HomePage>
             selectedIndex: currentIndex.clamp(0, destinations.length - 1),
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             onDestinationSelected: selectTab,
-            destinations: destinations
-                .map(
-                  (tab) => NavigationDestination(
-                    icon: Icon(tab.icon),
-                    selectedIcon: Icon(tab.selectedIcon),
-                    label: tab.label,
+            destinations: <Widget>[
+              for (int i = 0; i < destinations.length; i++)
+                NavigationDestination(
+                  icon: Icon(destinations[i].icon),
+                  selectedIcon: _LiftedIcon(
+                    icon: destinations[i].selectedIcon,
+                    active: currentIndex == i,
                   ),
-                )
-                .toList(),
+                  label: destinations[i].label,
+                ),
+            ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The selected tab's icon, given a small lift and overshoot as it becomes
+/// active.
+///
+/// NavigationBar animates its own pill indicator but leaves the glyph static,
+/// so on a bar of five near-identical outline icons the selection is easy to
+/// lose. This is the smallest thing that makes the active tab obvious without
+/// adding colour the palette does not have.
+class _LiftedIcon extends StatelessWidget {
+  const _LiftedIcon({required this.icon, required this.active});
+
+  final IconData icon;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget glyph = Icon(icon);
+    if (!active || reduceMotion(context)) return glyph;
+
+    return TweenAnimationBuilder<double>(
+      key: ValueKey<IconData>(icon),
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: AppMotion.medium,
+      curve: AppMotion.pop,
+      builder: (BuildContext context, double value, Widget? child) =>
+          Transform.translate(
+        offset: Offset(0, -2 * value),
+        child: Transform.scale(scale: 1 + (0.08 * value), child: child),
+      ),
+      child: glyph,
     );
   }
 }

@@ -1,0 +1,69 @@
+rules_version = '2';
+
+// Storage access for mokawlon-2c4da.
+//
+// READ THIS BEFORE DEPLOYING.
+//
+// Same constraint as `firestore.rules`: this app has no Firebase Auth, so
+// `request.auth` is always null and no rule here can express "only the owner
+// may write this". What these rules do is separate the bucket into two kinds of
+// object with genuinely different exposure, which the app previously did not
+// do at all — everything went to one flat `images/` prefix.
+//
+// Until now there was no `storage.rules` in the repository, meaning the bucket
+// runs whatever is in the console. Since the app uploads successfully without
+// authenticating, that is almost certainly a fully open bucket.
+//
+// Deploy with:
+//   firebase deploy --only storage --project mokawlon-2c4da
+//
+// Test FIRST with `npm --prefix rules-tests run test:storage`. Getting this
+// wrong breaks every image in the app at once.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Photos that are *meant* to be seen: profile pictures, goods, portfolio
+    // shots. Public read is the point of them — they are rendered to browsers
+    // and guests who have no identity at all.
+    //
+    // Writes are bounded by size and content type. Without Auth anyone can
+    // upload, so the only available protection is making a junk upload cheap to
+    // absorb rather than impossible.
+    match /images/{objectId} {
+      allow read: if true;
+
+      allow write: if request.resource == null
+                   || (request.resource.size < 8 * 1024 * 1024
+                       && request.resource.contentType.matches('image/.*'));
+    }
+
+    // Verification documents: commercial registrations and freelance
+    // certificates.
+    //
+    // **Never readable by a client.** These are the contractor's business
+    // identity papers. A readable prefix here would be a downloadable archive
+    // of every registered contractor's certificate, and unlike the Firestore
+    // request document — which is at least keyed by a phone somebody has to
+    // know — object names are enumerable by anyone who can list a bucket.
+    //
+    // Only the Admin SDK reads them, which bypasses these rules: that is how
+    // `onVerificationRequestCreated` scans the image. The app stores the
+    // storage *path* rather than a download URL for the same reason — a
+    // download URL carries a token that works regardless of what is written
+    // here, so persisting one would hand out exactly the access this denies.
+    match /verificationDocs/{contractorPhone}/{objectId} {
+      allow read: if false;
+
+      allow write: if request.resource == null
+                   || (request.resource.size < 8 * 1024 * 1024
+                       && request.resource.contentType.matches('image/.*'));
+    }
+
+    // Anything not matched above is denied, so a future prefix added by a typo
+    // fails closed rather than inheriting an open rule.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

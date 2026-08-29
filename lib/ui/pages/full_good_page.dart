@@ -11,7 +11,9 @@ import 'package:real_state/ui/widgets/home/remote_image.dart';
 
 import '../../main.dart';
 import '../../shared.dart';
+import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
+import '../widgets/home/animations.dart';
 import '../widgets/moderation/moderation_menu.dart';
 
 /// One product, in full.
@@ -44,8 +46,11 @@ class FullGoodPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _header(context),
-                    _titleAndPrice(),
-                    _detailsCard(),
+                    FadeSlideIn(child: _titleAndPrice()),
+                    FadeSlideIn(
+                      delay: const Duration(milliseconds: 80),
+                      child: _detailsCard(),
+                    ),
                   ],
                 ),
               ),
@@ -74,6 +79,29 @@ class FullGoodPage extends StatelessWidget {
             backgroundColor: Colors.grey.shade300,
           ),
         ),
+        // The back and report controls float directly on the photo. Their
+        // translucent black discs disappear against a bright or white-topped
+        // image, so a short scrim goes under them.
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 96.h,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    Colors.black.withValues(alpha: 0.32),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
         PositionedDirectional(
           top: 10.h,
           start: 12.w,
@@ -82,7 +110,7 @@ class FullGoodPage extends StatelessWidget {
             customBorder: const CircleBorder(),
             child: CircleAvatar(
               radius: 20.r,
-              backgroundColor: Colors.black.withOpacity(0.45),
+              backgroundColor: Colors.black.withValues(alpha: 0.45),
               child: Icon(Icons.arrow_back, size: 22.r, color: Colors.white),
             ),
           ),
@@ -98,7 +126,7 @@ class FullGoodPage extends StatelessWidget {
           // smaller parent.
           child: CircleAvatar(
             radius: 24.r,
-            backgroundColor: Colors.black.withOpacity(0.45),
+            backgroundColor: Colors.black.withValues(alpha: 0.45),
             child: ModerationMenu(
               authorPhone: good.phone,
               authorName: good.user,
@@ -135,16 +163,24 @@ class FullGoodPage extends StatelessWidget {
     );
   }
 
+  /// The name and the price, on a sheet that rides up over the bottom of the
+  /// photo.
+  ///
+  /// Was a flat white card with no border and no shadow, sitting on a white
+  /// page: nothing separated it from the page or from the details card below,
+  /// so the whole screen read as loose text under a picture. Lifting it over
+  /// the image is also what gives the photo an end — it previously ran to a
+  /// hard horizontal edge with the content starting a gap below it.
   Widget _titleAndPrice() {
     return Container(
-      margin: EdgeInsets.fromLTRB(14.w, 14.h, 14.w, 0),
-      padding: EdgeInsets.all(14.r),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16.r),
-      ),
+      transform: Matrix4.translationValues(0, -22.h, 0),
+      margin: EdgeInsets.fromLTRB(14.w, 0, 14.w, 0),
+      padding: EdgeInsets.all(16.r),
+      decoration: AppTheme.cardDecoration,
+      // `start` is the right edge here. It said `end` from when the app had no
+      // locale and resolved LTR — see the `locale:` note in `main.dart`.
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             good.name,
@@ -174,15 +210,12 @@ class FullGoodPage extends StatelessWidget {
         style: TextStyle(fontSize: 14.r, color: Colors.black45),
       );
     }
+    // Amount first, currency after — logical order, so RTL reads "١٢٠ ريال
+    // سعودي" from the right.
     return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisAlignment: MainAxisAlignment.start,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text(
-          ' ريال سعودي',
-          style: TextStyle(fontSize: 13.r, color: MyStyles.c2),
-        ),
-        SizedBox(width: 4.w),
         Text(
           raw,
           style: TextStyle(
@@ -191,37 +224,51 @@ class FullGoodPage extends StatelessWidget {
             color: MyStyles.c2,
           ),
         ),
+        SizedBox(width: 4.w),
+        Text(
+          ' ريال سعودي',
+          style: TextStyle(fontSize: 13.r, color: MyStyles.c2),
+        ),
       ],
     );
   }
 
   Widget _detailsCard() {
     return Container(
-      margin: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
-      padding: EdgeInsets.all(14.r),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16.r),
-      ),
+      // Negative, to close the gap the title sheet's upward shift opens under
+      // it: `transform` moves the paint, not the layout, so the space the
+      // sheet used to occupy is still reserved below it.
+      margin: EdgeInsets.fromLTRB(14.w, -10.h, 14.w, 0),
+      padding: EdgeInsets.all(16.r),
+      decoration: AppTheme.cardDecoration,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              Text(
-                'التفاصيل',
-                style: TextStyle(
-                  fontSize: 15.r,
-                  fontWeight: FontWeight.bold,
-                  color: MyStyles.c2,
+              Container(
+                padding: EdgeInsets.all(6.r),
+                decoration: BoxDecoration(
+                  color: AppTheme.tint.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(9.r),
+                ),
+                child:
+                    Icon(Icons.info_outline, size: 15.r, color: AppTheme.accent),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  'التفاصيل',
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
                 ),
               ),
-              SizedBox(width: 6.w),
-              Icon(Icons.info_outline, size: 17.r, color: MyStyles.c2),
             ],
           ),
-          SizedBox(height: 12.h),
+          SizedBox(height: 14.h),
           _detailRow(Icons.person_outline, 'البائع', good.user),
           if ((good.location ?? '').isNotEmpty)
             _detailRow(Icons.place_outlined, 'المكان', good.location!),
@@ -231,7 +278,20 @@ class FullGoodPage extends StatelessWidget {
             good.date.length >= 16 ? good.date.substring(0, 16) : good.date,
           ),
           if (good.comment.trim().isNotEmpty) ...[
-            Divider(height: 24.h, color: Colors.black12),
+            Divider(height: 22.h, color: AppTheme.divider),
+            // Named. Unlabelled, the seller's own paragraph read as a stray
+            // line of text hanging off the bottom of the fact rows.
+            Text(
+              'وصف البائع',
+              textAlign: TextAlign.right,
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                fontSize: 12.r,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+            SizedBox(height: 6.h),
             Text(
               good.comment,
               textAlign: TextAlign.right,
@@ -251,9 +311,18 @@ class FullGoodPage extends StatelessWidget {
   Widget _detailRow(IconData icon, String label, String value) {
     return Padding(
       padding: EdgeInsets.only(bottom: 10.h),
+      // Icon and label lead, the value fills what is left — so RTL reads
+      // icon, label, value from the right.
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisAlignment: MainAxisAlignment.start,
         children: [
+          Icon(icon, size: 17.r, color: Colors.black38),
+          SizedBox(width: 6.w),
+          Text(
+            label,
+            style: TextStyle(fontSize: 13.r, color: Colors.black45),
+          ),
+          SizedBox(width: 10.w),
           Expanded(
             child: Text(
               value,
@@ -264,13 +333,6 @@ class FullGoodPage extends StatelessWidget {
               style: TextStyle(fontSize: 14.r, color: Colors.black87),
             ),
           ),
-          SizedBox(width: 10.w),
-          Text(
-            label,
-            style: TextStyle(fontSize: 13.r, color: Colors.black45),
-          ),
-          SizedBox(width: 6.w),
-          Icon(icon, size: 17.r, color: Colors.black38),
         ],
       ),
     );
@@ -333,6 +395,38 @@ class _GoodContactBarState extends State<_GoodContactBar> {
     openExternalUri(context, uri, failureMessage: failureMessage);
   }
 
+  /// Replaces the call / WhatsApp pair once the seller marks the listing sold.
+  ///
+  /// States it plainly rather than greying the buttons out: a disabled button
+  /// invites a tap and explains nothing, and the buyer's next question — "is
+  /// there another one?" — is better answered by sending them back to the feed
+  /// than by a control that does nothing.
+  Widget _soldNotice(BuildContext context) {
+    const Color amber = Color(0xFFB07A05);
+    return Row(
+      children: [
+        Icon(Icons.remove_shopping_cart_outlined, size: 20.r, color: amber),
+        SizedBox(width: 10.w),
+        Expanded(
+          child: Text(
+            'تم بيع هذا المنتج ولم يعد متاحًا',
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 13.r,
+              color: amber,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: Text('تصفح غيره',
+              style: TextStyle(fontSize: 13.r, color: MyStyles.c2)),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -346,13 +440,20 @@ class _GoodContactBarState extends State<_GoodContactBar> {
         color: Colors.white,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 8,
             offset: const Offset(0, -2),
           ),
         ],
       ),
-      child: Row(
+      // A sold listing offers no way to contact the seller. Leaving the buttons
+      // live is the actual cost of not having this flag: the buyer places the
+      // call, and the seller takes it, to discover the thing went weeks ago.
+      // The page still renders in full — what it sold for is useful — it simply
+      // stops inviting a call about it.
+      child: !good.isAvailable
+          ? _soldNotice(context)
+          : Row(
         children: [
           Expanded(
             child: SizedBox(

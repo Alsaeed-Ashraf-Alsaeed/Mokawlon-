@@ -1,13 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
-import 'package:real_state/ui/widgets/custom_textformfield.dart';
+import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
+import '../widgets/home/animations.dart';
 import 'home_page.dart';
 
 class OtpPage extends StatefulWidget {
@@ -28,13 +34,94 @@ class OtpPage extends StatefulWidget {
 
 class _OtpPageState extends State<OtpPage> {
   final TextEditingController controller = TextEditingController();
+  final FocusNode _focus = FocusNode();
+
+  /// Digits in a code. Mirrors [OtpChallenge.codeLength] — the boxes drawn on
+  /// screen have to match what the challenge will accept.
+  static const int _codeLength = OtpChallenge.codeLength;
 
   bool wasConfirming = false;
+  bool _resending = false;
+
+  /// Seconds left before another code may be requested. Ticked locally; the
+  /// cubit is still the authority and re-checks on the actual send.
+  int _resendIn = 0;
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(_onCodeChanged);
+    // `_CodeBoxes` outlines the box the caret is on, which is derived from
+    // focus — without this the highlight never appears or clears.
+    _focus.addListener(_onFocusChanged);
+    _startCooldown();
+  }
 
   @override
   void dispose() {
+    _ticker?.cancel();
+    controller.removeListener(_onCodeChanged);
     controller.dispose();
+    _focus
+      ..removeListener(_onFocusChanged)
+      ..dispose();
     super.dispose();
+  }
+
+  /// Reads the live cooldown from the cubit and counts it down once a second.
+  void _startCooldown() {
+    _ticker?.cancel();
+    final int seconds =
+        BlocProvider.of<AuthCubit>(context).secondsUntilResend();
+    setState(() => _resendIn = seconds);
+    if (seconds <= 0) return;
+
+    _ticker = Timer.periodic(const Duration(seconds: 1), (Timer t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => _resendIn = _resendIn > 0 ? _resendIn - 1 : 0);
+      if (_resendIn == 0) t.cancel();
+    });
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Submits as soon as the last digit lands, so the common case needs no
+  /// second tap.
+  void _onCodeChanged() {
+    setState(() {});
+    if (controller.text.length == _codeLength && !wasConfirming) {
+      FocusScope.of(context).unfocus();
+      _confirm();
+    }
+  }
+
+  Future<void> _resend() async {
+    if (_resending || _resendIn > 0) return;
+    setState(() => _resending = true);
+
+    final String? error =
+        await BlocProvider.of<AuthCubit>(context).resendCodeTo(widget.phone);
+
+    if (!mounted) return;
+    setState(() => _resending = false);
+
+    if (error != null) {
+      showAlertToast(error, context);
+      // A rejected resend usually means the cooldown is still running; resync
+      // rather than leaving the button falsely enabled.
+      _startCooldown();
+      return;
+    }
+
+    controller.clear();
+    showDoneToast('تم إرسال كود جديد', context);
+    _startCooldown();
   }
 
   Future<void> _confirm() async {
@@ -75,24 +162,30 @@ class _OtpPageState extends State<OtpPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  width: 64.r,
-                  height: 64.r,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: MyStyles.c1,
-                    shape: BoxShape.circle,
+                FadeSlideIn(
+                  child: Container(
+                    width: 64.r,
+                    height: 64.r,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: MyStyles.c1,
+                      shape: BoxShape.circle,
+                    ),
+                    child:
+                        Icon(Icons.sms_outlined, size: 30.r, color: MyStyles.c2),
                   ),
-                  child: Icon(Icons.sms_outlined, size: 30.r, color: MyStyles.c2),
                 ),
                 SizedBox(height: 20.h),
-                Text(
-                  'أدخل رمز التحقق',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 20.r,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black87,
+                FadeSlideIn(
+                  delay: const Duration(milliseconds: 70),
+                  child: Text(
+                    'أدخل رمز التحقق',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 20.r,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
+                    ),
                   ),
                 ),
                 SizedBox(height: 8.h),
@@ -116,37 +209,12 @@ class _OtpPageState extends State<OtpPage> {
                   ),
                 ),
                 SizedBox(height: 28.h),
-                Container(
-                  height: 60.h,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(14.r),
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: TextField(
-                    controller: controller,
-                    enabled: !wasConfirming,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    textDirection: TextDirection.ltr,
-                    autofocus: true,
-                    onSubmitted: (_) => _confirm(),
-                    style: TextStyle(
-                      fontSize: 24.r,
-                      letterSpacing: 8,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                    ),
-                    decoration: InputDecoration(
-                      border: InputBorder.none,
-                      hintText: '••••••',
-                      hintStyle: TextStyle(
-                        fontSize: 22.r,
-                        letterSpacing: 8,
-                        color: Colors.grey.shade400,
-                      ),
-                    ),
-                  ),
+                _CodeBoxes(
+                  controller: controller,
+                  focus: _focus,
+                  length: _codeLength,
+                  enabled: !wasConfirming,
+                  onSubmit: _confirm,
                 ),
                 SizedBox(height: 24.h),
                 SizedBox(
@@ -155,7 +223,7 @@ class _OtpPageState extends State<OtpPage> {
                     style: ElevatedButton.styleFrom(
                       elevation: 0,
                       backgroundColor: MyStyles.c2,
-                      disabledBackgroundColor: MyStyles.c2.withOpacity(0.5),
+                      disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.5),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14.r),
                       ),
@@ -179,10 +247,13 @@ class _OtpPageState extends State<OtpPage> {
                   ),
                 ),
                 SizedBox(height: 14.h),
-                Text(
-                  'لم يصلك الرمز؟ ارجع وأعد المحاولة بعد دقيقة',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.r, color: Colors.black45),
+                // Was a line of text telling the user to press back and start
+                // over, which threw away the pending challenge. The cubit has
+                // always tracked a resend cooldown; nothing used it.
+                _ResendRow(
+                  secondsLeft: _resendIn,
+                  busy: _resending,
+                  onResend: _resend,
                 ),
               ],
             ),
@@ -220,11 +291,22 @@ class _OtpPageState extends State<OtpPage> {
         return;
       }
 
-      switch (authCubit.verifyCode(input)) {
+      // Verification is a network call now, so the context can die mid-flight
+      // exactly as it can during the send.
+      final OtpResult outcome =
+          await authCubit.verifyCode(input, phone: widget.phone);
+      if (!context.mounted) return;
+
+      switch (outcome) {
         case OtpResult.success:
           break;
         case OtpResult.wrongCode:
           showAlertToast('الكود الذي أدخلته خاطئ', context);
+          return;
+        case OtpResult.networkError:
+          showAlertToast(
+              'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت والمحاولة مرة أخرى',
+              context);
           return;
         case OtpResult.expired:
           showAlertToast('انتهت صلاحية الكود, برجاء طلب كود جديد', context);
@@ -258,7 +340,208 @@ class _OtpPageState extends State<OtpPage> {
     final SharedPreferences pref1 = await SharedPreferences.getInstance();
     await pref1.setString('phone', widget.phone);
 
+    // Pulls this account's دفاتر أفكار down onto this device.
+    //
+    // `main` already does this, but only for a user who was *already* signed in
+    // when the app launched — so without this line, somebody signing in on a
+    // new phone would find their books missing until they restarted the app,
+    // which reads as the books having been lost.
+    //
+    // Not awaited: a slow network must not sit between tapping "تأكيد" and
+    // reaching the home screen. The store merges by book id and keeps the
+    // newer edit, so a sync landing after the user has already started
+    // browsing cannot undo anything.
+    //
+    // The three other device-local stores — `BlockedUsers`, `SavedContractors`
+    // and `SavedGoods` — have exactly this gap and are deliberately left alone
+    // here: this change is scoped to the feature that introduced the need, and
+    // they lose only a set of ids rather than a book's contents.
+    unawaited(Ideabooks.instance.syncFromServer(widget.phone));
+
     if (!mounted) return;
     _goHome(navigator);
+  }
+}
+
+/// The code input, drawn as one box per digit.
+///
+/// A single wide field with letter-spacing does not tell the user how long the
+/// code is or how far through it they are. The real `TextField` is still here
+/// — invisible, on top — so the platform keyboard, paste and SMS autofill all
+/// keep working; the boxes are just a readout of its value.
+class _CodeBoxes extends StatelessWidget {
+  const _CodeBoxes({
+    required this.controller,
+    required this.focus,
+    required this.length,
+    required this.enabled,
+    required this.onSubmit,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focus;
+  final int length;
+  final bool enabled;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final String value = controller.text;
+
+    return GestureDetector(
+      // Tapping anywhere on the row focuses the hidden field.
+      onTap: () => focus.requestFocus(),
+      behavior: HitTestBehavior.opaque,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          Directionality(
+            // The code reads left-to-right even on this RTL screen: the first
+            // digit typed must land in the leftmost box.
+            textDirection: TextDirection.ltr,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                for (int i = 0; i < length; i++)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4.w),
+                    child: _Box(
+                      digit: i < value.length ? value[i] : null,
+                      active: enabled && focus.hasFocus && i == value.length,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          // Zero-opacity rather than zero-size: a field with no size cannot
+          // hold focus or raise the keyboard on every platform.
+          Opacity(
+            opacity: 0,
+            child: SizedBox(
+              height: 56.h,
+              child: TextField(
+                controller: controller,
+                focusNode: focus,
+                enabled: enabled,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => onSubmit(),
+                maxLength: length,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                ],
+                decoration: const InputDecoration(
+                  counterText: '',
+                  border: InputBorder.none,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One digit cell. Fills and outlines in the brand green as it is reached.
+class _Box extends StatelessWidget {
+  const _Box({required this.digit, required this.active});
+
+  final String? digit;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool filled = digit != null;
+
+    return AnimatedContainer(
+      duration: AppMotion.fast,
+      curve: AppMotion.enter,
+      width: 44.w,
+      height: 56.h,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: filled ? AppTheme.tint.withValues(alpha: 0.45) : Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(
+          color: active
+              ? MyStyles.c2
+              : filled
+                  ? MyStyles.c2.withValues(alpha: 0.4)
+                  : Colors.grey.shade300,
+          width: active ? 2 : 1,
+        ),
+      ),
+      child: Text(
+        digit ?? '',
+        style: TextStyle(
+          fontSize: 22.r,
+          fontWeight: FontWeight.bold,
+          color: AppTheme.textPrimary,
+        ),
+      ),
+    );
+  }
+}
+
+/// "لم يصلك الرمز؟" plus a resend that is live only once the cooldown expires.
+class _ResendRow extends StatelessWidget {
+  const _ResendRow({
+    required this.secondsLeft,
+    required this.busy,
+    required this.onResend,
+  });
+
+  final int secondsLeft;
+  final bool busy;
+  final VoidCallback onResend;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool waiting = secondsLeft > 0;
+
+    return Column(
+      children: <Widget>[
+        Text(
+          'لم يصلك الرمز؟',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+        ),
+        SizedBox(height: 4.h),
+        AnimatedSwitcher(
+          duration: AppMotion.medium,
+          child: busy
+              ? SizedBox(
+                  key: const ValueKey<String>('busy'),
+                  height: 18.r,
+                  width: 18.r,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: MyStyles.c2),
+                )
+              : waiting
+                  // A bare disabled button gives no sense of how long is left.
+                  ? Text(
+                      'يمكنك طلب رمز جديد بعد $secondsLeft ثانية',
+                      key: const ValueKey<String>('waiting'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 12.r, color: AppTheme.textFaint),
+                    )
+                  : TextButton(
+                      key: const ValueKey<String>('resend'),
+                      onPressed: onResend,
+                      child: Text(
+                        'إعادة إرسال الرمز',
+                        style: TextStyle(
+                          fontSize: 13.r,
+                          fontWeight: FontWeight.bold,
+                          color: MyStyles.c2,
+                        ),
+                      ),
+                    ),
+        ),
+      ],
+    );
   }
 }

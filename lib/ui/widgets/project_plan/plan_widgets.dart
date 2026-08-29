@@ -291,6 +291,45 @@ class StageTile extends StatelessWidget {
   final bool busy;
   final void Function(StageStatus next) onAdvance;
 
+  /// What was said on the last move, when anything was.
+  ///
+  /// Sits under the status rather than beside it: it is the sentence that
+  /// explains the status, and on a record meant to settle arguments it is often
+  /// the only part worth reading — "عاد العمل للتنفيذ لأن العزل غير مكتمل"
+  /// says what "قيد التنفيذ" cannot.
+  Widget _noteLine() {
+    if (stage.note.trim().isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: EdgeInsets.only(top: 8.h),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.sticky_note_2_outlined,
+              size: 14.r, color: AppTheme.accent),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              stage.note,
+              textAlign: TextAlign.right,
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                fontSize: 11.r,
+                color: AppTheme.textPrimary,
+                height: 1.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// The move this viewer can make, as (label, next status), or `null` when it
   /// is the other side's turn.
   ///
@@ -415,6 +454,7 @@ class StageTile extends StatelessWidget {
               ),
             ],
           ),
+          _noteLine(),
           if (action != null || _canReject) ...<Widget>[
             SizedBox(height: 12.h),
             Row(
@@ -484,5 +524,127 @@ class StageTile extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Shown once every stage is approved and paid: the job is over.
+///
+/// This is the app's missing reputation loop. Ratings drive the top-rated page,
+/// the home carousel and every contractor card, yet the only way to leave one
+/// was to navigate to a contractor's profile and find the rating bar — so
+/// almost nobody ever did, and a directory that ranks on rating was ranking on
+/// a number nearly nothing fed.
+///
+/// A finished payment plan is the one moment the app can be certain the work is
+/// done, which makes it the right moment and the only honest one: the project's
+/// own open/closed flag flips when the customer stops taking offers, usually
+/// months before anything is built.
+///
+/// Asked once. Once [ProjectPlan.ratedByCustomer] is set, this becomes a plain
+/// thank-you rather than a prompt that nags forever.
+class PlanCompletionCard extends StatelessWidget {
+  const PlanCompletionCard({
+    Key? key,
+    required this.plan,
+    required this.isCustomer,
+    required this.isContractor,
+    required this.busy,
+    required this.onRate,
+  }) : super(key: key);
+
+  final ProjectPlan plan;
+  final bool isCustomer;
+  final bool isContractor;
+  final bool busy;
+
+  /// Called with 1..5. Wired for whichever participant still owes a rating; a
+  /// guest or an onlooker gets the card with no stars.
+  final ValueChanged<double> onRate;
+
+  /// Whether this viewer still owes the other side a rating.
+  bool get _owesRating =>
+      (isCustomer || isContractor) &&
+      plan.shouldRequestRatingFrom(asCustomer: isCustomer);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!plan.isComplete) return const SizedBox.shrink();
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(14.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.verified_outlined, size: 18.r, color: AppTheme.accent),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  'اكتمل المشروع',
+                  textAlign: TextAlign.right,
+                  style: AppTheme.title.copyWith(fontSize: 14.r),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            _subtitle(),
+            textAlign: TextAlign.right,
+            style: AppTheme.caption.copyWith(height: 1.6),
+          ),
+          if (_owesRating) ...<Widget>[
+            SizedBox(height: 12.h),
+            if (busy)
+              Center(
+                child: SizedBox(
+                  width: 20.r,
+                  height: 20.r,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: AppTheme.accent),
+                ),
+              )
+            else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  // Laid out right-to-left so the first star the eye meets in
+                  // an RTL page is 1, not 5.
+                  for (int star = 5; star >= 1; star--)
+                    IconButton(
+                      tooltip: '$star',
+                      onPressed: () => onRate(star.toDouble()),
+                      icon: Icon(Icons.star_border,
+                          size: 28.r, color: AppTheme.accent),
+                    ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _subtitle() {
+    if (isCustomer) {
+      return plan.ratedByCustomer
+          ? 'شكرًا، تم تسجيل تقييمك لهذا المقاول.'
+          : 'تم سداد كل المراحل. كيف كان أداء المقاول؟ تقييمك يساعد غيرك على '
+              'الاختيار.';
+    }
+    if (isContractor) {
+      return plan.ratedByContractor
+          ? 'شكرًا، تم تسجيل تقييمك لهذا العميل.'
+          : 'تم سداد كل المراحل. كيف كان التعامل مع العميل؟ تقييمك يساعد '
+              'المقاولين الآخرين.';
+    }
+    // A guest or an onlooker: state the fact, ask for nothing.
+    return 'تم اعتماد كل المراحل وسدادها.';
   }
 }

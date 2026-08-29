@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
-import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
-import 'package:real_state/ui/widgets/home/recently_viewed.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 
 /// "الأفضل تَقْيِيمَا" carousel.
@@ -48,7 +44,7 @@ class RatedWorkersCarousel extends StatelessWidget {
         return SizedBox(
           height: _cardHeight,
           child: ListView.separated(
-            reverse: true,
+            // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: HomeStyle.pagePaddingH),
             itemCount: workers.length,

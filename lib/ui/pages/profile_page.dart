@@ -2,25 +2,39 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:real_state/data.dart';
+import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/web_services/users_firestore/Users_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
-import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
+import 'package:real_state/ui/pages/cost_estimator_page.dart';
+import 'package:real_state/ui/pages/bid_defaults_page.dart';
+import 'package:real_state/logic/ideas/ideabooks_store.dart';
+import 'package:real_state/ui/pages/ideabooks_page.dart';
+import 'package:real_state/ui/pages/my_goods_page.dart';
+import 'package:real_state/ui/pages/my_offers_page.dart';
+import 'package:real_state/ui/pages/notification_settings_page.dart';
+import 'package:real_state/ui/pages/saved_contractors_page.dart';
+import 'package:real_state/ui/pages/privacy_policy_page.dart';
+import 'package:real_state/ui/pages/terms_page.dart';
+import 'package:real_state/ui/widgets/support_sheet.dart';
+import 'package:real_state/ui/pages/verification_page.dart';
+import 'package:real_state/ui/widgets/request/verified_badge.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/home/commission_panel.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
+import 'package:real_state/data/models/profile_completeness.dart';
+import 'package:real_state/ui/widgets/profile/completeness_card.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
 import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// "حسابي" - the real profile screen.
 ///
@@ -101,7 +115,10 @@ class _ProfilePageState extends State<ProfilePage> {
 
             return ListView(
               padding: EdgeInsetsDirectional.only(top: 12.h, bottom: 32.h),
-              children: [
+              // Groups arrive in sequence. The header is excluded: it carries
+              // the avatar and the name, and sliding it as well makes the whole
+              // tab look like it is settling twice.
+              children: <Widget>[
                 ProfileHeaderCard(
                   user: user,
                   isGuest: isGuestUser,
@@ -110,15 +127,37 @@ class _ProfilePageState extends State<ProfilePage> {
                   onEditName: _openEditName,
                 ),
                 SizedBox(height: 18.h),
-                if (!_isSignedIn)
-                  ProfileGuestCard(onSignIn: _signOut)
-                else ...[
-                  _buildProfileGroup(user!),
-                  if (_isContractor) _buildWorkGroup(user),
-                  _buildActivityGroup(),
-                ],
-                if (_isContractor) const CommissionPanel(),
-                _buildAccountGroup(),
+                ...<Widget>[
+                  if (!_isSignedIn)
+                    ProfileGuestCard(onSignIn: _signOut)
+                  else ...<Widget>[
+                    // Above everything else on a contractor's own profile:
+                    // the gaps it names are the ones stopping work reaching
+                    // them. Renders nothing for a customer — none of these
+                    // fields do anything for them.
+                    // Above the completeness card: a badge is worth more to a
+                    // contractor than any single profile field.
+                    VerificationStatusCard(
+                      user: user!,
+                      onSubmit: _openVerification,
+                    ),
+                    ProfileCompletenessCard(
+                      user: user,
+                      onFix: _fixProfileGap,
+                    ),
+                    _buildProfileGroup(user),
+                    if (_isContractor) _buildWorkGroup(user),
+                    _buildActivityGroup(),
+                  ],
+                  if (_isContractor) const CommissionPanel(),
+                  _buildAccountGroup(),
+                ].asMap().entries.map(
+                      (MapEntry<int, Widget> e) => EntranceAnimation(
+                        index: e.key,
+                        horizontal: false,
+                        child: e.value,
+                      ),
+                    ),
               ],
             );
           },
@@ -209,6 +248,7 @@ class _ProfilePageState extends State<ProfilePage> {
   // ------------------------------------------------------------------ نشاطي
 
   Widget _buildActivityGroup() {
+    final UserModel? user = _user;
     return ProfileGroup(
       title: 'نشاطي',
       children: [
@@ -218,6 +258,113 @@ class _ProfilePageState extends State<ProfilePage> {
             value: 'سيظهر طلبك للمقاولين',
             icon: Icons.home_repair_service,
             onTap: _openAskService,
+          ),
+        if (!isGuestUser)
+          ProfileTile(
+            title: 'إعدادات الإشعارات',
+            value: 'اختر ما يصلك من تنبيهات',
+            icon: Icons.notifications_none,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const NotificationSettingsPage(),
+              ),
+            ),
+          ),
+        // Open to everyone, including guests: the shortlist is device-local,
+        // and a guest browsing the directory is the person most likely to want
+        // to keep a name before deciding to sign up.
+        ProfileTile(
+          title: 'المفضلة',
+          value: 'المقاولون الذين حفظتهم',
+          icon: Icons.favorite_border,
+          onTap: _openSaved,
+        ),
+        // The books themselves are device-local and a guest can build them —
+        // collecting pictures is what somebody does *before* they are ready to
+        // sign up. This row is not their way in, though: the whole "نشاطي"
+        // group sits behind `_isSignedIn` in `build`, which is a decision that
+        // predates this feature. A guest reaches the same shelf from the badged
+        // icon in معرض الأفكار's app bar, and the services tab's banner leads
+        // there in one tap.
+        AnimatedBuilder(
+          animation: Ideabooks.instance,
+          builder: (BuildContext context, Widget? child) => ProfileTile(
+            title: 'دفاتر أفكاري',
+            value: Ideabooks.instance.isEmpty
+                ? 'احفظ صور الأعمال التي تعجبك'
+                : '${Ideabooks.instance.bookCount} دفتر · '
+                    '${Ideabooks.instance.photoCount} صورة',
+            icon: Icons.collections_bookmark_outlined,
+            onTap: _openIdeabooks,
+          ),
+        ),
+        if (!_isCustomer && !isGuestUser)
+          ProfileTile(
+            title: 'عرضي الافتراضي',
+            value: 'وفّر وقتك عند التقديم على المشاريع',
+            icon: Icons.bolt_outlined,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const BidDefaultsPage(),
+              ),
+            ),
+          ),
+        // A contractor whose yard is full still sat at the top of the
+        // directory and still had to turn people away one call at a time.
+        if (!_isCustomer && !isGuestUser && user != null)
+          ProfileTile(
+            title: 'متاح لاستقبال أعمال',
+            value: user.isAvailable
+                ? 'يظهر ملفك للعملاء كمتاح للعمل'
+                : 'سيظهر للعملاء أنك غير متاح حاليًا',
+            icon: user.isAvailable
+                ? Icons.event_available_outlined
+                : Icons.event_busy_outlined,
+            showChevron: false,
+            busy: _savingAvailability,
+            trailing: Switch(
+              value: user.isAvailable,
+              activeThumbColor: AppTheme.accent,
+              onChanged: _savingAvailability
+                  ? null
+                  : (bool next) => _setAvailability(next),
+            ),
+          ),
+        // The contractor's half of "طلباتي": every offer they have filed, what
+        // they quoted on each, and what the accepted ones add up to. Lives here
+        // rather than as a sixth bottom-nav tab — five is already the limit of
+        // what fits.
+        if (!_isCustomer && !isGuestUser)
+          ProfileTile(
+            title: 'عروضي',
+            value: 'كل العروض التي قدمتها ونتائجها',
+            icon: Icons.local_offer_outlined,
+            onTap: _openMyOffers,
+          ),
+        // حاسبة تكلفة البناء was built, then orphaned: the home-feed banner
+        // that opened it was removed and nothing replaced it, so a finished
+        // screen with a researched rate table became unreachable code. It lives
+        // here rather than back on the feed — that removal was deliberate — and
+        // beside "اطلب خدمة", which is where its answer leads.
+        ProfileTile(
+          title: 'حاسبة تكلفة البناء',
+          value: 'اعرف التكلفة التقريبية قبل أن تطلب',
+          icon: Icons.calculate_outlined,
+          onTap: _openCostEstimator,
+        ),
+        if (!isGuestUser)
+          ProfileTile(
+            title: 'منتجاتي',
+            value: 'أدر منتجاتك وضع علامة مباع',
+            icon: Icons.inventory_2_outlined,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BlocProvider<UsersCubit>.value(
+                  value: usersCubit,
+                  child: const MyGoodsPage(),
+                ),
+              ),
+            ),
           ),
         ProfileTile(
           title: 'إضافه سلعة للبيع',
@@ -247,6 +394,22 @@ class _ProfilePageState extends State<ProfilePage> {
           icon: Icons.block,
           onTap: _openBlockedAccounts,
         ),
+        // Guideline 5.1.1(i) wants the terms and privacy policy reachable from
+        // inside the app, not only on the sign-up screen where they are
+        // accepted. A guest who never signed up, and a user who agreed months
+        // ago, both need a way back to what they are bound by.
+        ProfileTile(
+          title: 'سياسة الخصوصية',
+          value: 'ما نجمعه ولماذا وكيف تحذفه',
+          icon: Icons.privacy_tip_outlined,
+          onTap: _openPrivacyPolicy,
+        ),
+        ProfileTile(
+          title: 'الشروط والأحكام',
+          value: 'اتفاقية استخدام منصة مقاولون',
+          icon: Icons.description_outlined,
+          onTap: _openTerms,
+        ),
         ProfileTile(
           title: isGuestUser ? 'تسجيل الدخول' : 'تسجيل الخروج',
           icon: Icons.power_settings_new,
@@ -268,6 +431,22 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   // ----------------------------------------------------------------- flows
+
+  /// Guests included: a guest's browsing is already covered by the policy, and
+  /// they have analytics and a push token on file like anyone else.
+  void _openPrivacyPolicy() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const PrivacyPolicyPage()),
+    );
+  }
+
+  /// Reachable for guests too, for the same reason as the block list: a guest
+  /// is bound by the agreement from the moment they browse.
+  void _openTerms() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const TermsPage()),
+    );
+  }
 
   /// Reachable for guests too: browsing is possible without an account, so the
   /// block list has to be manageable without one.
@@ -369,14 +548,144 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Future<void> _openAskService() async {
+  Future<void> _openAskService({
+    String? details,
+    num budgetMin = 0,
+    num budgetMax = 0,
+  }) async {
     final UserModel? user = _user;
     if (user == null || isGuestUser) {
       _requireSignIn();
       return;
     }
 
-    await showAskServiceSheet(context, cubit: usersCubit, user: user);
+    await showAskServiceSheet(
+      context,
+      cubit: usersCubit,
+      user: user,
+      initialDetails: details,
+      initialBudgetMin: budgetMin,
+      initialBudgetMax: budgetMax,
+    );
+  }
+
+  /// True while the availability write is in flight, so the switch cannot be
+  /// double-tapped into a state the server never saw.
+  bool _savingAvailability = false;
+
+  Future<void> _setAvailability(bool next) async {
+    setState(() => _savingAvailability = true);
+    final bool ok = await usersCubit.setAvailabilityFromCubit(next);
+    if (!mounted) return;
+    setState(() => _savingAvailability = false);
+    if (!ok) {
+      showAlertToast('تعذر تحديث حالتك، حاول مرة أخرى', context);
+    }
+  }
+
+  /// Sends the contractor straight to whichever sheet closes [gap].
+  ///
+  /// Matched on the gap's own label rather than an index, so reordering the
+  /// weights in `ProfileCompleteness` cannot silently point the button at the
+  /// wrong sheet.
+  void _fixProfileGap(ProfileGap gap) {
+    switch (gap.label) {
+      case 'أضف تخصصاتك':
+        _openServices();
+        return;
+      case 'حدد سعر ساعة العمل':
+        _openHourlyRate();
+        return;
+      case 'اكتب نبذة عنك':
+        _openAboutMe();
+        return;
+      case 'أضف صورة لملفك':
+        _updateProfileImage();
+        return;
+      case 'أضف أعمالًا سابقة':
+        _openProjects();
+        return;
+    }
+  }
+
+  Future<void> _openVerification() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: const VerificationPage(),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _openIdeabooks() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: const IdeabooksPage(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSaved() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: const SavedContractorsPage(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openMyOffers() async {
+    if (isGuestUser) {
+      _requireSignIn();
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: const MyOffersPage(),
+        ),
+      ),
+    );
+  }
+
+  /// Opens the estimator, and turns its answer into a request.
+  ///
+  /// The estimator is free to run — pure arithmetic on the device, no Firestore
+  /// and no Storage — so it stays open to guests and contractors too. Only the
+  /// hand-off into a request needs an account, and `_openAskService` is what
+  /// asks for one.
+  Future<void> _openCostEstimator() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => CostEstimatorPage(
+          onRequestQuote: (BuildCostEstimate estimate, BuildStage stage) {
+            // Leaves the estimator first, so returning from the request sheet
+            // lands back on the profile rather than on a calculator the
+            // customer has finished with.
+            Navigator.of(ctx).pop();
+            _openAskService(
+              details: 'مشروع ${stage.labelAr} بمساحة '
+                  '${estimate.totalArea.round()} م². '
+                  'التكلفة التقديرية من حاسبة مقاولون: '
+                  '${BuildCostCalculator.formatSar(estimate.low)} '
+                  'إلى ${BuildCostCalculator.formatSar(estimate.high)} ريال.',
+              budgetMin: estimate.low.round(),
+              budgetMax: estimate.high.round(),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _openAddGood() async {
@@ -397,15 +706,14 @@ class _ProfilePageState extends State<ProfilePage> {
     await maybeShowCommissionPledge(context, user: user, force: true);
   }
 
+  /// Opens the contact sheet rather than WhatsApp directly.
+  ///
+  /// Launching WhatsApp straight from here made it the app's only support
+  /// path, so a device without WhatsApp had no way to reach anyone at all.
+  /// The sheet publishes the numbers as text — readable, copyable, dialable —
+  /// with WhatsApp as one option among them.
   Future<void> _contactSupport() async {
-    await openExternalUri(
-      context,
-      whatsAppUri(
-        phone: Moderators.phones.first,
-        message: 'مرحبا، أحتاج مساعدة بخصوص تطبيق مقاولون',
-      ),
-      failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
-    );
+    await showSupportSheet(context);
   }
 
   void _requireSignIn() {

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// "دفع العمولة" - commission calculator + payment instructions.
 ///
@@ -35,7 +35,10 @@ class _CommissionPanelState extends State<CommissionPanel> {
       setState(() => commession = 0);
       return;
     }
-    setState(() => commession = amount * 0.01);
+    // The rate is defined once, beside the only number in the app that is a
+    // deal value, so this panel and the commission stated on an accepted offer
+    // can never quietly disagree about what 1% means.
+    setState(() => commession = amount * kMokawlonCommissionRate);
   }
 
   @override

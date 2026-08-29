@@ -2,19 +2,28 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/cupertino.dart'
+    show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/favourites/bid_defaults.dart';
+import 'package:real_state/logic/favourites/saved_contractors.dart';
+import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/styles/motion.dart';
+import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
-import 'package:real_state/ui/pages/home_page.dart';
+import 'package:real_state/ui/pages/splash_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -48,10 +57,29 @@ void main() async {
   // it maps documents to models, and that check has to be synchronous. Loading
   // it late would render a blocked user's card and then remove it.
   await BlockedUsers.instance.load();
+  // Same reason, one step weaker: cards decide whether to draw a filled heart
+  // synchronously as they scroll, so the shortlist has to be in memory before
+  // the first list is built. Cheap — one SharedPreferences read.
+  await SavedContractors.instance.load();
+  await SavedGoods.instance.load();
+  // The inbox filters on these as it maps documents to models, so they have to
+  // be in memory before the first list is built — same constraint as the block
+  // list, same one-read cost.
+  await NotificationPrefs.instance.load();
+  // Only read when the offer sheet opens, but loading it here keeps every
+  // device-local store on one code path and costs one more preferences read.
+  await BidDefaults.instance.load();
+  // Same constraint as the shortlist, one step stronger: every tile in معرض
+  // الأفكار decides whether to draw a filled bookmark while the grid is
+  // scrolling past, and that check has to be synchronous. One preferences read.
+  await Ideabooks.instance.load();
   if (userPhone != null) {
     // Not awaited: this only adds blocks made on the user's *other* devices,
     // and a slow network must not hold up the first frame.
     unawaited(BlockedUsers.instance.syncFromServer(userPhone!));
+    unawaited(SavedContractors.instance.syncFromServer(userPhone!));
+    unawaited(SavedGoods.instance.syncFromServer(userPhone!));
+    unawaited(Ideabooks.instance.syncFromServer(userPhone!));
   }
 
   // Before the first frame, and before sign-in: a push that *launched* the app
@@ -117,8 +145,56 @@ class MyApp extends StatelessWidget {
               navigatorKey: PushService.instance.navigatorKey,
               debugShowCheckedModeBanner: false,
               title: 'مقاولون',
+              // The app is Arabic and right-to-left, and until now it never
+              // said so: with no `locale` and no delegates, `MaterialApp`
+              // falls back to `en_US`, which means `Directionality.of` returns
+              // LTR everywhere. Individual screens had been papering over that
+              // one at a time — around twenty of them wrap their own body in
+              // `Directionality(textDirection: TextDirection.rtl)` — but the
+              // home shell, the feed, browse, requests, chats and the profile
+              // never did, so they laid out mirrored: the bottom bar started
+              // at الرئيسية on the left, every carousel scrolled in from the
+              // wrong edge, and each section's icon and "الكل" button sat on
+              // the side opposite the text they belonged to.
+              //
+              // Declaring it here fixes all of them at once. The screens that
+              // already force RTL are unaffected — a `Directionality` inside
+              // an RTL context is a no-op — so this only moves the ones that
+              // were wrong.
+              //
+              // It also gives `AppPageTransitionsBuilder` the direction it
+              // documents itself as needing, and hands Material's own widgets
+              // (date pickers, text-selection menus, the "no items" strings)
+              // their Arabic translations instead of English ones.
+              locale: const Locale('ar'),
+              supportedLocales: const <Locale>[Locale('ar')],
+              localizationsDelegates: const <LocalizationsDelegate<Object>>[
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
               theme: ThemeData(
-                primarySwatch: Colors.blue,
+                // Was `primarySwatch: Colors.blue`, which is what every
+                // Material widget the app does not style by hand fell back to:
+                // text selection handles and the caret, dialog and date-picker
+                // accents, default progress indicators, switches and radios all
+                // rendered blue inside a green product. Seeding the scheme from
+                // the brand colour is what makes those agree with the rest of
+                // the app without restyling each one.
+                colorScheme: ColorScheme.fromSeed(
+                  seedColor: MyStyles.c2,
+                  primary: MyStyles.c2,
+                ),
+                scaffoldBackgroundColor: Colors.white,
+                // Applies the app's shared-axis transition to every
+                // MaterialPageRoute at once — see [AppPageTransitionsBuilder]
+                // for why iOS is left on the Cupertino builder.
+                pageTransitionsTheme: const PageTransitionsTheme(
+                  builders: <TargetPlatform, PageTransitionsBuilder>{
+                    TargetPlatform.android: AppPageTransitionsBuilder(),
+                    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+                  },
+                ),
               ),
               onGenerateRoute: onRouteGenerate,
             ),
@@ -130,12 +206,11 @@ class MyApp extends StatelessWidget {
 Route onRouteGenerate(RouteSettings settings) {
   switch (settings.name) {
     case '/':
-      return MaterialPageRoute(
-          builder: (ctx) => userPhone == null
-              ? const WelcomePage()
-              : HomePage(
-                  phone: userPhone!,
-                ));
+      // Always the splash, signed in or not. It is what picks between the
+      // welcome screen and the home shell once its beat is over — routing
+      // straight to `HomePage` here is what made a returning user land on the
+      // feed without ever seeing the brand. See [SplashPage].
+      return MaterialPageRoute(builder: (ctx) => const SplashPage());
     case 'customer_login_page':
       return MaterialPageRoute(
         builder: (ctx) => const CustomerLoginPage(),

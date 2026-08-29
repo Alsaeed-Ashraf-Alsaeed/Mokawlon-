@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 class CustomField extends StatelessWidget {
-  CustomField(
+  const CustomField(
       {Key? key,
       required this.controller,
       required this.hint,
@@ -23,20 +23,27 @@ class CustomField extends StatelessWidget {
         this.inputFormatters,
       })
       : super(key: key);
-  String hint;
-  Widget? icon;
-  TextEditingController controller;
-  TextDirection? textDirection;
-  TextAlign? textAlign;
-   String? perText;
-  void Function(String)? onChanged;
-  VoidCallback onTap;
-  TextInputType? keyType;
-  double? width ;
-  double? height ;
-  int? maxLines;
-  int? minLines;
-  bool? enabled = true;
+  final String hint;
+  final Widget? icon;
+  final TextEditingController controller;
+  final TextDirection? textDirection;
+  final TextAlign? textAlign;
+  final String? perText;
+  final void Function(String)? onChanged;
+  final VoidCallback onTap;
+  final TextInputType? keyType;
+  final double? width;
+  final double? height;
+  final int? maxLines;
+  final int? minLines;
+
+  /// Null means enabled, which is what `TextField.enabled` already treats it as.
+  ///
+  /// This carried a `= true` field initializer that could never take effect:
+  /// the `this.enabled` initializing formal runs after it and overwrote the
+  /// default with the passed value, which is null whenever the argument is
+  /// omitted. Behaviour is unchanged — it is the dead initializer that is gone.
+  final bool? enabled;
 
   /// Hard cap enforced by the field itself.
   ///

@@ -8,7 +8,8 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
-import 'package:real_state/data/web_services/users_firestore/Users_firestore.dart';
+import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
@@ -142,10 +143,17 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   ///
   /// Entries with no `actorPhone` — the welcome notice, and anything written
   /// before the field existed — are always kept.
+  ///
+  /// Muted channels are filtered in the same pass, for the same reason: the
+  /// query layer must keep deciding `completed` from what the server returned,
+  /// or an inbox page that is entirely muted would read as the end of the list.
+  /// See [NotificationPrefs] for the honest scope of what muting can promise —
+  /// the row and the banner go, the delivery does not.
   static List<NotificationModel> _visible(List<NotificationModel> items) {
     return items
         .where((NotificationModel n) =>
-            !BlockedUsers.instance.contains(n.actorPhone))
+            !BlockedUsers.instance.contains(n.actorPhone) &&
+            NotificationPrefs.instance.allows(n.type))
         .toList();
   }
 

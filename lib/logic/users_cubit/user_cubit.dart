@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:real_state/data/arabic_text.dart';
+import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/data/models/verification.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -10,16 +13,19 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/good_model.dart';
+import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/project.dart';
 
 import 'package:real_state/data/notifications/notification_events.dart';
-import 'package:real_state/data/web_services/users_firestore/Users_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/firebase_storage.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:path/path.dart';
 import 'package:real_state/shared.dart';
+
+import '../../data.dart';
 
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
@@ -261,12 +267,14 @@ class UsersCubit extends Cubit<UserStates> {
     workersByRating.removeWhere((UserModel w) => contains(w.phone));
     goods.removeWhere((GoodModel g) => contains(g.phone));
     askedServices.removeWhere((AskedService s) => contains(s.customerPhone));
+    ideas.removeWhere((IdeaPhoto i) => contains(i.contractorPhone));
 
     emit(WorkersStates(workers, _completedFor(_workersKey ?? '')));
     emit(WorkersByRatingStates(
         workersByRating: workersByRating, completed: _completedFor(_ratingsKey)));
     emit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
     emitAskedServicesStates();
+    emitIdeasStates();
   }
 
   Future paginateAllWorkersByServiceAndLocation(
@@ -354,6 +362,165 @@ class UsersCubit extends Cubit<UserStates> {
     });
   }
 
+  // ===========================================================================
+  // معرض الأفكار — the inspiration gallery.
+  //
+  // Every contractor on this platform can publish photographs of finished work
+  // ("أعمالي و مشاريعي السابقة"), and until this feed existed those photos were
+  // reachable only by opening that one contractor's profile. A customer who
+  // does not yet know which contractor they want — which is every customer at
+  // the start — never saw a single one of them.
+  //
+  // This walks contractor documents and flattens their `projects` arrays into
+  // one photo feed. It is the cheapest list in the app per item shown: one
+  // billed document yields as many tiles as that contractor has published work.
+  // ===========================================================================
+
+  List<IdeaPhoto> ideas = <IdeaPhoto>[];
+
+  /// Trade the gallery is narrowed to, or `null` for everything.
+  String? ideasTrade;
+
+  /// City the gallery is narrowed to, or `null` / 'الكل' for everywhere.
+  String? ideasCity;
+
+  static const String _ideasKey = 'ideas';
+
+  /// Upper bound on pages fetched in one [paginateIdeas] call while looking for
+  /// contractors who have actually published work.
+  ///
+  /// Load-bearing, and more so than the equivalent on the requests feed: most
+  /// accounts have an empty `projects` array, so a full page of contractors can
+  /// contribute **zero** photos. Without the loop the gallery would open empty
+  /// and unscrollable, with no way to reach the page that has the pictures on
+  /// it; without the bound, a long run of portfolio-less accounts would burn
+  /// reads unattended.
+  static const int _ideasMaxRoundsPerCall = 5;
+
+  /// Which slice of the gallery a filter pair identifies, for the cache key.
+  static String _ideasFilterKey(String? trade, String? city) =>
+      '${trade ?? 'all'}|${city ?? 'all'}';
+
+  /// Normalises the city sentinel to `null`, so 'الكل' and "no filter" are one
+  /// cache key and one query rather than two.
+  static String? _cityOrNull(String? city) {
+    if (city == null) return null;
+    final String trimmed = city.trim();
+    if (trimmed.isEmpty || trimmed == AllCities.cities.first) return null;
+    return trimmed;
+  }
+
+  Future<void> paginateIdeas({
+    String? trade,
+    String? city,
+    bool reset = false,
+    bool keepFilters = true,
+  }) async {
+    // `keepFilters` is what lets a caller say "the same gallery, one more page"
+    // without having to re-state the filters it does not own — the scroll
+    // listener at the bottom of the grid knows nothing about the chips at the
+    // top of it.
+    final String? wantedTrade =
+        keepFilters && trade == null ? ideasTrade : _tradeOrNull(trade);
+    final String? wantedCity =
+        keepFilters && city == null ? ideasCity : _cityOrNull(city);
+
+    final String key = '$_ideasKey|${_ideasFilterKey(wantedTrade, wantedCity)}';
+
+    await _awaitInFlight(key);
+
+    final bool filterChanged = wantedTrade != ideasTrade || wantedCity != ideasCity;
+    final bool wantsFirstPage = reset || filterChanged || ideas.isEmpty;
+
+    // Same filter, recently loaded: serve what is already in memory. See
+    // [paginateAllGoods] for why `!reset` has to be part of this.
+    if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
+      emit(IdeasStates(ideas, _completedFor(key),
+          trade: wantedTrade, city: wantedCity));
+      return;
+    }
+
+    // A new filter reuses the same underlying query, so the list and the
+    // Firestore cursor have to be dropped together.
+    if (wantsFirstPage) ideas = <IdeaPhoto>[];
+    ideasTrade = wantedTrade;
+    ideasCity = wantedCity;
+
+    await _runGuarded(key, () async {
+      try {
+        bool completed = false;
+        bool isFirstRound = wantsFirstPage;
+        int added = 0;
+
+        // Photos already in the list, so a contractor returned twice — which a
+        // cursor cannot rule out when documents are being written underneath
+        // it — does not put the same picture on the grid twice.
+        final Set<String> seen =
+            ideas.map((IdeaPhoto photo) => photo.id).toSet();
+
+        for (int round = 0;
+            round < _ideasMaxRoundsPerCall && added == 0;
+            round++) {
+          final QueryPage page = await usersFirestore.paginateIdeaContractors(
+            reset: isFirstRound,
+            service: wantedTrade,
+            location: wantedCity,
+          );
+          isFirstRound = false;
+
+          for (final DocumentSnapshot doc in page.docs) {
+            final UserModel contractor =
+                UserModel.fromJson(doc.data() as Map);
+            if (BlockedUsers.instance.contains(contractor.phone)) continue;
+
+            for (final IdeaPhoto photo
+                in IdeaPhoto.fromContractor(contractor)) {
+              if (!seen.add(photo.id)) continue;
+              ideas.add(photo);
+              added++;
+            }
+          }
+
+          // Checked after the rows are taken, so the last page's contents are
+          // never dropped on the way out.
+          if (page.exhausted) {
+            completed = true;
+            break;
+          }
+        }
+
+        _markLoaded(key, completed: completed);
+        emit(IdeasStates(ideas, completed,
+            trade: wantedTrade, city: wantedCity));
+      } catch (e, s) {
+        _logError('paginateIdeas', e, s);
+        // Do not cache a failure: the retry row must hit the network again.
+        _loadedAt.remove(key);
+        emit(IdeasStates(ideas, true,
+            error: _describeError(e), trade: wantedTrade, city: wantedCity));
+      }
+    });
+  }
+
+  /// Re-emits the gallery without querying.
+  ///
+  /// Same purpose as [emitAskedServicesStates]: a screen that opens onto a list
+  /// already in memory needs a state on the wire, and calling the paginator to
+  /// get one would fetch the *next* page and bill for it.
+  void emitIdeasStates() {
+    emit(IdeasStates(
+      ideas,
+      _completedFor('$_ideasKey|${_ideasFilterKey(ideasTrade, ideasCity)}'),
+      trade: ideasTrade,
+      city: ideasCity,
+    ));
+  }
+
+  static String? _tradeOrNull(String? trade) {
+    final String trimmed = (trade ?? '').trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
   /// Which slice of the requests is currently loaded (الكل / المفتوحة /
   /// المغلقة). Contractors browse المفتوحة by default — the whole point of the
   /// open/closed flag is that they stop calling customers who already hired
@@ -371,16 +538,46 @@ class UsersCubit extends Cubit<UserStates> {
   /// unattended.
   static const int _askedServicesMaxRoundsPerCall = 4;
 
+  /// Trades the contractor's work feed is currently narrowed to.
+  ///
+  /// Empty means "everything", which is what a customer and a signed-out
+  /// browser always get. A contractor turning on "تناسب خدماتي" puts their own
+  /// services in here.
+  ///
+  /// The match runs on the client, in the same pass as the blocked-author
+  /// filter, rather than as an `array-contains-any` on the query. Three
+  /// reasons, in order of weight: the query already carries an `orderBy` and a
+  /// cursor, so adding an array clause needs a new composite index — and a
+  /// missing index has already taken a whole tab of this app down for every
+  /// user; `array-contains-any` caps at 30 values and cannot express
+  /// "uncategorised requests match everyone", which is the rule that keeps the
+  /// back catalogue visible; and the pages are being read and paid for either
+  /// way, so filtering them here costs nothing extra.
+  List<String> askedServicesTrades = <String>[];
+
+  /// Which slice of the feed a set of trades identifies, for the cache key.
+  /// Sorted, so selecting the same trades in a different order is the same
+  /// slice and does not re-bill a full re-read.
+  static String _tradesKey(List<String> trades) {
+    if (trades.isEmpty) return 'all';
+    final List<String> sorted = List<String>.from(trades)..sort();
+    return sorted.join(',');
+  }
+
   Future paginateAllAskedServices({
     AskedServiceFilter? filter,
+    List<String>? trades,
     bool reset = false,
   }) async {
     final AskedServiceFilter wanted = filter ?? askedServicesFilter;
-    final String key = '$_askedServicesKey|${wanted.name}';
+    final List<String> wantedTrades = trades ?? askedServicesTrades;
+    final String key =
+        '$_askedServicesKey|${wanted.name}|${_tradesKey(wantedTrades)}';
 
     await _awaitInFlight(key);
 
-    final bool filterChanged = wanted != askedServicesFilter;
+    final bool filterChanged = wanted != askedServicesFilter ||
+        _tradesKey(wantedTrades) != _tradesKey(askedServicesTrades);
     final bool wantsFirstPage = reset || filterChanged || askedServices.isEmpty;
 
     // Same filter, recently loaded: serve what is already in memory.
@@ -396,6 +593,7 @@ class UsersCubit extends Cubit<UserStates> {
     // cursor would skip straight past the newest matching requests.
     if (wantsFirstPage) askedServices = [];
     askedServicesFilter = wanted;
+    askedServicesTrades = wantedTrades;
 
     await _runGuarded(key, () async {
       try {
@@ -416,7 +614,14 @@ class UsersCubit extends Cubit<UserStates> {
           final List<AskedService> visible = page.docs
               .map((e) => AskedService.fromJson(e.data() as Map))
               .where((AskedService service) =>
-                  !BlockedUsers.instance.contains(service.customerPhone))
+                  !BlockedUsers.instance.contains(service.customerPhone) &&
+                  // Uncategorised requests match everyone — see
+                  // [AskedService.matchesServices]. The round loop below keeps
+                  // pulling while nothing survives this, so narrowing the feed
+                  // to one trade cannot leave the contractor staring at an
+                  // empty list while matching requests sit on the next page.
+                  (wantedTrades.isEmpty ||
+                      service.matchesServices(wantedTrades)))
               .toList();
 
           askedServices.addAll(visible);
@@ -610,19 +815,96 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
-  /// Files the signed-in contractor's application for [askedService].
+  /// Asks one named contractor to quote on one of this customer's projects.
   ///
-  /// Throws on failure so the caller can keep its "تم إرسال طلبك" toast behind
+  /// Deduplicated in `shared_preferences`, exactly like
+  /// [registerAskedServiceView]: one invite per project per contractor, ever,
+  /// from this device. Without that the button is a "poke" — a customer who
+  /// taps it three times sends three pushes, and the contractor learns to
+  /// ignore the one notification that means somebody actually chose them.
+  ///
+  /// No new collection, no rules, no deletion cascade: the whole feature is one
+  /// notification write plus a local flag.
+  ///
+  /// Returns `false` when this contractor has already been invited to this
+  /// project, so the caller can say so rather than reporting a send that did
+  /// not happen.
+  Future<bool> inviteContractorToBid({
+    required AskedService askedService,
+    required String contractorPhone,
+  }) async {
+    if (contractorPhone.isEmpty) return false;
+    if (contractorPhone == askedService.customerPhone) return false;
+
+    final String key = 'invited|${askedService.date}|$contractorPhone';
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(key) == true) return false;
+
+    await _notifications.createEvent(
+      recipientPhone: contractorPhone,
+      event: NotificationEvents.invitedToBid(
+        customerName: askedService.customerName,
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+        projectSummary: askedService.serviceDetails,
+        location: askedService.location,
+      ),
+    );
+
+    // Flagged only after the write landed, so a failed send can be retried.
+    await prefs.setBool(key, true);
+    return true;
+  }
+
+  /// Whether this device has already invited [contractorPhone] to [serviceDate].
+  Future<bool> hasInvited({
+    required String serviceDate,
+    required String contractorPhone,
+  }) async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('invited|$serviceDate|$contractorPhone') == true;
+  }
+
+  /// A one-line version of a project's details, for a card in "عروضي".
+  static String _excerpt(String raw, {int max = 120}) {
+    final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (trimmed.length <= max) return trimmed;
+    return '${trimmed.substring(0, max)}...';
+  }
+
+  /// Files the signed-in contractor's offer for [askedService].
+  ///
+  /// Throws on failure so the caller can keep its "تم إرسال عرضك" toast behind
   /// a completed write; the local counter is only bumped for a genuinely new
   /// application, matching what the batch did on the server.
+  ///
+  /// The quote arguments all default to "not stated", so an offer carrying only
+  /// a message stays a legal offer — see [ServiceApplication] for why an
+  /// unpriced bid is a first-class case rather than an incomplete one.
   Future<void> applyToAskedServiceFromCubit({
     required AskedService askedService,
     required String message,
+    num price = 0,
+    int durationDays = 0,
+    QuoteMaterials materials = QuoteMaterials.unspecified,
+    int validDays = 0,
   }) async {
     final UserModel? me = currentUserModel;
     if (me == null) {
       throw StateError('No signed-in user: applying requires an account.');
     }
+
+    // Clamped here as well as in the form and in `firestore.rules`. This is the
+    // last place the values are ordinary Dart before they become a document
+    // other people price decisions against, and a negative or absurd figure
+    // must never reach the customer's comparison bar.
+    final num safePrice =
+        (!price.isFinite || price <= 0) ? 0 : (price > kMaxQuotePrice ? kMaxQuotePrice : price);
+    final int safeDuration = durationDays <= 0
+        ? 0
+        : (durationDays > kMaxQuoteDurationDays
+            ? kMaxQuoteDurationDays
+            : durationDays);
 
     final ServiceApplication application = ServiceApplication(
       contractorPhone: me.phone,
@@ -630,6 +912,20 @@ class UsersCubit extends Cubit<UserStates> {
       contractorImageUrl: me.imageUrl,
       message: message.trim(),
       date: DateTime.now().toString(),
+      price: safePrice,
+      durationDays: safeDuration,
+      materials: materials,
+      validDays: validDays <= 0
+          ? 0
+          : (validDays > kMaxQuoteDurationDays
+              ? kMaxQuoteDurationDays
+              : validDays),
+      // Copied onto the offer so "عروضي" can render it without reading the
+      // parent request back. Excerpted, because the full details can run to
+      // 4000 characters and this is one line on a card.
+      projectSummary: _excerpt(askedService.serviceDetails),
+      projectLocation: askedService.location,
+      customerName: askedService.customerName,
     );
 
     final bool isNew = await usersFirestore.applyToAskedService(
@@ -664,9 +960,189 @@ class UsersCubit extends Cubit<UserStates> {
           contractorPhone: me.phone,
           customerPhone: askedService.customerPhone,
           serviceDate: askedService.date,
+          price: safePrice,
         ),
       );
     }
+  }
+
+  // ===========================================================================
+  // "عروضي" — every offer the signed-in contractor has filed.
+  //
+  // The mirror of "طلباتي". A customer could always see their own projects;
+  // a contractor who had bid on ten of them had no list at all and had to
+  // remember which ones, then find each by scrolling the feed. With a price on
+  // every offer that is money they cannot track.
+  //
+  // Fed by a `collectionGroup` query with its own cursor, and rendered entirely
+  // from the offer documents — the project excerpt is denormalised onto them,
+  // so drawing the list costs exactly the pages it reads and not one read more.
+  // ===========================================================================
+
+  List<MyOffer> myOffers = <MyOffer>[];
+
+  OfferFilter myOffersFilter = OfferFilter.all;
+
+  static const String _myOffersKey = 'myOffers';
+
+  /// The pipeline figures for whatever is currently loaded.
+  OffersSummary get myOffersSummary => OffersSummary.of(myOffers);
+
+  /// Rebuilds a [MyOffer] from a document and the path it was found at.
+  ///
+  /// The parent ids are the only place the project's identity survives a
+  /// collection group query, and reading them costs nothing. A document whose
+  /// path is not the expected depth is skipped rather than guessed at — it is
+  /// not an offer on a project, whatever else it is.
+  static MyOffer? _offerFrom(DocumentSnapshot doc) {
+    final data = doc.data();
+    if (data is! Map) return null;
+
+    // .../users/{customerPhone}/askedServices/{serviceDate}/applications/{id}
+    final DocumentReference? serviceRef = doc.reference.parent.parent;
+    final DocumentReference? customerRef = serviceRef?.parent.parent;
+    if (serviceRef == null || customerRef == null) return null;
+
+    return MyOffer(
+      application:
+          ServiceApplication.fromJson(Map<String, dynamic>.from(data)),
+      customerPhone: customerRef.id,
+      serviceDate: serviceRef.id,
+    );
+  }
+
+  Future<void> paginateMyOffers({
+    OfferFilter? filter,
+    bool reset = false,
+  }) async {
+    final OfferFilter wanted = filter ?? myOffersFilter;
+    final String key = '$_myOffersKey|${wanted.name}';
+
+    await _awaitInFlight(key);
+
+    final bool filterChanged = wanted != myOffersFilter;
+    final bool wantsFirstPage = reset || filterChanged || myOffers.isEmpty;
+
+    if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
+      myOffersFilter = wanted;
+      emit(MyOffers(myOffers, _completedFor(key), filter: wanted));
+      return;
+    }
+
+    if (wantsFirstPage) myOffers = <MyOffer>[];
+    myOffersFilter = wanted;
+
+    final String me = phone;
+    if (me.isEmpty) {
+      // A guest has no offers, and asking for them would throw in the data
+      // layer. Terminal, so the footer settles instead of spinning.
+      _markLoaded(key, completed: true);
+      emit(MyOffers(myOffers, true, filter: wanted));
+      return;
+    }
+
+    await _runGuarded(key, () async {
+      try {
+        bool completed = false;
+        bool isFirstRound = wantsFirstPage;
+        int added = 0;
+
+        // Same round loop as the request feed: the status filter runs on the
+        // client, so a whole page can contribute nothing and the caller must
+        // not read that as the end of the list.
+        for (int round = 0;
+            round < _askedServicesMaxRoundsPerCall && added == 0;
+            round++) {
+          final QueryPage page = await usersFirestore.paginateMyOffers(
+            contractorPhone: me,
+            reset: isFirstRound,
+          );
+          isFirstRound = false;
+
+          final List<MyOffer> visible = <MyOffer>[];
+          for (final DocumentSnapshot doc in page.docs) {
+            final MyOffer? offer = _offerFrom(doc);
+            if (offer == null) continue;
+            // An offer on a project posted by somebody this contractor has
+            // blocked stays hidden here too, matching every other listing.
+            if (BlockedUsers.instance.contains(offer.customerPhone)) continue;
+            if (!wanted.matches(offer.application)) continue;
+            visible.add(offer);
+          }
+
+          myOffers.addAll(visible);
+          added += visible.length;
+
+          if (page.exhausted) {
+            completed = true;
+            break;
+          }
+        }
+
+        _markLoaded(key, completed: completed);
+        emit(MyOffers(myOffers, completed, filter: wanted));
+      } catch (e, s) {
+        _logError('paginateMyOffers', e, s);
+        _loadedAt.remove(key);
+        emit(MyOffers(myOffers, true,
+            error: _describeError(e), filter: wanted));
+      }
+    });
+  }
+
+  /// The project one of this contractor's offers was filed on. One read.
+  ///
+  /// `null` when the customer has since deleted it, which the caller reports as
+  /// "لم يعد هذا المشروع متاحا" rather than as a failure.
+  Future<AskedService?> loadOfferProject(MyOffer offer) {
+    return usersFirestore.fetchAskedService(
+      customerPhone: offer.customerPhone,
+      serviceDate: offer.serviceDate,
+    );
+  }
+
+  /// Takes the signed-in contractor's offer off the table.
+  ///
+  /// A status change, never a delete: deleting would make the offer disappear
+  /// from under a customer who was midway through comparing it, and
+  /// `applicationsCount` may only ever step forward under `firestore.rules`,
+  /// so nothing could decrement it honestly anyway.
+  ///
+  /// Refuses once the offer has been accepted. Walking away from work you have
+  /// been awarded is a conversation in the chat that acceptance opened, not a
+  /// silent status flip the customer finds out about by refreshing.
+  ///
+  /// Throws on failure so the caller keeps its success toast behind a completed
+  /// write.
+  Future<void> withdrawOfferFromCubit(MyOffer offer) async {
+    final ServiceApplication application = offer.application;
+    if (!application.canWithdraw) {
+      throw StateError('Only a pending offer can be withdrawn.');
+    }
+
+    await usersFirestore.setApplicationStatus(
+      customerPhone: offer.customerPhone,
+      serviceDate: offer.serviceDate,
+      contractorPhone: application.contractorPhone,
+      status: ServiceApplicationStatus.withdrawn,
+    );
+
+    // Mutated only after the server write landed.
+    application.status = ServiceApplicationStatus.withdrawn;
+    emit(MyOffers(myOffers, _completedFor('$_myOffersKey|${myOffersFilter.name}'),
+        filter: myOffersFilter));
+
+    // The customer may have been about to accept this price. Best-effort, and
+    // never allowed to report the withdrawal itself as failed.
+    await _notify(
+      recipient: offer.customerPhone,
+      event: NotificationEvents.offerWithdrawn(
+        contractorName: application.contractorName,
+        contractorPhone: application.contractorPhone,
+        customerPhone: offer.customerPhone,
+        serviceDate: offer.serviceDate,
+      ),
+    );
   }
 
   /// Counts this user's first view of [askedService].
@@ -767,7 +1243,12 @@ class UsersCubit extends Cubit<UserStates> {
     await usersFirestore.updateName(
         name: name, phone: phone, wasCustomer: currentUserModel!.wasCustomer);
     currentUserModel!.name = name;
-    showDoneToast('تم تعديل الأسم', context);
+    // `context.mounted`, not a `mounted` field: this is a cubit, so there is no
+    // State lifecycle to check. The context belongs to whichever screen called
+    // in, and that screen can be popped while the Firestore write is in flight
+    // — showing a toast through a defunct element throws. The state emit below
+    // is the part that must always happen; the toast is courtesy.
+    if (context.mounted) showDoneToast('تم تعديل الأسم', context);
     emit(UserDataStates(
       userModel: currentUserModel!,
     ));
@@ -819,7 +1300,7 @@ class UsersCubit extends Cubit<UserStates> {
     goods.sort(
       (a, b) => b.date.compareTo(a.date),
     );
-    showDoneToast('تم إضافة منتج جديد', context);
+    if (context.mounted) showDoneToast('تم إضافة منتج جديد', context);
     emit(UserGoodsStates(goods: goods, completed: false));
   }
 
@@ -835,7 +1316,7 @@ class UsersCubit extends Cubit<UserStates> {
       {required String rate, required BuildContext context}) async {
     await usersFirestore.updateUserHourRate(rate: rate, phone: _currentPhone);
     currentUserModel!.hourlyRate = rate;
-    showDoneToast('تم تعديل سعر ساعه العمل', context);
+    if (context.mounted) showDoneToast('تم تعديل سعر ساعه العمل', context);
     emit(UserDataStates(
       userModel: currentUserModel!,
     ));
@@ -844,7 +1325,7 @@ class UsersCubit extends Cubit<UserStates> {
   Future updateUserAboutMe(String aboutMe, context) async {
     await usersFirestore.updateAboutMe(aboutMe);
     currentUserModel!.aboutMe = aboutMe;
-    showDoneToast('تم إضافه نبذه', context);
+    if (context.mounted) showDoneToast('تم إضافه نبذه', context);
     emit(UserDataStates(
       userModel: currentUserModel!,
     ));
@@ -860,7 +1341,201 @@ class UsersCubit extends Cubit<UserStates> {
     required RateModel rateModel,
   }) async {
     await usersFirestore.addRating(
-        workerToBeRated: workerToBeRated, rateModel: rateModel);
+        workerPhone: workerToBeRated.phone, rateModel: rateModel);
+  }
+
+  /// Rates a contractor by phone, with no user document in hand.
+  ///
+  /// What the completion prompt on a finished payment plan calls: it knows the
+  /// contractor's phone and nothing else, and fetching their whole profile just
+  /// to pass `.phone` back down would be a read spent on nothing.
+  Future<void> rateContractorFromCubit({
+    required String contractorPhone,
+    required double rate,
+  }) async {
+    final String me = phone;
+    if (me.isEmpty) {
+      throw StateError('Rating requires a signed-in user.');
+    }
+    await usersFirestore.addRating(
+      workerPhone: contractorPhone,
+      rateModel: RateModel(
+        rateAdderPhone: me,
+        date: DateTime.now().toString(),
+        rate: rate,
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // "منتجاتي" — the seller's own listings.
+  //
+  // Sellers could add a listing and could delete one if they happened to scroll
+  // past it in the public feed, but had no list of their own — the same gap
+  // contractors had with their offers. Marking something sold was impossible
+  // for the same reason.
+  // ===========================================================================
+
+  List<GoodModel> myGoods = <GoodModel>[];
+
+  static const String _myGoodsKey = 'myGoods';
+
+  Future<void> paginateMyGoods({bool reset = false}) async {
+    final String me = phone;
+    if (me.isEmpty) {
+      emit(MyGoods(myGoods, true));
+      return;
+    }
+
+    const String key = _myGoodsKey;
+    await _awaitInFlight(key);
+
+    final bool wantsFirstPage = reset || myGoods.isEmpty;
+    if (wantsFirstPage && !reset && _isFresh(key)) {
+      emit(MyGoods(myGoods, _completedFor(key)));
+      return;
+    }
+    if (wantsFirstPage) myGoods = <GoodModel>[];
+
+    await _runGuarded(key, () async {
+      try {
+        final QueryPage page = await usersFirestore.paginateMyGoods(
+          ownerPhone: me,
+          reset: wantsFirstPage,
+        );
+        myGoods.addAll(page.docs
+            .map((e) => GoodModel.fromJson(e.data() as Map))
+            .toList());
+
+        _markLoaded(key, completed: page.exhausted);
+        emit(MyGoods(myGoods, page.exhausted));
+      } catch (e, s) {
+        _logError('paginateMyGoods', e, s);
+        _loadedAt.remove(key);
+        emit(MyGoods(myGoods, true, error: _describeError(e)));
+      }
+    });
+  }
+
+  /// Marks one of the signed-in seller's listings sold, or relists it.
+  ///
+  /// Mutates the local copies only after the write lands, and mirrors onto the
+  /// public feed's copy too — otherwise the browse tab keeps showing an item as
+  /// available until it refetches.
+  Future<bool> setGoodAvailabilityFromCubit({
+    required GoodModel good,
+    required bool isAvailable,
+  }) async {
+    final String me = phone;
+    if (me.isEmpty || good.phone != me) return false;
+    if (good.isAvailable == isAvailable) return true;
+
+    try {
+      await usersFirestore.setGoodAvailability(
+        ownerPhone: me,
+        goodDate: good.date,
+        isAvailable: isAvailable,
+      );
+    } catch (e, s) {
+      _logError('setGoodAvailabilityFromCubit', e, s);
+      return false;
+    }
+
+    good.isAvailable = isAvailable;
+    for (final GoodModel loaded in <GoodModel>[...goods, ...myGoods]) {
+      if (loaded.phone == good.phone && loaded.date == good.date) {
+        loaded.isAvailable = isAvailable;
+      }
+    }
+    emit(MyGoods(myGoods, _completedFor(_myGoodsKey)));
+    emitWorkerGoodsStates();
+    return true;
+  }
+
+  /// Submits the signed-in contractor's documents for verification.
+  ///
+  /// Returns the problem to show, or `null` on success. The number's shape is
+  /// checked here so an obvious typo never costs a round trip — and again in
+  /// the Cloud Function, because a client-side check is a convenience, never a
+  /// guarantee.
+  Future<String?> submitVerificationFromCubit({
+    required VerificationDocument document,
+    required String documentNumber,
+    File? documentPhoto,
+  }) async {
+    final UserModel? me = currentUserModel;
+    if (me == null || me.wasCustomer) return 'التوثيق متاح للمقاولين فقط';
+
+    final String? problem =
+        VerificationRules.describeProblem(documentNumber, document);
+    if (problem != null) return problem;
+
+    // Uploaded before the request is written, so the trigger never fires on a
+    // document that is still uploading. A failed upload is reported rather than
+    // silently filing a claim with no evidence behind it.
+    String documentPath = '';
+    if (documentPhoto != null) {
+      try {
+        documentPath = await storage.uploadVerificationDocument(
+          file: documentPhoto,
+          contractorPhone: me.phone,
+        );
+      } catch (e, s) {
+        _logError('submitVerificationFromCubit upload', e, s);
+        return 'تعذر رفع صورة الوثيقة، حاول مرة أخرى';
+      }
+    }
+
+    try {
+      await usersFirestore.submitVerification(VerificationRequest(
+        contractorPhone: me.phone,
+        contractorName: me.name,
+        document: document,
+        documentNumber: VerificationRules.normalise(documentNumber),
+        submittedAt: DateTime.now().toString(),
+        documentPath: documentPath,
+      ));
+    } catch (e, s) {
+      _logError('submitVerificationFromCubit', e, s);
+      return 'تعذر إرسال الطلب، حاول مرة أخرى';
+    }
+
+    // Mirrored locally so the card updates at once. The authoritative value is
+    // whatever the trigger writes; this is only the optimistic half, and it is
+    // never sent back to Firestore — `UserModel.toJson` omits it.
+    me.verificationStatus = VerificationStatus.pending;
+    me.verificationNote = 'تم استلام طلبك وهو قيد المراجعة';
+    emit(UserDataStates(userModel: me));
+    return null;
+  }
+
+  /// Marks the signed-in contractor as taking on work, or not.
+  ///
+  /// Mutates the local model only after the write lands, so a failed call
+  /// cannot leave the profile showing a state the server never accepted.
+  Future<bool> setAvailabilityFromCubit(bool isAvailable) async {
+    final UserModel? me = currentUserModel;
+    if (me == null || me.wasCustomer) return false;
+    if (me.isAvailable == isAvailable) return true;
+
+    try {
+      await usersFirestore.setAvailability(
+        contractorPhone: me.phone,
+        isAvailable: isAvailable,
+      );
+    } catch (e, s) {
+      _logError('setAvailabilityFromCubit', e, s);
+      return false;
+    }
+
+    me.isAvailable = isAvailable;
+    // Mirror onto any copy of this contractor already sitting in a loaded list,
+    // so the directory does not keep showing the old badge until it refetches.
+    for (final UserModel loaded in <UserModel>[...workers, ...workersByRating]) {
+      if (loaded.phone == me.phone) loaded.isAvailable = isAvailable;
+    }
+    emit(UserDataStates(userModel: me));
+    return true;
   }
 
   Future addNewProject({
@@ -878,9 +1553,41 @@ class UsersCubit extends Cubit<UserStates> {
     ));
   }
 
+  /// Whether this customer already has an open project with the same text.
+  ///
+  /// A double-tap on "أنشر طلبك", or a customer who forgot they posted last
+  /// week, produces two live projects that then collect two split sets of
+  /// offers — and every contractor who bids on both has wasted an evening. The
+  /// check runs over the projects already loaded, so it costs nothing and
+  /// simply does not fire when "طلباتي" has not been opened.
+  ///
+  /// Compared on folded, whitespace-collapsed text: a retyped duplicate is
+  /// rarely byte-identical.
+  bool hasSimilarOpenRequest(String details) {
+    final String needle = normalizeArabic(
+        details.trim().replaceAll(RegExp(r'\s+'), ' '));
+    if (needle.isEmpty) return false;
+
+    for (final AskedService existing in myAskedServices) {
+      if (!existing.isOpen) continue;
+      final String other = normalizeArabic(
+          existing.serviceDetails.trim().replaceAll(RegExp(r'\s+'), ' '));
+      if (other == needle) return true;
+    }
+    return false;
+  }
+
   Future uploadAskedService(
       AskedService askedService, BuildContext context) async {
     await usersFirestore.addAskedService(askedService);
+    // Telling matching contractors is the `onAskedServiceCreated` Cloud
+    // Function's job, triggered by the write above. It used to happen here, and
+    // the customer paid for it: up to five queries and twenty-five writes on
+    // their device before they could put their phone down. Moving it server-side
+    // took the app's most expensive user action off the critical path entirely.
+    //
+    // Deliberately not a fallback. Doing it in both places would notify every
+    // matching contractor twice.
     askedServices.add(askedService);
     askedServices.sort(
       (b, a) => a.date.compareTo(b.date),
@@ -889,7 +1596,7 @@ class UsersCubit extends Cubit<UserStates> {
     // be mirrored into it too or the customer publishes and sees nothing.
     myAskedServices.add(askedService);
     myAskedServices.sort((b, a) => a.date.compareTo(b.date));
-    showDoneToast('تم نشر الطلب', context);
+    if (context.mounted) showDoneToast('تم نشر الطلب', context);
 
     emit(CustomersAskedServices(askedServices, false,
         filter: askedServicesFilter));
@@ -903,7 +1610,15 @@ class UsersCubit extends Cubit<UserStates> {
   /// try/catch anywhere on the chain, and the `firstWhere` below threw
   /// `StateError` whenever the edited request was not in the loaded page — an
   /// unhandled async error nobody ever saw.
-  Future<bool> editAskedSeriveDetails(askedServiceDate, newDeatils) async {
+  ///
+  /// [images] follows the same nullable contract as the Firestore call it wraps:
+  /// `null` leaves the stored photos untouched, a list — including an empty one
+  /// — replaces them.
+  Future<bool> editAskedSeriveDetails(
+    askedServiceDate,
+    newDeatils, {
+    List<String>? images,
+  }) async {
     final UserModel? me = currentUserModel;
     if (me == null) return false;
     try {
@@ -911,12 +1626,21 @@ class UsersCubit extends Cubit<UserStates> {
         me.phone,
         askedServiceDate,
         newDeatils,
+        images: images,
       );
       for (final AskedService s in <AskedService>[
         ...askedServices,
         ...myAskedServices,
       ]) {
-        if (s.date == askedServiceDate) s.serviceDetails = newDeatils;
+        if (s.date == askedServiceDate) {
+          s.serviceDetails = newDeatils;
+          // Reassigned through the same cap the constructor applies, so an
+          // edit cannot put a longer list in front of the UI than a create
+          // could.
+          if (images != null) {
+            s.images = <String>[...images.take(kMaxRequestImages)];
+          }
+        }
       }
       emit(CustomersAskedServices(askedServices, false,
           filter: askedServicesFilter));

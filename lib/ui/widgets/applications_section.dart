@@ -4,22 +4,35 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
+import '../../data/models/my_offer.dart';
+import '../../data/models/quote_comparison.dart';
 import '../../data/models/service_application_model.dart';
 import '../../data/web_services/users_firestore/chat_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
+import '../../logic/favourites/bid_defaults.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart';
+import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../pages/chat_room_page.dart';
 import '../pages/each_worker_page.dart';
+import 'home/animations.dart';
 import 'home/remote_image.dart';
 import 'project_plan/plan_entry_card.dart';
+import 'project_plan/plan_widgets.dart';
+import 'quotes/quote_form.dart';
+import 'quotes/quote_summary_bar.dart';
+import '../../data/models/content_report_model.dart';
+import 'moderation/moderation_menu.dart';
+import 'quotes/quote_widgets.dart';
+import 'request/budget_chip.dart';
 
 /// The apply / review / approve loop on a service request.
 ///
-/// Contractor side: one application per request, with a message.
-/// Customer side: the list of applicants, each linking to their profile, and an
-/// approve action that opens a chat between the two.
+/// Contractor side: one offer per request — a message, and a quote (price,
+/// duration, who supplies the materials).
+/// Customer side: the offers on their project, comparable against each other,
+/// and an approve action that opens a chat between the two.
 ///
 /// The customer's phone is deliberately never surfaced here — contact happens
 /// through the chat that approval creates, so posting a request does not mean
@@ -42,11 +55,24 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// animating out, and the TextField still depending on it asserted
   /// `_dependents.isEmpty`.
   final TextEditingController _messageController = TextEditingController();
+  final TextEditingController _priceController = TextEditingController();
+  final TextEditingController _durationController = TextEditingController();
+  final TextEditingController _validityController = TextEditingController();
+
+  /// The materials answer currently selected in the apply sheet. Lives on the
+  /// State for the same reason the controllers do: the sheet is rebuilt by a
+  /// `StatefulBuilder` and must not own anything that has to survive it.
+  QuoteMaterials _materials = QuoteMaterials.unspecified;
 
   List<ServiceApplication> _applications = <ServiceApplication>[];
   ServiceApplication? _mine;
   bool _loading = true;
   String? _error;
+
+  /// How the customer is ordering the offers. Newest-first by default: a
+  /// customer opening their project wants to see what has just arrived, not to
+  /// find the list silently re-ranked.
+  QuoteSort _sort = QuoteSort.newest;
 
   bool get _isOwner =>
       !isGuestUser && widget.askedService.customerPhone == userPhone;
@@ -61,6 +87,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   ///
   /// Read off the list this widget has already fetched — deciding whether to
   /// offer the payment schedule costs no extra Firestore reads.
+  /// A one-line label for the project these chats are about, so a customer
+  /// running three villas can tell their conversations apart.
+  String get _projectLabel {
+    final String raw =
+        widget.askedService.serviceDetails.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return raw.length <= 80 ? raw : '${raw.substring(0, 80)}...';
+  }
+
+  /// Whether the customer stated a budget worth measuring offers against.
+  bool get askedServiceHasBudget => widget.askedService.hasBudget;
+
   ServiceApplication? get _approvedApplication {
     for (final ServiceApplication application in _applications) {
       if (application.isApproved) return application;
@@ -116,12 +153,31 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   @override
   void dispose() {
     _messageController.dispose();
+    _priceController.dispose();
+    _durationController.dispose();
+    _validityController.dispose();
     super.dispose();
   }
 
   Future<void> _openApplySheet() async {
-    _messageController.text = _mine?.message ?? '';
+    // Re-editing an offer opens on what was sent, not on a blank form: a
+    // contractor nudging their price down by 5% should not have to retype the
+    // whole thing, and a cleared field would look like a withdrawn quote.
+    // A new offer opens on the contractor's standing answers; an edit opens on
+    // what was actually sent, which must never be overwritten by a default.
+    final BidDefaults defaults = BidDefaults.instance;
+    _messageController.text = _mine?.message ?? defaults.message;
+    _priceController.text =
+        (_mine != null && _mine!.hasPrice) ? _mine!.price.round().toString() : '';
+    _durationController.text =
+        (_mine != null && _mine!.hasDuration) ? _mine!.durationDays.toString() : '';
+    _validityController.text = _mine != null
+        ? (_mine!.validDays > 0 ? _mine!.validDays.toString() : '')
+        : (defaults.validDays > 0 ? defaults.validDays.toString() : '');
+    _materials = _mine?.materials ?? defaults.materials;
+
     bool sending = false;
+    String? formError;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -131,88 +187,76 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         builder: (sheetContext, setSheetState) => Padding(
           padding: EdgeInsets.only(
               bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
-          child: Container(
-            padding: EdgeInsets.all(16.r),
-            decoration: BoxDecoration(
-              color: MyStyles.c1,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  _mine == null ? 'تقديم على المشروع' : 'تعديل عرضك',
-                  textAlign: TextAlign.center,
-                  style: MyStyles.textsmall
-                      .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 12.h),
-                TextField(
-                  controller: _messageController,
-                  maxLines: 4,
-                  maxLength: 500,
-                  decoration: InputDecoration(
-                    hintText: 'اكتب رسالة للعميل: خبرتك، وكيف ستنفذ المشروع',
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10.r),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                SizedBox(height: 4.h),
-                SizedBox(
-                  height: 46.h,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: MyStyles.c2,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                    ),
-                    onPressed: sending
-                        ? null
-                        : () async {
-                            final text = _messageController.text.trim();
-                            if (text.length < 10) {
-                              ScaffoldMessenger.of(sheetContext).showSnackBar(
-                                const SnackBar(
-                                    content: Text('اكتب رسالة أوضح للعميل')),
-                              );
-                              return;
-                            }
-                            setSheetState(() => sending = true);
-                            try {
-                              await _usersCubit.applyToAskedServiceFromCubit(
-                                askedService: widget.askedService,
-                                message: text,
-                              );
-                              if (!sheetContext.mounted) return;
-                              Navigator.of(sheetContext).pop();
-                            } catch (_) {
-                              setSheetState(() => sending = false);
-                              if (!sheetContext.mounted) return;
-                              ScaffoldMessenger.of(sheetContext).showSnackBar(
-                                const SnackBar(
-                                    content: Text('تعذر إرسال طلبك، حاول مرة أخرى')),
-                              );
-                            }
-                          },
-                    child: sending
-                        ? SizedBox(
-                            height: 18.r,
-                            width: 18.r,
-                            child: const CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : Text('إرسال', style: MyStyles.textsmall),
-                  ),
-                ),
-                SizedBox(height: 8.h),
-              ],
-            ),
+          child: QuoteFormSheet(
+            isEditing: _mine != null,
+            messageController: _messageController,
+            priceController: _priceController,
+            durationController: _durationController,
+            validityController: _validityController,
+            materials: _materials,
+            onMaterialsChanged: (QuoteMaterials value) =>
+                setSheetState(() => _materials = value),
+            error: formError,
+            sending: sending,
+            // Whatever "عروضي" has already paged in. Absent until they have
+            // opened that screen, which is the honest cost: zero.
+            history: BidHistory.of(_usersCubit.myOffers),
+            onSubmit: () async {
+              final String text = _messageController.text.trim();
+              if (text.length < 10) {
+                setSheetState(() => formError = 'اكتب رسالة أوضح للعميل');
+                return;
+              }
+
+              // An empty price is a legitimate answer — "after a site visit".
+              // A price that was typed and is nonsense is not, and must not be
+              // silently rounded to zero, which would file the offer as the
+              // cheapest one on the project.
+              final String rawPrice = _priceController.text.trim();
+              final num price = rawPrice.isEmpty ? 0 : (num.tryParse(rawPrice) ?? -1);
+              if (price < 0 || price > kMaxQuotePrice) {
+                setSheetState(() => formError = 'اكتب سعرًا صحيحًا بالأرقام');
+                return;
+              }
+
+              final String rawDuration = _durationController.text.trim();
+              final int duration =
+                  rawDuration.isEmpty ? 0 : (int.tryParse(rawDuration) ?? -1);
+              if (duration < 0 || duration > kMaxQuoteDurationDays) {
+                setSheetState(() => formError = 'اكتب مدة صحيحة بالأيام');
+                return;
+              }
+
+              final String rawValidity = _validityController.text.trim();
+              final int validDays =
+                  rawValidity.isEmpty ? 0 : (int.tryParse(rawValidity) ?? -1);
+              if (validDays < 0 || validDays > kMaxQuoteDurationDays) {
+                setSheetState(() => formError = 'اكتب مدة سريان صحيحة بالأيام');
+                return;
+              }
+
+              setSheetState(() {
+                sending = true;
+                formError = null;
+              });
+              try {
+                await _usersCubit.applyToAskedServiceFromCubit(
+                  askedService: widget.askedService,
+                  message: text,
+                  price: price,
+                  durationDays: duration,
+                  materials: _materials,
+                  validDays: validDays,
+                );
+                if (!sheetContext.mounted) return;
+                Navigator.of(sheetContext).pop();
+              } catch (_) {
+                setSheetState(() {
+                  sending = false;
+                  formError = 'تعذر إرسال عرضك، حاول مرة أخرى';
+                });
+              }
+            },
           ),
         ),
       ),
@@ -224,7 +268,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (!mounted) return;
     if (_mine != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إرسال طلبك للعميل')),
+        const SnackBar(content: Text('تم إرسال عرضك للعميل')),
       );
     }
   }
@@ -238,7 +282,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         title: Text('قبول المقاول', style: MyStyles.textsmall
             .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
         content: Text(
-          'سيتم فتح محادثة بينك وبين ${application.contractorName} للتواصل. هل تريد المتابعة؟',
+          application.hasPrice
+              // Naming the figure in the confirmation is the point at which the
+              // customer is committing to a number, so it is the last place it
+              // can still be a surprise.
+              ? 'سيتم قبول عرض ${application.contractorName} '
+                  'بمبلغ ${formatRiyals(application.price)}، وفتح محادثة بينكما. '
+                  'هل تريد المتابعة؟'
+              : 'سيتم فتح محادثة بينك وبين ${application.contractorName} للتواصل. هل تريد المتابعة؟',
           style: MyStyles.textsmall.copyWith(color: Colors.black87),
         ),
         actions: [
@@ -271,6 +322,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         myName: me?.name ?? 'عميل',
         otherPhone: application.contractorPhone,
         otherName: application.contractorName,
+        projectSummary: _projectLabel,
       );
 
       if (!mounted) return;
@@ -296,6 +348,55 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
   }
 
+  /// Opens a chat with an applicant **without** accepting their offer.
+  ///
+  /// Until now the only door to the chat was approval, so a customer with five
+  /// quotes who wanted to ask "هل السعر شامل التمديدات؟" had to hire somebody
+  /// to ask it. That is the wrong order: the question is what decides the
+  /// hiring.
+  ///
+  /// This does not reopen the cold-calling problem the app deliberately closed.
+  /// That rule protects the *customer* from being contacted by everyone who
+  /// scrolls past their project — the customer's number is still never shown,
+  /// and it is the customer initiating here, on their own project.
+  Future<void> _message(ServiceApplication application) async {
+    final navigator = Navigator.of(context);
+    final chatCubit = BlocProvider.of<ChatCubit>(context);
+    final me = _usersCubit.currentUserModel;
+
+    try {
+      // Deterministic id, and the same one approval would use — so asking a
+      // question first and hiring later land in one conversation rather than
+      // two.
+      final chatId = await ChatFirestore().openThread(
+        myPhone: userPhone ?? '',
+        myName: me?.name ?? 'عميل',
+        otherPhone: application.contractorPhone,
+        otherName: application.contractorName,
+        projectSummary: _projectLabel,
+      );
+      if (!mounted) return;
+      await navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider<ChatCubit>.value(
+            value: chatCubit,
+            child: ChatRoomPage(
+              chatId: chatId,
+              myPhone: userPhone ?? '',
+              otherPhone: application.contractorPhone,
+              otherName: application.contractorName,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح المحادثة، حاول مرة أخرى')),
+      );
+    }
+  }
+
   Future<void> _openContractorProfile(ServiceApplication application) async {
     final UserModel worker = await _usersCubit
         .getEachWorkerDataFromCubit(application.contractorPhone);
@@ -315,29 +416,63 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
+      // Shaped like the card that replaces it, rather than a spinner in the
+      // middle of nowhere: the page stops changing height when the offers
+      // land, so the reader does not lose their place.
       return Padding(
-        padding: EdgeInsets.all(16.r),
-        child: Center(
-            child: CircularProgressIndicator(color: MyStyles.c2)),
+        padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+        child: ShimmerScope(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SkeletonBox(width: double.infinity, height: 96.h, radius: 16.r),
+              SizedBox(height: 10.h),
+              SkeletonBox(width: double.infinity, height: 46.h, radius: 14.r),
+            ],
+          ),
+        ),
       );
     }
 
     if (_error != null) {
       return Padding(
-        padding: EdgeInsets.all(16.r),
-        child: Column(
-          children: [
-            Text(_error!,
-                style: MyStyles.textsmall.copyWith(color: Colors.red[700])),
-            TextButton(
-              onPressed: () {
-                setState(() => _loading = true);
-                _load();
-              },
-              child: Text('إعادة المحاولة',
-                  style: MyStyles.textsmall.copyWith(color: MyStyles.c2)),
-            ),
-          ],
+        padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+        child: Container(
+          padding: EdgeInsets.all(14.r),
+          decoration: BoxDecoration(
+            color: Colors.red.shade50,
+            borderRadius: BorderRadius.circular(16.r),
+            border: Border.all(color: Colors.red.shade200),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.error_outline,
+                  size: 19.r, color: Colors.red.shade700),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Text(
+                  _error!,
+                  style: TextStyle(fontSize: 12.5.r, color: Colors.red[800]),
+                ),
+              ),
+              SizedBox(width: 8.w),
+              TextButton(
+                onPressed: () {
+                  setState(() => _loading = true);
+                  _load();
+                },
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.red.shade800,
+                  padding: EdgeInsets.symmetric(horizontal: 10.w),
+                  minimumSize: Size(0, 32.h),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text('إعادة المحاولة',
+                    style: TextStyle(
+                        fontSize: 12.r, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -347,65 +482,155 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return const SizedBox.shrink();
   }
 
+  /// How this offer is doing, as a colour as well as a sentence.
+  ///
+  /// The four states used to differ only by an icon and a line of black text,
+  /// so "تم قبول عرضك" and "لم يتم قبول عرضك" looked identical at a glance —
+  /// which is the one distinction on this screen a contractor cares about.
+  _OfferStatus get _offerStatus {
+    final ServiceApplication mine = _mine!;
+    if (mine.isApproved) {
+      return const _OfferStatus(
+        Icons.check_circle,
+        'تم قبول عرضك',
+        Color(0xFF2E7D32),
+      );
+    }
+    if (mine.isWithdrawn) {
+      return _OfferStatus(
+        Icons.undo,
+        'سحبت هذا العرض',
+        Colors.blueGrey.shade600,
+      );
+    }
+    if (mine.isRejected) {
+      return _OfferStatus(
+        Icons.cancel_outlined,
+        'لم يتم قبول عرضك',
+        Colors.red.shade700,
+      );
+    }
+    return _OfferStatus(
+      Icons.hourglass_top,
+      'عرضك قيد المراجعة',
+      Colors.orange.shade800,
+    );
+  }
+
   Widget _contractorView() {
     final applied = _mine != null;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (applied)
-            Container(
-              padding: EdgeInsets.all(12.r),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12.r),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        _mine!.isApproved
-                            ? Icons.check_circle
-                            : Icons.hourglass_top,
-                        size: 16.r,
-                        color: _mine!.isApproved ? MyStyles.c2 : Colors.orange,
-                      ),
-                      SizedBox(width: 6.w),
-                      Text(
-                        _mine!.isApproved
-                            ? 'تم قبول طلبك'
-                            : _mine!.isRejected
-                                ? 'لم يتم قبول طلبك'
-                                : 'طلبك قيد المراجعة',
-                        style: MyStyles.textsmall
-                            .copyWith(color: Colors.black87),
+            FadeSlideIn(
+              child: Container(
+                // Was a white box with no border and no shadow on a white
+                // page, which drew no card at all — the status, the price and
+                // the message read as three loose lines floating under the
+                // project.
+                padding: EdgeInsets.all(14.r),
+                decoration: AppTheme.cardDecoration,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 10.w, vertical: 5.h),
+                          decoration: BoxDecoration(
+                            color:
+                                _offerStatus.colour.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(20.r),
+                            border: Border.all(
+                              color:
+                                  _offerStatus.colour.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(_offerStatus.icon,
+                                  size: 14.r, color: _offerStatus.colour),
+                              SizedBox(width: 5.w),
+                              Text(
+                                _offerStatus.label,
+                                style: TextStyle(
+                                  fontSize: 12.r,
+                                  fontWeight: FontWeight.bold,
+                                  color: _offerStatus.colour,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                      ],
+                    ),
+                    SizedBox(height: 12.h),
+                    QuoteLine(application: _mine!),
+                    if (_mine!.message.trim().isNotEmpty) ...[
+                      SizedBox(height: 12.h),
+                      // Indented behind a rule, so the contractor's own words
+                      // are visibly a quotation rather than more page text.
+                      Container(
+                        padding: EdgeInsetsDirectional.only(start: 10.w),
+                        decoration: BoxDecoration(
+                          border: BorderDirectional(
+                            start: BorderSide(
+                              color: AppTheme.accent.withValues(alpha: 0.35),
+                              width: 2.5,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          _mine!.message,
+                          textDirection: TextDirection.rtl,
+                          style: TextStyle(
+                            fontSize: 12.r,
+                            height: 1.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
                       ),
                     ],
-                  ),
-                  SizedBox(height: 6.h),
-                  Text(_mine!.message,
-                      style: MyStyles.textsmall
-                          .copyWith(color: Colors.black54, fontSize: 11.r)),
-                ],
+                    // The contractor owes this the moment the offer is accepted
+                    // (المادة الثانية: within ten days), so it is stated on the
+                    // screen that tells them they won rather than left for them
+                    // to work out on the calculator in another tab.
+                    if (_mine!.isApproved && _mine!.hasPrice) ...[
+                      SizedBox(height: 10.h),
+                      CommissionNote(application: _mine!),
+                    ],
+                  ],
+                ),
               ),
             ),
-          SizedBox(height: 8.h),
+          SizedBox(height: 12.h),
           SizedBox(
-            height: 46.h,
+            height: 48.h,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: MyStyles.c2,
+                backgroundColor: AppTheme.accent,
+                foregroundColor: Colors.white,
+                elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12.r),
+                  borderRadius: BorderRadius.circular(14.r),
                 ),
               ),
               onPressed: _openApplySheet,
-              icon: Icon(applied ? Icons.edit : Icons.send, size: 16.r),
-              label: Text(applied ? 'تعديل عرضك' : 'تقديم على المشروع',
-                  style: MyStyles.textsmall),
+              icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
+              label: Text(
+                applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                style: TextStyle(
+                  fontSize: 14.r,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ),
           // Only once hired: before approval there is no agreement to track.
@@ -414,6 +639,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               askedService: widget.askedService,
               contractorPhone: _mine!.contractorPhone,
               contractorName: _mine!.contractorName,
+              quotedTotal: _mine!.price,
             ),
         ],
       ),
@@ -421,6 +647,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   Widget _ownerView() {
+    final QuoteSummary summary = QuoteSummary.of(_applications);
+    final List<ServiceApplication> ordered =
+        sortApplications(_applications, _sort);
+
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
       child: Column(
@@ -430,7 +660,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             children: [
               Container(width: 3.w, height: 16.h, color: MyStyles.c2),
               SizedBox(width: 8.w),
-              Text('طلبات التقديم (${_applications.length})',
+              Text('العروض المقدمة (${_applications.length})',
                   style: MyStyles.textsmall.copyWith(
                       color: MyStyles.c2, fontWeight: FontWeight.bold)),
             ],
@@ -438,13 +668,43 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           SizedBox(height: 10.h),
           if (_applications.isEmpty)
             Padding(
-              padding: EdgeInsets.symmetric(vertical: 20.h),
-              child: Text('لا توجد طلبات تقديم بعد',
-                  textAlign: TextAlign.center,
-                  style: MyStyles.textsmall.copyWith(color: Colors.black54)),
+              padding: EdgeInsets.symmetric(vertical: 18.h),
+              child: Column(
+                children: [
+                  Text('لا توجد عروض بعد',
+                      textAlign: TextAlign.center,
+                      style:
+                          MyStyles.textsmall.copyWith(color: Colors.black54)),
+                  SizedBox(height: 6.h),
+                  // The one place a customer is actually stuck: their project
+                  // is live and silent. Waiting is not the only option — they
+                  // can go and ask somebody. Points at the directory rather
+                  // than leaving them to work that out.
+                  Text(
+                    widget.askedService.services.isEmpty
+                        ? 'أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح '
+                            'المقاولين وادعُ من يناسبك للتقديم.'
+                        : 'تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.',
+                    textAlign: TextAlign.center,
+                    style: MyStyles.textsmall
+                        .copyWith(color: Colors.black45, fontSize: 11.r),
+                  ),
+                ],
+              ),
             )
-          else
-            ..._applications.map(_applicationTile),
+          else ...[
+            // Both hide themselves when there is nothing to compare — one offer
+            // is a price, not a comparison, and a sort control over a
+            // single-row list is furniture.
+            QuoteSummaryBar(summary: summary),
+            QuoteSortBar(
+              summary: summary,
+              sort: _sort,
+              onChanged: (QuoteSort value) => setState(() => _sort = value),
+            ),
+            for (final ServiceApplication application in ordered)
+              _applicationTile(application, summary),
+          ],
           // Appears the moment somebody is hired — the point at which there are
           // two parties with something to agree on.
           if (_approvedApplication != null)
@@ -452,13 +712,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               askedService: widget.askedService,
               contractorPhone: _approvedApplication!.contractorPhone,
               contractorName: _approvedApplication!.contractorName,
+              // Seeds the payment schedule with the price the customer just
+              // accepted, instead of five empty fields.
+              quotedTotal: _approvedApplication!.price,
             ),
         ],
       ),
     );
   }
 
-  Widget _applicationTile(ServiceApplication application) {
+  Widget _applicationTile(
+    ServiceApplication application,
+    QuoteSummary summary,
+  ) {
     return Container(
       margin: EdgeInsets.only(bottom: 10.h),
       padding: EdgeInsets.all(12.r),
@@ -489,7 +755,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     style: MyStyles.textsmall.copyWith(
                         color: Colors.black87, fontWeight: FontWeight.bold)),
               ),
-              if (application.isApproved)
+              // Hides itself on your own content, so a contractor viewing
+              // their own offer elsewhere never sees it.
+              ModerationMenu(
+                authorPhone: application.contractorPhone,
+                authorName: application.contractorName,
+                kind: ReportedContentKind.offer,
+                contentId: application.contractorPhone,
+                contentSummary: application.message,
+                onBlocked: _load,
+              ),
+              if (application.isApproved || application.isWithdrawn)
                 Container(
                   padding:
                       EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
@@ -497,15 +773,34 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     color: MyStyles.c1,
                     borderRadius: BorderRadius.circular(10.r),
                   ),
-                  child: Text('مقبول',
+                  child: Text(
+                      application.isApproved ? 'مقبول' : 'سحب المقاول عرضه',
                       style: TextStyle(fontSize: 10.r, color: MyStyles.c2)),
                 ),
             ],
           ),
-          SizedBox(height: 8.h),
+          SizedBox(height: 10.h),
+          QuoteLine(application: application, summary: summary),
+          // Owner-only: a contractor seeing this on a rival's offer would be
+          // reading the customer's negotiating position.
+          if (askedServiceHasBudget) ...[
+            SizedBox(height: 8.h),
+            Align(
+              alignment: Alignment.centerRight,
+              child: BudgetVerdict(
+                askedService: widget.askedService,
+                application: application,
+              ),
+            ),
+          ],
+          SizedBox(height: 10.h),
           Text(application.message,
               style: MyStyles.textsmall
                   .copyWith(color: Colors.black87, fontSize: 12.r)),
+          if (application.isApproved && application.hasPrice) ...[
+            SizedBox(height: 8.h),
+            CommissionNote(application: application),
+          ],
           SizedBox(height: 8.h),
           Row(
             children: [
@@ -518,18 +813,106 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ),
               ),
               SizedBox(width: 8.w),
-              Expanded(
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
-                  onPressed: () => _approve(application),
-                  child: Text(
-                      application.isApproved ? 'فتح المحادثة' : 'قبول',
-                      style: MyStyles.textsmall.copyWith(fontSize: 12.r)),
+              // Asking a question must not require hiring first. Hidden once
+              // the offer is accepted — from then on the accept button itself
+              // says "فتح المحادثة" and two doors to one thread is clutter.
+              if (!application.isApproved)
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _message(application),
+                    child: Text('مراسلة',
+                        style: MyStyles.textsmall
+                            .copyWith(color: MyStyles.c2, fontSize: 12.r)),
+                  ),
                 ),
-              ),
+              if (!application.isApproved) SizedBox(width: 8.w),
+              // A withdrawn or lapsed offer keeps its profile link — the
+              // customer may still want the contractor — but loses the accept
+              // button. There is nothing left to accept at that price, and a
+              // button that commits someone to a number they have withdrawn is
+              // worse than one that is not there.
+              if (application.isActionableAt(DateTime.now()))
+                Expanded(
+                  child: ElevatedButton(
+                    style:
+                        ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
+                    onPressed: () => _approve(application),
+                    child: Text(
+                        application.isApproved ? 'فتح المحادثة' : 'قبول',
+                        style: MyStyles.textsmall.copyWith(fontSize: 12.r)),
+                  ),
+                ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The الأحدث / الأقل سعرًا / الأسرع تنفيذًا selector.
+///
+/// Hidden entirely when there are fewer than two priced offers: re-ordering a
+/// list that cannot change order is a control that does nothing, and the
+/// customer has to tap it to find that out.
+/// One offer state, as the three things the card draws for it.
+///
+/// A plain class rather than a record: this project's SDK constraint predates
+/// records, and bumping it to gain three fields would be a project-wide change
+/// for one widget.
+class _OfferStatus {
+  const _OfferStatus(this.icon, this.label, this.colour);
+
+  final IconData icon;
+  final String label;
+  final Color colour;
+}
+
+class QuoteSortBar extends StatelessWidget {
+  const QuoteSortBar({
+    Key? key,
+    required this.summary,
+    required this.sort,
+    required this.onChanged,
+  }) : super(key: key);
+
+  final QuoteSummary summary;
+  final QuoteSort sort;
+  final ValueChanged<QuoteSort> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!summary.isComparable) return const SizedBox.shrink();
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: 10.h),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
+        child: Row(
+          children: <Widget>[
+            for (final QuoteSort option in QuoteSort.values)
+              Padding(
+                padding: EdgeInsets.only(left: 8.w),
+                child: ChoiceChip(
+                  label: Text(
+                    option.label,
+                    style: TextStyle(
+                      fontSize: 11.r,
+                      color: option == sort ? Colors.white : AppTheme.accent,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  selected: option == sort,
+                  showCheckmark: false,
+                  backgroundColor: AppTheme.tint,
+                  selectedColor: AppTheme.accent,
+                  side: BorderSide.none,
+                  onSelected: (_) => onChanged(option),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

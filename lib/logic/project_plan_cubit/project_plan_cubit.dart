@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/models/project_plan_model.dart';
+import '../../data/models/rate__model.dart';
+import '../../data/web_services/users_firestore/users_firestore.dart';
 import '../../data/notifications/notification_events.dart';
 import '../../data/web_services/users_firestore/notifications_firestore.dart';
 import '../../data/web_services/users_firestore/project_plan_firestore.dart';
@@ -22,9 +24,45 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     required this.viewerPhone,
     ProjectPlanFirestore? firestore,
     NotificationsFirestore? notifications,
+    Future<void> Function(String contractorPhone, RateModel rating)? rate,
+    Future<void> Function(String contractorPhone, String jobId, String title)?
+        recordJob,
   })  : _firestore = firestore ?? ProjectPlanFirestore(),
         _notifications = notifications ?? NotificationsFirestore(),
+        _rate = rate ?? _defaultRate,
+        _recordJob = recordJob ?? _defaultRecordJob,
         super(ProjectPlanInitial());
+
+  /// How a rating is stored.
+  ///
+  /// Injected as a function rather than by taking a `UsersCubit`: this cubit is
+  /// page-scoped and deliberately knows nothing about the app-wide ones, and a
+  /// one-method seam keeps [rateContractor] testable without a Firebase.
+  ///
+  /// The [RateModel] is built by the caller, which is what keeps the rater's
+  /// phone honest: this cubit already knows who is looking ([viewerPhone]), and
+  /// a default that read it back off a fresh `UsersFirestore` would have stored
+  /// every rating with an empty rater.
+  final Future<void> Function(String contractorPhone, RateModel rating) _rate;
+
+  static Future<void> _defaultRate(String contractorPhone, RateModel rating) {
+    return UsersFirestore()
+        .addRating(workerPhone: contractorPhone, rateModel: rating);
+  }
+
+  /// How a finished project reaches the contractor's public completed count.
+  /// A one-method seam, for the same reason [_rate] is one.
+  final Future<void> Function(
+      String contractorPhone, String jobId, String title) _recordJob;
+
+  static Future<void> _defaultRecordJob(
+      String contractorPhone, String jobId, String title) {
+    return UsersFirestore().recordCompletedJob(
+      contractorPhone: contractorPhone,
+      jobId: jobId,
+      title: title,
+    );
+  }
 
   final ProjectPlanFirestore _firestore;
   final NotificationsFirestore _notifications;
@@ -197,7 +235,11 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// One read plus one write, in a transaction — see
   /// [ProjectPlanFirestore.updateStageStatus] for why that read is worth
   /// paying for here.
-  Future<bool> advanceStage(ProjectStage stage, StageStatus next) async {
+  Future<bool> advanceStage(
+    ProjectStage stage,
+    StageStatus next, {
+    String note = '',
+  }) async {
     final ProjectPlanStates current = state;
     if (current is! ProjectPlanReady) return false;
     final ProjectPlan? plan = current.plan;
@@ -215,12 +257,20 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
         serviceDate: serviceDate,
         stageId: stage.id,
         next: next,
+        note: note,
       );
       if (isClosed) return true;
 
       stage.status = next;
       stage.updatedAt = at;
+      stage.note = note;
       emit(ProjectPlanReady(plan: plan));
+
+      // The last stage going paid is the moment the job is actually finished,
+      // and the only completion signal this app has. Best-effort and never
+      // awaited into the caller's success: the stage move has committed, and a
+      // failed count must not be reported as a failed approval.
+      await _maybeRecordCompletedJob(plan);
 
       await _notifyStageMove(stage, next);
       return true;
@@ -230,6 +280,138 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       emit(current.copyWith(clearBusy: true, actionError: _describeError(e)));
       return false;
     }
+  }
+
+  /// The customer rating the contractor they hired.
+  Future<bool> rateContractor(double rate) =>
+      _submitRating(rate, asCustomer: true);
+
+  /// The contractor rating the customer they worked for.
+  ///
+  /// The half of the ledger the app never had. A contractor could always look
+  /// up who they were about to work for; nothing let them tell anyone else what
+  /// that turned out to be like.
+  Future<bool> rateCustomer(double rate) =>
+      _submitRating(rate, asCustomer: false);
+
+  /// Whichever rating this viewer's role entitles them to leave.
+  Future<bool> submitRating(double rate) {
+    if (isCustomer) return rateContractor(rate);
+    if (isContractor) return rateCustomer(rate);
+    return Future<bool>.value(false);
+  }
+
+  /// Records one side's rating of the other for this project.
+  ///
+  /// Two writes, in the order that matters: the rating lands on the other
+  /// party's user document first, and only then is the plan flagged. A flag
+  /// written first would suppress the prompt forever for a rating that never
+  /// got stored.
+  ///
+  /// Returns `true` only once both have landed.
+  Future<bool> _submitRating(double rate, {required bool asCustomer}) async {
+    final ProjectPlanStates current = state;
+    if (current is! ProjectPlanReady) return false;
+    final ProjectPlan? plan = current.plan;
+    if (plan == null) return false;
+
+    // The role is re-derived here rather than trusted from the caller, so a UI
+    // bug cannot let one party file a rating in the other's name.
+    if (asCustomer ? !isCustomer : !isContractor) return false;
+    if (!plan.shouldRequestRatingFrom(asCustomer: asCustomer)) return false;
+    if (!rate.isFinite || rate <= 0 || rate > 5) return false;
+
+    final String subject = asCustomer ? contractorPhone : customerPhone;
+    if (subject.isEmpty || subject == viewerPhone) return false;
+
+    emit(current.copyWith(saving: true, clearActionError: true));
+    try {
+      await _rate(
+        subject,
+        RateModel(
+          // Whoever is looking at this plan is the rater, by definition.
+          rateAdderPhone: viewerPhone,
+          date: DateTime.now().toString(),
+          rate: rate,
+        ),
+      );
+      await _firestore.markRated(
+        customerPhone: customerPhone,
+        serviceDate: serviceDate,
+        byCustomer: asCustomer,
+      );
+      if (isClosed) return true;
+
+      if (asCustomer) {
+        plan.ratedByCustomer = true;
+      } else {
+        plan.ratedByContractor = true;
+      }
+      emit(ProjectPlanReady(plan: plan));
+
+      await _notify(
+        recipient: subject,
+        event: NotificationEvents.newRating(
+          raterName: asCustomer ? '' : 'العميل',
+          raterPhone: viewerPhone,
+          rate: rate,
+          workerPhone: subject,
+        ),
+      );
+      return true;
+    } catch (e, s) {
+      _logError('_submitRating', e, s);
+      if (isClosed) return false;
+      emit(current.copyWith(saving: false, actionError: _describeError(e)));
+      return false;
+    }
+  }
+
+  /// Adds the project to the contractor's completed-work count, once.
+  ///
+  /// Guarded three ways, because this number is social proof shown to customers
+  /// choosing who to hire: the plan must actually be finished, the flag must
+  /// not already be set, and the write itself uses `arrayUnion` on a stable id
+  /// so even a replay cannot inflate it.
+  ///
+  /// Swallows its own failures. It is a follow-on from a stage move that has
+  /// already committed; surfacing it would tell the customer their payment
+  /// confirmation failed when it did not. An unrecorded job stays unrecorded
+  /// until the next time the plan is opened and a stage moves — which is the
+  /// right direction to fail in for a count that must never over-report.
+  Future<void> _maybeRecordCompletedJob(ProjectPlan plan) async {
+    if (!plan.isComplete || plan.jobRecorded) return;
+    if (contractorPhone.isEmpty) return;
+
+    try {
+      await _recordJob(
+        contractorPhone,
+        // Unique per project across the whole platform, and stable.
+        '$customerPhone|$serviceDate',
+        _jobTitle(plan),
+      );
+      await _firestore.markJobRecorded(
+        customerPhone: customerPhone,
+        serviceDate: serviceDate,
+      );
+      if (isClosed) return;
+      plan.jobRecorded = true;
+      emit(ProjectPlanReady(plan: plan));
+    } catch (e, s) {
+      _logError('_maybeRecordCompletedJob', e, s);
+    }
+  }
+
+  /// A short label for the finished job, taken from its largest stage — the
+  /// one that best describes what the project actually was.
+  static String _jobTitle(ProjectPlan plan) {
+    if (plan.stages.isEmpty) return 'مشروع';
+    ProjectStage biggest = plan.stages.first;
+    for (final ProjectStage stage in plan.stages) {
+      if (stage.amount > biggest.amount) biggest = stage;
+    }
+    final String title = biggest.title.trim();
+    return title.isEmpty ? 'مشروع' : title;
   }
 
   /// Whether the viewer's role is allowed to make this particular move.

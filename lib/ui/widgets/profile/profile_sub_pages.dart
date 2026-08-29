@@ -4,6 +4,8 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/project.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
+import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
@@ -17,7 +19,8 @@ import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
 /// profile: the services he offers and his past projects. Both used to be
 /// accordions on the main profile scroll.
 
-/// Shared page chrome: green app bar, [MyStyles.c1] body.
+/// Shared page chrome: the app's white bar and white body, matching the
+/// profile tab these pages are pushed from.
 class _ProfileSubScaffold extends StatelessWidget {
   const _ProfileSubScaffold({
     required this.title,
@@ -29,18 +32,12 @@ class _ProfileSubScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // White ground and the shared white chrome. Every profile sub-page opened
+    // off a white profile tab into a light-green page with a dark-green bar —
+    // the pre-rework styling that the rest of the app has already left behind.
     return Scaffold(
-      backgroundColor: MyStyles.c1,
-      appBar: AppBar(
-        backgroundColor: MyStyles.c2,
-        iconTheme: const IconThemeData(color: Colors.white),
-        centerTitle: true,
-        title: Text(
-          title,
-          textDirection: TextDirection.rtl,
-          style: MyStyles.textMedium.copyWith(fontSize: 16.r),
-        ),
-      ),
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, title),
       body: SafeArea(top: false, child: child),
     );
   }
@@ -193,9 +190,10 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
           ),
           SizedBox(height: 16.h),
           if (services.isEmpty)
-            _EmptyState(
+            const AppEmptyState(
               icon: Icons.design_services,
-              message: 'لم تضف أي خدمة بعد',
+              title: 'لم تضف أي خدمة بعد',
+              message: 'أضف الخدمات التي تقدمها ليجدك العملاء الباحثون عنها.',
             )
           else
             Container(
@@ -300,11 +298,10 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
         children: [
           Expanded(
             child: projects.isEmpty
-                ? Center(
-                    child: _EmptyState(
-                      icon: Icons.construction,
-                      message: 'لم تضف أي مشروع بعد',
-                    ),
+                ? const AppEmptyState(
+                    icon: Icons.construction,
+                    title: 'لم تضف أي مشروع بعد',
+                    message: 'صور أعمالك السابقة تعطي العميل سبباً لاختيارك.',
                   )
                 : ListView.builder(
                     padding: EdgeInsetsDirectional.fromSTEB(
@@ -357,9 +354,13 @@ class _ProjectCard extends StatelessWidget {
         children: [
           Expanded(
             child: Padding(
-              padding: EdgeInsetsDirectional.only(start: 10.w),
+              // Was `start: 10` — padding on the far side of the text, which
+              // left the title and description butted flush against the
+              // thumbnail with nothing between them. The gap has to be on the
+              // side the image is on.
+              padding: EdgeInsetsDirectional.only(end: 10.w),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     project.name,
@@ -404,29 +405,3 @@ class _ProjectCard extends StatelessWidget {
   }
 }
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.icon, required this.message});
-
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsetsDirectional.symmetric(vertical: 30.h),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 40.r, color: MyStyles.c2.withValues(alpha: 0.5)),
-          SizedBox(height: 8.h),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            textDirection: TextDirection.rtl,
-            style: HomeStyle.emptyState,
-          ),
-        ],
-      ),
-    );
-  }
-}

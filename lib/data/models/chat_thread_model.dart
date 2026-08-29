@@ -16,6 +16,7 @@ class ChatThreadModel {
     required this.lastMessageAt,
     required this.lastMessageSender,
     required this.unread,
+    this.projectSummary = '',
   });
 
   final String id;
@@ -33,13 +34,40 @@ class ChatThreadModel {
   /// phone -> unread count for that participant.
   final Map<String, int> unread;
 
+  /// The project this conversation started over, as a short excerpt.
+  ///
+  /// Every chat in this app is opened from a specific project — by the customer
+  /// asking an applicant a question, or by approving their offer — and the list
+  /// showed only a name. A customer running three villas at once could not tell
+  /// which conversation was about which, and the contractor's side was worse:
+  /// every thread is "a customer".
+  ///
+  /// Written once, when the thread is created, and never updated. It is a label
+  /// for how the conversation began, not a live link — if the two go on to
+  /// discuss a second project, re-labelling the thread would rewrite history
+  /// they can both scroll back through.
+  ///
+  /// Empty for threads created before this existed, and for any opened outside
+  /// a project. The UI omits the line entirely rather than showing a blank.
+  final String projectSummary;
+
   /// Deterministic id from the two numbers, sorted.
   ///
   /// Sorting is what stops A→B and B→A creating two separate threads for the
   /// same conversation.
   static String idFor(String a, String b) {
-    final List<String> pair = <String>[a, b]..sort();
-    return '${_clean(pair[0])}_${_clean(pair[1])}';
+    // Cleaned *before* sorting, not after. Sorting the raw strings ordered by
+    // whatever punctuation they happened to carry: '+966...2' sorts before
+    // '966...1' because '+' (0x2B) precedes any digit, so the same two people
+    // produced two different thread ids depending on whether one number was
+    // written with the leading '+' and the other without — two conversations,
+    // each invisible from the other side.
+    //
+    // For well-formed input (every number in this app is stored as '+966…',
+    // and firestore.rules enforces it) stripping a shared leading '+' does not
+    // change the relative order, so existing thread ids are unaffected.
+    final List<String> pair = <String>[_clean(a), _clean(b)]..sort();
+    return '${pair[0]}_${pair[1]}';
   }
 
   static String _clean(String phone) => phone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -83,6 +111,7 @@ class ChatThreadModel {
       lastMessageAt: parseChatDate(json['lastMessageAt']),
       lastMessageSender: asString(json['lastMessageSender']),
       unread: unread,
+      projectSummary: asString(json['projectSummary']),
     );
   }
 }

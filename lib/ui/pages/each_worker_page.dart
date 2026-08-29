@@ -13,19 +13,29 @@ import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
+import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
+import 'package:real_state/ui/widgets/request/verified_badge.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 
+import '../../data/models/idea_model.dart';
 import '../../data/models/project.dart';
+import '../../logic/ideas/ideabooks_store.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../data/models/content_report_model.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/remote_image.dart';
+import '../widgets/ideas/idea_tile.dart';
+import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/moderation/moderation_menu.dart';
+import 'idea_photo_page.dart';
 
 class EachWorkerPage extends StatefulWidget {
-  EachWorkerPage({Key? key, required this.worker}) : super(key: key);
+  const EachWorkerPage({Key? key, required this.worker}) : super(key: key);
 
-  UserModel worker;
+  // Final: nothing reassigns it. The model it points at is still mutated in
+  // place (comments are appended after a write lands), which `final` allows.
+  final UserModel worker;
 
   @override
   State<EachWorkerPage> createState() => _EachWorkerPageState();
@@ -38,6 +48,15 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   late NotificationsCubit notificationsCubit;
   ScrollController scrollController = ScrollController();
   List<ProjectModel> projects = [];
+
+  /// The same portfolio, projected into the shape معرض الأفكار renders — so a
+  /// photo found on a profile can be saved into a دفتر أفكار exactly as one
+  /// found in the gallery can, and opens the same viewer with the same
+  /// "اطلب عرض سعر لعمل مثل هذا" button on it.
+  ///
+  /// Rebuilt by [setProjects] whenever [eachWorker] changes, so the attribution
+  /// follows an edit to the profile above it.
+  List<IdeaPhoto> ideaPhotos = <IdeaPhoto>[];
   List<CommentModel> comments = [];
   bool wasAddingCommet = false;
   bool showRateBar = false;
@@ -69,6 +88,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   void setProjects() {
     projects =
         eachWorker!.projects.map((e) => ProjectModel.fromJson(e)).toList();
+    // Computed once here rather than per tile: the projection is cheap but the
+    // lookup behind `_ideaFor` is linear, and doing both inside `itemBuilder`
+    // makes drawing a portfolio quadratic in its own size.
+    ideaPhotos = IdeaPhoto.fromContractor(eachWorker!);
     setTheState();
   }
 
@@ -168,6 +191,20 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         context,
         'ملف المقاول',
         actions: <Widget>[
+          // Customers only, and never on your own profile: this is the link
+          // between finding somebody in the directory and getting them onto
+          // one of your projects.
+          if (canAssess)
+            IconButton(
+              tooltip: 'ادعُ للتقديم على مشروع',
+              onPressed: _openInviteSheet,
+              icon: Icon(Icons.person_add_alt_1_outlined,
+                  size: 21.r, color: Colors.black87),
+            ),
+          // Sits before the moderation menu, and hides itself on your own
+          // profile — saving yourself to your own shortlist is nonsense.
+          if (!isViewingSelf)
+            SaveContractorButton(contractorPhone: widget.worker.phone),
           ModerationMenu(
             authorPhone: widget.worker.phone,
             authorName: widget.worker.name,
@@ -184,7 +221,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       body: ListView(
         controller: scrollController,
         padding: EdgeInsets.only(bottom: 24.h),
-        children: [
+        // Sections arrive in sequence rather than the whole profile appearing
+        // at once. Indexed by hand because the rating controls are conditional,
+        // so a fixed index per call would leave gaps in the stagger.
+        children: <Widget>[
           _profileHeader(),
           if (canAssess) _rateToggle(),
           if (canAssess) buildRatingBar(),
@@ -192,7 +232,16 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           _servicesCard(),
           _commentsCard(),
           _projectsSection(),
-        ],
+        ].asMap().entries.map((MapEntry<int, Widget> e) {
+          // The header carries the avatar and the stat counters, which have
+          // their own entrance; sliding it as well reads as a double take.
+          if (e.key == 0) return e.value;
+          return EntranceAnimation(
+            index: e.key,
+            horizontal: false,
+            child: e.value,
+          );
+        }).toList(),
       ),
       bottomNavigationBar: _contactBar(),
     );
@@ -228,9 +277,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   ),
                 ),
               ),
-              if (eachWorker!.serial.trim().isNotEmpty) ...[
+              // Was drawn for any contractor whose commercial-registration
+              // field was merely non-empty at signup — typing `1` earned a
+              // checkmark, and customers were choosing on it. Now driven by
+              // `verificationStatus`, which no client SDK can write.
+              if (eachWorker!.isVerified) ...[
                 SizedBox(width: 6.w),
-                Icon(Icons.verified, size: 19.r, color: AppTheme.accent),
+                VerifiedBadge(user: eachWorker!, size: 19.r),
               ],
             ],
           ),
@@ -261,10 +314,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   'التقييم',
                   Icons.star,
                   const Color(0xFFB26A00),
+                  // 'جديد' is a word, not a number, so it stays static.
+                  countTo: rating,
+                  decimals: 1,
                 ),
                 _statDivider(),
                 _stat('${eachWorker!.jobsDone.length}', 'أعمال منجزة',
-                    Icons.done_all, AppTheme.accent),
+                    Icons.done_all, AppTheme.accent,
+                    countTo: eachWorker!.jobsDone.length.toDouble()),
                 _statDivider(),
                 _stat(
                   eachWorker!.hourlyRate.trim().isEmpty
@@ -273,6 +330,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   'سعر الساعة',
                   Icons.payments_outlined,
                   AppTheme.accent,
+                  // hourlyRate is free text: only animate it when it really is
+                  // a number, otherwise print whatever the contractor typed.
+                  countTo: double.tryParse(eachWorker!.hourlyRate.trim()),
                 ),
               ],
             ),
@@ -282,21 +342,37 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  Widget _stat(String value, String label, IconData icon, Color color) {
+  /// One figure in the profile's stats row.
+  ///
+  /// [countTo] makes the number roll up from zero the first time the profile
+  /// is drawn. These three figures are what someone actually judges a
+  /// contractor on, and a number that simply appears is easy to read straight
+  /// past. Pass null for anything that is not numeric ('جديد', '—') — those
+  /// print as given.
+  Widget _stat(String value, String label, IconData icon, Color color,
+      {double? countTo, int decimals = 0}) {
+    final TextStyle numberStyle = TextStyle(
+      fontSize: 15.r,
+      fontWeight: FontWeight.bold,
+      color: AppTheme.textPrimary,
+    );
+
     return Expanded(
       child: Column(
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 15.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
+              if (countTo == null)
+                Text(value, style: numberStyle)
+              else
+                AnimatedCount(
+                  value: countTo,
+                  builder: (BuildContext context, double v) => Text(
+                    v.toStringAsFixed(decimals),
+                    style: numberStyle,
+                  ),
                 ),
-              ),
               SizedBox(width: 4.w),
               Icon(icon, size: 15.r, color: color),
             ],
@@ -337,13 +413,16 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Icon and title lead, the action trails — logical order, so RTL
+          // puts the heading on the right. Written back to front while the
+          // app resolved LTR; see the `locale:` note in `main.dart`.
           Row(
             children: [
-              if (action != null) action,
-              const Spacer(),
-              Text(title, style: AppTheme.sectionTitle.copyWith(fontSize: 15.r)),
-              SizedBox(width: 6.w),
               Icon(icon, size: 17.r, color: AppTheme.accent),
+              SizedBox(width: 6.w),
+              Text(title, style: AppTheme.sectionTitle.copyWith(fontSize: 15.r)),
+              const Spacer(),
+              if (action != null) action,
             ],
           ),
           SizedBox(height: 12.h),
@@ -437,17 +516,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         borderRadius: BorderRadius.circular(12.r),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(
-                comment.date.length >= 10
-                    ? comment.date.substring(0, 10)
-                    : comment.date,
-                style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
-              ),
-              const Spacer(),
+              Icon(Icons.person_outline, size: 14.r, color: AppTheme.textFaint),
+              SizedBox(width: 5.w),
               Text(
                 comment.commenterName,
                 style: TextStyle(
@@ -456,8 +530,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   color: AppTheme.textPrimary,
                 ),
               ),
-              SizedBox(width: 5.w),
-              Icon(Icons.person_outline, size: 14.r, color: AppTheme.textFaint),
+              const Spacer(),
+              Text(
+                comment.date.length >= 10
+                    ? comment.date.substring(0, 10)
+                    : comment.date,
+                style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
+              ),
             ],
           ),
           SizedBox(height: 5.h),
@@ -491,7 +570,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       child: SizedBox(
         height: 168.h,
         child: ListView.separated(
-          reverse: true,
+          // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
           scrollDirection: Axis.horizontal,
           itemCount: projects.length,
           separatorBuilder: (ctx, idx) => SizedBox(width: 10.w),
@@ -501,7 +580,34 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
+  /// The gallery entry for [project], or `null` for a portfolio row with no
+  /// photo — which the tile still renders, minus the save affordance.
+  IdeaPhoto? _ideaFor(ProjectModel project) {
+    if (project.imageUrl.trim().isEmpty) return null;
+    final String id = IdeaPhoto.idFor(project.imageUrl);
+    for (final IdeaPhoto photo in ideaPhotos) {
+      if (photo.id == id) return photo;
+    }
+    return null;
+  }
+
+  Future<void> _toggleSaveIdea(IdeaPhoto photo) async {
+    if (Ideabooks.instance.isSaved(photo.id)) {
+      await Ideabooks.instance
+          .removeEverywhere(photo.id, ownerPhone: usersCubit.phone);
+      return;
+    }
+    if (!mounted) return;
+    await showSaveToIdeabookSheet(
+      context,
+      photo: photo,
+      ownerPhone: usersCubit.phone,
+    );
+  }
+
   Widget _projectTile(ProjectModel project) {
+    final IdeaPhoto? idea = _ideaFor(project);
+
     return Container(
       width: 150.w,
       clipBehavior: Clip.antiAlias,
@@ -511,18 +617,49 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         children: [
           SizedBox(
             height: 100.h,
-            child: RemoteImage(
-              url: project.imageUrl,
-              width: 150.w,
-              height: 100.h,
-              fit: BoxFit.cover,
-              backgroundColor: Colors.grey.shade200,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Opens the same full-screen viewer the gallery uses, which is
+                // also where the "اطلب عرض سعر لعمل مثل هذا" button lives — so
+                // a customer who has just found the work they want on a
+                // profile is one tap from a request that carries it.
+                GestureDetector(
+                  onTap: idea == null
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (ctx) => BlocProvider<UsersCubit>.value(
+                                value: usersCubit,
+                                child: IdeaPhotoPage(photo: idea),
+                              ),
+                            ),
+                          ),
+                  child: RemoteImage(
+                    url: project.imageUrl,
+                    width: 150.w,
+                    height: 100.h,
+                    fit: BoxFit.cover,
+                    backgroundColor: Colors.grey.shade200,
+                  ),
+                ),
+                if (idea != null)
+                  PositionedDirectional(
+                    top: 5.h,
+                    end: 5.w,
+                    child: IdeaSaveButton(
+                      photoId: idea.id,
+                      onTap: () => _toggleSaveIdea(idea),
+                      size: 26.r,
+                    ),
+                  ),
+              ],
             ),
           ),
           Padding(
             padding: EdgeInsets.all(8.r),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   project.name,
@@ -567,7 +704,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         color: AppTheme.surface,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 8,
             offset: const Offset(0, -2),
           ),
@@ -856,6 +993,20 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
+  /// Opens the project picker for inviting this contractor to bid.
+  void _openInviteSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => InviteToBidSheet(
+        cubit: usersCubit,
+        contractorPhone: widget.worker.phone,
+        contractorName: widget.worker.name,
+      ),
+    );
+  }
+
   /// Tells the rated contractor about a new rating.
   ///
   /// Deliberately fire-and-forget: `sendNotification` already swallows and
@@ -984,7 +1135,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   );
                 } catch (_) {
                   wasAddingCommet = false;
-                  if (!mounted) return;
+                  // `context.mounted` too: the sheet can be dismissed while the
+                  // write is in flight, leaving the page mounted but this
+                  // element defunct.
+                  if (!mounted || !context.mounted) return;
                   showAlertToast('تعذر إضافة التعليق، حاول مرة أخرى', context);
                   return;
                 }
@@ -1006,8 +1160,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                       duration: const Duration(milliseconds: 700),
                       curve: Curves.linear);
                 }
-                Navigator.of(context).pop();
-                showDoneToast('تم إضافه التعليق بنجاح', context);
+                // Guarded separately from the `mounted` check above: the two
+                // lifetimes are independent, and skipping the pop must not also
+                // skip the notification below.
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                  showDoneToast('تم إضافه التعليق بنجاح', context);
+                }
 
                 notifyCommented(commenter: me, commentBody: body);
               },
@@ -1058,15 +1217,22 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.end,
+          mainAxisAlignment: MainAxisAlignment.start,
           children: [
+            Icon(
+              icon,
+              size: 20.r,
+              color: Colors.white54,
+            ),
+            SizedBox(
+              width: 14.w,
+            ),
             Container(
               width: 340.w,
               height: 20.h,
-              alignment: AlignmentDirectional.centerEnd,
+              alignment: AlignmentDirectional.centerStart,
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                reverse: true,
                 child: Text(
                   text,
                   textDirection: TextDirection.rtl,
@@ -1076,14 +1242,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                 ),
               ),
             ),
-            SizedBox(
-              width: 14.w,
-            ),
-            Icon(
-              icon,
-              size: 20.r,
-              color: Colors.white54,
-            )
           ],
         ),
       ],

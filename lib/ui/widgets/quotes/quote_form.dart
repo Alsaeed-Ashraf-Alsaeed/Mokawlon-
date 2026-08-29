@@ -1,0 +1,336 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/my_offer.dart';
+import '../../../data/models/service_application_model.dart';
+import '../project_plan/plan_widgets.dart';
+import '../../../styles/app_theme.dart';
+import '../../../styles/my_style.dart';
+
+/// The form a contractor fills in to bid on a project.
+///
+/// Presentational on purpose: it owns no controllers, does no validation and
+/// writes nothing. The caller owns all three, which is what keeps a single
+/// place able to report "تم إرسال عرضك" only after a completed write.
+///
+/// ## Why the price is optional
+///
+/// Everything here except the message may be left blank, and the form says so
+/// rather than hiding it behind a rejected submit. A general contractor cannot
+/// price a villa from a paragraph of text — "السعر بعد معاينة الموقع" is the
+/// honest professional answer, and a form that refuses it just collects
+/// invented numbers, which is worse than collecting none. The comparison view
+/// the customer sees is built to handle an unpriced offer as a first-class
+/// case, not as missing data.
+class QuoteFormSheet extends StatelessWidget {
+  const QuoteFormSheet({
+    Key? key,
+    required this.isEditing,
+    required this.messageController,
+    required this.priceController,
+    required this.durationController,
+    required this.validityController,
+    required this.materials,
+    required this.onMaterialsChanged,
+    required this.onSubmit,
+    required this.sending,
+    this.error,
+    this.history,
+  }) : super(key: key);
+
+  final bool isEditing;
+  final TextEditingController messageController;
+  final TextEditingController priceController;
+  final TextEditingController durationController;
+
+  /// Days the quoted price is held for. Optional — see
+  /// [ServiceApplication.validDays] for why the trade needs it at all.
+  final TextEditingController validityController;
+
+  final QuoteMaterials materials;
+  final ValueChanged<QuoteMaterials> onMaterialsChanged;
+  final VoidCallback onSubmit;
+  final bool sending;
+  final String? error;
+
+  /// The contractor's own recent quotes, when enough of them are loaded to say
+  /// anything. Reference only — nothing here pre-fills the price.
+  final BidHistory? history;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Container(
+        padding: EdgeInsets.all(16.r),
+        decoration: BoxDecoration(
+          color: MyStyles.c1,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+        ),
+        // The sheet is taller than the old message-only one and shares the
+        // screen with the keyboard, so it scrolls rather than overflowing.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                isEditing ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                textAlign: TextAlign.center,
+                style: MyStyles.textsmall
+                    .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 4.h),
+              Text(
+                'العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.r, color: Colors.black54),
+              ),
+              SizedBox(height: 14.h),
+
+              _label('السعر الإجمالي'),
+              SizedBox(height: 6.h),
+              if (history != null && history!.isUseful) ...<Widget>[
+                _historyHint(),
+                SizedBox(height: 8.h),
+              ],
+              _field(
+                controller: priceController,
+                hint: 'اتركه فارغًا إذا كان السعر بعد المعاينة',
+                suffix: 'ريال',
+                icon: Icons.payments_outlined,
+                maxLength: 9,
+              ),
+
+              SizedBox(height: 14.h),
+              _label('مدة التنفيذ'),
+              SizedBox(height: 6.h),
+              _field(
+                controller: durationController,
+                hint: 'اختياري',
+                suffix: 'يوم',
+                icon: Icons.schedule,
+                maxLength: 4,
+              ),
+
+              SizedBox(height: 14.h),
+              _label('السعر ساري لمدة'),
+              SizedBox(height: 6.h),
+              _field(
+                controller: validityController,
+                hint: 'اختياري — اتركه فارغًا لسعر غير محدد المدة',
+                suffix: 'يوم',
+                icon: Icons.event_available_outlined,
+                maxLength: 4,
+              ),
+
+              SizedBox(height: 14.h),
+              _label('المواد'),
+              SizedBox(height: 6.h),
+              _materialsSelector(),
+
+              SizedBox(height: 14.h),
+              _label('رسالتك للعميل'),
+              SizedBox(height: 6.h),
+              TextField(
+                controller: messageController,
+                maxLines: 4,
+                maxLength: 500,
+                textAlign: TextAlign.right,
+                decoration: InputDecoration(
+                  hintText: 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر',
+                  hintStyle: TextStyle(fontSize: 12.r, color: Colors.black38),
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10.r),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+
+              if (error != null) ...<Widget>[
+                SizedBox(height: 4.h),
+                Text(
+                  error!,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
+                ),
+                SizedBox(height: 8.h),
+              ],
+
+              SizedBox(
+                height: 46.h,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: MyStyles.c2,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                  ),
+                  onPressed: sending ? null : onSubmit,
+                  child: sending
+                      ? SizedBox(
+                          height: 18.r,
+                          width: 18.r,
+                          child: const CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : Text('إرسال العرض', style: MyStyles.textsmall),
+                ),
+              ),
+              SizedBox(height: 8.h),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The contractor's own range, sat directly above the price field.
+  ///
+  /// Their data, not a market average — this app is in no position to compute
+  /// one honestly, and pretending otherwise would anchor people on a number it
+  /// made up.
+  Widget _historyHint() {
+    final BidHistory h = history!;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.history, size: 14.r, color: AppTheme.accent),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  'عروضك السابقة: من ${formatAmount(h.lowest)} '
+                  'إلى ${formatRiyals(h.highest)}',
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(fontSize: 10.r, color: Colors.black87),
+                ),
+                if (h.hasWon) ...<Widget>[
+                  SizedBox(height: 2.h),
+                  Text(
+                    h.wonLowest == h.wonHighest
+                        ? 'المقبولة منها: ${formatRiyals(h.wonLowest)}'
+                        : 'المقبولة منها: من ${formatAmount(h.wonLowest)} '
+                            'إلى ${formatRiyals(h.wonHighest)}',
+                    textAlign: TextAlign.right,
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(fontSize: 10.r, color: Colors.black54),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _label(String text) => Text(
+        text,
+        textAlign: TextAlign.right,
+        style: TextStyle(
+          fontSize: 12.r,
+          color: Colors.black87,
+          fontWeight: FontWeight.bold,
+        ),
+      );
+
+  Widget _field({
+    required TextEditingController controller,
+    required String hint,
+    required String suffix,
+    required IconData icon,
+    required int maxLength,
+  }) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 17.r, color: AppTheme.accent),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              keyboardType: TextInputType.number,
+              // Rejects at the keystroke rather than at submit. A price is the
+              // one field here that other people make decisions with, so it
+              // never gets the chance to hold '١٢٠٠٠' or '12,000 ريال' and be
+              // parsed into something else.
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+              ],
+              // Digits stay left-to-right inside the RTL sheet.
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              maxLength: maxLength,
+              style: TextStyle(fontSize: 14.r, color: Colors.black87),
+              decoration: InputDecoration(
+                isDense: true,
+                counterText: '',
+                border: InputBorder.none,
+                hintText: hint,
+                hintStyle: TextStyle(fontSize: 11.r, color: Colors.black38),
+                suffixText: suffix,
+                suffixStyle: TextStyle(fontSize: 11.r, color: Colors.black54),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Three exclusive answers rather than a checkbox, because "not stated" has
+  /// to stay distinguishable from "materials not included" — they are opposite
+  /// news to a customer reading a price.
+  Widget _materialsSelector() {
+    return Row(
+      children: <Widget>[
+        for (final QuoteMaterials option in QuoteMaterials.values)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(left: 6.w),
+              child: GestureDetector(
+                onTap: () => onMaterialsChanged(option),
+                child: Container(
+                  height: 38.h,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: option == materials ? MyStyles.c2 : Colors.white,
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
+                  child: Text(
+                    option.label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.r,
+                      fontWeight: FontWeight.bold,
+                      color:
+                          option == materials ? Colors.white : Colors.black54,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

@@ -6,15 +6,26 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/web_services/users_firestore/chat_firestore.dart';
+import '../moderation/blocked_users.dart';
+import '../moderation/content_filter.dart';
 import 'chat_states.dart';
 
 class ChatCubit extends Cubit<ChatStates> {
-  ChatCubit() : super(ChatInitialState());
+  ChatCubit() : super(ChatInitialState()) {
+    // Blocking happens inside a conversation, one screen above this list. The
+    // list is already built by then, so without this the blocked thread stays
+    // on screen until something else happens to reload it.
+    BlockedUsers.instance.addListener(_onBlockListChanged);
+  }
 
   final ChatFirestore _firestore = ChatFirestore();
 
   // ---- conversation list ----
   final List<ChatThreadModel> _threads = <ChatThreadModel>[];
+
+  /// Whose inbox this is. Needed to work out the *other* party in a thread,
+  /// which is the one a block applies to. Set on the first [loadThreads].
+  String _myPhone = '';
   DocumentSnapshot<Map<String, dynamic>>? _threadCursor;
   bool _threadsCompleted = false;
   bool _loadingThreads = false;
@@ -37,6 +48,7 @@ class ChatCubit extends Cubit<ChatStates> {
 
   Future<void> loadThreads(String myPhone, {bool reset = false}) async {
     if (_loadingThreads) return; // in-flight guard: scroll spam is free here
+    _myPhone = myPhone;
     if (reset) {
       _threads.clear();
       _threadCursor = null;
@@ -64,13 +76,33 @@ class ChatCubit extends Cubit<ChatStates> {
     }
   }
 
+  /// Re-emits the list with the current block list applied.
+  void _onBlockListChanged() {
+    if (state is ChatThreadsState) _emitThreads();
+  }
+
   void _emitThreads({
     bool loading = false,
     bool loadingMore = false,
     String? error,
   }) {
+    // Guideline 1.2: blocking has to stop the messages, not just close the
+    // room. Every other feed in the app filters on `BlockedUsers` (see
+    // `UsersCubit`); the inbox is the one surface where an abusive user can
+    // still reach someone, so it matters most here.
+    //
+    // Filtered on the way out rather than on the way in: `_threads` stays the
+    // raw fetched page so `_threadCursor` keeps advancing over real documents
+    // — dropping items before they are stored would let a run of blocked
+    // threads look like the end of the list — and an unblock re-shows the
+    // conversation without refetching.
+    final List<ChatThreadModel> visible = _threads
+        .where((ChatThreadModel t) =>
+            !BlockedUsers.instance.contains(t.otherParticipant(_myPhone)))
+        .toList();
+
     _safeEmit(ChatThreadsState(
-      threads: List<ChatThreadModel>.unmodifiable(_threads),
+      threads: List<ChatThreadModel>.unmodifiable(visible),
       loading: loading,
       loadingMore: loadingMore,
       completed: _threadsCompleted,
@@ -162,6 +194,16 @@ class ChatCubit extends Cubit<ChatStates> {
     required String text,
   }) async {
     if (text.trim().isEmpty) return false;
+
+    // Guideline 1.2, applied where abuse is most direct. Surfaced through the
+    // room's existing error channel and returning false, so the composer keeps
+    // the text for the user to edit instead of clearing it on a rejected send.
+    final String? blocked = ContentFilter.rejectionReason(text);
+    if (blocked != null) {
+      _emitRoom(error: blocked);
+      return false;
+    }
+
     _emitRoom(sending: true);
     try {
       await _firestore.sendMessage(
@@ -223,6 +265,7 @@ class ChatCubit extends Cubit<ChatStates> {
 
   @override
   Future<void> close() {
+    BlockedUsers.instance.removeListener(_onBlockListChanged);
     _messageSub?.cancel();
     return super.close();
   }

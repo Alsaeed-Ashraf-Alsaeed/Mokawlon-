@@ -4,17 +4,18 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../styles/my_style.dart';
 
 class CustomButton extends StatelessWidget {
-  CustomButton({
+  const CustomButton({
     Key? key,
     required this.txt,
     required this.onPressed,
     required this.backColor,
     required this.textColor,
   }) : super(key: key);
-  String txt;
-  VoidCallback onPressed;
-  Color backColor;
-  Color textColor;
+
+  final String txt;
+  final VoidCallback onPressed;
+  final Color backColor;
+  final Color textColor;
 
   @override
   Widget build(BuildContext context) {

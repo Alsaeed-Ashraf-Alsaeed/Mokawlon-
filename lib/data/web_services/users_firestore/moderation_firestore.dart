@@ -20,10 +20,22 @@ import '../../models/content_report_model.dart';
 /// block list are both self-asserted from SharedPreferences, like every other
 /// write in this codebase. Neither is a security boundary; see `firestore.rules`.
 class ModerationFirestore {
-  ModerationFirestore({FirebaseFirestore? firestore})
-      : dB = firestore ?? FirebaseFirestore.instance;
+  ModerationFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
-  final FirebaseFirestore dB;
+  final FirebaseFirestore? _injectedDb;
+
+  /// Bound lazily, never in the initializer list.
+  ///
+  /// `FirebaseFirestore.instance` throws if Firebase has not been initialised
+  /// yet, and an initializer-list binding made that throw at *construction* —
+  /// so building a cubit (which constructs these eagerly as field defaults)
+  /// required a live Firebase before a single method was called. That turned an
+  /// initialisation failure into a crash on a screen that may never touch the
+  /// database, and it made the pure logic in the cubits untestable.
+  ///
+  /// Resolving on first use keeps injection working for tests and defers the
+  /// throw to the call that actually needs a database.
+  FirebaseFirestore get dB => _injectedDb ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _reports =>
       dB.collection('reports');

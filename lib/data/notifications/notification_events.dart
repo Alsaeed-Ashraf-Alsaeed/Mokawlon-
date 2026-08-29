@@ -58,6 +58,23 @@ class NotificationEvents {
     return trimmed.isEmpty ? _someone : trimmed;
   }
 
+  /// An amount as it reads in a notification body: '420,000 ريال'.
+  ///
+  /// Deliberately duplicated from `plan_widgets.dart` rather than imported:
+  /// this catalogue is inert data and knows nothing about the UI layer, and a
+  /// notification must not start depending on a widget file to render its own
+  /// text.
+  static String _riyals(num amount) {
+    final int rounded = amount.round();
+    final String digits = rounded.abs().toString();
+    final StringBuffer buffer = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+      buffer.write(digits[i]);
+    }
+    return '$buffer ريال';
+  }
+
   /// Keeps a body readable on a lock screen, where anything past roughly this
   /// length is truncated by the OS anyway.
   static String _excerpt(String raw, {int max = 60}) {
@@ -151,17 +168,97 @@ class NotificationEvents {
   // Service requests and applications
   // ===========================================================================
 
+  /// A project matching a contractor's trades has just been posted. → that
+  /// contractor.
+  ///
+  /// The event that makes categories worth having. Without it, a trade on a
+  /// request only helps a contractor who already happened to open the app;
+  /// with it, the work reaches the people who do it.
+  ///
+  /// Leads with the trade and the city, because those are what decide whether
+  /// it is worth opening — a lock screen has room for one useful sentence.
+  ///
+  /// **This is the one entry in the catalogue the client does not send.** It is
+  /// emitted by the `onAskedServiceCreated` Cloud Function, which fans out on
+  /// the project write itself — the client used to do it, and it cost the
+  /// publishing customer up to five queries and twenty-five writes on their own
+  /// device.
+  ///
+  /// It stays here because this file is meant to be the complete answer to
+  /// "what does مقاولون notify people about?", and an event missing from the
+  /// list is invisible. Kept in sync by hand with `announceBody()` in
+  /// `functions/index.js`: **if you change the copy, change it in both** — this
+  /// is the only string in the app that exists twice, and it is the price of
+  /// moving the fan-out server-side.
+  static NotificationEvent matchingRequest({
+    required String trade,
+    required String location,
+    required String customerPhone,
+    required String serviceDate,
+    num budgetMax = 0,
+  }) {
+    final String where = location.trim().isEmpty ? '' : ' في ${location.trim()}';
+    final String budget =
+        budgetMax > 0 ? ' بميزانية حتى ${_riyals(budgetMax)}' : '';
+    return NotificationEvent(
+      type: NotificationType.serviceRequested,
+      title: 'مشروع جديد يناسب تخصصك',
+      body: 'تم نشر مشروع "${_excerpt(trade, max: 30)}"$where$budget. '
+          'قدّم عرضك الآن',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: customerPhone,
+    );
+  }
+
+  /// A customer asked a specific contractor to quote. → that contractor.
+  ///
+  /// The link the app was missing between its two halves: a customer could
+  /// browse the directory and find somebody, and could post a project, but had
+  /// no way to connect the two. Finding the right contractor and then hoping
+  /// they happen to scroll past your project is not a marketplace.
+  ///
+  /// Distinct from [matchingRequest] on purpose, and worded so: being picked
+  /// out by name is a much stronger signal than matching a trade filter, and a
+  /// contractor should be able to tell the two apart on a lock screen.
+  static NotificationEvent invitedToBid({
+    required String customerName,
+    required String customerPhone,
+    required String serviceDate,
+    required String projectSummary,
+    required String location,
+  }) {
+    final String where = location.trim().isEmpty ? '' : ' في ${location.trim()}';
+    return NotificationEvent(
+      type: NotificationType.serviceRequested,
+      title: 'دعوة لتقديم عرض',
+      body: 'دعاك ${_name(customerName)} لتقديم عرض على مشروع'
+          '$where: ${_excerpt(projectSummary, max: 50)}',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: customerPhone,
+    );
+  }
+
   /// A contractor applied to a request. → the customer who posted it.
+  ///
+  /// [price] is the quoted total, or `0` when the contractor priced the job
+  /// "after a site visit". A figure on the lock screen is the difference
+  /// between a notification the customer opens now and one they open later:
+  /// "قدّم عرضًا بـ 420,000 ريال" is a decision, "قدّم عرضًا" is an errand.
   static NotificationEvent applicationFiled({
     required String contractorName,
     required String contractorPhone,
     required String customerPhone,
     required String serviceDate,
+    num price = 0,
   }) {
     return NotificationEvent(
       type: NotificationType.serviceRequested,
       title: 'عرض جديد على طلبك',
-      body: '${_name(contractorName)} قدّم عرضًا على طلبك، اطّلع عليه الآن',
+      body: price > 0
+          ? '${_name(contractorName)} قدّم عرضًا بـ ${_riyals(price)} على طلبك'
+          : '${_name(contractorName)} قدّم عرضًا على طلبك، اطّلع عليه الآن',
       targetId: NotificationTarget.compose(customerPhone, serviceDate),
       targetType: NotificationTarget.request,
       actorPhone: contractorPhone,
@@ -197,6 +294,26 @@ class NotificationEvents {
       targetId: NotificationTarget.compose(customerPhone, serviceDate),
       targetType: NotificationTarget.request,
       actorPhone: customerPhone,
+    );
+  }
+
+  /// A contractor took their offer back. → the customer considering it.
+  ///
+  /// Worth a push: the customer may have been about to accept this price, and
+  /// finding out by refreshing a list is how a marketplace loses their trust.
+  static NotificationEvent offerWithdrawn({
+    required String contractorName,
+    required String contractorPhone,
+    required String customerPhone,
+    required String serviceDate,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.applicationUpdate,
+      title: 'تم سحب أحد العروض',
+      body: 'سحب ${_name(contractorName)} عرضه على طلبك',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: contractorPhone,
     );
   }
 

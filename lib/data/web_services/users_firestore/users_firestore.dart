@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/verification.dart';
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/project.dart';
 import 'package:real_state/data/models/service_application_model.dart';
@@ -66,7 +67,18 @@ class QueryPage {
 }
 
 class UsersFirestore {
-  FirebaseFirestore dB = FirebaseFirestore.instance;
+  UsersFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
+
+  final FirebaseFirestore? _injectedDb;
+
+  /// Bound lazily, never as a field default.
+  ///
+  /// `FirebaseFirestore.instance` throws if Firebase has not been initialised,
+  /// and a field default made that throw at *construction* — so building a
+  /// cubit that holds one of these required a live Firebase before any method
+  /// was called. Resolving on first use defers the throw to the call that
+  /// actually needs a database, and lets tests inject a fake.
+  FirebaseFirestore get dB => _injectedDb ?? FirebaseFirestore.instance;
 
   /// Documents fetched per page.
   ///
@@ -105,6 +117,15 @@ class UsersFirestore {
     // Guideline 1.2's block list. Local-first, but the mirrored copy is still
     // this user's data and has to go with the account.
     'blocked',
+    // The saved-contractors mirror. Local-first too, but the copy on the server
+    // is this user's data and Firestore will happily keep it alive under a
+    // deleted parent forever.
+    'saved',
+    // The saved-listings mirror, for the same reason.
+    'savedGoods',
+    // The دفاتر أفكار mirror. Same reasoning again, and this one holds the most
+    // data of the three: a full book carries sixty photo records.
+    'ideabooks',
   ];
 
   /// Subcollections hanging off each `askedServices/{date}` document.
@@ -178,7 +199,7 @@ class UsersFirestore {
   }
 
   Future<bool> checkUserExistance(String phone) async {
-    QuerySnapshot querySnapshot = await FirebaseFirestore.instance
+    QuerySnapshot querySnapshot = await dB
         .collection('users')
         .where('phone', isEqualTo: phone)
         .limit(1)
@@ -188,7 +209,7 @@ class UsersFirestore {
   }
 
   Future storeUserData(UserModel userModel) async {
-    await FirebaseFirestore.instance
+    await dB
         .collection('users')
         .doc(userModel.phone)
         .set(
@@ -199,7 +220,7 @@ class UsersFirestore {
   Future<UserModel> gettUserDataByPhone(String phone) async {
     this.phone = phone;
     final DocumentSnapshot<Map<String, dynamic>> documentSnapshot =
-        await FirebaseFirestore.instance.collection('users').doc(phone).get();
+        await dB.collection('users').doc(phone).get();
 
     final Map<String, dynamic>? data = documentSnapshot.data();
     if (data == null) {
@@ -265,6 +286,52 @@ class UsersFirestore {
     );
   }
 
+  /// One page of contractors, read for the **portfolio photos** on their
+  /// documents rather than for the contractors themselves.
+  ///
+  /// This is what feeds معرض الأفكار. It is deliberately the same query as
+  /// [paginateAllWorkers] with its own cursor, not a shared one: the gallery
+  /// and the directory are walked at different speeds by different screens, and
+  /// a shared cursor would have each of them skipping the other's pages.
+  ///
+  /// It reads whole user documents to get at an array field, which sounds
+  /// wasteful and is not: Firestore bills per document, not per field, so there
+  /// is no cheaper way to read `projects` — and one document here yields
+  /// several photos, which makes this the *least* expensive feed in the app per
+  /// item shown.
+  ///
+  /// A dedicated `ideaPhotos` collection would let the query order by photo,
+  /// but it would have to be maintained by a trigger on every portfolio edit
+  /// and would duplicate data the user document already owns. Not worth it
+  /// until the gallery is the app's busiest screen.
+  Future<QueryPage> paginateIdeaContractors({
+    bool? reset,
+    String? service,
+    String? location,
+  }) async {
+    return _paginate(
+      // Each filter combination owns its cursor, and none of them is shared
+      // with the directory's.
+      cursorKey: 'ideas|$service|$location',
+      reset: reset == true,
+      buildQuery: () {
+        Query query =
+            dB.collection('users').where('wasCustomer', isEqualTo: false);
+        if (service != null) {
+          query = query.where('services', arrayContains: service);
+        }
+        if (location != null) {
+          query = query.where('location', isEqualTo: location);
+        }
+        // Same ordering, and therefore the same composite indexes, as
+        // [paginateAllWorkers] — see `firestore.indexes.json`. Reusing them is
+        // why this feed needed no new index, and a missing index has already
+        // taken a whole tab of this app down for every user.
+        return query.orderBy('date', descending: true);
+      },
+    );
+  }
+
   Future<QueryPage> paginateAllGoods(
       {bool? wasLargeEquipment, String? location, bool? reset}) async {
     return _paginate(
@@ -283,6 +350,75 @@ class UsersFirestore {
         return query.orderBy('date', descending: true);
       },
     );
+  }
+
+  /// Contractors who work in [trades], preferring those in [location].
+  ///
+  /// Used to tell the right contractors that a matching project has just been
+  /// posted. Categories are worth little on their own: they let a contractor
+  /// who happens to open the app filter the feed, but the marketplace only
+  /// actually moves when the work comes to them.
+  ///
+  /// **Cost, stated plainly.** `arrayContains` may appear once per query, so
+  /// this is one query per trade — at most five, since the picker caps a
+  /// request at five trades — each capped at [perTrade] documents. Worst case
+  /// is 5 x [perTrade] reads, paid once, when a customer publishes a project.
+  /// That is the single most expensive thing this app does per user action, and
+  /// it buys the thing the whole product exists for.
+  ///
+  /// Runs on the existing `services CONTAINS + location + wasCustomer + date`
+  /// composite index — no new index, so nothing here can fail the silent way a
+  /// missing index does.
+  ///
+  /// Availability is **not** filtered in the query. Firestore excludes
+  /// documents that lack a field entirely, so `where('isAvailable', true)`
+  /// would drop every contractor who signed up before that flag existed — which
+  /// is all of them. The caller filters the returned models instead.
+  ///
+  /// Returns deduplicated phones. Never throws: a failure here must not cost
+  /// the customer their published project.
+  Future<List<UserModel>> findContractorsForTrades({
+    required List<String> trades,
+    String? location,
+    int perTrade = 12,
+    int maxTotal = 30,
+  }) async {
+    if (trades.isEmpty) return const <UserModel>[];
+
+    final Map<String, UserModel> found = <String, UserModel>{};
+
+    for (final String trade in trades.take(5)) {
+      if (found.length >= maxTotal) break;
+      final String needle = trade.trim();
+      if (needle.isEmpty) continue;
+
+      try {
+        Query query = dB
+            .collection('users')
+            .where('wasCustomer', isEqualTo: false)
+            .where('services', arrayContains: needle);
+        if (location != null && location.isNotEmpty && location != 'الكل') {
+          query = query.where('location', isEqualTo: location);
+        }
+
+        final QuerySnapshot snapshot =
+            await query.orderBy('date', descending: true).limit(perTrade).get();
+
+        for (final QueryDocumentSnapshot doc in snapshot.docs) {
+          final Object? data = doc.data();
+          if (data is! Map) continue;
+          final UserModel worker = UserModel.fromJson(data);
+          if (worker.phone.trim().isEmpty) continue;
+          found.putIfAbsent(worker.phone, () => worker);
+          if (found.length >= maxTotal) break;
+        }
+      } catch (_) {
+        // One trade failing must not lose the others.
+        continue;
+      }
+    }
+
+    return found.values.toList();
   }
 
   Future<UserModel> getEachWorkerData(String phone) async {
@@ -336,11 +472,137 @@ class UsersFirestore {
   /// submitted, and divided by zero (writing `NaN` into `commulativeRating`)
   /// whenever that list was empty. `NaN` then poisoned
   /// `orderBy('commulativeRating')` and crashed the rating widgets.
+  /// Adds one rating to a contractor and recomputes their average.
+  ///
+  /// Keyed by phone rather than by [UserModel]: the only thing this ever needed
+  /// from the model was `.phone`, and requiring the whole document meant any
+  /// caller that had a phone number — such as the completion prompt on a
+  /// finished payment plan — had to spend a read fetching a user just to rate
+  /// them.
+  /// Files a contractor's verification claim.
+  ///
+  /// Writes to `verificationRequests/{phone}` — keyed by phone, so re-sending
+  /// replaces rather than queues a second review.
+  ///
+  /// The client can do exactly this and no more. It cannot set
+  /// `verificationStatus` on the user document; `firestore.rules` refuses that
+  /// from every client SDK, and only `onVerificationRequestCreated` (Admin SDK,
+  /// rules bypassed) may decide. That asymmetry is the whole reason the badge
+  /// is worth anything.
+  Future<void> submitVerification(VerificationRequest request) async {
+    if (request.contractorPhone.isEmpty) {
+      throw ArgumentError('A verification request needs a phone.');
+    }
+    await dB
+        .collection('verificationRequests')
+        .doc(request.contractorPhone)
+        .set(request.toJson());
+  }
+
+  /// Marks one of a seller's listings sold, or puts it back on sale.
+  ///
+  /// One field, merged, keyed by the listing's own date id — so it cannot
+  /// disturb the rest of the document and cannot touch anybody else's listing.
+  Future<void> setGoodAvailability({
+    required String ownerPhone,
+    required String goodDate,
+    required bool isAvailable,
+  }) async {
+    if (ownerPhone.isEmpty || goodDate.isEmpty) {
+      throw ArgumentError('Updating a listing needs an owner and a date.');
+    }
+    await dB
+        .collection('users')
+        .doc(ownerPhone)
+        .collection('goods')
+        .doc(goodDate)
+        .set(
+      <String, dynamic>{'isAvailable': isAvailable},
+      SetOptions(merge: true),
+    );
+  }
+
+  /// One page of a seller's own listings, newest first.
+  ///
+  /// A plain subcollection query on `users/{phone}/goods`, **not** a collection
+  /// group: a seller's listings all live under their own document, so this
+  /// needs no new composite index and no recursive-wildcard rule. It runs on
+  /// the `goods.date` COLLECTION ordering that `firestore.indexes.json` already
+  /// declares.
+  Future<QueryPage> paginateMyGoods({
+    required String ownerPhone,
+    bool reset = false,
+  }) {
+    if (ownerPhone.isEmpty) {
+      throw ArgumentError('Listing a seller\'s goods requires a phone.');
+    }
+    return _paginate(
+      cursorKey: 'myGoods|$ownerPhone',
+      reset: reset,
+      buildQuery: () => dB
+          .collection('users')
+          .doc(ownerPhone)
+          .collection('goods')
+          .orderBy('date', descending: true),
+    );
+  }
+
+  /// Adds one finished project to a contractor's public completed-work count.
+  ///
+  /// `arrayUnion` with a stable [jobId], so replaying this — a retry, a second
+  /// device, a transaction the caller re-ran — cannot inflate the number. That
+  /// matters more here than almost anywhere else in the app: this figure is
+  /// social proof shown to customers deciding who to hire, and a count that can
+  /// be double-written is a count that can be gamed.
+  ///
+  /// Only the id, a title and a date go in. Nothing about what the customer
+  /// paid: `jobsDone` is on a **publicly readable** user document, and the
+  /// amounts on a project are between the two parties.
+  Future<void> recordCompletedJob({
+    required String contractorPhone,
+    required String jobId,
+    required String title,
+  }) async {
+    if (contractorPhone.isEmpty || jobId.isEmpty) {
+      throw ArgumentError('Recording a completed job needs a phone and an id.');
+    }
+
+    await dB.collection('users').doc(contractorPhone).set(
+      <String, dynamic>{
+        'jobsDone': FieldValue.arrayUnion(<dynamic>[
+          <String, dynamic>{
+            'id': jobId,
+            'title': title,
+            'completedAt': DateTime.now().toString(),
+          }
+        ]),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Flips a contractor's "taking on work" flag. One field, merged.
+  Future<void> setAvailability({
+    required String contractorPhone,
+    required bool isAvailable,
+  }) async {
+    if (contractorPhone.isEmpty) {
+      throw ArgumentError('Setting availability requires a phone.');
+    }
+    await dB.collection('users').doc(contractorPhone).set(
+      <String, dynamic>{'isAvailable': isAvailable},
+      SetOptions(merge: true),
+    );
+  }
+
   Future addRating(
-      {required UserModel workerToBeRated,
+      {required String workerPhone,
       required RateModel rateModel}) async {
+    if (workerPhone.isEmpty) {
+      throw ArgumentError('Rating a contractor requires their phone.');
+    }
     final DocumentReference<Map<String, dynamic>> workerRef =
-        dB.collection('users').doc(workerToBeRated.phone);
+        dB.collection('users').doc(workerPhone);
     final Map<String, dynamic> newRating =
         Map<String, dynamic>.from(rateModel.toJson());
 
@@ -349,7 +611,7 @@ class UsersFirestore {
           await transaction.get(workerRef);
       if (!snapshot.exists) {
         throw StateError(
-          'Cannot rate ${workerToBeRated.phone}: user document no longer exists.',
+          'Cannot rate $workerPhone: user document no longer exists.',
         );
       }
 
@@ -632,6 +894,72 @@ class UsersFirestore {
     return ServiceApplication.fromJson(data);
   }
 
+  /// One page of every offer the contractor at [contractorPhone] has filed,
+  /// newest first, across every project on the platform.
+  ///
+  /// A `collectionGroup` query, which is the only way to ask this question: the
+  /// offers are scattered one-per-project under whichever customer posted them,
+  /// so there is no single collection to read.
+  ///
+  /// Two things this needs that a nested query would not, both of which fail
+  /// **silently and totally** if they are missing — the exact shape of failure
+  /// that has already emptied a whole tab of this app once:
+  ///
+  ///  * a composite index on `applications` (contractorPhone ASC, date DESC) at
+  ///    COLLECTION_GROUP scope, declared in `firestore.indexes.json`;
+  ///  * a `match /{path=**}/applications/{id}` read rule, because a collection
+  ///    group query is authorised only by a rule whose path starts with a
+  ///    recursive wildcard — the nested `users/{phone}/askedServices/...` block
+  ///    does not apply to it.
+  ///
+  /// Returns the raw page: the caller pairs each document with its parent path
+  /// to build a [MyOffer].
+  Future<QueryPage> paginateMyOffers({
+    required String contractorPhone,
+    bool reset = false,
+  }) {
+    if (contractorPhone.isEmpty) {
+      throw ArgumentError('Listing offers requires a contractor phone.');
+    }
+    return _paginate(
+      // Keyed by phone: signing in as somebody else must not inherit the
+      // previous contractor's cursor and page into their offers.
+      cursorKey: 'myOffers|$contractorPhone',
+      reset: reset,
+      buildQuery: () => dB
+          .collectionGroup('applications')
+          .where('contractorPhone', isEqualTo: contractorPhone)
+          .orderBy('date', descending: true),
+    );
+  }
+
+  /// One project, by the path an offer was found at. One document read.
+  ///
+  /// Used when a contractor taps an offer in "عروضي": the list itself is drawn
+  /// entirely from the offer documents, so this is the only read the whole
+  /// screen makes, and it is made once, on a deliberate tap.
+  ///
+  /// Returns `null` when the project has since been deleted, which is a normal
+  /// outcome rather than an error — a customer may withdraw a request that
+  /// still has offers filed against it.
+  Future<AskedService?> fetchAskedService({
+    required String customerPhone,
+    required String serviceDate,
+  }) async {
+    if (customerPhone.isEmpty || serviceDate.isEmpty) return null;
+
+    final DocumentSnapshot<Map<String, dynamic>> snapshot = await dB
+        .collection('users')
+        .doc(customerPhone)
+        .collection('askedServices')
+        .doc(serviceDate)
+        .get();
+
+    final Map<String, dynamic>? data = snapshot.data();
+    if (data == null) return null;
+    return AskedService.fromJson(data);
+  }
+
   /// Accepts or rejects one application.
   Future<void> setApplicationStatus({
     required String customerPhone,
@@ -645,15 +973,28 @@ class UsersFirestore {
     );
   }
 
-  Future editAskedServiceDetails(String currentUserPhone,
-      String askedServiceDate, String newDeatils) async {
+  /// Rewrites the two parts of a request its owner is allowed to change after
+  /// publishing: the description and the site photos.
+  ///
+  /// [images] is nullable rather than defaulting to `[]` so that "the caller
+  /// did not touch the photos" and "the caller removed every photo" stay
+  /// distinguishable — the first must leave the stored array alone, the second
+  /// must clear it. A merged `update` cannot express that difference on its
+  /// own, because both look like an absent key.
+  Future editAskedServiceDetails(
+    String currentUserPhone,
+    String askedServiceDate,
+    String newDeatils, {
+    List<String>? images,
+  }) async {
     await dB
         .collection('users')
         .doc(currentUserPhone)
         .collection('askedServices')
         .doc(askedServiceDate)
-        .update({
+        .update(<String, dynamic>{
       'serviceDetails': newDeatils,
+      if (images != null) 'images': images,
     });
   }
 

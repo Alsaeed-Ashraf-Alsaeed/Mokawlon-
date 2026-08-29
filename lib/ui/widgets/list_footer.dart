@@ -97,21 +97,21 @@ class ListEndFooter extends StatelessWidget {
             Container(
               width: 24.w,
               height: 1,
-              color: MyStyles.c2.withOpacity(0.3),
+              color: MyStyles.c2.withValues(alpha: 0.3),
             ),
             SizedBox(width: 10.w),
             Text(
               endLabel,
               style: TextStyle(
                 fontSize: 12.r,
-                color: MyStyles.c2.withOpacity(0.75),
+                color: MyStyles.c2.withValues(alpha: 0.75),
               ),
             ),
             SizedBox(width: 10.w),
             Container(
               width: 24.w,
               height: 1,
-              color: MyStyles.c2.withOpacity(0.3),
+              color: MyStyles.c2.withValues(alpha: 0.3),
             ),
           ],
         ),

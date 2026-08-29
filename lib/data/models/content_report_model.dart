@@ -44,7 +44,32 @@ extension ReportReasonLabel on ReportReason {
 }
 
 /// The kind of thing being reported, so a moderator can find it again.
-enum ReportedContentKind { profile, good, askedService, chatMessage, comment }
+/// What is being reported.
+///
+/// `offer` closes a real gap: a contractor's pitch is free text written by one
+/// user and shown to another, exactly like a comment or a chat message, and it
+/// was the only such surface in the app with no way to report it. Guideline 1.2
+/// asks for a mechanism to report objectionable content — every kind of it, not
+/// most kinds.
+enum ReportedContentKind {
+  profile,
+  good,
+  askedService,
+  chatMessage,
+  comment,
+  offer,
+
+  /// A photograph of finished work, published by a contractor as part of their
+  /// portfolio and shown to everyone in معرض الأفكار.
+  ///
+  /// Its own kind rather than folded into [profile], because the two are
+  /// different reports: a photo can be objectionable on a profile that is
+  /// otherwise fine, and a moderator acting on "حساب" would be looking at the
+  /// wrong thing. The gallery is the app's most-browsed surface of other
+  /// people's images, so this is the report a Guideline 1.2 reviewer is most
+  /// likely to reach for.
+  ideaPhoto,
+}
 
 extension ReportedContentKindLabel on ReportedContentKind {
   String get label {
@@ -59,6 +84,10 @@ extension ReportedContentKindLabel on ReportedContentKind {
         return 'محادثة';
       case ReportedContentKind.comment:
         return 'تعليق';
+      case ReportedContentKind.offer:
+        return 'عرض سعر';
+      case ReportedContentKind.ideaPhoto:
+        return 'صورة عمل';
     }
   }
 }

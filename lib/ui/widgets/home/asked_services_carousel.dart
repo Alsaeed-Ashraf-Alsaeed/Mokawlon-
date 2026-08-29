@@ -6,11 +6,9 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
-import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 
@@ -21,7 +19,14 @@ class AskedServicesCarousel extends StatelessWidget {
   /// Optional call to action shown when nothing has been published yet.
   final VoidCallback? onCreateRequest;
 
-  static double get _cardHeight => 190.h;
+  // Sized to the card's own content — header, three lines of description,
+  // a chip row, the footer — rather than to the tallest one that could exist.
+  // The footer is pinned to the bottom of the card now, so a short request no
+  // longer floats its divider halfway up an oversized box.
+  /// Sized to the compact card's own content — header row, three lines of
+  /// description, footer — with the slack taken out. Was 176.h, which left a
+  /// visible band of nothing under the footer rule on a small phone.
+  static double get _cardHeight => 150.h;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +51,7 @@ class AskedServicesCarousel extends StatelessWidget {
         return SizedBox(
           height: _cardHeight,
           child: ListView.separated(
-            reverse: true,
+            // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: HomeStyle.pagePaddingH),
             itemCount: askedServices.length,

@@ -49,6 +49,62 @@ service cloud.firestore {
       return value is string && value.matches('^\\+[0-9]{6,15}$');
     }
 
+    // A bounded number. Optional: legacy documents predate the field, and a
+    // merge write that does not mention it must still pass.
+    function isNumberInRange(field, min, max) {
+      return !(field in request.resource.data)
+          || (request.resource.data[field] is number
+              && request.resource.data[field] >= min
+              && request.resource.data[field] <= max);
+    }
+
+    // One of a fixed set of strings. Optional, for the same reason.
+    function isOneOf(field, allowed) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] in allowed;
+    }
+
+    // A field only the server may ever write.
+    //
+    // This is the strongest guarantee this file can make. Without Firebase Auth
+    // nothing here can tell one caller from another, so "only the owner may
+    // edit this" is unexpressible — but "**nobody** using a client SDK may edit
+    // this" is, and it is enough to make a trust badge mean something. The
+    // Admin SDK bypasses rules entirely, so a Cloud Function or a human in the
+    // console remains able to set it.
+    //
+    // On create the field must be absent or hold `initial`; on update it must
+    // be byte-identical to what is already stored.
+    function serverOwnedOnCreate(field, initial) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == initial;
+    }
+
+    function serverOwnedOnUpdate(field) {
+      return (!(field in request.resource.data) && !(field in resource.data))
+          || (field in resource.data
+              && field in request.resource.data
+              && request.resource.data[field] == resource.data[field]);
+    }
+
+    // A boolean, when present. Optional: legacy documents predate the field,
+    // and a merge write that does not mention it must still pass.
+    function isBool(field) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] is bool;
+    }
+
+    // A bounded list. Optional, and size-capped rather than element-typed:
+    // rules have no way to iterate a list, so the check that matters here is
+    // the one that stops an unbounded array being pushed into a document the
+    // client renders as a row of chips. Elements of the wrong type are dropped
+    // by `AskedService.fromJson`, which keeps only non-empty strings.
+    function isBoundedList(field, maxItems) {
+      return !(field in request.resource.data)
+          || (request.resource.data[field] is list
+              && request.resource.data[field].size() <= maxItems);
+    }
+
     // Counters the client bumps with FieldValue.increment. A write may only
     // move them forward, and only by one, so nobody can set a project to a
     // million views or rewind a rival's applicant count.
@@ -86,6 +142,20 @@ service cloud.firestore {
       allow read: if true;
     }
 
+    // "عروضي" runs `collectionGroup('applications')` filtered to one
+    // contractor's phone, so it needs a rule rooted at a recursive wildcard for
+    // the same reason the two above do — the nested
+    // `users/{phone}/askedServices/{date}/applications/{id}` block does not
+    // authorise a collection group query.
+    //
+    // Read-only, and it grants nothing new: those documents are already
+    // world-readable through the nested block, which is what lets a customer
+    // see the offers on their own project. Filing and accepting an offer still
+    // goes through the nested path, where the shape checks live.
+    match /{path=**}/applications/{contractorPhone} {
+      allow read: if true;
+    }
+
     // ------------------------------------------------------------------ users
     //
     // The whole directory is public to read: browsing contractors is the point
@@ -95,9 +165,17 @@ service cloud.firestore {
 
       // A new account must at least carry the phone it is keyed by, so the
       // documents stay addressable and the client's parsing holds.
+      // `verificationStatus` and its companions are the app's only trust
+      // signal, so they are the only fields in this database a client may not
+      // author. See `lib/data/models/verification.dart` for why that asymmetry
+      // is the whole feature.
       allow create: if sizeOk()
                     && looksLikePhone(phone)
                     && request.resource.data.phone == phone
+                    && serverOwnedOnCreate('verificationStatus', 'unverified')
+                    && serverOwnedOnCreate('verifiedAt', '')
+                    && serverOwnedOnCreate('verificationNote', '')
+                    && isBool('isAvailable')
                     && isString('name', 120)
                     && isString('location', 60)
                     && isString('imageUrl', 800)
@@ -105,6 +183,10 @@ service cloud.firestore {
 
       allow update: if sizeOk()
                     && request.resource.data.phone == resource.data.phone
+                    && serverOwnedOnUpdate('verificationStatus')
+                    && serverOwnedOnUpdate('verifiedAt')
+                    && serverOwnedOnUpdate('verificationNote')
+                    && isBool('isAvailable')
                     && isString('name', 120)
                     && isString('location', 60)
                     && isString('imageUrl', 800)
@@ -114,14 +196,91 @@ service cloud.firestore {
       // document at a time, which is what the app does.
       allow delete: if true;
 
+      // ------------------------------------------------ saved contractors
+      //
+      // One user's shortlist, keyed by the saved contractor's phone so saving
+      // twice is idempotent. Nothing but a timestamp goes in it — the phone is
+      // the id — so the shape check is simply that it stays small.
+      match /saved/{contractorPhone} {
+        allow read: if true;
+        allow create, update: if sizeOk() && looksLikePhone(contractorPhone);
+        allow delete: if true;
+      }
+
+      // The listings shortlist. Keyed by 'ownerPhone|date' rather than a bare
+      // phone, because a listing is only unique within its own seller's
+      // subcollection — so this one cannot use `looksLikePhone` on the id.
+      // Nothing but a timestamp goes in it either way.
+      match /savedGoods/{itemId} {
+        allow read: if true;
+        allow create, update: if sizeOk();
+        allow delete: if true;
+      }
+
+      // ---------------------------------------------------- دفاتر الأفكار
+      //
+      // One user's saved inspiration photos. Unlike the two shortlists above,
+      // these documents carry real content — the photos are embedded rather
+      // than referenced, so a book survives the contractor editing or deleting
+      // the project it was saved from.
+      //
+      // That makes `items` the one thing worth bounding here. It is capped at
+      // the same 60 as `kMaxIdeabookItems`; the two numbers have to be changed
+      // together, and the cap is what keeps a book — read as a single document
+      // on every open — clear of Firestore's 1 MB ceiling. `sizeOk` bounds the
+      // number of top-level fields, which does nothing about a long array.
+      //
+      // Readable by anyone, like the rest of this database: without Firebase
+      // Auth no rule here can tell one caller from another, and that limit is
+      // documented at the top of this file. Nothing personal beyond the photos
+      // themselves is stored, and those are already public under
+      // `storage.rules`.
+      match /ideabooks/{bookId} {
+        allow read: if true;
+
+        allow create, update: if sizeOk()
+                              && isString('title', 60)
+                              && isString('createdAt', 40)
+                              && isString('updatedAt', 40)
+                              && isBoundedList('items', 60);
+
+        allow delete: if true;
+      }
+
       // ------------------------------------------------- published projects
       match /askedServices/{serviceDate} {
         allow read: if true;
 
+        // `services` are the trades wanted and `budgetMin`/`budgetMax` the
+        // range the customer is working to. Both are optional — every request
+        // posted before they existed has neither, and an uncategorised request
+        // is still a valid one.
+        //
+        // The budget bounds share the ceiling used for a contractor's quoted
+        // price, so a budget and the offers measured against it cannot be
+        // written on different scales. `services` is capped at the same 5 the
+        // picker enforces.
+        //
+        // `images` are the site photos. Bounded the same way `services` is —
+        // rules cannot look inside a list, so the cap that holds is the size
+        // one, and `AskedService.fromJson` drops any element that is not a
+        // non-empty string on the way back out. Six matches
+        // `kMaxRequestImages`; the two numbers have to be changed together.
+        //
+        // `inspirationImages` are references to work somebody else has already
+        // done, carried in from a دفتر أفكار. Same cap, same reasoning, and a
+        // separate field on purpose: they say the opposite of what `images`
+        // says — the target rather than the site — and merging them would give
+        // a contractor a gallery they cannot read.
         allow create: if sizeOk()
                       && isString('serviceDetails', 4000)
                       && isString('customerName', 120)
-                      && isString('location', 60);
+                      && isString('location', 60)
+                      && isBoundedList('services', 5)
+                      && isBoundedList('images', 6)
+                      && isBoundedList('inspirationImages', 6)
+                      && isNumberInRange('budgetMin', 0, 100000000)
+                      && isNumberInRange('budgetMax', 0, 100000000);
 
         // Updates cover three legitimate cases: the owner editing the text or
         // the open/closed flag, a contractor's application bumping
@@ -129,15 +288,31 @@ service cloud.firestore {
         // checked, and the counters may only ever step forward by one.
         allow update: if sizeOk()
                       && isString('serviceDetails', 4000)
+                      && isBoundedList('services', 5)
+                      && isBoundedList('images', 6)
+                      && isBoundedList('inspirationImages', 6)
+                      && isNumberInRange('budgetMin', 0, 100000000)
+                      && isNumberInRange('budgetMax', 0, 100000000)
                       && counterMovesForward('applicationsCount')
                       && counterMovesForward('views');
 
         allow delete: if true;
 
         // ------------------------------------------------- applications
-        //
         // Keyed by the applying contractor's phone, so a second application
         // from the same contractor edits the first instead of piling up.
+        //
+        // `price`, `durationDays` and `materials` are the offer. They get
+        // tighter checks than the rest of this file because they are the only
+        // fields here that another person makes a money decision against: the
+        // customer's comparison bar ranks on `price`, and the payment plan is
+        // seeded from the accepted one. A negative price would sort to the top
+        // of every list on the project, and a price of 10^30 would render as a
+        // number nobody can read. Neither can be written now.
+        //
+        // All three stay optional. Every application filed before quotes
+        // shipped has none of them, and `setApplicationStatus` merges only
+        // `status` — a write that does not mention a field must still pass.
         match /applications/{contractorPhone} {
           allow read: if true;
 
@@ -145,8 +320,14 @@ service cloud.firestore {
                                 && looksLikePhone(contractorPhone)
                                 && isString('message', 1000)
                                 && isString('contractorName', 120)
+                                && isNumberInRange('price', 0, 100000000)
+                                && isNumberInRange('durationDays', 0, 3650)
+                                && isNumberInRange('validDays', 0, 3650)
+                                && isOneOf('materials',
+                                     ['unspecified', 'included', 'excluded'])
                                 && request.resource.data.status in
-                                     ['pending', 'approved', 'rejected'];
+                                     ['pending', 'approved', 'rejected',
+                                      'withdrawn'];
 
           allow delete: if true;
         }
@@ -164,6 +345,12 @@ service cloud.firestore {
         // does: bound the shape, and stop anyone turning it into a dumping
         // ground. `stages` is capped at 30 entries so a caller cannot push an
         // unbounded list into a document the client renders as a list of cards.
+        //
+        // Each stage may also carry a short `note` saying what happened on the
+        // last move. Rules cannot reach inside a list to bound it, so the cap
+        // that actually holds is the one in `ProjectStage.fromJson`, which
+        // truncates on read — both parties render the truncated value whatever
+        // was written.
         match /plan/{planId} {
           allow read: if true;
 
@@ -187,7 +374,9 @@ service cloud.firestore {
                               && isString('comment', 4000)
                               && isString('price', 40)
                               && isString('location', 60)
-                              && isString('imagesUrl', 800);
+                              && isString('imagesUrl', 800)
+                              // Whether the listing is still for sale.
+                              && isBool('isAvailable');
 
         allow delete: if true;
       }
@@ -258,6 +447,42 @@ service cloud.firestore {
     // thing in this database an abusive user would most want to erase, and
     // unlike everything else here the app never needs to read them back.
     // `status` is left to whatever triages them.
+    // --------------------------------------------------- verification requests
+    //
+    // A contractor's claim about themselves, keyed by their phone so
+    // re-submitting replaces rather than queues.
+    //
+    // Write-only from a client, exactly like `reports`, and for a sharper
+    // reason: these hold commercial registration numbers, which are the
+    // contractor's business identity. A readable collection here would be a
+    // world-readable list of every registered contractor's CR number, indexed
+    // by phone.
+    //
+    // The contractor reads their own *outcome* from `verificationStatus` on
+    // their user document, which is public — a badge has to be public to be
+    // worth anything — while the evidence behind it stays private.
+    match /verificationRequests/{contractorPhone} {
+      allow read: if false;
+
+      allow create, update: if sizeOk()
+                            && looksLikePhone(contractorPhone)
+                            && request.resource.data.contractorPhone
+                                 == contractorPhone
+                            && isString('contractorName', 120)
+                            && isString('documentNumber', 40)
+                            // A storage path, not a download URL — see
+                            // VerificationRequest.documentPath.
+                            && isString('documentPath', 400)
+                            && request.resource.data.document in
+                                 ['commercialRegistration',
+                                  'freelanceCertificate']
+                            // A client may only ever ask. The trigger decides.
+                            && request.resource.data.status == 'pending';
+
+      // Withdrawing a submission is the contractor's to make.
+      allow delete: if true;
+    }
+
     match /reports/{reportId} {
       allow read: if false;
 
@@ -284,7 +509,9 @@ service cloud.firestore {
 
       allow create, update: if sizeOk()
                             && request.resource.data.participants is list
-                            && request.resource.data.participants.size() == 2;
+                            && request.resource.data.participants.size() == 2
+                            // The project label the thread was opened about.
+                            && isString('projectSummary', 200);
 
       allow delete: if false;
 

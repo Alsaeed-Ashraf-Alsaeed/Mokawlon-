@@ -18,10 +18,22 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// usually zero — [register] skips the write when the token has not changed
 /// since the last launch, which is the overwhelmingly common case.
 class PushTokensFirestore {
-  PushTokensFirestore({FirebaseFirestore? firestore})
-      : dB = firestore ?? FirebaseFirestore.instance;
+  PushTokensFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
-  final FirebaseFirestore dB;
+  final FirebaseFirestore? _injectedDb;
+
+  /// Bound lazily, never in the initializer list.
+  ///
+  /// `FirebaseFirestore.instance` throws if Firebase has not been initialised
+  /// yet, and an initializer-list binding made that throw at *construction* —
+  /// so building a cubit (which constructs these eagerly as field defaults)
+  /// required a live Firebase before a single method was called. That turned an
+  /// initialisation failure into a crash on a screen that may never touch the
+  /// database, and it made the pure logic in the cubits untestable.
+  ///
+  /// Resolving on first use keeps injection working for tests and defers the
+  /// throw to the call that actually needs a database.
+  FirebaseFirestore get dB => _injectedDb ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> _tokens(String phone) {
     if (phone.isEmpty) {

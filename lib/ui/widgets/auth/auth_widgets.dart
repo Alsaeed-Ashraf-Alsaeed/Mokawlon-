@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:real_state/styles/motion.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -58,13 +60,18 @@ class AuthScaffold extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  subtitle,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 14.r, color: Colors.black54),
+                FadeSlideIn(
+                  child: Text(
+                    subtitle,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 14.r, color: Colors.black54),
+                  ),
                 ),
                 SizedBox(height: 22.h),
-                child,
+                FadeSlideIn(
+                  delay: const Duration(milliseconds: 80),
+                  child: child,
+                ),
               ],
             ),
           ),
@@ -173,50 +180,63 @@ class AuthPhoneField extends StatelessWidget {
     return AuthFieldShell(
       label: 'رقم الجوال',
       error: error,
-      child: Row(
-        children: [
-          CountryCodePicker(
-            selected: selected,
-            enabled: enabled,
-            onChanged: onCountryChanged,
-          ),
-          Container(width: 1, height: 24.h, color: Colors.grey.shade300),
-          Expanded(
-            child: TextField(
-              controller: controller,
+      // The field's *contents* are left-to-right, even though the app is not.
+      //
+      // Setting `textDirection` on the TextField alone was not enough: the app
+      // runs under `Locale('ar')`, so this Row laid its children out
+      // right-to-left and put the dial code on the right of the digits —
+      // "5XXXXXXXX ▾966+". A phone number is one left-to-right run, and the
+      // country code is its first component, so the row that composes them has
+      // to be left-to-right too.
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(
+          children: [
+            CountryCodePicker(
+              selected: selected,
               enabled: enabled,
-              keyboardType: TextInputType.phone,
-              // The number is validated as digits-only and 6-15 long, but
-              // nothing stopped the user typing letters, spaces or a second
-              // '+' and only learning it was wrong on submit. Rejecting the
-              // keystroke says the same thing sooner, and the dial code is
-              // already supplied by the picker to the left.
-              inputFormatters: <TextInputFormatter>[
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(15),
-              ],
-              // A phone number is a digit run: always left-to-right.
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.left,
-              style: TextStyle(fontSize: 15.r, color: Colors.black87),
-              onChanged: onChanged,
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
-                hintText: '5XXXXXXXX',
-                hintStyle:
-                    TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
+              onChanged: onCountryChanged,
+            ),
+            Container(width: 1, height: 24.h, color: Colors.grey.shade300),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                enabled: enabled,
+                keyboardType: TextInputType.phone,
+                // The number is validated as digits-only and 6-15 long, but
+                // nothing stopped the user typing letters, spaces or a second
+                // '+' and only learning it was wrong on submit. Rejecting the
+                // keystroke says the same thing sooner, and the dial code is
+                // already supplied by the picker to the left.
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(15),
+                ],
+                // Redundant now that the row above is LTR, but kept: it is what
+                // guarantees the caret and the digits behave if this field is
+                // ever lifted out of that row.
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.left,
+                style: TextStyle(fontSize: 15.r, color: Colors.black87),
+                onChanged: onChanged,
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
+                  hintText: '5XXXXXXXX',
+                  hintStyle:
+                      TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
 /// The label / box / error frame every auth input shares.
-class AuthFieldShell extends StatelessWidget {
+class AuthFieldShell extends StatefulWidget {
   const AuthFieldShell({
     Key? key,
     required this.label,
@@ -229,41 +249,79 @@ class AuthFieldShell extends StatelessWidget {
   final String? error;
 
   @override
+  State<AuthFieldShell> createState() => _AuthFieldShellState();
+}
+
+class _AuthFieldShellState extends State<AuthFieldShell> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final bool hasError = widget.error != null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          label,
+          widget.label,
           textAlign: TextAlign.right,
           style: TextStyle(
             fontSize: 13.r,
-            color: Colors.black54,
+            color: _focused && !hasError ? MyStyles.c2 : Colors.black54,
             fontWeight: FontWeight.w600,
           ),
         ),
         SizedBox(height: 8.h),
-        Container(
-          height: 54.h,
-          decoration: BoxDecoration(
-            color: Colors.grey.shade50,
-            borderRadius: BorderRadius.circular(14.r),
-            border: Border.all(
-              color: error != null ? Colors.red.shade300 : Colors.grey.shade300,
+        // `Focus` reports its descendants' focus, so the shell can highlight
+        // the field the user is actually in — previously every box looked
+        // identical whether or not it had the caret.
+        Focus(
+          canRequestFocus: false,
+          onFocusChange: (bool focused) {
+            if (mounted && focused != _focused) {
+              setState(() => _focused = focused);
+            }
+          },
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.enter,
+            height: 54.h,
+            decoration: BoxDecoration(
+              color: hasError
+                  ? Colors.red.shade50.withValues(alpha: 0.5)
+                  : Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(14.r),
+              border: Border.all(
+                color: hasError
+                    ? Colors.red.shade300
+                    : _focused
+                        ? MyStyles.c2
+                        : Colors.grey.shade300,
+                width: _focused && !hasError ? 1.6 : 1,
+              ),
             ),
+            child: widget.child,
           ),
-          child: child,
         ),
-        if (error != null)
-          Padding(
-            padding: EdgeInsets.only(top: 6.h),
-            child: Text(
-              error!,
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
-            ),
-          ),
+        // Grows in rather than shunting the rest of the form down the instant
+        // a validation message appears under a field.
+        AnimatedSize(
+          duration: AppMotion.fast,
+          curve: AppMotion.emphasized,
+          alignment: Alignment.topCenter,
+          child: hasError
+              ? Padding(
+                  padding: EdgeInsets.only(top: 6.h),
+                  child: Text(
+                    widget.error!,
+                    textAlign: TextAlign.right,
+                    style:
+                        TextStyle(fontSize: 12.r, color: Colors.red.shade700),
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
       ],
     );
   }
@@ -290,7 +348,7 @@ class AuthPrimaryButton extends StatelessWidget {
         style: ElevatedButton.styleFrom(
           elevation: 0,
           backgroundColor: MyStyles.c2,
-          disabledBackgroundColor: MyStyles.c2.withOpacity(0.5),
+          disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14.r),
           ),

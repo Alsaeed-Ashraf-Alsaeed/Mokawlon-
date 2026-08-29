@@ -31,6 +31,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Supplies the Arabic Material/Cupertino translations and, more importantly,
+  # the delegates `MaterialApp.locale` requires before it will accept a locale
+  # at all. See the `locale:` line in `main.dart` for why the app sets one.
+  flutter_localizations:
+    sdk: flutter
   flutter_screenutil: ^5.7.0
   firebase_core: ^2.32.0
   flutter_bloc: ^8.1.2
@@ -70,12 +75,18 @@ dependency_overrides:
 #    background_image: assets/images/back.png
 
   path: any
+# The native launch screen. Its ground colour must stay equal to
+# `SplashPage.ground` — the Dart splash reproduces this image as its first
+# frame, and any difference between the two greens shows as a flash at the
+# handoff. #0D854D is the green baked into `splash.png` itself, so the artwork
+# now sits on a ground it matches instead of on the slightly different #1b844c
+# it used to, which drew the image as a visible square.
 flutter_native_splash:
-  color: "#1b844c"
+  color: "#0D854D"
   image: assets/images/splash.png
 
   android_12:
-    color: "#1b844c"
+    color: "#0D854D"
     image: assets/images/splash.png
 
   web: false

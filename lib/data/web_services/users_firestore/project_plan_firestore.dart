@@ -30,10 +30,22 @@ import '../../models/project_plan_model.dart';
 /// earlier. On a record of who owes whom money, a lost update is not an
 /// acceptable trade for one read.
 class ProjectPlanFirestore {
-  ProjectPlanFirestore({FirebaseFirestore? firestore})
-      : dB = firestore ?? FirebaseFirestore.instance;
+  ProjectPlanFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
-  final FirebaseFirestore dB;
+  final FirebaseFirestore? _injectedDb;
+
+  /// Bound lazily, never in the initializer list.
+  ///
+  /// `FirebaseFirestore.instance` throws if Firebase has not been initialised
+  /// yet, and an initializer-list binding made that throw at *construction* —
+  /// so building a cubit (which constructs these eagerly as field defaults)
+  /// required a live Firebase before a single method was called. That turned an
+  /// initialisation failure into a crash on a screen that may never touch the
+  /// database, and it made the pure logic in the cubits untestable.
+  ///
+  /// Resolving on first use keeps injection working for tests and defers the
+  /// throw to the call that actually needs a database.
+  FirebaseFirestore get dB => _injectedDb ?? FirebaseFirestore.instance;
 
   /// Fixed document id. One plan per project, and two people opening it at the
   /// same moment converge on the same document instead of racing to create two.
@@ -124,6 +136,46 @@ class ProjectPlanFirestore {
     return now;
   }
 
+  /// Records that one side has rated the other for this project.
+  ///
+  /// One field, merged, so it cannot disturb the stage list — and so the two
+  /// sides' flags can never overwrite each other when both rate at once.
+  /// Written *after* the rating itself lands on the other party's user
+  /// document: a flag set first would suppress the prompt for a rating that
+  /// never got stored.
+  Future<void> markRated({
+    required String customerPhone,
+    required String serviceDate,
+    required bool byCustomer,
+  }) async {
+    await _planRef(customerPhone: customerPhone, serviceDate: serviceDate).set(
+      <String, dynamic>{
+        byCustomer ? 'ratedByCustomer' : 'ratedByContractor': true,
+        'updatedAt': DateTime.now().toString(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Records that this project has been counted into the contractor's
+  /// completed-work total, so it can never be counted twice.
+  ///
+  /// Written *after* the contractor's document is updated, for the same reason
+  /// [markRated] is: a flag set first would permanently suppress a count that
+  /// never landed.
+  Future<void> markJobRecorded({
+    required String customerPhone,
+    required String serviceDate,
+  }) async {
+    await _planRef(customerPhone: customerPhone, serviceDate: serviceDate).set(
+      <String, dynamic>{
+        'jobRecorded': true,
+        'updatedAt': DateTime.now().toString(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
   /// Moves one stage to [next], validated against the **server's** copy.
   ///
   /// Re-reading inside the transaction is what makes a double tap, a stale
@@ -134,12 +186,17 @@ class ProjectPlanFirestore {
   /// payment record, skipping "approved" straight to "paid" is exactly the kind
   /// of silent skip that starts an argument.
   ///
+  /// [note] is what the acting party said about this move — optional, and
+  /// stored on the stage rather than in a history, because this plan is one
+  /// document on purpose. See [ProjectStage.note].
+  ///
   /// Returns the timestamp written onto the stage.
   Future<String> updateStageStatus({
     required String customerPhone,
     required String serviceDate,
     required String stageId,
     required StageStatus next,
+    String note = '',
   }) async {
     final DocumentReference<Map<String, dynamic>> ref =
         _planRef(customerPhone: customerPhone, serviceDate: serviceDate);
@@ -172,6 +229,11 @@ class ProjectPlanFirestore {
 
       target.status = next;
       target.updatedAt = now;
+      // Written inside the transaction, against the server's copy, so the note
+      // can never be attached to a move that did not commit. An empty note
+      // clears whatever the previous move left, rather than leaving last
+      // month's sentence sitting under this month's status.
+      target.note = note;
 
       transaction.update(ref, <String, dynamic>{
         'stages':

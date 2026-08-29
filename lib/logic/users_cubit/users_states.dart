@@ -2,6 +2,8 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 
 import '../../data/models/asked_service_model.dart';
+import '../../data/models/idea_model.dart';
+import '../../data/models/my_offer.dart';
 
 abstract class UserStates {}
 
@@ -125,4 +127,68 @@ class UserUpdated extends UserStates {
   bool updated = false;
 
   UserUpdated({required this.updated});
+}
+
+/// One page of the signed-in contractor's own offers ("عروضي").
+///
+/// Its own state class rather than a flag on an existing one: this list is fed
+/// by a `collectionGroup` query with its own cursor, and sharing a state with
+/// the request feed would have the two overwrite each other's `completed` flag
+/// whenever both were on screen.
+class MyOffers extends UserStates with PaginationErrorState {
+  MyOffers(
+    this.offers,
+    this.completed, {
+    this.error,
+    this.filter = OfferFilter.all,
+  });
+
+  final List<MyOffer> offers;
+  final bool completed;
+
+  @override
+  final String? error;
+
+  /// Which slice the list represents, carried in the state so the filter chips
+  /// stay in sync with the data actually loaded.
+  final OfferFilter filter;
+}
+
+/// One page of the signed-in seller's own listings ("منتجاتي").
+class MyGoods extends UserStates with PaginationErrorState {
+  MyGoods(this.goods, this.completed, {this.error});
+
+  final List<GoodModel> goods;
+  final bool completed;
+
+  @override
+  final String? error;
+}
+
+/// One page of معرض الأفكار — portfolio photos from across the platform.
+///
+/// Its own state rather than a flag on [WorkersStates], even though both are
+/// fed by a query over `users`: the gallery pages independently of the
+/// directory, carries its own trade and city filters, and the two are on screen
+/// at the same time whenever the home feed is. Sharing a state would have them
+/// overwriting each other's `completed` flag.
+class IdeasStates extends UserStates with PaginationErrorState {
+  IdeasStates(
+    this.ideas,
+    this.completed, {
+    this.error,
+    this.trade,
+    this.city,
+  });
+
+  final List<IdeaPhoto> ideas;
+  final bool completed;
+
+  @override
+  final String? error;
+
+  /// Which slice the list represents, carried in the state so the filter chips
+  /// stay in sync with the data actually loaded.
+  final String? trade;
+  final String? city;
 }

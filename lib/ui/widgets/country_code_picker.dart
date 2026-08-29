@@ -100,6 +100,7 @@ class _CountrySheetState extends State<_CountrySheet> {
       // Keeps the search field above the keyboard.
       padding: EdgeInsets.only(top: 80.h),
       child: Container(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         decoration: BoxDecoration(
           color: MyStyles.c1,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
@@ -136,8 +137,9 @@ class _CountrySheetState extends State<_CountrySheet> {
             Expanded(
               child: ListView.builder(
                 padding: EdgeInsets.only(bottom: 16.h),
-                itemCount:
-                    searching ? _results.length : preferred.length + Countries.all.length + 2,
+                itemCount: searching
+                    ? _results.length
+                    : preferred.length + Countries.all.length + 2,
                 itemBuilder: (context, index) {
                   if (searching) return _tile(_results[index]);
 

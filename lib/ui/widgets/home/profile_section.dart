@@ -37,16 +37,29 @@ class ProfileSectionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Icon leads, heading after it, slack last — logical order, so RTL
+          // puts the icon and title against the right edge. It used to open
+          // with an `Expanded` spacer and close with the icon, which produced
+          // the same picture only while the app resolved LTR; see the
+          // `locale:` note in `main.dart`.
           Row(
             children: [
-              const Expanded(child: SizedBox()),
+              Container(
+                padding: EdgeInsets.all(7.r),
+                decoration: BoxDecoration(
+                  color: MyStyles.c1,
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+                child: Icon(icon, size: 18.r, color: MyStyles.c2),
+              ),
+              SizedBox(width: 8.w),
               Flexible(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
-                      textAlign: TextAlign.end,
+                      textAlign: TextAlign.start,
                       style: MyStyles.textMedium.copyWith(
                         color: MyStyles.c2,
                         fontSize: 15.r,
@@ -56,7 +69,7 @@ class ProfileSectionCard extends StatelessWidget {
                       SizedBox(height: 2.h),
                       Text(
                         subtitle!,
-                        textAlign: TextAlign.end,
+                        textAlign: TextAlign.start,
                         style: MyStyles.textsmall.copyWith(
                           color: Colors.black54,
                           fontSize: 11.r,
@@ -66,15 +79,7 @@ class ProfileSectionCard extends StatelessWidget {
                   ],
                 ),
               ),
-              SizedBox(width: 8.w),
-              Container(
-                padding: EdgeInsets.all(7.r),
-                decoration: BoxDecoration(
-                  color: MyStyles.c1,
-                  borderRadius: BorderRadius.circular(10.r),
-                ),
-                child: Icon(icon, size: 18.r, color: MyStyles.c2),
-              ),
+              const Expanded(child: SizedBox()),
             ],
           ),
           SizedBox(height: 12.h),

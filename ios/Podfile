@@ -3,6 +3,39 @@ platform :ios, '15.0'
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
+# --- App Store compliance: drop the advertising identifier -----------------
+#
+# Read by `firebase_analytics.podspec` *before* it declares its dependencies,
+# so it must be set here, above `flutter_install_all_ios_pods`. It does not
+# touch Dart: the plugins stay at the versions pinned in pubspec.lock (the last
+# ones that compile against this package's 2.19 language version); only the
+# native Analytics variant underneath them changes.
+#
+# `firebase_analytics.podspec` defaults to the plain `FirebaseAnalytics` pod,
+# which resolves to `FirebaseAnalytics/AdIdSupport` — it links AdSupport and
+# AppTrackingTransparency, and the strings `ASIdentifierManager`,
+# `advertisingIdentifier` and `ATTrackingManager` were all present in the
+# release binary. That contradicts everything this app declares: there is no
+# `NSUserTrackingUsageDescription` in Info.plist, `PrivacyInfo.xcprivacy` sets
+# `NSPrivacyTracking` to false with no tracking domains, and the App Store
+# privacy answers say the app does not track. Apple cross-checks all three.
+#
+# The app shows no ads and never prompts for tracking, so the advertising
+# identifier is genuinely unwanted rather than merely undeclared. Defining this
+# switches the dependency to `FirebaseAnalytics/Core`, which omits AdIdSupport
+# entirely and makes the "no tracking" declaration true at the binary level.
+$FirebaseAnalyticsWithoutAdIdSupport = true
+
+# Note on privacy manifests: `FirebaseAnalytics` and `GoogleAppMeasurement`
+# ship no PrivacyInfo.xcprivacy at any 10.x version. That is not a defect and
+# needs no workaround — neither appears on Apple's list of SDKs required to
+# carry a manifest and signature. Every pod here that *is* on that list
+# (FirebaseCore, FirebaseFirestore, FirebaseMessaging, FirebaseInstallations,
+# GoogleUtilities, GoogleDataTransport, GTMSessionFetcher, abseil, nanopb,
+# leveldb, BoringSSL-GRPC, gRPC-C++/Core, SDWebImage, FBLPromises) carries one,
+# as do Flutter.framework and the five listed Flutter plugins. Re-check with
+# `find ios/Pods -iname PrivacyInfo.xcprivacy` after changing any dependency.
+
 project 'Runner', {
   'Debug' => :debug,
   'Profile' => :release,
