@@ -160,11 +160,6 @@ class UsersCubit extends Cubit<UserStates> {
     return null;
   }
 
-  /// Download URL of the small variant of [originalUrl], or `null` when the
-  /// image predates thumbnail generation (callers fall back to [originalUrl]).
-  Future<String?> thumbnailUrlFor(String originalUrl) =>
-      storage.thumbnailUrlFor(originalUrl);
-
   Future paginateAllGoods(
       {bool? wasLargeEquipment, bool? reset, String? location}) async {
 // this as the swich can return a false while the conditions in the pagintae methode is

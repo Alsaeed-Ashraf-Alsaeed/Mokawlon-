@@ -1,9 +1,12 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+
+import '../../images/image_variants.dart';
 
 /// A compressed variant produced by [Storage], plus the metadata needed to
 /// store it correctly.
@@ -16,26 +19,63 @@ class _CompressedImage {
 }
 
 class Storage {
-  FirebaseStorage storage = FirebaseStorage.instance;
+  Storage({FirebaseStorage? storage}) : _injectedStorage = storage;
 
-  /// Longest edge of the full-size upload. Resizing by dimension is what
-  /// actually drives file size; the old quality-only loop ground the quality
-  /// down to 6 while still uploading a full-resolution photo.
-  static const int fullMaxDimension = 1280;
-  static const int fullQuality = 80;
+  final FirebaseStorage? _injectedStorage;
 
-  /// Longest edge of the list thumbnail.
-  ///
-  /// Generated on the client because Cloud Functions cannot be deployed while
-  /// billing is closed; list screens fetching this instead of the full image is
-  /// the largest bandwidth win available.
-  static const int thumbnailMaxDimension = 200;
-  static const int thumbnailQuality = 70;
-
-  /// Suffix inserted before the extension to derive the thumbnail's path.
-  static const String thumbnailSuffix = '_thumb';
+  /// Bound lazily, never as a field default — see the note in `UsersFirestore`.
+  /// `Storage` is a field default on `UsersCubit`, so an eager binding made
+  /// constructing that cubit require a live Firebase.
+  FirebaseStorage get storage => _injectedStorage ?? FirebaseStorage.instance;
 
   static final Random _random = Random.secure();
+
+  /// Uploads a verification document and returns its **storage path**.
+  ///
+  /// Two things differ from [uploadImage], both deliberate:
+  ///
+  /// * it writes under `verificationDocs/{phone}/`, which `storage.rules`
+  ///   denies reading to every client. These are the contractor's business
+  ///   identity papers, not a photo meant to be looked at;
+  /// * it returns the object path, **not** a download URL. A Firebase download
+  ///   URL carries a token that grants access regardless of what the rules say,
+  ///   so persisting one would hand out exactly the access those rules exist to
+  ///   deny. The Cloud Function reads the object by path through the Admin SDK
+  ///   instead.
+  ///
+  /// No thumbnail: nothing ever renders this.
+  Future<String> uploadVerificationDocument({
+    required File file,
+    required String contractorPhone,
+  }) async {
+    if (contractorPhone.isEmpty) {
+      throw ArgumentError('A verification document needs an owner.');
+    }
+
+    final String objectId = _uniqueObjectId();
+    final ui.Size? sourceSize = await _sourcePixelSize(file);
+
+    // Compressed like any other upload — a certificate photographed on a modern
+    // phone is several megabytes, and the text stays legible far below that.
+    final _CompressedImage image = await _compressVariant(
+          file,
+          sourceSize: sourceSize,
+          // Full size, and only full size: nothing renders this, so the smaller
+          // rungs of the ladder would be objects nobody ever asks for.
+          variant: ImageVariants.full,
+          outBase: '${_pathWithoutExtension(file.absolute.path)}_$objectId',
+        ) ??
+        _asIs(file);
+
+    final String objectPath =
+        'verificationDocs/$contractorPhone/$objectId.${image.extension}';
+    await storage.ref(objectPath).putFile(
+          image.file,
+          SettableMetadata(contentType: image.contentType),
+        );
+
+    return objectPath;
+  }
 
   /// Compresses [file], uploads it plus a thumbnail, and returns the full-size
   /// download URL.
@@ -44,79 +84,98 @@ class Storage {
   /// `images/$name` verbatim meant two users picking `IMG_0001.jpg` overwrote
   /// each other's photos. Every object now gets a unique, generated key.
   Future<String> uploadImage(File file, String name) async {
-    final String objectId = _uniqueObjectId();
+    final String uniqueId = _uniqueObjectId();
     final String workBase =
-        '${_pathWithoutExtension(file.absolute.path)}_$objectId';
+        '${_pathWithoutExtension(file.absolute.path)}_$uniqueId';
 
-    // Full-size: resize first, then a single sensible quality pass.
-    final _CompressedImage full = await _compressVariant(
+    // Measured once and reused: every rung needs the source's aspect ratio to
+    // turn its edge budget into a bound the compressor can act on, and reading
+    // the header once per rung would be three file reads for one answer.
+    final ui.Size? sourceSize = await _sourcePixelSize(file);
+
+    // Full size first, because it decides the format. WebP is preferred but
+    // falls back to JPEG on inputs the platform cannot encode, and every
+    // smaller rung has to follow it so the derived paths' extensions are right.
+    final _CompressedImage fullSize = await _compressVariant(
           file,
-          maxDimension: fullMaxDimension,
-          quality: fullQuality,
-          outBase: '${workBase}_full',
+          sourceSize: sourceSize,
+          variant: ImageVariants.full,
+          outBase: '${workBase}_${ImageVariants.full.name}',
         ) ??
         // Compression can legitimately fail (an input the platform cannot
         // decode). Uploading the original beats crashing the upload.
         _asIs(file);
 
-    final String fullPath = 'images/$objectId.${full.extension}';
-    final Reference fullRef = storage.ref(fullPath);
-    await fullRef.putFile(
-      full.file,
-      SettableMetadata(contentType: full.contentType),
-    );
-
-    // Thumbnail: same format, deterministic sibling path. A failure here must
-    // not fail the upload — list screens fall back to the full image.
-    try {
-      final _CompressedImage? thumbnail = await _compressVariant(
+    // The rest of the ladder, compressed before any upload starts so they can
+    // then all go up together.
+    final Map<ImageVariant, _CompressedImage> smaller =
+        <ImageVariant, _CompressedImage>{};
+    for (final ImageVariant variant in ImageVariants.ladder) {
+      if (variant.isFullSize) continue;
+      final _CompressedImage? rung = await _compressVariant(
         file,
-        maxDimension: thumbnailMaxDimension,
-        quality: thumbnailQuality,
-        outBase: '${workBase}_thumb',
-        only: full.extension,
+        sourceSize: sourceSize,
+        variant: variant,
+        outBase: '${workBase}_${variant.name}',
+        only: fullSize.extension,
       );
-      if (thumbnail != null) {
-        await storage.ref(thumbnailPathFor(fullPath)).putFile(
-              thumbnail.file,
-              SettableMetadata(contentType: thumbnail.contentType),
-            );
-      }
-    } catch (e) {
-      debugPrint('Storage.uploadImage: thumbnail upload failed: $e');
+      if (rung != null) smaller[variant] = rung;
     }
+
+    // The scheme marker is a promise that every smaller rung exists, so it is
+    // only applied once they all do. Compression can fail outright — an input
+    // the platform cannot decode falls back to uploading the original — and
+    // marking that object would have every list deriving URLs that 404, one
+    // failed request per row to learn what the name could have said.
+    final bool ladderComplete = smaller.length == ImageVariants.ladder.length - 1;
+    final String objectId =
+        ladderComplete ? ImageVariants.schemeMarker + uniqueId : uniqueId;
+
+    final String fullPath = 'images/$objectId.${fullSize.extension}';
+    final Reference fullRef = storage.ref(fullPath);
+
+    // In parallel: the smaller rungs together are a fraction of the full one's
+    // bytes, so running them all at once costs the user roughly the largest
+    // upload instead of their sum.
+    await Future.wait(<Future<void>>[
+      fullRef.putFile(fullSize.file, _metadata(fullSize.contentType)),
+      if (ladderComplete)
+        for (final MapEntry<ImageVariant, _CompressedImage> rung
+            in smaller.entries)
+          _putVariant(
+            rung.value,
+            path: ImageVariants.pathFor(fullPath, rung.key),
+          ),
+    ]);
 
     return await fullRef.getDownloadURL();
   }
 
-  /// `images/abc.webp` -> `images/abc_thumb.webp`.
-  ///
-  /// Deterministic, so a caller holding the full-size object path can address
-  /// the thumbnail without storing a second URL.
-  static String thumbnailPathFor(String objectPath) {
-    if (objectPath.contains(thumbnailSuffix)) return objectPath;
-    final int separator = objectPath.lastIndexOf('/');
-    final int dot = objectPath.lastIndexOf('.');
-    if (dot <= separator || dot <= 0) return '$objectPath$thumbnailSuffix';
-    return '${objectPath.substring(0, dot)}$thumbnailSuffix'
-        '${objectPath.substring(dot)}';
+  /// Object metadata for an uploaded rung.
+  static SettableMetadata _metadata(String contentType) {
+    return SettableMetadata(
+      contentType: contentType,
+      // Immutable content at an immutable URL: object ids are generated and
+      // never reused, so a cache can hold these for as long as it likes. This
+      // is what makes the CDN, and the app's own disk cache, stop re-fetching.
+      cacheControl: 'public, max-age=31536000, immutable',
+    );
   }
 
-  /// Download URL of the thumbnail belonging to [originalDownloadUrl].
+  /// Uploads one rung of the ladder, and never throws.
   ///
-  /// Returns `null` when there is no thumbnail — images uploaded before this
-  /// change have none — so callers should fall back to the original URL.
-  /// Download URLs carry a per-object token, so the thumbnail URL cannot be
-  /// derived by string surgery; this resolves it through Storage instead.
-  Future<String?> thumbnailUrlFor(String originalDownloadUrl) async {
-    if (originalDownloadUrl.isEmpty) return null;
+  /// A smaller rung that fails to upload must not fail the post it belongs to.
+  /// Its absence is already a supported state — every photo uploaded before the
+  /// ladder existed is in it — and the renderer answers by falling back to the
+  /// next size up.
+  Future<void> _putVariant(
+    _CompressedImage rung, {
+    required String path,
+  }) async {
     try {
-      final Reference original = storage.refFromURL(originalDownloadUrl);
-      return await storage
-          .ref(thumbnailPathFor(original.fullPath))
-          .getDownloadURL();
-    } catch (_) {
-      return null;
+      await storage.ref(path).putFile(rung.file, _metadata(rung.contentType));
+    } catch (e) {
+      debugPrint('Storage.uploadImage: variant upload failed for $path: $e');
     }
   }
 
@@ -130,12 +189,12 @@ class Storage {
   /// quality, decoded natively by Flutter) and falling back to JPEG on
   /// platforms or inputs where WebP encoding is unavailable.
   ///
-  /// [only] pins the extension so a thumbnail always matches its full-size
-  /// sibling, keeping [thumbnailPathFor] deterministic.
+  /// [only] pins the extension so every rung matches its full-size sibling,
+  /// keeping `ImageVariants.pathFor` deterministic.
   Future<_CompressedImage?> _compressVariant(
     File source, {
-    required int maxDimension,
-    required int quality,
+    required ui.Size? sourceSize,
+    required ImageVariant variant,
     required String outBase,
     String? only,
   }) async {
@@ -143,6 +202,8 @@ class Storage {
       <String>['webp', 'image/webp'],
       <String>['jpg', 'image/jpeg'],
     ];
+
+    final int bound = ImageVariants.edgeBound(sourceSize, variant);
 
     for (final List<String> descriptor in formats) {
       final String extension = descriptor[0];
@@ -153,8 +214,8 @@ class Storage {
       final File? result = await _compress(
         source,
         outPath: '$outBase.$extension',
-        maxDimension: maxDimension,
-        quality: quality,
+        minEdge: bound,
+        quality: variant.quality,
         format: format,
       );
       if (result != null) {
@@ -169,7 +230,7 @@ class Storage {
   Future<File?> _compress(
     File source, {
     required String outPath,
-    required int maxDimension,
+    required int minEdge,
     required int quality,
     required CompressFormat format,
   }) async {
@@ -178,9 +239,10 @@ class Storage {
         source.absolute.path,
         outPath,
         // Bounds, not a forced size: the plugin preserves the aspect ratio and
-        // never upscales.
-        minWidth: maxDimension,
-        minHeight: maxDimension,
+        // never upscales. See `ImageVariants.edgeBound` for why both axes get
+        // the same number.
+        minWidth: minEdge,
+        minHeight: minEdge,
         quality: quality,
         format: format,
         // Drops EXIF, including the GPS coordinates baked into camera photos.
@@ -194,6 +256,33 @@ class Storage {
     } catch (e) {
       debugPrint('Storage: compression to $format failed: $e');
       return null;
+    }
+  }
+
+  /// Pixel dimensions of [source], or `null` when the platform cannot read its
+  /// header.
+  ///
+  /// Reads the header only — `ImageDescriptor` reports the size off the encoded
+  /// bytes without ever decoding a pixel, so this costs a file read rather than
+  /// the ~50 MB bitmap a full decode of a 12 MP photo would allocate.
+  static Future<ui.Size?> _sourcePixelSize(File source) async {
+    ui.ImmutableBuffer? buffer;
+    try {
+      buffer = await ui.ImmutableBuffer.fromFilePath(source.absolute.path);
+      final ui.ImageDescriptor descriptor =
+          await ui.ImageDescriptor.encoded(buffer);
+      final ui.Size size =
+          ui.Size(descriptor.width.toDouble(), descriptor.height.toDouble());
+      descriptor.dispose();
+      return size.isEmpty ? null : size;
+    } catch (e) {
+      // A HEIC on an Android build whose Skia has no HEIF decoder lands here.
+      // The caller falls back to a short-edge-only bound, which is the old
+      // behaviour — worse, not broken.
+      debugPrint('Storage: could not read source dimensions: $e');
+      return null;
+    } finally {
+      buffer?.dispose();
     }
   }
 

@@ -1,12 +1,19 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/images/image_disk_cache.dart';
+import 'package:real_state/data/images/image_variants.dart';
+import 'package:real_state/styles/motion.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/home/animations.dart';
 
 /// A network image that
-///  * decodes at (roughly) the size it is displayed at instead of at full
-///    upload resolution - big memory / bandwidth win on the carousels,
-///  * always has a graceful fallback instead of the broken image glyph,
-///  * shows a light placeholder while loading.
+///  * fetches the *thumbnail* variant when the box is small enough to be filled
+///    from one, so a list row costs ~30 KB instead of ~250 KB,
+///  * survives a cold start: bytes are cached on disk, not just in memory,
+///  * decodes at the size it is painted at rather than at upload resolution,
+///  * opens a full-size photo over the thumbnail the list already cached, so a
+///    detail page shows the picture immediately and sharpens into place,
+///  * always has a graceful fallback instead of the broken image glyph.
 class RemoteImage extends StatelessWidget {
   const RemoteImage({
     super.key,
@@ -49,20 +56,16 @@ class RemoteImage extends StatelessWidget {
     );
   }
 
+  /// A shimmering block, not a spinner.
+  ///
+  /// A carousel of eight spinners reads as eight separate things going wrong;
+  /// a block the same shape as the image that is about to land reads as the
+  /// content arriving, and keeps the layout from jumping when it does.
   Widget _loading() {
-    return Container(
+    return SkeletonBox(
       width: width,
       height: height,
-      color: backgroundColor ?? MyStyles.c1,
-      alignment: Alignment.center,
-      child: SizedBox(
-        width: 18.r,
-        height: 18.r,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: MyStyles.c2,
-        ),
-      ),
+      radius: 0,
     );
   }
 
@@ -70,24 +73,195 @@ class RemoteImage extends StatelessWidget {
   Widget build(BuildContext context) {
     if (url.isEmpty) return _fallback();
 
+    // A non-finite box would throw in `.round()` below, and has before: a
+    // `width: double.infinity` on the good header once took the whole page down
+    // with "Unsupported operation: Infinity or NaN". There is no sensible
+    // decode budget for an unbounded box, so ask for the largest rung and let
+    // the paint size it.
+    if (!width.isFinite || !height.isFinite) {
+      return _variant(url, onError: (_) => _fallback());
+    }
+
     final double ratio = MediaQuery.devicePixelRatioOf(context);
-    final int cacheWidth = (width * ratio).round().clamp(1, 4096);
-    final int cacheHeight = (height * ratio).round().clamp(1, 4096);
+    final int boxWidth = (width * ratio).round().clamp(1, 4096);
+    final int boxHeight = (height * ratio).round().clamp(1, 4096);
+
+    // The smallest rung that can fill this box. An avatar asks for ~8 KB, a
+    // marketplace card ~30 KB, and only a full-bleed header pays for the
+    // full-size photo — where before every one of them pulled the full size and
+    // threw nine tenths of it away.
+    final ImageVariant wanted = ImageVariants.bestFor(boxWidth, boxHeight);
+    final String? wantedUrl = ImageVariants.urlFor(url, wanted);
+
+    if (wantedUrl == null) {
+      // Either the box needs the full size, or this is a pre-ladder upload
+      // whose smaller rungs cannot be addressed. Both mean: fetch `url`.
+      return _fullSizeWithPreview(boxWidth, boxHeight);
+    }
+
+    // If the wanted rung turns out to be missing, step up the ladder rather
+    // than straight to the fallback icon — a larger rung is a worse deal, not a
+    // broken image.
+    return _variant(
+      wantedUrl,
+      boxWidth: boxWidth,
+      boxHeight: boxHeight,
+      onError: (_) => _fullSizeWithPreview(boxWidth, boxHeight),
+    );
+  }
+
+  /// The full-size photo, with the rung below it painted underneath.
+  ///
+  /// Whatever list led the user here has already pulled that smaller rung onto
+  /// disk, so it lands on the first frame and the full-size photo resolves over
+  /// it. The alternative — a skeleton until the full download arrives — is the
+  /// same wait, spent looking at nothing.
+  Widget _fullSizeWithPreview(int boxWidth, int boxHeight) {
+    final ImageVariant? preview = ImageVariants.previewFor(ImageVariants.full);
+    final String? previewUrl =
+        preview == null ? null : ImageVariants.urlFor(url, preview);
+
+    final Widget fullSize = _variant(
+      url,
+      boxWidth: boxWidth,
+      boxHeight: boxHeight,
+      // With a preview underneath, a failed full-size fetch must leave the
+      // preview showing. Painting the fallback icon over a picture that loaded
+      // perfectly well would be the widget breaking its own display.
+      onError: (_) =>
+          previewUrl == null ? _fallback() : const SizedBox.shrink(),
+      // Fading a skeleton in over a picture already on screen is a downgrade,
+      // not a placeholder.
+      showPlaceholder: previewUrl == null,
+    );
+    if (previewUrl == null) return fullSize;
+
+    return Stack(
+      fit: StackFit.passthrough,
+      children: <Widget>[
+        _variant(
+          previewUrl,
+          boxWidth: boxWidth,
+          boxHeight: boxHeight,
+          // Decoded at its own small native size, not the box's, because
+          // `allowUpscaling` is false — so this layer costs a 480px bitmap and
+          // is stretched by the paint, which is exactly the blurry preview
+          // wanted. If it is not cached yet, ~30 KB alongside the full-size
+          // fetch buys the picture appearing sooner.
+          onError: (_) => _loading(),
+        ),
+        fullSize,
+      ],
+    );
+  }
+
+  /// [bytes] decoded at the size it will be painted at, rather than at upload
+  /// resolution.
+  ///
+  /// `ResizeImagePolicy.fit` is `BoxFit.contain`: it decodes the largest image
+  /// that fits *inside* the box. Handing that to a `BoxFit.cover` paint is a
+  /// contradiction — cover has to fill the box, so it takes the contained
+  /// bitmap and scales it back up, and the photo's real detail is thrown away
+  /// before it is ever drawn. On a 118x138 marketplace card at 3x that came to
+  /// decoding a landscape photo at 363x272 and then stretching it to 363x426:
+  /// a 57% blow-up, which is why the list read as blurry no matter how good the
+  /// upload was.
+  ///
+  /// Constraining a single axis avoids it. With one dimension set, the decode
+  /// keeps the source's aspect ratio and lands that axis exactly on the budget,
+  /// letting the other axis overshoot the box — which is precisely what cover
+  /// then crops away.
+  ///
+  /// Which axis to pin depends on the fit:
+  ///  * `fitWidth` / `fitHeight` name theirs outright.
+  ///  * `cover` cannot know the source's shape at build time, so it pins the
+  ///    box's *longer* axis. That is the one cover has to stretch furthest to
+  ///    fill, so bounding it leaves the least room for an upscale to survive.
+  ///  * every other fit is contain-shaped, and matches the policy already.
+  ImageProvider<Object> _decodedAt(
+    ImageProvider<Object> bytes,
+    int boxWidth,
+    int boxHeight,
+  ) {
+    final bool pinsOneAxis = fit == BoxFit.cover ||
+        fit == BoxFit.fitWidth ||
+        fit == BoxFit.fitHeight;
+    final bool bindWidth = !pinsOneAxis ||
+        fit == BoxFit.fitWidth ||
+        (fit == BoxFit.cover && boxWidth >= boxHeight);
+    final bool bindHeight = !pinsOneAxis || !bindWidth;
+
+    return ResizeImage(
+      bytes,
+      width: bindWidth ? boxWidth : null,
+      height: bindHeight ? boxHeight : null,
+      policy: ResizeImagePolicy.fit,
+      allowUpscaling: false,
+    );
+  }
+
+  /// One image at one URL.
+  ///
+  /// [onError] is what to show when this URL cannot be loaded, which is how the
+  /// thumbnail-then-full-size fallback chain is built.
+  Widget _variant(
+    String source, {
+    int? boxWidth,
+    int? boxHeight,
+    required Widget Function(BuildContext) onError,
+    bool showPlaceholder = true,
+  }) {
+    final ImageProvider<Object> bytes = CachedNetworkImageProvider(
+      source,
+      cacheManager: ImageDiskCache.instance,
+    );
 
     return Image(
-      image: ResizeImage(
-        NetworkImage(url),
-        width: cacheWidth,
-        height: cacheHeight,
-        policy: ResizeImagePolicy.fit,
-        allowUpscaling: false,
-      ),
+      image: boxWidth == null || boxHeight == null
+          ? bytes
+          : _decodedAt(bytes, boxWidth, boxHeight),
       width: width,
       height: height,
       fit: fit,
-      errorBuilder: (context, error, stackTrace) => _fallback(),
-      loadingBuilder: (context, child, progress) =>
-          progress == null ? child : _loading(),
+      errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
+          onError(context),
+      // Cross-fades the decoded image over the placeholder rather than
+      // snapping it in. `frameBuilder` also covers the cache hit that
+      // `loadingBuilder` never reports: when the image is already decoded it is
+      // handed over synchronously, and fading in from nothing there would make
+      // a cached carousel flicker on every rebuild — hence the
+      // `wasSynchronouslyLoaded` short-circuit.
+      frameBuilder: (
+        BuildContext context,
+        Widget child,
+        int? frame,
+        bool wasSynchronouslyLoaded,
+      ) {
+        if (wasSynchronouslyLoaded || reduceMotion(context)) return child;
+        return AnimatedSwitcher(
+          duration: AppMotion.medium,
+          switchInCurve: AppMotion.enter,
+          child: frame == null
+              ? SizedBox(
+                  key: const ValueKey<String>('placeholder'),
+                  width: width,
+                  height: height,
+                  child: showPlaceholder ? _loading() : null,
+                )
+              : KeyedSubtree(
+                  key: const ValueKey<String>('image'),
+                  child: child,
+                ),
+        );
+      },
+      loadingBuilder: (
+        BuildContext context,
+        Widget child,
+        ImageChunkEvent? progress,
+      ) {
+        if (progress == null) return child;
+        return showPlaceholder ? _loading() : const SizedBox.shrink();
+      },
     );
   }
 }
