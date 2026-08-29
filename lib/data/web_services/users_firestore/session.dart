@@ -69,6 +69,33 @@ class Session {
     }
   }
 
+  /// Whether [phone] is signed in and stale — signed into this app by the old
+  /// path, with no Firebase session behind it.
+  ///
+  /// Everyone who logged in before this change is in that state: their phone
+  /// sits in `SharedPreferences` and nothing else. It works today, because the
+  /// rules still allow unauthenticated access. It stops working the moment
+  /// `firestore.rules.next` is deployed — not with an error, but with screens
+  /// that quietly come back empty, which is the worst way for it to fail.
+  ///
+  /// There is no way to repair it silently: a session can only be issued
+  /// against a WhatsApp code, so the user has to log in once more. This is how
+  /// the app knows to ask.
+  ///
+  /// Deliberately inert until the rules require auth — see [migrationRequired].
+  static bool needsReauth(String? storedPhone) {
+    if (storedPhone == null || storedPhone.isEmpty) return false;
+    if (storedPhone == 'guest') return false;
+    return !isSignedIn;
+  }
+
+  /// Whether a stale sign-in should force the login screen.
+  ///
+  /// Flip to `true` in the same release that deploys `firestore.rules.next`,
+  /// and not before: while the rules still permit unauthenticated access, a
+  /// forced re-login would be a logout for every user in exchange for nothing.
+  static const bool migrationRequired = false;
+
   /// Ends the Firebase session.
   ///
   /// Never throws: sign-out is called from paths that are already tearing the

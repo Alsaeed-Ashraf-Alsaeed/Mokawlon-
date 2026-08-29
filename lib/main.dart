@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/favourites/bid_defaults.dart';
@@ -229,4 +230,19 @@ String? userPhone;
 Future setUserPhone() async {
   SharedPreferences pref1 = await SharedPreferences.getInstance();
   userPhone = pref1.getString('phone');
+
+  // A phone stored by the pre-session login has no Firebase identity behind
+  // it, so once `firestore.rules.next` is deployed its owner would reach a home
+  // screen whose every query is denied — empty lists, no error, nothing to act
+  // on. Dropping the stored phone sends them to the login screen instead, where
+  // one WhatsApp code gets them a real session.
+  //
+  // Inert until `Session.migrationRequired` is turned on in the release that
+  // deploys those rules; until then unauthenticated access still works and
+  // forcing a logout would cost users something for nothing.
+  if (Session.migrationRequired && Session.needsReauth(userPhone)) {
+    debugPrint('main: stored login predates Firebase sessions; re-login needed.');
+    await pref1.remove('phone');
+    userPhone = null;
+  }
 }

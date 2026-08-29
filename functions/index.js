@@ -429,9 +429,17 @@ exports.verifyOtp = onRequest(
     // extra document reads, unlike a hand-rolled token checked with `get()` in
     // a rule. It also cannot leak the way a token stored in `users/{phone}`
     // would: that document is `allow read: if true`.
+    // The uid is the phone in the exact shape the app keys documents by, which
+    // is `+` followed by digits — `users/+966555876185`, never `966555876185`.
+    // `normalizePhone` strips the `+` so that one number cannot open two OTP
+    // records, but a uid that disagrees with the document key by a single
+    // character would make `request.auth.uid == phone` false for *every* user
+    // the moment the rules start checking it, locking the whole app out.
+    const uid = `+${phone}`;
+
     let token = null;
     try {
-      token = await admin.auth().createCustomToken(phone, {phone});
+      token = await admin.auth().createCustomToken(uid, {phone: uid});
     } catch (err) {
       // A mint failure must not fail a verification that genuinely succeeded.
       // The caller stays on the legacy unauthenticated path — exactly where it
