@@ -91,10 +91,23 @@ class Session {
 
   /// Whether a stale sign-in should force the login screen.
   ///
-  /// Flip to `true` in the same release that deploys `firestore.rules.next`,
-  /// and not before: while the rules still permit unauthenticated access, a
-  /// forced re-login would be a logout for every user in exchange for nothing.
-  static const bool migrationRequired = false;
+  /// On, and deliberately *ahead* of the rules rather than alongside them.
+  ///
+  /// Rules apply to every client the instant they are deployed; an app update
+  /// arrives gradually, over days. Turning this on in the same release that
+  /// deploys `firestore.rules.next` would therefore break exactly the people
+  /// who had not updated yet — the rules would be live for them while the
+  /// sign-in that satisfies those rules was not.
+  ///
+  /// Doing it first inverts that. The re-login spreads out as people update,
+  /// while unauthenticated access still works, so a user who has not updated
+  /// notices nothing. By the time the rules land, everyone holding the new app
+  /// already has a session and the change breaks no one.
+  ///
+  /// The logout itself costs the same whenever it happens; this only chooses to
+  /// spend it while the rules are still permissive, which is the one window
+  /// where getting it wrong is harmless.
+  static const bool migrationRequired = true;
 
   /// Ends the Firebase session.
   ///
