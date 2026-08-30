@@ -69,6 +69,18 @@ enum ReportedContentKind {
   /// people's images, so this is the report a Guideline 1.2 reviewer is most
   /// likely to reach for.
   ideaPhoto,
+
+  /// A customer's written review of a contractor.
+  ///
+  /// The newest free-text surface in the app and, once reviews move to their
+  /// own subcollection, the only one that is **permanent**:
+  /// `firestore.rules.next` denies every client delete, which is what makes a
+  /// review something a contractor cannot quietly remove. That is the right
+  /// trade for a reputation system, and it makes reporting mandatory rather
+  /// than optional — a defamatory review would otherwise have no route out of
+  /// the app at all. `deleteReview` (Admin SDK, moderators only) is where this
+  /// report ends up.
+  review,
 }
 
 extension ReportedContentKindLabel on ReportedContentKind {
@@ -88,6 +100,8 @@ extension ReportedContentKindLabel on ReportedContentKind {
         return 'عرض سعر';
       case ReportedContentKind.ideaPhoto:
         return 'صورة عمل';
+      case ReportedContentKind.review:
+        return 'تقييم';
     }
   }
 }

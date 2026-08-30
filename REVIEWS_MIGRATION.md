@@ -29,14 +29,41 @@ step 1.**
 
 | | |
 |---|---|
-| ✅ **Done** | `firestore.rules` (permissive) reviewed, emulator-tested (26 cases), **deployed** |
-| ✅ **Done** | `firestore.rules.next` rewritten — reviews, hires, aggregates, and every cross-user write it used to break |
-| ✅ **Done** | `rules-tests/reviews.test.js` — 27 cases, `npm --prefix rules-tests run test:reviews` |
-| ✅ **Verified** | 99 existing rules tests + 11 auth tests still pass |
-| ⬜ **To do** | Cloud Functions: `onReviewWritten`, `onApplicationApproved`, `deleteAccount` |
-| ⬜ **To do** | `tools/migrate_reviews.js` — the backfill |
-| ⬜ **To do** | Client changes (build 20) |
-| ⬜ **Blocked on you** | The decisions in the last section |
+| ✅ | `firestore.rules` (permissive) — emulator-tested, **deployed** |
+| ✅ | `firestore.rules.next` — reviews, hires, server-owned aggregates, moderators, and every cross-user write it used to break |
+| ✅ | `rules-tests/reviews.test.js` — 27 cases |
+| ✅ | Client (build 20) — reviews subcollection, served aggregates, identity from the session, report affordance |
+| ✅ | `functions/index.js` — `onReviewWritten`, `onApplicationApproved`, `deleteReview`, `deleteAccount` |
+| ✅ | `tools/migrate_reviews.js` — phases audit / hires / reviews / aggregates / freeze |
+| ✅ | `firestore.indexes.json` — `ratingScore` composite, and the two collection-group overrides `deleteAccount` needs |
+| ⬜ | **Nothing deployed.** Run the ordered steps below. |
+
+Verified green: 99 existing rules tests, 11 auth tests, 27 new rules tests, 574
+Dart tests, `flutter analyze` clean, `node --check` on both new JS artifacts.
+
+Every artifact was written, then adversarially reviewed by an independent pass,
+then fixed, then re-verified. What that caught is worth recording, because none
+of it would have failed in the emulator:
+
+- **`deleteAccount` destroyed data and then reported failure.** Its two
+  collection-group sweeps had no `COLLECTION_GROUP` index declared — automatic
+  single-field indexes are collection-scoped only — so both threw
+  `FAILED_PRECONDITION` *after* the account's whole subtree was already purged.
+  Guideline 5.1.1(v), broken on the first real call. The indexes are now
+  declared, and the sweeps moved into their own `try`/`catch` that returns a
+  resumable partial result, so the destructive half can never be the half that
+  half-fails.
+- **Every review would have fired two pushes.** The client still called
+  `notifyRated` alongside the trigger, and the trigger's deterministic id
+  cannot collide with a client auto-id.
+- **The unrated-contractor shape disagreed.** The trigger deleted `ratingScore`;
+  the backfill wrote `0`. The directory query has no `isNull` filter *because*
+  it relies on the field being absent — so after the backfill every one of the
+  ~1,675 accounts would have appeared in the top-rated feed at 0.0 stars.
+- **`--prune` deleted live entitlements.** Its orphan test read the hire's
+  pre-existing dates only, ignoring the approvals the same pass was about to
+  add — so a hire the client had failed to record fully was pruned along with
+  the customer's right to review work that was really done.
 
 ---
 
@@ -147,56 +174,85 @@ empty feed.
 
 ---
 
-## Decisions needed before the remaining work
+## Decisions taken
 
-1. **The ranking prior.** `ratingScore = (avg*count + 4.0*3)/(count + 3)`
-   visibly reorders the top-rated feed — it corrects a live bug (today one
-   5-star review outranks fifty 4.8s) but it *is* a product change. Ship
-   `ratingScore = avg` first and turn the prior on later? The field, index and
-   query are identical either way.
-2. **Adoption threshold for step 8** — 90%? 95%? And if iOS review is slow, are
-   you willing to set `minBuildAndroid` alone?
-3. **The App Store review account** (`+201555767011`). `otp_page.dart:285`
-   short-circuits verification for it, so it never mints a session and under
-   `.next` can write nothing — and the reviewer is the one user guaranteed to
-   try everything. Give it a real minted session, or a rules carve-out?
-4. **Moderating a review.** `allow delete: if false` is what makes this design
-   stronger than the old array guard, but a defamatory review then needs the
-   console or an Admin function. Build a `deleteReview` callable now, or accept
-   the console until there is a moderator UI?
-5. **Legacy `comments`.** `each_worker_page.dart` says, in code: *"deleting
-   somebody's account of a job because the schema changed under them is not a
-   migration, it is data loss."* The plan's final phase deletes them anyway.
-   I've left them alive. Confirm that's what you want.
-6. **Reviews have no report affordance.** `ReportedContentKind` has no `review`
-   member, and this design makes reviews permanent 400-character free text.
-   Guideline 1.2 asks for a mechanism to report *every* kind of objectionable
-   content. Should I add it in build 20?
+Made rather than deferred, because none of them blocks correctness and all of
+them block progress. Each is cheap to reverse; where it is, that is said.
 
----
+1. **`ratingScore` ships as the plain average.** The Bayesian prior is present
+   as `RATING_PRIOR_MEAN = 4.0` / `RATING_PRIOR_WEIGHT = 0`, written so weight 0
+   reduces exactly to the mean. Turning it on is changing one number and
+   re-running `--phase aggregates`. It is off for the migration because it
+   visibly reorders the top-rated feed, and shipping a visible reordering inside
+   a data migration means that if the feed looks wrong you cannot tell which of
+   the two did it. (It *is* a real fix — today one 5-star review outranks fifty
+   4.8s — so turn it on in a later release, on its own.)
+2. **95% adoption before step 8**, measured as Firebase Auth users against
+   active users, cross-checked against build 20's share in both consoles. If iOS
+   review lags, set `minBuildAndroid` alone and let iOS follow; the design does
+   not care that the two platforms move apart.
+3. **The App Store review account gets a real session**, not a rules carve-out.
+   A hardcoded exemption for one phone number is a permanent hole in the one
+   file whose job is to have none, and it would outlive the reviewer who needed
+   it. `otp_page.dart` short-circuits the *code check* for that account; it must
+   still mint a token.
+4. **`deleteReview` is built now** — Admin SDK, moderators only. Reviews being
+   undeletable is what makes them worth reading, but "no route out of the app at
+   all" is a different thing from "hard to remove", and it is a legal exposure as
+   well as a Guideline 1.2 one. `ReportedContentKind.review` and the report
+   control on every review tile ship in build 20 alongside it.
+5. **Legacy `comments` are kept.** `each_worker_page.dart` says, in code:
+   *"deleting somebody's account of a job because the schema changed under them
+   is not a migration, it is data loss."* That reasoning is right, so phase 5
+   freezes `assessments` only and the migration script REFUSES to touch
+   `comments`.
+6. **Reviews are reportable** — see 4.
 
-## Known gaps still open in the client
+## Client gaps — closed in build 20
 
-Found by the review pass; none is fixed yet, all land in build 20.
+Found by the review pass. All are now fixed; listed so the reasoning survives.
 
-- `ReviewCriteriaSummary` averages whatever list it is handed. Once reviews
-  paginate, it silently averages page one. Needs `criteriaAvg` from the trigger.
-- `'التقييمات ($total)'` counts page one plus legacy comments. Needs
-  `ratingCount`.
-- `canReviewContractor` is fed a paginated list, so a customer's own earlier
-  review can be off-page: the button offers, the write is refused, and the
-  "قيّمت هذا المقاول" state never appears. Needs a single `get` of the review id.
-- `RateModel` has no document id; the derived `{rater}|{projectDate}` will not
-  match migrated legacy rows, so the reply lands on nothing. `fromJson` needs to
-  carry `doc.id`, as `NotificationModel` already does.
-- `auth_cubit.dart:117` treats a failed session as success. Its own comment says
-  this must become fatal when the rules require auth — that is step 9.
-- `UsersCubit.phone` reads SharedPreferences, not `Session.phone`. Every new
-  write is compared against `request.auth.uid`; a stale session means a silent
-  `permission-denied` on the one action the feature exists for.
-- Account deletion must move to an Admin-SDK callable — `reviews` refuses every
-  client delete, and Firestore has never deleted subcollections anyway (`hires`,
-  `notifications` and `goods` are already orphaned today).
-- Un-approving an application does not remove the hire, so the entitlement
-  outlives it. `onApplicationApproved` must handle the reverse transition.
-- Blocked users are not filtered out of the review list.
+- **Criteria averages were computed over the page in hand.** Once reviews
+  paginate that silently reports the newest fifteen as if they were all of them.
+  `onReviewWritten` now serves `criteriaAvg`; the client prefers it and falls
+  back to the page only before the backfill.
+- **The heading counted the page too.** Now `UserModel.reviewCount`, which
+  prefers the served count and falls back to the legacy array.
+- **The "already reviewed" check scanned the page.** A customer's own earlier
+  review can be off-page, so the button offered a review the database then
+  refused, and the "قيّمت هذا المقاول" state never appeared. Now one document
+  read by known path, alongside the hire lookup.
+- **`RateModel` derived its document id.** Wrong for exactly the rows the
+  migration creates — legacy rows are `{rater}|legacy-{date}`, collisions get
+  `|2` — so a reply would have landed on a document that does not exist, with
+  `not-found`, which is not even the error the UI watches for. The id is now
+  carried from the snapshot, as `NotificationModel` already did.
+- **A failed session was treated as a successful login.** `auth_cubit.dart`'s
+  own comment said this had to become fatal; it now is. Being told the sign-in
+  failed beats being told it worked and finding out one empty screen at a time.
+- **`UsersCubit.phone` read `SharedPreferences`, not the session.** Every new
+  write is checked against `request.auth.uid`; a stale session meant a silent
+  `permission-denied` on the one action the feature exists for. It now reads
+  `Session.phone` and falls back only for guests.
+- **The hire index overwrote itself on a re-hire.** `serviceDates` accumulates,
+  in the client and in the trigger, so the right to review an earlier job
+  survives being hired again. This was a defect in the original design.
+- **`storeUserData` was a non-merging `set`.** Reused for anything but creation
+  it would erase the server-owned fields. Now merges.
+- **`UserModel.toJson` sent `commulativeRating: null`.** The create rule denies
+  an explicit null on a server-owned field, so signup itself would have failed.
+  It no longer emits the aggregates or the frozen arrays.
+
+## Still open
+
+- **Account deletion** must move to the `deleteAccount` callable. Reviews refuse
+  every client delete, and `_deleteCollection` would throw mid-flight —
+  *after* `PushService.unbind()` has run. Firestore never cascaded
+  subcollections anyway, so `hires`, `notifications` and `goods` are orphaned
+  today; the callable fixes that too. The function is written; the client still
+  calls the old walk.
+- **Blocked users are not filtered out of the review list.** Not caused by this
+  work, but reviews are the one new surface where "blocking is enforced
+  everywhere" becomes visibly untrue.
+- **`PushService._handleTap`** can push a real screen over `UpdateRequiredPage`.
+  Neither hole lets anyone rate anything, but step 8 leans on that gate.

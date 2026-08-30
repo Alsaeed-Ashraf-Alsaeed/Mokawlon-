@@ -308,6 +308,7 @@ service cloud.firestore {
                     && serverOwnedOnCreate('ratingCount', 0)
                     && serverOwnedOnCreate('ratingScore', 0)
                     && serverOwnedOnCreate('criteriaAvg', {})
+                    && serverOwnedOnCreate('ratingUpdatedAt', '')
                     && serverOwnedOnCreate('assessments', [])
                     && serverOwnedOnCreate('comments', [])
                     && isBool('isAvailable')
@@ -334,6 +335,12 @@ service cloud.firestore {
                         && serverOwnedOnUpdate('ratingCount')
                         && serverOwnedOnUpdate('ratingScore')
                         && serverOwnedOnUpdate('criteriaAvg')
+                        // Written by the same trigger as the four above. Left
+                        // unguarded it would be the one reputation field an
+                        // account could author — worthless on its own, but it
+                        // is what a reconciliation run compares against to
+                        // decide whether an aggregate is stale.
+                        && serverOwnedOnUpdate('ratingUpdatedAt')
                         // Frozen, not deleted, until the migration's final
                         // phase. `serverOwnedOnUpdate` compares the post-write
                         // document, so a field-level update passes untouched

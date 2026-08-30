@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/models/content_report_model.dart';
 import '../../../data/models/rate__model.dart';
 import '../../../styles/app_theme.dart';
+import '../moderation/moderation_menu.dart';
 import '../home/remote_image.dart';
 
 /// The gold every star in the app is drawn in.
@@ -106,9 +108,19 @@ class ReviewTile extends StatelessWidget {
     super.key,
     required this.review,
     this.onReply,
+    this.reportable = true,
   });
 
   final RateModel review;
+
+  /// Whether to offer the report control.
+  ///
+  /// On by default and off only where the tile is a preview. A review is free
+  /// text one user writes about another and, once reviews are documents rather
+  /// than array elements, the app can no longer delete one — so this is the
+  /// only route a defamatory review has out of the product, and Guideline 1.2
+  /// asks for one on every kind of content, not most kinds.
+  final bool reportable;
 
   /// Shown only to the contractor being reviewed, and only while the review has
   /// no answer on it yet. `null` for everybody else.
@@ -187,6 +199,15 @@ class ReviewTile extends StatelessWidget {
                   ],
                 ],
               ),
+              if (reportable && review.rateAdderPhone.isNotEmpty)
+                // Hides itself on your own content, like every other use of it.
+                ModerationMenu(
+                  authorPhone: review.rateAdderPhone,
+                  authorName: review.displayName,
+                  kind: ReportedContentKind.review,
+                  contentId: review.id,
+                  contentSummary: review.body,
+                ),
             ],
           ),
           if (review.hasBody) ...<Widget>[
@@ -364,11 +385,41 @@ class ReviewTile extends StatelessWidget {
 /// and those are different hires. Criteria nobody has scored are left out
 /// rather than shown empty.
 class ReviewCriteriaSummary extends StatelessWidget {
-  const ReviewCriteriaSummary({super.key, required this.reviews});
+  const ReviewCriteriaSummary({
+    super.key,
+    required this.reviews,
+    this.served = const <String, dynamic>{},
+  });
 
   final List<RateModel> reviews;
 
+  /// Per-criterion averages computed over ALL of this contractor's reviews by
+  /// `onReviewWritten`, keyed by `ReviewCriterion.name`.
+  ///
+  /// Preferred over [reviews] whenever it is present, and that is not an
+  /// optimisation. The list on screen is one page; averaging it would report
+  /// the newest fifteen reviews as though they were all of them — silently, and
+  /// wrongly, on the one part of the card that claims to summarise everything.
+  /// Empty until the migration's aggregates phase has run, which is what the
+  /// fallback below is for.
+  final Map<String, dynamic> served;
+
   Map<ReviewCriterion, double> get _averages {
+    if (served.isNotEmpty) {
+      final Map<ReviewCriterion, double> parsed = <ReviewCriterion, double>{};
+      for (final ReviewCriterion criterion in ReviewCriterion.values) {
+        final dynamic value = served[criterion.name];
+        if (value is num && value > 0) {
+          parsed[criterion] = value.toDouble().clamp(1, 5).toDouble();
+        }
+      }
+      if (parsed.isNotEmpty) return parsed;
+    }
+    return _averagedFromPage;
+  }
+
+  /// The fallback: averaged over whatever reviews are in hand.
+  Map<ReviewCriterion, double> get _averagedFromPage {
     final Map<ReviewCriterion, double> totals = <ReviewCriterion, double>{};
     final Map<ReviewCriterion, int> counts = <ReviewCriterion, int>{};
     for (final RateModel review in reviews) {

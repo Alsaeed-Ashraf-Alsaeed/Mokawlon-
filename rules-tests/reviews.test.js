@@ -135,6 +135,9 @@ test('no account can write its own reputation', async () => {
   await assertFails(as(WORK).doc(`users/${WORK}`).update({ratingScore: 99}));
   await assertFails(as(WORK).doc(`users/${WORK}`).update({ratingCount: 500}));
   await assertFails(as(WORK).doc(`users/${WORK}`).update({criteriaAvg: {workmanship: 5}}));
+  // Worthless to forge on its own, but it is what a reconciliation run compares
+  // against to decide whether an aggregate has gone stale.
+  await assertFails(as(WORK).doc(`users/${WORK}`).update({ratingUpdatedAt: 'x'}));
 });
 
 test('the legacy arrays are frozen, but a profile edit still passes', async () => {

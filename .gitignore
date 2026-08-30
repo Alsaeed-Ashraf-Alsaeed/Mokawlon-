@@ -50,6 +50,7 @@ functions/node_modules/
 
 # Security-rules test dependencies
 rules-tests/node_modules/
+tools/node_modules/
 
 # Firebase CLI deploy cache
 .firebase/

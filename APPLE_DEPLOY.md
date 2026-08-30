@@ -4,6 +4,70 @@ Start-to-finish instructions for getting **مقاولون** onto the App Store f
 where the project stands today. Work top to bottom; the order matters in two
 places and both are called out.
 
+---
+
+# Do this next — 1, 2, 3, 4
+
+The whole thing in plain terms. Everything in the app itself is finished.
+Steps 1–3 happen on Apple's website, not in the code, and are what stand
+between this and being in front of users. Step 4 is not a blocker and can
+happen any time after.
+
+## 1. Turn on push notifications — about 20 minutes
+
+* Open <https://developer.apple.com/account/resources/identifiers/list>, click
+  `com.mokawlon78.mokawlon`, tick **Push Notifications**, Save.
+* Open <https://developer.apple.com/account/resources/authkeys/list>, press
+  **+**, tick **Apple Push Notifications service (APNs)**, Register, then
+  **download the `.p8` file** — Apple only lets you download it once — and copy
+  the **Key ID** next to it.
+* Firebase console → Project settings → **Cloud Messaging** → upload that `.p8`,
+  with its Key ID and Team ID `93R4RNFHX5`.
+
+**Do this first.** Ticking that box breaks the app's signing profiles, so doing
+it later means building the app twice.
+
+## 2. Take screenshots — the long job
+
+Open the app on an iPhone, sign in, and capture 3–10 screens: the home feed,
+معرض الأفكار, a project request, the quote comparison, a contractor profile.
+
+**Not the login screen.** Apple rejects that automatically — it is the single
+most common reason screenshots are refused.
+
+## 3. Fill in App Store Connect and upload
+
+Open [`APP_STORE_CONNECT.md`](APP_STORE_CONNECT.md) and work down it; every
+field has the value to type. Then rebuild and upload:
+
+```sh
+flutter clean && flutter pub get && (cd ios && pod install)
+flutter build ipa --release
+```
+
+## 4. Send the Wathq key — whenever you have it
+
+**Not a blocker.** The app ships and works without it; this only decides
+whether contractor verification approves people automatically or by hand.
+
+Get an API key from <https://developer.wathq.sa> (register, create an
+application, subscribe to the Commercial Registration service — the Ministry
+has stated the free plan covers it). Then set it and redeploy:
+
+```sh
+firebase functions:secrets:set WATHQ_API_KEY
+firebase deploy --only functions:onVerificationRequestCreated
+```
+
+The redeploy is needed only because a function pins its secret version at
+deploy time. See [Contractor verification](#contractor-verification--how-to-run-it)
+below for what changes when it is on.
+
+**Start with 1.** It is quick, and everything else waits on it.
+
+The rest of this file is the detail behind those steps — the exact values
+to paste, what is already done, and how to check the build before uploading.
+
 The other three documents are references you dip into from here:
 
 | Document | What it is |
@@ -49,6 +113,17 @@ one place if App Review asks.
   handset received a code.
 * `onContentReportCreated` deployed. A filed report pushes to the moderators.
 * Support and privacy pages hosted (this file's URLs above).
+* Contractor verification deployed: `onVerificationRequestCreated`, plus the
+  rules that make it mean anything. `verificationStatus` is refused to every
+  client SDK, so the badge can only be set by a Cloud Function or by a human in
+  the console — see below.
+* `onAskedServiceCreated` deployed. Publishing a project notifies contractors in
+  the matching trades. This used to run on the customer's phone (up to five
+  queries and twenty-five writes before they could put it down); it is now
+  server-side and off the critical path.
+* Firestore indexes deployed, including the collection-group index `عروضي`
+  depends on. A missing one of those fails silently and empties a whole screen.
+* Android push confirmed working end to end. iOS waits on step 1 only.
 
 **In the binary**
 
@@ -183,6 +258,60 @@ Upload with Xcode Organizer or Transporter. **Build numbers are never reusable**
 
 ---
 
+## Contractor verification — how to run it
+
+The badge next to a contractor's name is the app's only trust signal, so it is
+worth knowing exactly what it promises and who has to do what.
+
+**What it means.** `verificationStatus` is the one field in this database that
+no client SDK may write — `firestore.rules` refuses it on create and on every
+update. Only the Admin SDK can set it: the Cloud Function, or you in the
+console. A contractor can submit a claim and nothing more.
+
+This replaced a checkmark that was drawn for anyone whose commercial
+registration field was merely non-empty at signup. Typing `1` earned it.
+
+**What happens on its own, today, with no Wathq key:**
+
+| Submission | Outcome |
+|---|---|
+| number the wrong length | rejected instantly, with the reason |
+| photo does not contain the typed number | rejected (OCR) |
+| anything well-formed | **pending** — waits for you |
+
+**To approve someone by hand.** Open `verificationRequests` in the Firebase
+console, check the number against the registry, then set
+`verificationStatus: "verified"` on their document in `users`. Console writes
+use the Admin SDK, so the rules allow it. Set `verifiedAt` to today while you
+are there.
+
+**What changes once the Wathq key is set (step 4):**
+
+| Registry says | Outcome |
+|---|---|
+| exists, active, name matches | **verified automatically** |
+| no such registration | rejected |
+| exists but not active | rejected |
+| name does not match | pending — you decide |
+| registry down, or key wrong | pending — never a rejection |
+
+**Two things stay manual forever.** A name that does not match the registry, and
+**every freelance certificate** — Wathq's commercial-registration endpoint knows
+nothing about وثيقة العمل الحر. If most of your contractors are individuals
+rather than companies, automatic approval covers less of your base than it
+sounds like. Decide who watches that queue.
+
+**Correcting the integration without a deploy.** The endpoint path and the
+response field names were written without access to a Wathq account, so they are
+guesses. They live in the Firestore document `serverConfig/wathq`, not in code.
+The function logs the first real response **structurally, with values redacted**
+(`wathq response shape` in the logs) — read that line and fix `namePaths` /
+`statusPaths` / `crPath` in the console. `enabled: false` in the same document
+turns registry checking off immediately, without touching the secret.
+
+**Do your own CR first.** Submit one real registration and read the logs before
+letting this run on other people's accounts.
+
 ## 6. Before pressing Submit
 
 - [ ] APNs capability enabled, key uploaded, **and the archive rebuilt after**
@@ -214,6 +343,18 @@ the day before you submit.
   tap that launches the app from cold does not deep-link. `main.dart` bounds it
   with a 5-second timeout so launches are unaffected. The fix needs Dart 3,
   which this package is not on.
+* **Verification badges never expire.** A contractor verified today keeps the
+  badge even if their commercial registration is cancelled next year — nothing
+  re-checks. For a signal customers hire on, this degrades quietly rather than
+  failing loudly, and it gets worse the longer the app runs. The fix is a
+  scheduled function re-running the registry check on verified accounts and
+  dropping the badge when a registration goes inactive; it reuses everything
+  already deployed and needs no credentials beyond the same Wathq key.
+* **Revisit the verification rules once sessions land.** They are built around
+  "there is no auth, so *nobody* using a client may write this" — the strongest
+  thing expressible today. `firestore.rules.next` stages rules that require a
+  Firebase session; when those ship, this can become the narrower and more
+  correct "only this user may write their own request".
 * **Rotate the appsenders keys.** They shipped inside the Android APK for
   months and must be treated as public, even though they now live only in
   Secret Manager.

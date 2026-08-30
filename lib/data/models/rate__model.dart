@@ -59,6 +59,8 @@ class RateModel {
     required this.rateAdderPhone,
     required this.date,
     required this.rate,
+    String? id,
+    this.subjectPhone = '',
     this.raterName = '',
     this.raterImageUrl = '',
     this.body = '',
@@ -66,10 +68,34 @@ class RateModel {
     this.reply = '',
     this.replyDate = '',
     this.projectDate = '',
-  });
+  }) : _id = id;
 
   String rateAdderPhone, date;
   double rate;
+
+  /// The document id this review was read back under, when it came from the
+  /// `reviews` subcollection.
+  ///
+  /// Carried rather than derived, and that distinction is load-bearing. A new
+  /// review's id IS `"{rater}|{projectDate}"`, but the migration writes rows
+  /// that predate `projectDate` as `"{rater}|legacy-{date}"`, and duplicate
+  /// pairs as `…|2`, `…|3`. Deriving the id would address a document that does
+  /// not exist for every one of those, and the contractor's reply would fail
+  /// with `not-found` — which is not even the error the UI is watching for.
+  ///
+  /// `NotificationModel.fromJson(..., id: doc.id)` already does this; reviews
+  /// need it for the same reason.
+  final String? _id;
+
+  /// The document id, falling back to the shape a fresh review would be written
+  /// under. The fallback is only correct for reviews this build composed.
+  String get id =>
+      _id ?? '$rateAdderPhone|$projectDate';
+
+  /// The person being reviewed — the owner of the subtree this document lives
+  /// in. Empty on rows read out of a legacy `assessments` array, where the
+  /// subject was the document the array hung off.
+  final String subjectPhone;
 
   /// Denormalised so the profile can draw a review without a user read per row.
   /// Empty on every legacy rating, which renders as "عميل" rather than blank.
@@ -125,6 +151,12 @@ class RateModel {
     // Written only when they carry something. An array element on the
     // contractor's own user document is the most size-constrained place in this
     // database, and six empty strings per review is a cost paid for nothing.
+    // `raterPhone` is what `firestore.rules.next` checks against
+    // `request.auth.uid`, and half of the document id. `rateAdderPhone` stays
+    // the in-memory name because it is read in a dozen places; only the wire
+    // format moves.
+    json['raterPhone'] = rateAdderPhone;
+    if (subjectPhone.isNotEmpty) json['subjectPhone'] = subjectPhone;
     if (raterName.isNotEmpty) json['raterName'] = raterName;
     if (raterImageUrl.isNotEmpty) json['raterImageUrl'] = raterImageUrl;
     if (body.isNotEmpty) json['body'] = body;
@@ -140,9 +172,16 @@ class RateModel {
     return json;
   }
 
-  factory RateModel.fromJson(Map e) {
+  /// [id] is the document id when this came from the `reviews` subcollection,
+  /// and absent when it came from a legacy `assessments` array element.
+  factory RateModel.fromJson(Map e, {String? id}) {
     return RateModel(
-      rateAdderPhone: asString(e['rateAdderPhone']),
+      id: id,
+      // Either wire name. Migrated rows carry the old one verbatim; anything
+      // this build writes carries the new one.
+      rateAdderPhone: asNonEmptyString(e['raterPhone'],
+          fallback: asString(e['rateAdderPhone'])),
+      subjectPhone: asString(e['subjectPhone']),
       date: asString(e['date']),
       // Firestore collapses `4.0` to an int, so `e['rate'] as double` throws on
       // every whole-number rating that round-tripped through the server.

@@ -156,16 +156,51 @@ void main() {
       expect(parsed.displayName, 'عميل');
     });
 
-    test('omits empty fields rather than writing six blank strings', () {
-      // These live in an array on the contractor's own user document, which is
-      // the most size-constrained place in this database.
+    test('omits empty fields, but never the author', () {
       final Map<String, dynamic> json = RateModel(
         rateAdderPhone: '+966500000002',
         date: 'd',
         rate: 5,
       ).toJson();
 
-      expect(json.keys, <String>['rateAdderPhone', 'date', 'rate']);
+      // `raterPhone` is what `firestore.rules.next` matches against
+      // `request.auth.uid`, so it is the one field that is never optional.
+      expect(json['raterPhone'], '+966500000002');
+      expect(json.containsKey('body'), isFalse);
+      expect(json.containsKey('reply'), isFalse);
+      expect(json.containsKey('criteria'), isFalse);
+      expect(json.containsKey('subjectPhone'), isFalse);
+    });
+
+    test('carries the document id it was read under', () {
+      // Derived ids are wrong for exactly the rows the migration creates:
+      // legacy rows are "{rater}|legacy-{date}" and collisions get "|2".
+      // Replying against a derived id would address nothing.
+      final RateModel migrated = RateModel.fromJson(
+        <String, dynamic>{'raterPhone': 'p', 'date': 'd', 'rate': 4},
+        id: 'p|legacy-d',
+      );
+      expect(migrated.id, 'p|legacy-d');
+
+      // With no id in hand, the shape a fresh review would be written under.
+      final RateModel fresh = RateModel(
+        rateAdderPhone: 'p', date: 'd', rate: 4, projectDate: 'proj');
+      expect(fresh.id, 'p|proj');
+    });
+
+    test('reads either wire name for the author', () {
+      expect(
+        RateModel.fromJson(
+          <String, dynamic>{'rateAdderPhone': 'old', 'date': 'd', 'rate': 3},
+        ).rateAdderPhone,
+        'old',
+      );
+      expect(
+        RateModel.fromJson(
+          <String, dynamic>{'raterPhone': 'new', 'date': 'd', 'rate': 3},
+        ).rateAdderPhone,
+        'new',
+      );
     });
 
     test('drops an unknown criterion instead of throwing', () {
@@ -213,6 +248,30 @@ void main() {
       final HireRecord parsed = HireRecord.fromJson(<String, dynamic>{});
       expect(parsed.contractorPhone, '');
       expect(parsed.serviceDate, '');
+    });
+
+    test('covers every project hired for, not just the most recent', () {
+      // The failure this prevents: a customer hires the same contractor twice,
+      // the record's `serviceDate` moves to the second job, and the review for
+      // the FIRST is refused forever because the rule matches on the project.
+      const HireRecord twice = HireRecord(
+        contractorPhone: '+966500000002',
+        serviceDate: 'project-b',
+        serviceDates: <String>['project-a', 'project-b'],
+      );
+
+      expect(twice.covers('project-a'), isTrue);
+      expect(twice.covers('project-b'), isTrue);
+      expect(twice.covers('never-hired-for-this'), isFalse);
+      expect(twice.latestProject, 'project-b');
+    });
+
+    test('a record written before serviceDates falls back to the single date',
+        () {
+      const HireRecord legacy = HireRecord(
+        contractorPhone: '+966500000002', serviceDate: 'project-a');
+      expect(legacy.covers('project-a'), isTrue);
+      expect(legacy.covers('project-b'), isFalse);
     });
   });
 

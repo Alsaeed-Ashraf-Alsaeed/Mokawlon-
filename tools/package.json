@@ -1,0 +1,15 @@
+{
+  "name": "mokawlon-tools",
+  "description": "Operator scripts run by hand from a workstation. Nothing here is deployed.",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "audit": "node migrate_reviews.js --phase audit"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.10.0"
+  }
+}

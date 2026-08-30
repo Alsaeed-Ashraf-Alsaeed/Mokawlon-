@@ -44,6 +44,36 @@ class UserModel {
   /// Whether a badge should be drawn to other people.
   bool get isVerified => verificationStatus.isPublicBadge;
 
+  // ------------------------------------------------------ reputation, served
+  //
+  // All four are written ONLY by `onReviewWritten` through the Admin SDK, and
+  // `firestore.rules.next` refuses every client write to them. That asymmetry
+  // is the whole point: `ratingScore` is what the directory is ordered by, so
+  // an account that could write it could rank itself.
+  //
+  // They are absent on every document until the migration's aggregates phase
+  // runs, which is why each has a fallback to the legacy array. See
+  // `REVIEWS_MIGRATION.md`.
+
+  /// How many reviews this user has. `null` before the backfill.
+  int? ratingCount;
+
+  /// The directory's sort key. Never displayed; never written by a client.
+  num? ratingScore;
+
+  /// Per-criterion averages, keyed by `ReviewCriterion.name`.
+  ///
+  /// Served rather than computed on the client because the profile paginates
+  /// its reviews: averaging the page in hand would silently report the newest
+  /// fifteen as if they were all of them.
+  Map<String, dynamic> criteriaAvg;
+
+  /// How many reviews to show a count for, whichever shape they are in.
+  ///
+  /// Prefers the served count and falls back to the legacy array, so the number
+  /// is right on both sides of the migration.
+  int get reviewCount => ratingCount ?? assessments.length;
+
   // ------------------------------------------------------------ how fast
   //
   // How long this contractor takes to answer a published project, kept as a
@@ -118,6 +148,9 @@ class UserModel {
     this.commulativeRating,
     this.aboutMe = '',
     this.isAvailable = true,
+    this.ratingCount,
+    this.ratingScore,
+    this.criteriaAvg = const <String, dynamic>{},
     this.quoteResponses = 0,
     this.quoteResponseMinutes = 0,
     this.verificationStatus = VerificationStatus.unverified,
@@ -132,18 +165,15 @@ class UserModel {
       'date': date,
       'serial': serial,
       'services':services,
-      'comments': comments,
       'phone': phone,
       'stars': stars,
       'wasCustomer': wasCustomer,
        'jobsDone':jobsDone,
-      'assessments':assessments,
       'imageUrl':imageUrl,
       'hourlyRate':hourlyRate,
       'goods':goods,
       "aboutMe":aboutMe,
       'projects':projects,
-      'commulativeRating':commulativeRating,
       'isAvailable': isAvailable,
       'quoteResponses': quoteResponses,
       'quoteResponseMinutes': quoteResponseMinutes,
@@ -151,6 +181,13 @@ class UserModel {
       // deliberately absent. The rules reject any client write that changes
       // them, so including them here would make every ordinary profile save
       // fail the moment a contractor was verified.
+      //
+      // `commulativeRating`, `ratingCount`, `ratingScore`, `criteriaAvg`,
+      // `assessments` and `comments` are absent for the same reason, and one of
+      // them is load-bearing rather than tidy: this map used to send
+      // `commulativeRating: null` on every signup, and the create rule denies
+      // an explicit null on a server-owned field. Emitting it would fail
+      // account creation outright.
 
     };
   }
@@ -181,6 +218,14 @@ class UserModel {
       commulativeRating: asNullableNum(e['commulativeRating']),
       // Absent field => available. See [isAvailable].
       isAvailable: asBool(e['isAvailable'], fallback: true),
+      // Absent until the migration's aggregates phase; both fall back.
+      ratingCount: e['ratingCount'] == null
+          ? null
+          : asNum(e['ratingCount']).toInt(),
+      ratingScore: asNullableNum(e['ratingScore']),
+      criteriaAvg: e['criteriaAvg'] is Map
+          ? Map<String, dynamic>.from(e['criteriaAvg'] as Map)
+          : const <String, dynamic>{},
       quoteResponses: asNum(e['quoteResponses']).toInt(),
       quoteResponseMinutes: asNum(e['quoteResponseMinutes']),
       verificationStatus: verificationStatusFrom(e['verificationStatus']),

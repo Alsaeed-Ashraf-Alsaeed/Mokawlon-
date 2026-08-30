@@ -107,16 +107,24 @@ class AuthCubit extends Cubit<AuthStates> {
       // exchanging it here is what puts a real `request.auth.uid` behind every
       // later Firestore call.
       //
-      // A failed exchange is not a failed login *yet*: the rules still allow
-      // unauthenticated access, so refusing here would lock users out over a
-      // Firebase hiccup while gaining nothing. The moment
-      // `firestore.rules` requires `request.auth.uid == phone`, this has to
-      // become `if (!signedIn) return OtpResult.networkError;` — otherwise a
-      // user would be told they are logged in and then find every screen
-      // empty.
+      // A failed exchange is now a failed login, and that is a deliberate
+      // change from "log them in anyway and hope".
+      //
+      // Every review, hire and reputation write this build makes is checked
+      // against `request.auth.uid`. Without a session they do not fail loudly —
+      // they come back `permission-denied` one screen at a time, which reaches
+      // the user as buttons that do nothing and lists that are empty. Being
+      // told the sign-in did not work, and getting a retry, is strictly better
+      // than being told it worked and then finding out a screen at a time.
+      //
+      // It also stops a stale-session account existing at all: `main.dart`
+      // already drops a stored phone with no Firebase session behind it, so a
+      // user admitted without one is bounced back to this screen on their next
+      // cold start regardless.
       final bool signedIn = await Session.signIn(result.sessionToken);
       if (!signedIn) {
         debugPrint('AuthCubit: verified $phone but no Firebase session.');
+        return OtpResult.networkError;
       }
       return OtpResult.success;
     }

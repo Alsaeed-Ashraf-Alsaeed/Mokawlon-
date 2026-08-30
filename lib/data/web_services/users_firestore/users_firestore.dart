@@ -209,12 +209,20 @@ class UsersFirestore {
     return querySnapshot.docs.isNotEmpty;
   }
 
+  /// Writes the account document at signup.
+  ///
+  /// Merging, which it did not used to be. A non-merging `set` of
+  /// `UserModel.toJson()` overwrites the whole document with whatever the
+  /// client happens to hold — and the fields it does NOT hold are the
+  /// server-owned ones: the verification status, and now the reputation
+  /// aggregates and the frozen legacy arrays. Reused for anything other than
+  /// creation it would erase them, and `firestore.rules.next` refuses exactly
+  /// that write, so the failure would arrive as a profile save that stopped
+  /// working rather than as data loss. Merging makes it safe either way.
   Future storeUserData(UserModel userModel) async {
-    await dB
-        .collection('users')
-        .doc(userModel.phone)
-        .set(
+    await dB.collection('users').doc(userModel.phone).set(
           userModel.toJson(),
+          SetOptions(merge: true),
         );
   }
 
@@ -268,10 +276,28 @@ class UsersFirestore {
       reset: reset == true,
       buildQuery: () {
         if (sortByRating) {
+          // Ordered on `ratingScore`, which only `onReviewWritten` writes.
+          //
+          // Two changes hide in those two lines. The first is the sort key: the
+          // old one was `commulativeRating`, an average every client computed
+          // and wrote for itself, so the directory ranked contractors on a
+          // number they were free to author. The second is the filter — a
+          // `wasCustomer` clause that this query used to have and lost, which
+          // is why rated *customers* have been leaking into the top-rated
+          // *contractor* feed. The dead composite index in
+          // `firestore.indexes.json` is the fossil of it.
+          //
+          // No `isNull` clause is needed: `orderBy` already excludes documents
+          // missing the field, and the trigger deletes `ratingScore` outright
+          // when a contractor's review count reaches zero — so unrated accounts
+          // drop out for free.
+          //
+          // This query returns NOTHING until the migration's aggregates phase
+          // has run. See the hard gate in `REVIEWS_MIGRATION.md`.
           return dB
               .collection('users')
-              .where('commulativeRating', isNull: false)
-              .orderBy('commulativeRating', descending: true);
+              .where('wasCustomer', isEqualTo: false)
+              .orderBy('ratingScore', descending: true);
         }
 
         Query query =
@@ -1050,8 +1076,15 @@ class UsersFirestore {
     required HireRecord hire,
   }) async {
     if (customerPhone.isEmpty || hire.contractorPhone.isEmpty) return;
+    final Map<String, dynamic> payload =
+        Map<String, dynamic>.from(hire.toJson());
+    // Accumulated, never replaced. `onApplicationApproved` writes the same
+    // union server-side; a plain `set` from here would drop the projects the
+    // trigger had already recorded and, with them, the customer's right to
+    // review those jobs. See `HireRecord.serviceDates`.
+    payload['serviceDates'] = FieldValue.arrayUnion(<String>[hire.serviceDate]);
     await _hires(customerPhone).doc(hire.contractorPhone).set(
-          hire.toJson(),
+          payload,
           SetOptions(merge: true),
         );
   }

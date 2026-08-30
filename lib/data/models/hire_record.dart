@@ -32,6 +32,7 @@ class HireRecord {
   const HireRecord({
     required this.contractorPhone,
     required this.serviceDate,
+    this.serviceDates = const <String>[],
     this.contractorName = '',
     this.projectSummary = '',
     this.hiredAt = '',
@@ -39,9 +40,38 @@ class HireRecord {
 
   final String contractorPhone;
 
-  /// The project they were hired for — the id of the `askedServices` document,
-  /// which is also its timestamp.
+  /// The most recent project they were hired for — the id of the
+  /// `askedServices` document, which is also its timestamp. Shown; not checked.
   final String serviceDate;
+
+  /// **Every** project they were hired for, and the field the review rule
+  /// actually matches against.
+  ///
+  /// A list, and that is the whole design. This index is one document per
+  /// (customer, contractor) so a profile can ask "have I hired them?" in a
+  /// single read — but a customer who hires the same contractor a second time
+  /// would then overwrite the first project, and since a review names the
+  /// project it is about, the review for the earlier job would be refused
+  /// forever. Accumulating keeps both the one-read lookup and one review per
+  /// job.
+  ///
+  /// Empty on records written before this field existed; [covers] falls back to
+  /// [serviceDate] so those still work.
+  final List<String> serviceDates;
+
+  /// Whether this hire entitles its owner to review [projectDate].
+  bool covers(String projectDate) {
+    final String wanted = projectDate.trim();
+    if (wanted.isEmpty) return false;
+    if (serviceDates.isNotEmpty) return serviceDates.contains(wanted);
+    return serviceDate.trim() == wanted;
+  }
+
+  /// The project a new review should be filed against: the most recent hire.
+  String get latestProject =>
+      serviceDate.trim().isNotEmpty
+          ? serviceDate.trim()
+          : (serviceDates.isEmpty ? '' : serviceDates.last);
 
   final String contractorName;
 
@@ -54,6 +84,7 @@ class HireRecord {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'contractorPhone': contractorPhone,
         'serviceDate': serviceDate,
+        'serviceDates': serviceDates,
         'contractorName': contractorName,
         'projectSummary': projectSummary,
         'hiredAt': hiredAt,
@@ -62,6 +93,10 @@ class HireRecord {
   factory HireRecord.fromJson(Map<String, dynamic> json) => HireRecord(
         contractorPhone: asString(json['contractorPhone']),
         serviceDate: asString(json['serviceDate']),
+        serviceDates: asList(json['serviceDates'])
+            .map((dynamic e) => asString(e))
+            .where((String e) => e.isNotEmpty)
+            .toList(),
         contractorName: asString(json['contractorName']),
         projectSummary: asString(json['projectSummary']),
         hiredAt: asString(json['hiredAt']),

@@ -11,12 +11,13 @@ import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/project.dart';
 
 import 'package:real_state/data/notifications/notification_events.dart';
+import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/firebase_storage.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
@@ -51,11 +52,32 @@ class UsersCubit extends Cubit<UserStates> {
   /// free to forget.
   final NotificationsFirestore _notifications;
 
+  /// Reviews live in their own subcollection with their own rules; see
+  /// [ReviewsFirestore] for why they are not part of [UsersFirestore].
+  final ReviewsFirestore reviewsFirestore = ReviewsFirestore();
+
   /// Phone number of the signed-in user, or `''` for a guest.
   ///
   /// Not `late`: guests never pass through [getCurrentUserData], so a `late`
   /// field made every guest-triggered action throw `LateInitializationError`.
-  String phone = '';
+  ///
+  /// **Reads the Firebase session first, and only falls back to the phone this
+  /// cubit was handed.** They are the same value in the ordinary case and
+  /// different in the one that matters: a session that expired or never minted
+  /// leaves `SharedPreferences` holding a phone the database will not accept.
+  /// Every write this build makes is checked against `request.auth.uid`, so the
+  /// wrong one is not an error the user can act on — it is a button that does
+  /// nothing. The fallback keeps guests and the pre-session paths working
+  /// exactly as before.
+  String get phone {
+    final String? uid = Session.phone;
+    if (uid != null && uid.isNotEmpty) return uid;
+    return _storedPhone;
+  }
+
+  set phone(String value) => _storedPhone = value;
+
+  String _storedPhone = '';
 
   List<UserModel> workers = [];
   List<UserModel> workersByRating = [];
@@ -1533,39 +1555,57 @@ class UsersCubit extends Cubit<UserStates> {
     ));
   }
 
-  Future addCommentToWorkerFromCubit(
-      {required CommentModel commentModel, required String workerPhone}) async {
-    await usersFirestore.addCommentToWorker(commentModel, workerPhone);
-  }
+  // `addCommentToWorkerFromCubit` used to sit here — a comment written into an
+  // array on somebody else's user document. It had no call sites, and the
+  // review it was a half of now carries the text itself. Deleted rather than
+  // left as a cross-user write nothing needs.
 
-  Future addRatingsFromCubit({
+  /// Files a review of [workerToBeRated].
+  ///
+  /// A document, not an array element, and written under an id built from the
+  /// Firebase uid — so the database can tell that the person writing it is the
+  /// person who hired them, which is the whole point. Throws
+  /// [AlreadyReviewedException] if this project has already been reviewed.
+  Future<RateModel> addRatingsFromCubit({
     required UserModel workerToBeRated,
     required RateModel rateModel,
   }) async {
-    await usersFirestore.addRating(
-        workerPhone: workerToBeRated.phone, rateModel: rateModel);
+    return reviewsFirestore.createReview(
+      subjectPhone: workerToBeRated.phone,
+      review: rateModel,
+    );
   }
 
   /// The contractor's public reply to one review on their own profile.
   ///
-  /// Guarded here rather than only in the sheet: a reply is written onto the
-  /// replier's *own* user document, and the only person who may answer a review
-  /// of a contractor is that contractor.
+  /// Addressed by the review's document id, which must be the one it was READ
+  /// under — migrated rows do not follow the `"{rater}|{projectDate}"` shape,
+  /// and a derived id would address a document that does not exist.
   Future<void> replyToRatingFromCubit({
-    required String raterPhone,
-    required String ratingDate,
+    required String reviewId,
     required String reply,
   }) async {
-    final String me = phone;
-    if (me.isEmpty) {
-      throw StateError('Replying to a review requires a signed-in user.');
-    }
-    await usersFirestore.replyToRating(
-      workerPhone: me,
-      raterPhone: raterPhone,
-      ratingDate: ratingDate,
-      reply: reply,
+    await reviewsFirestore.replyToReview(reviewId: reviewId, reply: reply);
+  }
+
+  /// Whether this user has already reviewed [subjectPhone] for [projectDate].
+  ///
+  /// One document read. Deliberately not answered from the reviews already on
+  /// screen: that list paginates, so a customer's own earlier review can be
+  /// off-page — the button would offer a review the database then refuses.
+  Future<bool> hasReviewed({
+    required String subjectPhone,
+    required String projectDate,
+  }) {
+    return reviewsFirestore.hasReviewed(
+      subjectPhone: subjectPhone,
+      projectDate: projectDate,
     );
+  }
+
+  /// One page of a contractor's reviews, newest first.
+  Future<List<RateModel>> loadReviews(String subjectPhone) {
+    return reviewsFirestore.fetchReviews(subjectPhone: subjectPhone);
   }
 
   // `rateContractorFromCubit` used to sit here: rate any contractor by phone,

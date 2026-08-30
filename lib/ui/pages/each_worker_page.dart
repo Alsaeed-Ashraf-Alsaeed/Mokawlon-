@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/hire_record.dart';
+import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
@@ -109,25 +110,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// projects** — see [HireRecord] — and that they have not already reviewed
   /// that project.
   ///
-  /// This is a product rule enforced in the app, not a security boundary: the
-  /// database has no Firebase Auth behind it, so `firestore.rules` cannot tell
-  /// one caller from another and cannot check it. What the rules do enforce is
-  /// that reviews may never be deleted or bulk-written. Worth stating plainly
-  /// rather than leaving to be discovered.
-  /// The rule itself lives in [canReviewContractor], beside the model, so this
-  /// screen and the write it triggers cannot drift apart.
+  /// Under `firestore.rules.next` this stops being only a product rule and
+  /// becomes a database invariant: a review's document id is built from the
+  /// Firebase uid, and `allow create` only fires when that document is absent,
+  /// so the "once per project" half enforces itself. What the button does is
+  /// avoid offering an action the database is going to refuse.
   bool get canReview =>
       canAssess &&
-      canReviewContractor(
-        customerPhone: currentUser?.phone ?? '',
-        hiredForProject: hire?.serviceDate,
-        existingReviews: reviews,
-      );
+      hire != null &&
+      hire!.latestProject.isNotEmpty &&
+      !hasReviewedThisProject;
 
   /// Whether this customer has already had their say on the project they hired
-  /// this contractor for — which is the difference between showing them
-  /// nothing and showing them "قيّمت هذا المقاول".
-  bool get hasReviewedThisProject => hire != null && !canReview && canAssess;
+  /// this contractor for — the difference between showing them nothing and
+  /// showing them "قيّمت هذا المقاول".
+  ///
+  /// Answered by [loadHire]'s single document read, NOT by scanning [reviews].
+  /// That list paginates: a customer's own earlier review can be off-page, and
+  /// scanning it would offer a review the database then refuses.
+  bool hasReviewedThisProject = false;
 
   void setProjects() {
     projects =
@@ -155,9 +156,22 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       return;
     }
     final HireRecord? found = await usersCubit.loadHire(eachWorker!.phone);
+
+    // The second read only happens for somebody who actually hired them, so
+    // the common visitor pays for one document and the composer never offers a
+    // review the rules are about to refuse.
+    bool already = false;
+    if (found != null && found.latestProject.isNotEmpty) {
+      already = await usersCubit.hasReviewed(
+        subjectPhone: eachWorker!.phone,
+        projectDate: found.latestProject,
+      );
+    }
+
     if (!mounted) return;
     setState(() {
       hire = found;
+      hasReviewedThisProject = already;
       hireChecked = true;
     });
   }
@@ -208,12 +222,46 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  void setReviews() {
-    reviews = eachWorker!.assessments
+  /// The legacy `assessments` array, parsed.
+  ///
+  /// What every build before the migration read, and what this one still falls
+  /// back to. Reviews written by an old build land here until the backfill
+  /// sweeps them, so dropping it during the compatibility window would make
+  /// them invisible.
+  List<RateModel> get _legacyReviews {
+    final List<RateModel> parsed = eachWorker!.assessments
         .whereType<Map>()
         .map((Map e) => RateModel.fromJson(e))
         .toList();
-    reviews.sort((RateModel a, RateModel b) => b.date.compareTo(a.date));
+    parsed.sort((RateModel a, RateModel b) => b.date.compareTo(a.date));
+    return parsed;
+  }
+
+  void setReviews() {
+    reviews = _legacyReviews;
+  }
+
+  /// Loads the first page of reviews from the subcollection.
+  ///
+  /// Falls back to the legacy array rather than to an empty list: before the
+  /// migration's backfill has run, the subcollection is empty for everyone, and
+  /// a profile that showed no reviews because of a data move nobody told the
+  /// user about would read as reviews having been deleted.
+  Future<void> loadReviews() async {
+    List<RateModel> served = <RateModel>[];
+    try {
+      served = await usersCubit.loadReviews(eachWorker!.phone);
+    } catch (e) {
+      debugPrint('each_worker_page: reviews unreadable, using the array: $e');
+    }
+    if (!mounted) return;
+    final List<RateModel> legacy = _legacyReviews;
+    setState(() {
+      // Whichever source has more is the one that has been migrated. During the
+      // window an old build's review is in the array and not yet in the
+      // subcollection, so taking the longer list is what keeps both visible.
+      reviews = served.length >= legacy.length ? served : legacy;
+    });
   }
 
   void setComments() {
@@ -231,6 +279,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     eachWorker = widget.worker;
     setReviews();
     setComments();
+    loadReviews();
     loadHire();
     setProjects();
     // No force-unwrap: `currentUserModel` is filled in asynchronously after
@@ -554,7 +603,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// slider further up the page and were never displayed at all beyond feeding
   /// the average. Two half-features reading as one broken one. See [RateModel].
   Widget _reviewsCard() {
-    final int total = reviews.length + comments.length;
+    // The served count, not the page in hand — `reviews` is one page once the
+    // subcollection is live, and a heading that counted it would say "15" to a
+    // contractor with forty.
+    final int total = eachWorker!.reviewCount + comments.length;
 
     return _sectionCard(
       title: 'التقييمات ($total)',
@@ -569,7 +621,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                ReviewCriteriaSummary(reviews: reviews),
+                ReviewCriteriaSummary(
+                  reviews: reviews,
+                  served: eachWorker!.criteriaAvg,
+                ),
                 for (final RateModel review in reviews.take(6))
                   ReviewTile(
                     review: review,
@@ -676,12 +731,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       return;
     }
     final HireRecord? hired = hire;
-    if (hired == null) {
+    if (hired == null || hired.latestProject.isEmpty) {
       showAlertToast(
           'التقييم متاح بعد قبولك عرض هذا المقاول على أحد مشاريعك', context);
       return;
     }
-    if (!canReview) {
+    if (hasReviewedThisProject) {
       showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
       return;
     }
@@ -695,34 +750,47 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         raterPhone: me.phone,
         raterName: me.name,
         raterImageUrl: me.imageUrl,
-        projectDate: hired.serviceDate,
+        projectDate: hired.latestProject,
         projectSummary: hired.projectSummary,
       ),
     );
     if (review == null || !mounted) return;
 
+    RateModel stored;
     try {
-      await usersCubit.addRatingsFromCubit(
+      stored = await usersCubit.addRatingsFromCubit(
           workerToBeRated: eachWorker!, rateModel: review);
+    } on AlreadyReviewedException {
+      if (!mounted) return;
+      // The database refused because a review for this project already exists —
+      // which is a different sentence from "you may not review this person",
+      // and the only one of the two that is the customer's to fix.
+      setState(() => hasReviewedThisProject = true);
+      showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
+      return;
     } catch (_) {
       if (!mounted) return;
       showAlertToast('تعذر إضافة التقييم، حاول مرة أخرى', context);
       return;
     }
 
-    // Only mirror the write locally once it landed, so a failed call cannot
-    // leave a phantom review on screen.
-    eachWorker!.assessments.add(review.toJson());
-    setReviews();
-    setWorkerRating();
-
     if (!mounted) return;
-    setState(() {});
+    // Mirrored locally only once the write landed. The *average* is not touched
+    // here: `onReviewWritten` recomputes it server-side a second later, and a
+    // client that computed its own would be guessing at a number it is no
+    // longer allowed to write.
+    setState(() {
+      reviews = <RateModel>[stored, ...reviews];
+      hasReviewedThisProject = true;
+      eachWorker!.ratingCount = (eachWorker!.ratingCount ?? 0) + 1;
+    });
     showDoneToast('شكرًا على تقييمك', context);
 
-    // Side effect only: fired after the review is stored, never awaited into
-    // the success path.
-    notifyRated(rater: me, rateModel: review);
+    // No notification from here. `onReviewWritten` writes the contractor's
+    // inbox row now, at a deterministic id so a replayed event cannot double
+    // up — and a client that also wrote one would defeat that, because its
+    // auto-id can never collide with the trigger's. Two rows, two pushes, one
+    // review.
   }
 
   /// The contractor's one public answer to a review of them.
@@ -738,9 +806,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     if (reply == null || reply.trim().isEmpty || !mounted) return;
 
     try {
+      // The id the review was READ under, never a derived one: migrated rows do
+      // not follow the "{rater}|{projectDate}" shape.
       await usersCubit.replyToRatingFromCubit(
-        raterPhone: review.rateAdderPhone,
-        ratingDate: review.date,
+        reviewId: review.id,
         reply: reply,
       );
     } catch (_) {
@@ -749,18 +818,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       return;
     }
 
+    // Mutated in place on the object the list is already holding; the reply
+    // lives on its own document now, so there is no array to write back to.
     review.reply = reply.trim();
     review.replyDate = DateTime.now().toString();
-    // Written back into the raw array too: [setReviews] re-parses from it, so
-    // the next rebuild would otherwise drop the reply that was just published.
-    for (int i = 0; i < eachWorker!.assessments.length; i++) {
-      final dynamic stored = eachWorker!.assessments[i];
-      if (stored is! Map) continue;
-      if (stored['rateAdderPhone'] != review.rateAdderPhone) continue;
-      if (stored['date'] != review.date) continue;
-      eachWorker!.assessments[i] = review.toJson();
-      break;
-    }
 
     if (!mounted) return;
     setState(() {});
@@ -1091,26 +1152,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  /// Tells the rated contractor about a new rating.
-  ///
-  /// Deliberately fire-and-forget: `sendNotification` already swallows and
-  /// reports its own failures, and a failed inbox write must never turn a
-  /// stored rating into an error on screen. Self-notification is impossible
-  /// here ([canAssess] blocks a self-view), but the guard is kept explicit.
-  void notifyRated({required UserModel rater, required RateModel rateModel}) {
-    final String recipient = eachWorker!.phone;
-    if (recipient.isEmpty || recipient == rater.phone) return;
-
-    notificationsCubit.sendEvent(
-      recipientPhone: recipient,
-      event: NotificationEvents.newRating(
-        raterName: rater.name,
-        raterPhone: rater.phone,
-        rate: rateModel.rate,
-        workerPhone: recipient,
-      ),
-    );
-  }
+  // `notifyRated` used to sit here. The inbox row it wrote is now written by
+  // `onReviewWritten` from the Admin SDK, at `notifications/review|{reviewId}`
+  // — a deterministic id, so the same event replayed cannot notify twice. A
+  // client writing its own auto-id row alongside it would put that guarantee
+  // straight back where it was.
 
   /// Recomputes the local average after a rating is stored.
   ///

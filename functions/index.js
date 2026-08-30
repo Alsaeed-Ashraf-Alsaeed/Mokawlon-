@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const {onRequest} = require('firebase-functions/v2/https');
+const {onRequest, onCall, HttpsError} = require('firebase-functions/v2/https');
 const {onDocumentCreated, onDocumentWritten} =
   require('firebase-functions/v2/firestore');
 const {defineSecret, defineString} = require('firebase-functions/params');
@@ -12,7 +12,7 @@ const admin = require('firebase-admin');
 // wrong-code path instead of answering `wrong_code`, which would also have
 // meant the attempt counter never incremented and `MAX_VERIFY_ATTEMPTS` never
 // bit. This entry point resolves identically in both environments.
-const {FieldValue} = require('firebase-admin/firestore');
+const {FieldValue, AggregateField} = require('firebase-admin/firestore');
 const wathq = require('./wathq');
 
 admin.initializeApp();
@@ -1301,5 +1301,909 @@ exports.onContentReportCreated = onDocumentCreated(
       reason,
       delivered,
     });
+  },
+);
+
+// ===========================================================================
+// Reputation
+//
+// A review is a document under the person it is about
+// (`users/{phone}/reviews/{raterPhone}|{projectDate}`), and the four numbers
+// the app renders from it — `commulativeRating`, `ratingCount`, `ratingScore`,
+// `criteriaAvg` — live on that person's user document and are written from
+// here and nowhere else.
+//
+// That split is the whole point. Until now the rater's client computed the
+// average and wrote it onto the contractor's profile, which means every
+// account in the directory could set the number the directory is sorted by.
+// `firestore.rules.next` refuses all four to every client SDK; the Admin SDK
+// bypasses rules, so this file is the only writer left. See the aggregates
+// section of `REVIEWS_MIGRATION.md`.
+// ===========================================================================
+
+/// The prior the directory's sort key is shrunk toward, and how heavily.
+///
+/// `ratingScore = (avg*count + MEAN*WEIGHT) / (count + WEIGHT)` is a Bayesian
+/// average: it pulls a contractor with two reviews toward `MEAN` and leaves one
+/// with two hundred alone. It exists because a plain average lets a single
+/// five-star review outrank fifty 4.8s, which is a live bug in the feed today.
+///
+/// **WEIGHT is deliberately 0 for the migration, which makes this exactly the
+/// plain average** — the formula reduces to `(avg*count)/count`. Raising it is
+/// what turns shrinkage on. It stays off until the backfill is verified,
+/// because switching the sort key and reordering the feed in the same deploy
+/// makes a visible reordering indistinguishable from a migration fault, and the
+/// first thing anyone would do is roll the migration back.
+const RATING_PRIOR_MEAN = 4.0;
+const RATING_PRIOR_WEIGHT = 0;
+
+/// How many reviews `criteriaAvg` is computed over, newest first.
+///
+/// The star average and the count come from an aggregation query, which reads
+/// no documents and has no ceiling. The per-criterion averages cannot: the keys
+/// are `ReviewCriterion` names chosen per review, and an aggregation query has
+/// to name the field it averages up front. So this one is paged, and paging is
+/// billed per document.
+///
+/// A contractor past this cap gets criteria averages over their 500 most recent
+/// reviews while their star average still covers every one. That is a
+/// deliberate asymmetry: the criteria bars are a texture, the average is the
+/// number people act on, and 500 reviews is roughly 300× the busiest account in
+/// this database today.
+///
+/// THE CAP IS MIRRORED, NOT DROPPED. `criteriaWindow` in
+/// `tools/migrate_reviews.js` takes the same 500 newest by `date`, descending,
+/// off the same constant name, and excludes a row with no usable `date`
+/// because the `orderBy` below excludes it here. Mirroring was the choice over
+/// removing it from both sides for one reason: without a cap the trigger pages
+/// every review an account has on every single write, so the read cost of
+/// reviewing a busy contractor grows with how many reviews they already have —
+/// a bill that only ever goes up, paid to keep bars that nobody reads to four
+/// decimal places. A window both sides agree on costs nothing and drifts
+/// nowhere. Change one, change the other, in the same commit.
+const REVIEW_CRITERIA_SCAN_LIMIT = 500;
+const REVIEW_CRITERIA_PAGE = 200;
+
+/// The 1–5 scale a review is written on — the star rating and every criterion
+/// alike. The same bounds as `rate >= 1 && rate <= 5` in
+/// `firestore.rules.next`, and the same numbers as `RATE_MIN` / `RATE_MAX` in
+/// `tools/migrate_reviews.js`.
+const RATE_MIN = 1;
+const RATE_MAX = 5;
+
+/// `ReviewCriterion.values` in `lib/data/models/rate__model.dart`, by `.name`,
+/// which is the wire format on both sides — and the same list, in the same
+/// order, as `CRITERIA` in `tools/migrate_reviews.js`. Duplicated because Dart
+/// and Node share no source. A criterion added there and not here would vanish
+/// from `criteriaAvg` without a word, which is why an unrecognised key is
+/// logged by name below rather than dropped in silence.
+const REVIEW_CRITERIA = [
+  'workmanship',
+  'punctuality',
+  'cleanliness',
+  'priceAccuracy',
+];
+
+/// Whether a score is a score. Finite, in scale, and NOT clamped.
+///
+/// Byte for byte `isValidScore` in `tools/migrate_reviews.js`, down to the
+/// name, and it has to be: a row outside the scale is skipped by BOTH the count
+/// and the average, on both sides. Clamping a stray 7 down to 5 on one side
+/// while the other drops the row moves a contractor's average by an amount that
+/// depends on which writer touched the document last, which is a disagreement
+/// nobody can see by looking at the number. THEY MUST NOT DRIFT.
+function isValidScore(value) {
+  return Number.isFinite(value) && value >= RATE_MIN && value <= RATE_MAX;
+}
+
+/// The directory's sort key. See `RATING_PRIOR_WEIGHT` — at weight 0 this
+/// returns `average` unchanged, bit for bit.
+function ratingScoreFor(average, count) {
+  const weighted = count + RATING_PRIOR_WEIGHT;
+  if (weighted <= 0) return 0;
+  return (average * count + RATING_PRIOR_MEAN * RATING_PRIOR_WEIGHT) / weighted;
+}
+
+/// Shortens project text the way `UsersCubit._excerpt` does, so a hire written
+/// by the server and one written by the client (they run in parallel through
+/// step 7 of the runbook) do not disagree on the summary they merge into the
+/// same document.
+function excerptOf(raw, max = 120) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, max)}...`;
+}
+
+/// Falls back the way `NotificationEvents._name` does, so a review left by an
+/// account with no name reads as "أحد المستخدمين" and not as a blank.
+function actorName(raw) {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  return trimmed.length > 0 ? trimmed : 'أحد المستخدمين';
+}
+
+/// Per-criterion averages over the newest `REVIEW_CRITERIA_SCAN_LIMIT` reviews.
+///
+/// Ordered by `date` descending, which has one consequence worth knowing:
+/// Firestore's `orderBy` silently excludes documents that lack the field, so a
+/// migrated row written without a `date` contributes to `ratingCount` and
+/// `commulativeRating` (the aggregation query below has no `orderBy`) but not
+/// to these bars. `tools/migrate_reviews.js` writes `date` on every row it
+/// creates precisely so that set stays empty, and `criteriaWindow` there drops
+/// an undated row for the same reason — the two must average the same
+/// documents or the bars change value the next time anyone reviews the
+/// account, with nothing having gone wrong.
+///
+/// `context` is only ever logged; it names the write that triggered the scan.
+async function criteriaAveragesFor(reviewsRef, context) {
+  const sums = new Map();
+  const counts = new Map();
+  const unrecognised = new Set();
+  let scanned = 0;
+  let cursor = null;
+
+  while (scanned < REVIEW_CRITERIA_SCAN_LIMIT) {
+    const pageSize = Math.min(
+      REVIEW_CRITERIA_PAGE, REVIEW_CRITERIA_SCAN_LIMIT - scanned);
+    let query = reviewsRef.orderBy('date', 'desc').limit(pageSize);
+    if (cursor) query = query.startAfter(cursor);
+
+    const page = await query.get();
+    if (page.empty) break;
+
+    for (const doc of page.docs) {
+      scanned++;
+      // The row's own `rate` is deliberately NOT a gate here. `criteriaWindow`
+      // in `tools/migrate_reviews.js` takes the criteria off every row in the
+      // window whatever its rate, so gating on this side alone would give the
+      // two implementations different bars for the same contractor — which is
+      // the one failure this whole section is written to avoid.
+      const criteria = doc.get('criteria');
+      if (!criteria || typeof criteria !== 'object') continue;
+
+      for (const key of Object.keys(criteria)) {
+        // Collected by NAME. A criterion added to `ReviewCriterion` and not to
+        // `REVIEW_CRITERIA` disappears from the bars without erroring, and a
+        // log line that does not say which key it was cannot tell anyone which
+        // one to add. Deduplicated so a subject with hundreds of reviews
+        // reports the key once rather than once a row.
+        if (!REVIEW_CRITERIA.includes(key)) unrecognised.add(key);
+      }
+
+      // Driven by the whitelist rather than by the stored keys, so an
+      // unrecognised key cannot silently become a bar of its own — the same
+      // way `normalizeCriteria` in `tools/migrate_reviews.js` walks `CRITERIA`.
+      for (const name of REVIEW_CRITERIA) {
+        const score = Number(criteria[name]);
+        // An unscored criterion is stored absent, never as zero — see
+        // `RateModel.criteria`. Anything outside the scale is a document that
+        // predates the rules and must not drag an average below its own scale.
+        if (!isValidScore(score)) continue;
+        sums.set(name, (sums.get(name) || 0) + score);
+        counts.set(name, (counts.get(name) || 0) + 1);
+      }
+    }
+
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < pageSize) break;
+  }
+
+  if (unrecognised.size > 0) {
+    console.warn('onReviewWritten: unrecognised criteria', {
+      ...context,
+      keys: [...unrecognised].sort(),
+    });
+  }
+
+  const averages = {};
+  for (const name of REVIEW_CRITERIA) {
+    const total = counts.get(name);
+    if (!total) continue;
+    averages[name] = sums.get(name) / total;
+  }
+  return {averages, scanned};
+}
+
+/// A review written, replied to, or removed -> the subject's aggregates.
+///
+/// ## Recomputed from the server every time, never incrementally
+///
+/// An incremental average is the obvious implementation and it is wrong here.
+/// Eventarc delivers at least once, so a replayed event double-counts; a lost
+/// one under-counts. Either way the stored average silently stops matching the
+/// reviews it claims to summarise, and — because the reviews are the only copy
+/// of the truth and the average is a bare number — nothing in the system can
+/// tell that it happened. A full recompute costs one aggregation query and is
+/// self-healing: whatever went wrong, the next review fixes it.
+///
+/// `ratingCount` and `commulativeRating` come from an aggregation query, which
+/// bills a fraction of a read regardless of how many reviews it covers, so
+/// "recompute everything" is not the expensive option it sounds like.
+exports.onReviewWritten = onDocumentWritten(
+  {
+    document: 'users/{phone}/reviews/{reviewId}',
+    region: TRIGGER_REGION,
+  },
+  async (event) => {
+    const beforeSnap = event.data && event.data.before;
+    const afterSnap = event.data && event.data.after;
+    const before = beforeSnap && beforeSnap.exists ? beforeSnap : null;
+    const after = afterSnap && afterSnap.exists ? afterSnap : null;
+    if (!before && !after) return;
+
+    const phone = event.params.phone;
+    const reviewId = event.params.reviewId;
+
+    // The contractor's right of reply must not cost an aggregation. An update
+    // is the only write that can reach an existing review, and
+    // `firestore.rules.next` confines it to `reply` and `replyDate` — nothing
+    // the aggregates read. `rate` is what those rules will not let an update
+    // touch, so an unchanged `rate` is proof that this write moved no number.
+    if (before && after && before.get('rate') === after.get('rate')) return;
+
+    const userRef = db.collection('users').doc(phone);
+
+    let userSnap;
+    try {
+      userSnap = await userRef.get();
+    } catch (err) {
+      console.error('onReviewWritten: user read failed',
+        {phone, reviewId, detail: err.message});
+      return;
+    }
+    if (!userSnap.exists) {
+      // Normal during `deleteAccount`, which removes the account's reviews and
+      // then the account. Writing aggregates here would `set(merge)` the user
+      // document back into existence — see the transaction below.
+      console.warn('onReviewWritten: no such user', {phone, reviewId});
+      return;
+    }
+
+    const reviewsRef = userRef.collection('reviews');
+
+    let count = 0;
+    let average = null;
+    try {
+      const aggregate = await reviewsRef
+        // Both aggregates read the SAME filtered basis, and that is the whole
+        // job of this clause. `AggregateField.count()` counts a document whose
+        // `rate` is missing or is not a number; `AggregateField.average()`
+        // skips it. Counting from the raw collection and averaging from the
+        // rows that actually carry a rate divides the sum by the wrong
+        // denominator, and a profile with one broken row then reads low
+        // forever, with nothing to show that it did.
+        //
+        // A range on one field needs no composite index, and a range between
+        // two numbers admits only numbers — this is `isValidScore` written as
+        // a query. It is also the basis `aggregate()` in
+        // `tools/migrate_reviews.js` computes over: a row outside 1–5 is
+        // skipped by the count and the average alike, on both sides, with no
+        // clamping anywhere. THEY MUST NOT DRIFT.
+        //
+        // One asymmetry worth naming: `toFiniteNumber` there also accepts a
+        // numeric STRING, and this range does not — a string sorts outside it.
+        // It cannot bite, because nothing writes one into `reviews`: the
+        // create rule requires `rate is number`, and phase 2 stores the parsed
+        // number. If that ever stops being true, this query is where it shows.
+        .where('rate', '>=', RATE_MIN)
+        .where('rate', '<=', RATE_MAX)
+        .aggregate({
+          count: AggregateField.count(),
+          average: AggregateField.average('rate'),
+        }).get();
+      count = aggregate.data().count || 0;
+      average = aggregate.data().average;
+    } catch (err) {
+      // Bailing leaves the previous aggregates in place, which are stale by one
+      // review. Writing a guessed number instead would be worse: it is the
+      // figure the whole directory is sorted by.
+      console.error('onReviewWritten: aggregate failed',
+        {phone, reviewId, detail: err.message});
+      return;
+    }
+
+    // `commulativeRating` has held NaN in this database — the old client
+    // divided a sum by a count it derived from the same array, and an empty
+    // array gave 0/0. NaN reaches the profile as a `RatingBar` value and
+    // crashes the widget, so a bad average takes the screen down rather than
+    // rendering wrong. The aggregation returns null for an empty collection,
+    // which this catches with everything else.
+    const finiteAverage = Number.isFinite(average) ? average : 0;
+    if (count > 0 && !Number.isFinite(average)) {
+      console.warn('onReviewWritten: non-finite average, writing 0',
+        {phone, reviewId, count, average});
+    }
+
+    let criteriaAvg = {};
+    let criteriaScanFailed = false;
+    let scanned = 0;
+    if (count > 0) {
+      try {
+        const result = await criteriaAveragesFor(reviewsRef, {phone, reviewId});
+        criteriaAvg = result.averages;
+        scanned = result.scanned;
+      } catch (err) {
+        // The criteria bars are texture; the average is not. A failure here
+        // must not cost the recompute that matters, so this falls through
+        // rather than returning — but it must not fall through writing `{}`.
+        // The write below is a MERGE, so an empty map does not mean "unknown",
+        // it overwrites a stored `criteriaAvg` that was correct: a scan that
+        // failed for a second would erase every bar on the profile until
+        // somebody happened to review it again. Omitted from the write
+        // instead, which leaves the stored value alone.
+        criteriaScanFailed = true;
+        console.error('onReviewWritten: criteria scan failed',
+          {phone, reviewId, detail: err.message});
+      }
+    }
+
+    // THE ZERO-REVIEW SHAPE, and this is one of the two places that writes it.
+    // `phaseAggregates` in `tools/migrate_reviews.js` writes the identical four
+    // fields for an account with no reviews — `commulativeRating: 0`,
+    // `ratingCount: 0`, `criteriaAvg: {}`, and a DELETE on `ratingScore`. THE
+    // TWO MUST NOT DRIFT: a backfill and a trigger that disagree about what
+    // "nobody has reviewed this person" looks like leave the directory in two
+    // shapes at once, and which one an account is in depends on nothing more
+    // than whether it happened to be touched since the migration ran.
+    //
+    // The delete is the load-bearing half. `ratingScore` is the directory's
+    // `orderBy` field, and Firestore excludes documents that do not carry it
+    // from the ordering entirely — so an unrated contractor falls out of the
+    // top-rated feed on its own, with no `isNull` filter and no composite index
+    // for one. Writing 0 there instead does not park them at the bottom, it
+    // puts all ~1,675 accounts into that feed, every one of them showing no
+    // stars.
+    const aggregates = {
+      commulativeRating: count > 0 ? finiteAverage : 0,
+      ratingCount: count,
+      // Guarded by `serverOwnedOnUpdate('ratingUpdatedAt')` in
+      // `firestore.rules.next`, alongside the other four. It has to be: it is
+      // worthless on its own, but it is what a reconciliation run compares
+      // against to decide whether an aggregate is stale, so an account able to
+      // author it could make a stale rating look freshly computed.
+      ratingUpdatedAt: new Date().toISOString(),
+      ratingScore: count > 0 ? ratingScoreFor(finiteAverage, count)
+        : FieldValue.delete(),
+    };
+    // Absent only when the scan threw. The empty map an unrated account gets is
+    // part of the shape above and IS written — it is a rated account's bars
+    // that an accidental `{}` would erase.
+    if (!criteriaScanFailed) aggregates.criteriaAvg = criteriaAvg;
+
+    try {
+      await db.runTransaction(async (tx) => {
+        // Re-checked inside the transaction, not only above. `set(merge)`
+        // CREATES a document that does not exist, so a recompute racing
+        // `deleteAccount` — which deletes the reviews and then the user
+        // document — would resurrect the account as a ghost row carrying
+        // nothing but a rating, in a directory that is world-readable.
+        const fresh = await tx.get(userRef);
+        if (!fresh.exists) {
+          console.warn('onReviewWritten: user vanished mid-recompute',
+            {phone, reviewId});
+          return;
+        }
+        tx.set(userRef, aggregates, {merge: true});
+      });
+    } catch (err) {
+      console.error('onReviewWritten: aggregate write failed',
+        {phone, reviewId, detail: err.message});
+      return;
+    }
+
+    console.log('onReviewWritten', {
+      phone,
+      reviewId,
+      count,
+      average: finiteAverage,
+      criteriaScanned: scanned,
+    });
+
+    // Only a brand-new review is news. A reply-only edit returned at the top, a
+    // moderator's delete is not something to tell the contractor twice, and a
+    // replayed create must not light up their phone again — which is what the
+    // deterministic id below is for.
+    if (before || !after) return;
+
+    const review = after.data() || {};
+    const raterPhone = typeof review.raterPhone === 'string' ? review.raterPhone : '';
+    const rate = Number(review.rate);
+    // The copy is built from the score, so a review whose `rate` did not
+    // survive parsing gets no notification rather than one reading "NaN من 5".
+    if (!raterPhone || raterPhone === phone || !Number.isFinite(rate)) return;
+
+    // A deterministic id, not `.doc()`. Eventarc delivers at least once, and an
+    // auto-id would turn every redelivery into a second inbox row and a second
+    // push for the same review. `create()` rather than `set()` so a replay is
+    // refused outright instead of rewriting a row the contractor has already
+    // read back to unread.
+    const inboxRef = userRef.collection('notifications').doc(`review|${reviewId}`);
+
+    try {
+      await inboxRef.create({
+        // Mirrors `NotificationEvents.newRating` exactly — this row used to be
+        // written by the rater's client, and the copy has to be the same
+        // sentence whichever build wrote it during the compatibility window.
+        type: 'newRating',
+        title: 'تقييم جديد',
+        body: `${actorName(review.raterName)} قام بتقييمك بـ ${rate.toFixed(1)} من 5`,
+        read: false,
+        // A Timestamp, not an ISO string, and this is not a style choice.
+        // `NotificationsFirestore.create` writes `FieldValue.serverTimestamp()`
+        // and the inbox is `orderBy('createdAt', descending: true)`. Firestore
+        // orders across types before it orders within one, and strings sort
+        // after timestamps — so a string here does not land at "now", it lands
+        // above every real notification the user will ever receive, forever.
+        // `onVerificationRequestCreated` and `onAskedServiceCreated` in this
+        // file both still write `new Date().toISOString()` and both have that
+        // bug; they are not fixed here because changing them rewrites the
+        // ordering of rows already delivered.
+        createdAt: FieldValue.serverTimestamp(),
+        targetId: phone,
+        targetType: 'worker',
+        actorPhone: raterPhone,
+      });
+    } catch (err) {
+      // ALREADY_EXISTS is the replay this id exists to absorb, and it is a
+      // success, not a failure.
+      if (err.code === 6) {
+        console.log('onReviewWritten: notification already sent',
+          {phone, reviewId});
+        return;
+      }
+      console.error('onReviewWritten: notification failed',
+        {phone, reviewId, detail: err.message});
+    }
+  },
+);
+
+/// An offer accepted (or un-accepted) -> the hire index that entitles a review.
+///
+/// `users/{customerPhone}/hires/{contractorPhone}` is what
+/// `firestore.rules.next` reads to decide whether a review may exist at all,
+/// and it is `allow write: if false` to every client — a customer owns that
+/// subtree, so a client-written hire is a customer forging unlimited
+/// entitlements to review anyone by inventing project dates. An approval is a
+/// fact the customer cannot author, and this turns it into the record.
+///
+/// ## Both directions, deliberately
+///
+/// `setApplicationStatusFromCubit` supports moving an application back out of
+/// `approved`, and until this handled that, the entitlement outlived the
+/// approval that justified it: a customer could accept an offer, withdraw the
+/// acceptance, and still hold a permanent right to review that contractor.
+exports.onApplicationApproved = onDocumentWritten(
+  {
+    document: 'users/{phone}/askedServices/{serviceDate}/applications/{contractorPhone}',
+    region: TRIGGER_REGION,
+  },
+  async (event) => {
+    const beforeSnap = event.data && event.data.before;
+    const afterSnap = event.data && event.data.after;
+    const before = beforeSnap && beforeSnap.exists ? beforeSnap.data() || {} : null;
+    const after = afterSnap && afterSnap.exists ? afterSnap.data() || {} : null;
+
+    const wasApproved = before !== null && before.status === 'approved';
+    const isApproved = after !== null && after.status === 'approved';
+    // Every other write on an application — filing it, editing the price,
+    // arranging a site visit, rejecting it, a replayed event carrying the same
+    // state — leaves the index alone. This is also what makes a redelivery
+    // free: an event that does not cross the boundary does nothing.
+    if (wasApproved === isApproved) return;
+
+    const customerPhone = event.params.phone;
+    const contractorPhone = event.params.contractorPhone;
+    const serviceDate = event.params.serviceDate;
+    const hireRef = db.collection('users').doc(customerPhone)
+      .collection('hires').doc(contractorPhone);
+
+    if (isApproved) {
+      let projectSummary = '';
+      try {
+        const requestSnap = await db.collection('users').doc(customerPhone)
+          .collection('askedServices').doc(serviceDate).get();
+        projectSummary = excerptOf(requestSnap.get('serviceDetails'));
+      } catch (err) {
+        // Display text only — a "قيّم من عملت معهم" prompt that cannot name the
+        // job is worth far more than an entitlement that never got written.
+        console.error('onApplicationApproved: request read failed',
+          {customerPhone, serviceDate, detail: err.message});
+      }
+
+      const hire = {
+        contractorPhone,
+        // Every project they were hired for, and the field the review rule
+        // actually matches `projectDate` against. A list because a customer who
+        // hires the same contractor twice would otherwise overwrite the first
+        // project and be denied the review for it forever — see the hire index
+        // section of `REVIEWS_MIGRATION.md`.
+        serviceDates: FieldValue.arrayUnion(serviceDate),
+        hiredAt: new Date().toISOString(),
+      };
+      // Written only when they carry something: this merges over a record the
+      // client's `_recordHire` may have written first (both paths run until
+      // build 20 retires the client one), and an empty string here would blank
+      // a summary that was already correct.
+      const contractorName = typeof after.contractorName === 'string'
+        ? after.contractorName.trim() : '';
+      if (contractorName) hire.contractorName = contractorName;
+      if (projectSummary) hire.projectSummary = projectSummary;
+
+      try {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(hireRef);
+          const stored = snap.exists ? snap.get('serviceDate') : null;
+          // `serviceDate` is the display pointer — the MOST RECENT hire, which
+          // is what the profile renders — and approvals do not arrive in
+          // project order. A customer with two open requests who accepts an
+          // offer on the older one after accepting on the newer would
+          // otherwise drag the displayed hire backwards in time, and the
+          // profile would name a job that is not the last one they did
+          // together. Only ever advanced, never moved back. Project ids are
+          // timestamps, so the later string is the later job — the same
+          // comparison the withdrawal branch below moves the pointer by.
+          //
+          // `serviceDates` is untouched by this: the entitlement to review the
+          // older project is exactly what must still be added.
+          const advances = typeof stored !== 'string' || serviceDate > stored;
+          // Built per attempt rather than mutated in place. A transaction
+          // retries, and a pointer added on one attempt must not survive into
+          // the next, where the document it was compared against has changed.
+          tx.set(hireRef, advances ? {...hire, serviceDate} : hire,
+            {merge: true});
+        });
+      } catch (err) {
+        console.error('onApplicationApproved: hire write failed',
+          {customerPhone, contractorPhone, serviceDate, detail: err.message});
+        return;
+      }
+
+      console.log('onApplicationApproved: hired',
+        {customerPhone, contractorPhone, serviceDate});
+      return;
+    }
+
+    // Withdrawn. A transaction rather than a bare `arrayRemove`, because
+    // whether the document should survive at all depends on what is left in it
+    // and a read-then-write outside one can race a second approval into
+    // deleting a hire that was just re-created.
+    let outcome = 'unchanged';
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(hireRef);
+        if (!snap.exists) return;
+
+        const stored = snap.get('serviceDates');
+        const displayed = snap.get('serviceDate');
+        // A hire written by the client before this function shipped carries
+        // `serviceDate` and no list at all. Treating that single value as the
+        // list is what lets those records be withdrawn too, instead of leaving
+        // a pre-migration entitlement that nothing can revoke.
+        const dates = Array.isArray(stored) ? stored
+          : (typeof displayed === 'string' && displayed ? [displayed] : []);
+
+        const remaining = dates.filter((date) => date !== serviceDate);
+        if (remaining.length === dates.length) return; // not in the index
+
+        if (remaining.length === 0) {
+          // An empty `serviceDates` is not the same as no hire: `hireCovers`
+          // would pass the list check and fail on membership, but the profile
+          // would still find a document and offer to review a job that no
+          // longer exists.
+          tx.delete(hireRef);
+          outcome = 'deleted';
+          return;
+        }
+
+        tx.set(hireRef, {
+          serviceDates: FieldValue.arrayRemove(serviceDate),
+          // The display pointer has to move too, or the profile keeps naming
+          // the one project this customer is no longer approved on. Project
+          // ids are timestamps, so the largest string is the most recent.
+          serviceDate: remaining.slice().sort()[remaining.length - 1],
+        }, {merge: true});
+        outcome = 'removed';
+      });
+    } catch (err) {
+      console.error('onApplicationApproved: hire withdrawal failed',
+        {customerPhone, contractorPhone, serviceDate, detail: err.message});
+      return;
+    }
+
+    console.log('onApplicationApproved: withdrawn',
+      {customerPhone, contractorPhone, serviceDate, outcome});
+  },
+);
+
+/// Removes one review. Moderators only.
+///
+/// `firestore.rules.next` is `allow delete: if false` on every review, for
+/// everybody, including the account the review is about — that refusal is the
+/// entire reason a review here is worth more than the array element it
+/// replaced, which the reviewed party could quietly rewrite. But
+/// `APP_STORE_REVIEW_NOTES.md` commits to removing reported content within 24
+/// hours, and a defamatory review still has to be removable by somebody.
+///
+/// This is that somebody, and it is deliberately the narrowest possible hole:
+/// two hardcoded phone numbers, one document, no update path. The aggregates
+/// are not touched here — `onReviewWritten` fires on the delete and recomputes
+/// them, which is also what stops this and the trigger disagreeing.
+exports.deleteReview = onCall(
+  {region: TRIGGER_REGION},
+  async (request) => {
+    const caller = request.auth && request.auth.uid;
+    if (!caller) {
+      throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+    // The same two numbers as `Moderators.phones` in `lib/data.dart` and
+    // `isModerator()` in `firestore.rules.next`. THREE lists now, and they must
+    // be kept in sync: the app decides whether to draw the control, the rules
+    // decide whether a client delete lands, and this decides whether the one
+    // delete a client can never do is honoured.
+    if (!MODERATOR_PHONES.includes(caller)) {
+      console.warn('deleteReview: refused', {caller});
+      throw new HttpsError('permission-denied', 'moderators only');
+    }
+
+    const data = request.data || {};
+    const subjectPhone = typeof data.subjectPhone === 'string' ? data.subjectPhone.trim() : '';
+    const reviewId = typeof data.reviewId === 'string' ? data.reviewId.trim() : '';
+    if (!subjectPhone || !reviewId) {
+      throw new HttpsError('invalid-argument', 'subjectPhone and reviewId are required');
+    }
+    // Both go into a path by concatenation, and a '/' in either would address
+    // some other document entirely — a moderator's delete pointed at an
+    // arbitrary path by whoever composed the id. `projectDateOk()` in
+    // `firestore.rules.next` refuses the same character on the way in.
+    if (subjectPhone.includes('/') || reviewId.includes('/')) {
+      throw new HttpsError('invalid-argument', 'ids may not contain a slash');
+    }
+
+    try {
+      await db.collection('users').doc(subjectPhone)
+        .collection('reviews').doc(reviewId).delete();
+    } catch (err) {
+      console.error('deleteReview failed',
+        {caller, subjectPhone, reviewId, detail: err.message});
+      throw new HttpsError('internal', 'delete failed');
+    }
+
+    console.log('deleteReview', {caller, subjectPhone, reviewId});
+    return {deleted: true};
+  },
+);
+
+/// Subcollections hanging off `users/{phone}`.
+///
+/// Mirrors `UsersFirestore._userSubcollections`, plus the two that client-side
+/// walk never had: `hires`, which it could not write and cannot delete, and
+/// `reviews`, which `firestore.rules.next` refuses to every client including
+/// the account's own owner. `askedServices` is absent on purpose — it is
+/// handled first, two levels down, by `purgeAskedServices`.
+const ACCOUNT_SUBCOLLECTIONS = [
+  'goods',
+  'notifications',
+  'fcmTokens',
+  'blocked',
+  'saved',
+  'savedGoods',
+  'ideabooks',
+  'hires',
+  'reviews',
+];
+
+/// A second level Firestore will not cascade either.
+const ASKED_SERVICE_SUBCOLLECTIONS = ['applications', 'plan'];
+
+/// Documents deleted per commit, and how long one invocation will keep going.
+///
+/// The budget is well inside the 60-second default so the function returns an
+/// answer rather than being killed mid-walk: an unfinished purge reports
+/// `done: false` and the client calls again, which is safe because every step
+/// deletes what it has already read and the account document — the only thing
+/// that makes the subtree findable — goes last.
+const PURGE_PAGE = 300;
+const PURGE_TIME_BUDGET_MS = 45 * 1000;
+
+/// Deletes everything `query` matches, in pages, until the deadline.
+///
+/// No cursor: the documents it has just deleted cannot come back, so asking for
+/// "the first N again" always advances. That is also what makes a resumed call
+/// pick up exactly where the killed one stopped.
+///
+/// Returns `false` when it ran out of time with work left.
+async function purgeQuery(query, deadline, counters) {
+  for (;;) {
+    if (Date.now() > deadline) return false;
+
+    const page = await query.limit(PURGE_PAGE).get();
+    if (page.empty) return true;
+
+    const batch = db.batch();
+    for (const doc of page.docs) batch.delete(doc.ref);
+    await batch.commit();
+    counters.deleted += page.size;
+
+    if (page.size < PURGE_PAGE) return true;
+  }
+}
+
+/// Clears each request's `applications` and `plan`, then the request itself.
+///
+/// Children first and parents in the same pass, because a Firestore
+/// subcollection is only reachable through its parent's path: delete the
+/// request document first and every contractor's application under it is still
+/// stored, still billed, and no longer discoverable by any query — other
+/// people's personal data with nothing above it to find them by.
+async function purgeAskedServices(userRef, deadline, counters) {
+  for (;;) {
+    if (Date.now() > deadline) return false;
+
+    // `select()` with no fields returns ids and nothing else: this walk needs
+    // the paths, never the bodies, and an account's requests carry the longest
+    // text in the database.
+    const page = await userRef.collection('askedServices')
+      .select().limit(50).get();
+    if (page.empty) return true;
+
+    for (const service of page.docs) {
+      for (const name of ASKED_SERVICE_SUBCOLLECTIONS) {
+        const done = await purgeQuery(
+          service.ref.collection(name), deadline, counters);
+        if (!done) return false;
+      }
+      await service.ref.delete();
+      counters.deleted++;
+      if (Date.now() > deadline) return false;
+    }
+  }
+}
+
+/// Deletes the caller's own account and everything under it.
+///
+/// ## Why this cannot stay on the client
+///
+/// `UsersFirestore.deleteUser` walks the subcollections from the app, and that
+/// walk stops working the moment `firestore.rules.next` lands: `reviews` is
+/// `allow delete: if false` for every client, the account's owner included,
+/// which is exactly what makes a review worth trusting. It also never covered
+/// `hires` (no client may write or delete those) and it cannot reach the
+/// reviews this user wrote on *other* people's profiles.
+///
+/// Firestore has never deleted a subcollection with its parent, so everything
+/// it misses is not tidied up later — it is stored forever under a document
+/// that no longer exists. `hires`, `notifications` and `goods` are already
+/// orphaned that way in production today.
+///
+/// ## Resumable
+///
+/// Returns `{done, deleted}`. On `done: false` the caller calls again; the walk
+/// re-enumerates what is left, and the account document is deleted last, so an
+/// interrupted purge is always resumable and never leaves a live account whose
+/// data has been half removed.
+exports.deleteAccount = onCall(
+  {region: TRIGGER_REGION},
+  async (request) => {
+    // The uid and nothing else. There is no "delete somebody else's account"
+    // parameter to get wrong, and no argument a caller could point at another
+    // phone: `verifyOtp` mints uids that ARE the phone number, in the shape
+    // this database keys documents by.
+    const phone = request.auth && request.auth.uid;
+    if (!phone) {
+      throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+
+    const deadline = Date.now() + PURGE_TIME_BUDGET_MS;
+    const counters = {deleted: 0};
+    const userRef = db.collection('users').doc(phone);
+    let done = true;
+
+    try {
+      done = await purgeAskedServices(userRef, deadline, counters);
+
+      for (const name of ACCOUNT_SUBCOLLECTIONS) {
+        if (!done) break;
+        done = await purgeQuery(userRef.collection(name), deadline, counters);
+      }
+    } catch (err) {
+      console.error('deleteAccount purge failed',
+        {phone, deleted: counters.deleted, detail: err.message});
+      throw new HttpsError('internal', 'purge failed');
+    }
+
+    if (!done) {
+      console.log('deleteAccount partial', {phone, deleted: counters.deleted});
+      return {done: false, deleted: counters.deleted};
+    }
+
+    // ------------------------------------------------ the cross-path sweeps
+    //
+    // Everything above is this account's own subtree. Everything below is
+    // other people's, reached by collection-group query, and it gets its own
+    // try/catch for one reason: IT RUNS AFTER THE SUBTREE IS ALREADY GONE.
+    // Throwing here answers `internal` to a client whose data is destroyed and
+    // whose account document is still alive — an account that cannot be used
+    // and cannot be finished, because the throw is indistinguishable from the
+    // one that means "nothing was deleted, try again". So a failure logs and
+    // returns a PARTIAL result instead, which is the answer the client already
+    // knows how to act on: it calls again, the re-enumeration above finds the
+    // subtree empty at the cost of one empty page each, and the sweeps resume.
+    // Deleting the account's own subtree is the part that must not half-fail.
+    //
+    // BOTH queries need an index declared with COLLECTION_GROUP query scope —
+    // `reviews` on `raterPhone`, `hires` on `contractorPhone`. They are
+    // declared in `firestore.indexes.json` AND MUST BE DEPLOYED BEFORE THIS
+    // FUNCTION IS: Firestore's automatic single-field indexes are collection
+    // scoped, not collection-group scoped, so without them each query fails
+    // `failed-precondition` and every account deletion stops at exactly the
+    // point where the data is already gone. The comment that used to stand
+    // here said a collection-group query on a single field needs no index.
+    // That is false, and it is why the index was never added.
+    try {
+      // Reviews ABOUT this account all live at `users/{phone}/reviews` — a
+      // review is stored under the person it judges, so the walk above has
+      // every one of them and there is no other path to sweep.
+      //
+      // The reviews this account WROTE are the ones under other paths, one per
+      // profile they reviewed. They go too, and that is a deliberate trade. It
+      // costs something real — a customer can withdraw a review by deleting
+      // their account — but the alternative is leaving somebody's name, photo
+      // and words on a stranger's public profile after they asked to be
+      // erased, which is not a deletion Guideline 5.1.1(v) would accept.
+      //
+      // Each delete fires `onReviewWritten` on the *subject's* document, which
+      // recomputes their average without this function knowing anything about
+      // aggregates.
+      done = await purgeQuery(
+        db.collectionGroup('reviews').where('raterPhone', '==', phone),
+        deadline, counters);
+
+      // The other half of the hire index. `users/{phone}/hires` (deleted
+      // above) is what this account was entitled to review; these are the
+      // records other customers hold naming this account as the contractor.
+      // Left behind they are entitlements to review an account that is gone,
+      // carrying its name, under documents nobody will ever look at again.
+      if (done) {
+        done = await purgeQuery(
+          db.collectionGroup('hires').where('contractorPhone', '==', phone),
+          deadline, counters);
+      }
+    } catch (err) {
+      // Not a throw. See above: the subtree is already gone by now, and the
+      // only route to a finished deletion is another call.
+      console.error('deleteAccount cross-path sweep failed',
+        {phone, deleted: counters.deleted, detail: err.message});
+      return {done: false, deleted: counters.deleted};
+    }
+
+    if (!done) {
+      console.log('deleteAccount partial', {phone, deleted: counters.deleted});
+      return {done: false, deleted: counters.deleted};
+    }
+
+    try {
+      await userRef.delete();
+    } catch (err) {
+      console.error('deleteAccount user delete failed',
+        {phone, deleted: counters.deleted, detail: err.message});
+      throw new HttpsError('internal', 'account delete failed');
+    }
+
+    // The Auth record last, and it matters. A session outlives the document it
+    // names, and `firestore.rules.next` grants `create` on `users/{phone}` to
+    // whoever holds a uid equal to that phone — so a live token from the
+    // deleted account can re-create it. `user-not-found` is normal: a custom
+    // token only materialises an Auth record once it has been signed in with.
+    try {
+      await admin.auth().deleteUser(phone);
+    } catch (err) {
+      if (err.code !== 'auth/user-not-found') {
+        console.warn('deleteAccount auth delete failed',
+          {phone, detail: err.message});
+      }
+    }
+
+    console.log('deleteAccount', {phone, deleted: counters.deleted});
+    return {done: true, deleted: counters.deleted};
   },
 );
