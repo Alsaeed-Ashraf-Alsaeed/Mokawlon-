@@ -411,8 +411,27 @@ exports.verifyOtp = onRequest(
       return res.status(400).json({success: false, error: 'wrong_code', attemptsRemaining: remaining});
     }
 
-    // Burn the code so it cannot be replayed.
-    await ref.update({verified: true, codeHash: '', expiresAt: 0, attempts: 0});
+    // Mark it used, but do **not** destroy the hash or the expiry.
+    //
+    // This used to clear `codeHash` and set `expiresAt: 0` the instant a code
+    // matched, so a correct code could only ever be spent once. That is the
+    // right instinct and the wrong mechanism, because the client cannot tell a
+    // request that never arrived from a response that was lost on the way back.
+    //
+    // What it produced, reported from a real device: the first tap verifies
+    // successfully, the reply is dropped, the app says it could not reach the
+    // server — and every retry of the *correct* code answers `expired`. The
+    // user is locked out by a single dropped packet, and after
+    // MAX_SENDS_PER_DAY requests they are locked out for the day. On a
+    // construction site, which is where this app is used, patchy signal is the
+    // normal case rather than the edge one.
+    //
+    // Leaving the hash in place until the code expires on its own makes a
+    // retry idempotent: the same code verifies again and mints a fresh session.
+    // The replay window this opens is exactly the window the code was already
+    // valid for — five minutes — so it widens nothing that was not already
+    // open, and `attempts` still caps guessing at MAX_VERIFY_ATTEMPTS.
+    await ref.update({verified: true, verifiedAt: Date.now(), attempts: 0});
 
     // Mint a Firebase session for the number that was just proven.
     //
