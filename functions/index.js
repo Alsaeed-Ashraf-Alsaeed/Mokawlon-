@@ -915,7 +915,12 @@ exports.onVerificationRequestCreated = onDocumentWritten(
     if (decided === 'pending' &&
         document === 'commercialRegistration' &&
         wathq.isConfigured()) {
-      registry = await wathq.lookupCommercialRegistration(digits, request.contractorName);
+      // Settings come from `config/wathq` in Firestore — see wathq.js. The
+      // document seeds itself on first use, so it exists and is editable in
+      // the console from the moment this is deployed.
+      const wathqConfig = await wathq.loadConfig(db);
+      registry = await wathq.lookupCommercialRegistration(
+        digits, request.contractorName, wathqConfig);
 
       switch (registry.outcome) {
         case wathq.Outcome.CONFIRMED:

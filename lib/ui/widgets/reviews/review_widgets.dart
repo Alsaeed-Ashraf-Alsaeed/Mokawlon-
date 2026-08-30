@@ -1,0 +1,895 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/rate__model.dart';
+import '../../../styles/app_theme.dart';
+import '../home/remote_image.dart';
+
+/// The gold every star in the app is drawn in.
+const Color kStarGold = Color(0xFFE8A33D);
+
+/// A read-only score, drawn as five stars.
+///
+/// Half stars are real: an average of 4.6 shown as five whole stars is a
+/// rounding error the reader cannot see, and this app's carousel, profile and
+/// review list all render averages.
+class ReviewStars extends StatelessWidget {
+  const ReviewStars({
+    super.key,
+    required this.rating,
+    this.size,
+    this.emptyColor,
+  });
+
+  final double rating;
+  final double? size;
+  final Color? emptyColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final double glyph = size ?? 13.r;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        for (int i = 0; i < 5; i++)
+          Icon(
+            rating >= i + 0.75
+                ? Icons.star
+                : (rating >= i + 0.25 ? Icons.star_half : Icons.star_border),
+            size: glyph,
+            color: rating >= i + 0.25
+                ? kStarGold
+                : (emptyColor ?? AppTheme.border),
+          ),
+      ],
+    );
+  }
+}
+
+/// Five tappable stars.
+///
+/// A row of stars rather than the slider this app used to rate with: a slider
+/// hands back 3.7, which is not a thing anybody means to say about a builder,
+/// and it gives no feedback about what the number stands for. [onChanged] is
+/// handed whole stars only.
+class StarInput extends StatelessWidget {
+  const StarInput({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.size,
+  });
+
+  final double value;
+  final ValueChanged<double> onChanged;
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) {
+    final double glyph = size ?? 30.r;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        for (int i = 1; i <= 5; i++)
+          InkResponse(
+            onTap: () => onChanged(i.toDouble()),
+            radius: glyph * 0.7,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2.w),
+              child: Icon(
+                value >= i ? Icons.star_rounded : Icons.star_border_rounded,
+                size: glyph,
+                color: value >= i ? kStarGold : AppTheme.border,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// What a whole-star score is called, so the number means something as it is
+/// being chosen.
+String labelForScore(double score) {
+  if (score >= 5) return 'ممتاز';
+  if (score >= 4) return 'جيد جدًا';
+  if (score >= 3) return 'جيد';
+  if (score >= 2) return 'مقبول';
+  if (score >= 1) return 'سيئ';
+  return '';
+}
+
+/// One review: who, when, the stars, the words, the detailed scores, and the
+/// contractor's answer.
+class ReviewTile extends StatelessWidget {
+  const ReviewTile({
+    super.key,
+    required this.review,
+    this.onReply,
+  });
+
+  final RateModel review;
+
+  /// Shown only to the contractor being reviewed, and only while the review has
+  /// no answer on it yet. `null` for everybody else.
+  final VoidCallback? onReply;
+
+  String get _day =>
+      review.date.length >= 10 ? review.date.substring(0, 10) : review.date;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: EdgeInsets.only(bottom: 10.h),
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.05)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              RemoteAvatar(
+                url: review.raterImageUrl,
+                radius: 15.r,
+                backgroundColor: AppTheme.tint,
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      review.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 3.h),
+                    Row(
+                      children: <Widget>[
+                        ReviewStars(rating: review.rate, size: 12.r),
+                        SizedBox(width: 5.w),
+                        Text(
+                          review.rate.toStringAsFixed(1),
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            fontSize: 11.r,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    _day,
+                    style:
+                        TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
+                  ),
+                  if (review.isVerified) ...<Widget>[
+                    SizedBox(height: 4.h),
+                    _verifiedChip(),
+                  ],
+                ],
+              ),
+            ],
+          ),
+          if (review.hasBody) ...<Widget>[
+            SizedBox(height: 9.h),
+            Text(
+              review.body,
+              textAlign: TextAlign.right,
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                fontSize: 13.r,
+                height: 1.6,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+          ],
+          if (review.criteria.isNotEmpty) ...<Widget>[
+            SizedBox(height: 9.h),
+            Wrap(
+              spacing: 6.w,
+              runSpacing: 6.h,
+              children: <Widget>[
+                for (final MapEntry<ReviewCriterion, double> entry
+                    in review.criteria.entries)
+                  _criterionChip(entry.key, entry.value),
+              ],
+            ),
+          ],
+          if (review.hasReply) ...<Widget>[
+            SizedBox(height: 10.h),
+            _reply(),
+          ] else if (onReply != null) ...<Widget>[
+            SizedBox(height: 6.h),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: onReply,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.symmetric(horizontal: 8.w),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: Icon(Icons.reply, size: 15.r, color: AppTheme.accent),
+                label: Text(
+                  'رد على التقييم',
+                  style: TextStyle(
+                    fontSize: 12.r,
+                    color: AppTheme.accent,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// "عن مشروع منفَّذ" — this reviewer hired this contractor for a named
+  /// project, which the app checked before letting them write a word.
+  ///
+  /// The badge is the entire value of the gate. Without it the screen looks
+  /// exactly as it did when anybody could rate anybody, and a customer reading
+  /// it has no way to tell that it no longer can.
+  Widget _verifiedChip() {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.verified_user_outlined,
+              size: 9.r, color: AppTheme.accent),
+          SizedBox(width: 3.w),
+          Text(
+            'عن مشروع منفَّذ',
+            style: TextStyle(
+              fontSize: 9.r,
+              color: AppTheme.accent,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _criterionChip(ReviewCriterion criterion, double score) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            criterion.label,
+            style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
+          ),
+          SizedBox(width: 5.w),
+          Icon(Icons.star, size: 10.r, color: kStarGold),
+          SizedBox(width: 2.w),
+          Text(
+            score.toStringAsFixed(0),
+            textDirection: TextDirection.ltr,
+            style: TextStyle(
+              fontSize: 10.r,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Set apart and labelled. An answer that looked like another review would
+  /// let a contractor add five-star text to their own profile.
+  Widget _reply() {
+    return Container(
+      padding: EdgeInsets.all(10.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(10.r),
+        border: BorderDirectional(
+          start: BorderSide(color: AppTheme.accent, width: 2.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.storefront_outlined,
+                  size: 13.r, color: AppTheme.accent),
+              SizedBox(width: 5.w),
+              Text(
+                'رد المقاول',
+                style: TextStyle(
+                  fontSize: 11.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.accent,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 5.h),
+          Text(
+            review.reply,
+            textAlign: TextAlign.right,
+            textDirection: TextDirection.rtl,
+            style: TextStyle(
+              fontSize: 12.r,
+              height: 1.6,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What this contractor is rated on, averaged across every review that scored
+/// it.
+///
+/// The single headline number cannot separate a builder whose work is superb
+/// but who never turns up on time from one who is merely average at everything,
+/// and those are different hires. Criteria nobody has scored are left out
+/// rather than shown empty.
+class ReviewCriteriaSummary extends StatelessWidget {
+  const ReviewCriteriaSummary({super.key, required this.reviews});
+
+  final List<RateModel> reviews;
+
+  Map<ReviewCriterion, double> get _averages {
+    final Map<ReviewCriterion, double> totals = <ReviewCriterion, double>{};
+    final Map<ReviewCriterion, int> counts = <ReviewCriterion, int>{};
+    for (final RateModel review in reviews) {
+      for (final MapEntry<ReviewCriterion, double> entry
+          in review.criteria.entries) {
+        totals[entry.key] = (totals[entry.key] ?? 0) + entry.value;
+        counts[entry.key] = (counts[entry.key] ?? 0) + 1;
+      }
+    }
+    return <ReviewCriterion, double>{
+      for (final MapEntry<ReviewCriterion, double> entry in totals.entries)
+        entry.key: entry.value / counts[entry.key]!,
+    };
+  }
+
+  /// Two stacked boxes rather than a `LinearProgressIndicator`.
+  ///
+  /// That widget asserts `minHeight > 0`, and it is the only thing on this
+  /// screen that *throws* rather than degrading when a size resolves to zero —
+  /// which `ScreenUtil` does on any frame drawn before it has been configured.
+  /// The whole card is otherwise unbothered by that, and a determinate bar is
+  /// two containers.
+  Widget _bar(double fraction) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4.r),
+      child: Container(
+        height: 6.h,
+        color: Colors.white,
+        child: FractionallySizedBox(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: fraction.clamp(0.0, 1.0),
+          child: const ColoredBox(color: kStarGold),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<ReviewCriterion, double> averages = _averages;
+    if (averages.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: EdgeInsets.only(bottom: 12.h),
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (final ReviewCriterion criterion in ReviewCriterion.values)
+            if (averages.containsKey(criterion))
+              Padding(
+                padding: EdgeInsets.only(bottom: 7.h),
+                child: Row(
+                  children: <Widget>[
+                    SizedBox(
+                      width: 96.w,
+                      child: Text(
+                        criterion.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.r,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Expanded(child: _bar(averages[criterion]! / 5)),
+                    SizedBox(width: 8.w),
+                    Text(
+                      averages[criterion]!.toStringAsFixed(1),
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                        fontSize: 11.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "قيّم هذا المقاول" — stars, the detailed scores, and the words, in one pass.
+///
+/// Replaces two separate flows that produced two unrelated records: a slider
+/// that stored a number with no text, and a dialog that stored text with no
+/// number. Pops with the composed [RateModel], or with `null` if dismissed;
+/// the caller owns the write.
+class ReviewComposerSheet extends StatefulWidget {
+  const ReviewComposerSheet({
+    super.key,
+    required this.contractorName,
+    required this.raterPhone,
+    required this.raterName,
+    required this.raterImageUrl,
+    required this.projectDate,
+    this.projectSummary = '',
+  });
+
+  final String contractorName;
+  final String raterPhone;
+  final String raterName;
+  final String raterImageUrl;
+
+  /// The project the reviewer hired this contractor for. Stamped onto the
+  /// review, which is what marks it verified.
+  final String projectDate;
+
+  /// A one-line excerpt of that project, shown at the top of the sheet so the
+  /// reviewer can see which job they are being asked about.
+  final String projectSummary;
+
+  @override
+  State<ReviewComposerSheet> createState() => _ReviewComposerSheetState();
+}
+
+class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
+  final TextEditingController _body = TextEditingController();
+  final Map<ReviewCriterion, double> _criteria = <ReviewCriterion, double>{};
+
+  double _overall = 0;
+  bool _sworn = false;
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_overall < 1) {
+      showAlertToastLocal('اختر عدد النجوم أولًا');
+      return;
+    }
+    if (!_sworn) {
+      showAlertToastLocal('برجاء الموافقة على الإقرار');
+      return;
+    }
+    final String body = _body.text.trim();
+    if (body.length > kMaxReviewBodyChars) {
+      showAlertToastLocal('التقييم أطول من $kMaxReviewBodyChars حرف');
+      return;
+    }
+
+    Navigator.of(context).pop(
+      RateModel(
+        rateAdderPhone: widget.raterPhone,
+        date: DateTime.now().toString(),
+        rate: _overall,
+        raterName: widget.raterName,
+        raterImageUrl: widget.raterImageUrl,
+        body: body,
+        criteria: Map<ReviewCriterion, double>.from(_criteria),
+        projectDate: widget.projectDate,
+      ),
+    );
+  }
+
+  /// A local snack rather than the app's global toast: this sheet is pushed
+  /// above everything, and the toast renders behind it.
+  void showAlertToastLocal(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text(message, textAlign: TextAlign.right),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Padding(
+        // Lifts the sheet clear of the keyboard, which otherwise covers the
+        // text field it exists to hold.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Container(
+          padding: EdgeInsets.all(16.r),
+          decoration: BoxDecoration(
+            color: AppTheme.card,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Center(
+                    child: Container(
+                      width: 38.w,
+                      height: 4.h,
+                      margin: EdgeInsets.only(bottom: 14.h),
+                      decoration: BoxDecoration(
+                        color: AppTheme.border,
+                        borderRadius: BorderRadius.circular(4.r),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'قيّم ${widget.contractorName}',
+                    textAlign: TextAlign.center,
+                    style: AppTheme.title,
+                  ),
+                  SizedBox(height: 4.h),
+                  Text(
+                    'تقييمك يساعد غيرك على اختيار المقاول المناسب',
+                    textAlign: TextAlign.center,
+                    style: AppTheme.caption,
+                  ),
+                  if (widget.projectSummary.trim().isNotEmpty) ...<Widget>[
+                    SizedBox(height: 10.h),
+                    // Named, because a customer who hired the same contractor
+                    // twice is being asked about one of those jobs and not the
+                    // other.
+                    Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 10.w, vertical: 7.h),
+                      decoration: BoxDecoration(
+                        color: AppTheme.tint.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(10.r),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(Icons.work_outline,
+                              size: 13.r, color: AppTheme.accent),
+                          SizedBox(width: 6.w),
+                          Expanded(
+                            child: Text(
+                              widget.projectSummary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 11.r,
+                                height: 1.5,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: 16.h),
+                  Center(
+                    child: StarInput(
+                      value: _overall,
+                      onChanged: (double value) =>
+                          setState(() => _overall = value),
+                    ),
+                  ),
+                  SizedBox(height: 6.h),
+                  Center(
+                    child: Text(
+                      labelForScore(_overall),
+                      style: TextStyle(
+                        fontSize: 13.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.accent,
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 16.h),
+                  _sectionLabel('تقييم تفصيلي (اختياري)'),
+                  for (final ReviewCriterion criterion
+                      in ReviewCriterion.values)
+                    _criterionRow(criterion),
+                  SizedBox(height: 12.h),
+                  _sectionLabel('اكتب تجربتك (اختياري)'),
+                  TextField(
+                    controller: _body,
+                    maxLines: 5,
+                    maxLength: kMaxReviewBodyChars,
+                    textAlign: TextAlign.right,
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(fontSize: 13.r, height: 1.6),
+                    decoration: InputDecoration(
+                      hintText:
+                          'ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟',
+                      hintStyle: TextStyle(
+                        fontSize: 12.r,
+                        color: AppTheme.textFaint,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                    ),
+                  ),
+                  // Kept from the screen this replaces. A review is published
+                  // under somebody else's name on a page they sell work from,
+                  // and the app's own terms make the reviewer answerable for it.
+                  CheckboxListTile(
+                    value: _sworn,
+                    onChanged: (bool? value) =>
+                        setState(() => _sworn = value ?? false),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: AppTheme.accent,
+                    title: Text(
+                      'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل '
+                      'مسؤوليته كاملة.',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 11.r,
+                        height: 1.6,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 6.h),
+                  SizedBox(
+                    height: 46.h,
+                    child: ElevatedButton.icon(
+                      onPressed: _submit,
+                      style: ElevatedButton.styleFrom(
+                        elevation: 0,
+                        backgroundColor: AppTheme.accent,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                      ),
+                      icon: Icon(Icons.send, size: 17.r, color: Colors.white),
+                      label: Text(
+                        'أرسل التقييم',
+                        style: TextStyle(
+                          fontSize: 14.r,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionLabel(String text) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: 8.h),
+      child: Text(
+        text,
+        textAlign: TextAlign.right,
+        style: TextStyle(
+          fontSize: 12.r,
+          fontWeight: FontWeight.bold,
+          color: AppTheme.textSecondary,
+        ),
+      ),
+    );
+  }
+
+  Widget _criterionRow(ReviewCriterion criterion) {
+    final double value = _criteria[criterion] ?? 0;
+    return Padding(
+      padding: EdgeInsets.only(bottom: 6.h),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              criterion.label,
+              style: TextStyle(fontSize: 12.r, color: AppTheme.textPrimary),
+            ),
+          ),
+          StarInput(
+            value: value,
+            size: 20.r,
+            onChanged: (double picked) => setState(() {
+              // Tapping the star already selected clears the criterion, which
+              // is the only way back to "not scored" once one is set.
+              if (_criteria[criterion] == picked) {
+                _criteria.remove(criterion);
+              } else {
+                _criteria[criterion] = picked;
+              }
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "رد على التقييم" — the contractor's one public answer.
+class ReviewReplySheet extends StatefulWidget {
+  const ReviewReplySheet({super.key, required this.review});
+
+  final RateModel review;
+
+  @override
+  State<ReviewReplySheet> createState() => _ReviewReplySheetState();
+}
+
+class _ReviewReplySheetState extends State<ReviewReplySheet> {
+  final TextEditingController _reply = TextEditingController();
+
+  @override
+  void dispose() {
+    _reply.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Container(
+          padding: EdgeInsets.all(16.r),
+          decoration: BoxDecoration(
+            color: AppTheme.card,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  'ردك على تقييم ${widget.review.displayName}',
+                  textAlign: TextAlign.center,
+                  style: AppTheme.title,
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  'يظهر ردك تحت التقييم لكل من يزور ملفك، ولا يمكن تعديله بعد '
+                  'الإرسال.',
+                  textAlign: TextAlign.center,
+                  style: AppTheme.caption.copyWith(height: 1.6),
+                ),
+                SizedBox(height: 14.h),
+                if (widget.review.hasBody)
+                  Container(
+                    padding: EdgeInsets.all(10.r),
+                    margin: EdgeInsets.only(bottom: 12.h),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(10.r),
+                    ),
+                    child: Text(
+                      widget.review.body,
+                      textAlign: TextAlign.right,
+                      textDirection: TextDirection.rtl,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.r,
+                        height: 1.6,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                TextField(
+                  controller: _reply,
+                  maxLines: 4,
+                  maxLength: kMaxReviewReplyChars,
+                  autofocus: true,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(fontSize: 13.r, height: 1.6),
+                  decoration: InputDecoration(
+                    hintText: 'اشرح وجهة نظرك بهدوء — الردود الهادئة تُقنع.',
+                    hintStyle:
+                        TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 6.h),
+                SizedBox(
+                  height: 46.h,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      final String text = _reply.text.trim();
+                      if (text.isEmpty) return;
+                      Navigator.of(context).pop(text);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: AppTheme.accent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                    ),
+                    child: Text(
+                      'نشر الرد',
+                      style: TextStyle(
+                        fontSize: 14.r,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

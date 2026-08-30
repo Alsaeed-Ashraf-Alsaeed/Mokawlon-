@@ -8,6 +8,7 @@ import 'package:real_state/data/models/service_application_model.dart';
 import '../../models/comment_model.dart';
 import '../../models/company_model.dart';
 import '../../models/good_model.dart';
+import '../../models/hire_record.dart';
 import '../../models/rate__model.dart';
 
 /// Pagination position for one specific query shape.
@@ -648,6 +649,69 @@ class UsersFirestore {
     });
   }
 
+  /// The contractor's public answer to one review on their own profile.
+  ///
+  /// Addressed by rater phone + review timestamp, which is the same pair
+  /// [addRating] already treats as a review's identity, because the reviews
+  /// live in an array on the user document and an array element has no id of
+  /// its own. Both are needed: one customer may review the same contractor
+  /// again after a second job.
+  ///
+  /// A transaction, not an `arrayRemove`/`arrayUnion` pair: those are two
+  /// operations, and a review that lost the race between them would be deleted
+  /// outright. Replying never touches `rate`, so `commulativeRating` is left
+  /// exactly as it was.
+  Future<void> replyToRating({
+    required String workerPhone,
+    required String raterPhone,
+    required String ratingDate,
+    required String reply,
+  }) async {
+    if (workerPhone.isEmpty) {
+      throw ArgumentError('Replying to a review requires the contractor.');
+    }
+    final DocumentReference<Map<String, dynamic>> workerRef =
+        dB.collection('users').doc(workerPhone);
+    final String trimmed = reply.trim();
+
+    await dB.runTransaction((Transaction transaction) async {
+      final DocumentSnapshot<Map<String, dynamic>> snapshot =
+          await transaction.get(workerRef);
+      if (!snapshot.exists) {
+        throw StateError(
+          'Cannot reply on $workerPhone: user document no longer exists.',
+        );
+      }
+
+      final List<dynamic> assessments = asList(snapshot.data()?['assessments']);
+      bool found = false;
+      for (int i = 0; i < assessments.length; i++) {
+        final dynamic stored = assessments[i];
+        if (stored is! Map) continue;
+        if (stored['rateAdderPhone'] != raterPhone) continue;
+        if (stored['date'] != ratingDate) continue;
+
+        final Map<String, dynamic> updated =
+            Map<String, dynamic>.from(stored);
+        updated['reply'] = trimmed;
+        updated['replyDate'] = DateTime.now().toString();
+        assessments[i] = updated;
+        found = true;
+        break;
+      }
+
+      // Silently writing the whole array back would be a no-op that reads as
+      // success. The review was deleted, or this build is addressing it wrong.
+      if (!found) {
+        throw StateError('That review is no longer on this profile.');
+      }
+
+      transaction.update(workerRef, <String, dynamic>{
+        'assessments': assessments,
+      });
+    });
+  }
+
   Future addProject(ProjectModel projectModel) async {
     await dB.collection('users').doc(_currentPhone).update({
       'projects': FieldValue.arrayUnion([projectModel.toJson()]),
@@ -969,6 +1033,83 @@ class UsersFirestore {
   }) async {
     await _applications(customerPhone, serviceDate).doc(contractorPhone).set(
       <String, dynamic>{'status': status.name},
+      SetOptions(merge: true),
+    );
+  }
+
+  CollectionReference<Map<String, dynamic>> _hires(String customerPhone) =>
+      dB.collection('users').doc(customerPhone).collection('hires');
+
+  /// Records that [customerPhone] hired a contractor, so the profile screen can
+  /// ask "may this person review them?" in one read. See [HireRecord].
+  ///
+  /// Idempotent: the contractor's phone is the document id, and re-hiring for a
+  /// later project overwrites the record rather than adding a second one.
+  Future<void> recordHire({
+    required String customerPhone,
+    required HireRecord hire,
+  }) async {
+    if (customerPhone.isEmpty || hire.contractorPhone.isEmpty) return;
+    await _hires(customerPhone).doc(hire.contractorPhone).set(
+          hire.toJson(),
+          SetOptions(merge: true),
+        );
+  }
+
+  /// The hire this customer has of [contractorPhone], or `null`.
+  ///
+  /// One document read by known path, which is the whole point of the index.
+  Future<HireRecord?> fetchHire({
+    required String customerPhone,
+    required String contractorPhone,
+  }) async {
+    if (customerPhone.isEmpty || contractorPhone.isEmpty) return null;
+    final DocumentSnapshot<Map<String, dynamic>> snapshot =
+        await _hires(customerPhone).doc(contractorPhone).get();
+    final Map<String, dynamic>? data = snapshot.data();
+    if (data == null) return null;
+    return HireRecord.fromJson(data);
+  }
+
+  /// Folds one time-to-quote into the contractor's running average.
+  ///
+  /// Two `FieldValue.increment`s on their own user document, so concurrent
+  /// offers cannot lose each other's contribution the way a read-modify-write
+  /// would. Merged, because both fields are absent on every account that
+  /// predates them.
+  Future<void> recordQuoteResponseTime({
+    required String contractorPhone,
+    required int minutes,
+  }) async {
+    if (contractorPhone.isEmpty || minutes < 0) return;
+    await dB.collection('users').doc(contractorPhone).set(
+      <String, dynamic>{
+        'quoteResponses': FieldValue.increment(1),
+        'quoteResponseMinutes': FieldValue.increment(minutes),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Proposes, confirms or declines the site visit on one offer.
+  ///
+  /// Three fields, merged onto the offer document — the visit lives there
+  /// rather than in a collection of its own. See the site-visit block in
+  /// [ServiceApplication].
+  Future<void> setSiteVisit({
+    required String customerPhone,
+    required String serviceDate,
+    required String contractorPhone,
+    required String visitAt,
+    required SiteVisitStatus status,
+    required String proposedBy,
+  }) async {
+    await _applications(customerPhone, serviceDate).doc(contractorPhone).set(
+      <String, dynamic>{
+        'visitAt': visitAt,
+        'visitStatus': status.name,
+        'visitProposedBy': proposedBy,
+      },
       SetOptions(merge: true),
     );
   }

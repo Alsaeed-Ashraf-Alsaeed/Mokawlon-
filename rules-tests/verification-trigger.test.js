@@ -27,7 +27,7 @@ before(() => {
 after(async () => { await admin.app().delete(); });
 
 async function wipe() {
-  for (const col of ['users', 'verificationRequests']) {
+  for (const col of ['users', 'verificationRequests', 'serverConfig']) {
     const docs = await db.collection(col).listDocuments();
     for (const d of docs) {
       const subs = await d.listCollections();
@@ -39,7 +39,15 @@ async function wipe() {
     }
   }
 }
-beforeEach(wipe);
+beforeEach(async () => {
+  await wipe();
+  // This suite covers the path with **no registry**: format checks, the loop
+  // guard, notifications. Registry checking is switched off explicitly rather
+  // than left to depend on whether a key happens to be present in the
+  // environment — which is what previously made this suite's result vary with
+  // an unrelated test's fixture.
+  await db.doc('serverConfig/wathq').set({enabled: false});
+});
 
 async function seedContractor(over = {}) {
   await db.collection('users').doc(PHONE).set({
@@ -57,14 +65,25 @@ async function submit(over = {}) {
   });
 }
 
-/** Polls until the trigger has written a decision, or gives up. */
-async function decisionFor(phone, { timeoutMs = 15000 } = {}) {
+/// Polls until the trigger has written a decision.
+///
+/// The timeout is generous because the **first** invocation in a run pays a
+/// Cloud Function cold start, which on a machine already busy from another
+/// suite took longer than a tighter budget allowed. That produced a suite which
+/// passed alone and failed in sequence — a flaky security test, which is worse
+/// than no test, because the natural response is to re-run until it is green.
+///
+/// Throws rather than returning empty data on timeout, so a slow trigger reads
+/// as "the trigger did not run" instead of as a wrong decision.
+async function decisionFor(phone, { timeoutMs = 45000 } = {}) {
   const started = Date.now();
   for (;;) {
     const snap = await db.collection('users').doc(phone).get();
     const data = snap.data() || {};
-    if (data.verificationStatus || Date.now() - started > timeoutMs) {
-      return data;
+    if (data.verificationStatus) return data;
+    if (Date.now() - started > timeoutMs) {
+      throw new Error(
+        `the trigger wrote no decision for ${phone} within ${timeoutMs}ms`);
     }
     await new Promise((r) => setTimeout(r, 300));
   }
@@ -113,7 +132,7 @@ describe('onVerificationRequestCreated', () => {
 
     // Poll: the inbox write follows the decision.
     let notes = [];
-    for (let i = 0; i < 30 && notes.length === 0; i++) {
+    for (let i = 0; i < 100 && notes.length === 0; i++) {
       notes = await notificationsFor(PHONE);
       if (notes.length === 0) await new Promise((r) => setTimeout(r, 300));
     }
@@ -138,13 +157,27 @@ describe('onVerificationRequestCreated', () => {
       .data();
     assert.strictEqual(req.status, 'pending');
     assert.ok(req.decidedAt, 'decidedAt should be stamped');
-    assert.strictEqual(req.registryOutcome, 'notChecked');
+    // Registry checking is off in this suite, so the trigger must record that
+    // it reached no registry verdict rather than inventing one.
+    //
+    // Two distinct ways to get there, and both are correct: `notChecked` when
+    // no API key exists at all, `notConfigured` when a key exists but the
+    // console switch is off. The test asserts the meaning, not which of the two
+    // the environment happened to produce.
+    assert.ok(
+      ['notChecked', 'notConfigured'].includes(req.registryOutcome),
+      `expected no registry verdict, got "${req.registryOutcome}"`,
+    );
+    // What must never happen: a verdict appearing without a registry.
+    assert.notStrictEqual(req.registryOutcome, 'confirmed');
   });
 
   test('a submission for a non-existent user is ignored safely', async () => {
     await submit();
-    // No user document to decide about; must not throw or create one.
-    await new Promise((r) => setTimeout(r, 3000));
+    // No user document to decide about; must not throw or create one. A fixed
+    // wait is correct here — there is no positive signal to poll for, and the
+    // assertion is about something never appearing.
+    await new Promise((r) => setTimeout(r, 6000));
     const snap = await db.collection('users').doc(PHONE).get();
     assert.strictEqual(snap.exists, false);
   });

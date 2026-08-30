@@ -259,9 +259,12 @@ Future setUserPhone() async {
   // on. Dropping the stored phone sends them to the login screen instead, where
   // one WhatsApp code gets them a real session.
   //
-  // Inert until `Session.migrationRequired` is turned on in the release that
-  // deploys those rules; until then unauthenticated access still works and
-  // forcing a logout would cost users something for nothing.
+  // Deliberately live *ahead* of those rules rather than alongside them. Rules
+  // reach every client the instant they are deployed; an app update arrives
+  // over days, so shipping both together would break precisely the users who
+  // had not updated. Doing this first spreads the re-login out across the
+  // rollout while unauthenticated access still works, and costs the same
+  // logout either way. See [Session.migrationRequired].
   if (Session.migrationRequired && Session.needsReauth(userPhone)) {
     debugPrint('main: stored login predates Firebase sessions; re-login needed.');
     await pref1.remove('phone');

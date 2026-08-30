@@ -333,6 +333,12 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
           rateAdderPhone: viewerPhone,
           date: DateTime.now().toString(),
           rate: rate,
+          // The project this plan belongs to. It is what marks the review
+          // verified on the profile, and this path has always been the strictly
+          // gated one — a plan only exists once an offer was accepted, and
+          // `shouldRequestRatingFrom` already allows one rating per side per
+          // project.
+          projectDate: serviceDate,
         ),
       );
       await _firestore.markRated(

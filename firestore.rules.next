@@ -4,22 +4,27 @@ rules_version = '2';
 //
 // READ THIS BEFORE DEPLOYING.
 //
-// This app has no Firebase Auth. Identity is a phone number the client keeps
-// in SharedPreferences and passes around itself, so every request reaching
-// Firestore is unauthenticated: `request.auth` is always null. That means
-// these rules CANNOT express "only the owner may edit this" — the database has
-// no way to tell one anonymous caller from another, and a rule like
-// `request.auth.uid == userId` would lock out every single user of the app.
+// THIS IS THE STRICT RULESET. It is NOT what is deployed today.
 //
-// So what follows is not authorisation. It is damage limitation: it keeps the
-// app working exactly as it does today while removing the ways an anonymous
-// caller could wreck the database wholesale — mass deletion, unbounded
-// documents, junk collections, and writes that corrupt the shape the client
-// parses.
+// `firestore.rules` — the deployed file — is the permissive one, written for a
+// database with no Firebase Auth behind it. This file is what replaces it once
+// every installed build mints a Firebase session, and the difference is the
+// whole point: `verifyOtp` now issues a custom token whose uid IS the phone
+// number, in exactly the shape this database keys documents by, and only after
+// a WhatsApp code matched a peppered hash held server-side. So a uid here is a
+// number somebody proved they can receive messages on, and "only the owner may
+// write this" is finally expressible.
 //
-// The real fix is Firebase Auth phone sign-in, which would give each user a
-// stable uid to key documents on. Until that lands, treat the data here as
-// publicly writable and keep backups.
+// Reads stay open. Browsing contractors, projects and goods without an account
+// is the product, and the app ships a guest mode for it. What changes is that
+// every *write* must now come from the account it belongs to.
+//
+// DO NOT DEPLOY THIS UNTIL the version gate (`config/appVersion`) has retired
+// every build that writes cross-document. Rules apply to all clients the
+// instant they land; an app update arrives over days. Deploying this early
+// breaks precisely the users who have not updated — silently, with screens
+// that come back empty rather than erroring. The ordered runbook lives in
+// `REVIEWS_MIGRATION.md`.
 //
 // Deploy with:
 //   firebase deploy --only firestore:rules --project mokawlon-2c4da
@@ -70,6 +75,35 @@ service cloud.firestore {
 
     function isOwner(phone) {
       return signedIn() && request.auth.uid == phone;
+    }
+
+    // The two accounts that may act on other people's content.
+    //
+    // Hardcoded, mirroring `Moderators.phones` in `lib/data.dart` — which is
+    // itself hardcoded and ships inside the app binary, so this discloses
+    // nothing that is not already on every device. KEEP THE TWO LISTS IN SYNC:
+    // the app decides whether to *draw* the delete control, this decides
+    // whether the delete lands, and a list that disagrees produces a button
+    // that fails.
+    //
+    // Without this, `.next` silently removes the only in-app enforcement path
+    // for a Guideline 1.2 commitment — `APP_STORE_REVIEW_NOTES.md` states that
+    // moderators hold the delete controls on listings and requests, and both
+    // call sites (`asked_services_page.dart`, `goodes_page.dart`) reach a
+    // `delete()` on another user's subtree.
+    function isModerator() {
+      return signedIn()
+          && request.auth.uid in ['+966559020008', '+966539783865'];
+    }
+
+    // The "يرد عادةً خلال ..." counters. Both optional — every account written
+    // before they existed carries neither — and both bounded, because they are
+    // a public claim about the contractor that the client increments itself.
+    // Safe under `isOwner`: `recordQuoteResponseTime` only ever writes the
+    // signed-in contractor's own document.
+    function respondsStatsBounded() {
+      return isNumberInRange('quoteResponses', 0, 1000000)
+          && isNumberInRange('quoteResponseMinutes', 0, 20160000000);
     }
 
     // A bounded number. Optional: legacy documents predate the field, and a
@@ -139,6 +173,71 @@ service cloud.firestore {
               && request.resource.data[field] <= resource.data[field] + 1);
     }
 
+    // ------------------------------------------------------------- reviews
+    //
+    // A review's id is "{raterPhone}|{projectDate}". Proving who wrote it takes
+    // the phone out of the *id* rather than out of the data — the same trick
+    // `applications/{contractorPhone}` already uses, extended to a composite
+    // key by BUILDING the id we expect and comparing it. No `split()` is
+    // needed, and none appears anywhere in this file.
+    //
+    // The id is also the uniqueness constraint. `allow create` is only
+    // evaluated when the document does not exist, so a second review by the
+    // same customer for the same project is an *update*, which the update rule
+    // refuses. Re-hiring for a different project is a different id and a
+    // permitted create. That is `canReviewContractor` in
+    // `lib/data/models/rate__model.dart`, finally enforceable in the database
+    // rather than in a button.
+    function reviewIdIsMine(reviewId) {
+      return reviewId == request.auth.uid + '|'
+                       + request.resource.data.projectDate;
+    }
+
+    // The id is built by concatenation, so a '/' in here would silently address
+    // a subcollection instead. `DateTime.now().toString()` never produces one;
+    // this does not assume it.
+    function projectDateOk() {
+      return request.resource.data.projectDate is string
+          && request.resource.data.projectDate.size() > 0
+          && request.resource.data.projectDate.size() <= 40
+          && !request.resource.data.projectDate.matches('.*/.*');
+    }
+
+    // Whether a hire record covers the project this review claims to be about.
+    //
+    // `serviceDates` is a LIST, not a single value, and that is load-bearing.
+    // The index is one document per (customer, contractor) so the profile can
+    // answer "have I hired them?" in one read — but a customer who hires the
+    // same contractor twice would then overwrite the first project, and the
+    // review for it would be denied forever. Holding every project they were
+    // hired for keeps the single-read lookup AND one review per job.
+    //
+    // `serviceDate` is still written, as the most recent hire, because the
+    // profile renders it. It is not what this checks.
+    //
+    // Bound to a `get()` result by the caller so the read happens once: rules
+    // have no local variables, and passing the resource in is the substitute.
+    // `get()` on a missing document returns null, so this fails closed.
+    function hireCovers(hire) {
+      return hire != null
+          && hire.data.serviceDates is list
+          && request.resource.data.projectDate in hire.data.serviceDates;
+    }
+
+    // Proof that these two did this job together, and which job.
+    //
+    // Both directions read the same shape: the index lives under the customer,
+    // keyed by the contractor, and a contractor reviewing a customer looks it
+    // up the other way round. Two document reads at worst, ordered so the
+    // common case short-circuits on the first — a cost this file declines to
+    // pay on the payment plan and pays here without hesitation, because a
+    // review is written a handful of times a day and it is the one number a
+    // stranger uses to decide who comes to their house.
+    function hiredTogether(subject) {
+      return hireCovers(get(/databases/$(database)/documents/users/$(request.auth.uid)/hires/$(subject)))
+          || hireCovers(get(/databases/$(database)/documents/users/$(subject)/hires/$(request.auth.uid)));
+    }
+
     // ------------------------------------------------------ collection groups
     //
     // The home feed runs `collectionGroup('askedServices')` and the materials
@@ -199,27 +298,193 @@ service cloud.firestore {
                     && serverOwnedOnCreate('verificationStatus', 'unverified')
                     && serverOwnedOnCreate('verifiedAt', '')
                     && serverOwnedOnCreate('verificationNote', '')
+                    // An account is created with no reputation. These pass on
+                    // ABSENCE and on the initial value, and deny an explicit
+                    // null — which is what `UserModel.toJson` sends for
+                    // `commulativeRating` today. Dropping that key from
+                    // `toJson` is therefore not tidying, it is what keeps
+                    // signup working.
+                    && serverOwnedOnCreate('commulativeRating', 0)
+                    && serverOwnedOnCreate('ratingCount', 0)
+                    && serverOwnedOnCreate('ratingScore', 0)
+                    && serverOwnedOnCreate('criteriaAvg', {})
+                    && serverOwnedOnCreate('assessments', [])
+                    && serverOwnedOnCreate('comments', [])
                     && isBool('isAvailable')
                     && isString('name', 120)
                     && isString('location', 60)
                     && isString('imageUrl', 800)
-                    && isString('aboutMe', 2000);
+                    && isString('aboutMe', 2000)
+                    && respondsStatsBounded();
 
-      allow update: if isOwner(phone)
-                    && sizeOk()
-                    && request.resource.data.phone == resource.data.phone
-                    && serverOwnedOnUpdate('verificationStatus')
-                    && serverOwnedOnUpdate('verifiedAt')
-                    && serverOwnedOnUpdate('verificationNote')
-                    && isBool('isAvailable')
-                    && isString('name', 120)
-                    && isString('location', 60)
-                    && isString('imageUrl', 800)
-                    && isString('aboutMe', 2000);
+      // Two branches, ORed: Firestore allows a write if ANY `allow` statement
+      // in the block passes.
+      allow update: if (isOwner(phone)
+                        && sizeOk()
+                        && request.resource.data.phone == resource.data.phone
+                        && serverOwnedOnUpdate('verificationStatus')
+                        && serverOwnedOnUpdate('verifiedAt')
+                        && serverOwnedOnUpdate('verificationNote')
+                        // The reputation aggregates. Written only by
+                        // `onReviewWritten` through the Admin SDK, which
+                        // bypasses rules — so nobody can hand themselves five
+                        // stars, and the directory's sort key cannot be
+                        // authored by the accounts it ranks.
+                        && serverOwnedOnUpdate('commulativeRating')
+                        && serverOwnedOnUpdate('ratingCount')
+                        && serverOwnedOnUpdate('ratingScore')
+                        && serverOwnedOnUpdate('criteriaAvg')
+                        // Frozen, not deleted, until the migration's final
+                        // phase. `serverOwnedOnUpdate` compares the post-write
+                        // document, so a field-level update passes untouched
+                        // and only a non-merging `set()` — which would drop
+                        // them — is refused. That is exactly `storeUserData`'s
+                        // shape, and the reason it must never be reused for a
+                        // profile edit.
+                        && serverOwnedOnUpdate('assessments')
+                        && serverOwnedOnUpdate('comments')
+                        && isBool('isAvailable')
+                        && isString('name', 120)
+                        && isString('location', 60)
+                        && isString('imageUrl', 800)
+                        && isString('aboutMe', 2000)
+                        && respondsStatsBounded())
+                    // `recordCompletedJob` writes the CONTRACTOR's document
+                    // from the CUSTOMER's session when a payment plan
+                    // completes. Same failure class as reviews were, and it
+                    // would die on the same deploy. Neither party's phone is in
+                    // the path, so this degrades to `signedIn()` — the same
+                    // floor the plan block below already settles for — and is
+                    // fenced instead by what it may touch: one key, a list that
+                    // may only grow, and only by one.
+                    //
+                    // The absent-field branch is not redundant.
+                    // `recordCompletedJob` uses `arrayUnion` with a merge
+                    // precisely because older accounts have no `jobsDone` key
+                    // at all, and reading `resource.data.jobsDone` on a
+                    // document that lacks it is an evaluation error, which
+                    // denies. Without this, every contractor's FIRST completed
+                    // job fails.
+                    || (signedIn()
+                        && sizeOk()
+                        && request.resource.data.diff(resource.data)
+                             .affectedKeys().hasOnly(['jobsDone'])
+                        && request.resource.data.jobsDone is list
+                        && request.resource.data.jobsDone.size() <= 2000
+                        && ((!('jobsDone' in resource.data)
+                             && request.resource.data.jobsDone.size() == 1)
+                            || (resource.data.jobsDone is list
+                                && request.resource.data.jobsDone
+                                     .hasAll(resource.data.jobsDone)
+                                && request.resource.data.jobsDone.size()
+                                     == resource.data.jobsDone.size() + 1)));
 
-      // Account deletion is a real feature, so it stays allowed — but only to
-      // the account's owner, and only one document at a time.
+      // Account deletion is a real feature and Guideline 5.1.1(v) requires it,
+      // so it stays allowed to the account's owner.
+      //
+      // Deleting this document does NOT delete the subcollections under it —
+      // Firestore has never done that, and `hires`, `notifications` and `goods`
+      // are already orphaned today. `deleteAccount` (Admin SDK) is what purges
+      // the subtree, and it must, because `reviews` below refuses every client
+      // delete including the account owner's: a contractor who could delete
+      // their own subtree could delete the reviews in it, which is the one
+      // thing this whole design exists to prevent.
       allow delete: if isOwner(phone);
+
+      // ------------------------------------------------------------- hires
+      //
+      // Proof that these two worked together, and on which projects. Read by
+      // the profile screen to decide whether to draw the review button, and
+      // read by the `reviews` rule below to decide whether a review may exist
+      // at all.
+      //
+      // That second reader is why NO CLIENT MAY WRITE THIS. Under
+      // `isOwner(phone)` a customer owns this subtree, so a client-written hire
+      // is a customer forging their own entitlement to review anyone in the
+      // directory, unlimited times, by inventing project dates. It would defeat
+      // the entire gate while looking like it worked.
+      //
+      // `onApplicationApproved` writes it from the approval instead — a fact
+      // the customer cannot author — and removes the project again if the
+      // approval is withdrawn.
+      //
+      // Read is restricted to the two parties. Unlike everything else here it
+      // is not browsing data, and it is the one collection whose contents say
+      // who paid whom.
+      match /hires/{contractorPhone} {
+        allow read: if isOwner(phone) || isOwner(contractorPhone);
+        allow write: if false;
+      }
+
+      // ------------------------------------------------------------ reviews
+      //
+      // The one document in this database whose author is not the owner of the
+      // tree it lands in — and the reason the deployed file needs an
+      // `assessmentsNeverShrink` guard at all. A review used to be an element
+      // of an array on the reviewed party's own user document, so writing one
+      // meant handing a stranger write access to a contractor's profile, and
+      // the array could then only be defended by its length.
+      //
+      // Here a review is a document of its own, the rater's phone is half of
+      // its id, and defending it costs nothing: create is proved, update is one
+      // field, delete is impossible.
+      //
+      // Read stays open, as it always was — these were on a world-readable user
+      // document.
+      match /reviews/{reviewId} {
+        allow read: if true;
+
+        allow create: if signedIn()
+                      && request.auth.uid != phone
+                      && sizeOk()
+                      && looksLikePhone(phone)
+                      && reviewIdIsMine(reviewId)
+                      && projectDateOk()
+                      && request.resource.data.raterPhone == request.auth.uid
+                      && request.resource.data.subjectPhone == phone
+                      && request.resource.data.rate is number
+                      && request.resource.data.rate >= 1
+                      && request.resource.data.rate <= 5
+                      && isString('date', 40)
+                      && isString('body', 400)
+                      && isString('raterName', 120)
+                      && isString('raterImageUrl', 800)
+                      && (!('criteria' in request.resource.data)
+                          || (request.resource.data.criteria is map
+                              && request.resource.data.criteria.size() <= 8))
+                      // The right of reply belongs to the reviewed party, so a
+                      // reviewer may not pre-fill it with words they never
+                      // said.
+                      && !('reply' in request.resource.data)
+                      && !('replyDate' in request.resource.data)
+                      && hiredTogether(phone);
+
+        // The contractor's one public answer. Singular, and not editable into a
+        // thread — this is a right of reply, not a comment section, and the
+        // rule says so rather than leaving it to the button's `!hasReply`.
+        allow update: if isOwner(phone)
+                      && sizeOk()
+                      && !('reply' in resource.data)
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['reply', 'replyDate'])
+                      && request.resource.data.reply is string
+                      && request.resource.data.reply.size() > 0
+                      && request.resource.data.reply.size() <= 300
+                      && isString('replyDate', 40);
+
+        // Reviews are permanent — for the reviewed party, for the author, and
+        // for account deletion. Strictly stronger than the deployed file's
+        // `assessmentsNeverShrink`, which could stop the list getting shorter
+        // but could not stop a rewrite that kept its length.
+        //
+        // Two consequences that are deliberate, not oversights. Moderation of
+        // a defamatory review goes through the Admin SDK, where the reports
+        // queue (`onContentReportCreated`) already ends up. And deleting an
+        // account cannot delete the reviews written ABOUT that account from a
+        // client — `deleteAccount` does it server-side, which is also what
+        // finally clears the subcollections Firestore has always orphaned.
+        allow delete: if false;
+      }
 
       // ------------------------------------------------ saved contractors
       //
@@ -310,9 +575,19 @@ service cloud.firestore {
 
         // Updates cover three legitimate cases: the owner editing the text or
         // the open/closed flag, a contractor's application bumping
-        // applicationsCount, and a viewer bumping views. All three are shape
-        // checked, and the counters may only ever step forward by one.
-        allow update: if isOwner(phone) && sizeOk()
+        // `applicationsCount`, and a viewer bumping `views`. All three are
+        // shape checked, and the counters may only ever step forward by one.
+        //
+        // Only the first is the owner, and that is why the last clause exists.
+        // `applyToAskedService` puts the application document and the
+        // `applicationsCount` increment in the SAME atomic `WriteBatch`; a
+        // batch is all-or-nothing, so an owner-only rule here does not merely
+        // stop the counter — it fails the whole write and NO CONTRACTOR CAN
+        // FILE AN OFFER AT ALL. `incrementAskedServiceViews` dies the same way.
+        //
+        // So: the owner may edit the request; anyone signed in may move the two
+        // counters and nothing else.
+        allow update: if signedIn() && sizeOk()
                       && isString('serviceDetails', 4000)
                       && isBoundedList('services', 5)
                       && isBoundedList('images', 6)
@@ -320,9 +595,17 @@ service cloud.firestore {
                       && isNumberInRange('budgetMin', 0, 100000000)
                       && isNumberInRange('budgetMax', 0, 100000000)
                       && counterMovesForward('applicationsCount')
-                      && counterMovesForward('views');
+                      && counterMovesForward('views')
+                      && (isOwner(phone)
+                          || request.resource.data.diff(resource.data)
+                               .affectedKeys()
+                               .hasOnly(['applicationsCount', 'views']));
 
-        allow delete: if isOwner(phone);
+        // The owner, or a moderator acting on a report. See `isModerator` —
+        // `asked_services_page.dart` draws the delete control for both, and
+        // `APP_STORE_REVIEW_NOTES.md` commits to removing offending content
+        // within 24 hours through exactly this path.
+        allow delete: if isOwner(phone) || isModerator();
 
         // ------------------------------------------------- applications
         // Keyed by the applying contractor's phone, so a second application
@@ -342,19 +625,66 @@ service cloud.firestore {
         match /applications/{contractorPhone} {
           allow read: if true;
 
-          allow create, update: if (isOwner(contractorPhone) || isOwner(phone))
-                                && sizeOk()
-                                && looksLikePhone(contractorPhone)
-                                && isString('message', 1000)
-                                && isString('contractorName', 120)
-                                && isNumberInRange('price', 0, 100000000)
-                                && isNumberInRange('durationDays', 0, 3650)
-                                && isNumberInRange('validDays', 0, 3650)
-                                && isOneOf('materials',
-                                     ['unspecified', 'included', 'excluded'])
+          // Create and update are split, and the difference is the whole
+          // integrity of the review gate downstream.
+          //
+          // An approved application is what `onApplicationApproved` turns into
+          // a hire record, and a hire record is what entitles somebody to write
+          // a review. A single create-or-update rule lets a contractor file
+          // their own application already marked `approved`, manufacture their
+          // own hire, and review themselves — or be reviewed by an accomplice.
+          //
+          // `visitAt` is an ISO-8601 string and `visitProposedBy` a phone; both
+          // optional, because every offer filed before the site visit existed
+          // carries neither.
+          allow create: if (isOwner(contractorPhone) || isOwner(phone))
+                        && sizeOk()
+                        && looksLikePhone(contractorPhone)
+                        && isString('message', 1000)
+                        && isString('contractorName', 120)
+                        && isNumberInRange('price', 0, 100000000)
+                        && isNumberInRange('durationDays', 0, 3650)
+                        && isNumberInRange('validDays', 0, 3650)
+                        && isOneOf('materials',
+                             ['unspecified', 'included', 'excluded'])
+                        && isString('visitAt', 40)
+                        && isString('visitProposedBy', 20)
+                        && isOneOf('visitStatus',
+                             ['none', 'proposed', 'confirmed', 'declined'])
+                        // An offer starts as an offer.
+                        && request.resource.data.status == 'pending';
+
+          allow update: if (isOwner(contractorPhone) || isOwner(phone))
+                        && sizeOk()
+                        && looksLikePhone(contractorPhone)
+                        && isString('message', 1000)
+                        && isString('contractorName', 120)
+                        && isNumberInRange('price', 0, 100000000)
+                        && isNumberInRange('durationDays', 0, 3650)
+                        && isNumberInRange('validDays', 0, 3650)
+                        && isOneOf('materials',
+                             ['unspecified', 'included', 'excluded'])
+                        && isString('visitAt', 40)
+                        && isString('visitProposedBy', 20)
+                        && isOneOf('visitStatus',
+                             ['none', 'proposed', 'confirmed', 'declined'])
+                        && request.resource.data.status in
+                             ['pending', 'approved', 'rejected', 'withdrawn']
+                        // Only the project's owner accepts or rejects. A
+                        // contractor may edit their offer, arrange the visit,
+                        // and withdraw it — and may never approve one.
+                        //
+                        // The `!= 'approved'` clause is not decoration:
+                        // `applyToAskedService` re-files with a merging `set`
+                        // carrying `status: 'pending'`, so a flat "the status
+                        // may not change" rule would deny a contractor
+                        // re-quoting after a rejection.
+                        && (isOwner(phone)
+                            || request.resource.data.status
+                                 == resource.data.status
+                            || (resource.data.status != 'approved'
                                 && request.resource.data.status in
-                                     ['pending', 'approved', 'rejected',
-                                      'withdrawn'];
+                                     ['pending', 'withdrawn']));
 
           allow delete: if isOwner(contractorPhone) || isOwner(phone);
         }
@@ -410,7 +740,9 @@ service cloud.firestore {
                               // Whether the listing is still for sale.
                               && isBool('isAvailable');
 
-        allow delete: if isOwner(phone);
+        // The seller, or a moderator acting on a report — `goodes_page.dart`
+        // draws the delete control for both. See `isModerator`.
+        allow delete: if isOwner(phone) || isModerator();
       }
 
       // --------------------------------------------------- notifications
@@ -444,10 +776,10 @@ service cloud.firestore {
       // would hand anyone who knows a phone number the tokens needed to target
       // that user's devices directly.
       //
-      // Writes stay open like the rest of this file: without Firebase Auth
-      // there is no way to prove the writer is the owner of {phone}. The damage
-      // is bounded to shape and size — a caller can register a junk token,
-      // which FCM rejects and the server then prunes on the next send.
+      // Writes are the owner's alone, which is what this file buys over the
+      // deployed one: a device token is a way to send push notifications to
+      // somebody's phone, and until there was a uid to check, anyone who knew a
+      // phone number could register one against it.
       match /fcmTokens/{tokenId} {
         allow read: if false;
 
@@ -567,6 +899,13 @@ service cloud.firestore {
                       && sizeOk() && isString('text', 4000);
         allow update, delete: if false;
       }
+    }
+
+    // Server-side configuration the client must never see or set — the OTP
+    // pepper lives here. Denied to every client SDK in both directions; the
+    // Admin SDK inside a Cloud Function bypasses rules and reads it there.
+    match /serverConfig/{document} {
+      allow read, write: if false;
     }
 
     // ------------------------------------------------------- version gate

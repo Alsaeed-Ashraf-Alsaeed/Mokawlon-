@@ -25,6 +25,7 @@ import 'quotes/quote_summary_bar.dart';
 import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
 import 'quotes/quote_widgets.dart';
+import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
 
 /// The apply / review / approve loop on a service request.
@@ -66,6 +67,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   List<ServiceApplication> _applications = <ServiceApplication>[];
   ServiceApplication? _mine;
+
+  /// Contractor phone of the offer whose site visit is mid-write, so only that
+  /// one card shows a spinner.
+  String? _visitBusyFor;
   bool _loading = true;
   String? _error;
 
@@ -274,6 +279,79 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   // ------------------------------------------------------------------ customer
+
+  /// Proposes a new time for the site visit on [application].
+  ///
+  /// Works from either side: whoever taps is recorded as the proposer, and the
+  /// other side is the one asked to confirm.
+  Future<void> _proposeVisit(
+    ServiceApplication application,
+    DateTime at,
+  ) async {
+    await _writeVisit(
+      application,
+      status: SiteVisitStatus.proposed,
+      visitAt: at.toIso8601String(),
+      whenLabel: formatVisitMoment(at),
+      done: 'تم إرسال موعد المعاينة',
+    );
+  }
+
+  /// Answers a visit the other side proposed.
+  ///
+  /// Declining keeps the date on the document rather than clearing it: the
+  /// other side needs to see *which* time did not work before proposing
+  /// another one.
+  Future<void> _respondToVisit(
+    ServiceApplication application,
+    bool accepted,
+  ) async {
+    final DateTime? at = application.visitDateTime;
+    if (at == null) return;
+    await _writeVisit(
+      application,
+      status: accepted ? SiteVisitStatus.confirmed : SiteVisitStatus.declined,
+      visitAt: application.visitAt,
+      whenLabel: formatVisitMoment(at),
+      done: accepted ? 'تم تأكيد الموعد' : 'تم إبلاغ الطرف الآخر',
+    );
+  }
+
+  Future<void> _writeVisit(
+    ServiceApplication application, {
+    required SiteVisitStatus status,
+    required String visitAt,
+    required String whenLabel,
+    required String done,
+  }) async {
+    final UserModel? me = _usersCubit.currentUserModel;
+    if (me == null) return;
+
+    setState(() => _visitBusyFor = application.contractorPhone);
+    try {
+      await _usersCubit.setSiteVisitFromCubit(
+        askedService: widget.askedService,
+        application: application,
+        status: status,
+        visitAt: visitAt,
+        actorName: me.name,
+        whenLabel: whenLabel,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _visitBusyFor = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر حفظ موعد المعاينة، حاول مرة أخرى')),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _visitBusyFor = null);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(done)),
+    );
+  }
 
   Future<void> _approve(ServiceApplication application) async {
     final confirmed = await showDialog<bool>(
@@ -605,6 +683,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       SizedBox(height: 10.h),
                       CommissionNote(application: _mine!),
                     ],
+                    // The other half of the same arrangement the customer sees
+                    // on their copy of this offer.
+                    if (_mine!.isActionableAt(DateTime.now()))
+                      SiteVisitCard(
+                        application: _mine!,
+                        myPhone: userPhone ?? '',
+                        busy: _visitBusyFor == _mine!.contractorPhone,
+                        onPropose: (DateTime at) => _proposeVisit(_mine!, at),
+                        onRespond: (bool accepted) =>
+                            _respondToVisit(_mine!, accepted),
+                      ),
                   ],
                 ),
               ),
@@ -797,6 +886,18 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           Text(application.message,
               style: MyStyles.textsmall
                   .copyWith(color: Colors.black87, fontSize: 12.r)),
+          // Only on offers still worth arranging a visit for. A withdrawn or
+          // rejected offer is a record, and asking somebody to a site over one
+          // is a wasted morning for both of them.
+          if (application.isActionableAt(DateTime.now()))
+            SiteVisitCard(
+              application: application,
+              myPhone: userPhone ?? '',
+              busy: _visitBusyFor == application.contractorPhone,
+              onPropose: (DateTime at) => _proposeVisit(application, at),
+              onRespond: (bool accepted) =>
+                  _respondToVisit(application, accepted),
+            ),
           if (application.isApproved && application.hasPrice) ...[
             SizedBox(height: 8.h),
             CommissionNote(application: application),

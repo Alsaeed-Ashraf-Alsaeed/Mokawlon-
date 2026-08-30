@@ -12,6 +12,8 @@ import '../widgets/home/animations.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/project_plan/plan_widgets.dart';
 import '../widgets/quotes/quote_widgets.dart';
+import '../../data/models/service_application_model.dart';
+import '../widgets/quotes/site_visit_card.dart';
 import 'full_asked_service_page.dart';
 
 /// "عروضي" — every offer the signed-in contractor has filed, in one place.
@@ -548,6 +550,13 @@ class _OfferCard extends StatelessWidget {
             // The offer itself, rendered by the same widget the customer sees
             // it through, so a contractor is never guessing at what was sent.
             QuoteLine(application: application),
+            // A visit that has been agreed is a commitment in this
+            // contractor's diary, so the list of their offers is where it has
+            // to be visible — not only inside the project it was arranged on.
+            if (application.hasVisit) ...<Widget>[
+              SizedBox(height: 9.h),
+              _visitLine(application),
+            ],
             if (onWithdraw != null) ...<Widget>[
               SizedBox(height: 10.h),
               Align(
@@ -567,6 +576,38 @@ class _OfferCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  /// One line for the site visit, in the state it is actually in.
+  Widget _visitLine(ServiceApplication application) {
+    final bool confirmed =
+        application.visitStatus == SiteVisitStatus.confirmed;
+    final Color colour =
+        confirmed ? AppTheme.accent : AppTheme.textSecondary;
+
+    return Row(
+      children: <Widget>[
+        Icon(
+          confirmed ? Icons.event_available_outlined : Icons.event_outlined,
+          size: 14.r,
+          color: colour,
+        ),
+        SizedBox(width: 5.w),
+        Expanded(
+          child: Text(
+            '${confirmed ? 'معاينة' : application.visitStatus.label}: '
+            '${formatVisitMoment(application.visitDateTime!)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.r,
+              fontWeight: confirmed ? FontWeight.bold : FontWeight.normal,
+              color: colour,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

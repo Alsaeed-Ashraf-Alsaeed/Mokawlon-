@@ -82,7 +82,8 @@ class Session {
   /// against a WhatsApp code, so the user has to log in once more. This is how
   /// the app knows to ask.
   ///
-  /// Deliberately inert until the rules require auth — see [migrationRequired].
+  /// Acted on ahead of the rules, not alongside them — see
+  /// [migrationRequired] for why that ordering is the whole point.
   static bool needsReauth(String? storedPhone) {
     if (storedPhone == null || storedPhone.isEmpty) return false;
     if (storedPhone == 'guest') return false;

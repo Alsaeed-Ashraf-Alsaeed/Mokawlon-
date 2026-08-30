@@ -234,76 +234,85 @@ class FullGoodPage extends StatelessWidget {
   }
 
   Widget _detailsCard() {
-    return Container(
-      // Negative, to close the gap the title sheet's upward shift opens under
-      // it: `transform` moves the paint, not the layout, so the space the
-      // sheet used to occupy is still reserved below it.
-      margin: EdgeInsets.fromLTRB(14.w, -10.h, 14.w, 0),
-      padding: EdgeInsets.all(16.r),
-      decoration: AppTheme.cardDecoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: EdgeInsets.all(6.r),
-                decoration: BoxDecoration(
-                  color: AppTheme.tint.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(9.r),
-                ),
-                child:
-                    Icon(Icons.info_outline, size: 15.r, color: AppTheme.accent),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: Text(
-                  'التفاصيل',
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
+    // Lifted, to close the gap the title sheet's upward shift opens under it:
+    // that sheet is moved by `transform`, which relocates the paint and not
+    // the layout, so the space it used to occupy is still reserved below it.
+    //
+    // This was `margin: EdgeInsets.fromLTRB(14.w, -10.h, 14.w, 0)`, and a
+    // negative margin is one of the few things `Container` refuses outright —
+    // `'margin == null || margin.isNonNegative': is not true`. It threw while
+    // *building*, so it was not a cosmetic slip: every product in the
+    // marketplace opened onto the red error screen instead of its own page.
+    return Transform.translate(
+      offset: Offset(0, -10.h),
+      child: Container(
+        margin: EdgeInsets.symmetric(horizontal: 14.w),
+        padding: EdgeInsets.all(16.r),
+        decoration: AppTheme.cardDecoration,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: EdgeInsets.all(6.r),
+                  decoration: BoxDecoration(
+                    color: AppTheme.tint.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(9.r),
                   ),
+                  child: Icon(Icons.info_outline,
+                      size: 15.r, color: AppTheme.accent),
+                ),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: Text(
+                    'التفاصيل',
+                    style: TextStyle(
+                      fontSize: 14.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: 14.h),
+            _detailRow(Icons.person_outline, 'البائع', good.user),
+            if ((good.location ?? '').isNotEmpty)
+              _detailRow(Icons.place_outlined, 'المكان', good.location!),
+            _detailRow(
+              Icons.event_outlined,
+              'التاريخ',
+              good.date.length >= 16 ? good.date.substring(0, 16) : good.date,
+            ),
+            if (good.comment.trim().isNotEmpty) ...[
+              Divider(height: 22.h, color: AppTheme.divider),
+              // Named. Unlabelled, the seller's own paragraph read as a stray
+              // line of text hanging off the bottom of the fact rows.
+              Text(
+                'وصف البائع',
+                textAlign: TextAlign.right,
+                textDirection: TextDirection.rtl,
+                style: TextStyle(
+                  fontSize: 12.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+              SizedBox(height: 6.h),
+              Text(
+                good.comment,
+                textAlign: TextAlign.right,
+                textDirection: TextDirection.rtl,
+                style: TextStyle(
+                  fontSize: 14.r,
+                  color: Colors.black87,
+                  height: 1.6,
                 ),
               ),
             ],
-          ),
-          SizedBox(height: 14.h),
-          _detailRow(Icons.person_outline, 'البائع', good.user),
-          if ((good.location ?? '').isNotEmpty)
-            _detailRow(Icons.place_outlined, 'المكان', good.location!),
-          _detailRow(
-            Icons.event_outlined,
-            'التاريخ',
-            good.date.length >= 16 ? good.date.substring(0, 16) : good.date,
-          ),
-          if (good.comment.trim().isNotEmpty) ...[
-            Divider(height: 22.h, color: AppTheme.divider),
-            // Named. Unlabelled, the seller's own paragraph read as a stray
-            // line of text hanging off the bottom of the fact rows.
-            Text(
-              'وصف البائع',
-              textAlign: TextAlign.right,
-              textDirection: TextDirection.rtl,
-              style: TextStyle(
-                fontSize: 12.r,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-            SizedBox(height: 6.h),
-            Text(
-              good.comment,
-              textAlign: TextAlign.right,
-              textDirection: TextDirection.rtl,
-              style: TextStyle(
-                fontSize: 14.r,
-                color: Colors.black87,
-                height: 1.6,
-              ),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -337,7 +346,6 @@ class FullGoodPage extends StatelessWidget {
       ),
     );
   }
-
 }
 
 /// The pinned contact actions, and the notification they raise.
@@ -454,67 +462,67 @@ class _GoodContactBarState extends State<_GoodContactBar> {
       child: !good.isAvailable
           ? _soldNotice(context)
           : Row(
-        children: [
-          Expanded(
-            child: SizedBox(
-              height: 48.h,
-              child: OutlinedButton.icon(
-                onPressed: () => _contact(
-                  Uri.parse('tel:${good.phone}'),
-                  'تعذر فتح تطبيق الهاتف على هذا الجهاز',
-                ),
-                icon: Icon(Icons.phone, size: 18.r, color: MyStyles.c2),
-                label: Text(
-                  'اتصال',
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    color: MyStyles.c2,
-                    fontWeight: FontWeight.bold,
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 48.h,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _contact(
+                        Uri.parse('tel:${good.phone}'),
+                        'تعذر فتح تطبيق الهاتف على هذا الجهاز',
+                      ),
+                      icon: Icon(Icons.phone, size: 18.r, color: MyStyles.c2),
+                      label: Text(
+                        'اتصال',
+                        style: TextStyle(
+                          fontSize: 14.r,
+                          color: MyStyles.c2,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: MyStyles.c2),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: MyStyles.c2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.r),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: SizedBox(
+                    height: 48.h,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _contact(
+                        whatsAppUri(
+                          phone: good.phone,
+                          message:
+                              'مرحبا، أتواصل معك بخصوص ${good.name} عبر منصة مقاولون',
+                        ),
+                        'تعذر فتح الواتساب على هذا الجهاز',
+                      ),
+                      icon: Icon(Icons.chat, size: 18.r, color: Colors.white),
+                      label: Text(
+                        'واتساب',
+                        style: TextStyle(
+                          fontSize: 14.r,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        elevation: 0,
+                        backgroundColor: MyStyles.c2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ),
-          SizedBox(width: 10.w),
-          Expanded(
-            child: SizedBox(
-              height: 48.h,
-              child: ElevatedButton.icon(
-                onPressed: () => _contact(
-                  whatsAppUri(
-                    phone: good.phone,
-                    message:
-                        'مرحبا، أتواصل معك بخصوص ${good.name} عبر منصة مقاولون',
-                  ),
-                  'تعذر فتح الواتساب على هذا الجهاز',
-                ),
-                icon: Icon(Icons.chat, size: 18.r, color: Colors.white),
-                label: Text(
-                  'واتساب',
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  elevation: 0,
-                  backgroundColor: MyStyles.c2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.r),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

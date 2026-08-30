@@ -29,6 +29,7 @@ import '../../data.dart';
 
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
+import '../../data/models/hire_record.dart';
 import '../../data/models/rate__model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -953,6 +954,9 @@ class UsersCubit extends Cubit<UserStates> {
     // time a contractor fixes a typo in their message would train the customer
     // to ignore the notification that matters.
     if (isNew) {
+      unawaited(_recordResponseTime(askedService: askedService, me: me));
+    }
+    if (isNew) {
       await _notify(
         recipient: askedService.customerPhone,
         event: NotificationEvents.applicationFiled(
@@ -963,6 +967,42 @@ class UsersCubit extends Cubit<UserStates> {
           price: safePrice,
         ),
       );
+    }
+  }
+
+  /// Folds the time this contractor took to answer [askedService] into their
+  /// public "يرد عادةً خلال ..." average.
+  ///
+  /// Only on a *first* offer, so editing a quote a week later cannot rewrite
+  /// how fast it was filed.
+  ///
+  /// Answers older than a fortnight are dropped rather than counted. A
+  /// contractor scrolling back through the archive and quoting a two-month-old
+  /// project is not being slow, and one such entry would drag an otherwise
+  /// honest average past the point where the badge means anything. Fire and
+  /// forget: a statistic must never be able to fail the offer it describes.
+  Future<void> _recordResponseTime({
+    required AskedService askedService,
+    required UserModel me,
+  }) async {
+    try {
+      final DateTime? published = DateTime.tryParse(askedService.date);
+      if (published == null) return;
+
+      final int minutes = DateTime.now().difference(published).inMinutes;
+      if (minutes < 0 || minutes > 14 * 24 * 60) return;
+
+      await usersFirestore.recordQuoteResponseTime(
+        contractorPhone: me.phone,
+        minutes: minutes,
+      );
+
+      // Mirrored onto the model in hand so the contractor's own profile shows
+      // the new average without a re-read.
+      me.quoteResponses++;
+      me.quoteResponseMinutes += minutes;
+    } catch (e, s) {
+      _logError('_recordResponseTime', e, s);
     }
   }
 
@@ -1179,11 +1219,16 @@ class UsersCubit extends Cubit<UserStates> {
   }
 
   Future<List<ServiceApplication>> loadAskedServiceApplications(
-      AskedService askedService) {
-    return usersFirestore.fetchAskedServiceApplications(
+      AskedService askedService) async {
+    final List<ServiceApplication> applications =
+        await usersFirestore.fetchAskedServiceApplications(
       customerPhone: askedService.customerPhone,
       serviceDate: askedService.date,
     );
+    // Unawaited: the list is what the caller is waiting for, and the index
+    // catching up must not hold the screen.
+    unawaited(_backfillHires(askedService, applications));
+    return applications;
   }
 
   /// The signed-in contractor's own application on [askedService], or `null`.
@@ -1195,6 +1240,155 @@ class UsersCubit extends Cubit<UserStates> {
       serviceDate: askedService.date,
       contractorPhone: phone,
     );
+  }
+
+  /// Proposes, confirms or declines the site visit on one offer, and tells the
+  /// other side.
+  ///
+  /// [actorName] is passed in rather than read off `currentUserModel`, because
+  /// this is called from both sides of the deal and each screen already knows
+  /// which name belongs on the notification.
+  Future<void> setSiteVisitFromCubit({
+    required AskedService askedService,
+    required ServiceApplication application,
+    required SiteVisitStatus status,
+    required String visitAt,
+    required String actorName,
+    required String whenLabel,
+  }) async {
+    final String me = phone;
+    if (me.isEmpty) {
+      throw StateError('Arranging a site visit requires a signed-in user.');
+    }
+
+    // A proposal is owned by whoever made it; confirming and declining answer
+    // an existing one and must leave that ownership alone, or the two sides
+    // swap roles and each waits on the other.
+    final String proposedBy = status == SiteVisitStatus.proposed
+        ? me
+        : application.visitProposedBy;
+
+    await usersFirestore.setSiteVisit(
+      customerPhone: askedService.customerPhone,
+      serviceDate: askedService.date,
+      contractorPhone: application.contractorPhone,
+      visitAt: visitAt,
+      status: status,
+      proposedBy: proposedBy,
+    );
+
+    // Only after the write lands.
+    application.visitAt = visitAt;
+    application.visitStatus = status;
+    application.visitProposedBy = proposedBy;
+
+    // The other party to this offer, whichever side we are.
+    final String recipient = me == askedService.customerPhone
+        ? application.contractorPhone
+        : askedService.customerPhone;
+    if (recipient.isEmpty || recipient == me) return;
+
+    NotificationEvent? event;
+    switch (status) {
+      case SiteVisitStatus.proposed:
+        event = NotificationEvents.siteVisitProposed(
+          proposerName: actorName,
+          proposerPhone: me,
+          customerPhone: askedService.customerPhone,
+          serviceDate: askedService.date,
+          whenLabel: whenLabel,
+        );
+        break;
+      case SiteVisitStatus.confirmed:
+        event = NotificationEvents.siteVisitConfirmed(
+          confirmerName: actorName,
+          confirmerPhone: me,
+          customerPhone: askedService.customerPhone,
+          serviceDate: askedService.date,
+          whenLabel: whenLabel,
+        );
+        break;
+      case SiteVisitStatus.declined:
+        event = NotificationEvents.siteVisitDeclined(
+          declinerName: actorName,
+          declinerPhone: me,
+          customerPhone: askedService.customerPhone,
+          serviceDate: askedService.date,
+        );
+        break;
+      case SiteVisitStatus.none:
+        // Clearing a visit is a correction, not news. Same rule as moving an
+        // application back to pending below.
+        break;
+    }
+    if (event == null) return;
+
+    // Fire and forget, and [_notify] swallows its own failures: the visit is
+    // already arranged on the server, and a push that does not go out must not
+    // report the arrangement itself as failed.
+    unawaited(_notify(recipient: recipient, event: event));
+  }
+
+  /// Writes the hire index entry for one approved offer.
+  ///
+  /// Swallows its own failure. The approval itself has already landed, and
+  /// taking the whole accept flow down over an index would be the wrong trade —
+  /// the entry is rebuilt the next time the owner opens the project, by
+  /// [_backfillHires].
+  Future<void> _recordHire({
+    required AskedService askedService,
+    required ServiceApplication application,
+  }) async {
+    try {
+      await usersFirestore.recordHire(
+        customerPhone: askedService.customerPhone,
+        hire: HireRecord(
+          contractorPhone: application.contractorPhone,
+          serviceDate: askedService.date,
+          contractorName: application.contractorName,
+          projectSummary: _excerpt(askedService.serviceDetails),
+          hiredAt: DateTime.now().toString(),
+        ),
+      );
+    } catch (e, s) {
+      _logError('_recordHire', e, s);
+    }
+  }
+
+  /// Rebuilds hire records for offers approved before this index existed.
+  ///
+  /// Runs only for the owner of the project, only when an approved offer is
+  /// actually there, and costs one write the first time — after which the
+  /// merge is a no-op write of identical data. Without it every customer who
+  /// hired somebody before this shipped would be refused the review they have
+  /// earned, with no way to earn it again short of hiring twice.
+  Future<void> _backfillHires(
+    AskedService askedService,
+    List<ServiceApplication> applications,
+  ) async {
+    if (phone.isEmpty || phone != askedService.customerPhone) return;
+    for (final ServiceApplication application in applications) {
+      if (!application.isApproved) continue;
+      await _recordHire(askedService: askedService, application: application);
+    }
+  }
+
+  /// Whether the signed-in customer has hired [contractorPhone], and for which
+  /// project. `null` when they have not.
+  Future<HireRecord?> loadHire(String contractorPhone) async {
+    final String me = phone;
+    if (me.isEmpty || contractorPhone.isEmpty || contractorPhone == me) {
+      return null;
+    }
+    try {
+      return await usersFirestore.fetchHire(
+        customerPhone: me,
+        contractorPhone: contractorPhone,
+      );
+    } catch (e, s) {
+      _logError('loadHire', e, s);
+      return null;
+    }
   }
 
   Future<void> setApplicationStatusFromCubit({
@@ -1210,6 +1404,14 @@ class UsersCubit extends Cubit<UserStates> {
     );
     // Only after the write lands.
     application.status = status;
+
+    // Accepting an offer is what earns the right to review this contractor, so
+    // it is also what writes the record that proves it. Awaited rather than
+    // fired and forgotten: a hire nobody recorded is a review the customer
+    // will later be refused for no visible reason.
+    if (status == ServiceApplicationStatus.approved) {
+      await _recordHire(askedService: askedService, application: application);
+    }
 
     // A decision on somebody's application is the single most awaited event in
     // this app — the contractor has no other way to learn it happened, because
@@ -1344,28 +1546,33 @@ class UsersCubit extends Cubit<UserStates> {
         workerPhone: workerToBeRated.phone, rateModel: rateModel);
   }
 
-  /// Rates a contractor by phone, with no user document in hand.
+  /// The contractor's public reply to one review on their own profile.
   ///
-  /// What the completion prompt on a finished payment plan calls: it knows the
-  /// contractor's phone and nothing else, and fetching their whole profile just
-  /// to pass `.phone` back down would be a read spent on nothing.
-  Future<void> rateContractorFromCubit({
-    required String contractorPhone,
-    required double rate,
+  /// Guarded here rather than only in the sheet: a reply is written onto the
+  /// replier's *own* user document, and the only person who may answer a review
+  /// of a contractor is that contractor.
+  Future<void> replyToRatingFromCubit({
+    required String raterPhone,
+    required String ratingDate,
+    required String reply,
   }) async {
     final String me = phone;
     if (me.isEmpty) {
-      throw StateError('Rating requires a signed-in user.');
+      throw StateError('Replying to a review requires a signed-in user.');
     }
-    await usersFirestore.addRating(
-      workerPhone: contractorPhone,
-      rateModel: RateModel(
-        rateAdderPhone: me,
-        date: DateTime.now().toString(),
-        rate: rate,
-      ),
+    await usersFirestore.replyToRating(
+      workerPhone: me,
+      raterPhone: raterPhone,
+      ratingDate: ratingDate,
+      reply: reply,
     );
   }
+
+  // `rateContractorFromCubit` used to sit here: rate any contractor by phone,
+  // no hire checked, no project named. Nothing called it — the payment plan
+  // builds its own [RateModel] and injects it — so it was an unguarded way into
+  // the ratings array kept alive by nothing but its doc comment. Deleted
+  // alongside the gate it would have walked straight around.
 
   // ===========================================================================
   // "منتجاتي" — the seller's own listings.

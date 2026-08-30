@@ -4,16 +4,22 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/company_model.dart';
 import '../../styles/app_theme.dart';
 import 'request/save_contractor_button.dart';
+import 'request/response_badge.dart';
 import 'request/verified_badge.dart';
 import 'home/animations.dart';
 import 'home/remote_image.dart';
 
 /// One contractor, in a list or a carousel.
 ///
-/// Shared by the contractors list, the top-rated carousel and the ratings
-/// page, which each had their own hand-built card before — three different
-/// looks for the same thing, all of them dark green slabs printing the
-/// contractor's phone number straight into a scrollable list.
+/// Shared by the contractors list, the ratings page and the saved shortlist,
+/// which each had their own hand-built card before — three different looks for
+/// the same thing, all of them dark green slabs printing the contractor's
+/// phone number straight into a scrollable list.
+///
+/// This is a *list row*, and only that. The home feed's "الأفضل تَقْيِيمَا"
+/// carousel used to borrow it at `width: 250` and got a row squeezed to a
+/// third of the space it needs; it has its own poster-shaped card now, in
+/// `home/rated_workers_carousel.dart`.
 ///
 /// Shows what someone actually chooses on: name, whether it is a company, the
 /// rating, the city, and the trades they work in. Contact lives on the profile
@@ -23,14 +29,10 @@ class ContractorCard extends StatelessWidget {
     Key? key,
     required this.worker,
     required this.onTap,
-    this.width,
   }) : super(key: key);
 
   final UserModel worker;
   final VoidCallback onTap;
-
-  /// Set for the horizontal carousel on the home feed.
-  final double? width;
 
   /// `stars` is free text and `commulativeRating` may be absent on older
   /// documents, so both are parsed defensively and an unrated contractor is
@@ -83,7 +85,6 @@ class ContractorCard extends StatelessWidget {
     return PressableCard(
       onTap: onTap,
       child: Container(
-        width: width,
         padding: EdgeInsets.all(14.r),
         decoration: AppTheme.cardDecoration,
         child: Column(
@@ -182,18 +183,25 @@ class ContractorCard extends StatelessWidget {
               SizedBox(height: 10.h),
               _services(),
             ],
-            if (worker.jobsDone.isNotEmpty) ...[
+            if (worker.jobsDone.isNotEmpty ||
+                worker.responseLabel != null) ...[
               SizedBox(height: 8.h),
               Row(
                 mainAxisAlignment: MainAxisAlignment.start,
                 children: [
-                  Icon(Icons.done_all, size: 13.r, color: AppTheme.accent),
-                  SizedBox(width: 4.w),
-                  Text(
-                    '${worker.jobsDone.length} عمل منجز',
-                    style: TextStyle(
-                        fontSize: 11.r, color: AppTheme.textSecondary),
-                  ),
+                  if (worker.jobsDone.isNotEmpty) ...[
+                    Icon(Icons.done_all, size: 13.r, color: AppTheme.accent),
+                    SizedBox(width: 4.w),
+                    Text(
+                      '${worker.jobsDone.length} عمل منجز',
+                      style: TextStyle(
+                          fontSize: 11.r, color: AppTheme.textSecondary),
+                    ),
+                    SizedBox(width: 10.w),
+                  ],
+                  // How fast they answer, beside how much they have finished:
+                  // the two facts a customer weighs before ringing anybody.
+                  Flexible(child: ResponseBadge(user: worker, compact: true)),
                 ],
               ),
             ],

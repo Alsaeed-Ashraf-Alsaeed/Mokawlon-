@@ -317,6 +317,64 @@ class NotificationEvents {
     );
   }
 
+  /// Somebody proposed a site visit on an offer. → the other side.
+  ///
+  /// Worth a push on its own. A proposed visit is a question with a date on it,
+  /// and one that goes unanswered until the other party happens to reopen the
+  /// project is a visit that does not happen.
+  static NotificationEvent siteVisitProposed({
+    required String proposerName,
+    required String proposerPhone,
+    required String customerPhone,
+    required String serviceDate,
+    required String whenLabel,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.applicationUpdate,
+      title: 'طلب معاينة للموقع',
+      body: '${_name(proposerName)} يقترح معاينة الموقع $whenLabel',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: proposerPhone,
+    );
+  }
+
+  /// The other side confirmed the proposed visit. → whoever proposed it.
+  static NotificationEvent siteVisitConfirmed({
+    required String confirmerName,
+    required String confirmerPhone,
+    required String customerPhone,
+    required String serviceDate,
+    required String whenLabel,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.applicationUpdate,
+      title: 'تم تأكيد موعد المعاينة',
+      body: 'أكد ${_name(confirmerName)} معاينة الموقع $whenLabel',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: confirmerPhone,
+    );
+  }
+
+  /// The other side could not make the proposed time. → whoever proposed it.
+  static NotificationEvent siteVisitDeclined({
+    required String declinerName,
+    required String declinerPhone,
+    required String customerPhone,
+    required String serviceDate,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.applicationUpdate,
+      title: 'تعذر موعد المعاينة',
+      body: 'اعتذر ${_name(declinerName)} عن موعد المعاينة المقترح، '
+          'يمكنكما الاتفاق على موعد آخر',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: declinerPhone,
+    );
+  }
+
   /// The customer closed or reopened a request. → everyone who applied to it.
   static NotificationEvent requestOpenChanged({
     required String customerName,

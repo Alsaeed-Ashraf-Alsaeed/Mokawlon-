@@ -6,6 +6,19 @@ before pressing "Submit for Review".
 
 App: **مقاولون (Mokawlon)** · bundle id `com.mokawlon78.mokawlon` · team `93R4RNFHX5`
 
+**Start here:** [`APPLE_DEPLOY.md`](APPLE_DEPLOY.md) — the ordered runbook of
+what is left to do, with the paste-ready values and the commands. This file and
+the two below are the references it points into.
+
+**The other two submission documents:**
+
+* [`APNS_SETUP.md`](APNS_SETUP.md) — turning on push. Do it **first**: enabling
+  the capability invalidates provisioning profiles, so doing it after archiving
+  means archiving twice.
+* [`APP_STORE_CONNECT.md`](APP_STORE_CONNECT.md) — every App Store Connect
+  field with what to put in it, the screenshot rules, and the archive and
+  upload procedure.
+
 ---
 
 ## 1. App Review Information → Notes
@@ -210,11 +223,13 @@ access to the Apple Developer account and the Firebase console.
 - [x] ~~**Re-enable Firebase Storage billing.**~~ Confirmed active: a missing
       object under `images/` answers 404, not the 402 a closed billing account
       returns. Images load.
-- [ ] **Confirm a real code arrives through the app** (the gateway itself is
-      verified working — see below).
+- [x] ~~**Confirm a real code arrives through the app.**~~ Done, end to end.
+      `POST /requestOtp` for a real number answered
+      `{"success":true,"expiresInSeconds":300}` and the code was received on the
+      handset. Sign-up works.
 
-      `OTP_PROVIDER` is `appsenders`, and those credentials are good. Verified
-      by posting directly to the gateway with the values held in Secret
+      `OTP_PROVIDER` is `appsenders`, and those credentials are good. Also
+      verified by posting directly to the gateway with the values held in Secret
       Manager: `HTTP 200 {"message_status":"Success"}`, delivered from
       966559020008. Both `+393802027466` and `393802027466` succeed, so the
       leading `+` is not significant.
@@ -266,10 +281,33 @@ access to the Apple Developer account and the Firebase console.
       sent solely from the Cloud Functions. **The old key must still be revoked
       in the Firebase console** — it shipped in released APKs and anyone who
       extracted it can still use it until it is rotated.
-- [ ] **Set up moderator triage for the `reports` collection.** The app writes
-      reports; nothing reads them yet. The 24-hour commitment stated in the
-      report form and in the review notes above has to be real — Apple has
-      rejected apps for promising a response time with no process behind it.
+- [x] ~~**Set up moderator triage for the `reports` collection.**~~ Half done,
+      and the half that was missing is the automatic half.
+
+      `onContentReportCreated` is deployed: filing a report now pushes to every
+      phone in `MODERATOR_PHONES`, carrying the reason, the content summary and
+      the report id. Verified end to end — a test report produced
+      `onContentReportCreated { reportId: 'bcBj1S77AOgIMnWzG6IO', kind: 'good',
+      reason: 'prohibitedGoods', delivered: 1 }`. Moderators already hold the
+      delete controls on listings and requests inside the app, so nothing else
+      is needed to act on one.
+
+      **`delivered: 1`, not 2** — only one of the two moderator numbers has a
+      push token on file. The other must sign in on a device and allow
+      notifications, or half the alerts land nowhere. Re-check after any change
+      with `firebase functions:log --only onContentReportCreated`; a
+      `delivered: 0` line means the doorbell is broken and the Firebase console
+      is the only remaining route.
+
+      **Still human:** somebody has to act within the 24 hours the report form
+      promises. The trigger removes the need to remember to look; it does not
+      review anything.
+
+      Two housekeeping notes. `MODERATOR_PHONES` in `functions/index.js` must be
+      kept in step with `Moderators.phones` in `lib/data.dart` — same list, two
+      runtimes, no shared source. And the test report above is still in the
+      collection: `firestore.rules` denies client deletes, so it can only be
+      removed from the Firebase console.
 - [ ] **Publish a support page** carrying developer contact information, and
       set it as the app's Support URL.
 - [ ] Upload a signed archive and confirm the build validates.

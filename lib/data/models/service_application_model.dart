@@ -29,6 +29,48 @@ ServiceApplicationStatus _statusFrom(dynamic value) {
   return ServiceApplicationStatus.pending;
 }
 
+/// Where a site visit between these two stands.
+///
+/// A quote of `0` on this document already means "بعد معاينة الموقع" — the
+/// contractor cannot price a villa from a paragraph, so they say they need to
+/// see it. Until now the app said that and stopped: arranging the visit fell
+/// out of the product into a phone call, and the one step between a quote and a
+/// deal was the only step with no record either side could point at.
+///
+/// Either side may propose. The other confirms or declines, and whoever
+/// proposed may propose again — which is what a rescheduled visit actually is.
+///
+/// Persisted by `.name`, and an unrecognised value degrades to [none], so a
+/// build shipped before this existed simply shows no visit rather than
+/// misreading one.
+enum SiteVisitStatus {
+  none,
+  proposed,
+  confirmed,
+  declined;
+
+  String get label {
+    switch (this) {
+      case SiteVisitStatus.none:
+        return 'لم تُحدد معاينة';
+      case SiteVisitStatus.proposed:
+        return 'بانتظار التأكيد';
+      case SiteVisitStatus.confirmed:
+        return 'موعد مؤكد';
+      case SiteVisitStatus.declined:
+        return 'تم الاعتذار عن الموعد';
+    }
+  }
+}
+
+SiteVisitStatus _visitStatusFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final SiteVisitStatus status in SiteVisitStatus.values) {
+    if (status.name == raw) return status;
+  }
+  return SiteVisitStatus.none;
+}
+
 /// Who pays for the materials, which in Saudi contracting is the single fact
 /// that decides whether two prices are even comparable.
 ///
@@ -129,6 +171,9 @@ class ServiceApplication {
     this.projectSummary = '',
     this.projectLocation = '',
     this.customerName = '',
+    this.visitAt = '',
+    this.visitStatus = SiteVisitStatus.none,
+    this.visitProposedBy = '',
   });
 
   final String contractorPhone;
@@ -195,6 +240,52 @@ class ServiceApplication {
 
   /// The customer who posted the request.
   final String customerName;
+
+  // ------------------------------------------------------------- site visit
+  //
+  // Kept on the offer rather than in a subcollection of its own, for the same
+  // reason the quote is: the screens that need it — the customer's offer list
+  // and the contractor's "عروضي" — already read this document, so a visit
+  // costs zero extra reads and cannot get out of step with the offer it
+  // belongs to. There is at most one live visit per (project, contractor),
+  // which is what makes one set of fields enough.
+
+  /// When the visit is (or is proposed) for, as an ISO-8601 string like every
+  /// other timestamp in this app. Empty when no visit has been proposed.
+  ///
+  /// Mutable, like [status] and for the same reason: the cubit writes the
+  /// server first and mirrors onto the object the list is already holding, so
+  /// the card updates without re-reading every offer on the project.
+  String visitAt;
+
+  SiteVisitStatus visitStatus;
+
+  /// Phone of whoever proposed the current [visitAt]. Empty on legacy offers.
+  ///
+  /// This is what decides which of the two sides is shown "بانتظار الرد" and
+  /// which is shown the accept/decline pair — without it, both sides would be
+  /// asked to confirm their own proposal.
+  String visitProposedBy;
+
+  /// The proposed or agreed moment, or `null` when there is no visit or the
+  /// stored value will not parse.
+  DateTime? get visitDateTime =>
+      visitAt.isEmpty ? null : DateTime.tryParse(visitAt);
+
+  bool get hasVisit =>
+      visitStatus != SiteVisitStatus.none && visitDateTime != null;
+
+  /// Whether the agreed visit is still ahead of [now].
+  bool get visitIsUpcoming {
+    final DateTime? at = visitDateTime;
+    return at != null && at.isAfter(DateTime.now());
+  }
+
+  /// Whether [phone] is the side waiting on the *other* one to answer.
+  bool awaitingReplyFrom(String phone) =>
+      visitStatus == SiteVisitStatus.proposed &&
+      visitProposedBy.isNotEmpty &&
+      visitProposedBy != phone;
 
   bool get isPending => status == ServiceApplicationStatus.pending;
   bool get isApproved => status == ServiceApplicationStatus.approved;
@@ -277,6 +368,9 @@ class ServiceApplication {
         'projectSummary': projectSummary,
         'projectLocation': projectLocation,
         'customerName': customerName,
+        'visitAt': visitAt,
+        'visitStatus': visitStatus.name,
+        'visitProposedBy': visitProposedBy,
       };
 
   /// Tolerates missing and wrong-typed fields — one malformed application must
@@ -308,6 +402,9 @@ class ServiceApplication {
       projectSummary: asString(json['projectSummary']),
       projectLocation: asString(json['projectLocation']),
       customerName: asString(json['customerName']),
+      visitAt: asString(json['visitAt']),
+      visitStatus: _visitStatusFrom(json['visitStatus']),
+      visitProposedBy: asString(json['visitProposedBy']),
     );
   }
 }

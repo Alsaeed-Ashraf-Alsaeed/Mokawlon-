@@ -33,16 +33,112 @@
  * not exist, or it exists and is not active.
  */
 
-const {defineSecret, defineString} = require('firebase-functions/params');
+const {defineSecret} = require('firebase-functions/params');
 
+/// The only Wathq value that lives in Secret Manager.
+///
+/// **The API key must never go in Firestore.** This app has no Firebase Auth,
+/// so large parts of that database are world-readable by design — a key stored
+/// there is a published key. Everything else about Wathq is ordinary
+/// configuration and lives in `config/wathq`, where it can be corrected in the
+/// console without a redeploy.
 const WATHQ_API_KEY = defineSecret('WATHQ_API_KEY');
-const WATHQ_BASE_URL = defineString('WATHQ_BASE_URL',
-  {default: 'https://api.wathq.sa'});
-const WATHQ_CR_PATH = defineString('WATHQ_CR_PATH',
-  {default: '/v5/commercialregistration/info'});
 
 /// Bounded so a hung dependency cannot hold a Cloud Function open.
 const TIMEOUT_MS = 8000;
+
+/// Where the non-secret settings live, and what they are before anybody edits
+/// them.
+///
+/// Seeded into Firestore on first use so the document exists and is editable
+/// the moment the project is deployed — rather than appearing only after
+/// somebody has already tried a lookup and had it fail.
+///
+/// Every value here is a **best guess**: Wathq's technical documentation sits
+/// behind a login this project has no account for. Putting them in Firestore
+/// rather than in code is the whole point — when the real documentation is to
+/// hand, correcting the path or a field name is an edit in the Firebase
+/// console, with no deploy and no code change.
+/// Deliberately **not** under `config/`. That collection is world-readable on
+/// purpose — it carries the minimum supported build, which even an outdated
+/// client must be able to read in order to learn it is outdated. Firestore ORs
+/// overlapping rules, so anything placed there inherits that public read.
+///
+/// These settings are the opposite: a writable endpoint would let somebody
+/// point the verification trigger at a server they control and have it confirm
+/// every submission. They live in a collection that is closed both ways.
+const CONFIG_DOC = 'serverConfig/wathq';
+
+const DEFAULT_CONFIG = {
+  baseUrl: 'https://api.wathq.sa',
+  crPath: '/v5/commercialregistration/info',
+  /// Header the key is sent in. Wathq's own materials call it `apiKey`; if a
+  /// contract uses a bearer token instead, set this to `Authorization` and
+  /// `authPrefix` to `Bearer `.
+  authHeader: 'apiKey',
+  authPrefix: '',
+  /// Candidate paths for the trade name, tried in order. The response shape is
+  /// unconfirmed, so this is a list rather than a single path.
+  namePaths: [
+    'crName', 'name', 'entityName',
+    'data.crName', 'data.name', 'commercialRegistration.name',
+  ],
+  /// Candidate paths for the registration status.
+  statusPaths: [
+    'status.name', 'status', 'crStatus', 'isActive',
+    'data.status.name', 'data.status',
+  ],
+  /// Status values that mean "this registration is live".
+  activeWords: ['نشط', 'قائم', 'سارية', 'ساري', 'active', 'valid'],
+  /// Master switch, independent of the key. Lets registry checking be turned
+  /// off in the console during an incident without touching the secret.
+  enabled: true,
+};
+
+/// Read fresh on every submission, deliberately **not** cached.
+///
+/// It was cached for five minutes per warm instance, on the reasoning that
+/// settings change twice a year and a read per submission is waste. That
+/// reasoning was wrong in the way that matters: `enabled` is an emergency
+/// switch, and a cache means turning it off in the console takes up to five
+/// minutes to bite — while the thing being switched off may be awarding badges
+/// incorrectly. The emulator test caught it doing exactly that.
+///
+/// The cost of the fix is one document read per verification submission, which
+/// happens once per contractor for the life of their account. That is orders of
+/// magnitude rarer than anything else in this app that reads Firestore.
+///
+/// Never throws and never blocks a decision: if Firestore is unreachable the
+/// built-in defaults are used, which is what the code would have done with no
+/// Firestore involved at all.
+async function loadConfig(db) {
+  let config;
+  try {
+    const ref = db.doc(CONFIG_DOC);
+    const snap = await ref.get();
+
+    if (!snap.exists) {
+      // Self-seeding: the document appears the first time the function runs, so
+      // it is there to edit before anybody needs to edit it.
+      await ref.set({
+        ...DEFAULT_CONFIG,
+        note: 'إعدادات واثق. المفتاح نفسه في Secret Manager وليس هنا.',
+        seededAt: new Date().toISOString(),
+      });
+      config = {...DEFAULT_CONFIG};
+    } else {
+      // Merged over the defaults, so a partially-filled document cannot leave a
+      // field undefined.
+      config = {...DEFAULT_CONFIG, ...(snap.data() || {})};
+    }
+  } catch (err) {
+    console.error('wathq loadConfig failed, using defaults',
+      {detail: err.message});
+    config = {...DEFAULT_CONFIG};
+  }
+
+  return config;
+}
 
 /// Outcomes, in the vocabulary the caller acts on.
 const Outcome = {
@@ -194,24 +290,31 @@ function pick(source, paths) {
   return undefined;
 }
 
-const ACTIVE_WORDS = ['نشط', 'قائم', 'سارية', 'ساري', 'active', 'valid'];
-
-function looksActive(status) {
+function looksActive(status, activeWords = DEFAULT_CONFIG.activeWords) {
   if (typeof status === 'boolean') return status;
   const text = String(status || '').toLowerCase();
-  if (!text) return undefined; // unknown, not inactive
-  return ACTIVE_WORDS.some((w) => text.includes(w.toLowerCase()));
+  // Absent is *unknown*, never "inactive". This distinction decides whether a
+  // contractor is auto-rejected, so it must not be collapsed.
+  if (!text) return undefined;
+  return activeWords.some((w) => text.includes(String(w).toLowerCase()));
 }
 
 /// Asks the registry about one commercial registration.
 ///
 /// Returns `{outcome, registryName, detail}`. Never throws.
-async function lookupCommercialRegistration(crNumber, appName) {
+async function lookupCommercialRegistration(crNumber, appName, config) {
   if (!isConfigured()) {
     return {outcome: Outcome.NOT_CONFIGURED, detail: 'no API key'};
   }
 
-  const url = `${WATHQ_BASE_URL.value()}${WATHQ_CR_PATH.value()}/${crNumber}`;
+  const settings = {...DEFAULT_CONFIG, ...(config || {})};
+  if (settings.enabled === false) {
+    // The console switch, independent of the key: registry checking can be
+    // turned off mid-incident without touching Secret Manager or deploying.
+    return {outcome: Outcome.NOT_CONFIGURED, detail: 'disabled in config'};
+  }
+
+  const url = `${settings.baseUrl}${settings.crPath}/${crNumber}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
@@ -221,9 +324,11 @@ async function lookupCommercialRegistration(crNumber, appName) {
     response = await fetch(url, {
       method: 'GET',
       headers: {
-        // Wathq's documented scheme. If your contract uses a bearer token
-        // instead, this is the one line to change.
-        'apiKey': WATHQ_API_KEY.value(),
+        // Header name and prefix both come from config, so a contract that
+        // uses `Authorization: Bearer …` instead of Wathq's documented
+        // `apiKey` needs a console edit rather than a deploy.
+        [settings.authHeader]:
+          `${settings.authPrefix || ''}${WATHQ_API_KEY.value()}`,
         'Accept': 'application/json',
       },
       signal: controller.signal,
@@ -253,16 +358,10 @@ async function lookupCommercialRegistration(crNumber, appName) {
   // below can be corrected against reality.
   console.log('wathq response shape', JSON.stringify(describeShape(body)));
 
-  const registryName = pick(body, [
-    'crName', 'name', 'entityName', 'data.crName', 'data.name',
-    'commercialRegistration.name',
-  ]);
-  const status = pick(body, [
-    'status.name', 'status', 'crStatus', 'isActive',
-    'data.status.name', 'data.status',
-  ]);
+  const registryName = pick(body, settings.namePaths);
+  const status = pick(body, settings.statusPaths);
 
-  const active = looksActive(status);
+  const active = looksActive(status, settings.activeWords);
   if (active === false) {
     return {
       outcome: Outcome.INACTIVE,
@@ -291,6 +390,9 @@ async function lookupCommercialRegistration(crNumber, appName) {
 module.exports = {
   Outcome,
   DISABLED,
+  CONFIG_DOC,
+  DEFAULT_CONFIG,
+  loadConfig,
   isConfigured,
   lookupCommercialRegistration,
   // Exported for tests — these are the parts that can be checked without a key.

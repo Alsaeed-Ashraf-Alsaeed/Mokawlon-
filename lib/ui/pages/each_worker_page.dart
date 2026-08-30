@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/hire_record.dart';
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
@@ -14,8 +14,10 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
+import 'package:real_state/ui/widgets/request/response_badge.dart';
 import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 
 import '../../data/models/idea_model.dart';
@@ -23,7 +25,6 @@ import '../../data/models/project.dart';
 import '../../logic/ideas/ideabooks_store.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../data/models/content_report_model.dart';
-import '../widgets/custom_textformfield.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/ideas/idea_tile.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
@@ -58,10 +59,23 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// follows an edit to the profile above it.
   List<IdeaPhoto> ideaPhotos = <IdeaPhoto>[];
   List<CommentModel> comments = [];
-  bool wasAddingCommet = false;
-  bool showRateBar = false;
-  bool checkConfesssion = false;
-  bool wasAddingRating = false;
+
+  /// Every review on this profile, newest first.
+  ///
+  /// Parsed from the raw `assessments` array once per change rather than in
+  /// `build`: the profile rebuilds on every keystroke of a reply and on every
+  /// entrance animation frame, and re-parsing a list of maps each time is work
+  /// spent for nothing.
+  List<RateModel> reviews = <RateModel>[];
+
+  /// This customer's hire of this contractor, or `null` if they never hired
+  /// them. The whole right to review turns on it — see [canReview].
+  HireRecord? hire;
+
+  /// Whether the hire lookup has come back. The review action stays hidden
+  /// until it has, so it cannot flash into view and then vanish.
+  bool hireChecked = false;
+
   bool openCommissionBar = false;
 
   /// Nullable on purpose: a guest never has one, and the old `late` field threw
@@ -69,7 +83,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// populated asynchronously by `UsersCubit`, so it can still be null for a
   /// signed-in user who taps fast — every read goes through the helpers below.
   UserModel? currentUser;
-  double rate = 3;
+  /// Set once a review is stored, so the header's average updates without a
+  /// re-read of the profile.
   double? workerRate;
 
   /// A user may never rate or comment on their own profile.
@@ -85,6 +100,35 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     return !isGuestUser && me != null && me.wasCustomer && !isViewingSelf;
   }
 
+  /// Whether this viewer may write a review of this contractor.
+  ///
+  /// Being a customer is no longer enough. Until now any customer account could
+  /// rate anybody in the directory, having never hired them, which is the one
+  /// thing that makes a five-star average worth nothing. A review now requires
+  /// that this customer **accepted this contractor's offer on one of their own
+  /// projects** — see [HireRecord] — and that they have not already reviewed
+  /// that project.
+  ///
+  /// This is a product rule enforced in the app, not a security boundary: the
+  /// database has no Firebase Auth behind it, so `firestore.rules` cannot tell
+  /// one caller from another and cannot check it. What the rules do enforce is
+  /// that reviews may never be deleted or bulk-written. Worth stating plainly
+  /// rather than leaving to be discovered.
+  /// The rule itself lives in [canReviewContractor], beside the model, so this
+  /// screen and the write it triggers cannot drift apart.
+  bool get canReview =>
+      canAssess &&
+      canReviewContractor(
+        customerPhone: currentUser?.phone ?? '',
+        hiredForProject: hire?.serviceDate,
+        existingReviews: reviews,
+      );
+
+  /// Whether this customer has already had their say on the project they hired
+  /// this contractor for — which is the difference between showing them
+  /// nothing and showing them "قيّمت هذا المقاول".
+  bool get hasReviewedThisProject => hire != null && !canReview && canAssess;
+
   void setProjects() {
     projects =
         eachWorker!.projects.map((e) => ProjectModel.fromJson(e)).toList();
@@ -97,6 +141,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
   void setTheState() {
     setState(() {});
+  }
+
+  /// One document read, by known path, answering "did I hire this contractor?".
+  ///
+  /// Runs for any signed-in viewer rather than only for customers: whether this
+  /// account is a customer is decided by `currentUserModel`, which arrives
+  /// asynchronously and is routinely still null here. Reading it for a
+  /// contractor costs one miss and keeps the gate from depending on a race.
+  Future<void> loadHire() async {
+    if (isGuestUser) {
+      if (mounted) setState(() => hireChecked = true);
+      return;
+    }
+    final HireRecord? found = await usersCubit.loadHire(eachWorker!.phone);
+    if (!mounted) return;
+    setState(() {
+      hire = found;
+      hireChecked = true;
+    });
   }
 
   /// Opens an external app, reporting failure as an Arabic toast.
@@ -145,10 +208,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  String confession =
-      'أقسم أن التقيم الذي الذي أقوم بإضافته هو تقييم حقيقي و قائم علي تجربه حقيقه بيني وبين المقاول وأنا مسؤول أمام الله عن هذا التقييم  ';
-
-  TextEditingController commentController = TextEditingController();
+  void setReviews() {
+    reviews = eachWorker!.assessments
+        .whereType<Map>()
+        .map((Map e) => RateModel.fromJson(e))
+        .toList();
+    reviews.sort((RateModel a, RateModel b) => b.date.compareTo(a.date));
+  }
 
   void setComments() {
     comments =
@@ -163,7 +229,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     usersCubit = BlocProvider.of<UsersCubit>(context);
     notificationsCubit = BlocProvider.of<NotificationsCubit>(context);
     eachWorker = widget.worker;
+    setReviews();
     setComments();
+    loadHire();
     setProjects();
     // No force-unwrap: `currentUserModel` is filled in asynchronously after
     // sign-in, so it can legitimately still be null here.
@@ -175,7 +243,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   @override
   void dispose() {
     scrollController.dispose();
-    commentController.dispose();
     super.dispose();
   }
 
@@ -226,11 +293,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         // so a fixed index per call would leave gaps in the stagger.
         children: <Widget>[
           _profileHeader(),
-          if (canAssess) _rateToggle(),
-          if (canAssess) buildRatingBar(),
           _aboutCard(),
           _servicesCard(),
-          _commentsCard(),
+          _reviewsCard(),
           _projectsSection(),
         ].asMap().entries.map((MapEntry<int, Widget> e) {
           // The header carries the avatar and the stat counters, which have
@@ -300,6 +365,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   size: 14.r, color: AppTheme.textFaint),
             ],
           ),
+          // Draws itself only once this contractor has answered enough
+          // projects for the average to mean anything.
+          if (eachWorker!.responseLabel != null) ...<Widget>[
+            SizedBox(height: 9.h),
+            ResponseBadge(user: eachWorker!),
+          ],
           SizedBox(height: 14.h),
           Container(
             padding: EdgeInsets.symmetric(vertical: 12.h),
@@ -405,6 +476,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     required IconData icon,
     required Widget child,
     Widget? action,
+    Widget? footer,
   }) {
     return Container(
       margin: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
@@ -427,6 +499,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           ),
           SizedBox(height: 12.h),
           child,
+          if (footer != null) footer,
         ],
       ),
     );
@@ -473,38 +546,225 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  Widget _commentsCard() {
+  /// Reviews: the stars, the words, the per-criterion scores and the
+  /// contractor's answers, in one place.
+  ///
+  /// This card used to show `comments` — text with no score on it — under the
+  /// heading "التقييمات", while the *scores* lived behind a separate collapsible
+  /// slider further up the page and were never displayed at all beyond feeding
+  /// the average. Two half-features reading as one broken one. See [RateModel].
+  Widget _reviewsCard() {
+    final int total = reviews.length + comments.length;
+
     return _sectionCard(
-      title: 'التقييمات (${comments.length})',
+      title: 'التقييمات ($total)',
       icon: Icons.reviews_outlined,
-      action: canAssess
-          ? TextButton.icon(
-              onPressed: () => showCommentsDialog(context),
-              icon: Icon(Icons.add_comment_outlined,
-                  size: 16.r, color: AppTheme.accent),
-              label: Text(
-                'أضف تقييم',
-                style: TextStyle(
-                  fontSize: 13.r,
-                  color: AppTheme.accent,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            )
-          : null,
-      child: comments.isEmpty
+      action: _reviewAction(),
+      child: total == 0
           ? Text(
               'لا توجد تقييمات بعد',
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
             )
           : Column(
-              children: comments
-                  .take(6)
-                  .map((comment) => _commentTile(comment))
-                  .toList(),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                ReviewCriteriaSummary(reviews: reviews),
+                for (final RateModel review in reviews.take(6))
+                  ReviewTile(
+                    review: review,
+                    // Only the contractor being reviewed, and only once.
+                    onReply: isViewingSelf && !review.hasReply
+                        ? () => _replyToReview(review)
+                        : null,
+                  ),
+                // Comments left before a review carried a score. Kept and shown
+                // — deleting somebody's account of a job because the schema
+                // changed under them is not a migration, it is data loss.
+                for (final CommentModel comment in comments.take(6))
+                  _commentTile(comment),
+              ],
             ),
+      footer: _reviewRule(),
     );
+  }
+
+  /// The review affordance, in whichever of its four states applies.
+  ///
+  /// Nothing at all until the hire lookup has answered: a button that appears
+  /// and then disappears half a second later reads as a bug, and one that
+  /// appears and then refuses the write reads as a worse one.
+  Widget? _reviewAction() {
+    if (!canAssess || !hireChecked) return null;
+
+    if (canReview) {
+      return TextButton.icon(
+        onPressed: _openReviewComposer,
+        icon: Icon(Icons.rate_review_outlined,
+            size: 16.r, color: AppTheme.accent),
+        label: Text(
+          'اكتب تقييمًا',
+          style: TextStyle(
+            fontSize: 13.r,
+            color: AppTheme.accent,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
+    }
+
+    // Hired, and already had their say. Said out loud rather than by showing
+    // nothing, so the customer knows their review landed.
+    if (hasReviewedThisProject) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.check_circle_outline, size: 14.r, color: AppTheme.accent),
+          SizedBox(width: 4.w),
+          Text(
+            'قيّمت هذا المقاول',
+            style: TextStyle(fontSize: 12.r, color: AppTheme.accent),
+          ),
+        ],
+      );
+    }
+
+    // A customer who has not hired them gets no button, and the rule below
+    // says why.
+    return null;
+  }
+
+  /// The standing note under the review list.
+  ///
+  /// Shown to everybody, not only to the customer who cannot write one. It is
+  /// the reason the scores above it are worth reading, and a claim a directory
+  /// only gets credit for if it makes it where the scores are.
+  Widget _reviewRule() {
+    return Padding(
+      padding: EdgeInsets.only(top: 10.h),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.verified_user_outlined,
+              size: 13.r, color: AppTheme.textFaint),
+          SizedBox(width: 6.w),
+          Expanded(
+            child: Text(
+              'لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه، '
+              'ومرة واحدة لكل مشروع.',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 10.5.r,
+                height: 1.6,
+                color: AppTheme.textFaint,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Opens the composer and stores what comes back.
+  Future<void> _openReviewComposer() async {
+    final UserModel? me = currentUser;
+    // Belt and braces: the button is only built for a customer who hired this
+    // contractor, but never let a contractor, a guest, a self-view or a second
+    // review of the same project slip a write through.
+    if (!canAssess || me == null) {
+      showAlertToast('التقييم متاح للعملاء فقط', context);
+      return;
+    }
+    final HireRecord? hired = hire;
+    if (hired == null) {
+      showAlertToast(
+          'التقييم متاح بعد قبولك عرض هذا المقاول على أحد مشاريعك', context);
+      return;
+    }
+    if (!canReview) {
+      showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
+      return;
+    }
+
+    final RateModel? review = await showModalBottomSheet<RateModel>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ReviewComposerSheet(
+        contractorName: eachWorker!.name,
+        raterPhone: me.phone,
+        raterName: me.name,
+        raterImageUrl: me.imageUrl,
+        projectDate: hired.serviceDate,
+        projectSummary: hired.projectSummary,
+      ),
+    );
+    if (review == null || !mounted) return;
+
+    try {
+      await usersCubit.addRatingsFromCubit(
+          workerToBeRated: eachWorker!, rateModel: review);
+    } catch (_) {
+      if (!mounted) return;
+      showAlertToast('تعذر إضافة التقييم، حاول مرة أخرى', context);
+      return;
+    }
+
+    // Only mirror the write locally once it landed, so a failed call cannot
+    // leave a phantom review on screen.
+    eachWorker!.assessments.add(review.toJson());
+    setReviews();
+    setWorkerRating();
+
+    if (!mounted) return;
+    setState(() {});
+    showDoneToast('شكرًا على تقييمك', context);
+
+    // Side effect only: fired after the review is stored, never awaited into
+    // the success path.
+    notifyRated(rater: me, rateModel: review);
+  }
+
+  /// The contractor's one public answer to a review of them.
+  Future<void> _replyToReview(RateModel review) async {
+    if (!isViewingSelf) return;
+
+    final String? reply = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ReviewReplySheet(review: review),
+    );
+    if (reply == null || reply.trim().isEmpty || !mounted) return;
+
+    try {
+      await usersCubit.replyToRatingFromCubit(
+        raterPhone: review.rateAdderPhone,
+        ratingDate: review.date,
+        reply: reply,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAlertToast('تعذر نشر الرد، حاول مرة أخرى', context);
+      return;
+    }
+
+    review.reply = reply.trim();
+    review.replyDate = DateTime.now().toString();
+    // Written back into the raw array too: [setReviews] re-parses from it, so
+    // the next rebuild would otherwise drop the reply that was just published.
+    for (int i = 0; i < eachWorker!.assessments.length; i++) {
+      final dynamic stored = eachWorker!.assessments[i];
+      if (stored is! Map) continue;
+      if (stored['rateAdderPhone'] != review.rateAdderPhone) continue;
+      if (stored['date'] != review.date) continue;
+      eachWorker!.assessments[i] = review.toJson();
+      break;
+    }
+
+    if (!mounted) return;
+    setState(() {});
+    showDoneToast('تم نشر ردك', context);
   }
 
   Widget _commentTile(CommentModel comment) {
@@ -817,182 +1077,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  /// Opens and closes [buildRatingBar].
-  ///
-  /// Without this the rating panel was unreachable: `showRateBar` was declared
-  /// `false` and the only assignment to it anywhere was the `= false` that runs
-  /// *after* a rating is submitted, so the panel was permanently collapsed to
-  /// `0.h` and no customer could rate anybody.
-  Widget _rateToggle() {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
-      child: SizedBox(
-        height: 44.h,
-        child: OutlinedButton.icon(
-          onPressed: () => setState(() => showRateBar = !showRateBar),
-          icon: Icon(
-            showRateBar ? Icons.expand_less : Icons.star_outline,
-            size: 18.r,
-            color: AppTheme.accent,
-          ),
-          label: Text(
-            showRateBar ? 'إخفاء التقييم' : 'قيم هذا المقاول',
-            style: TextStyle(
-              fontSize: 14.r,
-              color: AppTheme.accent,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          style: OutlinedButton.styleFrom(
-            side: BorderSide(color: AppTheme.accent),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  AnimatedContainer buildRatingBar() {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 900),
-      width: 400.w,
-      height: showRateBar == true ? 350.h : 0.h,
-      padding: EdgeInsets.all(10.r),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10.r),
-        color: Colors.black45,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-            Text(
-              'قيم الأن',
-              style: MyStyles.textsmall,
-            ),
-            SizedBox(
-              height: 10.h,
-            ),
-            RatingBar.builder(
-              initialRating: 3,
-              minRating: 0,
-              direction: Axis.horizontal,
-              allowHalfRating: true,
-              itemCount: 5,
-              itemPadding: const EdgeInsets.symmetric(horizontal: 4.0),
-              itemBuilder: (context, _) => const Icon(
-                Icons.star,
-                color: Colors.amber,
-              ),
-              onRatingUpdate: (rating) {
-                rate = rating;
-              },
-            ),
-            SizedBox(
-              height: 20.h,
-            ),
-            Container(
-                padding: EdgeInsets.all(10.r),
-                height: 100.h,
-                child: Text(
-                  confession,
-                  style: MyStyles.textsmall,
-                  textAlign: TextAlign.end,
-                )),
-            CheckboxListTile(
-                side: const BorderSide(
-                  color: Colors.white,
-                ),
-                activeColor: Colors.redAccent,
-                contentPadding: EdgeInsetsDirectional.only(start: 17.w),
-                title: Text(
-                  "عند الموافق علي هذا الحقل فأنا أوافق علي هذا القسم وأصبح مسؤول بشكل كامل عن التقييم, وسوف يتم مراجعة التقييم إذا تم ثبوت أن التقييم غير صحيح سوف يتم حظر رقم الهاتف الخاص بك بشكل نهائي",
-                  style: MyStyles.textsmall.copyWith(
-                    color: const Color.fromRGBO(213, 194, 194, 1.0),
-                    fontSize: 12.r,
-                  ),
-                  textAlign: TextAlign.end,
-                ),
-                value: checkConfesssion,
-                onChanged: (val) {
-                  checkConfesssion = val!;
-                  setTheState();
-                }),
-            SizedBox(
-              height: 17.h,
-            ),
-            if (wasAddingRating == false)
-              SizedBox(
-                height: 30.h,
-                width: 200.w,
-                child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.orange),
-                    onPressed: () async {
-                      final UserModel? me = currentUser;
-                      // Belt and braces: the button is only built for a
-                      // customer, but never let a contractor, a guest or a
-                      // self-view slip a write through.
-                      if (!canAssess || me == null) {
-                        showAlertToast(
-                            'التقييم متاح للعملاء فقط', context);
-                        return;
-                      }
-                      if (!checkConfesssion) {
-                        showAlertToast('برجاء الموافقه علي شرط القسم', context);
-                        return;
-                      }
-
-                      RateModel rateModel = RateModel(
-                        rateAdderPhone: me.phone,
-                        date: DateTime.now().toString(),
-                        rate: rate,
-                      );
-                      wasAddingRating = true;
-                      setTheState();
-
-                      try {
-                        await usersCubit.addRatingsFromCubit(
-                            workerToBeRated: eachWorker!,
-                            rateModel: rateModel);
-                      } catch (_) {
-                        if (!mounted) return;
-                        wasAddingRating = false;
-                        setTheState();
-                        showAlertToast('تعذر إضافة التقييم، حاول مرة أخرى',
-                            context);
-                        return;
-                      }
-
-                      // Only mirror the write locally once it landed, so a
-                      // failed call cannot leave a phantom rating on screen.
-                      eachWorker!.assessments.add(rateModel.toJson());
-                      setWorkerRating();
-
-                      if (!mounted) return;
-                      wasAddingRating = false;
-                      showRateBar = false;
-                      setTheState();
-                      showDoneToast('شكرا علي تقيمك', context);
-
-                      // Side effect only: fired after the rating is stored and
-                      // never awaited into the success path.
-                      notifyRated(rater: me, rateModel: rateModel);
-                    },
-                    child: Text(
-                      'أضف التقيم',
-                      style: MyStyles.textsmall
-                          .copyWith(color: Colors.black, fontSize: 20.r),
-                    )),
-              ),
-            if (wasAddingRating) const LinearProgressIndicator(),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// Opens the project picker for inviting this contractor to bid.
   void _openInviteSheet() {
     showModalBottomSheet<void>(
@@ -1028,32 +1112,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  /// Tells the commented-on contractor, with a short excerpt of the comment.
-  void notifyCommented(
-      {required UserModel commenter, required String commentBody}) {
-    final String recipient = eachWorker!.phone;
-    if (recipient.isEmpty || recipient == commenter.phone) return;
-
-    notificationsCubit.sendEvent(
-      recipientPhone: recipient,
-      event: NotificationEvents.newComment(
-        commenterName: commenter.name,
-        commenterPhone: commenter.phone,
-        comment: commentBody,
-        workerPhone: recipient,
-      ),
-    );
-  }
-
   /// Recomputes the local average after a rating is stored.
   ///
   /// Every value goes through [asDouble] and entries that are not rating maps
   /// are skipped. Reading `e['rate']` raw threw `NoSuchMethodError` on a
   /// non-map entry and `type 'String' is not a subtype of type 'num'` on the
-  /// legacy documents that store `rate` as text — and because this runs
-  /// *after* the write has landed but *before* `wasAddingRating` is cleared,
-  /// that exception left the rating saved on the server while the page kept
-  /// its progress bar up forever, with no toast and no way to retry.
+  /// legacy documents that store `rate` as text — and because this runs after
+  /// the write has landed, that exception left the review saved on the server
+  /// with the page reporting a failure.
   ///
   /// An empty list no longer divides by zero: `0/0` is `NaN`, which
   /// `_parsedRating` then rejects, silently reverting the display to `stars`.
@@ -1070,111 +1136,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
     eachWorker!.commulativeRating =
         ratingsCount == 0 ? 0 : sumOfAllRatings / ratingsCount;
-  }
-
-  void showCommentsDialog(BuildContext context) {
-    showAlertDialog(
-      context: context,
-      content: Column(
-        children: [
-          CustomField(
-            onTap: () {
-              adjustCursor(commentController, setTheState);
-            },
-            hint: 'أضف التعليق هنا ........',
-            controller: commentController,
-            maxLines: 8,
-            height: 150.h,
-          ),
-          SizedBox(
-            height: 20.h,
-          ),
-          SizedBox(
-            height: 30.h,
-            width: 140.w,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: MyStyles.c2,
-              ),
-              child: const Text('إضافة التعليق'),
-              onPressed: () async {
-                final UserModel? me = currentUser;
-                if (!canAssess || me == null) {
-                  showAlertToast('التعليق متاح للعملاء فقط', context);
-                  return;
-                }
-                if (wasAddingCommet) return; // no double submit
-
-                // `trim()` first: the old check used `isNotEmpty`, so a body of
-                // spaces passed. Words are counted on a whitespace *run*, and a
-                // character cap is enforced separately - counting tokens alone
-                // let a single 50,000-character word straight through.
-                final String body = commentController.text.trim();
-                final int words = body.isEmpty
-                    ? 0
-                    : body.split(RegExp(r'\s+')).length;
-                if (body.isEmpty || words > 40 || body.length > 400) {
-                  showAlertToast(
-                      'يجب أن لا يتعدى التعليق 40 كلمه أو 400 حرف وألا يكون فارغا',
-                      context);
-                  return;
-                }
-
-                final CommentModel commentModel = CommentModel(
-                  body: body,
-                  date: DateTime.now().toString(),
-                  commenterName: me.name,
-                  commenterImageUrl: me.imageUrl,
-                );
-
-                wasAddingCommet = true;
-                try {
-                  await usersCubit.addCommentToWorkerFromCubit(
-                    commentModel: commentModel,
-                    workerPhone: eachWorker!.phone,
-                  );
-                } catch (_) {
-                  wasAddingCommet = false;
-                  // `context.mounted` too: the sheet can be dismissed while the
-                  // write is in flight, leaving the page mounted but this
-                  // element defunct.
-                  if (!mounted || !context.mounted) return;
-                  showAlertToast('تعذر إضافة التعليق، حاول مرة أخرى', context);
-                  return;
-                }
-                wasAddingCommet = false;
-
-                // Mirrored locally only after the write landed.
-                widget.worker.comments.add(commentModel.toJson());
-                comments.add(commentModel);
-                comments.sort(
-                  (a, b) => b.date.compareTo(a.date),
-                );
-
-                if (!mounted) return;
-                commentController.clear();
-                setState(() {});
-                if (comments.length > 2 && scrollController.hasClients) {
-                  scrollController.animateTo(
-                      scrollController.position.minScrollExtent,
-                      duration: const Duration(milliseconds: 700),
-                      curve: Curves.linear);
-                }
-                // Guarded separately from the `mounted` check above: the two
-                // lifetimes are independent, and skipping the pop must not also
-                // skip the notification below.
-                if (context.mounted) {
-                  Navigator.of(context).pop();
-                  showDoneToast('تم إضافه التعليق بنجاح', context);
-                }
-
-                notifyCommented(commenter: me, commentBody: body);
-              },
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   SliverAppBar buildSliverAppBar(String title) {

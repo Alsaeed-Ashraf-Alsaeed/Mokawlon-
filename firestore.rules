@@ -94,6 +94,48 @@ service cloud.firestore {
           || request.resource.data[field] is bool;
     }
 
+    // The "يرد عادةً خلال ..." counters. Both optional — every account written
+    // before they existed carries neither — and both bounded, because they are
+    // a public claim about the contractor that the client increments itself.
+    function respondsStatsBounded() {
+      return isNumberInRange('quoteResponses', 0, 1000000)
+          && isNumberInRange('quoteResponseMinutes', 0, 20160000000);
+    }
+
+    // Reviews may never be removed, and may only ever arrive one at a time.
+    //
+    // This is as close to protecting the review system as a database with no
+    // Firebase Auth can get. It cannot tell whether the writer is the customer
+    // who hired this contractor — that gate lives in the app, see
+    // `HireRecord` — but it can stop the two attacks that need no identity at
+    // all: wiping a rival's reviews, and pasting in a hundred of your own.
+    //
+    // Both writers satisfy it. `addRating` reads the array in a transaction and
+    // writes it back one longer; `replyToRating` writes it back the same
+    // length. Every other write to a user document is field-level and leaves
+    // `assessments` untouched, which reads here as unchanged.
+    function assessmentsNeverShrink() {
+      return !('assessments' in request.resource.data)
+          // Untouched by this write, whatever it holds. Every field-level
+          // update in the app — availability, about, hourly rate, a new
+          // project, a new comment — carries the stored array through
+          // unchanged, and one account whose `assessments` is somehow not an
+          // array must not be locked out of editing its own profile by a rule
+          // about reviews. `UserModel` already tolerates that shape on read.
+          || (('assessments' in resource.data)
+              && request.resource.data.assessments == resource.data.assessments)
+          || (request.resource.data.assessments is list
+              && request.resource.data.assessments.size() <= 2000
+              && (!('assessments' in resource.data)
+                  // A stored value that is not a list is already broken;
+                  // replacing it with one is a repair, not an attack.
+                  || !(resource.data.assessments is list)
+                  || (request.resource.data.assessments.size()
+                        >= resource.data.assessments.size()
+                      && request.resource.data.assessments.size()
+                        <= resource.data.assessments.size() + 1)));
+    }
+
     // A bounded list. Optional, and size-capped rather than element-typed:
     // rules have no way to iterate a list, so the check that matters here is
     // the one that stops an unbounded array being pushed into a document the
@@ -179,7 +221,8 @@ service cloud.firestore {
                     && isString('name', 120)
                     && isString('location', 60)
                     && isString('imageUrl', 800)
-                    && isString('aboutMe', 2000);
+                    && isString('aboutMe', 2000)
+                    && respondsStatsBounded();
 
       allow update: if sizeOk()
                     && request.resource.data.phone == resource.data.phone
@@ -190,11 +233,38 @@ service cloud.firestore {
                     && isString('name', 120)
                     && isString('location', 60)
                     && isString('imageUrl', 800)
-                    && isString('aboutMe', 2000);
+                    && isString('aboutMe', 2000)
+                    && respondsStatsBounded()
+                    && assessmentsNeverShrink();
 
       // Account deletion is a real feature, so it stays allowed — but only one
       // document at a time, which is what the app does.
       allow delete: if true;
+
+      // --------------------------------------------------------- hires
+      //
+      // "this customer accepted this contractor's offer on their project",
+      // keyed by the contractor's phone so the profile screen can ask it in
+      // one read. It is what gates the right to write a review — see
+      // `HireRecord` — and it is written by the same action that approves the
+      // offer.
+      //
+      // World-readable, like everything else here, and it discloses nothing
+      // new: applications are already public and already carry their own
+      // `status`, so who was approved on what could always be read. This is an
+      // index over public facts, not a new one.
+      match /hires/{contractorPhone} {
+        allow read: if true;
+        allow create, update: if sizeOk()
+                              && looksLikePhone(contractorPhone)
+                              && request.resource.data.contractorPhone
+                                   == contractorPhone
+                              && isString('serviceDate', 40)
+                              && isString('contractorName', 120)
+                              && isString('projectSummary', 400)
+                              && isString('hiredAt', 40);
+        allow delete: if true;
+      }
 
       // ------------------------------------------------ saved contractors
       //
@@ -316,6 +386,10 @@ service cloud.firestore {
         match /applications/{contractorPhone} {
           allow read: if true;
 
+          // `visitAt` is an ISO-8601 string and `visitProposedBy` a phone;
+          // both are optional, because every offer filed before the site
+          // visit existed carries neither. See the site-visit block in
+          // `ServiceApplication`.
           allow create, update: if sizeOk()
                                 && looksLikePhone(contractorPhone)
                                 && isString('message', 1000)
@@ -325,6 +399,11 @@ service cloud.firestore {
                                 && isNumberInRange('validDays', 0, 3650)
                                 && isOneOf('materials',
                                      ['unspecified', 'included', 'excluded'])
+                                && isString('visitAt', 40)
+                                && isString('visitProposedBy', 20)
+                                && isOneOf('visitStatus',
+                                     ['none', 'proposed', 'confirmed',
+                                      'declined'])
                                 && request.resource.data.status in
                                      ['pending', 'approved', 'rejected',
                                       'withdrawn'];
@@ -447,6 +526,31 @@ service cloud.firestore {
     // thing in this database an abusive user would most want to erase, and
     // unlike everything else here the app never needs to read them back.
     // `status` is left to whatever triages them.
+    // ------------------------------------------------------ server settings
+    //
+    // Operational configuration written and read only by Cloud Functions
+    // through the Admin SDK, which bypasses these rules. `config/wathq` holds
+    // the registry endpoint and response field mapping.
+    //
+    // Closed in **both** directions, deliberately:
+    //
+    //  * writable would let anyone point the verification trigger at a server
+    //    they control, and have it return "confirmed" for every submission —
+    //    which would hand out verified badges to anyone who asked;
+    //  * readable gives away the integration's shape for no benefit, and a
+    //    future setting added here would be exposed before anyone noticed.
+    //
+    // The API key is **not** here. It is in Secret Manager, because parts of
+    // this database are world-readable by design and a key stored in one is a
+    // published key.
+    // NOT `config/` — that collection is intentionally world-readable further
+    // down (the minimum-build document every client polls), and Firestore ORs
+    // overlapping matches, so a rule here would be silently overridden by it.
+    // Caught by the rules tests, which is exactly what they are for.
+    match /serverConfig/{document} {
+      allow read, write: if false;
+    }
+
     // --------------------------------------------------- verification requests
     //
     // A contractor's claim about themselves, keyed by their phone so
@@ -523,6 +627,21 @@ service cloud.firestore {
         allow create: if sizeOk() && isString('text', 4000);
         allow update, delete: if false;
       }
+    }
+
+    // ------------------------------------------------------- version gate
+    //
+    // The minimum build the backend still serves. Read by every client on
+    // startup, including old ones — which is the whole point, so the read is
+    // open and unauthenticated. An app too old to satisfy the rest of this file
+    // must still be able to learn that it is too old, and say so, rather than
+    // silently failing every write the user attempts.
+    //
+    // Written from the console only. A client that could raise this could lock
+    // every other client out of the app.
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if false;
     }
 
     // Anything not matched above is denied. Without this, a future collection
