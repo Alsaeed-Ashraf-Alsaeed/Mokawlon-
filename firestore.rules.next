@@ -569,6 +569,21 @@ service cloud.firestore {
       }
     }
 
+    // ------------------------------------------------------- version gate
+    //
+    // The minimum build the backend still serves. Read by every client on
+    // startup, including old ones — which is the whole point, so the read is
+    // open and unauthenticated. An app too old to satisfy the rest of this file
+    // must still be able to learn that it is too old, and say so, rather than
+    // silently failing every write the user attempts.
+    //
+    // Written from the console only. A client that could raise this could lock
+    // every other client out of the app.
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Anything not matched above is denied. Without this, a future collection
     // added by a typo would inherit nothing and silently fail closed — which
     // is the behaviour we want.

@@ -9,6 +9,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
+import 'package:real_state/ui/pages/update_required_page.dart';
 import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -51,6 +53,16 @@ void main() async {
     persistenceEnabled: true,
     cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
   );
+
+  // Before anything else reads or writes: this build may be older than the
+  // backend still serves. Once `firestore.rules.next` requires a session, an
+  // app that predates sign-in has every write denied while reads keep working
+  // — so it opens, looks perfectly normal, and silently refuses to save. The
+  // gate turns that into a screen that says what is wrong.
+  //
+  // Fails open on every error path, including a timeout, so a Firestore hiccup
+  // cannot lock anyone out of an app that is perfectly current.
+  appVersionStatus = await AppVersionGate.check();
 
   await setUserPhone();
 
@@ -207,6 +219,13 @@ class MyApp extends StatelessWidget {
 Route onRouteGenerate(RouteSettings settings) {
   switch (settings.name) {
     case '/':
+      // An unsupported build goes no further: this is a dead end with no back
+      // button, which is the point.
+      if (appVersionStatus.mustUpdate) {
+        return MaterialPageRoute(
+          builder: (ctx) => UpdateRequiredPage(status: appVersionStatus),
+        );
+      }
       // Always the splash, signed in or not. It is what picks between the
       // welcome screen and the home shell once its beat is over — routing
       // straight to `HomePage` here is what made a returning user land on the
@@ -226,6 +245,9 @@ Route onRouteGenerate(RouteSettings settings) {
 }
 
 String? userPhone;
+
+/// Whether this build is still served, decided once at startup.
+AppVersionStatus appVersionStatus = AppVersionStatus.ok;
 
 Future setUserPhone() async {
   SharedPreferences pref1 = await SharedPreferences.getInstance();

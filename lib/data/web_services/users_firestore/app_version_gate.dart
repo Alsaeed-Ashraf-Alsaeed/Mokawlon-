@@ -1,0 +1,138 @@
+import 'dart:io' show Platform;
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+/// Whether this build is still one the backend serves.
+///
+/// ## Why this exists
+///
+/// Firestore rules reach every client the instant they are deployed; an app
+/// update reaches people over days. So the release that starts requiring a
+/// signed-in session cannot be assumed to be on anyone's phone, and the users
+/// still on an older build would find every write denied — with no error and no
+/// explanation, because reads stay open. The app would look fine and quietly
+/// refuse to save anything.
+///
+/// This is how such a build is told to update instead of silently breaking.
+///
+/// ## Failing open is the point
+///
+/// Every failure path here returns [AppVersionStatus.ok]. A gate that blocked
+/// on a Firestore hiccup, an offline start, a malformed document or a missing
+/// one would be a self-inflicted outage far worse than the problem it exists to
+/// prevent — and unlike an outdated app, nobody could ship a fix to a phone
+/// that refuses to open. It blocks only on a clear, well-formed instruction to
+/// block.
+class AppVersionGate {
+  const AppVersionGate._();
+
+  static const String _collection = 'config';
+  static const String _document = 'appVersion';
+
+  /// Minimums are per-platform because the stores approve releases separately:
+  /// an iOS build can sit in review for days after Android is live, and one
+  /// number would either lock out iOS early or let Android linger.
+  static const String _androidField = 'minBuildAndroid';
+  static const String _iosField = 'minBuildIos';
+
+  /// Reads the minimum this backend serves and compares it with this build.
+  static Future<AppVersionStatus> check({
+    FirebaseFirestore? firestore,
+    PackageInfo? packageInfo,
+  }) async {
+    try {
+      final PackageInfo info = packageInfo ?? await PackageInfo.fromPlatform();
+      final int build = int.tryParse(info.buildNumber) ?? 0;
+      if (build <= 0) {
+        // A build number that will not parse says nothing about whether this
+        // app is current, so it cannot be grounds for locking the user out.
+        debugPrint('AppVersionGate: unreadable build "${info.buildNumber}".');
+        return AppVersionStatus.ok;
+      }
+
+      // Bounded, because this runs before the first frame. A slow network must
+      // cost a moment of splash, not an app that appears to hang — and the
+      // timeout lands in the catch below, which lets the user through.
+      final DocumentSnapshot<Map<String, dynamic>> snap =
+          await (firestore ?? FirebaseFirestore.instance)
+              .collection(_collection)
+              .doc(_document)
+              .get()
+              .timeout(const Duration(seconds: 5));
+      return decide(
+        build: build,
+        config: snap.exists ? snap.data() : null,
+        isIos: !kIsWeb && Platform.isIOS,
+      );
+    } catch (e) {
+      debugPrint('AppVersionGate: check failed, letting the app through: $e');
+      return AppVersionStatus.ok;
+    }
+  }
+
+  /// The decision itself, separated from the IO so it can be tested directly.
+  ///
+  /// Everything that could plausibly be wrong about the configuration document
+  /// — absent, empty, a minimum stored as a string, as nonsense, as zero, or
+  /// naming the other platform — resolves to [AppVersionStatus.ok]. Locking a
+  /// user out is the one outcome that cannot be undone remotely, so it happens
+  /// only on an unambiguous instruction.
+  @visibleForTesting
+  static AppVersionStatus decide({
+    required int build,
+    required Map<String, dynamic>? config,
+    required bool isIos,
+  }) {
+    if (config == null) return AppVersionStatus.ok;
+
+    final Object? raw = config[isIos ? _iosField : _androidField];
+    // Accepts a string too: a minimum typed into the Firebase console lands as
+    // one, and refusing it would silently disable the gate.
+    final int? minimum = raw is int ? raw : int.tryParse('$raw');
+    if (minimum == null || minimum <= 0) return AppVersionStatus.ok;
+    if (build >= minimum) return AppVersionStatus.ok;
+
+    final Object? url = config['updateUrl'];
+    return AppVersionStatus.outdated(
+      currentBuild: build,
+      minimumBuild: minimum,
+      updateUrl: url is String && url.isNotEmpty ? url : null,
+    );
+  }
+}
+
+/// Result of [AppVersionGate.check].
+class AppVersionStatus {
+  const AppVersionStatus._({
+    required this.mustUpdate,
+    this.currentBuild,
+    this.minimumBuild,
+    this.updateUrl,
+  });
+
+  static const AppVersionStatus ok =
+      AppVersionStatus._(mustUpdate: false);
+
+  factory AppVersionStatus.outdated({
+    required int currentBuild,
+    required int minimumBuild,
+    String? updateUrl,
+  }) =>
+      AppVersionStatus._(
+        mustUpdate: true,
+        currentBuild: currentBuild,
+        minimumBuild: minimumBuild,
+        updateUrl: updateUrl,
+      );
+
+  final bool mustUpdate;
+  final int? currentBuild;
+  final int? minimumBuild;
+
+  /// Store listing to send the user to. `null` when the config omits it, in
+  /// which case the screen explains without offering a button that goes
+  /// nowhere.
+  final String? updateUrl;
+}
