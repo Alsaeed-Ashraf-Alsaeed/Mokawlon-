@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The brand green, sampled from the launcher icon's ground (#0C844C).
+
+      Used as `default_notification_color`: Android tints the small icon and
+      the app name in the notification shade with it. Without it the system
+      picks its own grey, so every push looked like it came from an app with no
+      identity.
+    -->
+    <color name="notification_accent">#0C844C</color>
+</resources>

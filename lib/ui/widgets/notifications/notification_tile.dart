@@ -14,6 +14,10 @@ IconData notificationTypeIcon(NotificationType type) {
       return Icons.mode_comment_outlined;
     case NotificationType.serviceRequested:
       return Icons.assignment_outlined;
+    // A project on offer rather than one already under way: the same family as
+    // the icon above, deliberately, because both are about a project.
+    case NotificationType.matchingProject:
+      return Icons.work_outline;
     case NotificationType.goodInterest:
       return Icons.shopping_bag_outlined;
     case NotificationType.applicationUpdate:
@@ -24,6 +28,8 @@ IconData notificationTypeIcon(NotificationType type) {
       return Icons.phone_in_talk_outlined;
     case NotificationType.newMessage:
       return Icons.forum_outlined;
+    case NotificationType.sponsoredAdUpdate:
+      return Icons.campaign_outlined;
     case NotificationType.system:
       return Icons.info_outline;
   }
@@ -39,6 +45,8 @@ Color notificationTypeColor(NotificationType type) {
       return const Color(0xFF2E6FA8);
     case NotificationType.serviceRequested:
       return MyStyles.c2;
+    case NotificationType.matchingProject:
+      return MyStyles.c2;
     case NotificationType.goodInterest:
       return const Color(0xFFC1612B);
     case NotificationType.applicationUpdate:
@@ -49,6 +57,10 @@ Color notificationTypeColor(NotificationType type) {
       return const Color(0xFF1F7A8C);
     case NotificationType.newMessage:
       return const Color(0xFF2E6FA8);
+    // The amber the sponsored strip badges itself with, so a row about an
+    // announcement is recognisably about the same thing as the card it opens.
+    case NotificationType.sponsoredAdUpdate:
+      return const Color(0xFFB8860B);
     case NotificationType.system:
       return const Color(0xFF5B6B60);
   }

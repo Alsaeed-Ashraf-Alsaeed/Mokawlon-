@@ -5,6 +5,10 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 import 'package:real_state/shared.dart';
@@ -20,8 +24,11 @@ import 'package:real_state/ui/widgets/notifications/notification_tile.dart';
 
 /// The in-app notification inbox.
 ///
-/// Notifications are read out of Firestore when the user opens the app - there
-/// is no push delivery (see the TODO on [NotificationModel]).
+/// Notifications are read out of Firestore when the user opens the app. Each
+/// row is also a push: the `onNotificationCreated` Cloud Function watches this
+/// same subcollection and delivers the title and body to the recipient's
+/// devices, so the inbox and the lock screen are two views of one document.
+/// See [NotificationModel].
 ///
 /// Works in two shapes:
 ///
@@ -77,7 +84,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<void> onRefresh() => notificationsCubit.refresh();
 
   Future<void> markAllAsRead() async {
-    if (notificationsCubit.unreadCount == 0) return;
+    if (!notificationsCubit.hasUnread) return;
     await notificationsCubit.markAllAsRead();
     if (!mounted) return;
     showDoneToast('تم تحديد الكل كمقروء', context);
@@ -136,6 +143,28 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return request == null
             ? null
             : FullAskedServcePoge(askedService: request);
+      case NotificationTarget.sponsoredAd:
+        // Both cubits are read *before* the await, not after: this widget can
+        // be disposed while the document is in flight, and reading an
+        // inherited widget off a dead context is what the
+        // `use_build_context_synchronously` lint is pointing at. Holding the
+        // instances is safe — they are app-wide and outlive this screen.
+        final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+        final UsersCubit users = context.read<UsersCubit>();
+        // The id alone is the whole path — `sponsoredAds` is top-level, so
+        // there is no owner half to split off. See [NotificationTarget].
+        final SponsoredAd? ad =
+            await sponsored.loadById(notification.targetId ?? '');
+        if (ad == null) return null;
+        // Both travel with it: the page counts a view through the sponsored
+        // one and resolves the publisher's account through the other.
+        return MultiBlocProvider(
+          providers: [
+            BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: SponsoredAdPage(ad: ad),
+        );
       default:
         return null;
     }
@@ -388,8 +417,7 @@ class _MarkAllAction extends StatelessWidget {
           current is NotificationsLoadedState,
       builder: (BuildContext context, NotificationsStates state) {
         final NotificationsCubit cubit = context.read<NotificationsCubit>();
-        final bool enabled = cubit.unreadCount > 0 ||
-            cubit.notifications.any((NotificationModel n) => !n.read);
+        final bool enabled = cubit.hasUnread;
 
         return Opacity(
           opacity: enabled ? 1 : 0.45,

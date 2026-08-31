@@ -306,14 +306,33 @@ List<String> jobs = [
 // June 2024, so nothing can be broken by revoking it, and any push work must
 // use the v1 API from a server, never from the app.
 
-/// Phone numbers that may remove other people's posts from the listings.
+/// Phone numbers that may act on other people's content.
 ///
-/// This is a moderation convenience, not a security boundary, and it must not
-/// be mistaken for one. The app has no Firebase Auth: "who am I" is a phone
-/// number the client keeps in SharedPreferences and compares against this list
-/// itself. Anyone can put one of these numbers in their own prefs — or edit the
-/// APK — and gain the same delete rights, and Firestore has no way to tell the
-/// difference because every request arrives unauthenticated.
+/// Two distinct powers, both keyed off this one list:
+///
+///  * removing somebody else's listing or project request from the feeds;
+///  * administering الإعلانات الممولة — approving, refusing and taking down the
+///    sponsored announcements that sit at the top of the home screen. That one
+///    is not a convenience: an announcement is the only thing in this app shown
+///    to every user without their having scrolled to it, so nothing reaches the
+///    strip until one of these numbers says so. See `SponsoredAdsFirestore`.
+///
+/// **How much this is worth depends on which ruleset is deployed, and today it
+/// is worth nothing.** Under the live `firestore.rules` this list only decides
+/// whether the app *draws* the control: every request still arrives
+/// unauthenticated, so anyone who puts one of these numbers into their own
+/// SharedPreferences — or edits the APK — gains the same rights, and Firestore
+/// cannot tell the difference.
+///
+/// Under `firestore.rules.next` it becomes real. `verifyOtp` mints a session
+/// whose uid is the phone number, and `isModerator()` there checks
+/// `request.auth.uid` against these same two literals, so the write is refused
+/// at the database rather than merely un-drawn. KEEP THE TWO LISTS IN SYNC —
+/// this file decides whether the button appears, that one decides whether it
+/// lands, and a disagreement produces a control that fails.
+///
+/// Hardcoding them discloses nothing: this file ships inside the binary and is
+/// already on every device.
 ///
 /// It lives here because the same two literals were pasted inline into
 /// asked_services_page and goodes_page, so revoking an admin meant remembering

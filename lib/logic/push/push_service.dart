@@ -6,11 +6,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/models/company_model.dart';
 import '../../data/models/notification_model.dart';
+import '../../data/web_services/users_firestore/app_version_gate.dart';
 import '../../data/web_services/users_firestore/push_tokens_firestore.dart';
 import '../../ui/pages/chat_room_page.dart';
+import '../../ui/pages/each_worker_page.dart';
 import '../../ui/widgets/notifications/notifications_bell.dart';
+import '../../ui/widgets/notifications/push_banner.dart';
 import '../chat_cubit/chat_cubit.dart';
+import '../notifications_cubit/notifications_cubit.dart';
+import '../notifications_prefs/notification_prefs.dart';
 
 /// Entry point for a message that arrives while the app is terminated or
 /// backgrounded.
@@ -86,9 +92,18 @@ class PushService {
   StreamSubscription<RemoteMessage>? _foregroundSub;
 
   /// Called by a screen that wants to react to a foreground push itself — the
-  /// inbox refreshing its list, for instance. Optional: the badge already
-  /// updates on its own through the Firestore listener.
+  /// inbox refreshing its list, for instance. Optional and additive: the banner
+  /// below is drawn either way, and the badge updates on its own through the
+  /// Firestore listener.
   void Function(RemoteMessage message)? onForegroundMessage;
+
+  /// Whether this platform draws its own banner over a running app.
+  ///
+  /// iOS does, once [initialize] has asked it to. Android deliberately does
+  /// not: while the app is foregrounded the FCM SDK hands the message to
+  /// `onMessage` and posts nothing to the tray, so without [PushBanner] an
+  /// Android user with the app open sees no evidence a push arrived at all.
+  static bool get _systemDrawsForegroundBanner => !kIsWeb && Platform.isIOS;
 
   /// One-time setup. Safe to call more than once.
   ///
@@ -110,7 +125,7 @@ class PushService {
     );
 
     _foregroundSub = FirebaseMessaging.onMessage.listen(
-      (RemoteMessage message) => onForegroundMessage?.call(message),
+      _handleForeground,
       onError: (Object e, StackTrace s) => _log('onMessage', e, s),
     );
 
@@ -199,10 +214,29 @@ class PushService {
 
     _phone = phone;
 
+    // Asked for, but deliberately not required below.
+    //
+    // This used to `return` when permission was refused, and that turned one
+    // refusal into permanent silence. On Android 13+ the system prompt is shown
+    // once; a user who dismisses it is never asked again, and because this
+    // returned before filing a token *and* before subscribing to
+    // `onTokenRefresh`, nothing would ever file one — not on the next launch,
+    // not when they switched notifications back on in system settings. The
+    // account simply stopped being reachable, with nothing in the app to say
+    // so.
+    //
+    // Filing regardless is strictly better on both platforms. On Android
+    // `getToken` succeeds whether or not POST_NOTIFICATIONS was granted — the
+    // permission governs whether the OS *displays* a notification, not whether
+    // the device can receive one — so the token is on file the moment the user
+    // relents, with no relaunch. On iOS no permission means no APNs
+    // registration, so `getToken` returns null and [_syncToken] returns
+    // quietly; if the user grants it later, APNs registers and
+    // `onTokenRefresh` below delivers the token then.
     final bool granted = await requestPermission();
     if (!granted) {
-      debugPrint('Push: permission not granted; no token will be filed.');
-      return;
+      debugPrint('Push: permission refused; filing a token anyway so a later '
+          'grant does not need a reinstall.');
     }
 
     await _syncToken();
@@ -257,6 +291,51 @@ class PushService {
     }
   }
 
+  /// A push that arrived while the app was open and on screen.
+  ///
+  /// Hands the message to [onForegroundMessage] for any screen that asked, then
+  /// draws the in-app banner on the platform whose OS will not — see
+  /// [_systemDrawsForegroundBanner]. Showing our own on iOS as well would
+  /// double every notification.
+  void _handleForeground(RemoteMessage message) {
+    onForegroundMessage?.call(message);
+    if (_systemDrawsForegroundBanner) return;
+
+    final Map<String, dynamic> data = message.data;
+    final NotificationType type = notificationTypeFromWire(data['type']);
+
+    // The same mute the inbox honours. A channel the user switched off must not
+    // come back as a banner just because the app happened to be open — the push
+    // itself cannot be suppressed (see [NotificationPrefs]), but this can, and
+    // this is the half that is actually on screen.
+    if (!NotificationPrefs.instance.allows(type)) return;
+
+    final BuildContext? context = navigatorKey.currentContext;
+    if (context == null) return;
+
+    // An unsupported build goes nowhere, notification or not.
+    //
+    // `UpdateRequiredPage` replaces the root route, so there is no back button
+    // and nothing to pop to — but a tap arriving here pushes a route *on top*
+    // of it, which walks the user straight past the wall into an app whose
+    // every write the security rules will refuse. The push is discarded rather
+    // than parked: by the time they have updated, the app relaunches and the
+    // inbox shows it anyway.
+    if (AppVersionGate.current.mustUpdate) {
+      debugPrint('PushService: tap ignored, build is below the served minimum.');
+      return;
+    }
+
+    final RemoteNotification? alert = message.notification;
+    PushBanner.show(
+      context,
+      title: (alert?.title ?? '').trim().isEmpty ? 'مقاولون' : alert!.title!,
+      body: alert?.body ?? '',
+      type: type,
+      onTap: () => _handleTap(message),
+    );
+  }
+
   /// Opens whatever the tapped notification points at.
   ///
   /// The payload carries the same `targetType`/`targetId` pair an inbox
@@ -283,10 +362,58 @@ class PushService {
       return;
     }
 
+    // A moderator's report doorbell. It is the one push in the app with no
+    // inbox document behind it (`onContentReportCreated` pushes and stops, so
+    // that reports do not bury a moderator's own personal notifications), which
+    // meant the default below opened an inbox containing nothing about the
+    // report — a notification that led nowhere.
+    //
+    // The reported account is what a moderator acts on: they can delete a good
+    // or a request from that profile. Resolved through the same one-document
+    // read the inbox uses, and falling back to the inbox if the account is gone.
+    if (targetType == _reportTarget) {
+      final String reported = (data['reportedPhone'] ?? '').toString();
+      if (reported.isNotEmpty) {
+        unawaited(_openWorker(context, reported));
+        return;
+      }
+    }
+
     if (targetType.isEmpty) {
       debugPrint('Push tap without a target: ${message.messageId}');
     }
     unawaited(openNotificationsPage(context));
+  }
+
+  /// `targetType` used by `onContentReportCreated`. Push-only, so it has no
+  /// entry in [NotificationTarget] — nothing ever stores it in a document.
+  static const String _reportTarget = 'report';
+
+  /// Opens a profile by phone, falling back to the inbox when it cannot be
+  /// loaded.
+  ///
+  /// Split across two methods on purpose. The navigator has to be re-read
+  /// *after* the document read, because the screen underneath may have changed
+  /// while it was in flight — and reading it inside the same `async` body would
+  /// be a `BuildContext` used across an await, which is the bug this shape
+  /// avoids rather than suppresses.
+  Future<void> _openWorker(BuildContext context, String phone) {
+    final NotificationsCubit cubit = context.read<NotificationsCubit>();
+    return cubit.loadTargetWorker(phone).then(_routeToWorker);
+  }
+
+  void _routeToWorker(UserModel? worker) {
+    final BuildContext? context = navigatorKey.currentContext;
+    if (context == null) return;
+    if (worker == null) {
+      unawaited(openNotificationsPage(context));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => EachWorkerPage(worker: worker),
+      ),
+    );
   }
 
   void _openChat(

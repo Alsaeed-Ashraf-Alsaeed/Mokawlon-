@@ -17,6 +17,59 @@ import 'package:real_state/ui/widgets/request/reputation_badge.dart';
 import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 
+
+/// The whole "الأفضل تَقْيِيمَا" block — divider, heading and carousel.
+///
+/// Renders **nothing** until at least one contractor carries a rating.
+///
+/// The section used to be unconditional, so when the ranking was empty the
+/// heading still promised "مقاولون حصلوا على أعلى التقييمات" above a
+/// placeholder saying there were none. That is the worst of both: it takes up
+/// the space, and it advertises that the app has no ratings.
+///
+/// Empty is now the expected state rather than a fault. Every review written
+/// before [EachWorkerPage]'s `canReview` gate existed has been cleared, because
+/// the build that produced them let any customer rate any contractor without
+/// hiring them — so the scores ranked people on nothing. A rating means "a
+/// customer who accepted this contractor's offer said this" or it means
+/// nothing, and until one exists there is nothing honest to show.
+///
+/// Nothing here needs changing when that day comes: the section reappears on
+/// its own the moment the query behind `workersByRating` returns a row.
+class RatedWorkersSection extends StatelessWidget {
+  const RatedWorkersSection({super.key, this.onSeeMore, this.onBrowse});
+
+  final VoidCallback? onSeeMore;
+  final VoidCallback? onBrowse;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<UsersCubit, UserStates>(
+      buildWhen: (previous, current) => current is WorkersByRatingStates,
+      builder: (context, states) {
+        // Hidden while loading too, not just when empty. Showing a skeleton
+        // first would make the heading appear and then vanish on every cold
+        // start for as long as there are no ratings, which reads as a bug.
+        if (states is! WorkersByRatingStates) return const SizedBox.shrink();
+        if (states.workersByRating.isEmpty) return const SizedBox.shrink();
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionDivider(),
+            SectionHeader(
+              title: 'الأفضل تَقْيِيمَا',
+              subtitle: 'مقاولون حصلوا على أعلى التقييمات',
+              icon: Icons.workspace_premium_outlined,
+              onSeeMore: onSeeMore,
+            ),
+            RatedWorkersCarousel(onBrowse: onBrowse),
+          ],
+        );
+      },
+    );
+  }
+}
 /// "الأفضل تَقْيِيمَا" carousel.
 ///
 /// This used to hand [ContractorCard] — a full-width *list row* — a 250dp box

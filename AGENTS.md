@@ -1,5 +1,30 @@
 # Working agreements for agents in this repo
 
+## Work on `main`, and only on `main`
+
+Commit and push straight to `main`. Do not create feature branches, do not open
+pull requests, and do not leave work parked on a branch for somebody to merge
+later.
+
+This is a single-maintainer repository with more than one agent working in it at
+once, and branches are what turn that from busy into broken. Two agents on two
+branches touching `notification_tile.dart` or `home_page.dart` — both of which
+have already been edited concurrently during a single session — produce a merge
+neither of them can resolve, because neither was present for the other's
+reasoning. On `main` the collision surfaces immediately, in the working tree,
+while the context to fix it is still in the room.
+
+Practical consequences, all of which follow from that:
+
+* pull before you start and before you push, so you are not committing on top of
+  a tree that has moved under you;
+* keep the tree green. `flutter analyze lib test` and `flutter test` must pass
+  before you push, because there is no branch and no review standing between
+  your commit and everybody else's next `git pull`;
+* if you find changes in the working tree that are not yours, they belong to
+  another agent working right now. Do not revert them, do not "clean up" the
+  tree, and do not stash them. Commit alongside them and say so in the message.
+
 ## Never launch the app on an arbitrary emulator
 
 Run it **only** on the AVD named `Small_Phone` (720x1280, density 320 —

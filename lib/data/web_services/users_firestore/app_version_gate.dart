@@ -28,6 +28,19 @@ import 'package:package_info_plus/package_info_plus.dart';
 class AppVersionGate {
   const AppVersionGate._();
 
+  /// The verdict from the launch check, for code that runs outside the widget
+  /// tree and cannot be handed it.
+  ///
+  /// [PushService] is the reason this exists. A notification tap pushes a route
+  /// onto the navigator from a stream callback, with no build context of its
+  /// own to read — and doing that while [UpdateRequiredPage] is on screen put a
+  /// live screen *over* the wall, letting an unsupported build straight into
+  /// the app. The gate is only a gate if every entrance checks it.
+  ///
+  /// Defaults to [AppVersionStatus.ok] so anything reading it before the check
+  /// completes fails open, which is this class's rule throughout.
+  static AppVersionStatus current = AppVersionStatus.ok;
+
   static const String _collection = 'config';
   static const String _document = 'appVersion';
 
@@ -36,6 +49,17 @@ class AppVersionGate {
   /// number would either lock out iOS early or let Android linger.
   static const String _androidField = 'minBuildAndroid';
   static const String _iosField = 'minBuildIos';
+
+  /// Store links, per platform for the same reason the minimums are.
+  ///
+  /// A single `updateUrl` shipped first, and it holds a Google Play address —
+  /// so an iPhone told to update was sent to a store it cannot install from.
+  /// It went unnoticed because the gate has never fired. These are read first
+  /// and `updateUrl` remains the fallback, so a config document written before
+  /// this existed keeps working exactly as it did.
+  static const String _androidUrlField = 'updateUrlAndroid';
+  static const String _iosUrlField = 'updateUrlIos';
+  static const String _legacyUrlField = 'updateUrl';
 
   /// Reads the minimum this backend serves and compares it with this build.
   static Future<AppVersionStatus> check({
@@ -94,7 +118,8 @@ class AppVersionGate {
     if (minimum == null || minimum <= 0) return AppVersionStatus.ok;
     if (build >= minimum) return AppVersionStatus.ok;
 
-    final Object? url = config['updateUrl'];
+    final Object? url = config[isIos ? _iosUrlField : _androidUrlField] ??
+        config[_legacyUrlField];
     return AppVersionStatus.outdated(
       currentBuild: build,
       minimumBuild: minimum,

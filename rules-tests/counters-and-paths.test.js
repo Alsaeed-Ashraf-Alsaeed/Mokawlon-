@@ -26,6 +26,7 @@ const {
 } = require('@firebase/rules-unit-testing');
 const {
   doc, setDoc, updateDoc, getDoc, getDocs, deleteDoc, collection, increment,
+  serverTimestamp,
 } = require('firebase/firestore');
 
 const PHONE = '+966500000001';
@@ -130,9 +131,16 @@ describe('counters bumped with FieldValue.increment', () => {
 
 describe('notifications', () => {
   const base = `users/${PHONE}/notifications/n1`;
+
+  // Exactly what `NotificationModel.toJson` produces, `createdAt` swapped for
+  // the sentinel `NotificationsFirestore.create` substitutes. Absent optional
+  // fields are serialised as explicit nulls by the Dart model rather than
+  // omitted, and the rules have to accept that — hence `targetId: null` here
+  // rather than a missing key.
   const notification = (over = {}) => ({
     type: 'serviceRequested', title: 'عرض جديد', body: 'نص', read: false,
-    createdAt: DATE, ...over,
+    createdAt: serverTimestamp(),
+    targetId: null, targetType: null, actorPhone: null, ...over,
   });
 
   test('an inbox entry can be written and read', async () => {
@@ -140,8 +148,16 @@ describe('notifications', () => {
     await assertSucceeds(getDoc(doc(db, base)));
   });
 
+  test('a fully addressed entry is accepted', async () => {
+    await assertSucceeds(setDoc(doc(db, base), notification({
+      targetId: `${OTHER}/${DATE}`,
+      targetType: 'request',
+      actorPhone: OTHER,
+    })));
+  });
+
   test('marking one read, and clearing the inbox, both work', async () => {
-    await seed(base, notification());
+    await seed(base, notification({ createdAt: DATE }));
     await assertSucceeds(updateDoc(doc(db, base), { read: true }));
     await assertSucceeds(deleteDoc(doc(db, base)));
   });
@@ -154,6 +170,82 @@ describe('notifications', () => {
   test('an unbounded title is refused', async () => {
     await assertFails(
       setDoc(doc(db, base), notification({ title: 'ا'.repeat(201) })));
+  });
+
+  // The inbox is `orderBy('createdAt', descending: true)`, and Firestore orders
+  // across types before it orders within one — so a *string* createdAt does not
+  // land at "now", it sorts above every Timestamp entry the user will ever
+  // receive. Two Cloud Functions wrote one for months and pinned their rows to
+  // the top of every recipient's inbox permanently.
+  test('a string createdAt is refused', async () => {
+    await assertFails(
+      setDoc(doc(db, base), notification({ createdAt: DATE })));
+  });
+
+  test('a client-chosen createdAt is refused, even as a real date', async () => {
+    await assertFails(
+      setDoc(doc(db, base), notification({ createdAt: new Date(0) })));
+    // Backdating is the reason: a caller must not be able to choose where their
+    // row sorts relative to everyone else's.
+    await assertFails(setDoc(doc(db, base), notification({
+      createdAt: new Date(Date.now() + 86400000),
+    })));
+  });
+
+  test('an entry that arrives pre-read is refused', async () => {
+    await assertFails(setDoc(doc(db, base), notification({ read: true })));
+  });
+
+  // `type` picks the tile's icon, the channel a mute applies to, and how a tap
+  // routes. An unknown one degrades to a generic system row in the client, but
+  // there is no reason to store one.
+  test('an unknown type is refused', async () => {
+    await assertFails(
+      setDoc(doc(db, base), notification({ type: 'somethingElse' })));
+    await assertFails(setDoc(doc(db, base), notification({ type: 42 })));
+  });
+
+  // The other half of the invariant the rules comment asks for, and the half
+  // nothing checked: the test above proves an unknown type is refused, but
+  // nothing proved a *known* one is accepted. A value added to
+  // `NotificationTypeWire.wire` and forgotten in the allowlist is a
+  // notification the app composes and the database silently refuses — visible
+  // only in production, as an event that simply never arrives.
+  //
+  // KEEP IN SYNC with the enum in `lib/data/models/notification_model.dart`.
+  test('every type the client can compose is accepted', async () => {
+    const wireTypes = [
+      'newRating', 'newComment', 'serviceRequested', 'matchingProject',
+      'goodInterest', 'applicationUpdate', 'requestUpdate', 'contactRequest',
+      'newMessage', 'sponsoredAdUpdate', 'system',
+    ];
+
+    for (const type of wireTypes) {
+      await assertSucceeds(
+        setDoc(doc(db, `users/${PHONE}/notifications/t-${type}`),
+          notification({type})));
+    }
+  });
+
+  // Same invariant, the other field: `targetType` decides which collection a
+  // tap reads, and a value the rules do not know is a deep link that cannot be
+  // written.
+  test('every targetType the client can compose is accepted', async () => {
+    for (const targetType of ['worker', 'good', 'request', 'sponsoredAd']) {
+      await assertSucceeds(
+        setDoc(doc(db, `users/${PHONE}/notifications/tt-${targetType}`),
+          notification({targetType, targetId: OTHER})));
+    }
+  });
+
+  test('an unknown targetType is refused', async () => {
+    await assertFails(
+      setDoc(doc(db, base), notification({ targetType: 'report' })));
+  });
+
+  test('a malformed actorPhone is refused', async () => {
+    await assertFails(
+      setDoc(doc(db, base), notification({ actorPhone: 'nobody' })));
   });
 });
 

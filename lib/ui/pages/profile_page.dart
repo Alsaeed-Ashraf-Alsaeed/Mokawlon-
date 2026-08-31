@@ -20,6 +20,7 @@ import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/ui/pages/ideabooks_page.dart';
 import 'package:real_state/ui/pages/my_goods_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
+import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/ui/pages/saved_contractors_page.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
@@ -29,6 +30,7 @@ import 'package:real_state/ui/pages/verification_page.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/home/commission_panel.dart';
+import 'package:real_state/ui/widgets/notifications/notifications_bell.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:real_state/data/models/profile_completeness.dart';
@@ -120,6 +122,18 @@ class _ProfilePageState extends State<ProfilePage> {
               // the avatar and the name, and sliding it as well makes the whole
               // tab look like it is settling twice.
               children: <Widget>[
+                // The inbox. It used to hang off the home feed's header, which
+                // has been removed — and the bell is the only route to
+                // notifications anywhere in the app, so it moved here rather
+                // than being dropped. Guests have no inbox to reach.
+                if (_isSignedIn)
+                  Padding(
+                    padding: EdgeInsets.only(right: 16.w, bottom: 4.h),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: NotificationsBell(iconSize: 22.r),
+                    ),
+                  ),
                 ProfileHeaderCard(
                   user: user,
                   isGuest: isGuestUser,
@@ -259,6 +273,16 @@ class _ProfilePageState extends State<ProfilePage> {
             value: 'سيظهر طلبك للمقاولين',
             icon: Icons.home_repair_service,
             onTap: _openAskService,
+          ),
+        // Signed-in only, because a guest has no account to publish under —
+        // and unlike the shortlist below, an ad is a server document rather
+        // than something a device can hold until somebody signs up.
+        if (!isGuestUser)
+          ProfileTile(
+            title: 'إعلاناتي',
+            value: 'الإعلانات الممولة التي نشرتها',
+            icon: Icons.campaign_outlined,
+            onTap: _openMySponsoredAds,
           ),
         if (!isGuestUser)
           ProfileTile(
@@ -446,6 +470,27 @@ class _ProfilePageState extends State<ProfilePage> {
   void _openTerms() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const TermsPage()),
+    );
+  }
+
+  /// إعلاناتي.
+  ///
+  /// Needs the loaded account, not just the phone: the composer reached from
+  /// that screen copies the author's name and photo onto every ad it publishes,
+  /// and an ad written before the profile arrived would carry neither.
+  void _openMySponsoredAds() {
+    final UserModel? user = _user;
+    if (user == null) {
+      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: MySponsoredAdsPage(user: user),
+        ),
+      ),
     );
   }
 

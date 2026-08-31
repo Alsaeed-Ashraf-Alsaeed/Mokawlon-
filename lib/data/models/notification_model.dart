@@ -11,6 +11,25 @@ enum NotificationType {
   newRating,
   newComment,
   serviceRequested,
+
+  /// A newly published project that matches a contractor's trades, fanned out
+  /// by `onAskedServiceCreated` to everyone in the matching trades.
+  ///
+  /// Its own type rather than [serviceRequested], which is what it used to be
+  /// written as, and the distinction is the whole point of the
+  /// `matchingProjects` switch in notification settings. That switch is first
+  /// in the list and exists to make a busy trade survivable — one published
+  /// project notifies up to 25 contractors — but while this shared a type with
+  /// stage moves, plan proposals and bid invitations there was no way for
+  /// `channelFor` to route it separately, so the switch mapped to nothing and
+  /// turning it off changed nothing at all.
+  ///
+  /// Splitting the type is what lets the two be told apart, so muting new
+  /// projects can never cost somebody a stage approval. Documents written
+  /// before this existed carry `serviceRequested` and stay grouped with work in
+  /// flight; that is the safe direction, and they age out of the inbox.
+  matchingProject,
+
   goodInterest,
 
   /// A contractor's application was accepted or rejected by the customer.
@@ -28,6 +47,16 @@ enum NotificationType {
   /// route a tap on it.
   newMessage,
 
+  /// An admin decided on a sponsored announcement — let it through, or refused
+  /// it — or one was submitted and is waiting for an admin to look.
+  ///
+  /// Its own type rather than [system] because it is the only notification in
+  /// the catalogue that deep-links to an announcement, and because a refusal is
+  /// the one place a user is ever told *why* something of theirs was taken
+  /// down. Folding it into `system` would leave both the routing and the reason
+  /// indistinguishable from a welcome message.
+  sponsoredAdUpdate,
+
   system,
 }
 
@@ -41,6 +70,8 @@ extension NotificationTypeWire on NotificationType {
         return 'newComment';
       case NotificationType.serviceRequested:
         return 'serviceRequested';
+      case NotificationType.matchingProject:
+        return 'matchingProject';
       case NotificationType.goodInterest:
         return 'goodInterest';
       case NotificationType.applicationUpdate:
@@ -51,6 +82,8 @@ extension NotificationTypeWire on NotificationType {
         return 'contactRequest';
       case NotificationType.newMessage:
         return 'newMessage';
+      case NotificationType.sponsoredAdUpdate:
+        return 'sponsoredAdUpdate';
       case NotificationType.system:
         return 'system';
     }
@@ -93,6 +126,15 @@ class NotificationTarget {
   /// Only ever carried by a *push* payload, never by an inbox document - chat
   /// does not write into this collection (see [NotificationModel]).
   static const String chat = 'chat';
+
+  /// A sponsored announcement; [targetId] is the `sponsoredAds/{id}` document
+  /// id on its own.
+  ///
+  /// Not [compose]d, unlike [good] and [request]. Those two live under their
+  /// owner's account and cannot be reached without knowing whose subtree to
+  /// look in; announcements are a top-level collection, so the id alone is the
+  /// full path and there is no second half to carry.
+  static const String sponsoredAd = 'sponsoredAd';
 
   /// Builds the `'{ownerPhone}/{date}'` id used by [good] and [request].
   static String compose(String ownerPhone, String date) => '$ownerPhone/$date';

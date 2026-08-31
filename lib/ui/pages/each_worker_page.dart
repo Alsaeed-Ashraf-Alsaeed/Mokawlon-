@@ -823,6 +823,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     review.reply = reply.trim();
     review.replyDate = DateTime.now().toString();
 
+    // Tell the person who wrote the review. Nothing did, so a customer who left
+    // a review and was answered days later could only find out by reopening
+    // this profile and scrolling to their own row — the one message in this
+    // exchange somebody is actually waiting on was the one with no delivery.
+    //
+    // Fire-and-forget, like every other notification here: the reply is already
+    // published, and a failed notice must not report the reply as failed.
+    final String reviewer = review.rateAdderPhone.trim();
+    if (reviewer.isNotEmpty && reviewer != eachWorker!.phone) {
+      notificationsCubit.sendEvent(
+        recipientPhone: reviewer,
+        event: NotificationEvents.reviewReplied(
+          contractorName: eachWorker!.name,
+          contractorPhone: eachWorker!.phone,
+          reply: review.reply,
+        ),
+      );
+    }
+
     if (!mounted) return;
     setState(() {});
     showDoneToast('تم نشر ردك', context);

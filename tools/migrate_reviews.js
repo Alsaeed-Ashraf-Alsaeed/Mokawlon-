@@ -113,7 +113,26 @@ const REVIEW_CRITERIA_SCAN_LIMIT = 500;
 /// decimals — so this constant can be raised later without the switch itself
 /// moving a single score.
 const RATING_PRIOR_MEAN = 4.0;
-const RATING_PRIOR_WEIGHT = 0;
+/// Weight of the prior, in reviews.
+///
+/// At 0 the score is the plain average, and a single five-star tap outranks a
+/// contractor with fifty reviews at 4.9 — so the directory's top is whoever was
+/// rated once, most generously. That was correct *during* the migration, where
+/// a reordering would have been indistinguishable from a migration fault, and
+/// the formula below was written so raising it later moves no score by
+/// accident.
+///
+/// The migration is done, so it is raised. At 5 a rating is worth something
+/// only once a few of them agree:
+///
+///   1 review  x 5.0  ->  4.17
+///   1 review  x 3.0  ->  3.83
+///   20 reviews x 4.8 ->  4.64   (correctly above both)
+///
+/// The mean is 4.0 rather than 3.0 because an unrated Saudi contractor in this
+/// directory is not presumed mediocre — they are presumed ordinary, and one
+/// enthusiastic customer should nudge them, not crown them.
+const RATING_PRIOR_WEIGHT = 5;
 
 /// Where the JSONL run log lands. One object per line, one line per decision,
 /// including the ones that were dry runs: this is the only record of what the

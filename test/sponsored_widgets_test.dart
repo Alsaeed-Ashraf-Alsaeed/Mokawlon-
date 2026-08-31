@@ -1,0 +1,333 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
+import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
+import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
+
+/// What a reader actually sees of الإعلانات الممولة.
+///
+/// The arithmetic and the degradation rules are covered in
+/// `sponsored_ads_test.dart`; these cover the parts no pure test can:
+///
+///  * that the disclosure is really drawn — an advertisement that does not say
+///    it is one is the single thing this feature must never ship;
+///  * that the publish form lays out at the app's design size without
+///    overflowing, which is the failure mode a form of nine fields actually
+///    has;
+///  * that the strip renders nothing at all when there is nothing to show,
+///    rather than reserving space at the top of every home screen forever.
+///
+/// The two on-device surfaces these stand in for are the ones a screenshot run
+/// cannot reach without swearing the commission pledge on somebody's account.
+
+/// Mirrors `main.dart`'s design size, so `.r` / `.h` resolve as they do in the
+/// app — and mirrors its `Directionality`, because these widgets are laid out
+/// right to left and a mirrored test would prove nothing about the real screen.
+Future<void> _pump(WidgetTester tester, Widget child) {
+  return tester.pumpWidget(
+    ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        locale: const Locale('ar'),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+SponsoredAd _ad({
+  String title = 'مقاول تشطيبات',
+  SponsoredAdKind kind = SponsoredAdKind.offering,
+  SponsoredAdStatus status = SponsoredAdStatus.approved,
+  String price = '5000',
+  String location = 'الرياض',
+  bool isActive = true,
+}) {
+  return SponsoredAd(
+    id: 'ad1',
+    title: title,
+    details: 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
+    kind: kind,
+    publisherPhone: '+966500000001',
+    publisherName: 'السعيد',
+    location: location,
+    price: price,
+    status: status,
+    isActive: isActive,
+    expiresAt: '2999-01-01 00:00:00.000000',
+    date: '2026-08-31 10:00:00.000000',
+  );
+}
+
+void main() {
+  group('the disclosure', () {
+    testWidgets('every card says the word "مُموّل"', (WidgetTester tester) async {
+      // Not a colour, a word. Amber is not a disclosure to somebody who cannot
+      // distinguish it from green, and this is the app telling a reader that
+      // what follows was placed by whoever wrote it rather than chosen by
+      // مقاولون.
+      await _pump(
+        tester,
+        Scaffold(body: SponsoredAdCard(ad: _ad(), onTap: () {})),
+      );
+      expect(find.text('مُموّل'), findsOneWidget);
+    });
+
+    testWidgets('a card names which direction the ad runs in',
+        (WidgetTester tester) async {
+      // `textContaining`, not `text`: the direction shares the header's
+      // subtitle line with the city ("يقدم خدمة · الرياض") rather than sitting
+      // in a chip of its own. Joining them is what keeps the card the same
+      // height whatever the city is called — see `SponsoredAdCard._subtitle`.
+      await _pump(
+        tester,
+        Scaffold(body: SponsoredAdCard(ad: _ad(), onTap: () {})),
+      );
+      expect(find.textContaining('يقدم خدمة'), findsOneWidget);
+
+      await _pump(
+        tester,
+        Scaffold(
+          body: SponsoredAdCard(
+            ad: _ad(kind: SponsoredAdKind.seeking),
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(find.textContaining('يبحث عن'), findsOneWidget);
+    });
+
+    testWidgets('a card names its publisher, since it is laid out as a post',
+        (WidgetTester tester) async {
+      await _pump(
+        tester,
+        Scaffold(body: SponsoredAdCard(ad: _ad(), onTap: () {})),
+      );
+      expect(find.text('السعيد'), findsOneWidget);
+      expect(find.text('عرض التفاصيل'), findsOneWidget);
+    });
+
+    testWidgets('a card lays out with no photo, no price and no city',
+        (WidgetTester tester) async {
+      // All three are optional and all three are common. This is the shape a
+      // one-line ad from somebody in a hurry actually has.
+      await _pump(
+        tester,
+        Scaffold(
+          body: SponsoredAdCard(
+            ad: _ad(price: '', location: ''),
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      // The author is in the header regardless; with no city the subtitle
+      // narrows to the direction alone rather than rendering a stray separator.
+      expect(find.text('السعيد'), findsOneWidget);
+      expect(find.text('يقدم خدمة'), findsOneWidget);
+    });
+
+    testWidgets('a long title is trimmed rather than overflowing',
+        (WidgetTester tester) async {
+      await _pump(
+        tester,
+        Scaffold(
+          body: SponsoredAdCard(ad: _ad(title: 'مقاول ' * 40), onTap: () {}),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the strip', () {
+    testWidgets('draws nothing at all when there is nothing to show',
+        (WidgetTester tester) async {
+      // It sits above every feed on the home screen. An empty-state card there
+      // would push the real content down on every install until somebody
+      // published, which is why this collapses instead.
+      final SponsoredCubit cubit = SponsoredCubit();
+      addTearDown(cubit.close);
+
+      await _pump(
+        tester,
+        BlocProvider<SponsoredCubit>.value(
+          value: cubit,
+          child: const Scaffold(body: SponsoredStrip()),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('إعلانات ممولة'), findsNothing);
+      expect(
+        tester.getSize(find.byType(SponsoredStrip)),
+        Size.zero,
+        reason: 'an empty strip must occupy no height',
+      );
+    });
+
+    testWidgets('a failed fetch also draws nothing, not an error',
+        (WidgetTester tester) async {
+      // The strip is decoration on somebody else's screen; if the query fails
+      // it must not become the broken-looking thing at the top of the page.
+      final SponsoredCubit cubit = SponsoredCubit();
+      addTearDown(cubit.close);
+
+      await _pump(
+        tester,
+        BlocProvider<SponsoredCubit>.value(
+          value: cubit,
+          child: const Scaffold(body: SponsoredStrip()),
+        ),
+      );
+      cubit.emit(SponsoredStripState(
+        ads: const <SponsoredAd>[],
+        error: 'permission-denied',
+      ));
+      await tester.pump();
+
+      expect(find.textContaining('permission'), findsNothing);
+      expect(tester.getSize(find.byType(SponsoredStrip)), Size.zero);
+    });
+  });
+
+  group('the publish form', () {
+    UserModel author() => UserModel.fromJson(<String, dynamic>{
+          'name': 'السعيد',
+          'phone': '+966500000001',
+          'location': 'الرياض',
+          'wasCustomer': false,
+        });
+
+    Future<void> pumpForm(WidgetTester tester, {SponsoredAd? existing}) async {
+      final SponsoredCubit sponsored = SponsoredCubit();
+      final UsersCubit users = UsersCubit();
+      addTearDown(sponsored.close);
+      addTearDown(users.close);
+
+
+      await _pump(
+        tester,
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: SponsoredAdFormPage(
+            user: author(),
+            cubit: users,
+            existing: existing,
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    /// Scrolls the form until [finder] has been built, and returns it.
+    ///
+    /// The form is a `ListView`, so anything below the fold does not exist yet
+    /// and a plain finder reports "not found" whether the widget is correct or
+    /// missing — which would make every assertion below vacuous.
+    ///
+    /// Two approaches that look like they should work and do not, recorded so
+    /// they are not tried again:
+    ///
+    ///  * enlarging the test viewport. `ScreenUtilInit` scales `.h` by viewport
+    ///    height over design height, so a 2000pt window makes every gap and
+    ///    field 2.5x taller and the button stays exactly as far down the list;
+    ///  * `tester.drag` on the list. It starts the gesture at the centre of the
+    ///    viewport, and once `TradePicker`'s 44 chips are under that point the
+    ///    drag is consumed there and the page stops advancing partway down.
+    ///
+    /// Driving the scroll position directly avoids both. The scrollable is
+    /// located as a descendant of the `ListView` specifically, because every
+    /// `TextField` on this form carries a scrollable of its own and
+    /// `find.byType(Scrollable).first` picks one of those.
+    Future<Finder> scrollTo(WidgetTester tester, Finder finder) async {
+      final ScrollableState list = tester.state(
+        find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      for (double offset = 0; finder.evaluate().isEmpty; offset += 200) {
+        final double max = list.position.maxScrollExtent;
+        list.position.jumpTo(offset > max ? max : offset);
+        await tester.pump();
+        // `maxScrollExtent` grows as further items are built, so the end is
+        // only real once asking for more stops moving anything.
+        if (offset > max && max == list.position.maxScrollExtent) break;
+      }
+      return finder;
+    }
+
+    testWidgets('lays out at the app design size without overflowing',
+        (WidgetTester tester) async {
+      await pumpForm(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('says the ad is reviewed before it appears, and is free',
+        (WidgetTester tester) async {
+      // Both halves are load-bearing. Without "reviewed", an author whose ad
+      // does not appear republishes it four times; without "free", a panel
+      // labelled ممول sends them looking for the price.
+      await pumpForm(tester);
+      expect(find.textContaining('مراجعة'), findsWidgets);
+      expect(find.textContaining('مجاني'), findsOneWidget);
+    });
+
+    testWidgets('offers both directions as visible options',
+        (WidgetTester tester) async {
+      await pumpForm(tester);
+      expect(find.text('أقدم خدمة أو منتج'), findsOneWidget);
+      expect(find.text('أبحث عن خدمة أو منتج'), findsOneWidget);
+    });
+
+    testWidgets('defaults the city to the author\'s own',
+        (WidgetTester tester) async {
+      // Right far more often than it is wrong, and it saves the commonest ad a
+      // trip through a picker of every city in the Kingdom.
+      await pumpForm(tester);
+      expect(await scrollTo(tester, find.text('الرياض')), findsWidgets);
+    });
+
+
+    testWidgets('refuses an empty submission instead of publishing a blank ad',
+        (WidgetTester tester) async {
+      await pumpForm(tester);
+      await tester.tap(await scrollTo(tester, find.text('إرسال للمراجعة')));
+      await tester.pump();
+
+      // The banner renders at the top of the form, which the scroll to the
+      // button has just left behind — and a `ListView` does not keep offscreen
+      // children alive, so it has to be scrolled back to rather than found
+      // with `skipOffstage`.
+      expect(await scrollTo(tester, find.textContaining('عنوانًا')),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('opens on the existing ad when editing',
+        (WidgetTester tester) async {
+      await pumpForm(tester, existing: _ad(title: 'إعلان قديم'));
+      expect(find.text('إعلان قديم'), findsOneWidget);
+
+      final Finder button =
+          await scrollTo(tester, find.text('إعادة الإرسال للمراجعة'));
+      expect(button, findsOneWidget,
+          reason: 'an edit goes back to review, and says so on the button');
+    });
+  });
+}

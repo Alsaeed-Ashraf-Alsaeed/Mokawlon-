@@ -11,11 +11,12 @@ import 'package:real_state/ui/pages/idea_gallery_page.dart';
 import 'package:real_state/ui/pages/workers_by_ratings_oage.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/home/goods_carousel.dart';
-import 'package:real_state/ui/widgets/home/home_header.dart';
 import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/home/recently_viewed.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
 /// The home tab: a summary and entry point, not a copy of every other tab.
 ///
@@ -65,6 +66,10 @@ class _HomeFeedViewState extends State<HomeFeedView> {
   Future<void> _refresh() async {
     final UsersCubit usersCubit = context.read<UsersCubit>();
     await Future.wait(<Future<dynamic>>[
+      // One query for six documents, and the only one on this list whose
+      // contents can change without any of these users doing anything — an
+      // admin approving an ad elsewhere is what puts it here.
+      context.read<SponsoredCubit>().loadStrip(reset: true),
       usersCubit.paginateAllGoods(reset: true),
       usersCubit.paginateAllWorkersByRatings(true),
       // `reset: true` is load-bearing. Without it this paginates *forward*:
@@ -74,7 +79,12 @@ class _HomeFeedViewState extends State<HomeFeedView> {
       // actually refreshed. It also bypassed the 5-minute TTL cache entirely,
       // because that guard only runs on the first-page path.
       usersCubit.paginateAllAskedServices(reset: true),
-      usersCubit.paginateIdeas(reset: true),
+      // Same floor the cold start asks for, so a pull-to-refresh cannot leave
+      // the row shorter than the launch that filled it.
+      usersCubit.paginateIdeas(
+        reset: true,
+        minPhotos: UsersCubit.homeIdeasMinPhotos,
+      ),
     ]);
   }
 
@@ -110,7 +120,22 @@ class _HomeFeedViewState extends State<HomeFeedView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.only(bottom: 28.h),
         children: <Widget>[
-          HomeHeader(onOpenProfile: widget.onOpenProfile),
+          // The greeting, the avatar, the sign-in chip and the inbox bell used
+          // to sit here as `HomeHeader`. They live on the profile tab now — the
+          // guest prompt was already duplicated there as `ProfileGuestCard`,
+          // and the bell moved with the rest.
+          //
+          // That header was also what held the feed clear of the status bar:
+          // the shell's `Scaffold` deliberately carries no `SafeArea` (each tab
+          // provides its own), so without this inset the first card would run
+          // under the clock.
+          SizedBox(height: MediaQuery.paddingOf(context).top + 8.h),
+          // Above everything, including "شوهد مؤخرًا" — that is what makes it a
+          // sponsored placement rather than another feed section. It draws
+          // nothing at all when there are no ads, so on an install that has
+          // never seen one this line costs a zero-height box. See
+          // [SponsoredStrip].
+          const SponsoredStrip(),
           const RecentlyViewedRow(),
           const SectionDivider(),
           // First of the three, and deliberately above the requests carousel.
@@ -162,14 +187,14 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           GoodsCarousel(
             onAddGood: isGuestUser ? null : widget.onOpenProfile,
           ),
-          const SectionDivider(),
-          SectionHeader(
-            title: 'الأفضل تَقْيِيمَا',
-            subtitle: 'مقاولون حصلوا على أعلى التقييمات',
-            icon: Icons.workspace_premium_outlined,
+          // Divider and heading live inside the section: it hides itself
+          // whole while no contractor has a rating, and a divider left out
+          // here would draw a line under the goods carousel with nothing
+          // beneath it.
+          RatedWorkersSection(
             onSeeMore: () => _push(const WorkersByRatingPage()),
+            onBrowse: widget.onBrowseServices,
           ),
-          RatedWorkersCarousel(onBrowse: widget.onBrowseServices),
           SizedBox(height: 20.h),
         ],
       ),

@@ -53,6 +53,38 @@ void main() {
       }
     });
 
+    test('every channel is reachable from at least one type', () {
+      // The inverse of the test above, and the one that matters to a user: a
+      // channel no type maps to is a switch on the settings screen that
+      // governs nothing. `matchingProjects` was exactly that — first in the
+      // list, the reason the screen exists, and wired to nothing, because the
+      // fan-out it names was typed `serviceRequested` along with every stage
+      // move and bid invitation.
+      final Set<NotificationChannel> reachable = <NotificationChannel>{
+        for (final NotificationType type in NotificationType.values)
+          channelFor(type),
+      };
+
+      expect(reachable, containsAll(NotificationChannel.values));
+    });
+
+    test('muting new projects suppresses exactly the matching fan-out',
+        () async {
+      await NotificationPrefs.instance
+          .setMuted(NotificationChannel.matchingProjects, true);
+
+      expect(
+          NotificationPrefs.instance.allows(NotificationType.matchingProject),
+          isFalse);
+      // The switch that publishes one project to 25 contractors must not take
+      // anything else down with it.
+      expect(
+          NotificationPrefs.instance.allows(NotificationType.serviceRequested),
+          isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.newMessage),
+          isTrue);
+    });
+
     test('messages cannot be muted', () {
       // A direct message is a person waiting for an answer.
       expect(NotificationChannel.messages.canMute, isFalse);
@@ -92,9 +124,9 @@ void main() {
 
     test('a stage update is never lost to the matching-projects switch',
         () async {
-      // `serviceRequested` carries both "a project you might want" and "your
-      // project moved"; it is grouped with work in flight so muting new
-      // projects cannot cost somebody a stage approval.
+      // A stage approval is `serviceRequested`; the matching fan-out is
+      // `matchingProject`. Splitting the two types is what lets this hold —
+      // while they shared one, the switch below could not act on either.
       await NotificationPrefs.instance
           .setMuted(NotificationChannel.matchingProjects, true);
       expect(

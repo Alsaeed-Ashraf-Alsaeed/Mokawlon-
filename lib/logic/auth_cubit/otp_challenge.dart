@@ -11,6 +11,15 @@ enum OtpResult {
   /// has to request a new one.
   noPendingCode,
 
+  /// The server answered, but with something this app does not understand.
+  ///
+  /// Kept apart from [networkError] because the two ask the user for opposite
+  /// things. "Check your connection" is actively misleading when the
+  /// connection is fine and the server rejected the request — it sends someone
+  /// to their router while the real fault sits on the other end, and on a
+  /// working connection they will retry until the attempt cap burns the code.
+  serverError,
+
   /// The verification server could not be reached.
   ///
   /// Only ever produced by the server-backed path in `AuthCubit`; the local

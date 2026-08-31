@@ -308,6 +308,10 @@ class _OtpPageState extends State<OtpPage> {
               'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت والمحاولة مرة أخرى',
               context);
           return;
+        case OtpResult.serverError:
+          showAlertToast(
+              'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
+          return;
         case OtpResult.expired:
           showAlertToast('انتهت صلاحية الكود, برجاء طلب كود جديد', context);
           return;

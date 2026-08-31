@@ -121,7 +121,10 @@ class AuthCubit extends Cubit<AuthStates> {
       // already drops a stored phone with no Firebase session behind it, so a
       // user admitted without one is bounced back to this screen on their next
       // cold start regardless.
-      final bool signedIn = await Session.signIn(result.sessionToken);
+      // The uid `verifyOtp` mints is the phone in `+digits` shape, so it is
+      // also what a recovered session has to match to be this user's.
+      final bool signedIn =
+          await Session.signIn(result.sessionToken, expectedUid: phone);
       if (!signedIn) {
         debugPrint('AuthCubit: verified $phone but no Firebase session.');
         return OtpResult.networkError;
@@ -144,7 +147,12 @@ class AuthCubit extends Cubit<AuthStates> {
         // An unrecognised server error is not a wrong code. Reporting it as one
         // would tell a user with the right code to try again until the attempt
         // cap burns their session.
-        return OtpResult.networkError;
+        //
+        // It is not a network failure either, which is what this used to
+        // claim. The server answered — `method_not_allowed` and
+        // `invalid_request` both reach here — so blaming the connection points
+        // the user at the one thing that is demonstrably working.
+        return OtpResult.serverError;
     }
   }
 

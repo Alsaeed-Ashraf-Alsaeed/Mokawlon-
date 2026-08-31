@@ -111,13 +111,28 @@ class NotificationsBell extends StatelessWidget {
   }
 }
 
+/// The inbox route's name, used to recognise it in [openNotificationsPage].
+const String notificationsRouteName = 'notifications';
+
 /// Pushes the inbox, carrying the existing [NotificationsCubit] into the new
 /// route so it works whether the cubit is provided at the app root or lower
 /// down the tree.
+///
+/// A no-op when the inbox is already the top route. Every push that is not a
+/// chat message opens this screen, so a user who taps three notifications from
+/// the tray used to get three identical copies of the inbox stacked on top of
+/// each other and three back presses to escape. Named rather than compared by
+/// type because `ModalRoute.of` gives the route, not the widget it built.
 Future<void> openNotificationsPage(BuildContext context) {
+  final ModalRoute<Object?>? current = ModalRoute.of(context);
+  if (current?.settings.name == notificationsRouteName && current!.isCurrent) {
+    return Future<void>.value();
+  }
+
   final NotificationsCubit cubit = context.read<NotificationsCubit>();
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
+      settings: const RouteSettings(name: notificationsRouteName),
       builder: (BuildContext ctx) => BlocProvider<NotificationsCubit>.value(
         value: cubit,
         child: const NotificationsPage(),

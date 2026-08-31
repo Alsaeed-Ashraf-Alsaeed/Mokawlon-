@@ -19,6 +19,14 @@ const {
   assertSucceeds,
   assertFails,
 } = require('@firebase/rules-unit-testing');
+// `RulesTestContext.firestore()` hands back a *compat* Firestore, which is why
+// this file calls `.doc(...).set(...)` rather than the modular `setDoc`. The
+// server-timestamp sentinel has to come from the same SDK or the write is
+// rejected client-side before a rule ever sees it.
+const firebaseCompat = require('firebase/compat/app');
+require('firebase/compat/firestore');
+const serverTimestamp = () =>
+  firebaseCompat.default.firestore.FieldValue.serverTimestamp();
 
 const OWNER = '+966500000001';
 const OTHER = '+966500000002';
@@ -81,16 +89,39 @@ test('push tokens cannot be planted on another account', async () => {
   await assertSucceeds(asOwner().doc(`users/${OWNER}/fcmTokens/t1`).set({token: 'x'}));
 });
 
+/** The shape `NotificationModel.toJson` writes, with the timestamp sentinel. */
+const notification = (over = {}) => ({
+  type: 'serviceRequested', title: 't', body: 'b', read: false,
+  createdAt: serverTimestamp(),
+  targetId: null, targetType: null, actorPhone: null, ...over,
+});
+
 test('a notification may be delivered by anyone signed in, but only the owner clears it', async () => {
   await assertSucceeds(
-    asOther().doc(`users/${OWNER}/notifications/n1`).set({title: 't', body: 'b'}));
+    asOther().doc(`users/${OWNER}/notifications/n1`).set(notification()));
   await assertFails(
-    anon().doc(`users/${OWNER}/notifications/n2`).set({title: 't', body: 'b'}));
+    anon().doc(`users/${OWNER}/notifications/n2`).set(notification()));
   await env.withSecurityRulesDisabled(async (c) => {
-    await c.firestore().doc(`users/${OWNER}/notifications/n3`).set({title: 't', body: 'b'});
+    await c.firestore().doc(`users/${OWNER}/notifications/n3`).set(notification());
   });
   await assertFails(asOther().doc(`users/${OWNER}/notifications/n3`).delete());
   await assertSucceeds(asOwner().doc(`users/${OWNER}/notifications/n3`).delete());
+});
+
+test('a signed-in stranger still cannot forge the shape of a notification', async () => {
+  // Requiring a session ends anonymous inbox stuffing; it does not on its own
+  // stop an account writing a row that misbehaves once it is in the inbox.
+  // These are the same shape checks `firestore.rules` carries, and the two
+  // files must not drift.
+  const inbox = (id) => asOther().doc(`users/${OWNER}/notifications/${id}`);
+  await assertFails(inbox('bad1').set(notification({createdAt: '2026-08-20'})));
+  await assertFails(inbox('bad2').set(notification({read: true})));
+  await assertFails(inbox('bad3').set(notification({type: 'somethingElse'})));
+  await assertFails(inbox('bad4').set(notification({targetType: 'report'})));
+  await assertFails(inbox('bad5').set(notification({actorPhone: 'nobody'})));
+  await assertSucceeds(inbox('good').set(notification({
+    targetType: 'request', targetId: `${OTHER}/2026-08-20`, actorPhone: OTHER,
+  })));
 });
 
 test('a chat message cannot be sent under another person\'s name', async () => {

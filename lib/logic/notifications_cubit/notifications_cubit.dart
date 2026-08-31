@@ -70,8 +70,16 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// re-derived against the new block list without paying for another read.
   UnreadSnapshot _lastUnread = UnreadSnapshot.none;
 
-  /// Whether [_onBlockListChanged] is currently attached to [BlockedUsers].
-  bool _watchingBlocks = false;
+  /// Whether [_onFilterChanged] is currently attached to [BlockedUsers] and
+  /// [NotificationPrefs].
+  ///
+  /// Both feed the same filter ([_visible]) and both change locally, with no
+  /// server snapshot to recompute from — so both have to be listened to, and
+  /// muting a channel used to be the half that was not. A user could turn
+  /// "مشاريع جديدة" off in settings, walk back to the inbox, and find the rows
+  /// still there and the bell still counting them for the rest of the cache
+  /// window.
+  bool _watchingFilters = false;
 
   /// Guards against the same page being requested twice concurrently - scroll
   /// listeners fire repeatedly while a fetch is still in flight.
@@ -79,6 +87,23 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   bool _loadingMore = false;
 
   bool get hasLoadedOnce => _firstPageLoadedAt != null;
+
+  /// Whether "تحديد الكل كمقروء" has anything to do.
+  ///
+  /// Two sources, and both are needed. [unreadCount] comes from the badge
+  /// listener, which is authoritative but arrives asynchronously — it is still
+  /// `0` in the window between [start] and the stream's first snapshot. The
+  /// loaded list covers that window, and also covers an inbox with more than
+  /// [NotificationsFirestore.unreadBadgeCap] unread entries.
+  ///
+  /// Exposed rather than re-derived at each call site: the action's enabled
+  /// state, the tap handler's guard and [markAllAsRead]'s own early return all
+  /// have to agree, and they did not. The button enabled itself on both
+  /// sources while the tap handler checked only [unreadCount], so during that
+  /// window the control looked live, did nothing when pressed, and showed no
+  /// toast to say why.
+  bool get hasUnread =>
+      unreadCount > 0 || notifications.any((NotificationModel n) => !n.read);
 
   bool get _isFresh {
     final DateTime? loadedAt = _firstPageLoadedAt;
@@ -96,11 +121,13 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     stop();
     this.phone = phone;
 
-    // Blocking is local-first, so the inbox has to react to it directly rather
-    // than waiting for a server snapshot that will never come.
-    if (!_watchingBlocks) {
-      BlockedUsers.instance.addListener(_onBlockListChanged);
-      _watchingBlocks = true;
+    // Blocking and muting are both local-first, so the inbox has to react to
+    // them directly rather than waiting for a server snapshot that will never
+    // come.
+    if (!_watchingFilters) {
+      BlockedUsers.instance.addListener(_onFilterChanged);
+      NotificationPrefs.instance.addListener(_onFilterChanged);
+      _watchingFilters = true;
     }
 
     _unreadSubscription = notificationsFirestore
@@ -188,19 +215,26 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     return unread;
   }
 
-  /// Re-filters everything on screen when the user blocks or unblocks somebody.
+  /// Re-filters everything on screen when the user blocks somebody or mutes a
+  /// channel — and when they undo either.
   ///
-  /// Only the badge and the loaded page are recomputed — no read is issued. An
-  /// *unblock* therefore does not immediately bring old entries back into the
-  /// list; they return on the next refresh, which is the cheap and much less
-  /// important direction of the two.
-  void _onBlockListChanged() {
+  /// No read is issued here. The badge recomputes correctly in **both**
+  /// directions because [_lastUnread] is kept unfiltered, so an unblock or an
+  /// unmute restores the count immediately. The loaded list can only shrink,
+  /// since entries filtered out earlier were never held — so the cache stamp is
+  /// dropped instead, and the next visit to the inbox re-reads its first page
+  /// rather than serving a list that is missing the rows just unhidden.
+  ///
+  /// That re-read is one page, only after a deliberate settings change, and
+  /// only if the inbox is actually opened again.
+  void _onFilterChanged() {
     if (isClosed) return;
 
     _applyUnread();
 
     final int before = notifications.length;
     notifications = _visible(notifications);
+    _firstPageLoadedAt = null;
     if (notifications.length != before) _emitLoaded();
   }
 
@@ -355,9 +389,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// Marks the whole inbox as read in batched commits.
   Future<void> markAllAsRead() async {
     if (phone.isEmpty) return;
-    if (unreadCount == 0 && !notifications.any((NotificationModel n) => !n.read)) {
-      return;
-    }
+    if (!hasUnread) return;
 
     final List<NotificationModel> previous =
         List<NotificationModel>.from(notifications);
@@ -581,11 +613,12 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   Future<void> close() {
     _unreadSubscription?.cancel();
     _unreadSubscription = null;
-    // BlockedUsers is an app-lifetime singleton: a listener left attached here
-    // would keep this cubit alive and fire into it after close.
-    if (_watchingBlocks) {
-      BlockedUsers.instance.removeListener(_onBlockListChanged);
-      _watchingBlocks = false;
+    // Both are app-lifetime singletons: a listener left attached here would
+    // keep this cubit alive and fire into it after close.
+    if (_watchingFilters) {
+      BlockedUsers.instance.removeListener(_onFilterChanged);
+      NotificationPrefs.instance.removeListener(_onFilterChanged);
+      _watchingFilters = false;
     }
     return super.close();
   }

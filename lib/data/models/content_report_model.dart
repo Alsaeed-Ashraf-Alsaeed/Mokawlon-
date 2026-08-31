@@ -81,6 +81,19 @@ enum ReportedContentKind {
   /// the app at all. `deleteReview` (Admin SDK, moderators only) is where this
   /// report ends up.
   review,
+
+  /// A sponsored announcement from the strip at the top of the home screen.
+  ///
+  /// Its own kind rather than folded into [profile] or [good], because it is
+  /// neither: it is free text and photos placed above every feed, and a
+  /// moderator acting on "حساب" would be looking at the account instead of the
+  /// placement. It is also the one surface a user is shown *without having
+  /// scrolled to it*, which makes it the report most likely to matter.
+  ///
+  /// Ads are reviewed by an admin before they appear, so a report here is the
+  /// second line rather than the first — it catches what review let through,
+  /// and it is what a Guideline 1.2 reviewer will look for on a promoted card.
+  sponsoredAd,
 }
 
 extension ReportedContentKindLabel on ReportedContentKind {
@@ -102,6 +115,8 @@ extension ReportedContentKindLabel on ReportedContentKind {
         return 'صورة عمل';
       case ReportedContentKind.review:
         return 'تقييم';
+      case ReportedContentKind.sponsoredAd:
+        return 'إعلان ممول';
     }
   }
 }

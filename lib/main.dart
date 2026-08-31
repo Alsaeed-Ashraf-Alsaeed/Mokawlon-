@@ -21,6 +21,7 @@ import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/motion.dart';
 import 'package:real_state/styles/my_style.dart';
@@ -62,7 +63,10 @@ void main() async {
   //
   // Fails open on every error path, including a timeout, so a Firestore hiccup
   // cannot lock anyone out of an app that is perfectly current.
-  appVersionStatus = await AppVersionGate.check();
+  // Assigned to the gate's own static as well, so [PushService] — which routes
+  // notification taps from outside the widget tree — can consult the same
+  // verdict instead of pushing a screen over the update wall.
+  appVersionStatus = AppVersionGate.current = await AppVersionGate.check();
 
   await setUserPhone();
 
@@ -149,6 +153,12 @@ class MyApp extends StatelessWidget {
               BlocProvider<ChatCubit>(create: (ctx) => ChatCubit()),
               BlocProvider<NotificationsCubit>(
                   create: (ctx) => NotificationsCubit()),
+              // App-wide because three unrelated surfaces read it: the strip at
+              // the top of the home feed, the publish sheet reachable from the
+              // bottom bar of every tab, and the admin panel. Scoping it to any
+              // one of them would mean an approval made in the panel could not
+              // reach the strip behind it.
+              BlocProvider<SponsoredCubit>(create: (ctx) => SponsoredCubit()),
             ],
             child: MaterialApp(
               // Owned by PushService: a notification tap has to be able to

@@ -15,6 +15,12 @@ import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/home/home_feed.dart';
+import 'package:real_state/data.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/shared.dart';
+import 'package:real_state/ui/pages/sponsored_admin_page.dart';
+import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 
 /// The app shell: a bottom-navigation host around the home feed, the browse
 /// surface, the requests list and the profile screen.
@@ -63,7 +69,17 @@ class _HomePageState extends State<HomePage>
     usersCubit.paginateAllWorkersByRatings(true);
     // The idea gallery's first page. Cheapest feed in the app per item shown —
     // one contractor document yields as many photos as they have published.
-    usersCubit.paginateIdeas();
+    //
+    // Asked for a floor rather than "whatever the first page happens to hold":
+    // the carousel is a row, and one tile in it looks like a broken section
+    // rather than a small one. See [UsersCubit.homeIdeasMinPhotos].
+    usersCubit.paginateIdeas(minPhotos: UsersCubit.homeIdeasMinPhotos);
+    // Bound for everybody, guests included: a guest sees the sponsored strip
+    // and can open an ad, they simply cannot publish one. Passing `''` is the
+    // supported guest form — see [SponsoredCubit.phone].
+    final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    sponsored.bind(isGuestUser ? '' : widget.phone);
+    sponsored.loadStrip();
     if (!isGuestUser) {
       BlocProvider.of<NotificationsCubit>(context).start(widget.phone);
       // Files this device's FCM token against the signed-in user, asking for
@@ -101,20 +117,40 @@ class _HomePageState extends State<HomePage>
     selectTab(profileTabIndex);
   }
 
+  /// Whether this account administers الإعلانات الممولة.
+  ///
+  /// Decides only whether the tab is *drawn*. What makes the panel's actions
+  /// stick is `isModerator()` in `firestore.rules.next`, which checks the same
+  /// two numbers against `request.auth.uid`. See [Moderators].
+  bool get isAdmin => !isGuestUser && Moderators.contains(widget.phone);
+
+  /// The bar's destinations: the real tabs, with the publish action inserted in
+  /// the middle.
+  ///
+  /// Built in two steps rather than as one literal because the publish entry's
+  /// position depends on how many tabs there are, and that varies — a guest has
+  /// three, a signed-in user five, an admin six. Writing it inline would mean
+  /// picking an index that is only central for one of those.
   List<_HomeTab> get tabs {
-    return <_HomeTab>[
+    final List<_HomeTab> content = <_HomeTab>[
       _HomeTab(
+        id: _TabId.home,
         label: 'الرئيسية',
         icon: Icons.home_outlined,
         selectedIcon: Icons.home,
         builder: (context) => HomeFeedView(
           onOpenProfile: () => selectTab(profileTabIndex),
           onRequestService: openRequestService,
-          onBrowseServices: () => selectTab(1),
-          onBrowseRequests: () => selectTab(isGuestUser ? 1 : 2),
+          onBrowseServices: () => selectTab(indexOf(_TabId.services)),
+          // Contractors browse other people's requests on the requests tab;
+          // a guest has no such tab and is sent to the services grid instead.
+          onBrowseRequests: () => selectTab(
+            indexOf(isGuestUser ? _TabId.services : _TabId.requests),
+          ),
         ),
       ),
       _HomeTab(
+        id: _TabId.services,
         label: 'الخدمات',
         icon: Icons.grid_view_outlined,
         selectedIcon: Icons.grid_view_rounded,
@@ -122,6 +158,7 @@ class _HomePageState extends State<HomePage>
       ),
       if (!isGuestUser)
         _HomeTab(
+          id: _TabId.requests,
           label: isCustomer ? 'طلباتي' : 'الطلبات',
           icon: Icons.assignment_outlined,
           selectedIcon: Icons.assignment,
@@ -132,12 +169,14 @@ class _HomePageState extends State<HomePage>
         ),
       if (!isGuestUser)
         _HomeTab(
+          id: _TabId.chats,
           label: 'المحادثات',
           icon: Icons.chat_bubble_outline,
           selectedIcon: Icons.chat_bubble,
           builder: (context) => ChatsPage(myPhone: widget.phone, asTab: true),
         ),
       _HomeTab(
+        id: _TabId.profile,
         label: 'حسابي',
         icon: Icons.person_outline,
         selectedIcon: Icons.person,
@@ -146,12 +185,86 @@ class _HomePageState extends State<HomePage>
           requestServiceSignal: requestServiceSignal,
         ),
       ),
+      if (isAdmin)
+        _HomeTab(
+          id: _TabId.admin,
+          label: 'الإدارة',
+          icon: Icons.shield_outlined,
+          selectedIcon: Icons.shield,
+          builder: (context) => const SponsoredAdminPage(),
+        ),
+    ];
+
+    final int middle = content.length ~/ 2;
+    return <_HomeTab>[
+      ...content.take(middle),
+      _HomeTab(
+        id: _TabId.publish,
+        label: 'أعلن',
+        icon: Icons.campaign_outlined,
+        selectedIcon: Icons.campaign,
+        // No builder: this destination is a button, not a page. See
+        // [selectTab] and the null branch of the IndexedStack below.
+        onSelected: openPublishAd,
+      ),
+      ...content.skip(middle),
     ];
   }
 
-  int get profileTabIndex => tabs.length - 1;
+  /// Where [id] sits in the current bar, or `0` when this account has no such
+  /// tab.
+  ///
+  /// Falling back to home rather than to `-1` is deliberate: every caller feeds
+  /// the result straight to [selectTab], and a negative index would throw out
+  /// of the `IndexedStack`. Landing on the home tab is wrong in a way the user
+  /// can simply tap out of.
+  int indexOf(_TabId id) {
+    final int index = tabs.indexWhere((_HomeTab tab) => tab.id == id);
+    return index < 0 ? 0 : index;
+  }
+
+  int get profileTabIndex => indexOf(_TabId.profile);
+
+  /// Opens the sponsored-ad composer.
+  ///
+  /// A pushed route rather than a tab, which is what the missing builder on
+  /// that destination encodes. Publishing is something you finish and come back
+  /// from; a tab is somewhere you live, and making this one would leave the
+  /// user parked on a half-filled form every time they tapped away.
+  Future<void> openPublishAd() async {
+    if (isGuestUser) {
+      showAlertToast('سجّل الدخول أولًا حتى تتمكن من نشر إعلان', context);
+      return;
+    }
+    final UserModel? me = usersCubit.currentUserModel;
+    if (me == null) {
+      // The profile is still loading. Saying so beats opening a form that would
+      // publish an ad with no author name on it.
+      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext ctx) => SponsoredAdFormPage(
+          user: me,
+          cubit: usersCubit,
+        ),
+      ),
+    );
+  }
 
   void selectTab(int index) {
+    final List<_HomeTab> destinations = tabs;
+    if (index < 0 || index >= destinations.length) return;
+
+    // An action destination runs and leaves the selection where it was, so the
+    // bar does not end up highlighting a tab that has no page behind it.
+    final VoidCallback? action = destinations[index].onSelected;
+    if (action != null) {
+      action();
+      return;
+    }
+
     final bool changed = currentIndex != index;
     setState(() {
       currentIndex = index;
@@ -166,28 +279,41 @@ class _HomePageState extends State<HomePage>
   Widget build(BuildContext context) {
     final List<_HomeTab> destinations = tabs;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-        if (currentIndex != 0) {
-          selectTab(0);
-          return;
-        }
-        final bool shouldExit = await showExitConfirmSheet(context);
-        if (shouldExit) {
-          await SystemNavigator.pop();
-        }
-      },
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        // Deliberately *not* wrapped in a `SafeArea`. Every tab below already
-        // carries its own — a `Scaffold` with an app bar on the chats tab, an
-        // explicit `SafeArea` on the other three — so the outer one only ever
-        // added a second inset, and it stopped the home feed's tinted header
-        // from reaching the status bar. A header that stops short of the top
-        // edge leaves a white band above it that reads as a rendering fault.
-        body: AnimatedBuilder(
+    // Dark status-bar icons.
+    //
+    // `SplashPage` sets *light* ones for its dark green screen, and an
+    // `AnnotatedRegion` style persists into whatever route comes next — so the
+    // shell inherited white icons on a white page and the clock and battery
+    // became invisible. It went unnoticed while the home feed's tinted header
+    // sat under the status bar; removing that header is what exposed it.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (didPop) return;
+          if (currentIndex != 0) {
+            selectTab(0);
+            return;
+          }
+          final bool shouldExit = await showExitConfirmSheet(context);
+          if (shouldExit) {
+            await SystemNavigator.pop();
+          }
+        },
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          // Deliberately *not* wrapped in a `SafeArea`. Every tab below already
+          // carries its own — a `Scaffold` with an app bar on the chats tab, an
+          // explicit `SafeArea` on the other three — so the outer one only ever
+          // added a second inset, and it stopped the home feed's tinted header
+          // from reaching the status bar. A header that stops short of the top
+          // edge leaves a white band above it that reads as a rendering fault.
+          body: AnimatedBuilder(
             animation: tabFade,
             builder: (BuildContext context, Widget? child) => Opacity(
               opacity: tabFade.value,
@@ -203,44 +329,58 @@ class _HomePageState extends State<HomePage>
               index: currentIndex,
               children: List<Widget>.generate(
                 destinations.length,
-                (index) => visitedTabs.contains(index)
-                    ? destinations[index].builder(context)
-                    : const SizedBox.shrink(),
+                (index) {
+                  final WidgetBuilder? builder = destinations[index].builder;
+                  // An action destination keeps a slot so every other tab's
+                  // index still matches its position in the bar, but it never
+                  // has a page — [selectTab] refuses to make it current.
+                  if (builder == null) return const SizedBox.shrink();
+                  return visitedTabs.contains(index)
+                      ? builder(context)
+                      : const SizedBox.shrink();
+                },
               ),
             ),
           ),
-        bottomNavigationBar: NavigationBarTheme(
-          data: NavigationBarThemeData(
-            labelTextStyle: WidgetStatePropertyAll<TextStyle>(
-              MyStyles.textsmall.copyWith(
-                color: MyStyles.c2,
-                fontSize: 11.r,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            iconTheme: WidgetStatePropertyAll<IconThemeData>(
-              IconThemeData(color: MyStyles.c2, size: 22.r),
-            ),
-          ),
-          child: NavigationBar(
-            height: 64.h,
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            indicatorColor: Colors.white.withValues(alpha: 0.6),
-            selectedIndex: currentIndex.clamp(0, destinations.length - 1),
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            onDestinationSelected: selectTab,
-            destinations: <Widget>[
-              for (int i = 0; i < destinations.length; i++)
-                NavigationDestination(
-                  icon: Icon(destinations[i].icon),
-                  selectedIcon: _LiftedIcon(
-                    icon: destinations[i].selectedIcon,
-                    active: currentIndex == i,
-                  ),
-                  label: destinations[i].label,
+          bottomNavigationBar: NavigationBarTheme(
+            data: NavigationBarThemeData(
+              labelTextStyle: WidgetStatePropertyAll<TextStyle>(
+                MyStyles.textsmall.copyWith(
+                  color: MyStyles.c2,
+                  fontSize: 11.r,
+                  fontWeight: FontWeight.bold,
                 ),
-            ],
+              ),
+              iconTheme: WidgetStatePropertyAll<IconThemeData>(
+                IconThemeData(color: MyStyles.c2, size: 22.r),
+              ),
+            ),
+            child: NavigationBar(
+              height: 64.h,
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: Colors.white.withValues(alpha: 0.6),
+              selectedIndex: currentIndex.clamp(0, destinations.length - 1),
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              onDestinationSelected: selectTab,
+              destinations: <Widget>[
+                for (int i = 0; i < destinations.length; i++)
+                  if (destinations[i].isAction)
+                    NavigationDestination(
+                      icon: _ActionIcon(icon: destinations[i].icon),
+                      label: destinations[i].label,
+                    )
+                  else
+                    NavigationDestination(
+                      icon: Icon(destinations[i].icon),
+                      selectedIcon: _LiftedIcon(
+                        icon: destinations[i].selectedIcon,
+                        active: currentIndex == i,
+                      ),
+                      label: destinations[i].label,
+                    ),
+              ],
+            ),
           ),
         ),
       ),
@@ -281,16 +421,63 @@ class _LiftedIcon extends StatelessWidget {
   }
 }
 
+/// Names the destinations, so nothing has to know their positions.
+///
+/// The bar's contents vary — a guest has no requests or chats tab, an admin has
+/// an extra one, and the publish action is inserted at a position that depends
+/// on how many of those there are. Every index in this file used to be a
+/// literal, and the two that survived into the home feed's callbacks
+/// (`selectTab(1)`, `selectTab(isGuestUser ? 1 : 2)`) would have started
+/// opening the wrong tab the moment anything was inserted before them.
+enum _TabId { home, services, publish, requests, chats, profile, admin }
+
+/// The publish destination's glyph: filled, not outlined.
+///
+/// Every other entry in the bar is a place you can be, and shows that by
+/// filling in when it is selected. This one is a thing you do and is never
+/// selected, so drawing it the same way would leave a tab that looks
+/// permanently inactive in the middle of the bar. Filling it always is what
+/// says "button" in a row of destinations.
+class _ActionIcon extends StatelessWidget {
+  const _ActionIcon({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 34.r,
+      height: 34.r,
+      decoration: BoxDecoration(
+        color: MyStyles.c2,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, size: 20.r, color: Colors.white),
+    );
+  }
+}
+
 class _HomeTab {
   const _HomeTab({
+    required this.id,
     required this.label,
     required this.icon,
     required this.selectedIcon,
-    required this.builder,
-  });
+    this.builder,
+    this.onSelected,
+  }) : assert(builder != null || onSelected != null,
+            'a destination must either build a page or do something');
 
+  final _TabId id;
   final String label;
   final IconData icon;
   final IconData selectedIcon;
-  final WidgetBuilder builder;
+
+  /// The page this destination shows, or `null` when it is an action.
+  final WidgetBuilder? builder;
+
+  /// Run instead of switching tabs. `null` for an ordinary tab.
+  final VoidCallback? onSelected;
+
+  bool get isAction => onSelected != null;
 }

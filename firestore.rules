@@ -34,6 +34,42 @@ service cloud.firestore {
 
     // Rough ceiling on a single document, so one caller cannot push megabytes
     // of text into a record that the app renders in a card.
+    // ------------------------------------------------ identity (new surfaces)
+    //
+    // The header of this file explains that no rule here can say "only the
+    // owner may edit this", because every request has always arrived
+    // unauthenticated. That is still true of every collection below — and it is
+    // NOT true of `sponsoredAds`.
+    //
+    // `verifyOtp` mints a Firebase session whose uid is the phone number, and
+    // `AuthCubit` now *fails the login* when no session comes back, so every
+    // signed-in user of a current build has one. The reason that fact cannot be
+    // used everywhere is the back catalogue: builds 1-19 predate sign-in
+    // entirely, and requiring `request.auth` on the collections they write
+    // would deny every write they make, silently, with no way to tell them to
+    // update — the whole hazard `firestore.rules.next` is staged behind.
+    //
+    // `sponsoredAds` has no back catalogue. The collection did not exist before
+    // the build that publishes to it, so no shipped client reads or writes it,
+    // and requiring a session there costs nothing and breaks nobody. That is
+    // why these helpers exist here and are used by exactly one match block.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(phone) {
+      return signedIn() && request.auth.uid == phone;
+    }
+
+    // Mirrors `Moderators.phones` in `lib/data.dart` and `isModerator()` in
+    // `firestore.rules.next`. ALL THREE MUST STAY IN SYNC — the app decides
+    // whether the control is drawn, this decides whether it lands. Covered by
+    // a test in `rules-tests/sponsored-ads-live.test.js`.
+    function isModerator() {
+      return signedIn()
+          && request.auth.uid in ['+966559020008', '+966539783865'];
+    }
+
     function sizeOk() {
       return request.resource.data.size() < 60;
     }
@@ -62,6 +98,48 @@ service cloud.firestore {
     function isOneOf(field, allowed) {
       return !(field in request.resource.data)
           || request.resource.data[field] in allowed;
+    }
+
+    // [isString], but an explicit null passes too. Same reason as
+    // [isOneOfOrNull]: `targetId` is serialised as null when there is no link.
+    function isStringOrNull(field, max) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || (request.resource.data[field] is string
+              && request.resource.data[field].size() <= max);
+    }
+
+    // [isOneOf], but an explicit null passes too.
+    //
+    // The app's models serialise absent optional fields as `'targetType': null`
+    // rather than omitting the key, so a plain [isOneOf] would reject every
+    // notification that legitimately has no deep link — the welcome notice, a
+    // deleted request — while accepting the ones that do.
+    function isOneOfOrNull(field, allowed) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || request.resource.data[field] in allowed;
+    }
+
+    // A phone, an absent field, or an explicit null. Same reason as above.
+    function isPhoneOrNull(field) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || looksLikePhone(request.resource.data[field]);
+    }
+
+    // The field must hold the server's own clock for this request, which is
+    // what `FieldValue.serverTimestamp()` resolves to.
+    //
+    // Two things fall out of it. A caller cannot backdate or post-date a
+    // document to control where it sorts, and — because `request.time` is a
+    // timestamp — a caller cannot write a *string* into a field the app orders
+    // by. Firestore orders across types before it orders within one, so a
+    // string `createdAt` does not land at "now": it lands above every real
+    // entry, permanently.
+    function isServerTime(field) {
+      return field in request.resource.data
+          && request.resource.data[field] == request.time;
     }
 
     // A field only the server may ever write.
@@ -468,9 +546,48 @@ service cloud.firestore {
       // fixes it.
       match /notifications/{notificationId} {
         allow read: if true;
+
+        // Shape, not authorisation. Without Firebase Auth these rules cannot
+        // say who is writing — see the header — so an anonymous caller can
+        // still put a row in somebody's inbox, and `onNotificationCreated` will
+        // push whatever it says. Requiring a session is what finally closes
+        // that, and it is `firestore.rules.next`, gated on the adoption
+        // threshold in REVIEWS_MIGRATION.md: tightening it here instead would
+        // silently break every install that has not updated yet.
+        //
+        // What is enforceable today is the shape, and it is worth enforcing.
+        // `type` decides the icon, the channel a mute applies to and how a tap
+        // routes; `targetType` decides which collection a tap reads; and
+        // `createdAt` decides the order of the entire inbox. A junk value in
+        // any of the three is a broken screen for the recipient, and until now
+        // all three were unconstrained — a caller could write `type: 42`,
+        // `targetType: 'anything'`, or a string `createdAt` that pins their row
+        // above every genuine notification the user will ever receive.
         allow create: if sizeOk()
                       && isString('title', 200)
-                      && isString('body', 1000);
+                      && isString('body', 1000)
+                      && isServerTime('createdAt')
+                      // Unread is the only honest state for a row nobody has
+                      // seen; a pre-read notification is one that skips the
+                      // badge and is never noticed.
+                      && request.resource.data.read == false
+                      // KEEP IN SYNC with `NotificationTypeWire.wire` and
+                      // `NotificationTarget` in
+                      // `lib/data/models/notification_model.dart`. A value
+                      // added to the enum and not added here is a notification
+                      // the app composes and the database refuses.
+                      && request.resource.data.type in [
+                           'newRating', 'newComment', 'serviceRequested',
+                           'matchingProject', 'goodInterest',
+                           'applicationUpdate', 'requestUpdate',
+                           'contactRequest', 'newMessage', 'sponsoredAdUpdate',
+                           'system'
+                         ]
+                      && isOneOfOrNull('targetType',
+                           ['worker', 'good', 'request', 'sponsoredAd'])
+                      && isStringOrNull('targetId', 200)
+                      && isPhoneOrNull('actorPhone');
+
         allow update, delete: if true;
       }
 
@@ -515,6 +632,107 @@ service cloud.firestore {
         // Unblocking is a first-class action, so delete stays open.
         allow delete: if true;
       }
+    }
+
+    // ------------------------------------------------- sponsored announcements
+    //
+    // الإعلانات الممولة: the strip at the top of the home screen.
+    //
+    // Read is open, and has to be. The strip is the first thing a new install
+    // renders, before any sign-in, so guests read it — and a guest has no
+    // identity to scope a read to. A pending ad is therefore also readable by
+    // anyone who guesses a document id, which is accepted: it holds nothing its
+    // author is not actively asking to broadcast.
+    //
+    // **What this ruleset cannot do, and `firestore.rules.next` can.** Approval
+    // is the entire point of this collection — nothing may reach the home
+    // screen until an admin says so — and that is a statement about WHO is
+    // writing. Without Firebase Auth this file cannot express it: `status` is
+    // pinned to 'pending' on create, which stops an ad being *born* approved,
+    // but any caller may then update it to 'approved' and there is no way to
+    // tell them from an admin. The check that makes it real is `isModerator()`
+    // in `.next`, against `request.auth.uid`. Until that is deployed, the
+    // admin panel is a convention the app honours rather than a boundary the
+    // database enforces — the same caveat the delete controls on listings and
+    // requests have always carried. See `Moderators` in `lib/data.dart`.
+    //
+    // Every ceiling below mirrors `_Limits` in `sponsored_ad_form_page.dart`.
+    // THE TWO MUST NOT DRIFT: a form that accepts more than this produces a
+    // publish that fails at the last step with nothing useful to say.
+    match /sponsoredAds/{adId} {
+      allow read: if true;
+
+      allow create: if isOwner(request.resource.data.publisherPhone)
+                    && sizeOk()
+                    && isString('title', 80)
+                    && isString('details', 1500)
+                    && isString('price', 40)
+                    && isString('location', 60)
+                    && isString('publisherName', 120)
+                    && isString('publisherImageUrl', 800)
+                    && isString('contactPhone', 20)
+                    && isString('date', 40)
+                    && isString('expiresAt', 40)
+                    && isOneOf('kind', ['offering', 'seeking'])
+                    && isBool('isActive')
+                    && isBoundedList('services', 3)
+                    && isBoundedList('images', 4)
+                    // An ad is born pending, always. Two locks on this: the
+                    // client forces it in `SponsoredAdsFirestore.publish`, and
+                    // this refuses anything else.
+                    && request.resource.data.status == 'pending'
+                    // Owned by the admin and by FieldValue.increment.
+                    && !('views' in request.resource.data)
+                    && !('reviewNote' in request.resource.data)
+                    && !('reviewedAt' in request.resource.data)
+                    && !('reviewedBy' in request.resource.data);
+
+      allow update: if signedIn() && sizeOk()
+                    && isString('title', 80)
+                    && isString('details', 1500)
+                    && isString('price', 40)
+                    && isString('location', 60)
+                    && isString('publisherName', 120)
+                    && isString('publisherImageUrl', 800)
+                    && isString('contactPhone', 20)
+                    && isString('reviewNote', 300)
+                    && isOneOf('kind', ['offering', 'seeking'])
+                    && isOneOf('status', ['pending', 'approved', 'rejected'])
+                    && isBool('isActive')
+                    && isBoundedList('services', 3)
+                    && isBoundedList('images', 4)
+                    && counterMovesForward('views')
+                    // Nobody may reassign an ad, or backdate it to jump the
+                    // queue the admin works through.
+                    && serverOwnedOnUpdate('publisherPhone')
+                    && serverOwnedOnUpdate('date')
+                    && (
+                         // A reader counting a view, and nothing else.
+                         request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['views'])
+
+                         // The author: pausing, or editing back into review.
+                         // They may never move `status` anywhere but 'pending',
+                         // which is what stops an author approving their own ad
+                         // — or publishing something innocuous, waiting for the
+                         // badge, and rewriting the text in place.
+                         || (isOwner(resource.data.publisherPhone)
+                             && (request.resource.data.diff(resource.data)
+                                   .affectedKeys().hasOnly(['isActive'])
+                                 || request.resource.data.status == 'pending'))
+
+                         // An admin's decision: only the four review fields.
+                         // They may not edit somebody else's copy — a moderator
+                         // who can rewrite an ad and then approve their own
+                         // rewrite is not a moderator.
+                         || (isModerator()
+                             && request.resource.data.diff(resource.data)
+                                  .affectedKeys()
+                                  .hasOnly(['status', 'reviewNote',
+                                            'reviewedAt', 'reviewedBy']))
+                       );
+
+      allow delete: if isOwner(resource.data.publisherPhone) || isModerator();
     }
 
     // ---------------------------------------------------------------- reports

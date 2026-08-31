@@ -420,6 +420,24 @@ class UsersCubit extends Cubit<UserStates> {
   /// reads unattended.
   static const int _ideasMaxRoundsPerCall = 5;
 
+  /// How many photos the home carousel asks a first load to find before it
+  /// stops paging.
+  ///
+  /// The feed reads *contractor* documents and flattens each one's `projects`
+  /// array, so a single portfolio can satisfy a whole page — and the loop below
+  /// used to stop the moment one round produced anything at all. On a platform
+  /// where the newest contractor happens to have published one job, that put
+  /// exactly one tile at the top of the home screen, every launch, forever:
+  /// the ordering is `date` descending on the account, so it was the same tile
+  /// every time. One picture in a row built to show pictures reads as a dead
+  /// platform, not as a carousel.
+  ///
+  /// Three is the smallest number that reads as a row rather than an accident
+  /// — the carousel shows roughly two and a half cards, so the third is what
+  /// makes it look scrollable. It is a floor for the *first* load only; the
+  /// gallery's own paging still asks for one page at a time.
+  static const int homeIdeasMinPhotos = 3;
+
   /// Which slice of the gallery a filter pair identifies, for the cache key.
   static String _ideasFilterKey(String? trade, String? city) =>
       '${trade ?? 'all'}|${city ?? 'all'}';
@@ -438,6 +456,7 @@ class UsersCubit extends Cubit<UserStates> {
     String? city,
     bool reset = false,
     bool keepFilters = true,
+    int minPhotos = 1,
   }) async {
     // `keepFilters` is what lets a caller say "the same gallery, one more page"
     // without having to re-state the filters it does not own — the scroll
@@ -481,8 +500,23 @@ class UsersCubit extends Cubit<UserStates> {
         final Set<String> seen =
             ideas.map((IdeaPhoto photo) => photo.id).toSet();
 
+        // Keep going until this call has produced [minPhotos], not merely
+        // until it has produced *something*.
+        //
+        // Counted against the shortfall rather than against zero, so
+        // [minPhotos] is a floor on the list the caller ends up with and not a
+        // per-call quota: a home load that already has two photos in hand asks
+        // for one more, not three. Never below one, or a "load more" with a
+        // full list would fetch nothing and the gallery would stop scrolling.
+        //
+        // The bound is still [_ideasMaxRoundsPerCall], so a platform that
+        // genuinely has two photos on it costs the same five pages it always
+        // did and then stops — the floor is what the caller wants, not a
+        // promise.
+        final int shortfall = minPhotos - (wantsFirstPage ? 0 : ideas.length);
+        final int wanted = shortfall < 1 ? 1 : shortfall;
         for (int round = 0;
-            round < _ideasMaxRoundsPerCall && added == 0;
+            round < _ideasMaxRoundsPerCall && added < wanted;
             round++) {
           final QueryPage page = await usersFirestore.paginateIdeaContractors(
             reset: isFirstRound,

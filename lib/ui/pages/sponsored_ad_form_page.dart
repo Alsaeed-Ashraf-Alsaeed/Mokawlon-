@@ -1,0 +1,506 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/models/company_model.dart';
+import '../../data/models/sponsored_ad_model.dart';
+import '../../logic/moderation/content_filter.dart';
+import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/city_picker.dart';
+import '../widgets/custom_textformfield.dart';
+import '../widgets/home/profile_section.dart';
+import '../widgets/request/site_photos.dart';
+import '../widgets/request/trade_picker.dart';
+
+/// Field ceilings, mirroring `firestore.rules`.
+///
+/// Every one of these is enforced twice — here, where it stops somebody typing
+/// past it, and in the rules, where it stops anybody who is not using this
+/// screen. The two numbers must not drift: a form that accepts more than the
+/// rules do produces a publish that fails at the last step with nothing useful
+/// to say.
+class _Limits {
+  _Limits._();
+
+  /// The card lays out two lines and no more.
+  static const int title = 80;
+
+  /// Long enough for a real pitch, short enough that a detail page is still a
+  /// page rather than an article.
+  static const int details = 1500;
+
+  /// "٥٠٠٠ ريال قابل للتفاوض" and no longer. See [SponsoredAd.price] for why
+  /// this is text at all.
+  static const int price = 40;
+
+  static const int contact = 20;
+
+  // There is deliberately no `location` entry. The city is chosen from
+  // `AllCities` through [CityField], never typed, so there is no keystroke here
+  // for a limit to stop — the rules still cap the field, because they have to
+  // hold against a caller that is not this screen.
+
+  /// Three, where a project request gets five.
+  ///
+  /// A request names every trade the *job* needs and is matched against
+  /// contractors on all of them. An ad names what it is about, and one that
+  /// claims five trades is an ad that claims to be about everything — which is
+  /// what makes a sponsored strip stop being worth reading.
+  static const int trades = 3;
+}
+
+/// Publishing — or re-publishing — one sponsored announcement.
+///
+/// A full page rather than the bottom sheet the other composers use. Those ask
+/// for two or three fields; this asks for seven plus photos, and a sheet that
+/// tall is one the keyboard fights with the whole way down.
+///
+/// ## What happens on submit
+///
+/// The ad is written at [SponsoredAdStatus.pending] and **is not visible to
+/// anybody but its author and the admins** until an admin lets it through. That
+/// is stated on the screen before the button is pressed, not discovered
+/// afterwards: an author who expects their ad to appear immediately and finds
+/// nothing will publish it three more times.
+///
+/// ## Editing
+///
+/// Passing [existing] re-opens the form on an ad that already exists, which is
+/// what the reject flow needs — a refusal carries a reason, and a reason is only
+/// worth writing if there is a way to act on it. Saving an edit sends the ad
+/// back to review; see [SponsoredAdsFirestore.updateContent] for why that is not
+/// optional.
+class SponsoredAdFormPage extends StatefulWidget {
+  const SponsoredAdFormPage({
+    super.key,
+    required this.user,
+    required this.cubit,
+    this.existing,
+  });
+
+  /// The publishing account. Its name and photo are copied onto the ad so the
+  /// card can draw an author without a second read.
+  final UserModel user;
+
+  /// Needed only by [SitePhotoPicker], which uploads through it.
+  final UsersCubit cubit;
+
+  /// The ad being edited, or `null` when composing a new one.
+  final SponsoredAd? existing;
+
+  @override
+  State<SponsoredAdFormPage> createState() => _SponsoredAdFormPageState();
+}
+
+class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
+  late final TextEditingController _title;
+  late final TextEditingController _details;
+  late final TextEditingController _price;
+  late final TextEditingController _contact;
+
+  late SponsoredAdKind _kind;
+  late List<String> _trades;
+  late List<String> _images;
+  late String _location;
+
+  bool _busy = false;
+  String? _error;
+
+  bool get _isEditing => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final SponsoredAd? existing = widget.existing;
+    _title = TextEditingController(text: existing?.title ?? '');
+    _details = TextEditingController(text: existing?.details ?? '');
+    _price = TextEditingController(text: existing?.price ?? '');
+    _contact = TextEditingController(text: existing?.contactPhone ?? '');
+    _kind = existing?.kind ?? SponsoredAdKind.offering;
+    _trades = <String>[...?existing?.services];
+    _images = <String>[...?existing?.images];
+    // Falls back to the account's own city, which is right far more often than
+    // it is wrong and saves the commonest ad a trip through the picker.
+    _location = existing?.location ?? widget.user.location;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _details.dispose();
+    _price.dispose();
+    _contact.dispose();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------- validation
+
+  /// The first thing wrong with the form, or `null` when it may be submitted.
+  ///
+  /// Returns one message rather than annotating every field: an ad is one post
+  /// from the author's point of view, which is the same reasoning
+  /// [ContentFilter.rejectionReasonForAll] is built on.
+  String? _validate() {
+    final String title = _title.text.trim();
+    final String details = _details.text.trim();
+
+    if (title.length < 5) return 'اكتب عنوانًا واضحًا للإعلان';
+    if (details.length < 20) {
+      return 'اكتب تفاصيل الإعلان — 20 حرفًا على الأقل';
+    }
+
+    // Same gate every other public field in the app passes through, and for the
+    // same Guideline 1.2 reason. Checked before the write, never after.
+    final String? obscene = ContentFilter.rejectionReasonForAll(<String?>[
+      title,
+      details,
+      _price.text,
+    ]);
+    if (obscene != null) return obscene;
+
+    return null;
+  }
+
+  Future<void> _submit() async {
+    FocusScope.of(context).unfocus();
+    final String? problem = _validate();
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    final SponsoredAd? existing = widget.existing;
+    final DateTime now = DateTime.now();
+
+    final SponsoredAd ad = SponsoredAd(
+      // An edit keeps the document it is editing; a new ad has no id until the
+      // server assigns one.
+      id: existing?.id ?? '',
+      title: _title.text.trim(),
+      details: _details.text.trim(),
+      kind: _kind,
+      publisherPhone: widget.user.phone,
+      publisherName: widget.user.name,
+      publisherImageUrl: widget.user.imageUrl,
+      contactPhone: _contact.text.trim(),
+      location: _location.trim(),
+      services: _trades,
+      price: _price.text.trim(),
+      images: _images,
+      // An edit keeps its original publication date, so re-submitting does not
+      // jump the ad to the top of a queue ordered by it.
+      date: existing?.date ?? now.toString(),
+      expiresAt: now.add(const Duration(days: kSponsoredAdDurationDays))
+          .toString(),
+      status: SponsoredAdStatus.pending,
+    );
+
+    final bool ok = _isEditing
+        ? await cubit.resubmit(ad)
+        : await cubit.publish(ad) != null;
+
+    if (!mounted) return;
+    setState(() => _busy = false);
+
+    if (!ok) {
+      setState(() => _error = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
+      return;
+    }
+    showDoneToast('تم إرسال إعلانك للمراجعة', context);
+    Navigator.of(context).pop(true);
+  }
+
+  // -------------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(
+        context,
+        _isEditing ? 'تعديل الإعلان' : 'إعلان ممول',
+      ),
+      body: SafeArea(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 28.h),
+            children: <Widget>[
+              _intro(),
+              SizedBox(height: 18.h),
+              if (_error != null) ...<Widget>[
+                _errorBanner(_error!),
+                SizedBox(height: 14.h),
+              ],
+              _label('نوع الإعلان'),
+              SizedBox(height: 8.h),
+              _kindPicker(),
+              SizedBox(height: 18.h),
+              _label('عنوان الإعلان', 'سطر واحد يوضح ما تعرضه أو تبحث عنه'),
+              SizedBox(height: 8.h),
+              CustomField(
+                width: double.infinity,
+                height: 56.h,
+                maxLength: _Limits.title,
+                controller: _title,
+                enabled: !_busy,
+                hint: _kind == SponsoredAdKind.offering
+                    ? 'مثال: مقاول تشطيبات — تنفيذ فلل بالرياض'
+                    : 'مثال: مطلوب نجار مسلح لمشروع بجدة',
+                onTap: () => adjustCursor(_title, setState),
+              ),
+              SizedBox(height: 16.h),
+              _label('تفاصيل الإعلان'),
+              SizedBox(height: 8.h),
+              CustomField(
+                width: double.infinity,
+                height: 150.h,
+                maxLines: 7,
+                maxLength: _Limits.details,
+                controller: _details,
+                enabled: !_busy,
+                hint: 'اشرح ما تقدمه أو ما تحتاجه، ومدة التنفيذ، وأي شروط…',
+                onTap: () => adjustCursor(_details, setState),
+              ),
+              SizedBox(height: 18.h),
+              _label('التخصصات', 'اختياري — حتى ${_Limits.trades} تخصصات'),
+              SizedBox(height: 8.h),
+              TradePicker(
+                selected: _trades,
+                maxSelection: _Limits.trades,
+                onChanged: (List<String> next) =>
+                    setState(() => _trades = next),
+              ),
+              SizedBox(height: 18.h),
+              CityField(
+                value: _location,
+                enabled: !_busy,
+                label: 'المدينة',
+                onChanged: (String city) => setState(() => _location = city),
+              ),
+              SizedBox(height: 18.h),
+              _label('السعر أو الميزانية', 'اختياري'),
+              SizedBox(height: 8.h),
+              CustomField(
+                width: double.infinity,
+                height: 52.h,
+                maxLength: _Limits.price,
+                controller: _price,
+                enabled: !_busy,
+                perText: 'ريال',
+                hint: 'مثال: 5000 أو «حسب الاتفاق»',
+                onTap: () => adjustCursor(_price, setState),
+              ),
+              SizedBox(height: 18.h),
+              _label(
+                'رقم التواصل',
+                'اختياري — اتركه فارغًا لاستخدام ${widget.user.phone}',
+              ),
+              SizedBox(height: 8.h),
+              CustomField(
+                width: double.infinity,
+                height: 52.h,
+                maxLength: _Limits.contact,
+                controller: _contact,
+                enabled: !_busy,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.left,
+                keyType: TextInputType.phone,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
+                ],
+                hint: widget.user.phone,
+                onTap: () => adjustCursor(_contact, setState),
+              ),
+              SizedBox(height: 18.h),
+              _label(
+                'صور الإعلان',
+                'اختياري — حتى $kMaxAdImages صور، والأولى هي صورة الغلاف',
+              ),
+              SizedBox(height: 8.h),
+              SitePhotoPicker(
+                cubit: widget.cubit,
+                urls: _images,
+                enabled: !_busy,
+                maxImages: kMaxAdImages,
+                onChanged: (List<String> next) =>
+                    setState(() => _images = next),
+              ),
+              SizedBox(height: 24.h),
+              ProfileActionButton(
+                text: _isEditing ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة',
+                icon: Icons.campaign_outlined,
+                busy: _busy,
+                onTap: _submit,
+              ),
+              SizedBox(height: 10.h),
+              Text(
+                'بإرسال الإعلان فإنك توافق على شروط الاستخدام. الإعلانات '
+                'المخالفة تُرفض ويتم إيقاف الحساب المتكرر.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Says what a sponsored ad is and what happens next, above the first field.
+  ///
+  /// Both halves matter. "Free" because a panel labelled ممول reads as a paid
+  /// placement and somebody will otherwise go looking for the price; "reviewed
+  /// first" because it is the difference between a user waiting and a user
+  /// re-publishing four times.
+  Widget _intro() {
+    return Container(
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E6),
+        borderRadius: AppTheme.radius,
+        border: Border.all(color: const Color(0xFFE8C86A)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.campaign, size: 22.r, color: const Color(0xFFB8860B)),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'إعلانك يظهر أعلى الصفحة الرئيسية',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFF7A5A05),
+                  ),
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  'النشر مجاني. تتم مراجعة كل إعلان قبل ظهوره، ويبقى معروضًا '
+                  '$kSponsoredAdDurationDays يومًا.',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 12.r,
+                    height: 1.5,
+                    color: const Color(0xFF7A5A05),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _errorBanner(String message) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEA),
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: const Color(0xFFF5C6C2)),
+      ),
+      child: Text(
+        message,
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 12.r, color: const Color(0xFFA1281C)),
+      ),
+    );
+  }
+
+  Widget _label(String text, [String? hint]) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          text,
+          textAlign: TextAlign.right,
+          style: TextStyle(
+            fontSize: 13.r,
+            fontWeight: FontWeight.w600,
+            color: Colors.black54,
+          ),
+        ),
+        if (hint != null) ...<Widget>[
+          SizedBox(height: 2.h),
+          Text(
+            hint,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// The one choice that changes who the ad is *for*, so it is the first thing
+  /// asked and it is asked as two visible options rather than a dropdown.
+  Widget _kindPicker() {
+    return Row(
+      children: <Widget>[
+        for (final SponsoredAdKind kind in SponsoredAdKind.values) ...<Widget>[
+          Expanded(child: _kindTile(kind)),
+          if (kind != SponsoredAdKind.values.last) SizedBox(width: 10.w),
+        ],
+      ],
+    );
+  }
+
+  Widget _kindTile(SponsoredAdKind kind) {
+    final bool selected = _kind == kind;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14.r),
+      onTap: _busy ? null : () => setState(() => _kind = kind),
+      child: Container(
+        padding: EdgeInsets.symmetric(vertical: 14.h, horizontal: 10.w),
+        decoration: BoxDecoration(
+          color: selected ? AppTheme.tint : Colors.white,
+          borderRadius: BorderRadius.circular(14.r),
+          border: Border.all(
+            color: selected ? AppTheme.accent : AppTheme.border,
+            width: selected ? 1.6 : 1,
+          ),
+        ),
+        child: Column(
+          children: <Widget>[
+            Icon(
+              kind == SponsoredAdKind.offering
+                  ? Icons.handyman_outlined
+                  : Icons.search,
+              size: 22.r,
+              color: selected ? AppTheme.accent : AppTheme.textSecondary,
+            ),
+            SizedBox(height: 6.h),
+            Text(
+              kind.formLabel,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.r,
+                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                color: selected ? AppTheme.accent : AppTheme.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

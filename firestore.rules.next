@@ -54,6 +54,41 @@ service cloud.firestore {
       return value is string && value.matches('^\\+[0-9]{6,15}$');
     }
 
+    // [isString], [isOneOf] and a phone check, each of which also accepts an
+    // explicit null. The app's models serialise absent optional fields as
+    // `'targetType': null` rather than omitting the key, so the strict forms
+    // would reject every notification that legitimately has no deep link.
+    // Kept identical to `firestore.rules`; the two files must not drift.
+    function isStringOrNull(field, max) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || (request.resource.data[field] is string
+              && request.resource.data[field].size() <= max);
+    }
+
+    function isOneOfOrNull(field, allowed) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || request.resource.data[field] in allowed;
+    }
+
+    function isPhoneOrNull(field) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || looksLikePhone(request.resource.data[field]);
+    }
+
+    // The field must hold the server's own clock for this request, which is
+    // what `FieldValue.serverTimestamp()` resolves to. A caller can therefore
+    // neither backdate a document to control where it sorts, nor write a
+    // *string* into a field the app orders by — Firestore orders across types
+    // before it orders within one, so a string `createdAt` sorts above every
+    // real entry rather than landing at "now".
+    function isServerTime(field) {
+      return field in request.resource.data
+          && request.resource.data[field] == request.time;
+    }
+
     // ------------------------------------------------------------ ownership
     //
     // `verifyOtp` mints a Firebase session whose uid is the phone number in
@@ -766,7 +801,30 @@ service cloud.firestore {
         allow create: if signedIn()
                       && sizeOk()
                       && isString('title', 200)
-                      && isString('body', 1000);
+                      && isString('body', 1000)
+                      // The shape checks from `firestore.rules`, kept in step.
+                      // `type` picks the icon and the mute channel,
+                      // `targetType` picks the collection a tap reads, and
+                      // `createdAt` orders the whole inbox — junk in any of the
+                      // three is a broken screen for the recipient.
+                      && isServerTime('createdAt')
+                      && request.resource.data.read == false
+                      // KEEP IN SYNC with `NotificationTypeWire.wire` and
+                      // `NotificationTarget` in
+                      // `lib/data/models/notification_model.dart`. A value
+                      // added to the enum and not added here is a notification
+                      // the app composes and the database refuses.
+                      && request.resource.data.type in [
+                           'newRating', 'newComment', 'serviceRequested',
+                           'matchingProject', 'goodInterest',
+                           'applicationUpdate', 'requestUpdate',
+                           'contactRequest', 'newMessage', 'sponsoredAdUpdate',
+                           'system'
+                         ]
+                      && isOneOfOrNull('targetType',
+                           ['worker', 'good', 'request', 'sponsoredAd'])
+                      && isStringOrNull('targetId', 200)
+                      && isPhoneOrNull('actorPhone');
         // Marking read and clearing are the owner's alone.
         allow update, delete: if isOwner(phone);
       }
@@ -813,6 +871,107 @@ service cloud.firestore {
         // Unblocking is a first-class action, so delete stays open.
         allow delete: if isOwner(phone);
       }
+    }
+
+    // ------------------------------------------------- sponsored announcements
+    //
+    // الإعلانات الممولة: the strip at the top of the home screen.
+    //
+    // This is the one collection in the database whose contents are shown to
+    // every user **without their having gone looking**. Everything else here is
+    // opt-in by scrolling and is moderated after the fact, by report; by the
+    // time a report on an ad arrives it has already been on the front screen of
+    // every install. So this is the only collection that is reviewed *before*
+    // it is visible, and these rules are what make the review real rather than
+    // a step the app politely performs on itself.
+    //
+    // Read stays open. The strip renders before any sign-in — guests are the
+    // audience — so there is no identity to scope a read to.
+    //
+    // Three parties may write, and each may move a different, disjoint set of
+    // fields:
+    //
+    //  * the AUTHOR may create their own ad, edit it, and pause it. They may
+    //    never move `status` anywhere except back to 'pending'. That single
+    //    clause is the feature: without it an author could publish something
+    //    innocuous, wait for the badge, and rewrite the text in place — or
+    //    simply approve themselves;
+    //  * an ADMIN (`isModerator`) may move only the four review fields. They
+    //    may not edit somebody else's copy, because a moderator who can rewrite
+    //    an advertisement and then approve their own rewrite is not a
+    //    moderator, and the author would have no way to know;
+    //  * ANY signed-in reader may bump `views` by one and touch nothing else.
+    //    Not a courtesy — `incrementViews` runs on every opening of a detail
+    //    page, and an author-only rule would deny it for exactly the people the
+    //    counter is counting.
+    //
+    // Every ceiling below mirrors `_Limits` in `sponsored_ad_form_page.dart`
+    // and the block in `firestore.rules`. ALL THREE MUST STAY IN SYNC.
+    match /sponsoredAds/{adId} {
+      allow read: if true;
+
+      allow create: if isOwner(request.resource.data.publisherPhone)
+                    && sizeOk()
+                    && isString('title', 80)
+                    && isString('details', 1500)
+                    && isString('price', 40)
+                    && isString('location', 60)
+                    && isString('publisherName', 120)
+                    && isString('publisherImageUrl', 800)
+                    && isString('contactPhone', 20)
+                    && isString('date', 40)
+                    && isString('expiresAt', 40)
+                    && isOneOf('kind', ['offering', 'seeking'])
+                    && isBool('isActive')
+                    && isBoundedList('services', 3)
+                    && isBoundedList('images', 4)
+                    && request.resource.data.status == 'pending'
+                    && !('views' in request.resource.data)
+                    && !('reviewNote' in request.resource.data)
+                    && !('reviewedAt' in request.resource.data)
+                    && !('reviewedBy' in request.resource.data);
+
+      allow update: if signedIn() && sizeOk()
+                    && isString('title', 80)
+                    && isString('details', 1500)
+                    && isString('price', 40)
+                    && isString('location', 60)
+                    && isString('publisherName', 120)
+                    && isString('publisherImageUrl', 800)
+                    && isString('contactPhone', 20)
+                    && isString('reviewNote', 300)
+                    && isOneOf('kind', ['offering', 'seeking'])
+                    && isOneOf('status', ['pending', 'approved', 'rejected'])
+                    && isBool('isActive')
+                    && isBoundedList('services', 3)
+                    && isBoundedList('images', 4)
+                    && counterMovesForward('views')
+                    // Neither the author nor an admin may reassign an ad to
+                    // somebody else, or backdate it to jump the queue.
+                    && serverOwnedOnUpdate('publisherPhone')
+                    && serverOwnedOnUpdate('date')
+                    && (
+                         // A reader counting a view.
+                         request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['views'])
+
+                         // The author: pausing, or editing back into review.
+                         || (isOwner(resource.data.publisherPhone)
+                             && (request.resource.data.diff(resource.data)
+                                   .affectedKeys().hasOnly(['isActive'])
+                                 || request.resource.data.status == 'pending'))
+
+                         // An admin's decision, and nothing else.
+                         || (isModerator()
+                             && request.resource.data.diff(resource.data)
+                                  .affectedKeys()
+                                  .hasOnly(['status', 'reviewNote',
+                                            'reviewedAt', 'reviewedBy']))
+                       );
+
+      // The author's own delete, and an admin's takedown. The same pair that
+      // may delete a listing or a request.
+      allow delete: if isOwner(resource.data.publisherPhone) || isModerator();
     }
 
     // ---------------------------------------------------------------- reports

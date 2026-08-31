@@ -96,6 +96,7 @@ const KIND_LABELS = {
   comment: 'تعليق',
   offer: 'عرض سعر',
   ideaPhoto: 'صورة عمل',
+  sponsoredAd: 'إعلان ممول',
 };
 
 /// Reduces '+966 55 123 4567' and friends to the bare digits Meta expects.
@@ -642,7 +643,16 @@ async function pushToUser(phone, {title, body, data}) {
           },
         },
         apns: {
-          payload: {aps: {sound: 'default', badge: 1}},
+          // Deliberately no `badge`. It was hardcoded to 1, which is not a
+          // count of anything: iOS *sets* the icon badge to whatever arrives,
+          // and nothing in the app ever cleared it — so the first push an
+          // install received left a "1" on the icon for the life of that
+          // install, whether or not anything was unread. A truthful number
+          // would cost an aggregation read per push on the most expensive path
+          // in the app, and the in-app bell already carries the real count
+          // (see `NotificationsFirestore.watchUnreadCount`). Omitting the key
+          // leaves the badge untouched rather than permanently wrong.
+          payload: {aps: {sound: 'default'}},
         },
       });
     } catch (err) {
@@ -1005,7 +1015,12 @@ exports.onVerificationRequestCreated = onDocumentWritten(
           : 'تم استلام طلب التوثيق',
       body: note,
       read: false,
-      createdAt: new Date().toISOString(),
+      // A Timestamp, never an ISO string. The inbox is
+      // `orderBy('createdAt', descending: true)`, and Firestore orders across
+      // types before it orders within one — strings sort *after* timestamps, so
+      // a string here does not land at "now", it lands above every real
+      // notification this user will ever receive, permanently.
+      createdAt: FieldValue.serverTimestamp(),
       targetType: 'worker',
       targetId: phone,
     });
@@ -1149,13 +1164,38 @@ exports.onAskedServiceCreated = onDocumentCreated(
           .doc();
 
         batch.set(ref, {
-          type: 'serviceRequested',
+          // KEEP IN SYNC with `NotificationTypeWire.wire` in
+          // `lib/data/models/notification_model.dart`, and with the allowlist
+          // in firestore.rules.
+          //
+          // This wrote 'serviceRequested' until it was caught. That type also
+          // carries bid invitations, plan proposals and stage moves, so
+          // `channelFor` had to group it with work in flight — which left the
+          // `matchingProjects` switch in notification settings reachable from
+          // no type at all. It is the first switch on that screen and the
+          // reason the screen exists (one project notifies up to 25
+          // contractors), and turning it off did nothing whatsoever.
+          //
+          // A client too old to know this type renders it as a generic system
+          // notice, which `notificationTypeFromWire` is built to do; the row
+          // still arrives and the tap still routes, because routing reads
+          // `targetType` below and that has not changed.
+          type: 'matchingProject',
           title: 'مشروع جديد يناسب تخصصك',
           body: announceBody({trade, location, budgetMax}),
           read: false,
-          createdAt: new Date().toISOString(),
-          // Same encoding the client uses, so a tap resolves identically.
-          targetId: `${customerPhone}|${serviceDate}`,
+          // See `onVerificationRequestCreated` above: a string `createdAt`
+          // sorts above every Timestamp one, forever.
+          createdAt: FieldValue.serverTimestamp(),
+          // `NotificationTarget.compose` in
+          // `lib/data/models/notification_model.dart`: the two halves joined
+          // by a '/', which `split` finds with `lastIndexOf('/')`. This read
+          // '|' until it was caught — a separator the client's `split` returns
+          // null for, so every "مشروع جديد يناسب تخصصك" resolved to nothing
+          // and a tap answered "لم يعد هذا العنصر متاحا". A phone number and a
+          // Firestore document id can neither of them contain '/', which is
+          // what makes the last one an unambiguous separator.
+          targetId: `${customerPhone}/${serviceDate}`,
           targetType: 'request',
           actorPhone: customerPhone,
         });
@@ -1354,7 +1394,26 @@ exports.onContentReportCreated = onDocumentCreated(
 /// makes a visible reordering indistinguishable from a migration fault, and the
 /// first thing anyone would do is roll the migration back.
 const RATING_PRIOR_MEAN = 4.0;
-const RATING_PRIOR_WEIGHT = 0;
+/// Weight of the prior, in reviews.
+///
+/// At 0 the score is the plain average, and a single five-star tap outranks a
+/// contractor with fifty reviews at 4.9 — so the directory's top is whoever was
+/// rated once, most generously. That was correct *during* the migration, where
+/// a reordering would have been indistinguishable from a migration fault, and
+/// the formula below was written so raising it later moves no score by
+/// accident.
+///
+/// The migration is done, so it is raised. At 5 a rating is worth something
+/// only once a few of them agree:
+///
+///   1 review  x 5.0  ->  4.17
+///   1 review  x 3.0  ->  3.83
+///   20 reviews x 4.8 ->  4.64   (correctly above both)
+///
+/// The mean is 4.0 rather than 3.0 because an unrated Saudi contractor in this
+/// directory is not presumed mediocre — they are presumed ordinary, and one
+/// enthusiastic customer should nudge them, not crown them.
+const RATING_PRIOR_WEIGHT = 5;
 
 /// How many reviews `criteriaAvg` is computed over, newest first.
 ///
@@ -1754,9 +1813,10 @@ exports.onReviewWritten = onDocumentWritten(
         // after timestamps — so a string here does not land at "now", it lands
         // above every real notification the user will ever receive, forever.
         // `onVerificationRequestCreated` and `onAskedServiceCreated` in this
-        // file both still write `new Date().toISOString()` and both have that
-        // bug; they are not fixed here because changing them rewrites the
-        // ordering of rows already delivered.
+        // file used to write `new Date().toISOString()` and both had that bug;
+        // they now write a Timestamp too. Rows already delivered with a string
+        // keep their wrong position — that is not repairable from here without
+        // rewriting documents users have already read.
         createdAt: FieldValue.serverTimestamp(),
         targetId: phone,
         targetType: 'worker',

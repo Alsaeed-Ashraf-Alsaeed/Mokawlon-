@@ -48,6 +48,7 @@ class SitePhotoPicker extends StatefulWidget {
     required this.urls,
     required this.onChanged,
     this.enabled = true,
+    this.maxImages = kMaxRequestImages,
   });
 
   final UsersCubit cubit;
@@ -61,6 +62,17 @@ class SitePhotoPicker extends StatefulWidget {
   /// Cleared while the sheet is submitting, so a photo cannot be added to a
   /// request that is already on its way to Firestore.
   final bool enabled;
+
+  /// How many photos this particular caller may attach.
+  ///
+  /// Defaults to [kMaxRequestImages], which is what every call site here means
+  /// and what `firestore.rules` enforces on a request document. It is a
+  /// parameter only because الإعلانات الممولة reuse this whole picker — the
+  /// pick, the compress, the three-rung upload, the failure copy — against
+  /// their own, smaller ceiling ([kMaxAdImages]). Hard-coding the request's
+  /// number here would have meant either a second copy of the picker or an ad
+  /// that silently accepts six photos its card and its rules do not.
+  final int maxImages;
 
   @override
   State<SitePhotoPicker> createState() => _SitePhotoPickerState();
@@ -78,7 +90,7 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
 
   bool get _busy => _uploading > 0;
 
-  int get _remaining => kMaxRequestImages - widget.urls.length;
+  int get _remaining => widget.maxImages - widget.urls.length;
 
   Future<void> _pick() async {
     if (!widget.enabled || _busy || _remaining <= 0) return;
@@ -102,7 +114,7 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
     setState(() {
       _uploading = accepted.length;
       _error = trimmed
-          ? 'يمكن إضافة $kMaxRequestImages صور كحد أقصى — تم رفع أول '
+          ? 'يمكن إضافة ${widget.maxImages} صور كحد أقصى — تم رفع أول '
               '${accepted.length} منها'
           : null;
     });
@@ -176,7 +188,7 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
                 ),
               ),
             for (int i = 0; i < _uploading; i++) const _UploadingThumb(),
-            if (slots < kMaxRequestImages) _addTile(),
+            if (slots < widget.maxImages) _addTile(),
           ],
         ),
         if (_error != null) ...<Widget>[

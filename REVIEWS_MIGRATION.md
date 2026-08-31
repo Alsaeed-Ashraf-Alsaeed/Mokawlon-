@@ -256,3 +256,53 @@ Found by the review pass. All are now fixed; listed so the reasoning survives.
   everywhere" becomes visibly untrue.
 - **`PushService._handleTap`** can push a real screen over `UpdateRequiredPage`.
   Neither hole lets anyone rate anything, but step 8 leans on that gate.
+
+## Step 9 — clearing the pre-gate reviews (2026-08-31)
+
+Steps 1–8 kept 18 of the 53 legacy ratings, having dropped 33 self-reviews and
+2 out-of-range rows. Auditing the survivors showed they should not have been
+kept either.
+
+**What the data said.** The 33 self-reviews were not fraud. Their scores ran
+23×5, 7×3 and 3×4.5 — nobody games themselves to three stars — across only 16
+people, several of whom rated themselves twice, once 19 seconds apart. That is
+a UI that let you tap the stars on your own profile, not sixteen people
+cheating.
+
+The 20 other-reviews carry the same signature: 12×5, 5×3, 1×3.5, **0 with
+written text**, and the hires phase found **zero** approved applications in the
+database, so not one of them follows a completed deal. They were written under a
+build where any customer could rate any contractor without ever hiring them.
+
+They are not provably fake — the platform's own EULA says its role ends when the
+two parties make contact, so deals do happen off-app and some of these may be
+real opinions. But nothing in the record can tell those apart from a stray tap,
+and a number that claims to mean *"people who worked with them said this"* while
+meaning "someone tapped a star" is worse than no number at all on a screen
+customers use to choose who builds their house.
+
+**What was done.**
+
+1. `tools/wipe_legacy_reviews.js --commit` — deleted all 18 review documents.
+   It writes `tools/backups/reviews-<stamp>.jsonl` before deleting, on a dry run
+   too, and never touches the `assessments` arrays the rows were migrated from.
+   Both make this reversible.
+2. `--phase aggregates --commit` — recomputed every subject, clearing
+   `ratingScore` and zeroing `ratingCount` / `commulativeRating` for all 3,052.
+3. `RatedWorkersSection` — the home feed's "الأفضل تَقْيِيمَا" block now renders
+   nothing at all while no contractor is rated, heading and divider included.
+   It returns on its own when the query behind `workersByRating` first yields a
+   row; there is no threshold to trip and no redeploy to remember.
+
+**Why this does not recur.** `canReview` requires an accepted offer on the
+reviewer's own project, and the review's document id is built from the Firebase
+uid so `allow create` enforces once-per-project in the database. Every review
+written from here on means what the badge says it means.
+
+**The prior.** `RATING_PRIOR_WEIGHT` moved 0 → 5 in the same pass (both
+`functions/index.js` and `tools/migrate_reviews.js`, which must always agree or
+new reviews rescore a contractor onto a different scale than the backfill gave
+them). At 0 the score was the plain average, so a single five-star tap scored a
+perfect 5.00 and outranked a contractor with fifty reviews averaging 4.90. At 5,
+one 5-star review lands at 4.17 and twenty at 4.8 land at 4.64 — correctly
+above it. This matters for the *next* eighteen reviews, not the deleted ones.

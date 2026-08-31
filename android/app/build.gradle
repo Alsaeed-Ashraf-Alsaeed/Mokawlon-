@@ -25,7 +25,16 @@ if (keystorePropertiesFile.exists()) {
 android {
     namespace "com.mokawlon78.real_state"
     compileSdk = 36
-    ndkVersion = "27.0.12077973"
+    // Raised from 27.0.12077973 because `path_provider_android` 2.3.1 now pulls
+    // in `jni`/`jni_flutter`, and those declare a minimum of this NDK. Gradle
+    // only warns today and the build still succeeds, but the warning is the
+    // kind that becomes an error on a toolchain bump — and NDKs are backward
+    // compatible, so taking the highest version any plugin asks for is the
+    // documented fix rather than a workaround.
+    //
+    // Nothing in this app has native code of its own; this only decides which
+    // NDK the plugins' `.so` files are built with.
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId "com.mokawlon78.real_state"
@@ -71,7 +80,14 @@ flutter {
 
 dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib:1.7.10"
-    implementation platform('com.google.firebase:firebase-bom:32.3.1')
+    // Kept in step with the version firebase_core declares in its own
+    // `android/gradle.properties` (FirebaseSDKVersion=32.8.0). Pinning this
+    // module lower does not just miss fixes: the Flutter plugins' generated
+    // Pigeon code is built against the version they declare, so an older
+    // native SDK can hand back a result shape that code cannot decode. That
+    // surfaced as a `TypeError` out of `signInWithCustomToken` on a sign-in
+    // Firebase had in fact completed — see `Session.signIn`.
+    implementation platform('com.google.firebase:firebase-bom:32.8.0')
     implementation 'com.google.firebase:firebase-iid:21.1.0'
 
 

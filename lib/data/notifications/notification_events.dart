@@ -104,20 +104,55 @@ class NotificationEvents {
     );
   }
 
-  /// A customer commented on a contractor's profile. → the contractor.
-  static NotificationEvent newComment({
-    required String commenterName,
-    required String commenterPhone,
-    required String comment,
-    required String workerPhone,
+  /// One side of a finished project rated the other. → whoever was rated.
+  ///
+  /// Distinct from [newRating], which announces a *public profile review* and
+  /// therefore links to the profile it landed on. This one is symmetric: a
+  /// customer can be rated too, and a customer has no profile page — a `worker`
+  /// link built from their number resolved to a contractor screen for somebody
+  /// who is not a contractor. The project both sides share is the thing that
+  /// actually explains the rating, so that is what it opens.
+  static NotificationEvent projectRating({
+    required String raterName,
+    required String raterPhone,
+    required double rate,
+    required String customerPhone,
+    required String serviceDate,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.newRating,
+      title: 'تقييم جديد',
+      body: '${_name(raterName)} قام بتقييمك بـ ${rate.toStringAsFixed(1)} من 5',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: raterPhone,
+    );
+  }
+
+  /// A contractor answered a review somebody left them. → the reviewer.
+  ///
+  /// Replaces the old `newComment`, which built copy for a feature that no
+  /// longer exists — profile comments were folded into reviews, and the factory
+  /// sat here with no call sites while the *reply* to a review, the one message
+  /// in this flow somebody is actually waiting on, notified nobody at all. A
+  /// customer who writes a review and gets answered a week later had no way to
+  /// find out short of reopening the profile.
+  ///
+  /// Keeps [NotificationType.newComment] as its wire type: the type is what
+  /// picks the tile's icon and colour, a reply *is* a comment, and reusing it
+  /// leaves every already-delivered document rendering exactly as before.
+  static NotificationEvent reviewReplied({
+    required String contractorName,
+    required String contractorPhone,
+    required String reply,
   }) {
     return NotificationEvent(
       type: NotificationType.newComment,
-      title: 'تعليق جديد',
-      body: '${_name(commenterName)}: ${_excerpt(comment)}',
-      targetId: workerPhone,
+      title: 'رد على تقييمك',
+      body: '${_name(contractorName)}: ${_excerpt(reply)}',
+      targetId: contractorPhone,
       targetType: NotificationTarget.worker,
-      actorPhone: commenterPhone,
+      actorPhone: contractorPhone,
     );
   }
 
@@ -201,7 +236,11 @@ class NotificationEvents {
     final String budget =
         budgetMax > 0 ? ' بميزانية حتى ${_riyals(budgetMax)}' : '';
     return NotificationEvent(
-      type: NotificationType.serviceRequested,
+      // Not `serviceRequested`: this is the one event the
+      // `matchingProjects` mute switch is meant to govern, and it cannot be
+      // told apart from a stage approval unless it carries its own type. See
+      // [NotificationType.matchingProject].
+      type: NotificationType.matchingProject,
       title: 'مشروع جديد يناسب تخصصك',
       body: 'تم نشر مشروع "${_excerpt(trade, max: 30)}"$where$budget. '
           'قدّم عرضك الآن',
@@ -517,6 +556,75 @@ class NotificationEvents {
       targetId: NotificationTarget.compose(customerPhone, serviceDate),
       targetType: NotificationTarget.request,
       actorPhone: customerPhone,
+    );
+  }
+
+  // ===========================================================================
+  // Sponsored announcements
+  // ===========================================================================
+
+  /// Somebody published an announcement and it is waiting for a decision.
+  /// -> every admin in `Moderators.phones`.
+  ///
+  /// The queue is the whole reason the review step is survivable. Without this
+  /// an admin has to *remember* to open the panel, and an announcement somebody
+  /// published on a Friday sits unseen until they do — which, from the author's
+  /// side, is indistinguishable from a refusal.
+  static NotificationEvent sponsoredAdSubmitted({
+    required String adId,
+    required String title,
+    required String publisherName,
+    required String publisherPhone,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.sponsoredAdUpdate,
+      title: 'إعلان جديد بانتظار المراجعة',
+      body: '${_name(publisherName)}: "${_excerpt(title, max: 40)}"',
+      targetId: adId,
+      targetType: NotificationTarget.sponsoredAd,
+      actorPhone: publisherPhone,
+    );
+  }
+
+  /// An admin let an announcement through. -> its author.
+  static NotificationEvent sponsoredAdApproved({
+    required String adId,
+    required String title,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.sponsoredAdUpdate,
+      title: 'تم نشر إعلانك',
+      body: 'إعلانك "${_excerpt(title, max: 40)}" ظاهر الآن في أعلى الصفحة '
+          'الرئيسية',
+      targetId: adId,
+      targetType: NotificationTarget.sponsoredAd,
+    );
+  }
+
+  /// An admin refused an announcement. -> its author, with the reason.
+  ///
+  /// The reason is in the body rather than only on the ad's own screen,
+  /// deliberately. A refusal the author has to go looking for is a refusal that
+  /// reads as the app having eaten their post, and the note is the only thing
+  /// that tells them what to change before trying again.
+  ///
+  /// [reason] is optional because an admin in a hurry may not write one, and a
+  /// notification that says nothing is still better than none.
+  static NotificationEvent sponsoredAdRejected({
+    required String adId,
+    required String title,
+    String reason = '',
+  }) {
+    final String note = reason.trim();
+    return NotificationEvent(
+      type: NotificationType.sponsoredAdUpdate,
+      title: 'لم يتم نشر إعلانك',
+      body: note.isEmpty
+          ? 'إعلانك "${_excerpt(title, max: 40)}" لم يُقبل. يمكنك تعديله '
+              'وإعادة إرساله'
+          : 'إعلانك "${_excerpt(title, max: 30)}": ${_excerpt(note, max: 80)}',
+      targetId: adId,
+      targetType: NotificationTarget.sponsoredAd,
     );
   }
 

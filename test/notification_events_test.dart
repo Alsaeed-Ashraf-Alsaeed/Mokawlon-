@@ -21,11 +21,10 @@ void main() {
       rate: 4.5,
       workerPhone: contractor,
     ),
-    'newComment': NotificationEvents.newComment(
-      commenterName: 'سارة',
-      commenterPhone: customer,
-      comment: 'عمل ممتاز',
-      workerPhone: contractor,
+    'reviewRepliedShort': NotificationEvents.reviewReplied(
+      contractorName: 'أحمد',
+      contractorPhone: contractor,
+      reply: 'شكرًا لك',
     ),
     'contractorContacted': NotificationEvents.contractorContacted(
       customerName: 'سارة',
@@ -97,6 +96,18 @@ void main() {
       customerPhone: customer,
       serviceDate: serviceDate,
     ),
+    'projectRating': NotificationEvents.projectRating(
+      raterName: 'العميل',
+      raterPhone: customer,
+      rate: 4.5,
+      customerPhone: customer,
+      serviceDate: serviceDate,
+    ),
+    'reviewReplied': NotificationEvents.reviewReplied(
+      contractorName: 'أحمد',
+      contractorPhone: contractor,
+      reply: 'شكرًا لك',
+    ),
     'welcome': NotificationEvents.welcome(name: 'أحمد', isCustomer: true),
   };
 
@@ -134,6 +145,42 @@ void main() {
       catalogue.forEach((String name, NotificationEvent event) {
         expect(event.targetId == null, event.targetType == null, reason: name);
       });
+    });
+  });
+
+  // The Cloud Functions write inbox documents too, and they compose this id in
+  // JavaScript with no access to `NotificationTarget`. `onAskedServiceCreated`
+  // joined the halves with a '|' for months: `split` returns null for that, so
+  // the highest-volume notification in the app — up to 25 contractors per
+  // published project — resolved to nothing and answered a tap with
+  // "لم يعد هذا العنصر متاحا". Nothing on either side asserted the format, so
+  // nothing caught it.
+  //
+  // This is that assertion. Its counterpart lives in
+  // `rules-tests/fanout.test.js`, which runs the real function against the
+  // emulator and checks the id it produces takes this shape.
+  group('the wire format the server has to match', () {
+    test('is the two halves joined by a single forward slash', () {
+      expect(
+        NotificationTarget.compose(customer, serviceDate),
+        '$customer/$serviceDate',
+      );
+    });
+
+    test('rejects the pipe-separated form the fan-out used to write', () {
+      expect(NotificationTarget.split('$customer|$serviceDate'), isNull);
+    });
+
+    test('survives a date containing every character a doc id may hold', () {
+      // Firestore document ids cannot contain '/', which is the whole reason
+      // the last one is an unambiguous separator. A colon, a dot and a space
+      // all appear in the ids this app actually writes.
+      const String awkward = '2026-08-29 13:31:41.123456';
+      final NotificationTargetPath? path =
+          NotificationTarget.split(NotificationTarget.compose(customer, awkward));
+      expect(path, isNotNull);
+      expect(path!.ownerPhone, customer);
+      expect(path.date, awkward);
     });
   });
 
@@ -243,16 +290,42 @@ void main() {
       expect(contractorWelcome.type, NotificationType.system);
     });
 
-    test('a long comment is truncated rather than shipped whole', () {
-      final NotificationEvent event = NotificationEvents.newComment(
-        commenterName: 'سارة',
-        commenterPhone: customer,
-        comment: 'ا' * 500,
-        workerPhone: contractor,
+    test('a long reply is truncated rather than shipped whole', () {
+      final NotificationEvent event = NotificationEvents.reviewReplied(
+        contractorName: 'أحمد',
+        contractorPhone: contractor,
+        reply: 'ا' * 500,
       );
 
       expect(event.body, contains('...'));
       expect(event.body.length, lessThan(200));
+    });
+
+    test('a project rating names the rater, not the person being told', () {
+      // `_submitRating` passed `asCustomer ? '' : 'العميل'`, which was backwards
+      // on both branches: a contractor rated by their customer was told
+      // "أحد المستخدمين" (the empty name falls back to the generic), and a
+      // customer rated by their contractor was told "العميل" — their own role,
+      // quoted back at them.
+      final NotificationEvent rated = NotificationEvents.projectRating(
+        raterName: 'العميل',
+        raterPhone: customer,
+        rate: 5,
+        customerPhone: customer,
+        serviceDate: serviceDate,
+      );
+
+      expect(rated.body, contains('العميل'));
+      expect(rated.body, isNot(contains('أحد المستخدمين')));
+    });
+
+    test('a project rating opens the project, never a bogus profile', () {
+      // It used to build a `worker` link out of whichever phone was being
+      // rated — so a *customer* rated by their contractor got a link that
+      // opened them as a contractor profile.
+      final NotificationEvent event = catalogue['projectRating']!;
+      expect(event.targetType, NotificationTarget.request);
+      expect(NotificationTarget.split(event.targetId), isNotNull);
     });
   });
 
@@ -270,6 +343,35 @@ void main() {
           .toSet();
 
       expect(seen.length, NotificationType.values.length);
+    });
+  });
+
+  group('the matching-projects mute switch', () {
+    test('the fan-out carries its own type, not the work-in-flight one', () {
+      // The client does not send this one — `onAskedServiceCreated` does — but
+      // the catalogue is the contract both halves are written against, and the
+      // type is what decides which switch governs the notification.
+      final NotificationEvent event = NotificationEvents.matchingRequest(
+        trade: 'كهربائي',
+        location: 'الرياض',
+        customerPhone: '+966500000000',
+        serviceDate: 'd',
+      );
+
+      expect(event.type, NotificationType.matchingProject);
+      expect(event.type, isNot(NotificationType.serviceRequested));
+      // Routing is unchanged, which is what lets a client too old to know the
+      // type still open the project it points at.
+      expect(event.targetType, NotificationTarget.request);
+      expect(event.targetId, '+966500000000/d');
+    });
+
+    test('an unknown type still lands somewhere sensible', () {
+      // What an older build does with the type above.
+      expect(notificationTypeFromWire('matchingProject'),
+          NotificationType.matchingProject);
+      expect(notificationTypeFromWire('somethingFromTheFuture'),
+          NotificationType.system);
     });
   });
 }

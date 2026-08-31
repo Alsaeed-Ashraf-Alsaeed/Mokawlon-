@@ -234,8 +234,12 @@ class NotificationsFirestore {
   ///
   /// This is how the app notifies one user about another user's action - e.g.
   /// after a customer rates a contractor, the rating flow calls this with the
-  /// contractor's phone. It is a plain client write; there is no push delivery
-  /// and no server involved (see the TODO on [NotificationModel]).
+  /// contractor's phone.
+  ///
+  /// One client write is the whole of it, and it buys both halves: the
+  /// `onNotificationCreated` Cloud Function watches this subcollection and
+  /// fans the same title and body out to the recipient's registered devices.
+  /// A caller never touches a device token or FCM. See [NotificationModel].
   ///
   /// Returns the model as it will appear locally. `createdAt` is written with
   /// [FieldValue.serverTimestamp] so ordering cannot be skewed by a wrong device

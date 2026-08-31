@@ -1,0 +1,357 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/models/company_model.dart';
+import '../../data/models/sponsored_ad_model.dart';
+import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/sponsored_cubit/sponsored_states.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/home/home_dialogs.dart';
+import '../widgets/list_footer.dart';
+import '../widgets/sponsored/sponsored_card.dart';
+import '../widgets/sponsored/sponsored_strip.dart';
+import 'sponsored_ad_form_page.dart';
+import 'sponsored_ad_page.dart';
+
+/// إعلاناتي — the author's own announcements, in every status.
+///
+/// This is the only screen that shows a refused ad and the reason it was
+/// refused, which is what makes the refusal actionable rather than a post that
+/// silently never appeared. It is also where an ad is paused, resumed, edited
+/// and deleted.
+///
+/// Deliberately shows expired and rejected ads rather than tidying them away.
+/// An author whose ad stopped running wants to know *why* it stopped — the
+/// three reasons (an admin refused it, they paused it, its thirty days ran out)
+/// look identical from the home screen, and only this list can tell them apart.
+class MySponsoredAdsPage extends StatefulWidget {
+  const MySponsoredAdsPage({super.key, required this.user});
+
+  final UserModel user;
+
+  @override
+  State<MySponsoredAdsPage> createState() => _MySponsoredAdsPageState();
+}
+
+class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
+  final ScrollController _scroll = ScrollController();
+  final Set<String> _busyIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    context.read<SponsoredCubit>().loadMine();
+  }
+
+  @override
+  void dispose() {
+    _scroll
+      ..removeListener(_onScroll)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final double remaining =
+        _scroll.position.maxScrollExtent - _scroll.position.pixels;
+    if (remaining < 400.h) {
+      context.read<SponsoredCubit>().loadMine(more: true);
+    }
+  }
+
+  Future<void> _compose({SponsoredAd? existing}) async {
+    final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    final UsersCubit users = context.read<UsersCubit>();
+    await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext ctx) => BlocProvider<SponsoredCubit>.value(
+          value: sponsored,
+          child: SponsoredAdFormPage(
+            user: widget.user,
+            cubit: users,
+            existing: existing,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _togglePause(SponsoredAd ad) async {
+    setState(() => _busyIds.add(ad.id));
+    final bool ok = await context
+        .read<SponsoredCubit>()
+        .setActive(ad: ad, isActive: !ad.isActive);
+    if (!mounted) return;
+    setState(() => _busyIds.remove(ad.id));
+    if (!ok) showAlertToast('تعذر تنفيذ الإجراء', context);
+  }
+
+  Future<void> _delete(SponsoredAd ad) async {
+    final bool confirmed = await showConfirmDialog(
+      context,
+      title: 'حذف الإعلان',
+      message: 'سيتم حذف هذا الإعلان نهائيًا.',
+      confirmText: 'حذف',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busyIds.add(ad.id));
+    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad);
+    if (!mounted) return;
+    setState(() => _busyIds.remove(ad.id));
+    if (ok) {
+      showDoneToast('تم حذف الإعلان', context);
+    } else {
+      showAlertToast('تعذر حذف الإعلان', context);
+    }
+  }
+
+  void _open(SponsoredAd ad) {
+    final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    final UsersCubit users = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => MultiBlocProvider(
+          providers: [
+            BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: SponsoredAdPage(ad: ad),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(
+        context,
+        'إعلاناتي',
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'إعلان جديد',
+            onPressed: () => _compose(),
+            icon: Icon(Icons.add, size: 24.r, color: AppTheme.accent),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: BlocBuilder<SponsoredCubit, SponsoredStates>(
+          buildWhen: (SponsoredStates previous, SponsoredStates current) =>
+              current is SponsoredMineState,
+          builder: (BuildContext context, SponsoredStates state) {
+            final SponsoredMineState? mine =
+                state is SponsoredMineState ? state : null;
+            final List<SponsoredAd> ads = mine?.ads ?? const <SponsoredAd>[];
+
+            if (ads.isEmpty) {
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: <Widget>[
+                  const SponsoredEmptyState(
+                    message: 'لم تنشر أي إعلان بعد.\n'
+                        'الإعلان الممول يظهر أعلى الصفحة الرئيسية لكل '
+                        'المستخدمين، والنشر مجاني.',
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 40.w),
+                    child: SizedBox(
+                      height: 44.h,
+                      child: ElevatedButton.icon(
+                        onPressed: () => _compose(),
+                        icon: Icon(Icons.campaign_outlined,
+                            size: 18.r, color: Colors.white),
+                        label: Text(
+                          'أنشئ إعلانك الأول',
+                          style: TextStyle(
+                            fontSize: 14.r,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.accent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12.r),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return RefreshIndicator(
+              color: AppTheme.accent,
+              onRefresh: () =>
+                  context.read<SponsoredCubit>().loadMine(reset: true),
+              child: ListView.builder(
+                controller: _scroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.only(top: 12.h, bottom: 24.h),
+                itemCount: ads.length + 1,
+                itemBuilder: (BuildContext ctx, int index) {
+                  if (index == ads.length) {
+                    return ListEndFooter(
+                      loading: mine?.loadingMore ?? false,
+                      completed: mine?.completed ?? false,
+                      error: mine?.error,
+                      onRetry: () =>
+                          context.read<SponsoredCubit>().loadMine(more: true),
+                      onLoadMore: () =>
+                          context.read<SponsoredCubit>().loadMine(more: true),
+                      endLabel: 'لا توجد إعلانات أخرى',
+                    );
+                  }
+                  final SponsoredAd ad = ads[index];
+                  return SponsoredAdListTile(
+                    ad: ad,
+                    onTap: () => _open(ad),
+                    trailing: _ownerControls(ad),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _ownerControls(SponsoredAd ad) {
+    final bool busy = _busyIds.contains(ad.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _statusLine(ad),
+        SizedBox(height: 8.h),
+        Row(
+          children: <Widget>[
+            _small(
+              label: 'حذف',
+              icon: Icons.delete_outline,
+              color: Colors.redAccent,
+              onTap: busy ? null : () => _delete(ad),
+            ),
+            SizedBox(width: 8.w),
+            _small(
+              label: 'تعديل',
+              icon: Icons.edit_outlined,
+              color: AppTheme.textSecondary,
+              onTap: busy ? null : () => _compose(existing: ad),
+            ),
+            const Spacer(),
+            // Pausing only means anything for an ad that is otherwise running.
+            // Offering it on one that is refused or still in review would be a
+            // switch with nothing behind it.
+            if (ad.status == SponsoredAdStatus.approved)
+              _small(
+                label: ad.isActive ? 'إيقاف مؤقت' : 'تشغيل',
+                icon: ad.isActive
+                    ? Icons.pause_circle_outline
+                    : Icons.play_circle_outline,
+                color: AppTheme.accent,
+                onTap: busy ? null : () => _togglePause(ad),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// The one line that tells the author why their ad is or is not running.
+  Widget _statusLine(SponsoredAd ad) {
+    final Color tone = _tone(ad);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Spacer(),
+            if (ad.views > 0) ...<Widget>[
+              Text(
+                '${ad.views} مشاهدة',
+                style:
+                    TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+              ),
+              SizedBox(width: 6.w),
+            ],
+            AppChip(
+              label: _statusLabel(ad),
+              color: tone,
+              background: tone.withValues(alpha: 0.12),
+            ),
+          ],
+        ),
+        if (ad.status == SponsoredAdStatus.rejected &&
+            ad.reviewNote.trim().isNotEmpty) ...<Widget>[
+          SizedBox(height: 4.h),
+          Text(
+            'سبب الرفض: ${ad.reviewNote}',
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 11.r,
+              height: 1.5,
+              color: const Color(0xFFB4442F),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Distinguishes the three ways an approved ad can still not be showing.
+  ///
+  /// [SponsoredAdStatus.label] alone would say "منشور" for an ad that is
+  /// paused or expired, which is exactly the confusion this screen exists to
+  /// clear up.
+  static String _statusLabel(SponsoredAd ad) {
+    if (ad.status != SponsoredAdStatus.approved) return ad.status.label;
+    if (!ad.isActive) return 'متوقف مؤقتًا';
+    if (ad.isExpired) return 'انتهت المدة';
+    final int? days = ad.daysRemaining;
+    return days == null ? 'معروض الآن' : 'معروض · متبقٍ $days يوم';
+  }
+
+  static Color _tone(SponsoredAd ad) {
+    switch (ad.status) {
+      case SponsoredAdStatus.pending:
+        return SponsoredPalette.ink;
+      case SponsoredAdStatus.rejected:
+        return const Color(0xFFB4442F);
+      case SponsoredAdStatus.approved:
+        return ad.isLive ? const Color(0xFF2F8F5B) : AppTheme.textSecondary;
+    }
+  }
+
+  Widget _small({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required VoidCallback? onTap,
+  }) {
+    return SizedBox(
+      height: 32.h,
+      child: OutlinedButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon, size: 14.r, color: color),
+        label: Text(label, style: TextStyle(fontSize: 11.r, color: color)),
+        style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.symmetric(horizontal: 8.w),
+          side: BorderSide(color: color.withValues(alpha: 0.5)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10.r),
+          ),
+        ),
+      ),
+    );
+  }
+}

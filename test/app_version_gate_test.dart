@@ -100,4 +100,58 @@ void main() {
           isNull);
     });
   });
+
+  group('the store link is chosen per platform', () {
+    // The bug this pins: one shared `updateUrl` holding a Google Play address,
+    // so a blocked iPhone was sent to a store it cannot install from. It went
+    // unnoticed because the gate had never fired in production.
+    const Map<String, dynamic> both = <String, dynamic>{
+      'minBuildAndroid': 25,
+      'minBuildIos': 25,
+      'updateUrlAndroid': 'https://play.google.com/store/apps/details?id=x',
+      'updateUrlIos': 'https://apps.apple.com/app/id123',
+    };
+
+    test('android is sent to Play', () {
+      expect(decide(19, both).updateUrl, contains('play.google.com'));
+    });
+
+    test('ios is sent to the App Store, not Play', () {
+      final AppVersionStatus s = decide(19, both, isIos: true);
+      expect(s.updateUrl, contains('apps.apple.com'));
+      expect(s.updateUrl, isNot(contains('play.google.com')));
+    });
+
+    test('a config written before this existed still works', () {
+      // `updateUrl` is the fallback, so nothing has to be migrated before the
+      // gate can be armed.
+      const Map<String, dynamic> legacy = <String, dynamic>{
+        'minBuildAndroid': 25,
+        'minBuildIos': 25,
+        'updateUrl': 'https://play.google.com/store/apps/details?id=x',
+      };
+      expect(decide(19, legacy).updateUrl, contains('play.google.com'));
+      expect(decide(19, legacy, isIos: true).updateUrl,
+          contains('play.google.com'));
+    });
+
+    test('a per-platform link wins over the shared one', () {
+      const Map<String, dynamic> mixed = <String, dynamic>{
+        'minBuildIos': 25,
+        'updateUrl': 'https://play.google.com/store/apps/details?id=x',
+        'updateUrlIos': 'https://apps.apple.com/app/id123',
+      };
+      expect(decide(19, mixed, isIos: true).updateUrl,
+          contains('apps.apple.com'));
+    });
+  });
+
+  group('the launch verdict is readable outside the widget tree', () {
+    test('defaults to ok so a reader before the check fails open', () {
+      // `PushService` consults this to refuse a notification tap that would
+      // otherwise push a screen over the update wall. Anything it reads before
+      // `main` has run must let the user through, never block them.
+      expect(AppVersionGate.current.mustUpdate, isFalse);
+    });
+  });
 }

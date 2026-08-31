@@ -85,11 +85,28 @@ NotificationChannel channelFor(NotificationType type) {
     case NotificationType.requestUpdate:
       return NotificationChannel.myWork;
 
-    // `serviceRequested` carries both "a project you might want" and "your
-    // project moved". The two cannot be told apart from the type alone, so it
-    // is grouped with work in flight — the safer of the two, because muting
-    // matching projects must never cost somebody a stage approval.
+    // The fan-out this switch exists for: a project was published and it
+    // matches your trades. Nothing else routes here, which is the point —
+    // muting it must never cost somebody a stage approval.
+    case NotificationType.matchingProject:
+      return NotificationChannel.matchingProjects;
+
+    // `serviceRequested` is everything about work already in flight that
+    // happens to be shaped like a project: a bid invitation, a plan proposed
+    // or accepted, a stage submitted, approved or paid. It used to carry
+    // matching projects too, and while it did, [matchingProjects] above was
+    // reachable from no type at all — the first switch on the settings screen
+    // was wired to nothing and turning it off changed nothing. See
+    // [NotificationType.matchingProject].
     case NotificationType.serviceRequested:
+      return NotificationChannel.myWork;
+
+    // An admin's decision on your own announcement, and the notice an admin
+    // gets that one is waiting. Both are "something of mine moved", which is
+    // what [myWork] means — and grouping it here means an admin who mutes work
+    // updates stops being told about the review queue, which is the honest
+    // reading of that switch.
+    case NotificationType.sponsoredAdUpdate:
       return NotificationChannel.myWork;
 
     case NotificationType.system:

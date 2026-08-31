@@ -357,11 +357,22 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
       await _notify(
         recipient: subject,
-        event: NotificationEvents.newRating(
-          raterName: asCustomer ? '' : 'العميل',
+        // The rater is whoever is looking at this plan, so the name has to
+        // describe *them*, not the person being told. It read
+        // `asCustomer ? '' : 'العميل'`, which was backwards on both branches: a
+        // contractor rated by their customer was told "أحد المستخدمين قام
+        // بتقييمك" (the empty name falls back to the generic), and a customer
+        // rated by their contractor was told "العميل قام بتقييمك" — the
+        // recipient's own role, quoted back at them.
+        //
+        // `contractorName` is on the plan; the customer's name is not, so that
+        // side stays the role rather than inventing a lookup for one string.
+        event: NotificationEvents.projectRating(
+          raterName: asCustomer ? 'العميل' : contractorName,
           raterPhone: viewerPhone,
           rate: rate,
-          workerPhone: subject,
+          customerPhone: customerPhone,
+          serviceDate: serviceDate,
         ),
       );
       return true;

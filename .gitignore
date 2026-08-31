@@ -54,3 +54,14 @@ tools/node_modules/
 
 # Firebase CLI deploy cache
 .firebase/
+
+# Review backups written by tools/wipe_legacy_reviews.js.
+# Every line carries a real phone number — this is user data, and the repo is
+# not where it belongs. The files stay on the machine that ran the wipe.
+tools/backups/
+
+# Apple APNs auth keys. A .p8 is a private key that can send a push to every
+# user of every app in the team, it cannot be re-downloaded from Apple, and it
+# never expires — so a copy committed here is a permanent one. Kept outside the
+# repo entirely; this line is the second lock, not the first.
+*.p8

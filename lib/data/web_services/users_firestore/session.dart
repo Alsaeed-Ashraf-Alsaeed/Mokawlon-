@@ -50,7 +50,7 @@ class Session {
   /// login. Once `firestore.rules` requires `request.auth.uid`, a `false` here
   /// becomes fatal to the login and this call site has to start refusing —
   /// see the note in [signIn]'s caller.
-  static Future<bool> signIn(String? sessionToken) async {
+  static Future<bool> signIn(String? sessionToken, {String? expectedUid}) async {
     if (sessionToken == null || sessionToken.isEmpty) {
       debugPrint('Session: verifyOtp returned no token; staying anonymous.');
       return false;
@@ -64,10 +64,42 @@ class Session {
       debugPrint('Session: sign-in refused (${e.code}).');
       return false;
     } catch (e) {
+      // Not every throw from here means the sign-in failed.
+      //
+      // `firebase_auth`'s Pigeon layer decodes the native result into
+      // `PigeonUserDetails`, and that cast can throw a `TypeError` when the
+      // native SDK returns a shape the generated Dart code does not expect —
+      // *after* Firebase has already signed the user in. Observed on a real
+      // Pixel: `verifyOtp` returned 200 with a minted token, the token
+      // exchange succeeded, and the login still failed, because the exception
+      // arrived instead of the credential.
+      //
+      // So the credential is not the only evidence a session exists; `_auth`
+      // itself is. Asking it directly is what tells a genuine refusal apart
+      // from a parse failure over a session that is already live.
+      //
+      // [expectedUid] keeps that from admitting the wrong person: a leftover
+      // session from a previous user would otherwise satisfy "someone is
+      // signed in" and log this one in as them.
+      //
+      // Compared by digits, not by string: the uid is `+` followed by digits
+      // while callers hold the number in whatever shape the UI collected it,
+      // and a `+` of difference must not quietly turn this into a no-op.
+      final User? user = _auth.currentUser;
+      if (user != null &&
+          (expectedUid == null || _sameNumber(user.uid, expectedUid))) {
+        debugPrint('Session: recovered a live session after ${e.runtimeType}.');
+        return true;
+      }
       debugPrint('Session: sign-in failed unexpectedly.');
       return false;
     }
   }
+
+  static String _digits(String value) =>
+      value.replaceAll(RegExp(r'[^0-9]'), '');
+
+  static bool _sameNumber(String a, String b) => _digits(a) == _digits(b);
 
   /// Whether [phone] is signed in and stale — signed into this app by the old
   /// path, with no Firebase session behind it.
