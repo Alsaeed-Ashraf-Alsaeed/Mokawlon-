@@ -254,6 +254,37 @@ Route onRouteGenerate(RouteSettings settings) {
   }
 }
 
+/// Sends the app back to its launch route after the identity behind it changes.
+///
+/// Used by sign-out, by account deletion, and by a guest choosing to sign in —
+/// every path that changes who the app thinks it is.
+///
+/// ## Why `Phoenix.rebirth` alone is not enough
+///
+/// It rebuilds the widget tree, and that half works: a fresh `MultiBlocProvider`
+/// means fresh cubits, which is what clears the previous user's data out of
+/// memory. What it does not do is reset the route.
+///
+/// `MaterialApp.navigatorKey` is a `GlobalKey` owned by `PushService.instance`,
+/// a singleton that outlives the rebirth. A `GlobalKey` *reparents* its element
+/// rather than letting a new one be built, so the rebuilt `MaterialApp` adopts
+/// the very same `Navigator` — with its entire route stack intact. The user was
+/// left standing on `HomePage` while everything underneath it was replaced:
+/// the tab bar silently switched to the signed-out layout, the feeds re-fetched,
+/// and nothing navigated. It read as the app freezing on sign-out.
+///
+/// Resetting the stack after the rebirth frame is what actually returns them to
+/// `'/'`, which routes to the welcome screen or the home shell depending on
+/// [userPhone]. Post-frame because the rebuilt tree has to be mounted before
+/// the navigator can be driven.
+void restartApp(BuildContext context) {
+  Phoenix.rebirth(context);
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    PushService.instance.navigatorKey.currentState
+        ?.pushNamedAndRemoveUntil('/', (Route<dynamic> route) => false);
+  });
+}
+
 String? userPhone;
 
 /// Whether this build is still served, decided once at startup.

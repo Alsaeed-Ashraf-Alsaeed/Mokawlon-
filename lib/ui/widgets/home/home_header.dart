@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -185,7 +184,7 @@ class _SignInChip extends StatelessWidget {
       onTap: () {
         isGuestUser = false;
         userPhone = null;
-        Phoenix.rebirth(context);
+        restartApp(context);
       },
       scale: 0.94,
       child: Container(

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -792,7 +791,7 @@ class _ProfilePageState extends State<ProfilePage> {
     isGuestUser = false;
 
     if (!mounted) return;
-    Phoenix.rebirth(context);
+    restartApp(context);
   }
 
   Future<void> _deleteAccount() async {
@@ -838,6 +837,6 @@ class _ProfilePageState extends State<ProfilePage> {
     isGuestUser = false;
 
     if (!mounted) return;
-    Phoenix.rebirth(context);
+    restartApp(context);
   }
 }
