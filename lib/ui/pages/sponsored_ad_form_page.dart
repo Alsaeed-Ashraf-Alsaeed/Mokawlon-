@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
+import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -173,6 +174,27 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       return;
     }
 
+    // The Firebase session's uid, which is the phone number `verifyOtp` minted.
+    //
+    // This — not `widget.user.phone` — is what has to go into `publisherPhone`,
+    // because `firestore.rules` accepts a create only when
+    // `request.auth.uid == publisherPhone`. The two are *meant* to be the same
+    // string, and in a healthy login they are: the account document is keyed by
+    // the same number. But "meant to be" is not a guarantee the rules check
+    // against, and if they ever diverge — a stale profile, a re-login as
+    // somebody else, a document whose `phone` field disagrees with its own id —
+    // every publish is denied with nothing on screen to explain it. Reading the
+    // uid directly makes the match true by construction rather than by
+    // assumption.
+    final String? uid = Session.phone;
+    if (uid == null || uid.isEmpty) {
+      // Publishing without a session cannot succeed, so say so here rather than
+      // letting it fail at the write with a permission error.
+      setState(() => _error =
+          'انتهت جلسة الدخول. سجّل الدخول مرة أخرى لنشر إعلانك');
+      return;
+    }
+
     setState(() {
       _busy = true;
       _error = null;
@@ -189,7 +211,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       title: _title.text.trim(),
       details: _details.text.trim(),
       kind: _kind,
-      publisherPhone: widget.user.phone,
+      publisherPhone: uid,
       publisherName: widget.user.name,
       publisherImageUrl: widget.user.imageUrl,
       contactPhone: _contact.text.trim(),
