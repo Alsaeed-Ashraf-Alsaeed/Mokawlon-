@@ -91,6 +91,59 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
     if (!ok) showAlertToast('تعذر تنفيذ الإجراء', context);
   }
 
+  /// Runs an expired ad again, unchanged, for another review cycle.
+  ///
+  /// The only path back used to be تعديل → change nothing → resubmit, which
+  /// nobody discovers: an expired ad read as a dead end, and the advertiser
+  /// who liked their thirty days simply disappeared. This is the same
+  /// [SponsoredCubit.resubmit] the edit flow calls — same return to pending,
+  /// same admin notification — with a fresh expiry and nothing else touched.
+  Future<void> _renew(SponsoredAd ad) async {
+    final bool confirmed = await showConfirmDialog(
+      context,
+      title: 'إعادة نشر الإعلان',
+      message: 'سيُرسل إعلانك للمراجعة من جديد، وبعد اعتماده يُعرض '
+          '$kSponsoredAdDurationDays يومًا أخرى.',
+      confirmText: 'إعادة النشر',
+    );
+    if (!confirmed || !mounted) return;
+
+    final SponsoredAd renewed = SponsoredAd(
+      id: ad.id,
+      title: ad.title,
+      details: ad.details,
+      publisherPhone: ad.publisherPhone,
+      publisherName: ad.publisherName,
+      // The original publication date is kept, exactly as an edit keeps it:
+      // renewing must not jump the queue the strip orders by.
+      date: ad.date,
+      kind: ad.kind,
+      publisherImageUrl: ad.publisherImageUrl,
+      contactPhone: ad.contactPhone,
+      location: ad.location,
+      price: ad.price,
+      services: ad.services,
+      images: ad.images,
+      // A renewal is a request to run again, so a pause left over from the
+      // previous run must not carry into the new one.
+      isActive: true,
+      views: ad.views,
+      expiresAt: DateTime.now()
+          .add(const Duration(days: kSponsoredAdDurationDays))
+          .toString(),
+    );
+
+    setState(() => _busyIds.add(ad.id));
+    final bool ok = await context.read<SponsoredCubit>().resubmit(renewed);
+    if (!mounted) return;
+    setState(() => _busyIds.remove(ad.id));
+    if (ok) {
+      showDoneToast('أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده', context);
+    } else {
+      showAlertToast('تعذر إعادة النشر، حاول مرة أخرى', context);
+    }
+  }
+
   Future<void> _delete(SponsoredAd ad) async {
     final bool confirmed = await showConfirmDialog(
       context,
@@ -249,10 +302,18 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
               onTap: busy ? null : () => _compose(existing: ad),
             ),
             const Spacer(),
-            // Pausing only means anything for an ad that is otherwise running.
-            // Offering it on one that is refused or still in review would be a
-            // switch with nothing behind it.
-            if (ad.status == SponsoredAdStatus.approved)
+            // An expired ad gets its way back; pausing only means anything for
+            // an ad that is otherwise running. Offering pause on one that is
+            // refused, in review, or out of time would be a switch with
+            // nothing behind it.
+            if (ad.status == SponsoredAdStatus.approved && ad.isExpired)
+              _small(
+                label: 'إعادة النشر',
+                icon: Icons.replay_circle_filled_outlined,
+                color: AppTheme.accent,
+                onTap: busy ? null : () => _renew(ad),
+              )
+            else if (ad.status == SponsoredAdStatus.approved)
               _small(
                 label: ad.isActive ? 'إيقاف مؤقت' : 'تشغيل',
                 icon: ad.isActive

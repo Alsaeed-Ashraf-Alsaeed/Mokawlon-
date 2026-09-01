@@ -115,6 +115,23 @@ class FullGoodPage extends StatelessWidget {
             ),
           ),
         ),
+        // Share, floating beside the moderation menu. Same WhatsApp forward
+        // the contractor profile and the sponsored ads carry: a listing gets
+        // sold by being sent to whoever was asking around for one.
+        PositionedDirectional(
+          top: 14.h,
+          end: 60.w,
+          child: InkWell(
+            onTap: () => _share(context),
+            customBorder: const CircleBorder(),
+            child: CircleAvatar(
+              radius: 20.r,
+              backgroundColor: Colors.black.withValues(alpha: 0.45),
+              child:
+                  Icon(Icons.share_outlined, size: 18.r, color: Colors.white),
+            ),
+          ),
+        ),
         // Report/block, mirroring the back button on the other side. This page
         // has no AppBar, so the Guideline 1.2 actions get the same floating
         // treatment rather than a bar added just to hold them.
@@ -160,6 +177,29 @@ class FullGoodPage extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+
+  /// Forwards the listing as a WhatsApp message. Composed from the document
+  /// alone — no read, no write, nothing the page does not already show.
+  Future<void> _share(BuildContext context) async {
+    final List<String> lines = <String>['معروض من تطبيق مقاولون:', ''];
+    lines.add(good.name);
+    if (good.price.trim().isNotEmpty) {
+      lines.add('السعر: ${good.price.trim()} ريال');
+    }
+    final String? city = good.location;
+    if (city != null && city.trim().isNotEmpty && city.trim() != 'الكل') {
+      lines.add('المنطقة: ${city.trim()}');
+    }
+    if (good.phone.trim().isNotEmpty) {
+      lines.add('للتواصل: ${good.phone.trim()}');
+    }
+
+    await openExternalUri(
+      context,
+      whatsAppShareUri(message: lines.join('\n')),
+      failureMessage: 'تعذر فتح واتساب، تأكد من تثبيته',
     );
   }
 
