@@ -422,7 +422,10 @@ void main() {
         (WidgetTester tester) async {
       await pumpMine(tester, const <SponsoredAd>[]);
       expect(find.text('أنشئ إعلانك الأول'), findsOneWidget);
-      expect(find.textContaining('مجاني'), findsOneWidget);
+      // The pitch names the placement, not a price: "free" was removed from
+      // every sponsored surface at the owner's request.
+      expect(find.textContaining('أعلى الصفحة الرئيسية'), findsOneWidget);
+      expect(find.textContaining('مجاني'), findsNothing);
     });
   });
 }

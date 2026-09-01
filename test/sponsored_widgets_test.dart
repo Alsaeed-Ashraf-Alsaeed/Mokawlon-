@@ -278,14 +278,15 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('says the ad is reviewed before it appears, and is free',
+    testWidgets('says the ad is reviewed before it appears',
         (WidgetTester tester) async {
-      // Both halves are load-bearing. Without "reviewed", an author whose ad
-      // does not appear republishes it four times; without "free", a panel
-      // labelled ممول sends them looking for the price.
+      // Load-bearing: without "reviewed", an author whose ad does not appear
+      // republishes it four times. The intro deliberately no longer states a
+      // price or a duration — both are policy, and printed policy outlives
+      // every change to it — so the test pins their absence too.
       await pumpForm(tester);
       expect(find.textContaining('مراجعة'), findsWidgets);
-      expect(find.textContaining('مجاني'), findsOneWidget);
+      expect(find.textContaining('مجاني'), findsNothing);
     });
 
     testWidgets('offers both directions as visible options',
