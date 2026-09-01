@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/good_model.dart';
@@ -442,6 +446,69 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
 
 // ------------------------------------------------------------- ask service
 
+/// The unpublished request, kept on disk while it is being written.
+///
+/// A request is the longest thing a customer ever composes in this app —
+/// paragraphs of detail plus photos that took real time to upload — and it is
+/// written inside a bottom sheet, which one stray swipe-down dismisses with no
+/// confirmation. Losing that work teaches the customer to write two-word
+/// requests, and two-word requests are the ones contractors cannot price.
+///
+/// Local only, keyed by the author's phone so drafts cannot leak between
+/// accounts on a shared device. A draft older than [maxAge] is treated as
+/// abandoned rather than restored: resurrecting last month's half-written
+/// request into today's sheet reads as the app inventing text.
+class _RequestDraftStore {
+  const _RequestDraftStore._();
+
+  static const Duration maxAge = Duration(days: 7);
+
+  static String _key(String phone) => 'askServiceDraft|$phone';
+
+  /// The stored draft, or `null` when there is none worth restoring.
+  /// Never throws: a device that cannot read its own preferences must still
+  /// open the sheet.
+  static Future<Map<String, dynamic>?> load(String phone) async {
+    if (phone.isEmpty) return null;
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_key(phone));
+      if (raw == null) return null;
+
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      final DateTime? savedAt =
+          DateTime.tryParse((decoded['savedAt'] ?? '').toString());
+      if (savedAt == null || DateTime.now().difference(savedAt) > maxAge) {
+        await prefs.remove(_key(phone));
+        return null;
+      }
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> save(String phone, Map<String, dynamic> draft) async {
+    if (phone.isEmpty) return;
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_key(phone), jsonEncode(draft));
+    } catch (_) {
+      // A draft that fails to persist must never break the sheet it shadows.
+    }
+  }
+
+  static Future<void> clear(String phone) async {
+    if (phone.isEmpty) return;
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_key(phone));
+    } catch (_) {}
+  }
+}
+
 class _AskServiceSheet extends StatefulWidget {
   const _AskServiceSheet({
     required this.cubit,
@@ -510,6 +577,12 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
   bool busy = false;
   String? error;
 
+  /// True while the sheet is showing content brought back from a saved draft,
+  /// which is when the "استعدنا مسودتك" note and its discard action are drawn.
+  bool _restoredDraft = false;
+
+  Timer? _draftTimer;
+
   @override
   void initState() {
     super.initState();
@@ -522,14 +595,113 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
     if (widget.initialBudgetMax > 0) {
       budgetMaxController.text = widget.initialBudgetMax.round().toString();
     }
+
+    // Listeners go on *after* the initial values, so seeding the sheet is not
+    // itself recorded as the user writing a draft.
+    detailsController.addListener(_scheduleDraftSave);
+    budgetMinController.addListener(_scheduleDraftSave);
+    budgetMaxController.addListener(_scheduleDraftSave);
+
+    _restoreDraft();
   }
 
   @override
   void dispose() {
+    // A pending debounce means keystrokes newer than the last write; flush
+    // them now, while the controllers are still alive to be read. This is the
+    // moment the whole store exists for — the sheet going down mid-thought.
+    if (_draftTimer?.isActive ?? false) _saveDraft();
+    _draftTimer?.cancel();
     detailsController.dispose();
     budgetMinController.dispose();
     budgetMaxController.dispose();
     super.dispose();
+  }
+
+  // ------------------------------------------------------------------ drafts
+
+  /// Debounced, so a paragraph costs one disk write instead of one per key.
+  void _scheduleDraftSave() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 600), _saveDraft);
+  }
+
+  /// Snapshots the sheet synchronously, then persists. The synchronous
+  /// snapshot is what lets [dispose] call this while tearing down.
+  void _saveDraft() {
+    if (busy) return;
+
+    final bool empty = detailsController.text.trim().isEmpty &&
+        budgetMinController.text.trim().isEmpty &&
+        budgetMaxController.text.trim().isEmpty &&
+        services.isEmpty &&
+        images.isEmpty;
+    if (empty) {
+      // An empty sheet is not a draft; a stored one would restore as a
+      // pointless banner over nothing.
+      unawaited(_RequestDraftStore.clear(widget.user.phone));
+      return;
+    }
+
+    unawaited(_RequestDraftStore.save(widget.user.phone, <String, dynamic>{
+      'details': detailsController.text,
+      'budgetMin': budgetMinController.text,
+      'budgetMax': budgetMaxController.text,
+      'services': services,
+      'images': images,
+      'inspiration': inspiration,
+      'savedAt': DateTime.now().toIso8601String(),
+    }));
+  }
+
+  /// Brings a saved draft back — but only into a sheet that opened empty.
+  ///
+  /// A sheet pre-filled from the cost estimator or from a دفتر أفكار is the
+  /// user acting *now*, and overwriting that with last week's draft would
+  /// replace what they just asked for with what they once abandoned.
+  Future<void> _restoreDraft() async {
+    final Map<String, dynamic>? draft =
+        await _RequestDraftStore.load(widget.user.phone);
+    if (draft == null || !mounted) return;
+
+    final bool pristine = detailsController.text.trim().isEmpty &&
+        budgetMinController.text.trim().isEmpty &&
+        budgetMaxController.text.trim().isEmpty &&
+        services.isEmpty &&
+        images.isEmpty &&
+        inspiration.isEmpty;
+    if (!pristine) return;
+
+    List<String> strings(dynamic value) => value is List
+        ? value.map((dynamic e) => e.toString()).toList()
+        : <String>[];
+
+    setState(() {
+      detailsController.text = (draft['details'] ?? '').toString();
+      budgetMinController.text = (draft['budgetMin'] ?? '').toString();
+      budgetMaxController.text = (draft['budgetMax'] ?? '').toString();
+      services = strings(draft['services'])
+          .where((String s) => jobs.contains(s))
+          .toList();
+      images = strings(draft['images']);
+      inspiration = strings(draft['inspiration']);
+      _restoredDraft = true;
+    });
+  }
+
+  /// The user declining the restore: everything on screen and on disk goes.
+  void _discardDraft() {
+    _draftTimer?.cancel();
+    unawaited(_RequestDraftStore.clear(widget.user.phone));
+    setState(() {
+      _restoredDraft = false;
+      detailsController.clear();
+      budgetMinController.clear();
+      budgetMaxController.clear();
+      services = <String>[];
+      images = <String>[];
+      inspiration = <String>[];
+    });
   }
 
   Future<void> _publish() async {
@@ -622,6 +794,10 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       });
       return;
     }
+    // Published is the one honest end of a draft. Cancelled first so the
+    // pending debounce cannot resurrect it after the clear.
+    _draftTimer?.cancel();
+    unawaited(_RequestDraftStore.clear(widget.user.phone));
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }
@@ -713,6 +889,46 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
     );
   }
 
+  /// Says the sheet's contents came back from an unfinished draft, and offers
+  /// the way out. Without the notice a restore reads as the app showing text
+  /// the user never wrote; without the discard, the only way to start clean is
+  /// to delete a paragraph by hand.
+  Widget _draftNotice() {
+    return Container(
+      margin: EdgeInsets.only(bottom: 10.h),
+      padding: EdgeInsetsDirectional.fromSTEB(12.w, 8.h, 4.w, 8.h),
+      decoration: BoxDecoration(
+        color: MyStyles.c1.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: MyStyles.c2.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.history_edu_outlined, size: 18.r, color: MyStyles.c2),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              'استعدنا مسودة طلبك غير المنشور',
+              textAlign: TextAlign.start,
+              style: TextStyle(
+                fontSize: 12.r,
+                color: MyStyles.c2,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: busy ? null : _discardDraft,
+            child: Text(
+              'تجاهل',
+              style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ProfileSheet(
@@ -721,6 +937,7 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       icon: Icons.home_repair_service,
       children: [
         if (error != null) ProfileErrorBanner(message: error!),
+        if (_restoredDraft) _draftNotice(),
         CustomField(
           width: double.infinity,
           height: 130.h,
@@ -735,7 +952,10 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
         SizedBox(height: 8.h),
         TradePicker(
           selected: services,
-          onChanged: (List<String> next) => setState(() => services = next),
+          onChanged: (List<String> next) {
+            setState(() => services = next);
+            _scheduleDraftSave();
+          },
         ),
         if (inspiration.isNotEmpty) ...<Widget>[
           SizedBox(height: 16.h),
@@ -758,7 +978,12 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
           cubit: widget.cubit,
           urls: images,
           enabled: !busy,
-          onChanged: (List<String> next) => setState(() => images = next),
+          onChanged: (List<String> next) {
+            setState(() => images = next);
+            // Undebounced: a finished upload is exactly the work the draft
+            // exists to not lose.
+            _saveDraft();
+          },
         ),
         SizedBox(height: 16.h),
         _fieldLabel('الميزانية التقريبية', 'اختياري — بالريال السعودي'),
