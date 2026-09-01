@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/asked_service_model.dart';
+import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../main.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/project_plan_page.dart';
@@ -59,6 +61,13 @@ class PlanEntryCard extends StatelessWidget {
                   // empty phone and the page renders read-only. Never
                   // force-unwrapped: `userPhone` is null until sign-in.
                   viewerPhone: isGuestUser ? '' : (userPhone ?? ''),
+                  // Signs the completion rating. Null while the profile is
+                  // still loading degrades to '' — a name must never gate a
+                  // rating.
+                  viewerName: isGuestUser
+                      ? ''
+                      : (context.read<UsersCubit>().currentUserModel?.name ??
+                          ''),
                   quotedTotal: quotedTotal,
                 ),
               ),

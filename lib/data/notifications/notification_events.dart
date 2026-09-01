@@ -433,6 +433,28 @@ class NotificationEvents {
     );
   }
 
+  /// The customer confirmed the project is finished. → the hired contractor.
+  ///
+  /// This is the moment the job lands on the contractor's public
+  /// completed-work count, which is exactly the kind of news worth a push:
+  /// it is their reputation moving, caused by somebody else, on a document
+  /// nothing of theirs polls.
+  static NotificationEvent projectCompleted({
+    required String customerName,
+    required String customerPhone,
+    required String serviceDate,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.requestUpdate,
+      title: 'تم إنجاز المشروع',
+      body: 'أكد ${_name(customerName)} إنجاز المشروع الذي عملت عليه، '
+          'وأضيف إلى أعمالك المنجزة',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: customerPhone,
+    );
+  }
+
   /// The customer edited a request's details. → everyone who applied to it.
   ///
   /// Applicants priced their offer against the old text, so this is a material

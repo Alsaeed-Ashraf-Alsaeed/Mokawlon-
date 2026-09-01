@@ -2,8 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/models/asked_service_model.dart';
 import '../../data/models/project_plan_model.dart';
 import '../../data/models/rate__model.dart';
+import '../../data/web_services/users_firestore/reviews_firestore.dart';
 import '../../data/web_services/users_firestore/users_firestore.dart';
 import '../../data/notifications/notification_events.dart';
 import '../../data/web_services/users_firestore/notifications_firestore.dart';
@@ -22,15 +24,20 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     required this.contractorPhone,
     required this.contractorName,
     required this.viewerPhone,
+    this.viewerName = '',
     ProjectPlanFirestore? firestore,
     NotificationsFirestore? notifications,
     Future<void> Function(String contractorPhone, RateModel rating)? rate,
     Future<void> Function(String contractorPhone, String jobId, String title)?
         recordJob,
+    Future<void> Function(String customerPhone, String serviceDate)?
+        markRequestCompleted,
   })  : _firestore = firestore ?? ProjectPlanFirestore(),
         _notifications = notifications ?? NotificationsFirestore(),
         _rate = rate ?? _defaultRate,
         _recordJob = recordJob ?? _defaultRecordJob,
+        _markRequestCompleted =
+            markRequestCompleted ?? _defaultMarkRequestCompleted,
         super(ProjectPlanInitial());
 
   /// How a rating is stored.
@@ -45,9 +52,17 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// every rating with an empty rater.
   final Future<void> Function(String contractorPhone, RateModel rating) _rate;
 
-  static Future<void> _defaultRate(String contractorPhone, RateModel rating) {
-    return UsersFirestore()
-        .addRating(workerPhone: contractorPhone, rateModel: rating);
+  /// The default writes a *review document*, not a legacy `assessments` array
+  /// element. This used to be `UsersFirestore.addRating`, which fed a store
+  /// nothing reads any more: the directory ranks on `ratingScore`, and only
+  /// `onReviewWritten` — which watches the `reviews` subcollection — computes
+  /// it. A rating earned at the one moment the app is certain the work was
+  /// done then never moved the number it was supposed to feed, and was
+  /// overwritten wholesale the next time anyone reviewed the same contractor
+  /// through their profile. One store now; the trigger owns the average.
+  static Future<void> _defaultRate(String subjectPhone, RateModel rating) {
+    return ReviewsFirestore()
+        .createReview(subjectPhone: subjectPhone, review: rating);
   }
 
   /// How a finished project reaches the contractor's public completed count.
@@ -64,6 +79,26 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     );
   }
 
+  /// How the parent request learns the plan is finished. A seam like [_rate].
+  ///
+  /// The plan and the request used to be two state machines that never
+  /// referenced each other: every stage could be paid — the app's strongest
+  /// completion signal — while the project it belonged to stayed "مفتوح"
+  /// indefinitely. Now the last stage going paid moves the request itself to
+  /// مكتمل, the same transition the owner's "تم إنجاز المشروع" button makes.
+  final Future<void> Function(String customerPhone, String serviceDate)
+      _markRequestCompleted;
+
+  static Future<void> _defaultMarkRequestCompleted(
+      String customerPhone, String serviceDate) {
+    return UsersFirestore().setAskedServiceStatus(
+      phone: customerPhone,
+      date: serviceDate,
+      status: AskedServiceStatus.completed,
+      completedAt: DateTime.now().toString(),
+    );
+  }
+
   final ProjectPlanFirestore _firestore;
   final NotificationsFirestore _notifications;
 
@@ -74,6 +109,14 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
   /// Phone of whoever is looking, or `''` for a guest.
   final String viewerPhone;
+
+  /// Display name of whoever is looking, or `''`.
+  ///
+  /// Carried so a rating filed from this page names its author the way one
+  /// filed from the profile composer does. Empty is tolerated — the review
+  /// renders as "عميل" — because a name must never be the reason a rating
+  /// cannot be stored.
+  final String viewerName;
 
   /// The two roles are decided by comparing phone numbers held on the client.
   ///
@@ -326,21 +369,29 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
     emit(current.copyWith(saving: true, clearActionError: true));
     try {
-      await _rate(
-        subject,
-        RateModel(
-          // Whoever is looking at this plan is the rater, by definition.
-          rateAdderPhone: viewerPhone,
-          date: DateTime.now().toString(),
-          rate: rate,
-          // The project this plan belongs to. It is what marks the review
-          // verified on the profile, and this path has always been the strictly
-          // gated one — a plan only exists once an offer was accepted, and
-          // `shouldRequestRatingFrom` already allows one rating per side per
-          // project.
-          projectDate: serviceDate,
-        ),
-      );
+      try {
+        await _rate(
+          subject,
+          RateModel(
+            // Whoever is looking at this plan is the rater, by definition.
+            rateAdderPhone: viewerPhone,
+            date: DateTime.now().toString(),
+            rate: rate,
+            raterName: viewerName,
+            // The project this plan belongs to. It is what marks the review
+            // verified on the profile, and this path has always been the
+            // strictly gated one — a plan only exists once an offer was
+            // accepted, and `shouldRequestRatingFrom` already allows one
+            // rating per side per project.
+            projectDate: serviceDate,
+          ),
+        );
+      } on AlreadyReviewedException {
+        // The same person already reviewed this project through the profile
+        // composer — the two doors now write the same document id, which is
+        // exactly the dedupe working. Their say is on record; fall through and
+        // set the plan's flag so the prompt stops asking.
+      }
       await _firestore.markRated(
         customerPhone: customerPhone,
         serviceDate: serviceDate,
@@ -407,6 +458,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
         '$customerPhone|$serviceDate',
         _jobTitle(plan),
       );
+      // The request itself moves to مكتمل with the count. Before the flag, so
+      // a failure here is retried the next time a stage moves, exactly like
+      // the count itself.
+      await _markRequestCompleted(customerPhone, serviceDate);
       await _firestore.markJobRecorded(
         customerPhone: customerPhone,
         serviceDate: serviceDate,

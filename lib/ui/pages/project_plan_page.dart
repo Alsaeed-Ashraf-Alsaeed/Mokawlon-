@@ -28,6 +28,7 @@ class ProjectPlanPage extends StatelessWidget {
     required this.contractorPhone,
     required this.contractorName,
     required this.viewerPhone,
+    this.viewerName = '',
     this.quotedTotal = 0,
   }) : super(key: key);
 
@@ -38,6 +39,10 @@ class ProjectPlanPage extends StatelessWidget {
 
   /// `''` for a guest, who gets the read-only view.
   final String viewerPhone;
+
+  /// The viewer's display name, for signing the completion rating. `''` is
+  /// tolerated and renders as "عميل".
+  final String viewerName;
 
   /// The accepted offer's price, or `0` when there was none.
   ///
@@ -58,6 +63,7 @@ class ProjectPlanPage extends StatelessWidget {
         contractorPhone: contractorPhone,
         contractorName: contractorName,
         viewerPhone: viewerPhone,
+        viewerName: viewerName,
       )..load(),
       child: _ProjectPlanView(quotedTotal: quotedTotal),
     );

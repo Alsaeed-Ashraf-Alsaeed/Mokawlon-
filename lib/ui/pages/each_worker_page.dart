@@ -804,7 +804,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     RateModel stored;
     try {
       stored = await usersCubit.addRatingsFromCubit(
-          workerToBeRated: eachWorker!, rateModel: review);
+          workerPhone: eachWorker!.phone, rateModel: review);
     } on AlreadyReviewedException {
       if (!mounted) return;
       // The database refused because a review for this project already exists —

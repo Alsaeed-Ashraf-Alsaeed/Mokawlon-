@@ -963,6 +963,14 @@ class UsersCubit extends Cubit<UserStates> {
       throw StateError('No signed-in user: applying requires an account.');
     }
 
+    // The button is hidden on a request that is off the market, but a
+    // notification deep-link, "عروضي", or a stale feed card can still land
+    // here — and an offer filed onto a project that is closed, being built or
+    // finished is noise for the customer and false hope for the contractor.
+    if (!askedService.isOpen) {
+      throw StateError('لم يعد هذا الطلب يستقبل عروضًا');
+    }
+
     // Clamped here as well as in the form and in `firestore.rules`. This is the
     // last place the values are ordinary Dart before they become a document
     // other people price decisions against, and a negative or absurd figure
@@ -1459,6 +1467,155 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
+  /// Copies [askedService]'s status onto every loaded instance of the same
+  /// document and repaints both request lists.
+  ///
+  /// The lists may hold different objects deserialized from the same document
+  /// — the detail page is handed one, the feed another, "طلباتي" its own — and
+  /// a status that moved on one of them must not leave the others rendering
+  /// the old state.
+  void _mirrorAskedServiceStatus(AskedService askedService) {
+    for (final AskedService loaded in <AskedService>[
+      ...askedServices,
+      ...myAskedServices,
+    ]) {
+      if (loaded.customerPhone == askedService.customerPhone &&
+          loaded.date == askedService.date) {
+        loaded.status = askedService.status;
+        loaded.completedAt = askedService.completedAt;
+      }
+    }
+    emit(CustomersAskedServices(
+        askedServices,
+        _completedFor('$_askedServicesKey|${askedServicesFilter.name}'),
+        filter: askedServicesFilter));
+    _emitMyAskedServices();
+  }
+
+  /// Accepts [application] on [askedService] — the whole decision, not a
+  /// third of it.
+  ///
+  /// One atomic server batch moves the chosen offer to `approved`, every
+  /// other pending offer to `rejected`, and the request itself to قيد التنفيذ
+  /// (off the market). Then the hire index is written and both sides of the
+  /// news go out: the winner is told they won, and — for the first time in
+  /// this app's life — the losers are told they lost, instead of watching
+  /// "عرضك قيد المراجعة" forever on a project somebody else is already
+  /// building.
+  ///
+  /// Throws when the batch fails; everything after it is best-effort.
+  Future<void> approveApplicationFromCubit({
+    required AskedService askedService,
+    required ServiceApplication application,
+    required List<ServiceApplication> allApplications,
+  }) async {
+    final List<ServiceApplication> losers = <ServiceApplication>[
+      for (final ServiceApplication other in allApplications)
+        if (other.contractorPhone != application.contractorPhone &&
+            other.isPending)
+          other,
+    ];
+
+    await usersFirestore.approveApplication(
+      customerPhone: askedService.customerPhone,
+      serviceDate: askedService.date,
+      contractorPhone: application.contractorPhone,
+      rejectedContractorPhones: <String>[
+        for (final ServiceApplication other in losers) other.contractorPhone,
+      ],
+    );
+
+    // Mutated only after the batch landed, exactly as the batch wrote it.
+    application.status = ServiceApplicationStatus.approved;
+    for (final ServiceApplication other in losers) {
+      other.status = ServiceApplicationStatus.rejected;
+    }
+    askedService.status = AskedServiceStatus.inProgress;
+    _mirrorAskedServiceStatus(askedService);
+
+    // Awaited rather than fired and forgotten: a hire nobody recorded is a
+    // review the customer will later be refused for no visible reason.
+    await _recordHire(askedService: askedService, application: application);
+
+    await _notify(
+      recipient: application.contractorPhone,
+      event: NotificationEvents.applicationApproved(
+        customerName: askedService.customerName,
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+      ),
+    );
+    if (losers.isEmpty) return;
+    try {
+      await _notifications.createEventForMany(
+        recipients: losers
+            .map((ServiceApplication other) => other.contractorPhone),
+        event: NotificationEvents.applicationRejected(
+          customerName: askedService.customerName,
+          customerPhone: askedService.customerPhone,
+          serviceDate: askedService.date,
+        ),
+        excludePhone: phone,
+      );
+    } catch (e, s) {
+      // The hire is already made; failing to break bad news must not report
+      // the acceptance itself as failed.
+      _logError('approveApplicationFromCubit', e, s);
+    }
+  }
+
+  /// The customer's "تم إنجاز المشروع": the request moves to completed, the
+  /// job lands on the hired contractor's public completed-work count, and the
+  /// contractor is told.
+  ///
+  /// Returns `true` only when the status write landed. The count and the
+  /// notification are follow-ons — best-effort, because a completed project
+  /// whose count lagged is recoverable, while a "تعذر" toast over a completion
+  /// that actually committed is a lie.
+  Future<bool> completeAskedServiceFromCubit({
+    required AskedService askedService,
+    required ServiceApplication approved,
+  }) async {
+    final String completedAt = DateTime.now().toString();
+    try {
+      await usersFirestore.setAskedServiceStatus(
+        phone: askedService.customerPhone,
+        date: askedService.date,
+        status: AskedServiceStatus.completed,
+        completedAt: completedAt,
+      );
+    } catch (e, s) {
+      _logError('completeAskedServiceFromCubit', e, s);
+      return false;
+    }
+
+    askedService.status = AskedServiceStatus.completed;
+    askedService.completedAt = completedAt;
+    _mirrorAskedServiceStatus(askedService);
+
+    try {
+      // The same stable id the payment plan's completion path writes, so a
+      // project finished through both doors still counts exactly once.
+      await usersFirestore.recordCompletedJob(
+        contractorPhone: approved.contractorPhone,
+        jobId: '${askedService.customerPhone}|${askedService.date}',
+        title: _excerpt(askedService.serviceDetails, max: 60),
+      );
+    } catch (e, s) {
+      _logError('completeAskedServiceFromCubit.recordCompletedJob', e, s);
+    }
+
+    await _notify(
+      recipient: approved.contractorPhone,
+      event: NotificationEvents.projectCompleted(
+        customerName: askedService.customerName,
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+      ),
+    );
+    return true;
+  }
+
   Future<void> setApplicationStatusFromCubit({
     required AskedService askedService,
     required ServiceApplication application,
@@ -1613,11 +1770,11 @@ class UsersCubit extends Cubit<UserStates> {
   /// person who hired them, which is the whole point. Throws
   /// [AlreadyReviewedException] if this project has already been reviewed.
   Future<RateModel> addRatingsFromCubit({
-    required UserModel workerToBeRated,
+    required String workerPhone,
     required RateModel rateModel,
   }) async {
     return reviewsFirestore.createReview(
-      subjectPhone: workerToBeRated.phone,
+      subjectPhone: workerPhone,
       review: rateModel,
     );
   }
