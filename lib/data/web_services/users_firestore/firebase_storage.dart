@@ -85,6 +85,28 @@ class Storage {
   /// each other's photos. Every object now gets a unique, generated key.
   Future<String> uploadImage(File file, String name) async {
     final String uniqueId = _uniqueObjectId();
+
+    // GIFs go up exactly as picked. The compression ladder re-encodes to
+    // WebP/JPEG, which are single-frame formats here — running a GIF through
+    // it ships the first frame and silently throws the animation away, and an
+    // animated banner is the whole reason anybody uploads one. No smaller
+    // rungs either: the scheme marker is a promise that every rung exists and
+    // animates, and a static thumbnail of an animated ad breaks it — so the
+    // object is named like a pre-ladder upload and every renderer falls back
+    // to the full file, which is already a supported state.
+    //
+    // Size-checked against the 8 MB cap `storage.rules` enforces, so an
+    // oversized pick fails here with one file read instead of at the end of a
+    // multi-megabyte upload the server was always going to refuse.
+    if (_extensionOf(file.absolute.path) == 'gif') {
+      if (await file.length() >= 8 * 1024 * 1024) {
+        throw StateError('GIF exceeds the 8 MB upload limit');
+      }
+      final Reference ref = storage.ref('images/$uniqueId.gif');
+      await ref.putFile(file, _metadata('image/gif'));
+      return await ref.getDownloadURL();
+    }
+
     final String workBase =
         '${_pathWithoutExtension(file.absolute.path)}_$uniqueId';
 
