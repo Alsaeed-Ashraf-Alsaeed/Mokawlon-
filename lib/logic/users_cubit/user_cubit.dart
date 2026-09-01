@@ -1632,52 +1632,13 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
-  Future<void> setApplicationStatusFromCubit({
-    required AskedService askedService,
-    required ServiceApplication application,
-    required ServiceApplicationStatus status,
-  }) async {
-    await usersFirestore.setApplicationStatus(
-      customerPhone: askedService.customerPhone,
-      serviceDate: askedService.date,
-      contractorPhone: application.contractorPhone,
-      status: status,
-    );
-    // Only after the write lands.
-    application.status = status;
-
-    // Accepting an offer is what earns the right to review this contractor, so
-    // it is also what writes the record that proves it. Awaited rather than
-    // fired and forgotten: a hire nobody recorded is a review the customer
-    // will later be refused for no visible reason.
-    if (status == ServiceApplicationStatus.approved) {
-      await _recordHire(askedService: askedService, application: application);
-    }
-
-    // A decision on somebody's application is the single most awaited event in
-    // this app — the contractor has no other way to learn it happened, because
-    // nothing in the UI polls the application they filed.
-    // Moving an application back to pending is a correction, not news, so it
-    // stays silent.
-    NotificationEvent? event;
-    if (status == ServiceApplicationStatus.approved) {
-      event = NotificationEvents.applicationApproved(
-        customerName: askedService.customerName,
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-      );
-    } else if (status == ServiceApplicationStatus.rejected) {
-      event = NotificationEvents.applicationRejected(
-        customerName: askedService.customerName,
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-      );
-    }
-
-    if (event != null) {
-      await _notify(recipient: application.contractorPhone, event: event);
-    }
-  }
+  // `setApplicationStatusFromCubit` used to sit here: set one application to
+  // any of the four statuses, one write at a time. Approval — its only caller
+  // — now goes through [approveApplicationFromCubit], where the offer, its
+  // rivals and the request move in one atomic batch; rejection only ever
+  // happens as part of that same decision, and a contractor's own exit is
+  // [withdrawOfferFromCubit]. Deleted rather than left as a door back into
+  // the half-approved states the batch exists to make impossible.
 
   Future updateNameFromCubit(
       {required String name,
