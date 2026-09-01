@@ -295,6 +295,43 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     super.dispose();
   }
 
+  /// Forwards this profile as a WhatsApp message.
+  ///
+  /// Composed from what is already on screen — no read, no write, and nothing
+  /// in it the profile does not show publicly. The phone number goes in
+  /// because it *is* the contractor's contact detail on their public profile,
+  /// and a forwarded card the recipient cannot act on is not a referral.
+  Future<void> _shareProfile() async {
+    final UserModel worker = eachWorker ?? widget.worker;
+
+    final List<String> lines = <String>['مقاول ننصح به من تطبيق مقاولون:', ''];
+    lines.add('الاسم: ${worker.name}');
+
+    final List<String> trades =
+        worker.services.map((dynamic s) => s.toString().trim()).where(
+              (String s) => s.isNotEmpty,
+            ).toList();
+    if (trades.isNotEmpty) {
+      lines.add('التخصص: ${trades.take(3).join('، ')}');
+    }
+    if (worker.location.trim().isNotEmpty) {
+      lines.add('المنطقة: ${worker.location.trim()}');
+    }
+    final num? rating = worker.commulativeRating;
+    if (rating != null && rating > 0) {
+      lines.add('التقييم: ${rating.toDouble().clamp(0, 5).toStringAsFixed(1)} من 5');
+    }
+    if (worker.phone.trim().isNotEmpty) {
+      lines.add('للتواصل: ${worker.phone.trim()}');
+    }
+
+    await openExternalUri(
+      context,
+      whatsAppShareUri(message: lines.join('\n')),
+      failureMessage: 'تعذر فتح واتساب، تأكد من تثبيته',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // The signed-in model arrives asynchronously; pick it up as soon as it is
@@ -307,6 +344,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         context,
         'ملف المقاول',
         actions: <Widget>[
+          // Everyone, guests included: forwarding a contractor to the family
+          // WhatsApp group is how hiring decisions are actually made in this
+          // market, and it costs the platform nothing while advertising it.
+          IconButton(
+            tooltip: 'مشاركة الملف',
+            onPressed: _shareProfile,
+            icon: Icon(Icons.share_outlined, size: 20.r, color: Colors.black87),
+          ),
           // Customers only, and never on your own profile: this is the link
           // between finding somebody in the directory and getting them onto
           // one of your projects.

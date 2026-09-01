@@ -54,6 +54,35 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
   bool _completed = false;
   String? _error;
 
+  /// Fewest rows the list settles for while more pages exist. The search box
+  /// filters *loaded* pages, so a fetch can shrink to one or two matches on
+  /// screen; while the visible list is shorter than this and the server has
+  /// more, the page keeps fetching on its own.
+  static const int _minVisibleRows = 7;
+
+  /// Auto-fetches spent on the current shortfall, capped so a search with no
+  /// match anywhere cannot walk the whole collection unattended. The footer's
+  /// "عرض المزيد" re-arms it.
+  int _autoFillRounds = 0;
+  static const int _maxAutoFillRounds = 3;
+
+  /// Fetches another page after this frame when the filtered list is starving.
+  /// Deferred to a post-frame callback because it is called from `build`.
+  void _autoFillIfStarved(int visibleCount) {
+    if (visibleCount >= _minVisibleRows) {
+      _autoFillRounds = 0;
+      return;
+    }
+    if (_paginating || _completed || _error != null) return;
+    if (_autoFillRounds >= _maxAutoFillRounds) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _paginating || _completed || _error != null) return;
+      if (_autoFillRounds >= _maxAutoFillRounds) return;
+      _autoFillRounds++;
+      _loadMore();
+    });
+  }
+
   AskedServiceFilter _filter = AskedServiceFilter.open;
 
   /// Whether a contractor is looking at the requests matching their own trades
@@ -250,6 +279,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                   .where((AskedService r) => r.matchesQuery(_query))
                   .toList();
             }
+            _autoFillIfStarved(requests.length);
 
             final String? myPhone = _usersCubit.currentUserModel?.phone;
 
@@ -295,7 +325,10 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                                 ? null
                                 : 'تعذر تحميل المزيد من الطلبات',
                             onRetry: () => _loadMore(),
-                            onLoadMore: () => _loadMore(),
+                            onLoadMore: () {
+                              _autoFillRounds = 0;
+                              _loadMore();
+                            },
                             endLabel: 'لا توجد طلبات أخرى',
                           );
                         }
@@ -370,7 +403,11 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
         controller: _searchController,
         textAlign: TextAlign.right,
         style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
-        onChanged: (String value) => setState(() => _query = value),
+        onChanged: (String value) => setState(() {
+          _query = value;
+          // A new needle is a new shortfall; give it its own fetch budget.
+          _autoFillRounds = 0;
+        }),
         decoration: InputDecoration(
           isDense: true,
           hintText: 'ابحث في المشاريع المحمّلة',

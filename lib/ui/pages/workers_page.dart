@@ -87,6 +87,41 @@ class _WorkersPageState extends State<WorkersPage> {
   bool _completed = false;
   bool _hasError = false;
 
+  /// Fewest rows the list settles for while more pages exist.
+  ///
+  /// The name search filters *loaded* pages, so a fetch of
+  /// [UsersFirestore.pageSize] contractors can leave one or two matches on
+  /// screen — which reads as "that's everyone" when the match the user wants is
+  /// sitting unfetched on the next page. While the visible list is shorter
+  /// than this and the server has more, the page keeps fetching on its own.
+  static const int _minVisibleRows = 7;
+
+  /// Auto-fetches spent on the current shortfall, capped by
+  /// [_maxAutoFillRounds] so a search with no match anywhere cannot walk the
+  /// whole collection unattended. The footer's "عرض المزيد" re-arms it.
+  int _autoFillRounds = 0;
+  static const int _maxAutoFillRounds = 3;
+
+  /// Fetches another page after this frame when the filtered list is starving.
+  ///
+  /// Called from `build`, so the actual load is deferred to a post-frame
+  /// callback — calling the cubit mid-build would emit a state into the tree
+  /// being built.
+  void _autoFillIfStarved(int visibleCount) {
+    if (visibleCount >= _minVisibleRows) {
+      _autoFillRounds = 0;
+      return;
+    }
+    if (wasPaginating || _completed || _hasError) return;
+    if (_autoFillRounds >= _maxAutoFillRounds) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || wasPaginating || _completed || _hasError) return;
+      if (_autoFillRounds >= _maxAutoFillRounds) return;
+      _autoFillRounds++;
+      _loadMore();
+    });
+  }
+
   /// Stays synchronous. The old body was `async`, so it could resume after the
   /// controller was disposed and then touch `.position`, which throws.
   void _onScroll() {
@@ -198,6 +233,7 @@ class _WorkersPageState extends State<WorkersPage> {
                   _hasError = states.error != null;
 
                   final List<UserModel> visible = _applyNameQuery(workers);
+                  _autoFillIfStarved(visible.length);
 
                   // The empty-state art replaces the list only when the list is
                   // genuinely finished. While more pages may exist the ListView
@@ -247,7 +283,10 @@ class _WorkersPageState extends State<WorkersPage> {
                               ? 'تعذر تحميل المزيد من المقاولين'
                               : null,
                           onRetry: _loadMore,
-                          onLoadMore: _loadMore,
+                          onLoadMore: () {
+                            _autoFillRounds = 0;
+                            _loadMore();
+                          },
                           endLabel: 'لا يوجد مقاولون آخرون',
                         );
                       }
@@ -287,7 +326,11 @@ class _WorkersPageState extends State<WorkersPage> {
         controller: _nameController,
         textAlign: TextAlign.right,
         style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
-        onChanged: (String value) => setState(() => _nameQuery = value),
+        onChanged: (String value) => setState(() {
+          _nameQuery = value;
+          // A new needle is a new shortfall; give it its own fetch budget.
+          _autoFillRounds = 0;
+        }),
         decoration: InputDecoration(
           isDense: true,
           hintText: 'ابحث باسم المقاول',

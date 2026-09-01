@@ -595,6 +595,17 @@ class UsersCubit extends Cubit<UserStates> {
   /// unattended.
   static const int _askedServicesMaxRoundsPerCall = 4;
 
+  /// Fewest rows one paginate call tries to add before it stops fetching.
+  ///
+  /// The round loops below used to run only while `added == 0` — "found
+  /// *something*" — so a page whose rows were mostly eaten by the client-side
+  /// filters could settle with one or two rows added and the screen looking
+  /// stalled. Seven is roughly one phone screen of cards: enough that every
+  /// fetch visibly moves the list. The rounds cap above still bounds the
+  /// reads, so a feed that genuinely has fewer matching rows costs what it
+  /// always did and then stops.
+  static const int minRowsPerFetch = 7;
+
   /// Trades the contractor's work feed is currently narrowed to.
   ///
   /// Empty means "everything", which is what a customer and a signed-out
@@ -659,15 +670,16 @@ class UsersCubit extends Cubit<UserStates> {
         int added = 0;
 
         for (int round = 0;
-            round < _askedServicesMaxRoundsPerCall && added == 0;
+            round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
           final QueryPage page = await usersFirestore
               .paginateAskedServices(reset: isFirstRound, filter: wanted);
           isFirstRound = false;
 
-          // Counted after filtering, not before: the loop keeps fetching while
-          // `added == 0`, so a page that held nothing but blocked customers has
-          // to read as "found nothing" and pull the next one.
+          // Counted after filtering, not before: the loop keeps fetching until
+          // [minRowsPerFetch] rows survive it, so a page that held nothing but
+          // blocked customers has to read as "found nothing" and pull the next
+          // one.
           final List<AskedService> visible = page.docs
               .map((e) => AskedService.fromJson(e.data() as Map))
               .where((AskedService service) =>
@@ -761,7 +773,7 @@ class UsersCubit extends Cubit<UserStates> {
         int added = 0;
 
         for (int round = 0;
-            round < _askedServicesMaxRoundsPerCall && added == 0;
+            round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
           final QueryPage page = await usersFirestore.paginateMyAskedServices(
             phone: me,
@@ -1147,7 +1159,7 @@ class UsersCubit extends Cubit<UserStates> {
         // client, so a whole page can contribute nothing and the caller must
         // not read that as the end of the list.
         for (int round = 0;
-            round < _askedServicesMaxRoundsPerCall && added == 0;
+            round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
           final QueryPage page = await usersFirestore.paginateMyOffers(
             contractorPhone: me,

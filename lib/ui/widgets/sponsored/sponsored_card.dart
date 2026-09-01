@@ -130,11 +130,11 @@ class SponsoredKindChip extends StatelessWidget {
 ///
 /// ## Height
 ///
-/// Deliberately compact — roughly 60% of what this layout came to naturally.
+/// Deliberately compact — well short of what this layout came to naturally.
 /// It sits above every feed on the home screen, so every point it takes is a
 /// point of somebody else's content pushed off the fold. The trims are all in
 /// the same direction: one line for the headline and one for the body instead
-/// of two, a 70pt cover rather than 150, and tighter padding throughout. The
+/// of two, a 110pt cover rather than 150, and tighter padding throughout. The
 /// full text is one tap away and the card's job is only to earn that tap.
 ///
 /// So it takes the full width and is built like a post: who is speaking at the
@@ -191,28 +191,41 @@ class SponsoredAdCard extends StatelessWidget {
   /// facts a reader needs before they read a word are who wrote it and that it
   /// was placed rather than chosen, and putting them on the same line makes it
   /// impossible to take in one without the other.
+  ///
+  /// Laid out in logical order — avatar, name, badge — so the RTL locale puts
+  /// the avatar against the right edge, which is where an Arabic reader expects
+  /// a post's author, and the badge against the left. The old layout wrote the
+  /// badge first, which parked the author's face on the far left of their own
+  /// announcement.
   Widget _header() {
     return Padding(
       padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 6.h),
       child: Row(
         children: <Widget>[
-          const SponsoredBadge(),
-          const Spacer(),
+          ClipOval(
+            child: RemoteImage(
+              url: ad.publisherImageUrl,
+              width: 34.r,
+              height: 34.r,
+              fallbackIcon: Icons.person,
+              backgroundColor: AppTheme.tint,
+            ),
+          ),
+          SizedBox(width: 10.w),
           Expanded(
-            flex: 5,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
                   ad.publisherName.trim().isEmpty
                       ? 'أحد المستخدمين'
                       : ad.publisherName,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.start,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.r,
+                    fontSize: 12.5.r,
                     fontWeight: FontWeight.bold,
                     color: AppTheme.textPrimary,
                   ),
@@ -220,7 +233,7 @@ class SponsoredAdCard extends StatelessWidget {
                 SizedBox(height: 1.h),
                 Text(
                   _subtitle(),
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.start,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -231,16 +244,8 @@ class SponsoredAdCard extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(width: 10.w),
-          ClipOval(
-            child: RemoteImage(
-              url: ad.publisherImageUrl,
-              width: 32.r,
-              height: 32.r,
-              fallbackIcon: Icons.person,
-              backgroundColor: AppTheme.tint,
-            ),
-          ),
+          SizedBox(width: 8.w),
+          const SponsoredBadge(),
         ],
       ),
     );
@@ -269,12 +274,12 @@ class SponsoredAdCard extends StatelessWidget {
     final String? url = ad.coverImage;
     if (url == null) {
       return Container(
-        height: 70.h,
+        height: 110.h,
         color: SponsoredPalette.wash,
         alignment: Alignment.center,
         child: Icon(
           Icons.campaign_outlined,
-          size: 30.r,
+          size: 34.r,
           color: SponsoredPalette.edge,
         ),
       );
@@ -284,7 +289,7 @@ class SponsoredAdCard extends StatelessWidget {
       // Bound by the card's own width, so a full-bleed image scales with the
       // layout instead of being pinned to a number that only suits one screen.
       width: double.infinity,
-      height: 70.h,
+      height: 110.h,
       fallbackIcon: Icons.campaign_outlined,
     );
   }

@@ -64,6 +64,35 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
   bool _completed = false;
   bool _hasError = false;
 
+  /// Fewest tiles the grid settles for while more pages exist. The search box
+  /// filters *loaded* pages, so a fetch can shrink to one or two matches on
+  /// screen; while the visible grid is shorter than this and the server has
+  /// more, the page keeps fetching on its own.
+  static const int _minVisibleRows = 7;
+
+  /// Auto-fetches spent on the current shortfall, capped so a search with no
+  /// match anywhere cannot walk the whole collection unattended. The footer's
+  /// "عرض المزيد" re-arms it.
+  int _autoFillRounds = 0;
+  static const int _maxAutoFillRounds = 3;
+
+  /// Fetches another page after this frame when the filtered grid is starving.
+  /// Deferred to a post-frame callback because it is called from `build`.
+  void _autoFillIfStarved(int visibleCount) {
+    if (visibleCount >= _minVisibleRows) {
+      _autoFillRounds = 0;
+      return;
+    }
+    if (_loadingMore || _completed || _hasError) return;
+    if (_autoFillRounds >= _maxAutoFillRounds) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _loadingMore || _completed || _hasError) return;
+      if (_autoFillRounds >= _maxAutoFillRounds) return;
+      _autoFillRounds++;
+      _loadMore();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -206,6 +235,7 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
             _hasError = state.error != null;
 
             final List<IdeaPhoto> visible = _visible(state.ideas);
+            _autoFillIfStarved(visible.length);
 
             return RefreshIndicator(
               color: AppTheme.accent,
@@ -229,7 +259,10 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
                       completed: _completed,
                       error: _hasError ? 'تعذر تحميل المزيد من الصور' : null,
                       onRetry: _loadMore,
-                      onLoadMore: _loadMore,
+                      onLoadMore: () {
+                        _autoFillRounds = 0;
+                        _loadMore();
+                      },
                       endLabel: 'لا توجد صور أخرى',
                     ),
                   ),
@@ -329,7 +362,11 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
       child: TextField(
         controller: _search,
         textAlign: TextAlign.right,
-        onChanged: (String value) => setState(() => _query = value),
+        onChanged: (String value) => setState(() {
+          _query = value;
+          // A new needle is a new shortfall; give it its own fetch budget.
+          _autoFillRounds = 0;
+        }),
         style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
         decoration: InputDecoration(
           isDense: true,

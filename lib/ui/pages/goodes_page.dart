@@ -59,6 +59,35 @@ class _GoodsPageState extends State<GoodsPage> {
   bool _completed = false;
   bool _hasError = false;
 
+  /// Fewest rows the list settles for while more pages exist. The search box
+  /// filters *loaded* pages, so a fetched page can shrink to one or two
+  /// matches on screen; while the visible list is shorter than this and the
+  /// server has more, the page keeps fetching on its own.
+  static const int _minVisibleRows = 7;
+
+  /// Auto-fetches spent on the current shortfall, capped so a search with no
+  /// match anywhere cannot walk the whole collection unattended. The footer's
+  /// "عرض المزيد" re-arms it.
+  int _autoFillRounds = 0;
+  static const int _maxAutoFillRounds = 3;
+
+  /// Fetches another page after this frame when the filtered list is starving.
+  /// Deferred to a post-frame callback because it is called from `build`.
+  void _autoFillIfStarved(int visibleCount) {
+    if (visibleCount >= _minVisibleRows) {
+      _autoFillRounds = 0;
+      return;
+    }
+    if (wasPaginating || _completed || _hasError) return;
+    if (_autoFillRounds >= _maxAutoFillRounds) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || wasPaginating || _completed || _hasError) return;
+      if (_autoFillRounds >= _maxAutoFillRounds) return;
+      _autoFillRounds++;
+      _loadMore();
+    });
+  }
+
   /// The listener must stay synchronous and must be a named method.
   ///
   /// It used to be an anonymous `async` closure, which meant (a) it could never
@@ -123,6 +152,7 @@ class _GoodsPageState extends State<GoodsPage> {
             goods2 = (states).goods;
             _completed = states.completed;
             _hasError = states.error != null;
+            _autoFillIfStarved(_sorted.length);
             return Container(
               height: 800.h,
               width: 400.w,
@@ -263,7 +293,10 @@ class _GoodsPageState extends State<GoodsPage> {
                                 ? 'تعذر تحميل المزيد من المنتجات'
                                 : null,
                             onRetry: () => _loadMore(),
-                            onLoadMore: () => _loadMore(),
+                            onLoadMore: () {
+                              _autoFillRounds = 0;
+                              _loadMore();
+                            },
                             endLabel: 'لا توجد منتجات أخرى',
                           );
                         }
@@ -493,7 +526,11 @@ class _GoodsPageState extends State<GoodsPage> {
         controller: _searchController,
         textAlign: TextAlign.right,
         style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
-        onChanged: (String value) => setState(() => _query = value),
+        onChanged: (String value) => setState(() {
+          _query = value;
+          // A new needle is a new shortfall; give it its own fetch budget.
+          _autoFillRounds = 0;
+        }),
         decoration: InputDecoration(
           isDense: true,
           hintText: 'ابحث في المنتجات المحمّلة',

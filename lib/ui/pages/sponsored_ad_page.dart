@@ -127,6 +127,30 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     );
   }
 
+  /// Forwards the ad as a WhatsApp message — the advertiser's reach extended
+  /// by the readers themselves, which is worth more to them than the placement.
+  /// Composed from the ad document alone: no read, no write, and nothing in it
+  /// the ad does not already show every user.
+  Future<void> _share() async {
+    final List<String> lines = <String>['إعلان من تطبيق مقاولون:', ''];
+    lines.add(ad.title);
+    if (ad.location.trim().isNotEmpty) {
+      lines.add('المنطقة: ${ad.location.trim()}');
+    }
+    if (ad.hasPrice) {
+      lines.add('السعر: ${ad.price}');
+    }
+    if (ad.callablePhone.trim().isNotEmpty) {
+      lines.add('للتواصل: ${ad.callablePhone.trim()}');
+    }
+
+    await openExternalUri(
+      context,
+      whatsAppShareUri(message: lines.join('\n')),
+      failureMessage: 'تعذر فتح واتساب، تأكد من تثبيته',
+    );
+  }
+
   Future<void> _delete() async {
     final bool confirmed = await showConfirmDialog(
       context,
@@ -157,6 +181,12 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
         context,
         'إعلان ممول',
         actions: <Widget>[
+          IconButton(
+            tooltip: 'مشاركة الإعلان',
+            onPressed: _share,
+            icon: Icon(Icons.share_outlined,
+                size: 20.r, color: AppTheme.textPrimary),
+          ),
           if (_canDelete)
             IconButton(
               tooltip: 'حذف',
@@ -178,22 +208,37 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
           ),
         ],
       ),
+      // Pinned under the scroll rather than buried at the end of it: calling
+      // the advertiser is the entire point of the page, and the buttons stay
+      // reachable however long the body or the gallery runs.
+      bottomNavigationBar: _isMine ? null : _contactBar(),
+      // Reads top to bottom the way a reader actually takes an ad in: who is
+      // speaking, the proof (photos), then the claim and its details. The
+      // publisher used to sit *under* the gallery, so the first thing on
+      // screen was an unattributed picture.
       body: ListView(
-        padding: EdgeInsets.only(bottom: 32.h),
+        padding: EdgeInsets.only(bottom: 24.h),
         children: <Widget>[
-          if (ad.hasImages) _gallery(),
           Padding(
-            padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 0),
+            padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                _publisherHeader(),
-                SizedBox(height: 14.h),
+                _publisherCard(),
+                SizedBox(height: 10.h),
                 _disclosure(),
-                SizedBox(height: 12.h),
+              ],
+            ),
+          ),
+          if (ad.hasImages) _gallery(),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
                 Text(
                   ad.title,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.start,
                   style: TextStyle(
                     fontSize: 19.r,
                     height: 1.4,
@@ -203,23 +248,18 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
                 ),
                 SizedBox(height: 10.h),
                 _facts(),
-                SizedBox(height: 16.h),
-                Text(
-                  ad.details,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    height: 1.8,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
+                if (ad.details.trim().isNotEmpty) ...<Widget>[
+                  SizedBox(height: 14.h),
+                  _detailsCard(),
+                ],
                 if (ad.services.isNotEmpty) ...<Widget>[
-                  SizedBox(height: 16.h),
+                  SizedBox(height: 14.h),
                   _trades(),
                 ],
-                SizedBox(height: 22.h),
-                if (!_isMine) _contactButtons(),
-                if (_isMine) _ownerNote(),
+                if (_isMine) ...<Widget>[
+                  SizedBox(height: 18.h),
+                  _ownerNote(),
+                ],
               ],
             ),
           ),
@@ -228,11 +268,59 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     );
   }
 
-  /// Every photo, tappable into the full-screen viewer the requests already use.
+  /// Every photo, full-width and paged, tappable into the full-screen viewer.
+  ///
+  /// Replaces the request page's `SitePhotoStrip`, which this page used to
+  /// borrow wholesale — its "صور الموقع" heading and thumbnail row made an
+  /// advertisement's photography look like evidence attached to a work order.
+  /// An ad's pictures are its shop window: one image at a time, as wide as the
+  /// page allows.
   Widget _gallery() {
     return Padding(
-      padding: EdgeInsets.only(top: 8.h),
-      child: SitePhotoStrip(urls: ad.images),
+      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      child: _AdGallery(urls: ad.images),
+    );
+  }
+
+  /// The body text, carded with a heading rather than floated loose on the
+  /// page background where it read as a caption that had lost its image.
+  Widget _detailsCard() {
+    return Container(
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.notes_outlined, size: 16.r, color: AppTheme.accent),
+              SizedBox(width: 6.w),
+              Text(
+                'تفاصيل الإعلان',
+                style: TextStyle(
+                  fontSize: 13.5.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.accent,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 8.h),
+          Text(
+            ad.details,
+            textAlign: TextAlign.start,
+            style: TextStyle(
+              fontSize: 14.r,
+              height: 1.8,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -301,100 +389,131 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     );
   }
 
-  /// The publisher, at the top, laid out the way a post names its author.
+  /// The publisher, first on the page, laid out the way a post names its
+  /// author — avatar against the right edge (the RTL start), name beside it,
+  /// the forward chevron at the far left.
   ///
-  /// Moved here from the bottom of the page. Underneath the body it was a
-  /// footnote — the reader had already decided what they thought of the ad
-  /// before finding out whose it was. Every feed a reader has ever used names
-  /// the author first, and for an advertisement that ordering is not just
-  /// convention: who is speaking is part of what is being claimed.
+  /// A card of its own rather than a loose row: it is the one navigation this
+  /// page offers, and a bordered white tile above the amber disclosure is
+  /// legible as "this is a button" in a way a floating name never was.
   ///
-  /// The whole row is the tap target, not only the circle. A 46pt avatar is a
-  /// small thing to hit for the one navigation this page offers, and somebody
-  /// reaching for "who is this?" aims at the name as readily as at the picture.
-  Widget _publisherHeader() {
-    return InkWell(
-      borderRadius: AppTheme.radius,
-      onTap: _openingProfile ? null : _openPublisher,
-      child: Row(
-        children: <Widget>[
-          if (_openingProfile)
-            SizedBox(
-              width: 18.r,
-              height: 18.r,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppTheme.accent,
-              ),
-            )
-          else
-            Icon(Icons.chevron_left, size: 22.r, color: AppTheme.accent),
-          const Spacer(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
+  /// The whole tile is the tap target, not only the circle. A 48pt avatar is a
+  /// small thing to hit, and somebody reaching for "who is this?" aims at the
+  /// name as readily as at the picture.
+  Widget _publisherCard() {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14.r),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14.r),
+        onTap: _openingProfile ? null : _openPublisher,
+        child: Container(
+          padding: EdgeInsets.all(12.r),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14.r),
+            border: Border.all(color: AppTheme.border),
+          ),
+          child: Row(
             children: <Widget>[
-              Text(
-                ad.publisherName.trim().isEmpty
-                    ? 'أحد المستخدمين'
-                    : ad.publisherName,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  fontSize: 15.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
+              Container(
+                padding: EdgeInsets.all(2.r),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppTheme.tint, width: 2),
+                ),
+                child: ClipOval(
+                  child: RemoteImage(
+                    url: ad.publisherImageUrl,
+                    width: 48.r,
+                    height: 48.r,
+                    fallbackIcon: Icons.person,
+                    backgroundColor: AppTheme.tint,
+                  ),
                 ),
               ),
-              SizedBox(height: 2.h),
-              Text(
-                'عرض حساب المعلن',
-                style: TextStyle(fontSize: 12.r, color: AppTheme.accent),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      ad.publisherName.trim().isEmpty
+                          ? 'أحد المستخدمين'
+                          : ad.publisherName,
+                      textAlign: TextAlign.start,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      'عرض حساب المعلن',
+                      style: TextStyle(fontSize: 12.r, color: AppTheme.accent),
+                    ),
+                  ],
+                ),
               ),
+              SizedBox(width: 8.w),
+              if (_openingProfile)
+                SizedBox(
+                  width: 18.r,
+                  height: 18.r,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.accent,
+                  ),
+                )
+              else
+                Icon(Icons.chevron_left, size: 22.r, color: AppTheme.accent),
             ],
           ),
-          SizedBox(width: 12.w),
-          Container(
-            padding: EdgeInsets.all(2.r),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: AppTheme.tint, width: 2),
-            ),
-            child: ClipOval(
-              child: RemoteImage(
-                url: ad.publisherImageUrl,
-                width: 46.r,
-                height: 46.r,
-                fallbackIcon: Icons.person,
-                backgroundColor: AppTheme.tint,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _contactButtons() {
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: _action(
-            label: 'واتساب',
-            icon: Icons.chat,
-            color: const Color(0xFF25D366),
-            onTap: _whatsApp,
-          ),
+  /// The two contact actions, pinned to the bottom of the screen.
+  ///
+  /// WhatsApp first — in this market it is how the conversation actually
+  /// starts, and under RTL "first" puts it against the right edge where the
+  /// thumb rests. Both buttons carry the brand colour of the thing they open,
+  /// so they are recognisable before they are read.
+  Widget _contactBar() {
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppTheme.border)),
         ),
-        SizedBox(width: 10.w),
-        Expanded(
-          child: _action(
-            label: 'اتصال',
-            icon: Icons.phone,
-            color: AppTheme.accent,
-            onTap: _call,
-          ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: _action(
+                label: 'واتساب',
+                icon: Icons.chat_outlined,
+                color: const Color(0xFF25D366),
+                onTap: _whatsApp,
+              ),
+            ),
+            SizedBox(width: 10.w),
+            Expanded(
+              child: _action(
+                label: 'اتصال',
+                icon: Icons.phone_outlined,
+                color: AppTheme.accent,
+                onTap: _call,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -405,22 +524,23 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     required VoidCallback onTap,
   }) {
     return SizedBox(
-      height: 46.h,
+      height: 50.h,
       child: ElevatedButton.icon(
         onPressed: onTap,
-        icon: Icon(icon, size: 18.r, color: Colors.white),
+        icon: Icon(icon, size: 20.r, color: Colors.white),
         label: Text(
           label,
           style: TextStyle(
-            fontSize: 14.r,
+            fontSize: 15.r,
             fontWeight: FontWeight.bold,
             color: Colors.white,
           ),
         ),
         style: ElevatedButton.styleFrom(
           backgroundColor: color,
+          elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12.r),
+            borderRadius: BorderRadius.circular(14.r),
           ),
         ),
       ),
@@ -476,5 +596,126 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
             ? 'هذا إعلانك، وهو معروض الآن في الصفحة الرئيسية.'
             : 'هذا إعلانك، وهو معروض الآن. متبقٍ $days يومًا.';
     }
+  }
+}
+
+/// The ad's photos, one at a time at full page width.
+///
+/// A pager rather than a thumbnail strip: an advertisement's photos are its
+/// shop window, and a 190pt thumbnail asks the reader to squint at the thing
+/// the advertiser paid to show them. Swiping pages through them; a tap opens
+/// the same full-screen zoomable viewer the requests use.
+class _AdGallery extends StatefulWidget {
+  const _AdGallery({required this.urls});
+
+  final List<String> urls;
+
+  @override
+  State<_AdGallery> createState() => _AdGalleryState();
+}
+
+class _AdGalleryState extends State<_AdGallery> {
+  final PageController _controller = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16.r),
+          child: SizedBox(
+            height: 220.h,
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  child: PageView.builder(
+                    controller: _controller,
+                    itemCount: widget.urls.length,
+                    onPageChanged: (int page) => setState(() => _page = page),
+                    itemBuilder: (BuildContext context, int index) =>
+                        GestureDetector(
+                      onTap: () => SitePhotoViewer.open(
+                        context,
+                        urls: widget.urls,
+                        initialIndex: index,
+                      ),
+                      child: RemoteImage(
+                        url: widget.urls[index],
+                        width: double.infinity,
+                        height: 220.h,
+                        backgroundColor: AppTheme.tint,
+                        fallbackIcon: Icons.campaign_outlined,
+                      ),
+                    ),
+                  ),
+                ),
+                if (widget.urls.length > 1)
+                  PositionedDirectional(
+                    bottom: 8,
+                    start: 8,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 8.w, vertical: 3.h),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                      child: Text(
+                        '${_page + 1} / ${widget.urls.length}',
+                        style: TextStyle(fontSize: 11.r, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                // A quiet hint that the photo opens; the viewer is where a
+                // reader can actually inspect what is being sold.
+                PositionedDirectional(
+                  top: 8,
+                  end: 8,
+                  child: Container(
+                    padding: EdgeInsets.all(5.r),
+                    decoration: const BoxDecoration(
+                      color: Colors.black38,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.fullscreen,
+                        size: 15.r, color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (widget.urls.length > 1) ...<Widget>[
+          SizedBox(height: 8.h),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              for (int i = 0; i < widget.urls.length; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: EdgeInsets.symmetric(horizontal: 2.5.w),
+                  width: i == _page ? 16.w : 6.w,
+                  height: 6.h,
+                  decoration: BoxDecoration(
+                    color: i == _page
+                        ? AppTheme.accent
+                        : AppTheme.border,
+                    borderRadius: BorderRadius.circular(4.r),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
   }
 }

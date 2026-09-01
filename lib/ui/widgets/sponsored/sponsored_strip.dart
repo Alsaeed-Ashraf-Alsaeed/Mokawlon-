@@ -107,13 +107,16 @@ class _StripState extends State<_Strip> {
           // Matches the card's own height exactly; see `SponsoredAdCard`,
           // which is built to a fixed compact height so this pager needs one
           // number rather than one per ad.
-          height: 205.h,
+          height: 245.h,
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.ads.length,
             onPageChanged: (int page) => setState(() => _page = page),
             itemBuilder: (BuildContext context, int index) => Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.w),
+              // A slim gutter rather than the page margin the rows below use:
+              // there is exactly one ad on screen at a time and it is the
+              // widest thing on the home page by design.
+              padding: EdgeInsets.symmetric(horizontal: 10.w),
               child: SponsoredAdCard(
                 ad: widget.ads[index],
                 onTap: () => _open(context, widget.ads[index]),

@@ -49,6 +49,20 @@ Uri whatsAppUri({required String phone, required String message}) {
   );
 }
 
+/// A `whatsapp://send` URI with **no recipient**: WhatsApp opens on its own
+/// contact picker with [message] ready to forward.
+///
+/// This is the app's share sheet. In this market a contractor is chosen the
+/// way the rest of the household is consulted — the profile gets forwarded to
+/// a family WhatsApp group — and WhatsApp is the one channel every user of
+/// this app demonstrably has. A `share_plus` dependency would add the system
+/// sheet for the sake of channels nobody here forwards to.
+Uri whatsAppShareUri({required String message}) {
+  return Uri.parse(
+    'whatsapp://send?text=${Uri.encodeComponent(message)}',
+  );
+}
+
 void adjustCursor(controller, setState) {
   if (controller.selection ==
       TextSelection.fromPosition(
