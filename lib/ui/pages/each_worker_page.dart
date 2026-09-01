@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/hire_record.dart';
@@ -119,7 +120,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       canAssess &&
       hire != null &&
       hire!.latestProject.isNotEmpty &&
-      !hasReviewedThisProject;
+      !hasReviewedThisProject &&
+      !hireAwaitingCompletion;
+
+  /// The project behind the hire, when it could be read. What ties the review
+  /// to the *work* rather than to the acceptance: a lifecycle-era hire is
+  /// reviewable once its project is مكتمل, not the moment an offer is
+  /// accepted — before the work exists there is nothing to have an opinion
+  /// about.
+  AskedService? hireProject;
+
+  /// Whether the hire's project is still being built.
+  ///
+  /// Only an explicit قيد التنفيذ blocks. A completed project passes; so does
+  /// a legacy hire whose project predates the lifecycle (it reads open or
+  /// closed and can never say "in progress"), and so does a project that
+  /// could not be read at all — "cannot check" must never take away a right
+  /// the customer already holds.
+  bool get hireAwaitingCompletion =>
+      hireProject != null && hireProject!.isInProgress;
 
   /// Whether this customer has already had their say on the project they hired
   /// this contractor for — the difference between showing them nothing and
@@ -157,20 +176,28 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     }
     final HireRecord? found = await usersCubit.loadHire(eachWorker!.phone);
 
-    // The second read only happens for somebody who actually hired them, so
-    // the common visitor pays for one document and the composer never offers a
-    // review the rules are about to refuse.
+    // The follow-up reads only happen for somebody who actually hired them,
+    // so the common visitor pays for one document and the composer never
+    // offers a review the rules are about to refuse.
     bool already = false;
+    AskedService? project;
     if (found != null && found.latestProject.isNotEmpty) {
       already = await usersCubit.hasReviewed(
         subjectPhone: eachWorker!.phone,
         projectDate: found.latestProject,
       );
+      // Whether that project is finished decides whether the review button
+      // appears yet. Skipped once they have reviewed — the answer would
+      // change nothing on screen.
+      if (!already) {
+        project = await usersCubit.loadHireProject(found);
+      }
     }
 
     if (!mounted) return;
     setState(() {
       hire = found;
+      hireProject = project;
       hasReviewedThisProject = already;
       hireChecked = true;
     });
@@ -729,6 +756,23 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       );
     }
 
+    // Hired, work still under way: say when the button arrives instead of
+    // showing nothing — nothing reads as "reviews are broken" to the one
+    // customer who has actually earned one.
+    if (hire != null && hireAwaitingCompletion) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.hourglass_top, size: 14.r, color: AppTheme.textFaint),
+          SizedBox(width: 4.w),
+          Text(
+            'يمكنك التقييم بعد تأكيد إنجاز المشروع',
+            style: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+          ),
+        ],
+      );
+    }
+
     // A customer who has not hired them gets no button, and the rule below
     // says why.
     return null;
@@ -750,8 +794,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           SizedBox(width: 6.w),
           Expanded(
             child: Text(
-              'لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه، '
-              'ومرة واحدة لكل مشروع.',
+              'لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه '
+              'واكتمل تنفيذه، ومرة واحدة لكل مشروع.',
               textAlign: TextAlign.right,
               style: TextStyle(
                 fontSize: 10.5.r,
@@ -783,6 +827,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     }
     if (hasReviewedThisProject) {
       showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
+      return;
+    }
+    if (hireAwaitingCompletion) {
+      showAlertToast(
+          'التقييم متاح بعد تأكيد إنجاز المشروع من صفحة الطلب', context);
       return;
     }
 

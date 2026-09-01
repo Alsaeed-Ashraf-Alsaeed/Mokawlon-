@@ -195,7 +195,14 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               ),
               _addPhotosPrompt(),
               _scopeCard(),
-              ApplicationsSection(askedService: widget.askedService),
+              ApplicationsSection(
+                askedService: widget.askedService,
+                // An approval or a completion down in the section moves the
+                // status pill drawn up in `_posterCard`.
+                onLifecycleChanged: () {
+                  if (mounted) setState(() {});
+                },
+              ),
             ],
           ),
         ),
@@ -284,7 +291,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                 ),
               ),
               SizedBox(width: 8.w),
-              AskedServiceStatusBadge(isOpen: widget.askedService.isOpen),
+              AskedServiceStatusBadge(status: widget.askedService.status),
             ],
           ),
           // The one document read this page makes on the poster pays for this

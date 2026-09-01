@@ -6,8 +6,10 @@ import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/my_offer.dart';
 import '../../data/models/quote_comparison.dart';
+import '../../data/models/rate__model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../data/web_services/users_firestore/chat_firestore.dart';
+import '../../data/web_services/users_firestore/reviews_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/favourites/bid_defaults.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -22,6 +24,7 @@ import 'project_plan/plan_entry_card.dart';
 import 'project_plan/plan_widgets.dart';
 import 'quotes/quote_form.dart';
 import 'quotes/quote_summary_bar.dart';
+import 'reviews/review_widgets.dart';
 import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
 import 'quotes/quote_widgets.dart';
@@ -39,10 +42,18 @@ import 'request/budget_chip.dart';
 /// through the chat that approval creates, so posting a request does not mean
 /// being cold-called by everyone who sees it.
 class ApplicationsSection extends StatefulWidget {
-  const ApplicationsSection({Key? key, required this.askedService})
-      : super(key: key);
+  const ApplicationsSection({
+    Key? key,
+    required this.askedService,
+    this.onLifecycleChanged,
+  }) : super(key: key);
 
   final AskedService askedService;
+
+  /// Called after this section moves the request itself — an approval (open →
+  /// قيد التنفيذ) or a completion (→ مكتمل) — so the page hosting it can
+  /// repaint the status badge it drew above this widget.
+  final VoidCallback? onLifecycleChanged;
 
   @override
   State<ApplicationsSection> createState() => _ApplicationsSectionState();
@@ -73,6 +84,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   String? _visitBusyFor;
   bool _loading = true;
   String? _error;
+
+  /// Whether the completion write is in flight, so the button cannot be
+  /// double-tapped into two notifications.
+  bool _completing = false;
+
+  /// Whether the owner has already reviewed the hired contractor for THIS
+  /// project. Loaded with the applications, so the completed card knows
+  /// whether to offer the composer or say "قيّمت هذا المقاول".
+  bool _reviewedThisProject = false;
 
   /// How the customer is ordering the offers. Newest-first by default: a
   /// customer opening their project wants to see what has just arrived, not to
@@ -126,9 +146,26 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       if (_isOwner) {
         final list =
             await _usersCubit.loadAskedServiceApplications(widget.askedService);
+
+        // One extra read, only for the owner of a completed project with a
+        // hire on it — the single case where the card below has to choose
+        // between "قيّم المقاول" and "قيّمت هذا المقاول".
+        bool reviewed = false;
+        ServiceApplication? hired;
+        for (final ServiceApplication application in list) {
+          if (application.isApproved) hired = application;
+        }
+        if (widget.askedService.isCompleted && hired != null) {
+          reviewed = await _usersCubit.hasReviewed(
+            subjectPhone: hired.contractorPhone,
+            projectDate: widget.askedService.date,
+          );
+        }
+
         if (!mounted) return;
         setState(() {
           _applications = list;
+          _reviewedThisProject = reviewed;
           _loading = false;
           _error = null;
         });
@@ -354,30 +391,56 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   Future<void> _approve(ServiceApplication application) async {
+    // Belt and braces behind the button logic: one hire per project. A second
+    // approval would mean two hire records, two review entitlements and two
+    // contractors each holding a "تم قبول عرضك" push for the same job.
+    if (_approvedApplication != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('سبق أن قبلت عرضًا على هذا الطلب')),
+      );
+      return;
+    }
+
+    final int rivals = <ServiceApplication>[
+      for (final ServiceApplication other in _applications)
+        if (other.contractorPhone != application.contractorPhone &&
+            other.isPending)
+          other,
+    ].length;
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('قبول المقاول', style: MyStyles.textsmall
-            .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
-        content: Text(
-          application.hasPrice
-              // Naming the figure in the confirmation is the point at which the
-              // customer is committing to a number, so it is the last place it
-              // can still be a surprise.
-              ? 'سيتم قبول عرض ${application.contractorName} '
-                  'بمبلغ ${formatRiyals(application.price)}، وفتح محادثة بينكما. '
-                  'هل تريد المتابعة؟'
-              : 'سيتم فتح محادثة بينك وبين ${application.contractorName} للتواصل. هل تريد المتابعة؟',
-          style: MyStyles.textsmall.copyWith(color: Colors.black87),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('قبول المقاول', style: MyStyles.textsmall
+              .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+          content: Text(
+            // Naming the figure in the confirmation is the point at which the
+            // customer is committing to a number, so it is the last place it
+            // can still be a surprise — and accepting one offer is also the
+            // moment every other offer loses, which the customer should agree
+            // to knowingly rather than discover afterwards.
+            <String>[
+              application.hasPrice
+                  ? 'سيتم قبول عرض ${application.contractorName} '
+                      'بمبلغ ${formatRiyals(application.price)}، وفتح محادثة بينكما.'
+                  : 'سيتم قبول عرض ${application.contractorName} وفتح محادثة بينكما.',
+              if (rivals > 0)
+                'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.',
+              'هل تريد المتابعة؟',
+            ].join(' '),
+            style: MyStyles.textsmall.copyWith(color: Colors.black87),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('إلغاء')),
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('قبول')),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء')),
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('قبول')),
-        ],
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -387,12 +450,25 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final me = _usersCubit.currentUserModel;
 
     try {
-      await _usersCubit.setApplicationStatusFromCubit(
+      await _usersCubit.approveApplicationFromCubit(
         askedService: widget.askedService,
         application: application,
-        status: ServiceApplicationStatus.approved,
+        allApplications: _applications,
       );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر قبول الطلب، حاول مرة أخرى')),
+      );
+      return;
+    }
 
+    if (!mounted) return;
+    setState(() {});
+    // The badge above this section just changed from مفتوح to قيد التنفيذ.
+    widget.onLifecycleChanged?.call();
+
+    try {
       // Approval is what unlocks contact. Deterministic id, so calling this
       // twice cannot create a duplicate thread.
       final chatId = await ChatFirestore().openThread(
@@ -404,7 +480,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       );
 
       if (!mounted) return;
-      setState(() {});
       await navigator.push(
         MaterialPageRoute<void>(
           builder: (_) => BlocProvider<ChatCubit>.value(
@@ -420,8 +495,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       );
     } catch (_) {
       if (!mounted) return;
+      // The hire itself has landed — saying "تعذر قبول الطلب" here, as this
+      // used to, told the customer the opposite of what the database now says.
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر قبول الطلب، حاول مرة أخرى')),
+        const SnackBar(
+            content:
+                Text('تم قبول العرض، وتعذر فتح المحادثة — جرب من تبويب المحادثات')),
       );
     }
   }
@@ -486,6 +565,213 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           child: EachWorkerPage(worker: worker),
         ),
       ),
+    );
+  }
+
+  /// The end of the sequence, on the screen where it started.
+  ///
+  /// While the hired contractor is working this is the "تم إنجاز المشروع"
+  /// button — the completion step that used to exist only behind the optional
+  /// payment plan, which meant a project with no plan (the default) could
+  /// never be finished at all. Once completed, the same card carries the
+  /// rating prompt, which is what ties a review to a job that actually ended
+  /// rather than to an offer that was merely accepted.
+  Widget _completionCard(ServiceApplication approved) {
+    final bool completed = widget.askedService.isCompleted;
+
+    return Container(
+      margin: EdgeInsets.only(top: 14.h),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                completed ? Icons.verified_outlined : Icons.flag_outlined,
+                size: 18.r,
+                color: AppTheme.accent,
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  completed ? 'اكتمل المشروع' : 'إنجاز المشروع',
+                  textAlign: TextAlign.right,
+                  style: AppTheme.title.copyWith(fontSize: 14.r),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            completed
+                ? (_reviewedThisProject
+                    ? 'شكرًا، تم تسجيل تقييمك لـ ${approved.contractorName}.'
+                    : 'كيف كان أداء ${approved.contractorName}؟ '
+                        'تقييمك يساعد غيرك على الاختيار.')
+                : 'عندما ينتهي ${approved.contractorName} من العمل، '
+                    'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة ويمكنك تقييمه.',
+            textAlign: TextAlign.right,
+            style: AppTheme.caption.copyWith(height: 1.6),
+          ),
+          if (!completed) ...<Widget>[
+            SizedBox(height: 12.h),
+            SizedBox(
+              height: 42.h,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
+                onPressed: _completing ? null : _confirmComplete,
+                icon: _completing
+                    ? SizedBox(
+                        width: 15.r,
+                        height: 15.r,
+                        child: const CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : Icon(Icons.check_circle_outline, size: 17.r),
+                label: Text(
+                  'تم إنجاز المشروع',
+                  style: TextStyle(
+                      fontSize: 13.r,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white),
+                ),
+              ),
+            ),
+          ] else if (!_reviewedThisProject) ...<Widget>[
+            SizedBox(height: 12.h),
+            SizedBox(
+              height: 42.h,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.accent,
+                  side: BorderSide(color: AppTheme.accent),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
+                onPressed: () => _openReviewComposer(approved),
+                icon: Icon(Icons.rate_review_outlined, size: 17.r),
+                label: Text(
+                  'قيّم المقاول',
+                  style: TextStyle(
+                      fontSize: 13.r, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmComplete() async {
+    final ServiceApplication? approved = _approvedApplication;
+    if (approved == null || _completing) return;
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('إنجاز المشروع',
+              style: MyStyles.textsmall
+                  .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+          content: Text(
+            'هل انتهى ${approved.contractorName} من العمل؟ '
+            'سيُسجل المشروع كمنجز ويُضاف إلى أعماله، ولا يمكن التراجع عن ذلك.',
+            style: MyStyles.textsmall.copyWith(color: Colors.black87),
+          ),
+          actions: <Widget>[
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('ليس بعد')),
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('نعم، اكتمل')),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _completing = true);
+    final bool ok = await _usersCubit.completeAskedServiceFromCubit(
+      askedService: widget.askedService,
+      approved: approved,
+    );
+    if (!mounted) return;
+    setState(() => _completing = false);
+
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تأكيد الإنجاز، حاول مرة أخرى')),
+      );
+      return;
+    }
+
+    setState(() {});
+    widget.onLifecycleChanged?.call();
+    // The one moment a rating is most likely to actually get written: the
+    // customer has just said, themselves, that the job is done.
+    await _openReviewComposer(approved);
+  }
+
+  /// The same composer, the same store and the same document id the profile
+  /// page uses — so a review left here and one left there can never disagree
+  /// or double up.
+  Future<void> _openReviewComposer(ServiceApplication approved) async {
+    final UserModel? me = _usersCubit.currentUserModel;
+    if (me == null || _reviewedThisProject || !mounted) return;
+
+    final RateModel? review = await showModalBottomSheet<RateModel>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ReviewComposerSheet(
+        contractorName: approved.contractorName,
+        raterPhone: me.phone,
+        raterName: me.name,
+        raterImageUrl: me.imageUrl,
+        projectDate: widget.askedService.date,
+        projectSummary: _projectLabel,
+      ),
+    );
+    if (review == null || !mounted) return;
+
+    try {
+      await _usersCubit.addRatingsFromCubit(
+        workerPhone: approved.contractorPhone,
+        rateModel: review,
+      );
+    } on AlreadyReviewedException {
+      if (!mounted) return;
+      setState(() => _reviewedThisProject = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('سبق أن قيّمت هذا المقاول على هذا المشروع')),
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر إضافة التقييم، حاول مرة أخرى')),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _reviewedThisProject = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('شكرًا على تقييمك')),
     );
   }
 
@@ -699,29 +985,70 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ),
             ),
           SizedBox(height: 12.h),
-          SizedBox(
-            height: 48.h,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.accent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14.r),
-                ),
+          // Three states, in order of precedence:
+          //
+          //  * An approved offer is LOCKED. The edit button used to stay here
+          //    after acceptance, and re-filing serialised the offer back to
+          //    pending — which the hire trigger read as a withdrawal and
+          //    answered by deleting the customer's hire record and any
+          //    confirmed site visit. Changing an accepted deal is a
+          //    conversation in the chat the acceptance opened, not a form.
+          //  * A request off the market (closed, being built, or finished)
+          //    takes no new offers and no edits, and says so instead of
+          //    drawing a button whose write the cubit now refuses.
+          //  * Otherwise: apply, or edit what was sent.
+          if (applied && _mine!.isApproved)
+            const SizedBox.shrink()
+          else if (!widget.askedService.isOpen)
+            Container(
+              padding: EdgeInsets.all(12.r),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(14.r),
+                border: Border.all(color: Colors.black12),
               ),
-              onPressed: _openApplySheet,
-              icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
-              label: Text(
-                applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
-                style: TextStyle(
-                  fontSize: 14.r,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.lock_outline,
+                      size: 16.r, color: Colors.grey.shade600),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: Text(
+                      widget.askedService.isCompleted
+                          ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'
+                          : 'لم يعد هذا الطلب يستقبل عروضًا',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                          fontSize: 12.r, color: Colors.grey.shade700),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            SizedBox(
+              height: 48.h,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14.r),
+                  ),
+                ),
+                onPressed: _openApplySheet,
+                icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
+                label: Text(
+                  applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
-          ),
           // Only once hired: before approval there is no agreement to track.
           if (_mine != null && _mine!.isApproved)
             PlanEntryCard(
@@ -796,7 +1123,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           ],
           // Appears the moment somebody is hired — the point at which there are
           // two parties with something to agree on.
-          if (_approvedApplication != null)
+          if (_approvedApplication != null) ...[
+            _completionCard(_approvedApplication!),
             PlanEntryCard(
               askedService: widget.askedService,
               contractorPhone: _approvedApplication!.contractorPhone,
@@ -805,6 +1133,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // accepted, instead of five empty fields.
               quotedTotal: _approvedApplication!.price,
             ),
+          ],
         ],
       ),
     );
@@ -854,7 +1183,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 contentSummary: application.message,
                 onBlocked: _load,
               ),
-              if (application.isApproved || application.isWithdrawn)
+              if (application.isApproved ||
+                  application.isWithdrawn ||
+                  application.isRejected)
                 Container(
                   padding:
                       EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
@@ -863,7 +1194,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     borderRadius: BorderRadius.circular(10.r),
                   ),
                   child: Text(
-                      application.isApproved ? 'مقبول' : 'سحب المقاول عرضه',
+                      application.isApproved
+                          ? 'مقبول'
+                          : application.isRejected
+                              ? 'لم يُقبل'
+                              : 'سحب المقاول عرضه',
                       style: TextStyle(fontSize: 10.r, color: MyStyles.c2)),
                 ),
             ],
@@ -931,15 +1266,32 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // customer may still want the contractor — but loses the accept
               // button. There is nothing left to accept at that price, and a
               // button that commits someone to a number they have withdrawn is
-              // worse than one that is not there.
-              if (application.isActionableAt(DateTime.now()))
+              // worse than one that is not there. Once somebody is hired the
+              // accept button disappears from every other tile too: one hire
+              // per project.
+              //
+              // On the approved offer the same slot opens the chat — and ONLY
+              // opens the chat. Tapping it used to route back through the
+              // whole approval (a fresh hire write and a duplicate "تم قبول
+              // عرضك" push, every tap).
+              if (application.isApproved)
+                Expanded(
+                  child: ElevatedButton(
+                    style:
+                        ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
+                    onPressed: () => _message(application),
+                    child: Text('فتح المحادثة',
+                        style: MyStyles.textsmall.copyWith(fontSize: 12.r)),
+                  ),
+                )
+              else if (_approvedApplication == null &&
+                  application.isActionableAt(DateTime.now()))
                 Expanded(
                   child: ElevatedButton(
                     style:
                         ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
                     onPressed: () => _approve(application),
-                    child: Text(
-                        application.isApproved ? 'فتح المحادثة' : 'قبول',
+                    child: Text('قبول',
                         style: MyStyles.textsmall.copyWith(fontSize: 12.r)),
                   ),
                 ),

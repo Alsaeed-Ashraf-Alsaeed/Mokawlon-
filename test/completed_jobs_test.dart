@@ -114,6 +114,9 @@ void main() {
         recorded.add(<String>[phone, jobId, title]);
         if (failRecord) throw StateError('boom');
       },
+      markRequestCompleted: (String customerPhone, String serviceDate) async {
+        firestore.calls.add('markRequestCompleted');
+      },
     );
   }
 
@@ -130,6 +133,11 @@ void main() {
     expect(await cubit.advanceStage(plan.stages[1], StageStatus.paid), isTrue);
     expect(firestore.calls, contains('recordJob'));
     expect(firestore.calls.indexOf('recordJob'),
+        lessThan(firestore.calls.indexOf('markJobRecorded')));
+    // The plan finishing is what finishes the request itself, and it happens
+    // before the flag for the same self-healing reason the count does.
+    expect(firestore.calls, contains('markRequestCompleted'));
+    expect(firestore.calls.indexOf('markRequestCompleted'),
         lessThan(firestore.calls.indexOf('markJobRecorded')));
     expect(plan.jobRecorded, isTrue);
   });

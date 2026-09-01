@@ -579,8 +579,11 @@ class _RequestCard extends StatelessWidget {
           },
         ),
         // The owner can close the project straight from the list — closing it
-        // is what stops the applications once they have chosen someone.
-        if (isMine)
+        // is what stops the applications once they have chosen someone. Not
+        // drawn once the lifecycle has taken over (hired / finished): those
+        // states move from the project page, and the toggle renders nothing
+        // for them anyway — this only spares the empty padding row.
+        if (isMine && !askedService.isInProgress && !askedService.isCompleted)
           Padding(
             padding: EdgeInsets.only(top: 8.h),
             child: AskedServiceStatusToggle(

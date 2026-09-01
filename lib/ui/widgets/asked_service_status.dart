@@ -6,20 +6,53 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 
-/// مفتوح / مغلق pill shown on every request card.
+/// The colour and icon a lifecycle state renders as, defined once so the pill
+/// here and the chip on `ProjectCard` cannot drift apart.
 ///
-/// Requests written before the flag existed have no `isOpen` field and
-/// deserialize as open, so this reads مفتوح for the whole production backlog
-/// rather than marking it all closed.
-class AskedServiceStatusBadge extends StatelessWidget {
-  const AskedServiceStatusBadge({super.key, required this.isOpen});
+/// * مفتوح — green: live, come and bid.
+/// * قيد التنفيذ — blue: taken, somebody is building it.
+/// * مكتمل — teal with a check: finished, this is the state reviews hang off.
+/// * مغلق — grey: off the market without a hire.
+Color askedServiceStatusColor(AskedServiceStatus status) {
+  switch (status) {
+    case AskedServiceStatus.open:
+      return const Color(0xFF2E7D32);
+    case AskedServiceStatus.inProgress:
+      return const Color(0xFF1565C0);
+    case AskedServiceStatus.completed:
+      return const Color(0xFF00695C);
+    case AskedServiceStatus.closed:
+      return Colors.grey.shade700;
+  }
+}
 
-  final bool isOpen;
+IconData askedServiceStatusIcon(AskedServiceStatus status) {
+  switch (status) {
+    case AskedServiceStatus.open:
+      return Icons.lock_open;
+    case AskedServiceStatus.inProgress:
+      return Icons.engineering_outlined;
+    case AskedServiceStatus.completed:
+      return Icons.check_circle_outline;
+    case AskedServiceStatus.closed:
+      return Icons.lock_outline;
+  }
+}
+
+/// The lifecycle pill shown on every request card.
+///
+/// Requests written before the lifecycle existed have no `status` field and
+/// deserialize from their `isOpen` boolean (absent ⇒ open), so this reads
+/// مفتوح for the whole production backlog rather than marking it all closed.
+class AskedServiceStatusBadge extends StatelessWidget {
+  const AskedServiceStatusBadge({super.key, required this.status});
+
+  final AskedServiceStatus status;
 
   @override
   Widget build(BuildContext context) {
-    final Color background =
-        isOpen ? const Color(0xFF2E7D32) : Colors.grey.shade700;
+    final Color background = askedServiceStatusColor(status);
+    final bool open = status == AskedServiceStatus.open;
 
     return Container(
       padding: EdgeInsetsDirectional.symmetric(horizontal: 10.w, vertical: 3.h),
@@ -27,20 +60,20 @@ class AskedServiceStatusBadge extends StatelessWidget {
         color: background,
         borderRadius: BorderRadius.circular(20.r),
         border: Border.all(
-          color: Colors.white.withValues(alpha: isOpen ? 0.45 : 0.2),
+          color: Colors.white.withValues(alpha: open ? 0.45 : 0.2),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            isOpen ? Icons.lock_open : Icons.lock_outline,
+            askedServiceStatusIcon(status),
             size: 12.r,
             color: Colors.white,
           ),
           SizedBox(width: 4.w),
           Text(
-            isOpen ? 'مفتوح' : 'مغلق',
+            status.label,
             style: MyStyles.textsmall.copyWith(
               fontSize: 11.r,
               color: Colors.white,
@@ -174,6 +207,15 @@ class _AskedServiceStatusToggleState extends State<AskedServiceStatusToggle> {
 
   @override
   Widget build(BuildContext context) {
+    // The manual toggle only speaks open/closed. Once the lifecycle has taken
+    // over — an offer accepted, or the work confirmed done — closing is
+    // meaningless (the request already left the market) and "reopening" would
+    // quietly un-hire or un-finish a project with one tap. Those transitions
+    // belong to the accept and completion flows in `ApplicationsSection`.
+    if (widget.askedService.isInProgress || widget.askedService.isCompleted) {
+      return const SizedBox.shrink();
+    }
+
     final bool isOpen = widget.askedService.isOpen;
     final String label = isOpen ? 'تم العثور على مقاول' : 'إعادة فتح الطلب';
 

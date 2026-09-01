@@ -1616,6 +1616,22 @@ class UsersCubit extends Cubit<UserStates> {
     return true;
   }
 
+  /// The request behind [hire], read from the signed-in customer's own
+  /// subtree. `null` when it was deleted, or on any failure — the caller
+  /// treats "cannot check" as "do not block", never the other way around.
+  Future<AskedService?> loadHireProject(HireRecord hire) async {
+    if (phone.isEmpty || hire.latestProject.isEmpty) return null;
+    try {
+      return await usersFirestore.fetchAskedService(
+        customerPhone: phone,
+        serviceDate: hire.latestProject,
+      );
+    } catch (e, s) {
+      _logError('loadHireProject', e, s);
+      return null;
+    }
+  }
+
   Future<void> setApplicationStatusFromCubit({
     required AskedService askedService,
     required ServiceApplication application,

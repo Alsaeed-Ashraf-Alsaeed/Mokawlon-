@@ -9,7 +9,6 @@ import '../../models/comment_model.dart';
 import '../../models/company_model.dart';
 import '../../models/good_model.dart';
 import '../../models/hire_record.dart';
-import '../../models/rate__model.dart';
 
 /// Pagination position for one specific query shape.
 ///
@@ -622,121 +621,14 @@ class UsersFirestore {
     );
   }
 
-  Future addRating(
-      {required String workerPhone,
-      required RateModel rateModel}) async {
-    if (workerPhone.isEmpty) {
-      throw ArgumentError('Rating a contractor requires their phone.');
-    }
-    final DocumentReference<Map<String, dynamic>> workerRef =
-        dB.collection('users').doc(workerPhone);
-    final Map<String, dynamic> newRating =
-        Map<String, dynamic>.from(rateModel.toJson());
-
-    await dB.runTransaction((Transaction transaction) async {
-      final DocumentSnapshot<Map<String, dynamic>> snapshot =
-          await transaction.get(workerRef);
-      if (!snapshot.exists) {
-        throw StateError(
-          'Cannot rate $workerPhone: user document no longer exists.',
-        );
-      }
-
-      final List<dynamic> assessments = asList(snapshot.data()?['assessments']);
-
-      // The caller pushes this rating into its local copy optimistically, and a
-      // contended transaction is replayed; identify the rating by rater +
-      // timestamp so it is never counted twice.
-      final bool alreadyStored = assessments.any((dynamic stored) =>
-          stored is Map &&
-          stored['rateAdderPhone'] == rateModel.rateAdderPhone &&
-          stored['date'] == rateModel.date);
-      if (!alreadyStored) {
-        assessments.add(newRating);
-      }
-
-      double sumOfAllRatings = 0;
-      int ratingsCount = 0;
-      for (final dynamic stored in assessments) {
-        if (stored is Map && stored['rate'] != null) {
-          sumOfAllRatings += asDouble(stored['rate']);
-          ratingsCount++;
-        }
-      }
-
-      // Guard the division: an empty list must not produce NaN.
-      final double newRate =
-          ratingsCount == 0 ? 0 : sumOfAllRatings / ratingsCount;
-
-      transaction.update(workerRef, {
-        'assessments': assessments,
-        'commulativeRating': newRate,
-      });
-    });
-  }
-
-  /// The contractor's public answer to one review on their own profile.
-  ///
-  /// Addressed by rater phone + review timestamp, which is the same pair
-  /// [addRating] already treats as a review's identity, because the reviews
-  /// live in an array on the user document and an array element has no id of
-  /// its own. Both are needed: one customer may review the same contractor
-  /// again after a second job.
-  ///
-  /// A transaction, not an `arrayRemove`/`arrayUnion` pair: those are two
-  /// operations, and a review that lost the race between them would be deleted
-  /// outright. Replying never touches `rate`, so `commulativeRating` is left
-  /// exactly as it was.
-  Future<void> replyToRating({
-    required String workerPhone,
-    required String raterPhone,
-    required String ratingDate,
-    required String reply,
-  }) async {
-    if (workerPhone.isEmpty) {
-      throw ArgumentError('Replying to a review requires the contractor.');
-    }
-    final DocumentReference<Map<String, dynamic>> workerRef =
-        dB.collection('users').doc(workerPhone);
-    final String trimmed = reply.trim();
-
-    await dB.runTransaction((Transaction transaction) async {
-      final DocumentSnapshot<Map<String, dynamic>> snapshot =
-          await transaction.get(workerRef);
-      if (!snapshot.exists) {
-        throw StateError(
-          'Cannot reply on $workerPhone: user document no longer exists.',
-        );
-      }
-
-      final List<dynamic> assessments = asList(snapshot.data()?['assessments']);
-      bool found = false;
-      for (int i = 0; i < assessments.length; i++) {
-        final dynamic stored = assessments[i];
-        if (stored is! Map) continue;
-        if (stored['rateAdderPhone'] != raterPhone) continue;
-        if (stored['date'] != ratingDate) continue;
-
-        final Map<String, dynamic> updated =
-            Map<String, dynamic>.from(stored);
-        updated['reply'] = trimmed;
-        updated['replyDate'] = DateTime.now().toString();
-        assessments[i] = updated;
-        found = true;
-        break;
-      }
-
-      // Silently writing the whole array back would be a no-op that reads as
-      // success. The review was deleted, or this build is addressing it wrong.
-      if (!found) {
-        throw StateError('That review is no longer on this profile.');
-      }
-
-      transaction.update(workerRef, <String, dynamic>{
-        'assessments': assessments,
-      });
-    });
-  }
+  // `addRating` and `replyToRating` used to sit here: the legacy path that
+  // wrote a review as an `assessments` array element on the subject's own
+  // user document and recomputed `commulativeRating` on the client. Nothing
+  // calls either any more — every rating in the app (profile composer AND the
+  // payment plan's completion prompt) now files a document through
+  // `ReviewsFirestore.createReview`, and `onReviewWritten` owns the
+  // aggregates. Deleted rather than left as an open door back into a store
+  // the directory no longer reads. See REVIEWS_MIGRATION.md.
 
   Future addProject(ProjectModel projectModel) async {
     await dB.collection('users').doc(_currentPhone).update({

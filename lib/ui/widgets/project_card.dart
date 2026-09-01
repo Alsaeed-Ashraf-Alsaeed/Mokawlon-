@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/asked_service_model.dart';
 import '../../styles/app_theme.dart';
+import 'asked_service_status.dart';
 import 'home/remote_image.dart';
 import 'notifications/arabic_relative_time.dart';
 import 'request/budget_chip.dart';
@@ -194,12 +195,24 @@ class ProjectCard extends StatelessWidget {
   }
 
   Widget _statusPill() {
-    final bool open = askedService.isOpen;
+    final AskedServiceStatus status = askedService.status;
+    // The open pill keeps the app's own accent instead of the raw palette
+    // green, exactly as it always has; the other three states take their
+    // shared lifecycle colours so a card and the detail page agree.
+    if (status == AskedServiceStatus.open) {
+      return AppChip(
+        label: 'مفتوح',
+        icon: Icons.lock_open,
+        color: AppTheme.accent,
+        background: AppTheme.tint,
+      );
+    }
+    final Color colour = askedServiceStatusColor(status);
     return AppChip(
-      label: open ? 'مفتوح' : 'مغلق',
-      icon: open ? Icons.lock_open : Icons.lock_outline,
-      color: open ? AppTheme.accent : Colors.grey.shade700,
-      background: open ? AppTheme.tint : Colors.grey.shade200,
+      label: status.label,
+      icon: askedServiceStatusIcon(status),
+      color: colour,
+      background: colour.withValues(alpha: 0.10),
     );
   }
 
