@@ -158,7 +158,7 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
                   const SponsoredEmptyState(
                     message: 'لم تنشر أي إعلان بعد.\n'
                         'الإعلان الممول يظهر أعلى الصفحة الرئيسية لكل '
-                        'المستخدمين، والنشر مجاني.',
+                        'المستخدمين.',
                   ),
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 40.w),

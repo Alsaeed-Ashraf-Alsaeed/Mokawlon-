@@ -6,7 +6,8 @@ import '../../../data/arabic_text.dart';
 import '../../../styles/app_theme.dart';
 import '../service_icons.dart';
 
-/// Picks the trades a project needs, out of the 44 in `jobs`.
+/// Picks trades out of `jobs` — the one list every trade filter compares
+/// against, which is why nothing anywhere lets a trade be typed.
 ///
 /// Presentational: the caller owns the selection and is handed every change,
 /// so the sheet that publishes the request remains the only thing that decides
@@ -14,8 +15,8 @@ import '../service_icons.dart';
 ///
 /// Search folds Arabic before matching — `normalizeArabic` is what makes
 /// "كهربائي" findable by someone who types "كهربايي", and the app already
-/// depends on it for the contractor directory. Without it a picker over 44
-/// trades is a scrolling exercise.
+/// depends on it for the contractor directory. Without it a picker over this
+/// many trades is a scrolling exercise.
 class TradePicker extends StatefulWidget {
   const TradePicker({
     Key? key,

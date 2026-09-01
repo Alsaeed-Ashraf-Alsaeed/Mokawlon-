@@ -3,17 +3,16 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/project.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/styles/my_style.dart';
-import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
+import 'package:real_state/ui/widgets/request/trade_picker.dart';
 
 /// Pushed sub-pages for the two list-shaped capabilities of a contractor
 /// profile: the services he offers and his past projects. Both used to be
@@ -56,17 +55,18 @@ class ProfileServicesPage extends StatefulWidget {
 }
 
 class _ProfileServicesPageState extends State<ProfileServicesPage> {
-  final TextEditingController serviceController = TextEditingController();
+  /// Trades ticked in the picker but not yet written to the account.
+  ///
+  /// The service used to be **typed** into a text field, which is how the
+  /// directory filled up with spelling variants ("كهربائى", "كهربائي ") that
+  /// no filter ever matches: the trade filters compare by equality against the
+  /// entries of `jobs`. Picking from that same list is the only way a
+  /// contractor's services and the customer's filters stay the same strings.
+  List<String> _picked = <String>[];
 
   bool adding = false;
   String? removing;
   String? error;
-
-  @override
-  void dispose() {
-    serviceController.dispose();
-    super.dispose();
-  }
 
   UserModel? get user => widget.cubit.currentUserModel;
 
@@ -74,17 +74,12 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
     final UserModel? u = user;
     if (u == null) return;
 
-    if (u.services.length >= 10) {
-      setState(() => error = 'لا يمكن إضافه كثر من 10 خدمات');
+    if (_picked.isEmpty) {
+      setState(() => error = 'اختر خدمة من القائمة أولًا');
       return;
     }
-    final String service = serviceController.text.trim();
-    if (service.length < 3) {
-      setState(() => error = 'يجب ان لا تقل عدد الحروف عن 3 أحرف');
-      return;
-    }
-    if (u.services.any((s) => s.toString().trim() == service)) {
-      setState(() => error = 'هذه الخدمة مضافة بالفعل');
+    if (u.services.length + _picked.length > 10) {
+      setState(() => error = 'لا يمكن إضافة أكثر من 10 خدمات');
       return;
     }
 
@@ -92,19 +87,23 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
       adding = true;
       error = null;
     });
-    try {
-      await widget.cubit.addNewService(service: service, context: context);
-    } catch (e) {
+    // Written one at a time so a mid-list failure keeps what already landed:
+    // each success is removed from the pending selection before the next
+    // write, and a failure leaves the remainder ticked for a retry.
+    for (final String service in List<String>.from(_picked)) {
+      try {
+        await widget.cubit.addNewService(service: service, context: context);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          adding = false;
+          error = 'تعذر إضافة الخدمة, برجاء المحاولة مرة أخرى';
+        });
+        return;
+      }
       if (!mounted) return;
-      setState(() {
-        adding = false;
-        error = 'تعذر إضافة الخدمة, برجاء المحاولة مرة أخرى';
-      });
-      return;
+      _picked.remove(service);
     }
-    if (!mounted) return;
-    serviceController.clear();
-    FocusScope.of(context).unfocus();
     setState(() => adding = false);
   }
 
@@ -163,7 +162,8 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'أضف حتى 10 خدمات تظهر لأصحاب العمل',
+                  'اختر من القائمة حتى 10 خدمات تظهر لأصحاب العمل — '
+                  'الاختيار من القائمة هو ما يجعل العملاء يجدونك عند التصفية',
                   textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
                   style: MyStyles.textsmall
@@ -171,16 +171,32 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
                 ),
                 SizedBox(height: 10.h),
                 if (error != null) ProfileErrorBanner(message: error!),
-                CustomField(
-                  width: double.infinity,
-                  height: 46.h,
-                  controller: serviceController,
-                  hint: ' أسم الخدمة هنا ......',
-                  onTap: () => adjustCursor(serviceController, setState),
+                TradePicker(
+                  selected: _picked,
+                  maxSelection: 10,
+                  onChanged: (List<String> next) {
+                    // Trades already on the account stay out of the pending
+                    // selection — re-adding one would be refused by the
+                    // duplicate guard anyway, and a chip that ticks and then
+                    // errors reads as broken.
+                    final List<dynamic> existing = user?.services ?? <dynamic>[];
+                    bool alreadyAdded(String s) => existing
+                        .any((dynamic e) => e.toString().trim() == s.trim());
+                    setState(() {
+                      error = next.any(alreadyAdded)
+                          ? 'هذه الخدمة مضافة بالفعل'
+                          : null;
+                      _picked = next
+                          .where((String s) => !alreadyAdded(s))
+                          .toList();
+                    });
+                  },
                 ),
                 SizedBox(height: 12.h),
                 ProfileActionButton(
-                  text: 'إضافه خدمه ',
+                  text: _picked.length > 1
+                      ? 'إضافة الخدمات المحددة (${_picked.length})'
+                      : 'إضافه خدمه ',
                   icon: Icons.add_circle_outline,
                   busy: adding,
                   onTap: _add,

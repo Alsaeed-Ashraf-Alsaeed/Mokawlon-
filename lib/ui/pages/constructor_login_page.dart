@@ -11,6 +11,7 @@ import '../../shared.dart';
 import '../../styles/my_style.dart';
 import '../widgets/auth/auth_widgets.dart';
 import '../widgets/city_picker.dart';
+import '../widgets/request/trade_picker.dart';
 
 /// Contractor ("مقدم خدمة") registration — personal or company account.
 ///
@@ -28,7 +29,6 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
   final TextEditingController nameController = TextEditingController();
   final TextEditingController locationController = TextEditingController();
   final TextEditingController phoneController = TextEditingController();
-  final TextEditingController jobController = TextEditingController();
   final TextEditingController seriallController = TextEditingController();
 
   /// Chosen dial code. Replaces the hardcoded `+966` prefix.
@@ -55,7 +55,6 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
     nameController.dispose();
     locationController.dispose();
     phoneController.dispose();
-    jobController.dispose();
     seriallController.dispose();
     super.dispose();
   }
@@ -269,9 +268,14 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
           ),
         ),
         SizedBox(height: 8.h),
+        // A searchable chip picker over the same `jobs` list every filter
+        // compares against — in place of a bare dropdown plus a free-text
+        // "خدمة أخرى" field. The typed field is gone on purpose: anything
+        // typed by hand stored a string no trade filter ever matches, so the
+        // contractor was invisible to exactly the customers looking for them.
+        // Same reasoning as the city picker; see `city_picker.dart`.
         Container(
-          height: 54.h,
-          padding: EdgeInsets.symmetric(horizontal: 12.w),
+          padding: EdgeInsets.all(10.r),
           decoration: BoxDecoration(
             color: Colors.grey.shade50,
             borderRadius: BorderRadius.circular(14.r),
@@ -281,70 +285,16 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
                   : Colors.grey.shade300,
             ),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              iconSize: 20.r,
-              alignment: AlignmentDirectional.centerEnd,
-              borderRadius: BorderRadius.circular(12.r),
-              dropdownColor: Colors.white,
-              hint: Text(
-                'اختر من الخدمات الأساسية',
-                textDirection: TextDirection.rtl,
-                textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
-              ),
-              value: null,
-              items: jobs
-                  .map(
-                    (e) => DropdownMenuItem<String>(
-                      alignment: AlignmentDirectional.centerEnd,
-                      value: e,
-                      child: Text(
-                        e,
-                        textDirection: TextDirection.rtl,
-                        textAlign: TextAlign.right,
-                        style:
-                            TextStyle(color: Colors.black87, fontSize: 14.r),
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (val) {
-                if (val == null) return;
-                setState(() {
-                  userJobs = <String>{...userJobs, val}.toList();
-                  _jobsError = null;
-                });
-              },
-            ),
+          child: TradePicker(
+            selected: userJobs,
+            maxSelection: 10,
+            onChanged: (List<String> next) => setState(() {
+              userJobs = next;
+              _jobsError = null;
+            }),
           ),
         ),
         SizedBox(height: 10.h),
-        AuthField(
-          label: 'خدمة أخرى',
-          hint: 'أضف خدمة غير موجودة بالقائمة',
-          controller: jobController,
-          enabled: !wasSignig,
-          maxLength: 40,
-          onSubmitted: (_) => _addTypedJob(),
-        ),
-        SizedBox(height: 8.h),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: TextButton.icon(
-            onPressed: _addTypedJob,
-            icon: Icon(Icons.add_circle_outline, size: 18.r, color: MyStyles.c2),
-            label: Text(
-              'إضافة',
-              style: TextStyle(
-                fontSize: 14.r,
-                color: MyStyles.c2,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ),
         if (userJobs.isNotEmpty)
           Wrap(
             spacing: 6.w,
@@ -397,16 +347,6 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
           ),
       ],
     );
-  }
-
-  void _addTypedJob() {
-    final String value = jobController.text.trim();
-    if (value.isEmpty) return;
-    setState(() {
-      userJobs = <String>{...userJobs, value}.toList();
-      jobController.clear();
-      _jobsError = null;
-    });
   }
 
   Future<void> _showConditions() async {

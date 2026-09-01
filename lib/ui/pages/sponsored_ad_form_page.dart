@@ -14,8 +14,10 @@ import '../../styles/app_theme.dart';
 import '../widgets/city_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
+import '../widgets/home/remote_image.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
+import '../widgets/sponsored/sponsored_card.dart';
 
 /// Field ceilings, mirroring `firestore.rules`.
 ///
@@ -127,6 +129,16 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     // Falls back to the account's own city, which is right far more often than
     // it is wrong and saves the commonest ad a trip through the picker.
     _location = existing?.location ?? widget.user.location;
+
+    // The live preview at the bottom of the form redraws as the author types,
+    // so what they read on the mock card is always what they have written.
+    _title.addListener(_redrawPreview);
+    _price.addListener(_redrawPreview);
+    _details.addListener(_redrawPreview);
+  }
+
+  void _redrawPreview() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -348,7 +360,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               SizedBox(height: 18.h),
               _label(
                 'صور الإعلان',
-                'اختياري — حتى $kMaxAdImages صور، والأولى هي صورة الغلاف',
+                'اختياري — حتى $kMaxAdImages صور. الصور العريضة (بالعرض) '
+                    'تظهر أفضل في الغلاف',
               ),
               SizedBox(height: 8.h),
               SitePhotoPicker(
@@ -359,6 +372,17 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 onChanged: (List<String> next) =>
                     setState(() => _images = next),
               ),
+              SizedBox(height: 18.h),
+              _label(
+                'معاينة الإعلان',
+                'هكذا سيظهر إعلانك في الصفحة الرئيسية',
+              ),
+              SizedBox(height: 8.h),
+              _preview(),
+              if (_images.length > 1) ...<Widget>[
+                SizedBox(height: 10.h),
+                _coverPicker(),
+              ],
               SizedBox(height: 24.h),
               ProfileActionButton(
                 text: _isEditing ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة',
@@ -382,10 +406,11 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
 
   /// Says what a sponsored ad is and what happens next, above the first field.
   ///
-  /// Both halves matter. "Free" because a panel labelled ممول reads as a paid
-  /// placement and somebody will otherwise go looking for the price; "reviewed
-  /// first" because it is the difference between a user waiting and a user
-  /// re-publishing four times.
+  /// "Reviewed first" is the half that matters: it is the difference between a
+  /// user waiting and a user re-publishing four times. The line used to also
+  /// say the placement was free and lasted 30 days; both claims were removed
+  /// at the owner's request — pricing and duration are policy, and printing
+  /// policy on the form means a screenshot outlives every change to it.
   Widget _intro() {
     return Container(
       padding: EdgeInsets.all(14.r),
@@ -414,8 +439,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 ),
                 SizedBox(height: 4.h),
                 Text(
-                  'النشر مجاني. تتم مراجعة كل إعلان قبل ظهوره، ويبقى معروضًا '
-                  '$kSponsoredAdDurationDays يومًا.',
+                  'تتم مراجعة كل إعلان قبل ظهوره في الصفحة الرئيسية.',
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     fontSize: 12.r,
@@ -428,6 +452,130 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
           ),
         ],
       ),
+    );
+  }
+
+  /// The form's current state, shaped as the ad it would publish.
+  ///
+  /// Fallback title only: an empty headline makes the mock card collapse into
+  /// something the real one can never be, and a placeholder reading as a
+  /// placeholder ("عنوان الإعلان") is clearer than a blank strip.
+  SponsoredAd _previewAd() {
+    final DateTime now = DateTime.now();
+    final String title = _title.text.trim();
+    return SponsoredAd(
+      id: widget.existing?.id ?? '',
+      title: title.isEmpty ? 'عنوان الإعلان' : title,
+      details: _details.text.trim(),
+      kind: _kind,
+      publisherPhone: widget.user.phone,
+      publisherName: widget.user.name,
+      publisherImageUrl: widget.user.imageUrl,
+      contactPhone: _contact.text.trim(),
+      location: _location.trim(),
+      services: _trades,
+      price: _price.text.trim(),
+      images: _images,
+      date: widget.existing?.date ?? now.toString(),
+      expiresAt:
+          now.add(const Duration(days: kSponsoredAdDurationDays)).toString(),
+      status: SponsoredAdStatus.pending,
+    );
+  }
+
+  /// The home-page card, live, drawn from whatever is currently in the form.
+  ///
+  /// This is the fix for badly-cropped covers: the banner crops every image to
+  /// a wide strip, and until now the author discovered that *after* the review
+  /// round-trip. Rendering the real [SponsoredAdCard] — not a lookalike —
+  /// means the crop, the one-line truncation and the price chip are all shown
+  /// exactly as the home screen will show them, while there is still time to
+  /// swap the photo.
+  Widget _preview() {
+    return AbsorbPointer(
+      child: SponsoredAdCard(ad: _previewAd(), onTap: () {}),
+    );
+  }
+
+  /// Picks which photo the banner leads with, by tapping it.
+  ///
+  /// The cover has always been "the first image", but the only way to change
+  /// the first image was to delete and re-upload in the right order — over a
+  /// mobile connection, that is minutes of penalty for a one-tap decision.
+  /// Tapping a thumbnail here moves it to the front, and the preview above
+  /// redraws with the new crop immediately.
+  Widget _coverPicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          'اضغط على صورة لجعلها صورة الغلاف',
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+        ),
+        SizedBox(height: 6.h),
+        SizedBox(
+          height: 56.r,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _images.length,
+            separatorBuilder: (_, __) => SizedBox(width: 8.w),
+            itemBuilder: (BuildContext context, int index) {
+              final bool isCover = index == 0;
+              return InkWell(
+                borderRadius: BorderRadius.circular(10.r),
+                onTap: _busy || isCover
+                    ? null
+                    : () => setState(() {
+                          final String promoted = _images.removeAt(index);
+                          _images.insert(0, promoted);
+                        }),
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10.r),
+                    border: Border.all(
+                      color: isCover ? AppTheme.accent : AppTheme.border,
+                      width: isCover ? 2 : 1,
+                    ),
+                  ),
+                  child: Stack(
+                    children: <Widget>[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(9.r),
+                        child: RemoteImage(
+                          url: _images[index],
+                          width: 56.r,
+                          height: 56.r,
+                          backgroundColor: AppTheme.tint,
+                        ),
+                      ),
+                      if (isCover)
+                        PositionedDirectional(
+                          bottom: 0,
+                          start: 0,
+                          end: 0,
+                          child: Container(
+                            color: AppTheme.accent,
+                            padding: EdgeInsets.symmetric(vertical: 1.h),
+                            child: Text(
+                              'الغلاف',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 8.5.r,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
