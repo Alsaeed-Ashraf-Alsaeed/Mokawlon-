@@ -4,7 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/web_services/users_firestore/session.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/data/web_services/functions_api.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
@@ -809,13 +809,18 @@ class _ProfilePageState extends State<ProfilePage> {
 
     setState(() => isDeletingAccount = true);
 
-    // Before the account document goes: `deleteUser` removes the user's
-    // subcollections, so retiring the token first keeps this device from being
-    // left registered against an account that no longer exists.
+    // Before the account goes: retiring the token first keeps this device from
+    // being left registered against an account that no longer exists.
     await PushService.instance.unbind();
 
     try {
-      await UsersFirestore().deleteUser(user.phone);
+      // The server-side purge, not the old client walk. Only the Admin SDK can
+      // reach everything an account leaves behind — the reviews rules refuse
+      // every client delete, `hires` was never client-deletable, and the
+      // reviews this user wrote live on other people's profiles. It also
+      // retires the Auth record, so a live session cannot resurrect the
+      // account after it is gone.
+      await FunctionsApi().deleteAccount();
     } catch (e) {
       if (!mounted) return;
       setState(() => isDeletingAccount = false);

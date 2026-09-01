@@ -98,46 +98,11 @@ class UsersFirestore {
 
   final Map<String, _QueryCursor> _cursors = <String, _QueryCursor>{};
 
-  /// Subcollections hanging off a `users/{phone}` document.
-  ///
-  /// Firestore does not cascade deletes, so account removal has to walk these
-  /// explicitly or the documents stay live in the collection-group queries.
-  static const List<String> _userSubcollections = <String>[
-    'goods',
-    'askedServices',
-    // Firestore keeps a subcollection alive after its parent document is
-    // deleted, so anything omitted here outlives the account forever.
-    //
-    // `fcmTokens` matters most: a token left on file is a device that keeps
-    // being pushed to for an account that no longer exists. `notifications`
-    // was already being orphaned before push existed — an inbox nobody can
-    // open, still readable by anyone who knows the phone number.
-    'notifications',
-    'fcmTokens',
-    // Guideline 1.2's block list. Local-first, but the mirrored copy is still
-    // this user's data and has to go with the account.
-    'blocked',
-    // The saved-contractors mirror. Local-first too, but the copy on the server
-    // is this user's data and Firestore will happily keep it alive under a
-    // deleted parent forever.
-    'saved',
-    // The saved-listings mirror, for the same reason.
-    'savedGoods',
-    // The دفاتر أفكار mirror. Same reasoning again, and this one holds the most
-    // data of the three: a full book carries sixty photo records.
-    'ideabooks',
-  ];
-
-  /// Subcollections hanging off each `askedServices/{date}` document.
-  ///
-  /// A second level Firestore will not cascade either. Deleting the request
-  /// document left every contractor's application underneath it live, keyed by
-  /// the contractor's phone — other people's personal data, surviving inside a
-  /// deleted account's subtree with no document above it to find them by.
-  static const List<String> _askedServiceSubcollections = <String>[
-    'applications',
-    'plan',
-  ];
+  // The `_userSubcollections` / `_askedServiceSubcollections` lists used to
+  // sit here, feeding the client-side account purge. That walk is gone —
+  // deletion goes through the `deleteAccount` callable, and the authoritative
+  // list of what hangs off an account lives beside the walker that uses it:
+  // `ACCOUNT_SUBCOLLECTIONS` in `functions/index.js`.
 
   /// The signed-in user's phone, or a clear failure for guests.
   ///
@@ -575,11 +540,14 @@ class UsersFirestore {
 
   /// Adds one finished project to a contractor's public completed-work count.
   ///
-  /// `arrayUnion` with a stable [jobId], so replaying this — a retry, a second
-  /// device, a transaction the caller re-ran — cannot inflate the number. That
-  /// matters more here than almost anywhere else in the app: this figure is
-  /// social proof shown to customers deciding who to hire, and a count that can
-  /// be double-written is a count that can be gamed.
+  /// Idempotent **by [jobId]**, checked inside a transaction. `arrayUnion`
+  /// alone cannot provide that: it deduplicates byte-identical elements only,
+  /// and the element embeds a fresh `completedAt` — so every replay (a retry,
+  /// a second device, the completion button AND the final paid stage both
+  /// firing for one project) was a *different* map and appended a second
+  /// entry. That matters more here than almost anywhere else in the app: this
+  /// figure is social proof shown to customers deciding who to hire, and
+  /// `jobsDone.length` is rendered raw.
   ///
   /// Only the id, a title and a date go in. Nothing about what the customer
   /// paid: `jobsDone` is on a **publicly readable** user document, and the
@@ -593,18 +561,28 @@ class UsersFirestore {
       throw ArgumentError('Recording a completed job needs a phone and an id.');
     }
 
-    await dB.collection('users').doc(contractorPhone).set(
-      <String, dynamic>{
-        'jobsDone': FieldValue.arrayUnion(<dynamic>[
-          <String, dynamic>{
-            'id': jobId,
-            'title': title,
-            'completedAt': DateTime.now().toString(),
-          }
-        ]),
-      },
-      SetOptions(merge: true),
-    );
+    final DocumentReference<Map<String, dynamic>> ref =
+        dB.collection('users').doc(contractorPhone);
+    await dB.runTransaction((Transaction tx) async {
+      final DocumentSnapshot<Map<String, dynamic>> snap = await tx.get(ref);
+      final Object? stored = snap.data()?['jobsDone'];
+      final bool already = stored is List &&
+          stored.any((dynamic job) => job is Map && job['id'] == jobId);
+      if (already) return;
+      tx.set(
+        ref,
+        <String, dynamic>{
+          'jobsDone': FieldValue.arrayUnion(<dynamic>[
+            <String, dynamic>{
+              'id': jobId,
+              'title': title,
+              'completedAt': DateTime.now().toString(),
+            }
+          ]),
+        },
+        SetOptions(merge: true),
+      );
+    });
   }
 
   /// Flips a contractor's "taking on work" flag. One field, merged.
@@ -1177,64 +1155,12 @@ class UsersFirestore {
         .delete();
   }
 
-  /// Deletes the account document **and** its subcollections.
-  ///
-  /// Firestore leaves subcollections behind when a parent document is deleted,
-  /// so `goods` and `askedServices` used to survive account deletion forever and
-  /// stay visible in the collection-group queries behind the home page.
-  Future<void> deleteUser(String phoneNumber) async {
-    final DocumentReference<Map<String, dynamic>> userRef =
-        dB.collection('users').doc(phoneNumber);
-
-    // Two levels down first: once the askedServices documents are gone there is
-    // no way left to enumerate what was hanging underneath them.
-    await _deleteAskedServiceSubcollections(userRef);
-
-    for (final String subcollection in _userSubcollections) {
-      await _deleteCollection(userRef.collection(subcollection));
-    }
-
-    await userRef.delete();
-  }
-
-  /// Clears `applications` and `plan` out of every one of this user's requests.
-  ///
-  /// Runs before the requests themselves are deleted, because a Firestore
-  /// subcollection is only reachable through its parent's path — delete the
-  /// parent first and these documents are still billed, still there, and no
-  /// longer discoverable by any query this app can make.
-  Future<void> _deleteAskedServiceSubcollections(
-    DocumentReference<Map<String, dynamic>> userRef,
-  ) async {
-    final QuerySnapshot<Map<String, dynamic>> services =
-        await userRef.collection('askedServices').get();
-
-    for (final QueryDocumentSnapshot<Map<String, dynamic>> service
-        in services.docs) {
-      for (final String subcollection in _askedServiceSubcollections) {
-        await _deleteCollection(service.reference.collection(subcollection));
-      }
-    }
-  }
-
-  /// Deletes every document in [collection] in batches.
-  Future<void> _deleteCollection(
-    CollectionReference<Map<String, dynamic>> collection, {
-    int batchSize = 100,
-  }) async {
-    while (true) {
-      final QuerySnapshot<Map<String, dynamic>> snapshot =
-          await collection.limit(batchSize).get();
-      if (snapshot.docs.isEmpty) return;
-
-      final WriteBatch batch = dB.batch();
-      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
-          in snapshot.docs) {
-        batch.delete(doc.reference);
-      }
-      await batch.commit();
-
-      if (snapshot.docs.length < batchSize) return;
-    }
-  }
+  // `deleteUser` and its collection walkers used to sit here: the client-side
+  // account purge. It stops working the moment `firestore.rules.next` lands —
+  // reviews refuse every client delete, the account's owner included — and it
+  // never reached `hires`, the reviews this user wrote on other people's
+  // profiles, or the Auth record. Account deletion now goes through the
+  // `deleteAccount` callable (`FunctionsApi.deleteAccount`), whose Admin-SDK
+  // walk is resumable and finishes with the Auth record so a surviving session
+  // cannot re-create the account.
 }
