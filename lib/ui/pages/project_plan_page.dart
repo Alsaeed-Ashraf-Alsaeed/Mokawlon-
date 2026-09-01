@@ -108,7 +108,10 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
 
     // The editor only knows titles and amounts. Carry each surviving stage's
     // status across by id, so renaming a stage the contractor has already
-    // finished does not quietly reset it to "not started".
+    // finished does not quietly reset it to "not started" — and its note, the
+    // timestamped record this feature exists to keep: the save writes the
+    // whole stage list, so a note not carried here is a note erased from the
+    // shared document by any unrelated edit.
     final Map<String, ProjectStage> existing = <String, ProjectStage>{};
     for (final ProjectStage stage in plan?.stages ?? <ProjectStage>[]) {
       existing[stage.id] = stage;
@@ -118,6 +121,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
       if (previous != null) {
         stage.status = previous.status;
         stage.updatedAt = previous.updatedAt;
+        stage.note = previous.note;
       }
     }
 
@@ -137,66 +141,18 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
   /// Starting work and confirming payment speak for themselves.
   ///
   /// Returns `null` if the sheet was dismissed, which cancels the move.
-  Future<String?> _askForNote(StageStatus next) async {
-    final TextEditingController controller = TextEditingController();
-    try {
-      return await showDialog<String>(
-        context: context,
-        builder: (BuildContext ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: Text(
-              next == StageStatus.submitted ? 'ماذا أنجزت؟' : 'ما الذي ينقص؟',
-              style: AppTheme.title,
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  next == StageStatus.submitted
-                      ? 'اكتب سطرًا عما تم إنجازه. سيظهر للعميل مع المرحلة، ويبقى '
-                          'مسجلًا للطرفين.'
-                      : 'وضّح للمقاول سبب إعادة المرحلة للتنفيذ. سيظهر له مع '
-                          'المرحلة.',
-                  textAlign: TextAlign.right,
-                  style: AppTheme.caption.copyWith(height: 1.6),
-                ),
-                SizedBox(height: 12.h),
-                TextField(
-                  controller: controller,
-                  maxLines: 3,
-                  maxLength: ProjectStage.maxNoteLength,
-                  textAlign: TextAlign.right,
-                  style: AppTheme.body,
-                  decoration: InputDecoration(
-                    hintText: 'اختياري',
-                    hintStyle: AppTheme.caption,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10.r),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('إلغاء',
-                    style: TextStyle(color: AppTheme.textSecondary)),
-              ),
-              TextButton(
-                // Pops the text, which may legitimately be empty — that is
-                // "continue without a note", not a cancellation.
-                onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-                child: Text('متابعة', style: TextStyle(color: AppTheme.accent)),
-              ),
-            ],
-          ),
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
+  ///
+  /// The controller lives in the dialog's own [State], not at this call site.
+  /// The previous shape — create here, `dispose()` in a `finally` around
+  /// `showDialog` — disposes the controller the instant `pop` runs, while the
+  /// route's exit transition is still playing and the `TextField` is still
+  /// listening; `ideabooks_page.dart` documents that exact crash as verified
+  /// on device (`'_dependents.isEmpty': is not true`).
+  Future<String?> _askForNote(StageStatus next) {
+    return showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => _StageNotePrompt(next: next),
+    );
   }
 
   Future<void> _confirmAndAdvance(
@@ -512,6 +468,85 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
                 style: AppTheme.caption,
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The note dialog for a stage move. Owns its [TextEditingController] so the
+/// controller is disposed with the route element, after the exit transition —
+/// see [_ProjectPlanPageState._askForNote].
+class _StageNotePrompt extends StatefulWidget {
+  const _StageNotePrompt({required this.next});
+
+  final StageStatus next;
+
+  @override
+  State<_StageNotePrompt> createState() => _StageNotePromptState();
+}
+
+class _StageNotePromptState extends State<_StageNotePrompt> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool submitting = widget.next == StageStatus.submitted;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: Text(
+          submitting ? 'ماذا أنجزت؟' : 'ما الذي ينقص؟',
+          style: AppTheme.title,
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              submitting
+                  ? 'اكتب سطرًا عما تم إنجازه. سيظهر للعميل مع المرحلة، ويبقى '
+                      'مسجلًا للطرفين.'
+                  : 'وضّح للمقاول سبب إعادة المرحلة للتنفيذ. سيظهر له مع '
+                      'المرحلة.',
+              textAlign: TextAlign.right,
+              style: AppTheme.caption.copyWith(height: 1.6),
+            ),
+            SizedBox(height: 12.h),
+            TextField(
+              controller: _controller,
+              maxLines: 3,
+              maxLength: ProjectStage.maxNoteLength,
+              textAlign: TextAlign.right,
+              style: AppTheme.body,
+              decoration: InputDecoration(
+                hintText: 'اختياري',
+                hintStyle: AppTheme.caption,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('إلغاء',
+                style: TextStyle(color: AppTheme.textSecondary)),
+          ),
+          TextButton(
+            // Pops the text, which may legitimately be empty — that is
+            // "continue without a note", not a cancellation.
+            onPressed: () =>
+                Navigator.of(context).pop(_controller.text.trim()),
+            child: Text('متابعة', style: TextStyle(color: AppTheme.accent)),
+          ),
         ],
       ),
     );

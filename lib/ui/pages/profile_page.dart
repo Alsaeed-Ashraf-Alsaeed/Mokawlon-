@@ -21,7 +21,9 @@ import 'package:real_state/ui/pages/my_goods_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
+import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/ui/pages/saved_contractors_page.dart';
+import 'package:real_state/ui/pages/saved_requests_page.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
 import 'package:real_state/ui/pages/terms_page.dart';
 import 'package:real_state/ui/widgets/support_sheet.dart';
@@ -142,8 +144,17 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 SizedBox(height: 18.h),
                 ...<Widget>[
-                  if (!_isSignedIn)
+                  if (isGuestUser)
                     ProfileGuestCard(onSignIn: _signOut)
+                  else if (user == null)
+                    // Signed in, but the profile document has not arrived —
+                    // still in flight on a cold start, or failed on a flaky
+                    // connection. NOT the guest card: its button runs
+                    // [_signOut], and a failed read misdiagnosed as "guest"
+                    // used to hand a real account a button that genuinely
+                    // logged it out — token unbound, session ended, stored
+                    // phone erased — over a network blip.
+                    _ProfileLoadingCard(onRetry: _retryProfileLoad)
                   else ...<Widget>[
                     // Above everything else on a contractor's own profile:
                     // the gaps it names are the ones stopping work reaching
@@ -152,7 +163,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     // Above the completeness card: a badge is worth more to a
                     // contractor than any single profile field.
                     VerificationStatusCard(
-                      user: user!,
+                      user: user,
                       onSubmit: _openVerification,
                     ),
                     ProfileCompletenessCard(
@@ -302,6 +313,26 @@ class _ProfilePageState extends State<ProfilePage> {
           value: 'المقاولون الذين حفظتهم',
           icon: Icons.favorite_border,
           onTap: _openSaved,
+        ),
+        // The contractor's bookmarked jobs. Contractors always see it — it is
+        // their side of the saved-items family — and anyone else only once
+        // they have actually saved something, so a customer's profile is not
+        // lengthened by a row about a feed they do not browse.
+        AnimatedBuilder(
+          animation: SavedRequests.instance,
+          builder: (BuildContext context, Widget? child) {
+            if (_isCustomer && SavedRequests.instance.isEmpty) {
+              return const SizedBox.shrink();
+            }
+            return ProfileTile(
+              title: 'الطلبات المحفوظة',
+              value: SavedRequests.instance.isEmpty
+                  ? 'احفظ المشاريع لتقدّم عروضك لاحقًا'
+                  : '${SavedRequests.instance.count} مشروع محفوظ',
+              icon: Icons.bookmark_border,
+              onTap: _openSavedRequests,
+            );
+          },
         ),
         // The books themselves are device-local and a guest can build them —
         // collecting pictures is what somebody does *before* they are ready to
@@ -688,6 +719,17 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  Future<void> _openSavedRequests() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: const SavedRequestsPage(),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openMyOffers() async {
     if (isGuestUser) {
       _requireSignIn();
@@ -763,6 +805,25 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _requireSignIn() {
     showAlertToast('سجل الدخول لاستخدام حسابك', context);
+  }
+
+  /// Re-issues the profile read that failed on launch.
+  ///
+  /// The home page's `loadCurrentUserData` runs once with no retry, so
+  /// without this a failed cold-start read left the account unloaded for the
+  /// whole session. The cubit still holds the phone (it is set before the
+  /// fetch), so the retry needs no plumbing from the route.
+  Future<void> _retryProfileLoad() async {
+    final String phone = usersCubit.phone;
+    if (phone.isEmpty) return;
+    try {
+      await usersCubit.getCurrentUserData(phone);
+    } catch (_) {
+      if (!mounted) return;
+      showAlertToast('تعذر تحميل حسابك، تحقق من الإنترنت', context);
+      return;
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _signOut() async {
@@ -843,5 +904,58 @@ class _ProfilePageState extends State<ProfilePage> {
 
     if (!mounted) return;
     restartApp(context);
+  }
+}
+
+/// Shown on حسابي while a signed-in account's profile document is missing —
+/// in flight, or failed. Offers a retry instead of the guest card's
+/// sign-in-shaped sign-out button.
+class _ProfileLoadingCard extends StatelessWidget {
+  const _ProfileLoadingCard({required this.onRetry});
+
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: 16.w),
+      padding: EdgeInsets.all(18.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(14.r),
+      ),
+      child: Column(
+        children: <Widget>[
+          Text(
+            'جاري تحميل حسابك…',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14.r,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            'إذا طال الانتظار تحقق من اتصالك بالإنترنت ثم أعد المحاولة.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.r,
+              height: 1.6,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+          SizedBox(height: 12.h),
+          TextButton.icon(
+            onPressed: () => onRetry(),
+            icon: Icon(Icons.refresh, size: 18.r, color: AppTheme.accent),
+            label: Text(
+              'إعادة المحاولة',
+              style: TextStyle(fontSize: 13.r, color: AppTheme.accent),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

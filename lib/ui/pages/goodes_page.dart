@@ -328,6 +328,14 @@ class _GoodsPageState extends State<GoodsPage> {
                                     left: 15.w,
                                     child: InkWell(
                                       onTap: () {
+                                        // Pinned NOW, not at the confirm tap:
+                                        // while the sheet is open, auto-fill
+                                        // pagination can append and the price
+                                        // sort can reorder `_sorted`, so
+                                        // `_sorted[idx]` at press time can
+                                        // resolve to a DIFFERENT listing than
+                                        // the one whose ✕ was tapped.
+                                        final GoodModel target = _sorted[idx];
                                         showModalBottomSheet(
                                             backgroundColor: Colors.white54
                                                 .withValues(alpha: 0),
@@ -388,7 +396,7 @@ class _GoodsPageState extends State<GoodsPage> {
                                                                 final bool ok =
                                                                     await usersCubit
                                                                         .deleteGood(
-                                                                  _sorted[idx],
+                                                                  target,
                                                                 );
                                                                 // Both lifetimes:
                                                                 // `mounted` is

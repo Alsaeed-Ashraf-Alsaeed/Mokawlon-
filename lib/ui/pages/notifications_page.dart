@@ -129,16 +129,20 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<void> openNotification(NotificationModel notification) async {
     if (openingId != null) return;
 
-    await notificationsCubit.markAsRead(notification);
-    if (!mounted) return;
-    if (!notification.hasTarget) return;
+    // Claimed BEFORE the first await, or the guard above guards nothing: two
+    // quick taps both passed it while the first `markAsRead` was on the wire,
+    // and both pushed a route — the same target stacked twice.
+    setState(() => openingId = notification.id);
 
     // Captured before the awaits: using `context` afterwards is only safe
     // behind a `mounted` check, and this widget may be gone by then.
     final NavigatorState navigator = Navigator.of(context);
 
-    setState(() => openingId = notification.id);
     try {
+      await notificationsCubit.markAsRead(notification);
+      if (!mounted) return;
+      if (!notification.hasTarget) return;
+
       final Widget? destination = await resolveTarget(notification);
       if (!mounted) return;
       if (destination == null) {

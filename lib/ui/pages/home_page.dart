@@ -98,7 +98,23 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> loadCurrentUserData() async {
-    await usersCubit.getCurrentUserData(widget.phone);
+    // One retry after a short pause, then give up quietly: this fetch backs
+    // every role check in the app (`currentUserModel` stays null until it
+    // lands), and it used to run exactly once with no catch — a cold start on
+    // a flaky connection threw here and the whole session ran "profile-less",
+    // with حسابي offering a retry as the only way back.
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        await usersCubit.getCurrentUserData(widget.phone);
+        break;
+      } catch (_) {
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        return; // still failing — حسابي shows the retry card
+      }
+    }
     if (!mounted) return;
     setState(() {});
     // Shown as soon as the profile is really loaded - no 8 second sleep

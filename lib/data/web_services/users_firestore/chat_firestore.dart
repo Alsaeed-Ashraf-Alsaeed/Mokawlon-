@@ -45,9 +45,13 @@ class ChatFirestore {
 
   /// Creates the thread if it does not exist, and returns its id.
   ///
-  /// Uses `set(..., merge: true)` so calling it twice is harmless — the id is
-  /// deterministic, so a race between both participants opening the chat
-  /// converges instead of duplicating.
+  /// The exists-check and the create run in one transaction. A plain
+  /// get-then-set let two racing openers (the same account on two devices, or
+  /// both quote buttons on an approval) each see "no document" and each run
+  /// the full set — and the second set wiped whatever `lastMessage*` and
+  /// `unread` a message sent in between had already written, blanking the
+  /// thread preview and losing the recipient's badge.
+  ///
   /// [projectSummary] labels what the conversation is about, and is written
   /// **only when the thread is first created**.
   ///
@@ -65,9 +69,10 @@ class ChatFirestore {
     final String chatId = ChatThreadModel.idFor(myPhone, otherPhone);
     final DocumentReference<Map<String, dynamic>> ref = _chats.doc(chatId);
 
-    final DocumentSnapshot<Map<String, dynamic>> existing = await ref.get();
-    if (!existing.exists) {
-      await ref.set(<String, dynamic>{
+    await _db.runTransaction((Transaction tx) async {
+      final DocumentSnapshot<Map<String, dynamic>> existing = await tx.get(ref);
+      if (existing.exists) return;
+      tx.set(ref, <String, dynamic>{
         'participants': <String>[myPhone, otherPhone],
         'participantNames': <String, String>{
           myPhone: myName,
@@ -79,7 +84,7 @@ class ChatFirestore {
         'unread': <String, int>{myPhone: 0, otherPhone: 0},
         'projectSummary': projectSummary,
       });
-    }
+    });
     return chatId;
   }
 

@@ -36,6 +36,7 @@ class ChatCubit extends Cubit<ChatStates> {
   DocumentSnapshot<Map<String, dynamic>>? _threadCursor;
   bool _threadsCompleted = false;
   bool _loadingThreads = false;
+  Completer<void>? _threadsLoad;
 
   // ---- open conversation ----
   StreamSubscription<List<ChatMessageModel>>? _messageSub;
@@ -59,7 +60,18 @@ class ChatCubit extends Cubit<ChatStates> {
   // =========================================================================
 
   Future<void> loadThreads(String myPhone, {bool reset = false}) async {
-    if (_loadingThreads) return; // in-flight guard: scroll spam is free here
+    if (_loadingThreads) {
+      // Scroll spam is free to drop — the running load already covers it. An
+      // explicit refresh is not: returning here made pull-to-refresh, and the
+      // walk back from a just-read room, silent no-ops whenever a page fetch
+      // was in flight — the thread kept its unread badge and stale preview.
+      // Same lesson as UsersCubit._inFlight: a reset waits the running load
+      // out and then goes to the network, which is what was asked for.
+      if (!reset) return;
+      while (_threadsLoad != null) {
+        await _threadsLoad!.future;
+      }
+    }
     _myPhone = myPhone;
     if (reset) {
       _threads.clear();
@@ -69,6 +81,8 @@ class ChatCubit extends Cubit<ChatStates> {
     if (_threadsCompleted) return;
 
     _loadingThreads = true;
+    final Completer<void> load = Completer<void>();
+    _threadsLoad = load;
     _emitThreads(loading: _threads.isEmpty, loadingMore: _threads.isNotEmpty);
 
     try {
@@ -85,6 +99,9 @@ class ChatCubit extends Cubit<ChatStates> {
       _loadingThreads = false;
       // Surfaced, never swallowed — a failed page must not look like "the end".
       _emitThreads(error: _describe(error));
+    } finally {
+      _threadsLoad = null;
+      load.complete();
     }
   }
 
@@ -154,7 +171,29 @@ class ChatCubit extends Cubit<ChatStates> {
     _messageSub = _firestore.watchRecentMessages(chatId).listen(
       (messages) {
         // Firestore hands them newest-first; the UI wants oldest-first.
-        _recent = messages.reversed.toList(growable: false);
+        final List<ChatMessageModel> incoming =
+            messages.reversed.toList(growable: false);
+
+        // The stream is a fixed-size window over the newest messages, so once
+        // the conversation is longer than the window, every arrival slides it
+        // forward and pushes the previously-oldest message out of its tail.
+        // Whatever falls off has to move into the scroll-back buffer here:
+        // dropped on the floor it is in neither [_older] nor [_recent] — it
+        // vanishes from the middle of the open transcript — and [loadOlder]
+        // can never recover it, because that anchors below the oldest message
+        // still displayed.
+        if (incoming.isNotEmpty && _recent.isNotEmpty) {
+          final String windowStart = incoming.first.id;
+          final int cut = _recent
+              .indexWhere((ChatMessageModel m) => m.id == windowStart);
+          if (cut > 0) {
+            _older.addAll(_recent.sublist(0, cut));
+          } else if (cut < 0) {
+            // The window slid past the entire previous batch in one jump.
+            _older.addAll(_recent);
+          }
+        }
+        _recent = incoming;
         _emitRoom();
       },
       onError: (Object error) => _safeEmit(

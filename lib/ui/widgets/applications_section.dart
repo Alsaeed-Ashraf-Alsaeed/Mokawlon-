@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -13,6 +15,7 @@ import '../../data/web_services/users_firestore/reviews_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/favourites/bid_defaults.dart';
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../logic/users_cubit/users_states.dart';
 import '../../main.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
@@ -130,11 +133,31 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return null;
   }
 
+  /// Waits for the signed-in profile when it has not arrived yet.
+  ///
+  /// [_load] branches on [_isContractor], which needs `currentUserModel` —
+  /// filled in asynchronously after launch, and routinely still null when a
+  /// contractor cold-starts straight into a project (the feeds don't need the
+  /// user doc, so they win the race). [_load] then took the "neither role"
+  /// branch and NOTHING ever re-ran it: the contractor's own submitted offer
+  /// was never fetched, the button read "تقديم عرض سعر" as if they had never
+  /// applied, and submitting the defaults-seeded form silently overwrote the
+  /// real quote they had on the table.
+  StreamSubscription<UserStates>? _profileWait;
+
   @override
   void initState() {
     super.initState();
     _usersCubit = BlocProvider.of<UsersCubit>(context);
     _load();
+    if (!isGuestUser && !_isOwner && _usersCubit.currentUserModel == null) {
+      _profileWait = _usersCubit.stream.listen((UserStates state) {
+        if (_usersCubit.currentUserModel == null) return;
+        _profileWait?.cancel();
+        _profileWait = null;
+        if (mounted) _load();
+      });
+    }
   }
 
   Future<void> _load() async {
@@ -194,6 +217,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   @override
   void dispose() {
+    _profileWait?.cancel();
     _messageController.dispose();
     _priceController.dispose();
     _durationController.dispose();
@@ -219,6 +243,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     _materials = _mine?.materials ?? defaults.materials;
 
     bool sending = false;
+    bool submitted = false;
     String? formError;
 
     await showModalBottomSheet<void>(
@@ -290,8 +315,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   materials: _materials,
                   validDays: validDays,
                 );
+                submitted = true;
                 if (!sheetContext.mounted) return;
                 Navigator.of(sheetContext).pop();
+              } on StateError catch (e) {
+                // The cubit's refusals are already user-facing Arabic — "this
+                // request no longer takes offers" must not be dressed up as a
+                // retryable network failure.
+                setSheetState(() {
+                  sending = false;
+                  formError = e.message;
+                });
               } catch (_) {
                 setSheetState(() {
                   sending = false;
@@ -306,9 +340,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
     if (!mounted) return;
     // Success feedback only after the sheet closed on a completed write.
+    // `submitted`, not `_mine != null`: a contractor with an existing offer
+    // who opened the edit sheet and swiped it away un-sent still has a
+    // non-null `_mine`, and was told "تم إرسال عرضك للعميل" about an edit
+    // that never left the device.
     await _load();
     if (!mounted) return;
-    if (_mine != null) {
+    if (submitted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم إرسال عرضك للعميل')),
       );

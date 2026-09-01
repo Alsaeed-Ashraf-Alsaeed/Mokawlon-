@@ -614,9 +614,14 @@ class PlanCompletionCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  // Laid out right-to-left so the first star the eye meets in
-                  // an RTL page is 1, not 5.
-                  for (int star = 5; star >= 1; star--)
+                  // Ascending, exactly like [StarInput]: the whole page is
+                  // wrapped in an RTL [Directionality], so child[0] is
+                  // already the RIGHTMOST slot and the first star the eye
+                  // meets is 1. The old descending loop double-reversed that
+                  // — 5 sat where the reader expects 1, and one tap on the
+                  // "best" end filed a permanent, unretractable 1★ onto the
+                  // contractor's public profile.
+                  for (int star = 1; star <= 5; star++)
                     IconButton(
                       tooltip: '$star',
                       onPressed: () => onRate(star.toDouble()),

@@ -83,3 +83,62 @@ List<dynamic> asList(dynamic value) {
   if (value is Iterable) return value.toList();
   return <dynamic>[];
 }
+
+/// Reads a price out of the free text a seller actually typed, or `null` when
+/// no usable number is in it.
+///
+/// The old approach — strip everything but `[0-9.]` and parse the residue —
+/// had two failure modes with real listings behind them:
+///
+/// * digit groups CONCATENATED: "من 500 إلى 1000 ريال" became `5001000`, a
+///   fictional five-million-riyal listing sorted to the top of الأعلى سعرًا;
+/// * Arabic-Indic digits vanished entirely: "٥٠٠٠ ريال" — typed on the
+///   keyboard most of this app's users hold — parsed as `null` and sank to
+///   the bottom of both price sorts as "unpriced".
+///
+/// This reads the FIRST number in the text (a range sorts by its lower
+/// bound), folds ٠-٩ and ۰-۹ into ASCII first, and treats separator groups of
+/// exactly three digits ("5,000", "٥٬٠٠٠", "5.000.000") as thousands marks.
+num? parseLoosePrice(String raw) {
+  final String trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+
+  // Fold Arabic-Indic (٠-٩) and Eastern Arabic (۰-۹) digits into ASCII, and
+  // the Arabic decimal/thousands separators into their ASCII equivalents.
+  final StringBuffer folded = StringBuffer();
+  for (final int rune in trimmed.runes) {
+    if (rune >= 0x0660 && rune <= 0x0669) {
+      folded.writeCharCode(rune - 0x0660 + 0x30);
+    } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+      folded.writeCharCode(rune - 0x06F0 + 0x30);
+    } else if (rune == 0x066B) {
+      folded.write('.'); // ٫ Arabic decimal separator
+    } else if (rune == 0x066C || rune == 0x0027) {
+      folded.write(','); // ٬ Arabic thousands separator
+    } else {
+      folded.writeCharCode(rune);
+    }
+  }
+
+  final RegExpMatch? match =
+      RegExp(r'\d+(?:[.,]\d+)*').firstMatch(folded.toString());
+  if (match == null) return null;
+  String number = match.group(0)!;
+
+  // Every comma with a three-digit group after it is a thousands mark;
+  // anything else comma-shaped is a decimal comma.
+  if (number.contains(',')) {
+    final bool thousands =
+        RegExp(r'^\d{1,3}(?:,\d{3})+(?:\.\d+)?$').hasMatch(number);
+    number = thousands ? number.replaceAll(',', '') : number.replaceAll(',', '.');
+  }
+  // "5.000.000" is European-style thousands; "1.2.3" is not a number at all.
+  if ('.'.allMatches(number).length > 1) {
+    if (!RegExp(r'^\d{1,3}(?:\.\d{3})+$').hasMatch(number)) return null;
+    number = number.replaceAll('.', '');
+  }
+
+  final num? parsed = num.tryParse(number);
+  if (parsed == null || !parsed.isFinite || parsed <= 0) return null;
+  return parsed;
+}

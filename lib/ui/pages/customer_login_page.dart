@@ -220,7 +220,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
       services: <String>[],
       location: locationController.text.trim(),
       name: nameController.text.trim(),
-      phone: '${selectedCountry.dialCode}${phoneController.text.trim()}',
+      phone: selectedCountry.composePhone(phoneController.text),
       serial: '',
       stars: '',
       imageUrl: '',

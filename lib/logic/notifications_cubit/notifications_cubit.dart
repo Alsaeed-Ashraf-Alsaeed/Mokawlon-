@@ -155,6 +155,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     _cursor = null;
     _firstPageLoadedAt = null;
     _lastUnread = UnreadSnapshot.none;
+    _pendingDismissals.clear();
     _loadingFirstPage = false;
     _loadingMore = false;
   }
@@ -238,11 +239,25 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (notifications.length != before) _emitLoaded();
   }
 
+  /// Ids swiped away locally whose server delete has not been *undone*.
+  ///
+  /// The undo window is the race this exists for: the row leaves the list
+  /// immediately but the document stays unread on the server for the four
+  /// seconds the snackbar holds, so any unread snapshot arriving in that
+  /// window found the id missing from [notifications] and [_mergeAll]
+  /// re-added it — a ghost row that survived its own deletion (the wire
+  /// delete removes the doc, but nothing removed the resurrected row), and
+  /// tapping it then failed on a document that no longer existed. Ids stay in
+  /// here after the delete lands too, so a pre-delete snapshot delivered late
+  /// cannot resurrect the row either; only an undo takes an id back out.
+  final Set<String> _pendingDismissals = <String>{};
+
   /// Upserts [incoming] into [notifications] by id. Returns whether anything
   /// changed.
   bool _mergeAll(List<NotificationModel> incoming) {
     bool changed = false;
     for (final NotificationModel item in incoming) {
+      if (_pendingDismissals.contains(item.id)) continue;
       final int index =
           notifications.indexWhere((NotificationModel n) => n.id == item.id);
       if (index == -1) {
@@ -438,6 +453,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     final int index = notifications
         .indexWhere((NotificationModel n) => n.id == notification.id);
     if (index == -1) return -1;
+    _pendingDismissals.add(notification.id);
     notifications.removeAt(index);
     _emitLoaded();
     return index;
@@ -445,6 +461,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
 
   /// Puts an un-dismissed notification back where it was.
   void restoreLocally(int index, NotificationModel notification) {
+    _pendingDismissals.remove(notification.id);
     // Guarded against a double-restore (an undo racing the snackbar's own
     // timeout) putting the same row in the list twice.
     if (notifications.any((NotificationModel n) => n.id == notification.id)) {

@@ -107,6 +107,15 @@ class UsersCubit extends Cubit<UserStates> {
   /// scroll request finds the freshness guard satisfied and returns without
   /// querying; a refresh (`reset: true`) skips that guard and goes to the
   /// network, which is what was asked for.
+  ///
+  /// Guarded per list *family* ('goods', 'workers', ...), not per cache key:
+  /// every filter of a family appends into one shared list, so two filters
+  /// loading concurrently is exactly the corruption this map exists to stop.
+  /// Keyed by filter it could not see it — a filter flip while page 2 of the
+  /// old filter was in flight let the old response `addAll` into the freshly
+  /// cleared list and render under the new filter's label. The freshness and
+  /// completion maps stay keyed by the full filter key; only the mutual
+  /// exclusion is family-wide.
   final Map<String, Completer<void>> _inFlight = <String, Completer<void>>{};
 
   String? _goodsKey;
@@ -197,7 +206,7 @@ class UsersCubit extends Cubit<UserStates> {
         wasLargeEquipment == false ? null : wasLargeEquipment;
     final String key = 'goods|$equipmentFilter|$location';
 
-    await _awaitInFlight(key);
+    await _awaitInFlight('goods');
 
     final bool filterChanged = _goodsKey != null && _goodsKey != key;
     final bool wantsFirstPage =
@@ -221,7 +230,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (wantsFirstPage) goods = [];
     _goodsKey = key;
 
-    await _runGuarded(key, () async {
+    await _runGuarded('goods', () async {
       try {
         final QueryPage page = await usersFirestore.paginateAllGoods(
           wasLargeEquipment: equipmentFilter,
@@ -264,7 +273,7 @@ class UsersCubit extends Cubit<UserStates> {
   void emitAskedServicesStates() {
     emit(CustomersAskedServices(
       askedServices,
-      _completedFor('$_askedServicesKey|${askedServicesFilter.name}'),
+      _completedFor(_currentAskedServicesKey),
       filter: askedServicesFilter,
     ));
   }
@@ -304,7 +313,7 @@ class UsersCubit extends Cubit<UserStates> {
       {String? location, String? service, bool? reset}) async {
     final String key = 'workers|$service|$location';
 
-    await _awaitInFlight(key);
+    await _awaitInFlight('workers');
 
     final bool filterChanged = _workersKey != null && _workersKey != key;
     final bool wantsFirstPage =
@@ -322,7 +331,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     emit(WorkersLoadingStates());
 
-    await _runGuarded(key, () async {
+    await _runGuarded('workers', () async {
       try {
         final QueryPage page = await usersFirestore.paginateAllWorkers(
           location: location,
@@ -469,7 +478,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     final String key = '$_ideasKey|${_ideasFilterKey(wantedTrade, wantedCity)}';
 
-    await _awaitInFlight(key);
+    await _awaitInFlight(_ideasKey);
 
     final bool filterChanged = wantedTrade != ideasTrade || wantedCity != ideasCity;
     final bool wantsFirstPage = reset || filterChanged || ideas.isEmpty;
@@ -488,7 +497,7 @@ class UsersCubit extends Cubit<UserStates> {
     ideasTrade = wantedTrade;
     ideasCity = wantedCity;
 
-    await _runGuarded(key, () async {
+    await _runGuarded(_ideasKey, () async {
       try {
         bool completed = false;
         bool isFirstRound = wantsFirstPage;
@@ -632,6 +641,17 @@ class UsersCubit extends Cubit<UserStates> {
     return sorted.join(',');
   }
 
+  /// The cache key the browse feed is currently loaded under.
+  ///
+  /// Filter AND trades — the same three segments [paginateAllAskedServices]
+  /// stores against. The post-mutation emits used to rebuild this key by hand
+  /// without the trades segment, which never matched a stored entry, so every
+  /// close/offer/approve re-emitted a fully-loaded list as `completed: false`
+  /// and re-armed the page's load-more affordance against an exhausted cursor.
+  String get _currentAskedServicesKey =>
+      '$_askedServicesKey|${askedServicesFilter.name}'
+      '|${_tradesKey(askedServicesTrades)}';
+
   Future paginateAllAskedServices({
     AskedServiceFilter? filter,
     List<String>? trades,
@@ -642,7 +662,7 @@ class UsersCubit extends Cubit<UserStates> {
     final String key =
         '$_askedServicesKey|${wanted.name}|${_tradesKey(wantedTrades)}';
 
-    await _awaitInFlight(key);
+    await _awaitInFlight(_askedServicesKey);
 
     final bool filterChanged = wanted != askedServicesFilter ||
         _tradesKey(wantedTrades) != _tradesKey(askedServicesTrades);
@@ -663,7 +683,7 @@ class UsersCubit extends Cubit<UserStates> {
     askedServicesFilter = wanted;
     askedServicesTrades = wantedTrades;
 
-    await _runGuarded(key, () async {
+    await _runGuarded(_askedServicesKey, () async {
       try {
         bool completed = false;
         bool isFirstRound = wantsFirstPage;
@@ -751,7 +771,7 @@ class UsersCubit extends Cubit<UserStates> {
     }
 
     final String key = '$_myAskedServicesKey|$me|${wanted.name}';
-    await _awaitInFlight(key);
+    await _awaitInFlight(_myAskedServicesKey);
 
     final bool filterChanged = wanted != myAskedServicesFilter;
     final bool wantsFirstPage =
@@ -766,7 +786,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (wantsFirstPage) myAskedServices = [];
     myAskedServicesFilter = wanted;
 
-    await _runGuarded(key, () async {
+    await _runGuarded(_myAskedServicesKey, () async {
       try {
         bool completed = false;
         bool isFirstRound = wantsFirstPage;
@@ -831,7 +851,7 @@ class UsersCubit extends Cubit<UserStates> {
     required AskedService askedService,
     required bool isOpen,
   }) async {
-    final String key = '$_askedServicesKey|${askedServicesFilter.name}';
+    final String key = _currentAskedServicesKey;
 
     emit(CustomersAskedServices(askedServices, _completedFor(key),
         filter: askedServicesFilter, statusUpdatingDate: askedService.date));
@@ -971,6 +991,32 @@ class UsersCubit extends Cubit<UserStates> {
       throw StateError('لم يعد هذا الطلب يستقبل عروضًا');
     }
 
+    // The check above only knows what this client cached — the feeds hold a
+    // card for up to five minutes, so "open" here can be a project whose
+    // customer hired somebody two minutes ago. One document read against the
+    // live truth is what keeps a losing offer (and its "عرض جديد" push to a
+    // customer who has already decided) from being filed at all. A read
+    // failure falls through: the write's own failure handling covers it, and
+    // refusing to bid because a pre-check timed out would be worse.
+    try {
+      final AskedService? live = await usersFirestore.fetchAskedService(
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+      );
+      if (live == null) {
+        throw StateError('لم يعد هذا المشروع متاحًا');
+      }
+      if (!live.isOpen) {
+        // Sync the stale card while we know the truth.
+        askedService.status = live.status;
+        throw StateError('لم يعد هذا الطلب يستقبل عروضًا');
+      }
+    } on StateError {
+      rethrow;
+    } catch (_) {
+      // Pre-check unavailable (offline blip): proceed on the cached state.
+    }
+
     // Clamped here as well as in the form and in `firestore.rules`. This is the
     // last place the values are ordinary Dart before they become a document
     // other people price decisions against, and a negative or absurd figure
@@ -1021,7 +1067,7 @@ class UsersCubit extends Cubit<UserStates> {
         }
       }
       emit(CustomersAskedServices(
-          askedServices, _completedFor('$_askedServicesKey|${askedServicesFilter.name}'),
+          askedServices, _completedFor(_currentAskedServicesKey),
           filter: askedServicesFilter));
     }
 
@@ -1134,7 +1180,7 @@ class UsersCubit extends Cubit<UserStates> {
     final OfferFilter wanted = filter ?? myOffersFilter;
     final String key = '$_myOffersKey|${wanted.name}';
 
-    await _awaitInFlight(key);
+    await _awaitInFlight(_myOffersKey);
 
     final bool filterChanged = wanted != myOffersFilter;
     final bool wantsFirstPage = reset || filterChanged || myOffers.isEmpty;
@@ -1157,7 +1203,7 @@ class UsersCubit extends Cubit<UserStates> {
       return;
     }
 
-    await _runGuarded(key, () async {
+    await _runGuarded(_myOffersKey, () async {
       try {
         bool completed = false;
         bool isFirstRound = wantsFirstPage;
@@ -1487,7 +1533,7 @@ class UsersCubit extends Cubit<UserStates> {
     }
     emit(CustomersAskedServices(
         askedServices,
-        _completedFor('$_askedServicesKey|${askedServicesFilter.name}'),
+        _completedFor(_currentAskedServicesKey),
         filter: askedServicesFilter));
     _emitMyAskedServices();
   }

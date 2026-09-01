@@ -239,7 +239,12 @@ class ProfileHeaderCard extends StatelessWidget {
     final UserModel? u = user;
     if (u == null) return '—';
     final num? rating = u.commulativeRating;
-    if (u.assessments.isEmpty || rating == null || !rating.isFinite) {
+    // The aggregate decides, not the legacy `assessments` array: post-
+    // migration reviews live in the subcollection and the array stays empty,
+    // so gating on it showed a contractor with a 4.8 across seven lifecycle
+    // reviews as "جديد" on their own حسابي while every other surface
+    // (ContractorCard, EachWorkerPage) showed the 4.8.
+    if (rating == null || !rating.isFinite || rating <= 0) {
       return 'جديد';
     }
     return rating.toStringAsFixed(1);

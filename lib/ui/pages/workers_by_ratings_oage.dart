@@ -78,6 +78,16 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
     usersCubit = BlocProvider.of<UsersCubit>(context);
     scrollPagination();
     usersCubit.emitWorkersByRatingStates();
+    // The page used to lean entirely on the home screen having fetched this
+    // list at launch. When that launch fetch failed (offline blip) the page
+    // opened onto "لا يوجد مقاولون مقيّمون بعد" — a false claim about the
+    // marketplace — with no fetch of its own and no reachable retry. An
+    // empty list here costs one page read to find out the truth.
+    if (usersCubit.workersByRating.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadMore();
+      });
+    }
     super.initState();
   }
 
@@ -140,6 +150,25 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                           );
                         }
                         if (workersByRatiings.isEmpty) {
+                          if (wasPaginating) {
+                            return const Padding(
+                              padding: EdgeInsets.only(top: 24),
+                              child: SkeletonList(),
+                            );
+                          }
+                          if (_hasError) {
+                            // A failed fetch must not read as "the platform
+                            // has no rated contractors".
+                            return AppEmptyState(
+                              icon: Icons.wifi_off,
+                              title: 'تعذر تحميل المقاولين',
+                              message:
+                                  'تحقق من اتصالك بالإنترنت ثم أعد المحاولة.',
+                              actionLabel: 'إعادة المحاولة',
+                              onAction: _loadMore,
+                              tone: EmptyStateTone.error,
+                            );
+                          }
                           return const AppEmptyState(
                             icon: Icons.star_outline,
                             title: 'لا يوجد مقاولون مقيّمون بعد',

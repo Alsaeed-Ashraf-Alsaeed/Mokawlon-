@@ -430,8 +430,7 @@ class _WelcomePageState extends State<WelcomePage> {
       return;
     }
 
-    final String phone =
-        '${selectedCountry.dialCode}${phoneController.text.trim()}';
+    final String phone = selectedCountry.composePhone(phoneController.text);
     final AuthCubit cubit = BlocProvider.of<AuthCubit>(context);
 
     FocusScope.of(context).unfocus();

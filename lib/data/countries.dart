@@ -25,6 +25,29 @@ class Country {
   /// Digits only, e.g. `966`.
   String get dialDigits => dialCode.replaceAll('+', '');
 
+  /// The account phone for a subscriber number as users actually type it.
+  ///
+  /// Users overwhelmingly write their number in the national form —
+  /// `05XXXXXXXX` — and blind concatenation produced `+96605XXXXXXXX`: an
+  /// impossible number the WhatsApp OTP can never reach, and a lookup key
+  /// that misses the account stored as `+9665XXXXXXXX`, steering a returning
+  /// user into "no account on this number" and a duplicate sign-up. So the
+  /// trunk `0` is stripped, and so is a re-typed dial code (`96650...`
+  /// pasted whole into the field) when what remains is still long enough to
+  /// be a subscriber number.
+  String composePhone(String subscriber) {
+    String digits = subscriber.trim().replaceAll(RegExp(r'[\s\-]'), '');
+    if (digits.startsWith('+')) digits = digits.substring(1);
+    if (digits.startsWith(dialDigits) &&
+        digits.length >= dialDigits.length + 6) {
+      digits = digits.substring(dialDigits.length);
+    }
+    while (digits.startsWith('0')) {
+      digits = digits.substring(1);
+    }
+    return '$dialCode$digits';
+  }
+
   @override
   String toString() => '$flag $nameAr ($dialCode)';
 }

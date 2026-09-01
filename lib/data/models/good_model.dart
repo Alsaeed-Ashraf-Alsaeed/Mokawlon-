@@ -75,19 +75,11 @@ class GoodModel {
 extension GoodPrice on GoodModel {
   /// The numeric price, or `null` when the field holds no usable number.
   ///
-  /// Digits are pulled out of whatever is there, so "5,000 ريال" reads as 5000
-  /// and "حسب الطلب" reads as `null` — which sorts last rather than as free.
-  num? get numericPrice {
-    final String raw = price.trim();
-    if (raw.isEmpty) return null;
-
-    final String digits = raw.replaceAll(RegExp(r'[^0-9.]'), '');
-    if (digits.isEmpty) return null;
-
-    final num? parsed = num.tryParse(digits);
-    if (parsed == null || !parsed.isFinite || parsed <= 0) return null;
-    return parsed;
-  }
+  /// "5,000 ريال" reads as 5000, "٥٠٠٠ ريال" as 5000, "من 500 إلى 1000" as 500
+  /// (a range sorts by its lower bound), and "حسب الطلب" as `null` — which
+  /// sorts last rather than as free. See [parseLoosePrice] for why pulling raw
+  /// digits out was not enough.
+  num? get numericPrice => parseLoosePrice(price);
 
   bool get hasNumericPrice => numericPrice != null;
 

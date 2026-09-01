@@ -284,10 +284,19 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     if (!mounted) return;
     final List<RateModel> legacy = _legacyReviews;
     setState(() {
-      // Whichever source has more is the one that has been migrated. During the
-      // window an old build's review is in the array and not yet in the
+      // Whichever source has more is the one that has been migrated. During
+      // the window an old build's review is in the array and not yet in the
       // subcollection, so taking the longer list is what keeps both visible.
-      reviews = served.length >= legacy.length ? served : legacy;
+      //
+      // A FULL served page also wins, whatever the raw lengths say: the fetch
+      // is capped at [ReviewsFirestore.pageSize], so on a profile with more
+      // legacy rows than one page the length comparison alone picked the
+      // frozen array forever — every review filed through the completion
+      // prompt, and every reply the contractor wrote (both live only in the
+      // subcollection), stayed invisible.
+      final bool servedIsMigrated = served.length >= legacy.length ||
+          served.length >= ReviewsFirestore.pageSize;
+      reviews = servedIsMigrated ? served : legacy;
     });
   }
 

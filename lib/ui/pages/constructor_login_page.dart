@@ -420,7 +420,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
       services: userJobs,
       location: locationController.text.trim(),
       name: nameController.text.trim(),
-      phone: '${selectedCountry.dialCode}${phoneController.text.trim()}',
+      phone: selectedCountry.composePhone(phoneController.text),
       serial: _isCompany ? seriallController.text.trim() : '',
       stars: '',
       wasCustomer: false,

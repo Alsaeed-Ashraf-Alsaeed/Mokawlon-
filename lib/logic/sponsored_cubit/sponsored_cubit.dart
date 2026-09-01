@@ -77,6 +77,15 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   bool mineCompleted = false;
   bool adminCompleted = false;
 
+  /// Whether [mine] has ever been filled by an actual fetch.
+  ///
+  /// [publish] prepends the new ad locally, and `mine.isNotEmpty` cannot tell
+  /// that apart from "page one was read". Serving the publish-seeded list as
+  /// if it were loaded showed an advertiser ONLY their newest ad on إعلاناتي —
+  /// the older ones seemed deleted — and the first load-more then fetched page
+  /// one from a null cursor and appended the same new ad a second time.
+  bool _mineFetched = false;
+
   DateTime? _stripLoadedAt;
 
   /// Guards against the same page being requested twice concurrently — scroll
@@ -84,6 +93,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   bool _loadingStrip = false;
   bool _loadingMine = false;
   bool _loadingAdmin = false;
+  Completer<void>? _mineLoad;
 
   bool _watchingBlocks = false;
 
@@ -124,10 +134,19 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// admin, running as far as its author is concerned, inside its window, and
   /// not published by somebody this user has blocked. Derived rather than
   /// stored so a block or an expiry takes effect without another read.
-  List<SponsoredAd> get visibleStrip => _stripRaw
-      .where((SponsoredAd ad) =>
-          ad.isLive && !BlockedUsers.instance.contains(ad.publisherPhone))
-      .toList();
+  ///
+  /// Capped at [SponsoredAdsFirestore.stripSize] *after* the liveness filter:
+  /// the fetch reads a few extra rows precisely so that expired or paused ads
+  /// among the newest do not shrink what the carousel shows.
+  List<SponsoredAd> get visibleStrip {
+    final List<SponsoredAd> live = _stripRaw
+        .where((SponsoredAd ad) =>
+            ad.isLive && !BlockedUsers.instance.contains(ad.publisherPhone))
+        .toList();
+    return live.length > SponsoredAdsFirestore.stripSize
+        ? live.sublist(0, SponsoredAdsFirestore.stripSize)
+        : live;
+  }
 
   // ---------------------------------------------------------------- the strip
 
@@ -149,9 +168,18 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       emit(SponsoredStripState(ads: const <SponsoredAd>[], loading: true));
     }
     try {
+      // Expiry and the pause switch cannot be part of the query (the range
+      // slot is taken by the `date` ordering — see
+      // [SponsoredAdsFirestore.fetchPage]), so they are filtered client-side
+      // in [visibleStrip]. Reading exactly [stripSize] documents therefore
+      // starved the strip: the six NEWEST approved ads can all be expired or
+      // paused while older, live ones — a renewed ad keeps its original
+      // `date` by design — sit just past the limit, and the strip rendered
+      // nothing. One page-sized read buys the headroom; `visibleStrip` still
+      // shows at most [stripSize].
       final SponsoredAdsPage page = await _ads.fetchPage(
         status: SponsoredAdStatus.approved,
-        limit: SponsoredAdsFirestore.stripSize,
+        limit: SponsoredAdsFirestore.pageSize,
       );
       _stripRaw = page.ads;
       _stripLoadedAt = DateTime.now();
@@ -186,7 +214,15 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// refreshed. Only an explicit [more] may advance; everything else serves
   /// what is already in hand or starts over with [reset].
   Future<void> loadMine({bool reset = false, bool more = false}) async {
-    if (_loadingMine) return;
+    if (_loadingMine) {
+      // Scroll spam may be dropped; an explicit refresh may not — returning
+      // here made pull-to-refresh a silent no-op whenever a page fetch was in
+      // flight. Same rule as ChatCubit.loadThreads and UsersCubit._inFlight.
+      if (!reset) return;
+      while (_mineLoad != null) {
+        await _mineLoad!.future;
+      }
+    }
     if (phone.isEmpty) {
       if (!isClosed) {
         emit(SponsoredMineState(ads: const <SponsoredAd>[], completed: true));
@@ -197,18 +233,22 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       mine = <SponsoredAd>[];
       _mineCursor = null;
       mineCompleted = false;
+      _mineFetched = false;
     }
-    // Already have something, and this is not a request for the next page:
-    // hand back what is in memory for free.
-    if (!reset && (mineCompleted || !more) && mine.isNotEmpty) {
+    // Already have a fetched list, and this is not a request for the next
+    // page: hand back what is in memory for free. `_mineFetched`, not
+    // `mine.isNotEmpty` — see its note.
+    if (!reset && (mineCompleted || !more) && _mineFetched) {
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
       }
       return;
     }
-    if (mineCompleted && mine.isNotEmpty) return;
+    if (mineCompleted && _mineFetched) return;
 
     _loadingMine = true;
+    final Completer<void> load = Completer<void>();
+    _mineLoad = load;
     if (!isClosed && mine.isNotEmpty) {
       emit(SponsoredMineState(
         ads: mine,
@@ -221,9 +261,15 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
         phone,
         startAfter: _mineCursor,
       );
-      mine.addAll(page.ads);
+      // Deduplicated by id: an ad [publish] prepended locally comes back on
+      // the first fetched page, and blind addAll listed it twice.
+      final Set<String> known =
+          mine.map((SponsoredAd ad) => ad.id).toSet();
+      mine.addAll(
+          page.ads.where((SponsoredAd ad) => known.add(ad.id)));
       _mineCursor = page.cursor ?? _mineCursor;
       mineCompleted = page.exhausted;
+      _mineFetched = true;
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
       }
@@ -238,6 +284,8 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       }
     } finally {
       _loadingMine = false;
+      _mineLoad = null;
+      load.complete();
     }
   }
 

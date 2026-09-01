@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -47,14 +48,36 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   /// not tapping it will do something.
   bool _canSend = false;
 
+  /// Watches the room for messages the other party sends WHILE it is open.
+  ///
+  /// [ChatCubit.markRead] used to run only from `initState`, so anything that
+  /// arrived after entry kept incrementing this reader's unread counter on the
+  /// thread doc — the user read three messages live, walked back, and found
+  /// the conversation bold with a "3" badge for exactly those messages.
+  StreamSubscription<ChatStates>? _roomSub;
+
+  /// Last incoming message already covered by a [ChatCubit.markRead] call, so
+  /// re-emits of the same window don't fire a write per rebuild.
+  String? _lastMarkedMessageId;
+
   @override
   void initState() {
     super.initState();
     _cubit = BlocProvider.of<ChatCubit>(context);
     _cubit.watchRoom(widget.chatId);
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
+    _roomSub = _cubit.stream.listen(_markIncomingRead);
     _scroll.addListener(_onScroll);
     _composer.addListener(_onComposerChanged);
+  }
+
+  void _markIncomingRead(ChatStates state) {
+    if (state is! ChatRoomState || state.messages.isEmpty) return;
+    final ChatMessageModel last = state.messages.last;
+    if (last.isMine(widget.myPhone)) return;
+    if (last.id == _lastMarkedMessageId) return;
+    _lastMarkedMessageId = last.id;
+    _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
   }
 
   void _onComposerChanged() {
@@ -65,6 +88,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
 
   @override
   void dispose() {
+    _roomSub?.cancel();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
@@ -98,8 +122,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
 
     if (!mounted) return;
     if (!ok) {
-      // Put the text back so a failed send does not lose what they typed.
-      _composer.text = text;
+      // Put the text back so a failed send does not lose what they typed —
+      // unless they typed something NEW during the (possibly long, offline)
+      // await, which restoring the old text would silently destroy.
+      if (_composer.text.trim().isEmpty) _composer.text = text;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تعذر إرسال الرسالة، حاول مرة أخرى')),
       );

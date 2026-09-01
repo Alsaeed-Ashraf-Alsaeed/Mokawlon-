@@ -91,6 +91,23 @@ class _StripState extends State<_Strip> {
     _scheduleAdvance();
   }
 
+  /// The ads list changes underneath this state: a refresh grows it, blocking
+  /// an advertiser shrinks it. Without this, a strip first built with one ad
+  /// never started its timer (nothing re-runs [_scheduleAdvance] until a page
+  /// change that a single card can never produce), and a shrink could leave
+  /// the pager parked past the last remaining card — a blank strip with no
+  /// dot lit until the user happened to swipe.
+  @override
+  void didUpdateWidget(_Strip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ads.length == widget.ads.length) return;
+    if (_page >= widget.ads.length && widget.ads.isNotEmpty) {
+      _page = widget.ads.length - 1;
+      if (_controller.hasClients) _controller.jumpToPage(_page);
+    }
+    _scheduleAdvance();
+  }
+
   @override
   void dispose() {
     _autoAdvance?.cancel();

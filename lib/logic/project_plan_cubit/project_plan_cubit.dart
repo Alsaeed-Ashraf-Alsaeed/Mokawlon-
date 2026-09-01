@@ -198,6 +198,14 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       acceptedByContractor:
           structureChanged ? false : existing.acceptedByContractor,
       acceptedAt: structureChanged ? '' : existing.acceptedAt,
+      // Carried verbatim: `toJson` writes these three and the save is a merge,
+      // so defaulting them here silently un-rated a finished project on any
+      // later edit — the one-time rating prompt came back (and a second submit
+      // then failed on the server-side dedupe), and a completed job could be
+      // recorded into the contractor's public count a second time.
+      ratedByCustomer: existing?.ratedByCustomer ?? false,
+      ratedByContractor: existing?.ratedByContractor ?? false,
+      jobRecorded: existing?.jobRecorded ?? false,
       createdAt: existing?.createdAt ?? '',
       updatedAt: existing?.updatedAt ?? '',
     );

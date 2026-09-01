@@ -349,20 +349,9 @@ class SponsoredAd {
 
   /// The numeric price, or `null` when the field holds no usable number.
   ///
-  /// Byte for byte the behaviour of [GoodPrice.numericPrice]: digits are pulled
-  /// out of whatever is there, so "5,000 ريال" reads as 5000 and "حسب الطلب"
-  /// reads as `null`.
-  num? get numericPrice {
-    final String raw = price.trim();
-    if (raw.isEmpty) return null;
-
-    final String digits = raw.replaceAll(RegExp(r'[^0-9.]'), '');
-    if (digits.isEmpty) return null;
-
-    final num? parsed = num.tryParse(digits);
-    if (parsed == null || !parsed.isFinite || parsed <= 0) return null;
-    return parsed;
-  }
+  /// Byte for byte the behaviour of [GoodPrice.numericPrice] — both delegate
+  /// to [parseLoosePrice], so the two marketplaces cannot drift apart.
+  num? get numericPrice => parseLoosePrice(price);
 
   bool get hasPrice => price.trim().isNotEmpty;
 
