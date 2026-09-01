@@ -91,12 +91,38 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   void onDismissed(NotificationModel notification) {
-    // Not awaited on purpose: `Dismissible` needs the row gone from the list in
-    // this same frame, and the cubit removes it before its first `await`.
-    // A failed delete puts the row back and emits a failure state, which the
-    // listener below turns into a toast.
-    notificationsCubit.dismiss(notification);
-    showDoneToast('تم حذف الإشعار', context);
+    // The row leaves the list this same frame — `Dismissible` requires it —
+    // but the server is not told yet. The snackbar holds a 4-second undo
+    // window: a swipe on a touch list is too easy to do by accident to make
+    // instantly permanent, and a deleted notification takes its deep link
+    // with it. Only when the snackbar closes un-actioned does the delete go
+    // out; a failed delete puts the row back and surfaces, as before.
+    final int index = notificationsCubit.removeLocally(notification);
+    if (index == -1) return;
+
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger
+        .showSnackBar(
+          SnackBar(
+            content: const Text('تم حذف الإشعار', textAlign: TextAlign.right),
+            duration: const Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: 'تراجع',
+              onPressed: () =>
+                  notificationsCubit.restoreLocally(index, notification),
+            ),
+          ),
+        )
+        .closed
+        .then((SnackBarClosedReason reason) {
+      if (reason != SnackBarClosedReason.action) {
+        // The cubit outlives this page, so the delete lands even when the
+        // user has already navigated away.
+        notificationsCubit.deleteFromServer(notification, restoreIndex: index);
+      }
+    });
   }
 
   /// Marks the entry read, then follows its deep link when it has one.

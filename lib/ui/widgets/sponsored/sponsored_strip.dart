@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,6 +10,7 @@ import '../../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/sponsored_ad_page.dart';
+import '../home/animations.dart';
 import 'sponsored_card.dart';
 
 /// الإعلانات الممولة, across the top of the home screen.
@@ -68,10 +71,58 @@ class _StripState extends State<_Strip> {
   late final PageController _controller = PageController();
   int _page = 0;
 
+  /// Advances the pager on its own every few seconds.
+  ///
+  /// A paged strip that never moves shows most users exactly one ad: the dots
+  /// say more exist, but a reader scanning down the home page has no reason to
+  /// stop and swipe sideways. Rotation is what makes the second and third
+  /// placement worth publishing at all.
+  ///
+  /// Restarted on *every* page change — including manual swipes, so a user
+  /// reading an ad is not yanked off it mid-sentence four seconds after they
+  /// arrived. Suspended entirely when the platform asks for reduced motion.
+  Timer? _autoAdvance;
+
+  static const Duration _dwell = Duration(seconds: 6);
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleAdvance();
+  }
+
   @override
   void dispose() {
+    _autoAdvance?.cancel();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _scheduleAdvance() {
+    _autoAdvance?.cancel();
+    if (widget.ads.length < 2) return;
+    _autoAdvance = Timer(_dwell, () {
+      if (!mounted || !_controller.hasClients) return;
+      if (reduceMotion(context)) {
+        // Re-checked per tick rather than once: the setting can change while
+        // the home page is alive.
+        _scheduleAdvance();
+        return;
+      }
+      final int next = (_page + 1) % widget.ads.length;
+      // Wrapping back to the first card jumps rather than animating in
+      // reverse past every card in between.
+      if (next == 0) {
+        _controller.jumpToPage(0);
+      } else {
+        _controller.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      // `onPageChanged` fires from either path and schedules the next dwell.
+    });
   }
 
   void _open(BuildContext context, SponsoredAd ad) {
@@ -111,7 +162,10 @@ class _StripState extends State<_Strip> {
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.ads.length,
-            onPageChanged: (int page) => setState(() => _page = page),
+            onPageChanged: (int page) {
+              setState(() => _page = page);
+              _scheduleAdvance();
+            },
             itemBuilder: (BuildContext context, int index) => Padding(
               // A slim gutter rather than the page margin the rows below use:
               // there is exactly one ad on screen at a time and it is the

@@ -419,21 +419,53 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// `BlocBuilder` no longer contains the dismissed row - a `Dismissible` that
   /// is still in the tree on the next frame throws.
   Future<void> dismiss(NotificationModel notification) async {
-    if (phone.isEmpty) return;
+    final int index = removeLocally(notification);
+    if (index == -1) return;
+    await deleteFromServer(notification, restoreIndex: index);
+  }
 
+  /// Takes one notification out of the in-memory list and re-emits.
+  ///
+  /// The server is not told. This is the first half of swipe-to-dismiss-with-
+  /// undo: the row disappears immediately (a `Dismissible` still in the tree
+  /// on the next frame throws), the page holds an undo window open, and only
+  /// when that lapses does [deleteFromServer] make it permanent. Undo is then
+  /// [restoreLocally] — pure list surgery, nothing to roll back on the wire.
+  ///
+  /// Returns the index the row held, or -1 when it was not in the list.
+  int removeLocally(NotificationModel notification) {
+    if (phone.isEmpty) return -1;
     final int index = notifications
         .indexWhere((NotificationModel n) => n.id == notification.id);
-    if (index == -1) return;
-
-    final NotificationModel removed = notifications.removeAt(index);
+    if (index == -1) return -1;
+    notifications.removeAt(index);
     _emitLoaded();
+    return index;
+  }
 
+  /// Puts an un-dismissed notification back where it was.
+  void restoreLocally(int index, NotificationModel notification) {
+    // Guarded against a double-restore (an undo racing the snackbar's own
+    // timeout) putting the same row in the list twice.
+    if (notifications.any((NotificationModel n) => n.id == notification.id)) {
+      return;
+    }
+    notifications.insert(index.clamp(0, notifications.length), notification);
+    _emitLoaded();
+  }
+
+  /// Makes a dismissal permanent. On failure the row comes back and the
+  /// failure surfaces, exactly as the un-undoable dismiss always behaved.
+  Future<void> deleteFromServer(
+    NotificationModel notification, {
+    required int restoreIndex,
+  }) async {
+    if (phone.isEmpty) return;
     try {
-      await notificationsFirestore.delete(phone: phone, id: removed.id);
+      await notificationsFirestore.delete(phone: phone, id: notification.id);
     } catch (e, s) {
       _logError('dismiss', e, s);
-      notifications.insert(index.clamp(0, notifications.length), removed);
-      _emitLoaded();
+      restoreLocally(restoreIndex, notification);
       _safeEmit(NotificationsActionFailureState(
         operation: 'dismiss',
         error: _describeError(e),
