@@ -858,26 +858,49 @@ class UsersFirestore {
     }).toList());
   }
 
-  /// Opens or closes one asked service.
+  /// Moves one asked service to [status].
   ///
-  /// Written with `merge: true` so a legacy document that has never carried the
-  /// field gains it without any of its other fields being wiped — a plain
-  /// `set` would replace the whole document, and `update` would throw on a
-  /// document that somehow no longer exists.
+  /// `status` and `isOpen` are written together, always: `status` is what this
+  /// build renders, `isOpen` is what every older build and both feed filters
+  /// read, and two writes that could land separately would let the same
+  /// document say "قيد التنفيذ" on one phone and "مفتوح" on another.
+  ///
+  /// Written with `merge: true` so a legacy document that has never carried
+  /// either field gains them without any of its other fields being wiped — a
+  /// plain `set` would replace the whole document, and `update` would throw on
+  /// a document that somehow no longer exists.
   ///
   /// Failures propagate: the caller must not report success before the write
   /// lands.
+  Future<void> setAskedServiceStatus({
+    required String phone,
+    required String date,
+    required AskedServiceStatus status,
+    String completedAt = '',
+  }) async {
+    await dB.collection('users').doc(phone).collection('askedServices').doc(date).set(
+      <String, dynamic>{
+        'status': status.name,
+        'isOpen': status == AskedServiceStatus.open,
+        // Only ever added, never blanked: reopening a project must not erase
+        // the record of when it was once finished.
+        if (completedAt.isNotEmpty) 'completedAt': completedAt,
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// The legacy مفتوح/مغلق toggle, expressed in lifecycle terms.
   Future<void> setAskedServiceOpen({
     required String phone,
     required String date,
     required bool isOpen,
-  }) async {
-    await dB
-        .collection('users')
-        .doc(phone)
-        .collection('askedServices')
-        .doc(date)
-        .set(<String, dynamic>{'isOpen': isOpen}, SetOptions(merge: true));
+  }) {
+    return setAskedServiceStatus(
+      phone: phone,
+      date: date,
+      status: isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed,
+    );
   }
 
   /// Counts one more view on a request.
@@ -928,10 +951,33 @@ class UsersFirestore {
         _applications(customerPhone, serviceDate)
             .doc(application.contractorPhone);
 
-    final bool isNew = !(await applicationRef.get()).exists;
+    final DocumentSnapshot<Map<String, dynamic>> existing =
+        await applicationRef.get();
+    final bool isNew = !existing.exists;
+
+    final Map<String, dynamic> payload = application.toJson();
+    if (!isNew) {
+      // A re-file is the contractor editing their words and their numbers. It
+      // is NOT them rescheduling the site visit, and it is NOT them undoing a
+      // decision the customer already made — yet the fresh model serialises
+      // both at their defaults, and merging those over the stored document
+      // did exactly that: a confirmed visit blanked, and an *approved* offer
+      // silently reset to pending, which `onApplicationApproved` then read as
+      // a withdrawal and answered by deleting the customer's hire record (and
+      // with it their right to review). The arranged visit always survives an
+      // edit; an approval always survives an edit; a withdrawn offer being
+      // re-filed genuinely is a fresh pending offer, so that one does reset.
+      payload.remove('visitAt');
+      payload.remove('visitStatus');
+      payload.remove('visitProposedBy');
+      if (existing.data()?['status'] ==
+          ServiceApplicationStatus.approved.name) {
+        payload.remove('status');
+      }
+    }
 
     final WriteBatch batch = dB.batch();
-    batch.set(applicationRef, application.toJson(), SetOptions(merge: true));
+    batch.set(applicationRef, payload, SetOptions(merge: true));
     if (isNew) {
       batch.set(
         dB
@@ -1061,6 +1107,55 @@ class UsersFirestore {
       <String, dynamic>{'status': status.name},
       SetOptions(merge: true),
     );
+  }
+
+  /// The hire, as one atomic write: the chosen offer goes `approved`, every
+  /// other live offer goes `rejected`, and the request itself moves to
+  /// [AskedServiceStatus.inProgress] and stops taking new offers.
+  ///
+  /// One `WriteBatch`, deliberately. These are not three decisions, they are
+  /// three spellings of the same decision — and when they were three separate
+  /// writes the app shipped every combination of them landing without the
+  /// others: a hired contractor on a request still advertised as open, rivals
+  /// waiting forever on offers that had already lost, and (on a crash between
+  /// writes) an approval nobody else could see. A batch is all-or-nothing, so
+  /// none of those states can exist again.
+  Future<void> approveApplication({
+    required String customerPhone,
+    required String serviceDate,
+    required String contractorPhone,
+    required List<String> rejectedContractorPhones,
+  }) async {
+    final CollectionReference<Map<String, dynamic>> applications =
+        _applications(customerPhone, serviceDate);
+
+    final WriteBatch batch = dB.batch();
+    batch.set(
+      applications.doc(contractorPhone),
+      <String, dynamic>{'status': ServiceApplicationStatus.approved.name},
+      SetOptions(merge: true),
+    );
+    for (final String rival in rejectedContractorPhones) {
+      if (rival == contractorPhone || rival.isEmpty) continue;
+      batch.set(
+        applications.doc(rival),
+        <String, dynamic>{'status': ServiceApplicationStatus.rejected.name},
+        SetOptions(merge: true),
+      );
+    }
+    batch.set(
+      dB
+          .collection('users')
+          .doc(customerPhone)
+          .collection('askedServices')
+          .doc(serviceDate),
+      <String, dynamic>{
+        'status': AskedServiceStatus.inProgress.name,
+        'isOpen': false,
+      },
+      SetOptions(merge: true),
+    );
+    await batch.commit();
   }
 
   CollectionReference<Map<String, dynamic>> _hires(String customerPhone) =>

@@ -26,6 +26,60 @@ enum AskedServiceFilter {
   }
 }
 
+/// Where a request stands in its life: published, being worked, finished, or
+/// taken off the market.
+///
+/// Persisted by `.name`, not by index, so reordering can never relabel
+/// documents already written — the same rule every status enum in this app
+/// follows.
+///
+/// The request used to carry only the [AskedService.isOpen] boolean, which
+/// could say "accepting offers" and "not accepting offers" and nothing else.
+/// The two states that actually matter to the sequence — somebody is hired and
+/// working, and the work is finished — were unsayable, so a project's card
+/// looked identical the day it was posted and the day it was built.
+///
+/// * [open] — accepting offers. What every request starts as.
+/// * [inProgress] — the customer accepted an offer. Set by the approval write
+///   itself, never by hand, and it closes the request to new offers.
+/// * [completed] — the customer confirmed the work is done ("تم إنجاز
+///   المشروع"), or every stage of the payment plan was paid. This is the state
+///   that feeds the contractor's completed-jobs count and unlocks the rating
+///   prompt.
+/// * [closed] — the owner took the request down without hiring through the app
+///   ("تم العثور على مقاول"). Reopenable, exactly as before.
+enum AskedServiceStatus {
+  open,
+  inProgress,
+  completed,
+  closed;
+
+  String get label {
+    switch (this) {
+      case AskedServiceStatus.open:
+        return 'مفتوح';
+      case AskedServiceStatus.inProgress:
+        return 'قيد التنفيذ';
+      case AskedServiceStatus.completed:
+        return 'مكتمل';
+      case AskedServiceStatus.closed:
+        return 'مغلق';
+    }
+  }
+}
+
+AskedServiceStatus _statusFrom(dynamic value, {required bool isOpen}) {
+  final String raw = value is String ? value.trim() : '';
+  for (final AskedServiceStatus status in AskedServiceStatus.values) {
+    if (status.name == raw) return status;
+  }
+  // No status field — every document written before the lifecycle existed —
+  // or an unrecognised one from a newer build: fall back to what the boolean
+  // has always meant, so the production backlog keeps reading exactly as it
+  // did.
+  return isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed;
+}
+
 /// How many site photos one request may carry.
 ///
 /// Six is what the detail page's gallery lays out without becoming a scroll of
@@ -37,17 +91,34 @@ const int kMaxRequestImages = 6;
 class AskedService {
   String customerName, customerImageUrl, customerPhone, serviceDetails, date,location;
 
+  /// Where this request stands. See [AskedServiceStatus].
+  ///
+  /// Documents written before the lifecycle existed have no `status` field and
+  /// derive it from [isOpen], so the whole back catalogue keeps reading as it
+  /// always did.
+  AskedServiceStatus status;
+
+  /// When the customer confirmed the work was done, as the ISO-ish timestamp
+  /// string the rest of this app stores dates in. Empty until [status] is
+  /// [AskedServiceStatus.completed].
+  String completedAt;
+
   /// Whether the request is still accepting contractors.
   ///
-  /// The owner of the request closes it once they have hired somebody
-  /// ("تم العثور على مقاول") so contractors stop calling them, and can reopen it
-  /// again later.
-  ///
-  /// Defaults to `true` when the field is absent. Every `askedServices`
-  /// document written before this feature shipped has no `isOpen` key at all,
-  /// and those requests must keep reading as open rather than silently
-  /// disappearing from the list.
-  bool isOpen;
+  /// Now derived from [status]: only an [AskedServiceStatus.open] request takes
+  /// offers — an in-progress or completed project is not on the market any more
+  /// than a closed one. Kept as a property (with a setter) because the open /
+  /// closed vocabulary is what the feed filters, the cards and every older
+  /// document speak.
+  bool get isOpen => status == AskedServiceStatus.open;
+
+  /// Flipping the boolean is the legacy مفتوح/مغلق toggle: reopening makes the
+  /// request [AskedServiceStatus.open], closing makes it
+  /// [AskedServiceStatus.closed]. Lifecycle transitions (hired, finished) set
+  /// [status] directly and never come through here.
+  set isOpen(bool value) {
+    status = value ? AskedServiceStatus.open : AskedServiceStatus.closed;
+  }
 
   /// How many contractors have applied.
   ///
@@ -145,7 +216,9 @@ class AskedService {
     required this.serviceDetails,
     required this.date,
     required this.location,
-    this.isOpen = true,
+    bool isOpen = true,
+    AskedServiceStatus? status,
+    this.completedAt = '',
     this.applicationsCount = 0,
     this.views = 0,
     List<String>? services,
@@ -153,7 +226,9 @@ class AskedService {
     this.budgetMax = 0,
     List<String>? images,
     List<String>? inspirationImages,
-  })  : services = services ?? <String>[],
+  })  : status = status ??
+            (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
+        services = services ?? <String>[],
         // Capped in the constructor rather than only at the picker, so no
         // construction path — an edit, a test, a legacy document — can produce
         // a request carrying more photos than the UI is built to lay out.
@@ -166,6 +241,9 @@ class AskedService {
         inspirationImages = <String>[
           ...(inspirationImages ?? const <String>[]).take(kMaxRequestImages),
         ];
+
+  bool get isInProgress => status == AskedServiceStatus.inProgress;
+  bool get isCompleted => status == AskedServiceStatus.completed;
 
   /// Whether there is anything to show in the gallery.
   bool get hasImages => images.isNotEmpty;
@@ -243,7 +321,12 @@ class AskedService {
       'serviceDetails': serviceDetails,
       'date': date,
       'location': location,
+      // Both spellings of the same fact go on the wire: `status` is what this
+      // build reads, `isOpen` is what every build before the lifecycle — and
+      // every feed filter — reads. Written together so they cannot disagree.
       'isOpen': isOpen,
+      'status': status.name,
+      'completedAt': completedAt,
       'applicationsCount': applicationsCount,
       'views': views,
       'services': services,
@@ -264,6 +347,11 @@ class AskedService {
       location: asNonEmptyString(e['location'], fallback: 'الرياض'),
       // Absent field => open. See [isOpen].
       isOpen: asBool(e['isOpen'], fallback: true),
+      // Absent on every document written before the lifecycle: derived from
+      // the boolean above inside `_statusFrom`.
+      status: _statusFrom(e['status'],
+          isOpen: asBool(e['isOpen'], fallback: true)),
+      completedAt: asString(e['completedAt']),
       applicationsCount: asNum(e['applicationsCount']).toInt(),
       views: asNum(e['views']).toInt(),
       // Anything that is not a non-empty string is dropped rather than
