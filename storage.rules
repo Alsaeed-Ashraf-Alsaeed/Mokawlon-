@@ -53,7 +53,14 @@ service firebase.storage {
     // download URL carries a token that works regardless of what is written
     // here, so persisting one would hand out exactly the access this denies.
     match /verificationDocs/{contractorPhone}/{objectId} {
-      allow read: if false;
+      // The two moderators, and nobody else. The in-app triage screen has to
+      // show the document a decision is being made about; the list mirrors
+      // `Moderators.phones` in `lib/data.dart` and `isModerator()` in the
+      // Firestore rules — KEEP THE THREE IN SYNC. Everyone else stays denied:
+      // these are the contractor's business identity papers, and object names
+      // are enumerable by anyone who can list a bucket.
+      allow read: if request.auth != null
+                  && request.auth.uid in ['+966559020008', '+966539783865'];
 
       allow write: if request.resource == null
                    || (request.resource.size < 8 * 1024 * 1024

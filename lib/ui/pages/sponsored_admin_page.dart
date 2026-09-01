@@ -227,7 +227,9 @@ class _SponsoredAdminPageState extends State<SponsoredAdminPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'إدارة الإعلانات', showBack: false),
+      // Pushed from the admin hub now, not mounted as a tab root — so the
+      // default back button is the way home.
+      appBar: AppTheme.appBar(context, 'إدارة الإعلانات'),
       body: SafeArea(
         child: BlocBuilder<SponsoredCubit, SponsoredStates>(
           buildWhen: (SponsoredStates previous, SponsoredStates current) =>

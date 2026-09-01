@@ -1035,6 +1035,101 @@ exports.onVerificationRequestCreated = onDocumentWritten(
   },
 );
 
+/// A moderator's verdict on a verification request -> the contractor's badge.
+///
+/// The in-app triage screen writes its decision onto the *request* document
+/// (`status` + `decidedBy`), because that is the only thing the rules let a
+/// moderator's client touch — `verificationStatus` on `users/{phone}` is
+/// server-owned, and it has to stay that way or the badge stops meaning
+/// anything. This function is the bridge: it sees the moderator's write and
+/// applies the outcome through the Admin SDK, exactly as a human editing the
+/// console used to, plus the notification that human always forgot.
+///
+/// ## Guards
+///
+/// * `decidedBy` must be present — the automatic path in
+///   `onVerificationRequestCreated` mirrors its own decisions onto the request
+///   too, and those must not come back through here.
+/// * `decidedBy` must be a moderator. The rules already refuse the write from
+///   anyone else, but rules can be redeployed wrong and this function is the
+///   last line in front of the trust badge.
+/// * The status must actually have changed, which also makes an Eventarc
+///   redelivery of the same event harmless to the user document (idempotent
+///   merge) — and the deterministic notification id absorbs the second push.
+exports.onVerificationRequestDecided = onDocumentWritten(
+  {
+    document: 'verificationRequests/{contractorPhone}',
+    region: TRIGGER_REGION,
+  },
+  async (event) => {
+    const beforeSnap = event.data && event.data.before;
+    const afterSnap = event.data && event.data.after;
+    if (!afterSnap || !afterSnap.exists) return; // withdrawn
+    const after = afterSnap.data() || {};
+    const before = beforeSnap && beforeSnap.exists ? beforeSnap.data() || {} : {};
+
+    const phone = event.params.contractorPhone;
+    const decidedBy = typeof after.decidedBy === 'string' ? after.decidedBy : '';
+    const status = after.status;
+
+    if (!decidedBy) return; // an automatic decision, already applied
+    if (status !== 'verified' && status !== 'rejected') return;
+    if (before.status === status && before.decidedBy === decidedBy) return;
+
+    if (!MODERATOR_PHONES.includes(decidedBy)) {
+      console.error('onVerificationRequestDecided: decidedBy is not a moderator',
+        {phone, decidedBy});
+      return;
+    }
+
+    const note = typeof after.note === 'string' && after.note.trim()
+      ? after.note.trim()
+      : (status === 'verified'
+        ? 'تم توثيق حسابك بعد المراجعة'
+        : 'لم يتم قبول طلب التوثيق بعد المراجعة');
+
+    const userRef = db.collection('users').doc(phone);
+    const userSnap = await userRef.get();
+    if (!userSnap.exists) {
+      console.warn('onVerificationRequestDecided: no such user', {phone});
+      return;
+    }
+
+    await userRef.set({
+      verificationStatus: status,
+      verificationNote: note,
+      verifiedAt: status === 'verified' ? new Date().toISOString() : '',
+    }, {merge: true});
+
+    // Deterministic id: one decision, one inbox row, however many times the
+    // event is delivered. `create()` refuses the replay outright.
+    const decidedAt = typeof after.decidedAt === 'string' ? after.decidedAt : '';
+    const inboxRef = userRef.collection('notifications')
+      .doc(`verifDecision|${phone}|${decidedAt || status}`);
+    try {
+      await inboxRef.create({
+        type: 'system',
+        title: status === 'verified'
+          ? 'تم توثيق حسابك'
+          : 'لم يتم قبول طلب التوثيق',
+        body: note,
+        read: false,
+        // A Timestamp, never an ISO string — see onVerificationRequestCreated.
+        createdAt: FieldValue.serverTimestamp(),
+        targetType: 'worker',
+        targetId: phone,
+      });
+    } catch (err) {
+      if (err.code !== 6) { // ALREADY_EXISTS is the absorbed replay
+        console.error('onVerificationRequestDecided: notification failed',
+          {phone, detail: err.message});
+      }
+    }
+
+    console.log('onVerificationRequestDecided', {phone, status, decidedBy});
+  },
+);
+
 /// A new project -> an inbox row for every contractor whose trades match it.
 ///
 /// This is what makes the trade categories on a project worth collecting. A
@@ -2073,6 +2168,8 @@ const ACCOUNT_SUBCOLLECTIONS = [
   'blocked',
   'saved',
   'savedGoods',
+  // The saved-projects mirror — the contractor's bookmarked requests.
+  'savedRequests',
   'ideabooks',
   'hires',
   'reviews',

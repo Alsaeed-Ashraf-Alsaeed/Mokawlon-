@@ -116,6 +116,15 @@ class VerificationRequest {
     required this.documentNumber,
     required this.submittedAt,
     this.documentPath = '',
+    this.status = 'pending',
+    this.note = '',
+    this.documentScanned = false,
+    this.documentMatches,
+    this.documentScanNote = '',
+    this.registryOutcome = '',
+    this.registryName = '',
+    this.decidedBy = '',
+    this.decidedAt = '',
   });
 
   final String contractorPhone;
@@ -139,6 +148,37 @@ class VerificationRequest {
   /// the scan can only ever reject, never approve.
   final String documentPath;
 
+  // ------------------------------------------------------------- triage state
+  //
+  // Read-only mirrors written by `onVerificationRequestCreated` (and, for the
+  // decision fields, by the moderator triage screen). None of them go through
+  // [toJson] — that stays exactly the submission shape the create rule
+  // validates.
+
+  /// `pending` / `verified` / `rejected`, as the trigger mirrored it.
+  final String status;
+
+  /// What the contractor was told about the current state.
+  final String note;
+
+  /// Whether OCR ran on the attached document, and whether the number the
+  /// contractor typed appears in it. [documentMatches] is `null` when the scan
+  /// never ran or failed — unknown, not "no".
+  final bool documentScanned;
+  final bool? documentMatches;
+  final String documentScanNote;
+
+  /// What the Wathq registry said, verbatim from the trigger's mirror.
+  final String registryOutcome;
+  final String registryName;
+
+  /// The moderator who decided, and when — empty for automatic decisions.
+  final String decidedBy;
+  final String decidedAt;
+
+  bool get isPendingTriage => verificationStatusFrom(status) ==
+      VerificationStatus.pending;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'contractorPhone': contractorPhone,
         'contractorName': contractorName,
@@ -159,6 +199,17 @@ class VerificationRequest {
       documentNumber: asString(json['documentNumber']),
       submittedAt: asString(json['submittedAt']),
       documentPath: asString(json['documentPath']),
+      status: asString(json['status'], fallback: 'pending'),
+      note: asString(json['note']),
+      documentScanned: json['documentScanned'] == true,
+      documentMatches: json['documentMatches'] is bool
+          ? json['documentMatches'] as bool
+          : null,
+      documentScanNote: asString(json['documentScanNote']),
+      registryOutcome: asString(json['registryOutcome']),
+      registryName: asString(json['registryName']),
+      decidedBy: asString(json['decidedBy']),
+      decidedAt: asString(json['decidedAt']),
     );
   }
 }

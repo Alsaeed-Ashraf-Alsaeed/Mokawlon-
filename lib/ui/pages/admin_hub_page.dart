@@ -1,0 +1,131 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../styles/app_theme.dart';
+import 'reports_admin_page.dart';
+import 'sponsored_admin_page.dart';
+import 'verification_admin_page.dart';
+
+/// The الإدارة tab: one place holding every moderation queue.
+///
+/// The tab used to *be* the sponsored-ads queue, because that was the only
+/// queue with a screen. Reports and verification escalations existed as
+/// collections a moderator could reach only through the Firebase console —
+/// which in practice meant the App-Store-facing commitment ("reported content
+/// handled within 24 hours") and the "final approval is a human act" half of
+/// verification both depended on somebody remembering to open a website.
+///
+/// A hub of three doors rather than three tabs inside the tab: each queue is a
+/// full screen with its own filters and refresh, and nesting them would bury
+/// the two new ones behind the one that already worked.
+class AdminHubPage extends StatelessWidget {
+  const AdminHubPage({super.key});
+
+  void _push(BuildContext context, Widget page) {
+    // The queues live under the hub's providers: the sponsored queue needs its
+    // cubit, and the reports queue resolves accounts through the users cubit.
+    final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    final UsersCubit users = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: page,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'الإدارة', showBack: false),
+      body: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.all(16.r),
+          children: <Widget>[
+            _door(
+              context,
+              icon: Icons.campaign_outlined,
+              title: 'الإعلانات الممولة',
+              subtitle: 'مراجعة واعتماد الإعلانات قبل ظهورها',
+              page: const SponsoredAdminPage(),
+            ),
+            _door(
+              context,
+              icon: Icons.flag_outlined,
+              title: 'البلاغات',
+              subtitle: 'بلاغات المستخدمين عن المحتوى المخالف',
+              page: const ReportsAdminPage(),
+            ),
+            _door(
+              context,
+              icon: Icons.verified_user_outlined,
+              title: 'طلبات التوثيق',
+              subtitle: 'الطلبات التي تحتاج مراجعة بشرية',
+              page: const VerificationAdminPage(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _door(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Widget page,
+  }) {
+    return Container(
+      margin: EdgeInsets.only(bottom: 12.h),
+      decoration: AppTheme.cardDecoration,
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _push(context, page),
+          child: Padding(
+            padding: EdgeInsets.all(16.r),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 44.r,
+                  height: 44.r,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppTheme.tint,
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                  child: Icon(icon, size: 22.r, color: AppTheme.accent),
+                ),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(title,
+                          style: AppTheme.title.copyWith(fontSize: 14.r)),
+                      SizedBox(height: 3.h),
+                      Text(subtitle,
+                          style: AppTheme.caption, textAlign: TextAlign.right),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_left, size: 22.r, color: AppTheme.accent),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

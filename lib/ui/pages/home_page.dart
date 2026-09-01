@@ -19,7 +19,7 @@ import 'package:real_state/data.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/shared.dart';
-import 'package:real_state/ui/pages/sponsored_admin_page.dart';
+import 'package:real_state/ui/pages/admin_hub_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 
 /// The app shell: a bottom-navigation host around the home feed, the browse
@@ -191,7 +191,7 @@ class _HomePageState extends State<HomePage>
           label: 'الإدارة',
           icon: Icons.shield_outlined,
           selectedIcon: Icons.shield,
-          builder: (context) => const SponsoredAdminPage(),
+          builder: (context) => const AdminHubPage(),
         ),
     ];
 

@@ -121,6 +121,40 @@ extension ReportedContentKindLabel on ReportedContentKind {
   }
 }
 
+/// Where a report stands in triage. Persisted by `.name`; unknown values read
+/// as [pending] so a newer build's state can never hide a report from an older
+/// moderator build.
+enum ReportStatus {
+  /// Filed and unread by a moderator.
+  pending,
+
+  /// A moderator acted on it — removed the content, blocked the account, or
+  /// otherwise dealt with what was reported.
+  resolved,
+
+  /// A moderator looked and found nothing to act on.
+  dismissed;
+
+  String get label {
+    switch (this) {
+      case ReportStatus.pending:
+        return 'بانتظار المراجعة';
+      case ReportStatus.resolved:
+        return 'تمت المعالجة';
+      case ReportStatus.dismissed:
+        return 'لا يستدعي إجراء';
+    }
+  }
+}
+
+ReportStatus reportStatusFrom(dynamic value) {
+  final String raw = value is String ? value.trim() : '';
+  for (final ReportStatus status in ReportStatus.values) {
+    if (status.name == raw) return status;
+  }
+  return ReportStatus.pending;
+}
+
 class ContentReport {
   ContentReport({
     required this.reporterPhone,
@@ -132,6 +166,10 @@ class ContentReport {
     required this.contentSummary,
     required this.createdAt,
     this.status = 'pending',
+    this.id = '',
+    this.resolvedBy = '',
+    this.resolvedAt = '',
+    this.resolutionNote = '',
   });
 
   /// Who filed it. Empty for a guest — guests can browse, so they can report.
@@ -158,9 +196,22 @@ class ContentReport {
 
   final DateTime createdAt;
 
-  /// `pending` until a moderator resolves it. Nothing in the app writes any
-  /// other value yet; it exists so triage has somewhere to record a decision.
+  /// `pending` until a moderator resolves it — see [ReportStatus]. Kept as the
+  /// raw string on this write model so [toJson] stays exactly the shape the
+  /// create rule validates.
   final String status;
+
+  /// Document id, when this was read back from the collection. Empty on a
+  /// report being filed — Firestore assigns the id at `add()`.
+  final String id;
+
+  /// Triage record: which moderator closed it, when, and what they did.
+  /// All empty while [status] is `pending`.
+  final String resolvedBy;
+  final String resolvedAt;
+  final String resolutionNote;
+
+  ReportStatus get triageStatus => reportStatusFrom(status);
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'reporterPhone': reporterPhone,
@@ -173,4 +224,43 @@ class ContentReport {
         'createdAt': createdAt.toIso8601String(),
         'status': status,
       };
+
+  /// Tolerant of missing and wrong-typed fields, like every read model here —
+  /// one malformed report must never take down the whole queue.
+  factory ContentReport.fromJson(Map<String, dynamic> json, {String id = ''}) {
+    ReportedContentKind kindFrom(dynamic value) {
+      final String raw = value is String ? value.trim() : '';
+      for (final ReportedContentKind kind in ReportedContentKind.values) {
+        if (kind.name == raw) return kind;
+      }
+      return ReportedContentKind.profile;
+    }
+
+    ReportReason reasonFrom(dynamic value) {
+      final String raw = value is String ? value.trim() : '';
+      for (final ReportReason reason in ReportReason.values) {
+        if (reason.name == raw) return reason;
+      }
+      return ReportReason.other;
+    }
+
+    String str(dynamic value) => value is String ? value : '';
+
+    return ContentReport(
+      id: id,
+      reporterPhone: str(json['reporterPhone']),
+      reportedPhone: str(json['reportedPhone']),
+      kind: kindFrom(json['kind']),
+      reason: reasonFrom(json['reason']),
+      details: str(json['details']),
+      contentId: str(json['contentId']),
+      contentSummary: str(json['contentSummary']),
+      createdAt:
+          DateTime.tryParse(str(json['createdAt'])) ?? DateTime(2000),
+      status: str(json['status']).isEmpty ? 'pending' : str(json['status']),
+      resolvedBy: str(json['resolvedBy']),
+      resolvedAt: str(json['resolvedAt']),
+      resolutionNote: str(json['resolutionNote']),
+    );
+  }
 }

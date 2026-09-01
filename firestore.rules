@@ -365,6 +365,15 @@ service cloud.firestore {
         allow delete: if true;
       }
 
+      // The projects shortlist — a contractor bookmarking a request to quote
+      // later. Keyed by 'customerPhone|date' for the same reason the listings
+      // one is, and it carries nothing but a timestamp for the same reason.
+      match /savedRequests/{itemId} {
+        allow read: if true;
+        allow create, update: if sizeOk();
+        allow delete: if true;
+      }
+
       // ---------------------------------------------------- دفاتر الأفكار
       //
       // One user's saved inspiration photos. Unlike the two shortlists above,
@@ -420,10 +429,18 @@ service cloud.firestore {
         // separate field on purpose: they say the opposite of what `images`
         // says — the target rather than the site — and merging them would give
         // a contractor a gallery they cannot read.
+        // `isUrgent` is the customer's own claim of urgency and `locationUrl`
+        // a maps link to the site. Both optional; the client additionally
+        // refuses any `locationUrl` that is not a known maps host before it
+        // renders one — see `AskedService.mapsUrlOrEmpty` — because this
+        // document is writable by anyone and the field is a link other
+        // people's screens offer to open.
         allow create: if sizeOk()
                       && isString('serviceDetails', 4000)
                       && isString('customerName', 120)
                       && isString('location', 60)
+                      && isBool('isUrgent')
+                      && isString('locationUrl', 500)
                       && isBoundedList('services', 5)
                       && isBoundedList('images', 6)
                       && isBoundedList('inspirationImages', 6)
@@ -436,6 +453,8 @@ service cloud.firestore {
         // checked, and the counters may only ever step forward by one.
         allow update: if sizeOk()
                       && isString('serviceDetails', 4000)
+                      && isBool('isUrgent')
+                      && isString('locationUrl', 500)
                       && isBoundedList('services', 5)
                       && isBoundedList('images', 6)
                       && isBoundedList('inspirationImages', 6)
@@ -784,7 +803,9 @@ service cloud.firestore {
     // their user document, which is public — a badge has to be public to be
     // worth anything — while the evidence behind it stays private.
     match /verificationRequests/{contractorPhone} {
-      allow read: if false;
+      // Moderators triage this queue in the app; to everyone else the
+      // collection stays invisible — these are business identity papers.
+      allow read: if isModerator();
 
       allow create, update: if sizeOk()
                             && looksLikePhone(contractorPhone)
@@ -801,12 +822,30 @@ service cloud.firestore {
                             // A client may only ever ask. The trigger decides.
                             && request.resource.data.status == 'pending';
 
+      // A moderator's verdict from the triage screen. Only the decision
+      // fields may move — the submission stays the contractor's own words —
+      // and the verdict is signed with the deciding moderator's uid, which is
+      // what `onVerificationRequestDecided` checks before it touches the
+      // contractor's badge. The badge itself (`verificationStatus` on the
+      // user document) stays server-owned; this write never reaches it.
+      allow update: if isModerator()
+                    && request.resource.data.status in
+                         ['verified', 'rejected']
+                    && request.resource.data.decidedBy == request.auth.uid
+                    && isString('note', 500)
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['status', 'decidedBy', 'decidedAt',
+                                   'note']);
+
       // Withdrawing a submission is the contractor's to make.
       allow delete: if true;
     }
 
     match /reports/{reportId} {
-      allow read: if false;
+      // Moderators work the queue in the app; reporters stay anonymous to
+      // everyone else, including the person they reported.
+      allow read: if isModerator();
 
       allow create: if sizeOk()
                     && looksLikePhone(request.resource.data.reportedPhone)
@@ -818,7 +857,21 @@ service cloud.firestore {
                     && isString('contentSummary', 1000)
                     && request.resource.data.status == 'pending';
 
-      allow update, delete: if false;
+      // Closing a report records who closed it and what they did — and never
+      // rewrites what the reporter said. Reopening (back to pending) is
+      // allowed; deleting is not, because a report that can vanish is a
+      // moderation log that cannot be audited.
+      allow update: if isModerator()
+                    && request.resource.data.status in
+                         ['pending', 'resolved', 'dismissed']
+                    && request.resource.data.resolvedBy == request.auth.uid
+                    && isString('resolutionNote', 300)
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['status', 'resolvedBy', 'resolvedAt',
+                                   'resolutionNote']);
+
+      allow delete: if false;
     }
 
     // ------------------------------------------------------------------ chats
