@@ -183,3 +183,25 @@ abstract class SavedGoods {
   static String idFor({required String ownerPhone, required String date}) =>
       '$ownerPhone|$date';
 }
+
+/// The projects this device has bookmarked — a contractor holding onto a
+/// request to quote tomorrow morning.
+///
+/// The missing third of this family: customers could save contractors, buyers
+/// could save listings, but the contractor scrolling the projects feed in the
+/// evening had no way to keep the two jobs worth pricing. Keyed exactly like
+/// the listings shortlist, and for the same reason — a request's date is only
+/// unique within its own customer's subcollection.
+final SavedIdStore savedRequestsStore = SavedIdStore(
+  prefsKey: 'savedRequests',
+  remoteCollection: 'savedRequests',
+);
+
+/// The projects shortlist, addressed the same way.
+abstract class SavedRequests {
+  static SavedIdStore get instance => savedRequestsStore;
+
+  /// The id a request is saved under.
+  static String idFor({required String customerPhone, required String date}) =>
+      '$customerPhone|$date';
+}

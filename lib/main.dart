@@ -79,6 +79,7 @@ void main() async {
   // the first list is built. Cheap — one SharedPreferences read.
   await SavedContractors.instance.load();
   await SavedGoods.instance.load();
+  await SavedRequests.instance.load();
   // The inbox filters on these as it maps documents to models, so they have to
   // be in memory before the first list is built — same constraint as the block
   // list, same one-read cost.
@@ -96,6 +97,7 @@ void main() async {
     unawaited(BlockedUsers.instance.syncFromServer(userPhone!));
     unawaited(SavedContractors.instance.syncFromServer(userPhone!));
     unawaited(SavedGoods.instance.syncFromServer(userPhone!));
+    unawaited(SavedRequests.instance.syncFromServer(userPhone!));
     unawaited(Ideabooks.instance.syncFromServer(userPhone!));
   }
 

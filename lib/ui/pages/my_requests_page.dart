@@ -85,6 +85,11 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
 
   AskedServiceFilter _filter = AskedServiceFilter.open;
 
+  /// Narrows the feed to requests flagged عاجل. Client-side over the loaded
+  /// pages, exactly like the search box and for the same read-budget reason —
+  /// and the auto-fill below keeps pulling pages while it starves the list.
+  bool _urgentOnly = false;
+
   /// Whether a contractor is looking at the requests matching their own trades
   /// rather than at everything posted in the Kingdom.
   ///
@@ -279,6 +284,11 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                   .where((AskedService r) => r.matchesQuery(_query))
                   .toList();
             }
+            if (_urgentOnly && !widget.onlyMine) {
+              requests = requests
+                  .where((AskedService r) => r.isUrgent && r.isOpen)
+                  .toList();
+            }
             _autoFillIfStarved(requests.length);
 
             final String? myPhone = _usersCubit.currentUserModel?.phone;
@@ -360,37 +370,84 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
       AskedServiceFilter.all: 'الكل',
     };
 
+    const Color urgentRed = Color(0xFFC62828);
+
     return SizedBox(
       height: 34.h,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: labels.entries.map((entry) {
-          final bool selected = entry.key == _filter;
-          return Padding(
-            padding: EdgeInsets.symmetric(horizontal: 5.w),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20.r),
-              onTap: _paginating ? null : () => _changeFilter(entry.key),
-              child: Container(
-                alignment: Alignment.center,
-                padding: EdgeInsets.symmetric(horizontal: 16.w),
-                decoration: BoxDecoration(
-                  color: selected ? MyStyles.c2 : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20.r),
-                  border: Border.all(color: MyStyles.c2),
+        children: <Widget>[
+          ...labels.entries.map((entry) {
+            final bool selected = entry.key == _filter;
+            return Padding(
+              padding: EdgeInsets.symmetric(horizontal: 5.w),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20.r),
+                onTap: _paginating ? null : () => _changeFilter(entry.key),
+                child: Container(
+                  alignment: Alignment.center,
+                  padding: EdgeInsets.symmetric(horizontal: 16.w),
+                  decoration: BoxDecoration(
+                    color: selected ? MyStyles.c2 : Colors.transparent,
+                    borderRadius: BorderRadius.circular(20.r),
+                    border: Border.all(color: MyStyles.c2),
+                  ),
+                  child: Text(
+                    entry.value,
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      color: selected ? Colors.white : MyStyles.c2,
+                      fontWeight:
+                          selected ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
                 ),
-                child: Text(
-                  entry.value,
-                  style: TextStyle(
-                    fontSize: 13.r,
-                    color: selected ? Colors.white : MyStyles.c2,
-                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+              ),
+            );
+          }),
+          // العاجلة narrows *within* the status filter rather than replacing
+          // it, so it is a toggle beside the chips, not a fourth status. Only
+          // on the browse feed — your own posts need no urgency triage. Red,
+          // matching the card's عاجل chip.
+          if (!widget.onlyMine)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 5.w),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20.r),
+                onTap: () => setState(() => _urgentOnly = !_urgentOnly),
+                child: Container(
+                  alignment: Alignment.center,
+                  padding: EdgeInsets.symmetric(horizontal: 12.w),
+                  decoration: BoxDecoration(
+                    color: _urgentOnly ? urgentRed : Colors.transparent,
+                    borderRadius: BorderRadius.circular(20.r),
+                    border: Border.all(color: urgentRed),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.bolt,
+                        size: 14.r,
+                        color: _urgentOnly ? Colors.white : urgentRed,
+                      ),
+                      SizedBox(width: 3.w),
+                      Text(
+                        'العاجلة',
+                        style: TextStyle(
+                          fontSize: 13.r,
+                          color: _urgentOnly ? Colors.white : urgentRed,
+                          fontWeight: _urgentOnly
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          );
-        }).toList(),
+        ],
       ),
     );
   }

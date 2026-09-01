@@ -14,6 +14,7 @@ import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
@@ -555,6 +556,14 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
   final TextEditingController budgetMinController = TextEditingController();
   final TextEditingController budgetMaxController = TextEditingController();
 
+  /// A pasted maps link to the site. Optional; validated against the same
+  /// maps-host gate the renderer applies — see [AskedService.mapsUrlOrEmpty].
+  final TextEditingController locationUrlController = TextEditingController();
+
+  /// "هذا الطلب عاجل" — the customer's own claim, rendered as the red chip on
+  /// the card. See [AskedService.isUrgent].
+  bool isUrgent = false;
+
   /// The trades this project needs. Empty is allowed and means uncategorised —
   /// see [AskedService.services]. Forcing a category would make a customer who
   /// does not know which trade they need pick one at random, and a wrong
@@ -601,6 +610,7 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
     detailsController.addListener(_scheduleDraftSave);
     budgetMinController.addListener(_scheduleDraftSave);
     budgetMaxController.addListener(_scheduleDraftSave);
+    locationUrlController.addListener(_scheduleDraftSave);
 
     _restoreDraft();
   }
@@ -615,6 +625,7 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
     detailsController.dispose();
     budgetMinController.dispose();
     budgetMaxController.dispose();
+    locationUrlController.dispose();
     super.dispose();
   }
 
@@ -650,6 +661,8 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       'services': services,
       'images': images,
       'inspiration': inspiration,
+      'isUrgent': isUrgent,
+      'locationUrl': locationUrlController.text,
       'savedAt': DateTime.now().toIso8601String(),
     }));
   }
@@ -685,6 +698,8 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
           .toList();
       images = strings(draft['images']);
       inspiration = strings(draft['inspiration']);
+      isUrgent = draft['isUrgent'] == true;
+      locationUrlController.text = (draft['locationUrl'] ?? '').toString();
       _restoredDraft = true;
     });
   }
@@ -698,6 +713,8 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       detailsController.clear();
       budgetMinController.clear();
       budgetMaxController.clear();
+      locationUrlController.clear();
+      isUrgent = false;
       services = <String>[];
       images = <String>[];
       inspiration = <String>[];
@@ -726,6 +743,17 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
     final num budgetMax = num.tryParse(budgetMaxController.text.trim()) ?? 0;
     if (budgetMin > 0 && budgetMax > 0 && budgetMin > budgetMax) {
       setState(() => error = 'أقل ميزانية يجب أن تكون أصغر من أعلى ميزانية');
+      return;
+    }
+
+    // Refused here, not silently dropped at render: a customer who pasted the
+    // wrong thing should learn it while they can still fix it, not publish a
+    // request whose location button never appears.
+    final String pastedLocation = locationUrlController.text.trim();
+    final String siteLocation = AskedService.mapsUrlOrEmpty(pastedLocation);
+    if (pastedLocation.isNotEmpty && siteLocation.isEmpty) {
+      setState(() =>
+          error = 'رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل');
       return;
     }
 
@@ -782,6 +810,8 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       budgetMax: budgetMax,
       images: images,
       inspirationImages: inspiration,
+      isUrgent: isUrgent,
+      locationUrl: siteLocation,
     );
 
     try {
@@ -886,6 +916,71 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       hint: label,
       perText: 'ريال',
       onTap: () => adjustCursor(controller, setState),
+    );
+  }
+
+  /// "هذا الطلب عاجل" — a whole tappable row, not a bare switch, and it says
+  /// what claiming urgency does. Red only when on, matching the chip the feed
+  /// will draw.
+  Widget _urgentToggle() {
+    const Color urgentRed = Color(0xFFC62828);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12.r),
+      onTap: busy
+          ? null
+          : () => setState(() {
+                isUrgent = !isUrgent;
+                _scheduleDraftSave();
+              }),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+        decoration: BoxDecoration(
+          color: isUrgent ? urgentRed.withValues(alpha: 0.06) : Colors.white,
+          borderRadius: BorderRadius.circular(12.r),
+          border: Border.all(
+            color:
+                isUrgent ? urgentRed.withValues(alpha: 0.5) : AppTheme.border,
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.bolt,
+                size: 20.r, color: isUrgent ? urgentRed : AppTheme.textFaint),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'هذا الطلب عاجل',
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      fontWeight: FontWeight.bold,
+                      color: isUrgent ? urgentRed : AppTheme.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    'يظهر بعلامة «عاجل» ليصل إليك المقاولون الأسرع',
+                    style: TextStyle(
+                        fontSize: 11.r, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Switch(
+              value: isUrgent,
+              activeThumbColor: urgentRed,
+              onChanged: busy
+                  ? null
+                  : (bool value) => setState(() {
+                        isUrgent = value;
+                        _scheduleDraftSave();
+                      }),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -995,6 +1090,26 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
             Expanded(child: _budgetField(budgetMaxController, 'إلى')),
           ],
         ),
+        SizedBox(height: 16.h),
+        _fieldLabel(
+          'موقع المشروع',
+          'اختياري — الصق رابط الموقع من خرائط قوقل ليقدّر المقاول المسافة',
+        ),
+        SizedBox(height: 8.h),
+        CustomField(
+          width: double.infinity,
+          height: 46.h,
+          maxLength: 500,
+          controller: locationUrlController,
+          enabled: !busy,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.left,
+          keyType: TextInputType.url,
+          hint: 'https://maps.app.goo.gl/…',
+          onTap: () => adjustCursor(locationUrlController, setState),
+        ),
+        SizedBox(height: 14.h),
+        _urgentToggle(),
         SizedBox(height: 14.h),
         ProfileActionButton(
           text: 'أنشر طلبك',

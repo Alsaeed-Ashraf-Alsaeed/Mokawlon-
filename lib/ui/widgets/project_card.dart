@@ -7,6 +7,7 @@ import 'asked_service_status.dart';
 import 'home/remote_image.dart';
 import 'notifications/arabic_relative_time.dart';
 import 'request/budget_chip.dart';
+import 'request/save_request_button.dart';
 import 'request/site_photos.dart';
 import 'request/trade_picker.dart';
 
@@ -20,6 +21,24 @@ import 'request/trade_picker.dart';
 /// many have already applied, how many have looked, and whether it is still
 /// open. The customer's phone number is deliberately absent — contact happens
 /// through the chat that approval creates.
+/// "عاجل" — the one red element on a card family that is otherwise green.
+///
+/// Red precisely because nothing else here is: a colour used once is a signal,
+/// used twice is a theme. Drawn only while the request is open.
+class _UrgentChip extends StatelessWidget {
+  const _UrgentChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return const AppChip(
+      label: 'عاجل',
+      icon: Icons.bolt,
+      color: Color(0xFFC62828),
+      background: Color(0x14C62828),
+    );
+  }
+}
+
 class ProjectCard extends StatelessWidget {
   const ProjectCard({
     Key? key,
@@ -189,7 +208,16 @@ class ProjectCard extends StatelessWidget {
           ),
         ),
         const Spacer(),
+        // Urgency next to the status, because they answer the same question —
+        // "should I open this one first?" — and only while the request is
+        // still open: a closed urgent job is finished business.
+        if (askedService.isUrgent && askedService.isOpen) ...[
+          const _UrgentChip(),
+          SizedBox(width: 5.w),
+        ],
         _statusPill(),
+        // The carousel card is too narrow for a third control in this row.
+        if (!compact) SaveRequestButton(askedService: askedService, size: 18.r),
       ],
     );
   }

@@ -209,6 +209,23 @@ class AskedService {
   /// render.
   List<String> inspirationImages;
 
+  /// The customer's own claim that this cannot wait — a burst pipe, not a
+  /// villa planned for next year. A claim, not a verified fact: it costs the
+  /// customer credibility with every contractor who opens it, which is the
+  /// only honest enforcement a marketplace has for urgency.
+  ///
+  /// **Optional, and absent on every request written before this shipped.**
+  bool isUrgent;
+
+  /// A maps link to the site, or `''`. Distance is half of pricing, and until
+  /// this field contractors had to ask for it in chat on every single job.
+  ///
+  /// Stored as pasted but **rendered only after [mapsUrlOrEmpty]** — this
+  /// document is writable by anyone, and the field is a link other people's
+  /// screens offer to open, so anything that is not a known maps host is
+  /// treated as absent.
+  String locationUrl;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -226,6 +243,8 @@ class AskedService {
     this.budgetMax = 0,
     List<String>? images,
     List<String>? inspirationImages,
+    this.isUrgent = false,
+    this.locationUrl = '',
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
         services = services ?? <String>[],
@@ -253,6 +272,39 @@ class AskedService {
 
   /// Whether a budget was stated at all.
   bool get hasBudget => budgetMin > 0 || budgetMax > 0;
+
+  /// Whether a usable site link was attached. Runs the same gate the renderer
+  /// does, so a request carrying a rejected URL reads as having none.
+  bool get hasSiteLocation => mapsUrlOrEmpty(locationUrl).isNotEmpty;
+
+  /// [raw] when it is a link this app is willing to open, `''` otherwise.
+  ///
+  /// The whitelist is maps hosts only. The field exists so a contractor can
+  /// judge distance; a general URL field on a world-writable document is a
+  /// phishing surface, and "لا يمكن فتح هذا الرابط" is a better failure than
+  /// opening one.
+  static String mapsUrlOrEmpty(String raw) {
+    final String trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed.length > 500) return '';
+    final Uri? uri = Uri.tryParse(trimmed);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return '';
+    }
+    final String host = uri.host.toLowerCase();
+    const Set<String> mapsHosts = <String>{
+      'maps.google.com',
+      'maps.app.goo.gl',
+      'maps.apple.com',
+      'goo.gl',
+    };
+    final bool allowed = mapsHosts.contains(host) ||
+        ((host == 'google.com' || host == 'www.google.com') &&
+            uri.path.startsWith('/maps'));
+    if (!allowed) return '';
+    // goo.gl serves far more than maps; only its maps short links pass.
+    if (host == 'goo.gl' && !uri.path.startsWith('/maps')) return '';
+    return trimmed;
+  }
 
   /// Whether [amount] falls inside the stated budget.
   ///
@@ -334,6 +386,8 @@ class AskedService {
       'budgetMax': budgetMax,
       'images': images,
       'inspirationImages': inspirationImages,
+      'isUrgent': isUrgent,
+      'locationUrl': locationUrl,
     };
   }
 
@@ -378,6 +432,10 @@ class AskedService {
         for (final dynamic raw in asList(e['inspirationImages']))
           if (raw is String && raw.trim().isNotEmpty) raw.trim(),
       ],
+      isUrgent: asBool(e['isUrgent'], fallback: false),
+      // Gated on the way in as well as at render, so nothing downstream can
+      // forget: a URL that is not a known maps host never enters the model.
+      locationUrl: mapsUrlOrEmpty(asString(e['locationUrl'])),
     );
   }
 }

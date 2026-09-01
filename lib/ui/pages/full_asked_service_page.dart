@@ -11,6 +11,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/request/reputation_badge.dart';
+import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
 
@@ -124,6 +125,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
         context,
         'تفاصيل المشروع',
         actions: [
+          // Bookmarking your own request is nonsense — you already have
+          // "طلباتي"; for everyone else this is how the job gets kept for
+          // tomorrow's quoting session.
+          if (!_isOwner)
+            SaveRequestButton(askedService: widget.askedService, size: 21.r),
           if (_isOwner)
             IconButton(
               tooltip: 'تعديل',
@@ -291,9 +297,57 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                 ),
               ),
               SizedBox(width: 8.w),
+              // Urgency beside the status while the request is open — the two
+              // answer the same "how soon?" question; a closed urgent job is
+              // finished business.
+              if (widget.askedService.isUrgent &&
+                  widget.askedService.isOpen) ...<Widget>[
+                const AppChip(
+                  label: 'عاجل',
+                  icon: Icons.bolt,
+                  color: Color(0xFFC62828),
+                  background: Color(0x14C62828),
+                ),
+                SizedBox(width: 5.w),
+              ],
               AskedServiceStatusBadge(status: widget.askedService.status),
             ],
           ),
+          // The site itself, when the customer attached a maps link. Half of
+          // pricing is distance, and until this button contractors asked for
+          // the location in chat on every single job. The URL has already
+          // passed the maps-host gate in `AskedService.fromJson`.
+          if (widget.askedService.hasSiteLocation) ...<Widget>[
+            SizedBox(height: 12.h),
+            SizedBox(
+              height: 40.h,
+              child: OutlinedButton.icon(
+                onPressed: () => openExternalUri(
+                  context,
+                  Uri.parse(AskedService.mapsUrlOrEmpty(
+                      widget.askedService.locationUrl)),
+                  failureMessage: 'تعذر فتح الخرائط',
+                ),
+                icon: Icon(Icons.location_on_outlined,
+                    size: 18.r, color: AppTheme.accent),
+                label: Text(
+                  'افتح موقع المشروع في الخرائط',
+                  style: TextStyle(
+                    fontSize: 13.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.accent,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(
+                      color: AppTheme.accent.withValues(alpha: 0.5)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
+              ),
+            ),
+          ],
           // The one document read this page makes on the poster pays for this
           // line, so it gets its own row rather than being squeezed in beside
           // the status pill where it had to be truncated.
