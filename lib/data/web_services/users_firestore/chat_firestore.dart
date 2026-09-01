@@ -170,18 +170,28 @@ class ChatFirestore {
     return doc.exists ? doc : null;
   }
 
+  /// What the thread list shows for a photo message. Also what the push
+  /// notification says — `functions/index.js` carries its own copy, because
+  /// the function cannot import Dart. KEEP THE TWO IN SYNC.
+  static const String imagePreviewText = '📷 صورة';
+
   /// Writes the message and refreshes the thread preview in ONE batch.
   ///
   /// Two separate writes would double the write cost of every message sent and
   /// could leave the preview stale if the second one failed.
+  ///
+  /// [imageUrl] is the already-uploaded photo's download URL — the upload
+  /// happens before this is called, so a failed upload never writes a message
+  /// pointing at nothing.
   Future<void> sendMessage({
     required String chatId,
     required String senderPhone,
     required String recipientPhone,
     required String text,
+    String imageUrl = '',
   }) async {
     final String body = text.trim();
-    if (body.isEmpty) return;
+    if (body.isEmpty && imageUrl.isEmpty) return;
 
     final WriteBatch batch = _db.batch();
     final DocumentReference<Map<String, dynamic>> messageRef =
@@ -194,13 +204,16 @@ class ChatFirestore {
         senderPhone: senderPhone,
         text: body,
         sentAt: DateTime.now(),
+        imageUrl: imageUrl,
       ).toJson(),
     );
 
     batch.set(
       _chats.doc(chatId),
       <String, dynamic>{
-        'lastMessageText': body,
+        // A photo with a caption previews as the caption — the words are what
+        // the sender chose to say; the glyph only stands in when there are none.
+        'lastMessageText': body.isNotEmpty ? body : imagePreviewText,
         'lastMessageAt': FieldValue.serverTimestamp(),
         'lastMessageSender': senderPhone,
         'unread': <String, dynamic>{

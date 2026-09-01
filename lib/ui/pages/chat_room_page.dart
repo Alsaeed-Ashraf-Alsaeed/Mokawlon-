@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/content_report_model.dart';
@@ -11,7 +14,9 @@ import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
+import '../widgets/home/remote_image.dart';
 import '../widgets/moderation/moderation_menu.dart';
+import '../widgets/request/site_photos.dart';
 
 /// One conversation. Newest at the bottom, older loaded by scrolling up.
 class ChatRoomPage extends StatefulWidget {
@@ -101,6 +106,69 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     }
   }
 
+  /// Camera or gallery, then upload-and-send. The construction site is the
+  /// whole reason photos are here — "شوف هذا الشرخ" is a camera sentence, so
+  /// the camera gets equal billing with the gallery.
+  Future<void> _sendPhoto() async {
+    final ImageSource? source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18.r)),
+      ),
+      builder: (BuildContext sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SizedBox(height: 8.h),
+            ListTile(
+              leading: Icon(Icons.photo_camera_outlined,
+                  color: AppTheme.accent, size: 22.r),
+              title: Text('التقط صورة', style: MyStyles.textsmall),
+              onTap: () => Navigator.of(sheet).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: Icon(Icons.photo_library_outlined,
+                  color: AppTheme.accent, size: 22.r),
+              title: Text('اختر من المعرض', style: MyStyles.textsmall),
+              onTap: () => Navigator.of(sheet).pop(ImageSource.gallery),
+            ),
+            SizedBox(height: 8.h),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(source: source);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(source == ImageSource.camera
+              ? 'تعذر فتح الكاميرا'
+              : 'تعذر فتح معرض الصور'),
+        ),
+      );
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    final bool ok = await _cubit.sendImage(
+      chatId: widget.chatId,
+      senderPhone: widget.myPhone,
+      recipientPhone: widget.otherPhone,
+      file: File(picked.path),
+    );
+
+    if (!mounted || ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تعذر إرسال الصورة، حاول مرة أخرى')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -160,7 +228,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
                 if (state.loading && state.messages.isEmpty) {
                   return const _MessageSkeleton();
                 }
-                if (state.messages.isEmpty) {
+                // Not when a photo is on its way up — the first message in a
+                // thread can be an image, and "ابدأ المحادثة" over an upload
+                // already in progress reads as the upload having been lost.
+                if (state.messages.isEmpty && !state.uploadingImage) {
                   return _empty();
                 }
                 return _messageList(state);
@@ -183,12 +254,18 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     // Reversed so new messages appear at the bottom without manual scrolling.
     final List<ChatMessageModel> ordered = state.messages.reversed.toList();
 
+    // In a reversed list index 0 is the NEWEST end — where an in-flight photo
+    // belongs, exactly where its bubble will land when the upload finishes.
+    final int pending = state.uploadingImage ? 1 : 0;
+
     return ListView.builder(
       controller: _scroll,
       reverse: true,
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 12.h),
-      itemCount: ordered.length + (state.loadingOlder ? 1 : 0),
+      itemCount: ordered.length + pending + (state.loadingOlder ? 1 : 0),
       itemBuilder: (context, index) {
+        if (pending == 1 && index == 0) return const _UploadingImageBubble();
+        index -= pending;
         if (index >= ordered.length) {
           return Padding(
             padding: EdgeInsets.all(12.r),
@@ -218,7 +295,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
       child: Container(
         constraints: BoxConstraints(maxWidth: 280.w),
         margin: EdgeInsets.symmetric(vertical: 4.h),
-        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+        // A photo fills its bubble to the edges; the wide text padding around
+        // one read as a picture in a frame.
+        padding: message.hasImage
+            ? EdgeInsets.all(5.r)
+            : EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
         decoration: BoxDecoration(
           // An incoming bubble was pure white on a pure white page, with no
           // border and no shadow — invisible except for the text inside it.
@@ -243,21 +324,54 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (message.hasImage) ...<Widget>[
+              GestureDetector(
+                // The same pinch-zoom viewer the rest of the app opens photos
+                // in — a crack is examined here exactly like on a request.
+                onTap: () => SitePhotoViewer.open(
+                  context,
+                  urls: <String>[message.imageUrl],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10.r),
+                  child: RemoteImage(
+                    url: message.imageUrl,
+                    width: 210.w,
+                    height: 210.w,
+                    backgroundColor:
+                        mine ? Colors.black12 : AppTheme.tint,
+                  ),
+                ),
+              ),
+              SizedBox(height: 2.h),
+            ],
             // ...but text direction follows the content, so an English
             // message still reads correctly inside an Arabic screen.
-            Text(
-              message.text,
-              textDirection: _directionOf(message.text),
-              style: MyStyles.textsmall.copyWith(
-                color: mine ? Colors.white : Colors.black87,
+            if (message.text.isNotEmpty)
+              Padding(
+                // Restores the text inset a photo bubble's tight padding took.
+                padding: message.hasImage
+                    ? EdgeInsetsDirectional.only(start: 6.w, end: 6.w)
+                    : EdgeInsets.zero,
+                child: Text(
+                  message.text,
+                  textDirection: _directionOf(message.text),
+                  style: MyStyles.textsmall.copyWith(
+                    color: mine ? Colors.white : Colors.black87,
+                  ),
+                ),
               ),
-            ),
             SizedBox(height: 2.h),
-            Text(
-              _time(message.sentAt),
-              style: TextStyle(
-                fontSize: 9.r,
-                color: mine ? Colors.white70 : Colors.black45,
+            Padding(
+              padding: message.hasImage
+                  ? EdgeInsetsDirectional.only(start: 6.w, bottom: 2.h)
+                  : EdgeInsets.zero,
+              child: Text(
+                _time(message.sentAt),
+                style: TextStyle(
+                  fontSize: 9.r,
+                  color: mine ? Colors.white70 : Colors.black45,
+                ),
               ),
             ),
           ],
@@ -274,6 +388,24 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         top: false,
         child: Row(
           children: [
+            // Dimmed, not spinning, while an upload runs — the progress lives
+            // in the placeholder bubble, where the photo will appear.
+            BlocBuilder<ChatCubit, ChatStates>(
+              buildWhen: (_, s) => s is ChatRoomState,
+              builder: (BuildContext context, ChatStates state) {
+                final bool busy =
+                    state is ChatRoomState && state.uploadingImage;
+                return IconButton(
+                  onPressed: busy ? null : _sendPhoto,
+                  icon: Icon(
+                    Icons.add_a_photo_outlined,
+                    size: 22.r,
+                    color: busy ? Colors.black26 : AppTheme.accent,
+                  ),
+                  tooltip: 'إرسال صورة',
+                );
+              },
+            ),
             Expanded(
               child: TextField(
                 controller: _composer,
@@ -335,6 +467,55 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     final String h = at.hour.toString().padLeft(2, '0');
     final String m = at.minute.toString().padLeft(2, '0');
     return '$h:$m';
+  }
+}
+
+/// The sender's own photo while it compresses and uploads.
+///
+/// Sits at the newest end of the list, sized and aligned like the bubble the
+/// finished message will render as, so the photo appears to develop in place
+/// rather than pop in from nowhere.
+class _UploadingImageBubble extends StatelessWidget {
+  const _UploadingImageBubble();
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: Container(
+        width: 210.w + 10.r,
+        height: 210.w + 10.r,
+        margin: EdgeInsets.symmetric(vertical: 4.h),
+        decoration: BoxDecoration(
+          color: MyStyles.c2.withValues(alpha: 0.35),
+          borderRadius: BorderRadiusDirectional.only(
+            topStart: Radius.circular(14.r),
+            topEnd: Radius.circular(14.r),
+            bottomStart: Radius.circular(14.r),
+            bottomEnd: Radius.circular(2.r),
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SizedBox(
+              width: 22.r,
+              height: 22.r,
+              child: const CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            ),
+            SizedBox(height: 10.h),
+            Text(
+              'جارٍ إرسال الصورة…',
+              style: TextStyle(fontSize: 11.r, color: Colors.white),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

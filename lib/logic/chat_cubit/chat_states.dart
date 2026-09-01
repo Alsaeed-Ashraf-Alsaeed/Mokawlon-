@@ -37,6 +37,7 @@ class ChatRoomState extends ChatStates {
     this.loadingOlder = false,
     this.reachedStart = false,
     this.sending = false,
+    this.uploadingImage = false,
     this.error,
   });
 
@@ -46,6 +47,12 @@ class ChatRoomState extends ChatStates {
   final bool loadingOlder;
   final bool reachedStart;
   final bool sending;
+
+  /// A picked photo is compressing/uploading. Kept apart from [sending]: an
+  /// upload over a mobile connection runs for seconds, and the room shows a
+  /// placeholder bubble for it — a text send is too quick to show anything.
+  final bool uploadingImage;
+
   final String? error;
 
   bool get hasError => error != null;

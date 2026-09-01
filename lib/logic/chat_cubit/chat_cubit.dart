@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/web_services/users_firestore/chat_firestore.dart';
+import '../../data/web_services/users_firestore/firebase_storage.dart';
 import '../moderation/blocked_users.dart';
 import '../moderation/content_filter.dart';
 import 'chat_states.dart';
@@ -19,6 +21,11 @@ class ChatCubit extends Cubit<ChatStates> {
   }
 
   final ChatFirestore _firestore = ChatFirestore();
+
+  /// Chat photos ride the same compress-and-ladder pipeline as every other
+  /// photo in the app, into the same public `images/` prefix — see the note on
+  /// [ChatMessageModel.imageUrl].
+  final Storage _storage = Storage();
 
   // ---- conversation list ----
   final List<ChatThreadModel> _threads = <ChatThreadModel>[];
@@ -36,6 +43,11 @@ class ChatCubit extends Cubit<ChatStates> {
   List<ChatMessageModel> _recent = <ChatMessageModel>[];
   bool _reachedStart = false;
   bool _loadingOlder = false;
+
+  /// A field, not an `_emitRoom` parameter: the live message stream re-emits
+  /// the room whenever the OTHER party sends something, and an upload that ran
+  /// through that would have its placeholder bubble wiped mid-flight.
+  bool _uploadingImage = false;
   String? _openChatId;
 
   void _safeEmit(ChatStates next) {
@@ -134,6 +146,7 @@ class ChatCubit extends Cubit<ChatStates> {
     _older.clear();
     _recent = <ChatMessageModel>[];
     _reachedStart = false;
+    _uploadingImage = false;
 
     _messageSub?.cancel();
     _safeEmit(ChatRoomState(messages: const <ChatMessageModel>[], loading: true));
@@ -220,6 +233,46 @@ class ChatCubit extends Cubit<ChatStates> {
     }
   }
 
+  /// Uploads [file] and sends it as a photo message.
+  ///
+  /// Upload first, write second: a message is only written once its photo is
+  /// actually reachable, so a dropped connection mid-upload costs nothing but
+  /// the retry — it never leaves a bubble pointing at a file that isn't there.
+  ///
+  /// No [ContentFilter] here — it reads text, and there is none. Abuse via
+  /// images is covered by the same report/block flow as every other photo
+  /// surface in the app.
+  Future<bool> sendImage({
+    required String chatId,
+    required String senderPhone,
+    required String recipientPhone,
+    required File file,
+  }) async {
+    if (_uploadingImage) return false; // one photo at a time
+    _uploadingImage = true;
+    _emitRoom();
+    try {
+      final String url = await _storage.uploadImage(
+        file,
+        file.path.split('/').last,
+      );
+      await _firestore.sendMessage(
+        chatId: chatId,
+        senderPhone: senderPhone,
+        recipientPhone: recipientPhone,
+        text: '',
+        imageUrl: url,
+      );
+      _uploadingImage = false;
+      _emitRoom();
+      return true;
+    } catch (error) {
+      _uploadingImage = false;
+      _emitRoom(error: _describe(error));
+      return false;
+    }
+  }
+
   Future<void> markRead({required String chatId, required String myPhone}) async {
     try {
       await _firestore.markRead(chatId: chatId, myPhone: myPhone);
@@ -238,6 +291,7 @@ class ChatCubit extends Cubit<ChatStates> {
       loadingOlder: loadingOlder,
       reachedStart: _reachedStart,
       sending: sending,
+      uploadingImage: _uploadingImage,
       error: error,
     ));
   }

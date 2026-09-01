@@ -842,7 +842,11 @@ service cloud.firestore {
 
         // Messages are immutable once sent: create is allowed, editing and
         // deleting somebody else's message is not.
-        allow create: if sizeOk() && isString('text', 4000);
+        // `imageUrl` is an attached photo's download URL; absent on text
+        // messages, which is why it is validated rather than required.
+        allow create: if sizeOk()
+                      && isString('text', 4000)
+                      && isString('imageUrl', 2048);
         allow update, delete: if false;
       }
     }

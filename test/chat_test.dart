@@ -139,6 +139,57 @@ void main() {
       expect(message.isMine('+966500000002'), isFalse);
     });
 
+    test('reads a photo message', () {
+      final ChatMessageModel message = ChatMessageModel.fromJson(
+        <String, dynamic>{
+          'senderPhone': '+966500000001',
+          'text': '',
+          'imageUrl': 'https://example.com/photo.webp',
+        },
+        'm1',
+      );
+
+      expect(message.hasImage, isTrue);
+      expect(message.imageUrl, 'https://example.com/photo.webp');
+    });
+
+    test('a message written before photos existed reads as text-only', () {
+      // No `imageUrl` key at all — the shape of every message already in the
+      // database. It must parse, and must not claim to carry a photo.
+      final ChatMessageModel message = ChatMessageModel.fromJson(
+        <String, dynamic>{'senderPhone': '+966500000001', 'text': 'مرحبا'},
+        'm1',
+      );
+
+      expect(message.hasImage, isFalse);
+      expect(message.imageUrl, '');
+    });
+
+    test('omits imageUrl from a text message rather than writing it empty', () {
+      // Absence is the canonical "no image": the rules validate the field only
+      // when present, and legacy messages already lack the key.
+      final Map<String, dynamic> json = ChatMessageModel(
+        id: 'm1',
+        senderPhone: '+966500000001',
+        text: 'مرحبا',
+        sentAt: DateTime.utc(2026),
+      ).toJson();
+
+      expect(json.containsKey('imageUrl'), isFalse);
+    });
+
+    test('writes imageUrl on a photo message', () {
+      final Map<String, dynamic> json = ChatMessageModel(
+        id: 'm1',
+        senderPhone: '+966500000001',
+        text: '',
+        sentAt: DateTime.utc(2026),
+        imageUrl: 'https://example.com/photo.webp',
+      ).toJson();
+
+      expect(json['imageUrl'], 'https://example.com/photo.webp');
+    });
+
     test('writes sentAt as a server timestamp, not a device clock', () {
       // Ordering must not be skewed by a phone with the wrong time set.
       final Map<String, dynamic> json = ChatMessageModel(

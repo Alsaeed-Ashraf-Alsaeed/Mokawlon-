@@ -1239,7 +1239,9 @@ exports.onChatMessageCreated = onDocumentCreated(
     const message = snapshot.data() || {};
     const senderPhone = message.senderPhone;
     const text = typeof message.text === 'string' ? message.text : '';
-    if (!senderPhone || !text) return;
+    const imageUrl = typeof message.imageUrl === 'string' ?
+      message.imageUrl : '';
+    if (!senderPhone || (!text && !imageUrl)) return;
 
     const chatSnap = await db.collection('chats').doc(chatId).get();
     const chat = chatSnap.data();
@@ -1265,8 +1267,13 @@ exports.onChatMessageCreated = onDocumentCreated(
     const delivered = await pushToUser(recipient, {
       title: senderName,
       // Truncated to what a lock screen shows anyway, so a pasted wall of text
-      // cannot push the payload towards FCM's 4KB limit.
-      body: text.length > 120 ? `${text.slice(0, 120)}...` : text,
+      // cannot push the payload towards FCM's 4KB limit. A photo with no
+      // caption says so — the string mirrors ChatFirestore.imagePreviewText in
+      // lib/data/web_services/users_firestore/chat_firestore.dart; KEEP THE
+      // TWO IN SYNC.
+      body: text ?
+        (text.length > 120 ? `${text.slice(0, 120)}...` : text) :
+        '📷 صورة',
       data: {
         type: 'newMessage',
         targetType: 'chat',
