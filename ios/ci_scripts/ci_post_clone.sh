@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+
+# Xcode Cloud clones the bare repo; Flutter's Generated.xcconfig and the Pods
+# directory are build products, so recreate them before the archive step runs.
+
+FLUTTER_VERSION=3.47.2
+
+cd "$CI_PRIMARY_REPOSITORY_PATH"
+
+git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+export PATH="$HOME/flutter/bin:$PATH"
+
+flutter precache --ios
+flutter pub get
+
+HOMEBREW_NO_AUTO_UPDATE=1 brew install cocoapods
+
+cd ios
+pod install
+
+exit 0
