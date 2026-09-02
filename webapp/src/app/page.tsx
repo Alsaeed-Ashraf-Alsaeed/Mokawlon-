@@ -87,6 +87,19 @@ export default async function Home() {
         </div>
       </section>
 
+      {/* Directly under the hero, which is where the app puts the strip: a
+          sponsored placement below three other sections is one nobody paid for. */}
+      {ads.length > 0 && (
+        <section className="mx-auto max-w-3xl px-4 pt-10">
+          <h2 className="text-xl font-bold">إعلانات ممولة</h2>
+          <ul className="mt-4 flex flex-col gap-3">
+            {ads.map((a, i) => (
+              <AdCard key={a.id} ad={a} index={i} />
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="mx-auto max-w-3xl px-4 pt-12">
         <div className="flex items-baseline justify-between">
           <h2 className="text-xl font-bold">ابحث حسب التخصص</h2>
@@ -113,16 +126,6 @@ export default async function Home() {
         </ul>
       </section>
 
-      {ads.length > 0 && (
-        <section className="mx-auto max-w-3xl px-4 pt-12">
-          <h2 className="text-xl font-bold">إعلانات ممولة</h2>
-          <ul className="mt-4 flex flex-col gap-3">
-            {ads.map((a, i) => (
-              <AdCard key={a.id} ad={a} index={i} />
-            ))}
-          </ul>
-        </section>
-      )}
 
       {workers.length > 0 && (
         <section className="mx-auto max-w-3xl px-4 pt-12">

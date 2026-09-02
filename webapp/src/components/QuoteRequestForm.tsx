@@ -468,7 +468,7 @@ export function QuoteRequestForm({
             title="رقم جوالك"
             hint="نرسل لك كود تأكيد على واتساب. لن يظهر رقمك في صفحة الطلب."
           >
-            <div className="flex gap-2">
+            <div className="flex flex-row-reverse gap-2">
               <select
                 value={country.iso}
                 onChange={(e) =>

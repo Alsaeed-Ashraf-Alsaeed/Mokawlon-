@@ -152,7 +152,7 @@ export function PhoneOtpFlow({
               <label htmlFor="phone" className="block font-semibold">
                 رقم الجوال
               </label>
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex flex-row-reverse gap-2">
                 <select
                   aria-label="رمز الدولة"
                   value={country.iso}

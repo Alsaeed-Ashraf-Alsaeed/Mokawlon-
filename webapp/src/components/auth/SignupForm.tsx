@@ -301,7 +301,7 @@ export function SignupForm() {
 
       <div>
         <span className="mb-1.5 block font-medium">رقم الجوال</span>
-        <div className="flex gap-2">
+        <div className="flex flex-row-reverse gap-2">
           <select
             aria-label="رمز الدولة"
             value={country.iso}
