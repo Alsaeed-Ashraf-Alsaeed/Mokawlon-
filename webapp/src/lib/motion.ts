@@ -86,6 +86,16 @@ export const RTL_SIGN = 1;
 export const pageTransition = {
   initial: { opacity: 0, x: PAGE_TRAVEL * -RTL_SIGN },
   animate: { opacity: 1, x: 0 },
-  exit: { opacity: 0, x: PAGE_TRAVEL * 0.6 * RTL_SIGN },
+  // The outgoing page travels 0.6x the incoming distance and fades only to
+  // 0.65, not to nothing. Both matter: the shorter travel is what reads as
+  // depth rather than as two sheets swapping, and a page that faded fully out
+  // would leave a blank frame mid-transition.
+  exit: { opacity: 0.65, x: PAGE_TRAVEL * 0.6 * -RTL_SIGN },
   transition: { duration: seconds(SLOW), ease: EASE.emphasized },
+} as const;
+
+/** Going back is quicker than going forward: 260 ms against 340 ms. */
+export const pageTransitionBack = {
+  ...pageTransition,
+  transition: { duration: seconds(MEDIUM), ease: EASE.exit },
 } as const;

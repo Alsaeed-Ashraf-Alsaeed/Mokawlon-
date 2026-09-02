@@ -14,6 +14,12 @@
    bug about but everybody sees.
 --------------------------------------------------------------------------- */
 @theme {
+  /* The platform's own Arabic font, which is what the app actually renders in —
+     its two bundled faces are declared in pubspec.yaml and never applied. */
+  --font-body:
+    system-ui, -apple-system, "SF Arabic", "Segoe UI", Roboto, "Noto Sans Arabic",
+    "Noto Naskh Arabic", "Droid Arabic Naskh", Tahoma, sans-serif;
+
   /* Ground and surfaces */
   --color-surface: #ffffff;
   --color-card: #ffffff;
@@ -79,8 +85,16 @@
 
   /* app_theme.dart:43-52. Two stops, not one: the tight contact stop draws the
      line under the card, the wide one does the lifting. A single soft shadow
-     left cards with no discernible edge on a white page. */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 5px 14px rgba(0, 0, 0, 0.07);
+     left cards with no discernible edge on a white page.
+
+     The radii are NOT the Dart numbers. Flutter's `blurRadius` is not CSS's:
+     it converts through a Gaussian sigma, so
+       sigma    = blurRadius * 0.57735 + 0.5
+       cssBlur  = 2 * sigma  ~=  1.1547 * blurRadius + 1
+     Copying 2px and 14px straight across renders every card shadow about 15%
+     too tight, which is exactly the "list reads as one continuous sheet"
+     failure the two-stop shadow exists to prevent. 2 -> 3.3, 14 -> 17.2. */
+  --shadow-card: 0 1px 3.3px rgba(0, 0, 0, 0.05), 0 5px 17.2px rgba(0, 0, 0, 0.07);
 }
 
 html {
@@ -90,6 +104,7 @@ html {
 }
 
 body {
+  font-family: var(--font-body);
   background: var(--color-surface);
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;

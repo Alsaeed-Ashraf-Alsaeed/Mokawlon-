@@ -1,28 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Reem_Kufi, Katibeh } from "next/font/google";
 import "./globals.css";
 
 /**
- * The app ships two Arabic faces as `font.ttf` and `font1.ttf`. Reading their
- * TTF name tables identifies them as Reem Kufi and Katibeh, both of which are
- * Google Fonts — so they are loaded here through `next/font` rather than
- * self-hosted. Same faces, but subset to Arabic and self-hosted at build time
- * by Next, which removes the render-blocking request to Google.
+ * No webfont, deliberately.
+ *
+ * `pubspec.yaml` declares two Arabic faces — `font.ttf` (Reem Kufi) and
+ * `font1.ttf` (Katibeh) — and it is tempting to load them here "to match the
+ * app". They are dead assets: the only two `fontFamily` references anywhere in
+ * `mobile-app/lib` are the empty string, and neither the theme nor any widget
+ * ever names a family. Every screen in the shipped app therefore renders in the
+ * platform's own Arabic font — Roboto/Noto on Android, .SF Arabic on iOS.
+ *
+ * So loading Reem Kufi would *change* the appearance rather than reproduce it,
+ * which is the opposite of the goal. The stack below is the browser equivalent
+ * of "whatever this platform uses for Arabic", which is what the app does.
  */
-const reemKufi = Reem_Kufi({
-  subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-body",
-  display: "swap",
-});
-
-const katibeh = Katibeh({
-  subsets: ["arabic", "latin"],
-  weight: "400",
-  variable: "--font-display",
-  display: "swap",
-});
-
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
 
 export const metadata: Metadata = {
@@ -52,15 +44,13 @@ export const viewport: Viewport = {
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  // `lang` and `dir` sit on <html> so that CSS logical properties, text
-  // selection and the browser's own UI all resolve right-to-left. The Flutter
-  // app sets `locale` on MaterialApp for the same reason; this is the web's
-  // equivalent, and getting it wrong mirrors the whole layout.
+  // `lang` and `dir` sit on <html> so CSS logical properties, text selection and
+  // the browser's own UI all resolve right-to-left. The Flutter app sets
+  // `locale` on MaterialApp for the same reason; getting this wrong mirrors the
+  // entire layout.
   return (
-    <html lang="ar" dir="rtl" className={`${reemKufi.variable} ${katibeh.variable}`}>
-      <body className="font-[family-name:var(--font-body)] antialiased">
-        {children}
-      </body>
+    <html lang="ar" dir="rtl">
+      <body className="antialiased">{children}</body>
     </html>
   );
 }

@@ -88,15 +88,15 @@ App bar title: `'الإدارة'`, `showBack: false` (`admin_hub_page.dart:49`).
 
 ### 1.3 Tab count is a function of role
 
-`home_page.dart:145-215`: a **guest** gets 3 content tabs (الرئيسية، الخدمات،
+`home_page.dart:150-222`: a **guest** gets 3 content tabs (الرئيسية، الخدمات،
 حسابي), a **signed-in user** gets 5 (+ الطلبات/طلباتي, المحادثات), an **admin**
 gets 6 (+ الإدارة). The "أعلن" publish action is spliced into the middle of
-whichever list results (`home_page.dart:213-219`), so its index is not stable
+whichever list results (`home_page.dart:214-222`), so its index is not stable
 across roles.
 
 ---
 
-## 2. User journeys (identity and authorisation, step by step)
+## 2. User journeys (numbered, step by step, including every branch)
 
 ### Journey 1 — Guest browsing (no identity at all)
 
@@ -121,25 +121,25 @@ the write from landing, so this is a client-side obligation, not a rule.
 
 ### Journey 2 — Sign-in mints the identity
 
-1. Client POSTs to `requestOtp` (`functions/index.js:301`), a WhatsApp code goes
+1. Client POSTs to `requestOtp` (`functions/index.js:327`), a WhatsApp code goes
    out, `otp_requests/{digits}` holds `{codeHash, expiresAt, attempts, lastSentAt, verified}`
    (`otp-idempotency.test.js:66-72`). Note the doc id is **digits only, no `+`**
-   (`functions/index.js:456-457` — `normalizePhone` strips the `+`).
+   (`functions/index.js:482-483` — `normalizePhone` strips the `+`).
 2. Client POSTs `verifyOtp`. The handler compares
    `HMAC-SHA256(pepper, "{phone}:{code}")` in constant time
-   (`functions/index.js:408`, `otp-idempotency.test.js:40-42`).
+   (`functions/index.js:434`, `otp-idempotency.test.js:40-42`).
 3. On match it does **not** burn the hash — it sets
-   `{verified:true, verifiedAt, attempts:0}` (`functions/index.js:435`) so a
+   `{verified:true, verifiedAt, attempts:0}` (`functions/index.js:461`) so a
    dropped response can be retried. Replay window = the original 5 minutes
    (`otp-idempotency.test.js:104-111`).
-4. **The uid is minted as `` `+${phone}` `` (`functions/index.js:458`)** —
+4. **The uid is minted as `` `+${phone}` `` (`functions/index.js:484`)** —
    `+` then digits, byte-identical to the Firestore document key
    (`users/+966555876185`, never `966555876185`). A one-character disagreement
    would deny every write for every user once `.next` lands
-   (`functions/index.js:452-457`).
-5. `createCustomToken(uid, {phone: uid})` (`functions/index.js:462`). Mint
+   (`functions/index.js:478-483`).
+5. `createCustomToken(uid, {phone: uid})` (`functions/index.js:488`). Mint
    failure is swallowed and `token: null` is returned — a correct code must
-   never read as wrong (`functions/index.js:464-468`).
+   never read as wrong (`functions/index.js:490-494`).
 6. Client exchanges it: `Session.signIn` →
    `FirebaseAuth.signInWithCustomToken` (`session.dart:60`).
 7. **`AuthCubit.verifyCode` now FAILS THE LOGIN when no session comes back**
@@ -172,7 +172,7 @@ There is no journey. Moderators are **two hardcoded phone numbers**, in
 | `mobile-app/lib/data.dart:531-534` `Moderators.phones` | `['+966559020008', '+966539783865']` |
 | `firestore.rules:68-70` `isModerator()` | same two, against `request.auth.uid` |
 | `firestore.rules.next:129-131` `isModerator()` | same two |
-| `functions/index.js:73` `MODERATOR_PHONES` | same two |
+| `functions/index.js:99` `MODERATOR_PHONES` | same two |
 | `storage.rules:63` (inline, not a function) | same two |
 
 That is **five** lists in practice. Two rules tests assert the rules list is a
@@ -196,8 +196,8 @@ open questions.
 4. **`.next` requires `signedIn()`** (`firestore.rules.next:1058`). **A guest
    can no longer file a report after the cutover.** This is a real behavioural
    regression the migration doc does not list — see §9.
-5. `onContentReportCreated` (`functions/index.js:1404`) pushes an inbox row to
-   every phone in `MODERATOR_PHONES` (`functions/index.js:1434`).
+5. `onContentReportCreated` (`functions/index.js:1430`) pushes an inbox row to
+   every phone in `MODERATOR_PHONES` (`functions/index.js:1460`).
 6. The reporter can **never** read the report back
    (`rules.test.js:464-473`), and **nobody can delete one, moderators included**
    (`allow delete: if false`, `admin-triage.test.js:138-140`).
@@ -247,7 +247,7 @@ open questions.
    Deployed rules do **not** check who submits. `.next` adds
    `isOwner(contractorPhone)` (`firestore.rules.next:1018`,
    `auth-rules.test.js:154-166`).
-5. `onVerificationRequestCreated` (`functions/index.js:870`) decides format,
+5. `onVerificationRequestCreated` (`functions/index.js:896`) decides format,
    optionally calls Wathq, and writes `verificationStatus` on the **user**
    document through the Admin SDK. It **never** grants `verified` without a
    registry confirmation (`verification-trigger.test.js:119-126`).
@@ -263,14 +263,14 @@ open questions.
    A moderator therefore **cannot touch `documentNumber`**
    (`admin-triage.test.js:173-181`) and cannot use a verdict outside the two
    (`admin-triage.test.js:183-190`).
-9. `onVerificationRequestDecided` (`functions/index.js:1059`) re-checks
+9. `onVerificationRequestDecided` (`functions/index.js:1085`) re-checks
    `MODERATOR_PHONES.includes(decidedBy)` server-side —
    *"rules can be redeployed wrong and this function is the last line in front
-   of the trust badge"* (`functions/index.js:1050-1052`) — then merges
+   of the trust badge"* (`functions/index.js:1076-1078`) — then merges
    `{verificationStatus, verificationNote, verifiedAt}` onto `users/{phone}`.
 10. Notification id is deterministic: `` `verifDecision|${phone}|${decidedAt || status}` ``
     with `.create()` so an Eventarc replay is absorbed
-    (`functions/index.js:1108-1127`).
+    (`functions/index.js:1134-1153`).
 
 ### Journey 7 — Sponsored ad, the one fully-modelled authorisation flow
 
@@ -323,7 +323,7 @@ the single largest behavioural gap between the two files.
 Under `.next` (`firestore.rules.next:476-528`):
 
 1. Document id is `` `${raterPhone}|${projectDate}` ``
-   (`reviews_firestore.dart:61-66`, mirrored by `reviewIdIsMine` at
+   (`reviews_firestore.dart:58-62`, mirrored by `reviewIdIsMine` at
    `firestore.rules.next:226-229`). The rule **rebuilds** the id from
    `request.auth.uid + '|' + request.resource.data.projectDate` and compares —
    no `split()` anywhere in the file.
@@ -352,7 +352,7 @@ Under `.next` (`firestore.rules.next:476-528`):
    `reply is string`, `size() > 0`, `size() <= 300`.
 7. **`allow delete: if false` for everyone — author, subject, and moderator**
    (`reviews.test.js:282-294`). Removal goes through the `deleteReview`
-   callable (`functions/index.js:2112`).
+   callable (`functions/index.js:2138`).
 
 ---
 
@@ -363,8 +363,8 @@ Under `.next` (`firestore.rules.next:476-528`):
 | Field | Value | Where set |
 |---|---|---|
 | `request.auth` | `null` for guests and for every pre-sign-in build | — |
-| `request.auth.uid` | **the phone number, `+` then digits**, e.g. `+966500000001` | `functions/index.js:458` |
-| `request.auth.token.phone` | the same string, as a custom claim | `functions/index.js:462` |
+| `request.auth.uid` | **the phone number, `+` then digits**, e.g. `+966500000001` | `functions/index.js:484` |
+| `request.auth.token.phone` | the same string, as a custom claim | `functions/index.js:488` |
 | `request.auth.token.*` | nothing else app-specific. **There is no `moderator` claim.** | — |
 
 `Session.phone` in the client is exactly `request.auth.uid` (`session.dart:41`).
@@ -432,7 +432,9 @@ silently erase a badge.
 
 ---
 
-## 4. Firestore reads and writes — the complete authorisation matrix
+## 4. Firestore reads and writes (exact paths, filters, orderBy, limits, cursors)
+
+**The complete authorisation matrix.**
 
 Legend: **A** = anyone including anonymous · **S** = any signed-in uid ·
 **O** = `isOwner(...)` of the named path segment · **M** = `isModerator()` ·
@@ -513,7 +515,7 @@ cannot; and **not even the customer who owns the subtree may write one**.
 Note `serviceDates` is a **list**, and that is load-bearing
 (`firestore.rules.next:243-254`): a customer who hires the same contractor
 twice must be able to review both jobs. `serviceDate` (singular) is the display
-pointer, only ever advanced (`functions/index.js:2018-2032`).
+pointer, only ever advanced (`functions/index.js:2044-2058`).
 
 ### 4.4 `users/{phone}/reviews/{reviewId}` — **absent from the deployed file**
 
@@ -941,7 +943,7 @@ URL, field mapping, `enabled` switch) and the OTP pepper's neighbours.
 **Deliberately in `serverConfig/`, not `config/`** — `config/` is
 world-readable for the version-gate document, and **Firestore ORs overlapping
 matches**, so a closed rule placed under `config/` would be silently overridden
-(`firestore.rules:783-786`, `verification.test.js:234-238`).
+(`firestore.rules:783-786`, `verification.test.js:229-245`).
 
 **The API key is not in Firestore at all** — it is in Secret Manager, *"because
 parts of this database are world-readable by design and a key stored in one is a
@@ -952,7 +954,7 @@ in `DEFAULT_CONFIG` (`verification.test.js:260-269`).
 
 Never matched by either rules file, so the catch-all denies it in both
 directions. Written only by `requestOtp`/`verifyOtp` through the Admin SDK
-(`functions/index.js:51`). **Note the id is digits without the `+`** — the one
+(`functions/index.js:77`). **Note the id is digits without the `+`** — the one
 place in the system where the phone is not in `+` form.
 
 ### 4.21 The catch-all
@@ -991,14 +993,14 @@ a `text/html` upload refused (`:75-78`), 9 MB refused (`:80-84`), and
 
 ---
 
-## 5. Cloud Function calls
+## 5. Cloud Function calls (name, request shape, response shape, failure handling)
 
 ### 5.1 Callables (client-invocable, region `us-central1`)
 
-**`deleteAccount`** — `functions/index.js:2267`
+**`deleteAccount`** — `functions/index.js:2293`
 
 - Request: `{}` — **no parameters at all**. *"There is no 'delete somebody
-  else's account' parameter to get wrong"* (`:2270-2273`). The target is
+  else's account' parameter to get wrong"* (`:2296-2299`). The target is
   `request.auth.uid`.
 - Response: `{done: boolean, deleted: number}`.
 - `unauthenticated` if no session (`:2277`).
@@ -1007,11 +1009,11 @@ a `text/html` upload refused (`:75-78`), 9 MB refused (`:80-84`), and
   Page size 300 (`PURGE_PAGE`).
 - Order: `askedServices` subtree first, then `ACCOUNT_SUBCOLLECTIONS =
   ['goods','notifications','fcmTokens','blocked','saved','savedGoods',
-  'savedRequests','ideabooks','hires','reviews']` (`:2163-2178`), then two
+  'savedRequests','ideabooks','hires','reviews']` (`:2189-2204`), then two
   **collection-group sweeps** (`reviews where raterPhone == uid`,
   `hires where contractorPhone == uid`), then the user document, then
   `admin.auth().deleteUser(phone)` **last**.
-- **Why the Auth record goes last** (`:2374-2379`): *"a session outlives the
+- **Why the Auth record goes last** (`:2400-2405`): *"a session outlives the
   document it names, and `firestore.rules.next` grants `create` on
   `users/{phone}` to whoever holds a uid equal to that phone — so a live token
   from the deleted account can re-create it."* `auth/user-not-found` is normal.
@@ -1020,22 +1022,22 @@ a `text/html` upload refused (`:75-78`), 9 MB refused (`:80-84`), and
   `FAILED_PRECONDITION` *after* the subtree was already purged — Guideline
   5.1.1(v) broken on the first real call (`REVIEWS_MIGRATION.md:47-56`). The
   sweeps therefore live in their own `try/catch` that returns a **partial**
-  result rather than throwing (`:2302-2313, 2355-2361`).
+  result rather than throwing (`:2328-2339, 2381-2387`).
 
-**`deleteReview`** — `functions/index.js:2112`
+**`deleteReview`** — `functions/index.js:2138`
 
 - Request: `{subjectPhone: string, reviewId: string}`.
 - Response: `{deleted: true}`.
 - `unauthenticated` → `'sign-in required'`;
   `permission-denied` → `'moderators only'` (checked against
-  `MODERATOR_PHONES`, `:2124-2128`);
+  `MODERATOR_PHONES`, `:2150-2154`);
   `invalid-argument` → `'subjectPhone and reviewId are required'`;
   `invalid-argument` → `'ids may not contain a slash'` (**both go into a path by
-  concatenation**, `:2138-2143`);
+  concatenation**, `:2164-2169`);
   `internal` → `'delete failed'`.
 - Exists because `.next` is `allow delete: if false` on every review for
   everybody, yet Guideline 1.2 requires removal within 24 hours
-  (`:2103-2111`). *"Deliberately the narrowest possible hole: two hardcoded
+  (`:2129-2137`). *"Deliberately the narrowest possible hole: two hardcoded
   phone numbers, one document, no update path."*
 - `onReviewWritten` fires on the delete and recomputes the aggregates, so this
   function never touches them.
@@ -1066,11 +1068,11 @@ Client mapping at `auth_cubit.dart:134-146`.
 `onApplicationApproved` fires **only when `wasApproved !== isApproved`**
 (`:1973`), so redelivery and every other write on an application are free. The
 withdrawal branch deletes the hire document when `serviceDates` empties, because
-*"an empty `serviceDates` is not the same as no hire"* (`:2065-2069`).
+*"an empty `serviceDates` is not the same as no hire"* (`:2091-2095`).
 
 ---
 
-## 6. Validation rules and error states
+## 6. Validation rules and error states (exact messages, Arabic where the app shows Arabic)
 
 ### 6.1 Every field-level validation the deployed rules enforce
 
@@ -1147,7 +1149,7 @@ checks and adds two `counterMovesForward`.
 | generic | `حدث خطأ، حاول مرة أخرى` | `notifications_page.dart:395` |
 
 Verification-decision notification bodies written by the trigger
-(`functions/index.js:1091-1113`):
+(`functions/index.js:1117-1139`):
 `'تم توثيق حسابك'` / `'تم توثيق حسابك بعد المراجعة'`,
 `'لم يتم قبول طلب التوثيق'` / `'لم يتم قبول طلب التوثيق بعد المراجعة'`.
 
@@ -1174,16 +1176,16 @@ as best-effort produces silence:
 
 ---
 
-## 7. Animations and transitions
+## 7. Animations and transitions (trigger, duration ms, curve, animated property)
 
 Not applicable to the rules themselves. The only motion this area owns:
 
 - **Admin hub doors** — plain `MaterialPageRoute` pushes
-  (`admin_hub_page.dart:31-41`); no custom curve or duration is set, so the
+  (`admin_hub_page.dart:29-42`); no custom curve or duration is set, so the
   platform default applies.
 - **Tab-count change on role** — the bottom bar is rebuilt from
-  `home_page.dart:145` when `isAdmin` flips. Because the "أعلن" entry is
-  spliced at `content.length ~/ 2` (`home_page.dart:213`), the selected index
+  `home_page.dart:150` when `isAdmin` flips. Because the "أعلن" entry is
+  spliced at `content.length ~/ 2` (`home_page.dart:214`), the selected index
   can shift under the user when the role changes. Web must recompute the active
   route rather than the active index.
 
@@ -1191,7 +1193,7 @@ Everything else about animation belongs to the feature specs.
 
 ---
 
-## 8. Authorisation — the summary a web engineer needs
+## 8. Authorisation (who can see this, who can act, what the rules enforce)
 
 ### 8.1 How a moderator is identified
 
@@ -1385,8 +1387,8 @@ harmless."*
 13. **`onApplicationApproved` withdrawal race.** Handled in a transaction rather
     than a bare `arrayRemove`, because *"a read-then-write outside one can race a
     second approval into deleting a hire that was just re-created"*
-    (`functions/index.js:2050-2053`). The display pointer `serviceDate` is only
-    ever **advanced** (`:2015-2032`), so approvals arriving out of project order
+    (`functions/index.js:2076-2079`). The display pointer `serviceDate` is only
+    ever **advanced** (`:2041-2058`), so approvals arriving out of project order
     do not drag the profile backwards.
 
 14. **`applyToAskedService` re-file used to destroy an approval.** A fresh model
@@ -1400,7 +1402,7 @@ harmless."*
 15. **`verifyOtp` is idempotent by design.** The hash is not burned on success,
     so a dropped response can be retried and mints a fresh session. Replay
     window equals the original five minutes; `attempts` still caps guessing at
-    5 (`functions/index.js:417-435`, `otp-idempotency.test.js:86-123`).
+    5 (`functions/index.js:443-461`, `otp-idempotency.test.js:86-123`).
 
 16. **`AppVersionGate` fails open on every path** — offline, timeout, malformed
     document, unparseable build number, zero minimum, wrong platform field
@@ -1434,7 +1436,7 @@ harmless."*
 
 ---
 
-## 10. Web conversion notes
+## 10. Web conversion notes (no browser equivalent, what changes, what must be rebuilt differently)
 
 ### 10.1 What carries over unchanged
 
