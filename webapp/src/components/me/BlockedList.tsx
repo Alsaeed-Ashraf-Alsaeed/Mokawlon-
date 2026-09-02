@@ -1,0 +1,71 @@
+"use client";
+
+import { useState } from "react";
+import { deleteDoc, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+
+/**
+ * The block list.
+ *
+ * Mirrored to `users/{phone}/blocked` so it follows the account to a new
+ * device, which is the reason it is in Firestore at all — the app keeps the
+ * working copy in device storage and this is the copy that survives a reinstall.
+ *
+ * Unblocking is a first-class action: the rules keep `allow delete` open for
+ * the owner precisely so a block is never a one-way door.
+ */
+export function BlockedList({
+  phone,
+  initial,
+}: {
+  phone: string;
+  initial: string[];
+}) {
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function unblock(blocked: string) {
+    setBusy(blocked);
+    setError(null);
+    try {
+      await deleteDoc(doc(db, "users", phone, "blocked", blocked));
+      setRows((r) => r.filter((x) => x !== blocked));
+    } catch {
+      setError("تعذر إلغاء الحظر، برجاء المحاولة مرة أخرى");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (rows.length === 0) {
+    return <p className="mt-10 text-center text-ink-faint">لا توجد حسابات محظورة</p>;
+  }
+
+  return (
+    <>
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      <ul className="mt-6 flex flex-col gap-2">
+        {rows.map((b) => (
+          <li key={b} className="card flex items-center justify-between gap-3 p-3.5">
+            <span dir="ltr" className="tabular-nums">
+              {b}
+            </span>
+            <button
+              type="button"
+              disabled={busy === b}
+              onClick={() => unblock(b)}
+              className="shrink-0 rounded-pill border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+            >
+              إلغاء الحظر
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

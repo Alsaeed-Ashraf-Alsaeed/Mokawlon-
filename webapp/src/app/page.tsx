@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { listContractors, siteStats } from "@/lib/data/contractors";
 import { goodsCount } from "@/lib/data/goods";
+import { liveAds } from "@/lib/data/ads";
+import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { Reveal } from "@/components/motion/Reveal";
@@ -21,7 +23,13 @@ export default async function Home() {
   const showingRated = rated.workers.length > 0;
   const { workers } = showingRated ? rated : await listContractors({ limit: 6 });
 
-  const [stats, goods] = await Promise.all([siteStats(), goodsCount()]);
+  const [stats, goods, ads] = await Promise.all([
+    siteStats(),
+    goodsCount(),
+    // Only approved, active and unexpired ads reach here — `liveAds` applies
+    // that filter so a pending one cannot surface by a caller forgetting it.
+    liveAds(4),
+  ]);
 
   const featured = TOP_TRADES.map((label) =>
     TRADES.find((t) => t.label === label),
@@ -98,6 +106,17 @@ export default async function Home() {
           ))}
         </ul>
       </section>
+
+      {ads.length > 0 && (
+        <section className="mx-auto max-w-3xl px-4 pt-12">
+          <h2 className="text-xl font-bold">إعلانات ممولة</h2>
+          <ul className="mt-4 flex flex-col gap-3">
+            {ads.map((a, i) => (
+              <AdCard key={a.id} ad={a} index={i} />
+            ))}
+          </ul>
+        </section>
+      )}
 
       {workers.length > 0 && (
         <section className="mx-auto max-w-3xl px-4 pt-12">

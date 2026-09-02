@@ -1,0 +1,193 @@
+"use client";
+
+/**
+ * Device-local preferences, ported from the app's `SharedPreferences` stores.
+ *
+ * On a phone these live in platform storage; here they are `localStorage`,
+ * which is the closest equivalent and carries the same property that matters:
+ * the setting follows the device, not the account. Someone who mutes a channel
+ * on their laptop still gets it on their phone — true of the app too, and worth
+ * knowing rather than surprising.
+ *
+ * Every read is wrapped: `localStorage` throws outright in a private window
+ * with site data blocked, and a settings page is not worth a crash.
+ */
+
+/* --------------------------------------------------------- bid defaults */
+
+export type Materials = "unspecified" | "included" | "excluded";
+
+export interface BidDefaults {
+  message: string;
+  validDays: number;
+  materials: Materials;
+}
+
+/** `BidDefaults.maxMessageLength`. */
+export const MAX_BID_MESSAGE = 500;
+
+const BID_KEYS = {
+  message: "bidDefaultMessage",
+  validDays: "bidDefaultValidDays",
+  materials: "bidDefaultMaterials",
+} as const;
+
+const DEFAULT_BIDS: BidDefaults = {
+  message: "",
+  validDays: 7,
+  materials: "unspecified",
+};
+
+export function readBidDefaults(): BidDefaults {
+  try {
+    const materials = localStorage.getItem(BID_KEYS.materials) as Materials | null;
+    const days = Number(localStorage.getItem(BID_KEYS.validDays));
+    return {
+      message: localStorage.getItem(BID_KEYS.message) ?? DEFAULT_BIDS.message,
+      validDays: Number.isFinite(days) && days > 0 ? days : DEFAULT_BIDS.validDays,
+      materials:
+        materials === "included" || materials === "excluded" || materials === "unspecified"
+          ? materials
+          : DEFAULT_BIDS.materials,
+    };
+  } catch {
+    return DEFAULT_BIDS;
+  }
+}
+
+export function writeBidDefaults(v: BidDefaults): void {
+  try {
+    localStorage.setItem(BID_KEYS.message, v.message.slice(0, MAX_BID_MESSAGE));
+    localStorage.setItem(BID_KEYS.validDays, String(v.validDays));
+    localStorage.setItem(BID_KEYS.materials, v.materials);
+  } catch {
+    /* A refused write is a setting that does not persist, not a broken page. */
+  }
+}
+
+/* -------------------------------------------------- notification channels */
+
+export type NotificationChannel =
+  | "matchingProjects"
+  | "myWork"
+  | "reputationAndLeads"
+  | "messages";
+
+export const CHANNELS: readonly NotificationChannel[] = [
+  // First because it is the loudest: publishing one project can notify up to 25
+  // contractors, and this is the switch that makes that survivable for someone
+  // in a busy trade.
+  "matchingProjects",
+  "myWork",
+  "reputationAndLeads",
+  "messages",
+];
+
+export const CHANNEL_LABEL: Record<NotificationChannel, string> = {
+  matchingProjects: "مشاريع جديدة تناسب تخصصك",
+  myWork: "تحديثات أعمالك وعروضك",
+  reputationAndLeads: "التقييمات والتعليقات والاهتمام",
+  messages: "الرسائل",
+};
+
+export const CHANNEL_DESCRIPTION: Record<NotificationChannel, string> = {
+  matchingProjects: "يصلك إشعار عند نشر مشروع في أحد تخصصاتك",
+  myWork: "قبول عروضك، ومراحل التنفيذ والدفعات",
+  reputationAndLeads: "عند تقييمك أو التعليق على ملفك أو الاهتمام بمنتجاتك",
+  messages: "رسائل المحادثات المباشرة",
+};
+
+/**
+ * `messages` cannot be muted.
+ *
+ * A direct message is a person waiting for an answer, and silently swallowing
+ * it is how a marketplace loses a deal and gets blamed for it. It is still
+ * *listed*, with the switch fixed on, so "why am I still getting these?" has a
+ * visible, honest answer instead of looking like a bug.
+ */
+export const canMute = (c: NotificationChannel): boolean => c !== "messages";
+
+const MUTED_KEY = "mutedNotificationChannels";
+
+export function readMuted(): Set<NotificationChannel> {
+  try {
+    const raw = localStorage.getItem(MUTED_KEY);
+    if (!raw) return new Set();
+    const names = JSON.parse(raw) as unknown;
+    if (!Array.isArray(names)) return new Set();
+    return new Set(
+      names
+        .filter((n): n is NotificationChannel =>
+          CHANNELS.includes(n as NotificationChannel),
+        )
+        // A channel that stopped being mutable must not stay muted from an
+        // older stored value.
+        .filter(canMute),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeMuted(muted: Set<NotificationChannel>): void {
+  try {
+    localStorage.setItem(MUTED_KEY, JSON.stringify([...muted].filter(canMute)));
+  } catch {
+    /* see writeBidDefaults */
+  }
+}
+
+/* ------------------------------------------------------- reading in React */
+
+let version = 0;
+const listeners = new Set<() => void>();
+
+/** Bumped after every write so `useSyncExternalStore` re-reads. Also fires on
+ *  the `storage` event, which is how another tab's change arrives. */
+function notify(): void {
+  version += 1;
+  for (const l of listeners) l();
+}
+
+export function subscribePrefs(onChange: () => void): () => void {
+  listeners.add(onChange);
+  const onStorage = () => notify();
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+/**
+ * A version counter rather than the values themselves.
+ *
+ * `useSyncExternalStore` compares snapshots by identity, and `readMuted()`
+ * returns a fresh Set every call — so returning the values directly would look
+ * like a change on every render and loop forever. The number is stable between
+ * writes; the component re-reads when it moves.
+ *
+ * It starts at **1**, never 0, and that is load-bearing. The server snapshot is
+ * 0, so the two differ from the very first client render — which is what makes
+ * React re-render after hydration and pick up the stored values. If both
+ * returned 0 there would be no re-render, and any component reading
+ * localStorage during render would produce markup that disagrees with the HTML
+ * the server already sent.
+ */
+export const prefsSnapshot = (): number => version + 1;
+
+/** The server has no localStorage, so it reports "nothing loaded yet". A
+ *  component keyed off this renders defaults, which is exactly what the client
+ *  must also render while hydrating. */
+export const prefsServerSnapshot = (): number => 0;
+
+/** Wraps a write so subscribers re-read. */
+export function saveBidDefaults(v: BidDefaults): void {
+  writeBidDefaults(v);
+  notify();
+}
+
+export function saveMuted(muted: Set<NotificationChannel>): void {
+  writeMuted(muted);
+  notify();
+}

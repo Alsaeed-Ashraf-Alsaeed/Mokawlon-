@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { currentPhone } from "@/lib/auth/server";
+import { isModerator } from "@/lib/auth/moderators";
 import { getContractor } from "@/lib/data/contractors";
 import { Reveal } from "@/components/motion/Reveal";
 
@@ -25,6 +26,8 @@ const SECTIONS = [
   { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "الصور التي حفظتها لمشروعك" },
   { href: "/me/verification", title: "توثيق الحساب", body: "أرسل وثائقك للحصول على علامة التوثيق" },
   { href: "/me/notifications", title: "الإشعارات", body: "كل ما وصلك" },
+  { href: "/me/settings", title: "الإعدادات", body: "الإشعارات وإعدادات عروض الأسعار" },
+  { href: "/me/blocked", title: "الحسابات المحظورة", body: "من حظرتهم، وإلغاء الحظر" },
 ];
 
 export default async function MePage() {
@@ -32,6 +35,10 @@ export default async function MePage() {
   if (!phone) redirect("/login?next=%2Fme");
 
   const me = await getContractor(phone);
+
+  // The control is drawn from the list; the rules decide whether it lands.
+  // Never the other way round — see moderators.ts.
+  const moderator = isModerator(phone);
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
@@ -62,6 +69,15 @@ export default async function MePage() {
           </li>
         ))}
       </ul>
+
+      {moderator && (
+        <Link
+          href="/admin"
+          className="card mt-4 block p-4 text-center font-semibold text-accent transition-shadow duration-fast hover:shadow-md"
+        >
+          لوحة الإشراف
+        </Link>
+      )}
     </main>
   );
 }
