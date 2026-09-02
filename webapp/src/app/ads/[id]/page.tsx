@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getAd } from "@/lib/data/ads";
 import { AD_KIND_LABEL, isLive } from "@/lib/models/sponsoredAd";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { ogImages } from "@/lib/og";
 
 export const revalidate = 900;
 
@@ -34,7 +35,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     // not govern.
     openGraph: {
       title: ad.title,
-      images: ad.images[0] ? [{ url: safeImageUrl(ad.images[0]) }] : undefined,
+      images: ogImages(ad.images[0] ? safeImageUrl(ad.images[0]) : null),
     },
   };
 }

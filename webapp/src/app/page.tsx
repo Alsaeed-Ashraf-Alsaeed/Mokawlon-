@@ -9,10 +9,11 @@ import { TradeIcon } from "@/components/TradeIcon";
 import { Reveal } from "@/components/motion/Reveal";
 import { CountUp } from "@/components/motion/CountUp";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
+import { ogImages } from "@/lib/og";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
-  openGraph: { url: "/" },
+  openGraph: { url: "/", images: ogImages() },
 };
 
 export const revalidate = 3600;

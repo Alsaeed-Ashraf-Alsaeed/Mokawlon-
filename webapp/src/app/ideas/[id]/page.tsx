@@ -8,6 +8,7 @@ import { photoUrlFromId } from "@/lib/models/idea";
 import { IdeaTile } from "@/components/IdeaTile";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { ogImages } from "@/lib/og";
 
 export const revalidate = 3600;
 
@@ -42,7 +43,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
       photo.note?.slice(0, 155) ||
       `${photo.title || "عمل"} من تنفيذ ${who}${photo.contractorLocation ? ` في ${photo.contractorLocation}` : ""}.`,
     alternates: { canonical: `/ideas/${photo.id}` },
-    openGraph: { images: [{ url: safeImageUrl(photo.imageUrl) }] },
+    openGraph: { images: ogImages(photo.imageUrl ? safeImageUrl(photo.imageUrl) : null) },
   };
 }
 

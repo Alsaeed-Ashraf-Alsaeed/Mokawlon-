@@ -14,6 +14,7 @@ import {
 } from "@/lib/models/user";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
+import { ogImages } from "@/lib/og";
 
 /**
  * A contractor's public profile — the page this whole rebuild exists for.
@@ -65,7 +66,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
       // og:image is fetched by whatever renders the link preview — so an
       // unvetted value here picks the host that WhatsApp, X and Slack call
       // every time somebody shares this profile.
-      images: [{ url: safeImageUrl(worker.imageUrl) }],
+      images: ogImages(worker.imageUrl ? safeImageUrl(worker.imageUrl) : null),
     },
   };
 }

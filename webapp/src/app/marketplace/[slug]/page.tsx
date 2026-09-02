@@ -7,6 +7,7 @@ import { getGood } from "@/lib/data/goods";
 import { getContractor } from "@/lib/data/contractors";
 import { numericPrice, parseGoodSlug } from "@/lib/models/good";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { ogImages } from "@/lib/og";
 
 export const revalidate = 3600;
 
@@ -40,7 +41,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     alternates: { canonical: `/marketplace/${slug}` },
     openGraph: {
       title: good.name || "عرض",
-      images: good.imagesUrl ? [{ url: safeImageUrl(good.imagesUrl) }] : undefined,
+      images: ogImages(good.imagesUrl ? safeImageUrl(good.imagesUrl) : null),
     },
   };
 }

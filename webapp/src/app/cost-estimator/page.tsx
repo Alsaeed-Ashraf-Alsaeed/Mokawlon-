@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { CostEstimator } from "@/components/CostEstimator";
 import { jsonLdScript } from "@/lib/safe";
 import { REGION_LABEL, REGION_ORDER, STAGE_LABEL, STAGE_ORDER, STAGE_RATE, REGION_MULTIPLIER } from "@/lib/buildCost";
+import { ogImages } from "@/lib/og";
 
 /**
  * حاسبة تكلفة البناء — a fully static page.
@@ -25,6 +26,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "حاسبة تكلفة البناء | مقاولون",
     description: "كم تكلفة بناء منزل في السعودية؟ احسب التقدير حسب المساحة والمدينة.",
+    images: ogImages(),
   },
 };
 
