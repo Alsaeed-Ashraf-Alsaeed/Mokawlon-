@@ -1,0 +1,68 @@
+/**
+ * The five-star rating, matching `flutter_rating_bar` as the app configures it.
+ *
+ * Drawn as SVG rather than as text glyphs so half-stars are possible and so the
+ * shape does not change with the user's font. `aria-label` carries the number,
+ * because a row of stars is meaningless to a screen reader.
+ */
+
+interface Props {
+  /** 0–5. Clamped, because stored ratings have historically included NaN. */
+  value: number;
+  /** Star edge length in px. */
+  size?: number;
+  count?: number | null;
+}
+
+const STAR_PATH =
+  "M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z";
+
+export function Stars({ value, size = 16, count = null }: Props) {
+  const safe = Number.isFinite(value) ? Math.min(5, Math.max(0, value)) : 0;
+  const pct = (safe / 5) * 100;
+  const label = `${safe.toFixed(1)} من 5`;
+
+  return (
+    <span className="inline-flex items-center gap-1.5" aria-label={label}>
+      <span
+        className="relative inline-block shrink-0"
+        style={{ width: size * 5, height: size }}
+        aria-hidden="true"
+      >
+        {/* The empty track, then the filled portion clipped over it. In RTL the
+            fill must start from the right, hence `inset-inline-start`. */}
+        <StarRow size={size} className="text-line" />
+        <span
+          className="absolute inset-y-0 overflow-hidden"
+          style={{ insetInlineStart: 0, width: `${pct}%` }}
+        >
+          <StarRow size={size} className="text-amber-400" />
+        </span>
+      </span>
+      {count !== null && (
+        <span className="text-ink-faint text-xs tabular-nums">
+          ({count})
+        </span>
+      )}
+    </span>
+  );
+}
+
+function StarRow({ size, className }: { size: number; className: string }) {
+  return (
+    <span className={`flex ${className}`} style={{ height: size }}>
+      {Array.from({ length: 5 }, (_, i) => (
+        <svg
+          key={i}
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          className="shrink-0"
+        >
+          <path d={STAR_PATH} />
+        </svg>
+      ))}
+    </span>
+  );
+}

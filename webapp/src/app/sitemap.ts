@@ -1,0 +1,32 @@
+import type { MetadataRoute } from "next";
+import { allContractorPhones } from "@/lib/data/contractors";
+
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
+
+/** Rebuilt on the same cadence as the directory it indexes. */
+export const revalidate = 3600;
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const staticRoutes: MetadataRoute.Sitemap = [
+    { url: `${SITE}/`, changeFrequency: "daily", priority: 1 },
+    { url: `${SITE}/contractors`, changeFrequency: "daily", priority: 0.9 },
+  ];
+
+  // A bucket this size fits one sitemap comfortably; the 50k URL limit is far
+  // away. Split into a sitemap index before it isn't.
+  let contractors: MetadataRoute.Sitemap = [];
+  try {
+    const phones = await allContractorPhones();
+    contractors = phones.map((phone) => ({
+      url: `${SITE}/contractor/${encodeURIComponent(phone)}`,
+      changeFrequency: "weekly" as const,
+      priority: 0.8,
+    }));
+  } catch (err) {
+    // A sitemap that 500s is worse than a short one: Search Console drops the
+    // whole file rather than keeping the last good version.
+    console.error("sitemap: contractor listing failed", err);
+  }
+
+  return [...staticRoutes, ...contractors];
+}

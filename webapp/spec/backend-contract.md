@@ -1,0 +1,1040 @@
+# Backend contract — Cloud Functions and data models
+
+**Area:** the server half of مقاولون: the twelve deployed Cloud Functions, and the
+twenty Dart data models that define every document shape those functions read and
+write. This is the source for the Next.js app's TypeScript type layer.
+
+**Files read in full for this spec**
+
+| File | Lines |
+|---|---|
+| `/Users/elsaid/me/Mokawlon-/functions/index.js` | 2392 |
+| `/Users/elsaid/me/Mokawlon-/functions/wathq.js` | 406 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/functions_api.dart` | 44 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/models/json_parsing.dart` | 144 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/models/*.dart` (20 models) | 4675 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/otp_api.dart` | 85 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/session.dart` | 159 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/admin_firestore.dart` | 131 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/reviews_firestore.dart` | 165 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/push_tokens_firestore.dart` | 91 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/web_services/users_firestore/moderation_firestore.dart` | 84 |
+| `/Users/elsaid/me/Mokawlon-/mobile-app/lib/data/arabic_text.dart` | 45 |
+| partial reads: `notifications_firestore.dart`, `chat_firestore.dart`, `users_firestore.dart`, `auth_cubit.dart`, `otp_challenge.dart`, `otp_page.dart`, `profile_page.dart`, `data.dart`, `firestore.rules.next`, `firestore.indexes.json`, `firebase.json`, `functions/package.json`, `functions/.env.example` | — |
+
+**Project constants that everything below depends on**
+
+| Constant | Value | Source |
+|---|---|---|
+| Firebase project id | `mokawlon-2c4da` | `firebase.json` |
+| Functions region (all 12) | `us-central1` | `TRIGGER_REGION`, `functions/index.js:501`; `FunctionsApi.region`, `functions_api.dart:12` |
+| HTTP base URL | `https://us-central1-mokawlon-2c4da.cloudfunctions.net` | `otp_api.dart:52-53` |
+| Firestore database location | `nam5` (US multi-region), addressed by Eventarc as `us-central1` | `functions/index.js:487-500` |
+| Node runtime | 22 | `functions/package.json` |
+| Moderator phones | `+966559020008`, `+966539783865` | `MODERATOR_PHONES` `index.js:73`; `Moderators.phones` `lib/data.dart:530-534`; `isModerator()` `firestore.rules.next:129-132` |
+| Firebase Auth uid | **is the phone number, `+` followed by digits** (`+966555876185`) | `verifyOtp`, `index.js:456` |
+
+---
+
+## 1. Screens and entry points
+
+This area has no screens of its own. It is the contract that sits under every
+screen. What it does have is a fixed set of **entry points** — the only ways a
+client can reach the server side — and each has exactly one caller in the Flutter
+app.
+
+### 1.1 Direct client→server entry points (2 HTTP + 2 callable)
+
+| Entry point | Kind | Client caller | Screen that triggers it |
+|---|---|---|---|
+| `POST /requestOtp` | `onRequest`, unauthenticated | `OtpApi.requestOtp` — `otp_api.dart:80-81` | login / signup phone step (`AuthCubit.verifyPhoneNumber2`, `auth_cubit.dart:181`) and the resend button (`AuthCubit.resendCodeTo`, `auth_cubit.dart:224`) |
+| `POST /verifyOtp` | `onRequest`, unauthenticated | `OtpApi.verifyOtp` — `otp_api.dart:83-84` | OTP code screen (`AuthCubit.verifyCode`, `auth_cubit.dart:103`) |
+| `deleteAccount` | `onCall`, authenticated | `FunctionsApi.deleteAccount` — `functions_api.dart:32-44` | حسابي → حذف الحساب (`profile_page.dart:884`) |
+| `deleteReview` | `onCall`, authenticated, moderators only | **no caller in the Flutter app** | — (see §5.12) |
+
+`grep -rn "deleteReview" mobile-app/lib` returns exactly one hit, a doc comment at
+`content_report_model.dart:81`. The callable is deployed and reachable but has
+never been wired to a UI. A moderator today deletes a review only by calling it
+directly (Firebase console / `firebase functions:shell`).
+
+### 1.2 Indirect entry points (8 Firestore triggers)
+
+The client never invokes these. It writes a document and the trigger fires. The
+"entry point" is therefore a *write path*:
+
+| Write the client makes | Trigger it fires | Client code |
+|---|---|---|
+| `users/{phone}/notifications/{id}` create | `onNotificationCreated` | `NotificationsFirestore.create` — `notifications_firestore.dart:248-278` |
+| `verificationRequests/{phone}` create/update | `onVerificationRequestCreated` **and** `onVerificationRequestDecided` (both `onDocumentWritten` on the same path) | `UsersFirestore.submitVerification` — `users_firestore.dart:483-491`; `AdminFirestore.decideVerification` — `admin_firestore.dart:113-130` |
+| `users/{phone}/askedServices/{serviceDate}` create | `onAskedServiceCreated` | project publish |
+| `chats/{chatId}/messages/{id}` create | `onChatMessageCreated` | `ChatFirestore.sendMessage` — `chat_firestore.dart:192-232` |
+| `reports/{reportId}` create | `onContentReportCreated` | `ModerationFirestore.submitReport` — `moderation_firestore.dart:49-51` |
+| `users/{phone}/reviews/{reviewId}` create/update/delete | `onReviewWritten` | `ReviewsFirestore.createReview` / `replyToReview` — `reviews_firestore.dart:70-124` |
+| `users/{p}/askedServices/{d}/applications/{c}` any write | `onApplicationApproved` | `UsersFirestore.applyToAskedService`, `setApplicationStatus` |
+
+### 1.3 The two fan-out laws
+
+Everything in §2 follows from these, and the web app must preserve both:
+
+1. **All push except chat goes through one document.** Writing
+   `users/{phone}/notifications/{id}` is the *only* way to push a non-chat
+   notification. `onNotificationCreated` is the single fan-out point: block
+   filtering, dead-token pruning and payload shape live there and nowhere else
+   (`index.js:657-716`).
+2. **Chat pushes without an inbox row.** `onChatMessageCreated` pushes directly
+   and writes no notification document, because the thread already carries an
+   unread counter (`index.js:1257-1263`).
+
+---
+
+## 2. User journeys (numbered, step by step, including every branch)
+
+### Journey 1 — Request a login code (`requestOtp`)
+
+1. Client posts `{"phone": "<any format>"}` to
+   `https://us-central1-mokawlon-2c4da.cloudfunctions.net/requestOtp`, header
+   `Content-Type: application/json`, 30 s timeout (`otp_api.dart:55-63`).
+2. **Branch — method.** `req.method !== 'POST'` → `405 {success:false, error:'method_not_allowed'}` (`index.js:313-315`).
+3. **Branch — phone shape.** `normalizePhone` strips every non-digit; result must be 8–15 digits, else `400 {success:false, error:'invalid_phone'}` (`index.js:103-108, 317-320`). **The `+` is stripped**, so the OTP document is keyed `966555876185`, not `+966555876185`.
+4. Reads `otp_requests/{digits}` once.
+5. **Branch — resend cooldown.** `prev.lastSentAt` exists and `now - lastSentAt < 60000` → `429 {success:false, error:'cooldown', retryAfterSeconds:<ceil((60000-elapsed)/1000)>}` (`index.js:329-332`).
+6. **Branch — per-phone daily cap.** `prev.dayStamp === todayUTC` and `prev.sendsToday >= 10` → `429 {success:false, error:'daily_limit'}` (`index.js:334-337`). `dayStamp()` is `new Date().toISOString().slice(0,10)` — a **UTC** day, so the counter rolls over at 03:00 Riyadh time (`index.js:121-123`).
+7. **Branch — per-IP caps.** `checkIpQuota` runs a transaction on `otp_ip_limits/{base64url(ip).slice(0,200)}`. Over 40/day → `429 error:'ip_daily_limit'`; over 12/hour → `429 error:'ip_hourly_limit'` (`index.js:259-299, 341-344`). The transaction **increments before the send**, so a send that then fails still burns IP quota but *not* phone quota. Any thrown error inside `checkIpQuota` is caught and the request is **allowed** — it fails open (`index.js:295-298`).
+8. Generates a code: `String(crypto.randomInt(0, 1000000)).padStart(6, '0')` — six digits, leading zeros kept (`index.js:346`).
+9. **Branch — gateway.** `OTP_PROVIDER` (default `appsenders`): `meta` → `sendWhatsAppTemplate`, anything else → `sendViaAppsenders` (`index.js:187-191`).
+   * **Appsenders** — `POST` form-encoded `{appkey, authkey, to:<digits>, message}` to `APPSENDER_URL` (default `https://appsenders.com/api/create-message`). Message body: `رمز التحقق الخاص بك في مقاولون هو: {code}\nينتهي خلال 5 دقائق. لا تشاركه مع أحد.` (`index.js:149-150`). A 200 is **not** proof: `payload.message_status || payload.status`, lower-cased, must be one of `success | sent | queued | true | ok` or be absent, else it throws (`index.js:177-182`).
+   * **Meta** — `POST https://graph.facebook.com/{v21.0}/{PHONE_NUMBER_ID}/messages` with template `otp_verification`, lang `ar`, a body component carrying the code, plus a `button` component (`sub_type:'url'`, `index:'0'`) when `WHATSAPP_TEMPLATE_HAS_BUTTON === 'true'` (`index.js:193-240`).
+10. **Branch — send failed.** `assertConfigured` throws with `err.meta.unconfigured` when a secret is empty or starts with `PLACEHOLDER` → `500 {success:false, error:'not_configured', detail}`. Any other throw → `502 {success:false, error:'send_failed', detail}` (`index.js:130-138, 348-365`). **Nothing is written to `otp_requests` on this path** — the cooldown and the daily counter are untouched, so an immediate retry is allowed.
+11. On success, `set(merge:true)` on `otp_requests/{digits}`:
+    `{codeHash, expiresAt: now+300000, attempts: 0, lastSentAt: now, sendsToday: prev+1, dayStamp: '<YYYY-MM-DD>', verified: false}` (`index.js:367-375`).
+    `codeHash = HMAC-SHA256(OTP_PEPPER, "{digits}:{code}")` hex (`index.js:110-112`).
+12. Returns `200 {success:true, expiresInSeconds:300}`.
+13. Client: on `success` it calls `_otp.noteSent(phone:)` which starts a purely presentational 60 s countdown; the code itself never reaches the device (`otp_challenge.dart:131-138`). On failure it shows `OtpApiResult.message` (§6.1) and does **not** navigate to the OTP screen (`auth_cubit.dart:231-237`).
+
+### Journey 2 — Verify the code and mint a session (`verifyOtp`)
+
+1. Client posts `{"phone", "code"}`.
+2. **Branch — method** → `405 method_not_allowed`.
+3. **Branch — shape.** `normalizePhone(phone)` must succeed **and** `code` must be a string (trimmed, may be empty after trim — emptiness is not checked, only `typeof`), else `400 {error:'invalid_request'}` (`index.js:388-392`).
+4. Reads `otp_requests/{digits}`. **Branch — no document** → `400 {error:'no_pending_code'}`.
+5. **Branch — expired.** `Date.now() > (data.expiresAt || 0)` → `400 {error:'expired'}`.
+6. **Branch — attempts burned.** `(data.attempts||0) >= 5` → `429 {error:'too_many_attempts'}`.
+7. Compares `hashCode(pepper, digits, code)` against `data.codeHash` with `crypto.timingSafeEqual` after a length check (`constantTimeEquals`, `index.js:114-119`).
+8. **Branch — wrong code.** `attempts` is incremented with `FieldValue.increment(1)` and the reply is `400 {success:false, error:'wrong_code', attemptsRemaining: 5 - (attempts+1)}` (`index.js:409-413`). The Dart client ignores `attemptsRemaining`.
+9. **Correct code.** `update({verified:true, verifiedAt: Date.now(), attempts: 0})`. **`codeHash` and `expiresAt` are deliberately left intact** — the same code verifies again for the remainder of its 5-minute life, so a dropped response is recoverable (`index.js:415-435`, and the long comment explaining the field-report that motivated it).
+10. Mints `admin.auth().createCustomToken('+' + digits, {phone: '+' + digits})`. **Branch — mint throws:** the error is logged and `token` is returned as `null`; verification still reports success (`index.js:459-469`).
+11. Returns `200 {success:true, token: <string|null>}`.
+12. Client (`auth_cubit.dart:103-146`):
+    * `success && token` → `Session.signIn(token, expectedUid: phone)`; on `false` the login **fails** with `OtpResult.networkError` (`auth_cubit.dart:124-133`).
+    * `wrong_code` → `OtpResult.wrongCode`; `expired` → `expired`; `too_many_attempts` → `tooManyAttempts`; `no_pending_code` → `noPendingCode`; `network` (a thrown fetch/JSON error) → `networkError`; **anything else, including `method_not_allowed` and `invalid_request`** → `serverError` (`auth_cubit.dart:136-155`).
+13. `Session.signIn` has a recovery branch: if `signInWithCustomToken` throws something other than `FirebaseAuthException` (observed: a Pigeon `TypeError` on a real Pixel *after* the sign-in succeeded), it re-reads `FirebaseAuth.instance.currentUser` and accepts it when the uid's digits equal `expectedUid`'s digits (`session.dart:66-96`).
+14. **Reviewer bypass.** `phone == '+201555767011'` (`reviewerTestPhone`, `auth_cubit.dart:28`) skips both `requestOtp` and `verifyOtp` entirely — the OTP screen navigates without a send and the code check is skipped (`auth_cubit.dart:196-212`, `otp_page.dart:285-287`). **This account therefore never gets a Firebase session.**
+
+### Journey 3 — Contractor submits verification documents
+
+1. Contractor writes `verificationRequests/{contractorPhone}` with
+   `VerificationRequest.toJson()` — exactly seven keys, `status` pinned to
+   `'pending'` (`verification.dart:182-192`; `users_firestore.dart:483-491`).
+2. `onVerificationRequestCreated` (an `onDocumentWritten`, despite the name) fires.
+3. **Guard — withdrawn.** `!after.exists` → return (`index.js:869`).
+4. **Guard — self-trigger loop.** `before.submittedAt === after.submittedAt` → return. This is the load-bearing guard: the function's own mirror write re-satisfies `status === 'pending'`, and without it the emulator produced **167 notifications from one submission** (`index.js:884-900`).
+5. **Guard — already decided.** `request.status !== 'pending'` → return (`index.js:904`).
+6. `document` is normalised: anything that is not the literal `'freelanceCertificate'` becomes `'commercialRegistration'` (`index.js:906-908`).
+7. `digits = documentNumber.replace(/[^0-9]/g,'')`; `describeNumberProblem`:
+   * empty → `'لم يتم إدخال رقم الوثيقة'`
+   * CR and `length !== 10` → `'رقم السجل التجاري يتكون من 10 أرقام'`
+   * freelance and `length < 6 || length > 20` → `'رقم الوثيقة غير صحيح'`
+   * else `null` (`index.js:734-746`).
+8. Reads `users/{phone}`. **Branch — no such user** → logs `console.warn` and returns; **nothing is written and the contractor is never told** (`index.js:912-917`).
+9. Initial verdict: `problem ? 'rejected' : 'pending'`; note = `problem` or `'تم استلام طلبك وهو قيد المراجعة'`.
+10. **Branch — OCR.** Only when there is no format problem *and* `documentPath` is non-empty. `scanDocument` calls Cloud Vision `textDetection` on `gs://{defaultBucket}/{documentPath}`, folds Arabic-Indic digits `٠-٩` to ASCII (`digitsFromOcr`, `index.js:757-768`), strips non-digits, and asks `normalised.includes(digits)`.
+    * scan ok **and not matched** → `decided='rejected'`, note `'رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة.'`
+    * scan ok **and matched** → stays `pending`. A match is corroboration, never proof.
+    * scan failed (`ok:false`) → not held against the contractor (`index.js:921-936`).
+11. **Branch — registry.** Only when `decided === 'pending'` **and** the document is a commercial registration **and** `wathq.isConfigured()`. `isConfigured()` is false when the secret is unset, equals `'disabled'`, or starts with `PLACEHOLDER` (`wathq.js:169-182`).
+    * `loadConfig(db)` reads `serverConfig/wathq` **fresh on every submission, uncached** — `enabled` is an emergency switch and a 5-minute cache made turning it off take 5 minutes to bite (`wathq.js:105-137`). Self-seeds the document on first use with `DEFAULT_CONFIG` + `note: 'إعدادات واثق. المفتاح نفسه في Secret Manager وليس هنا.'` + `seededAt`.
+    * `lookupCommercialRegistration` → `GET {baseUrl}{crPath}/{crNumber}` with header `[authHeader]: authPrefix + key` and `Accept: application/json`, 8 s `AbortController` timeout.
+    * Outcome → decision (`index.js:942-978`):
+
+      | `Outcome` | `decided` | note |
+      |---|---|---|
+      | `confirmed` | `verified` | `تم التحقق من السجل التجاري` |
+      | `notFound` (HTTP 404) | `rejected` | `لا يوجد سجل تجاري بهذا الرقم` |
+      | `inactive` | `rejected` | `السجل التجاري غير نشط` |
+      | `nameMismatch` | *unchanged* (`pending`) | `السجل التجاري قائم، وطلبك قيد المراجعة اليدوية` |
+      | `unavailable` / `notConfigured` | *unchanged* | *unchanged* |
+12. Writes `users/{phone}` with `set(merge:true)`:
+    `{verificationStatus: decided, verificationNote: note, verifiedAt: decided==='verified' ? new Date().toISOString() : ''}` (`index.js:980-987`).
+13. Mirrors onto `verificationRequests/{phone}` with `set(merge:true)`:
+    `{status, decidedAt: ISO, note, documentScanned, documentMatches, documentScanNote, registryOutcome, registryName, registryDetail}` (`index.js:989-1004`). **This write re-fires both verification triggers** — absorbed by the `submittedAt` guard (step 4) and by `onVerificationRequestDecided`'s `decidedBy` guard.
+14. Adds an inbox row at `users/{phone}/notifications/{autoId}` with
+    `type:'system'`, title `تم توثيق حسابك` / `لم يتم قبول طلب التوثيق` / `تم استلام طلب التوثيق`, `body: note`, `read:false`, `createdAt: FieldValue.serverTimestamp()`, `targetType:'worker'`, `targetId: phone` (`index.js:1006-1023`). That row fires `onNotificationCreated` → push.
+
+### Journey 4 — Moderator decides a verification request
+
+1. Moderator's client writes **only** `{status, decidedBy, decidedAt, note?}` onto
+   `verificationRequests/{contractorPhone}` (`admin_firestore.dart:113-130`).
+   `decidedAt` is Dart's `DateTime.now().toString()` — `'2026-09-02 14:30:00.000'`,
+   **not** ISO-8601.
+2. `onVerificationRequestDecided` fires. Guards, in order (`index.js:1074-1088`):
+   * `!after.exists` → return (withdrawn);
+   * `!decidedBy` → return (this is how the automatic path's own mirror write is ignored);
+   * `status` not in `{verified, rejected}` → return;
+   * `before.status === status && before.decidedBy === decidedBy` → return (redelivery);
+   * `!MODERATOR_PHONES.includes(decidedBy)` → `console.error` and return.
+3. `note` falls back to `'تم توثيق حسابك بعد المراجعة'` / `'لم يتم قبول طلب التوثيق بعد المراجعة'` when blank.
+4. Reads `users/{phone}`; **branch — missing** → warn and return.
+5. `set(merge:true)` `{verificationStatus, verificationNote, verifiedAt: status==='verified' ? ISO : ''}`.
+6. Creates the inbox row with a **deterministic id**: `verifDecision|{phone}|{decidedAt || status}`, using `.create()` so a redelivery throws `ALREADY_EXISTS` (gRPC code `6`) and is swallowed (`index.js:1104-1128`).
+7. **Note:** the same moderator write also re-enters `onVerificationRequestCreated`, which returns at the `status !== 'pending'` guard.
+
+### Journey 5 — Customer publishes a project → matched contractors are notified
+
+1. Customer creates `users/{customerPhone}/askedServices/{serviceDate}`. The
+   document id **is** the timestamp string (`DateTime.now().toString()`).
+2. `onAskedServiceCreated` fires (`index.js:1163-1252`).
+3. `trades` = `project.services`, filtered to non-blank strings, trimmed, `.slice(0, 5)` (`MAX_TRADES_PER_PROJECT`).
+4. **Branch — no trades** → return. An uncategorised project notifies nobody and stays discoverable by browsing only (`index.js:1183`).
+5. For each trade, up to 5 queries, stopping early once 25 recipients are matched:
+   ```
+   users
+     .where('wasCustomer','==',false)
+     .where('services','array-contains', trade)
+     [.where('location','==', location)  // only when location is non-empty and !== 'الكل']
+     .orderBy('date','desc')
+     .limit(12)                          // PER_TRADE_LIMIT
+   ```
+   (`index.js:1198-1215`). Backed by the composite indexes
+   `users(services CONTAINS, location ASC, wasCustomer ASC, date DESC)` and
+   `users(services CONTAINS, wasCustomer ASC, date DESC)` in `firestore.indexes.json`.
+6. Per candidate: skip if the doc id is empty or equals `customerPhone`; skip if `contractor.isAvailable === false` — **filtered in code, not in the query**, because a `where('isAvailable','==',true)` would exclude every account predating the field (`index.js:1217-1227`); skip if already matched. First trade wins for a contractor who matches several.
+7. **Branch — one trade's query throws** → logged, the loop continues with the next trade (`index.js:1228-1234`).
+8. **Branch — nobody matched** → log and return.
+9. Writes one inbox row per recipient in batches of 500 (`FIRESTORE_BATCH_LIMIT`; in practice one batch of ≤25):
+   ```
+   { type: 'matchingProject',
+     title: 'مشروع جديد يناسب تخصصك',
+     body: announceBody({trade, location, budgetMax}),
+     read: false,
+     createdAt: FieldValue.serverTimestamp(),
+     targetId: `${customerPhone}/${serviceDate}`,
+     targetType: 'request',
+     actorPhone: customerPhone }
+   ```
+   `announceBody` = `تم نشر مشروع "{trade}"{ في {location}}{ بميزانية حتى {formatRiyals(budgetMax)}}. قدّم عرضك الآن` — the location clause is omitted when `location` is blank and the budget clause when `budgetMax <= 0` (`index.js:527-531`). `formatRiyals` rounds and inserts a comma every three digits from the right, then appends `' ريال'` (`index.js:514-522`).
+10. Two bugs fixed here that the web app must not reintroduce, both documented inline (`index.js:1246-1274`):
+    * the type was `'serviceRequested'`, which made the `matchingProjects` switch in notification settings map to nothing;
+    * the `targetId` separator was `'|'`, which `NotificationTarget.split` (which uses `lastIndexOf('/')`) returns `null` for — every such tap answered `'لم يعد هذا العنصر متاحا'`.
+11. Each row fires `onNotificationCreated` → push.
+
+### Journey 6 — A chat message is sent
+
+1. `ChatFirestore.sendMessage` commits **one batch**: the message document plus a
+   merge onto the thread (`chat_firestore.dart:192-232`).
+2. `onChatMessageCreated` fires (`index.js:1264-1327`).
+3. **Guards:** no `senderPhone`, or both `text` and `imageUrl` empty → return.
+4. Reads `chats/{chatId}`; **branch** — missing, or `participants` is not an array → return.
+5. `recipient = participants.find(p => p !== senderPhone)`; **branch** — none → return. The recipient is read from `participants`, never parsed out of the id.
+6. **Branch — block.** `hasBlocked(recipient, senderPhone)` reads `users/{recipient}/blocked/{senderPhone}`; if it exists the push is suppressed but **the message still stands** — the thread is a shared record and the sender is not told (`index.js:1289-1292`).
+7. `title = chat.participantNames[senderPhone] || 'رسالة جديدة'`.
+8. `body = text ? (text.length > 120 ? text.slice(0,120) + '...' : text) : '📷 صورة'`. The photo string mirrors `ChatFirestore.imagePreviewText` (`chat_firestore.dart:181`) — **keep in sync**.
+9. `data = {type:'newMessage', targetType:'chat', targetId: chatId, senderPhone, senderName}`.
+10. `pushToUser(recipient, …)`.
+
+### Journey 7 — A content report is filed
+
+1. `ModerationFirestore.submitReport` does `reports.add(report.toJson())` — nine keys, `status:'pending'`, `createdAt` as an **ISO-8601 string** (`content_report_model.dart:216-226`).
+2. `onContentReportCreated` fires (`index.js:1352-1467`).
+3. `summary = contentSummary.trim()`; truncated to 90 chars + `'...'`.
+4. `title = 'بلاغ جديد'`;
+   `body = shortSummary ? '{REASON_LABELS[reason]} — {shortSummary}' : '{REASON_LABELS[reason]} — {KIND_LABELS[kind]}'`. Unknown keys fall back to the raw wire value (`index.js:1370-1374`).
+5. Pushes to **every** moderator in parallel; one moderator's failure is caught and counted as 0 delivered (`index.js:1376-1397`).
+6. Logs `{reportId, reportedPhone, kind, reason, delivered}` unconditionally — `delivered: 0` is the signal that the doorbell is broken and the console is the only route left.
+7. **No inbox document is written.** A moderator's inbox is their personal feed; filing reports into it would bury their own notifications (`index.js:1345-1350`).
+
+### Journey 8 — A review is written, replied to, or deleted
+
+1. `ReviewsFirestore.createReview` does a plain `set` on
+   `users/{subjectPhone}/reviews/{raterUid}|{projectDate}` — the id **is** the
+   dedupe, enforced by the rules (`reviews_firestore.dart:70-106`).
+2. `onReviewWritten` (`onDocumentWritten`) fires (`index.js:1682-1877`).
+3. **Guard — nothing there.** `!before && !after` → return.
+4. **Guard — reply-only edit.** `before && after && before.get('rate') === after.get('rate')` → return. An update can only reach `reply`/`replyDate` under the rules, so an unchanged `rate` proves no aggregate moved (`index.js:1698-1703`).
+5. Reads `users/{phone}`. **Branch — missing** → warn and return. Normal during `deleteAccount`; writing here would `set(merge)` a ghost account back into existence (`index.js:1714-1721`).
+6. Aggregation query — **no documents billed**:
+   ```
+   users/{phone}/reviews
+     .where('rate','>=',1).where('rate','<=',5)
+     .aggregate({count: AggregateField.count(),
+                 average: AggregateField.average('rate')})
+   ```
+   Both aggregates read the **same filtered basis** on purpose: `count()` would otherwise count a row whose `rate` is missing while `average()` skips it, dividing by the wrong denominator forever (`index.js:1725-1762`).
+   **Branch — aggregate throws** → log and return, leaving the previous (stale by one) aggregates in place rather than guessing.
+7. `finiteAverage = Number.isFinite(average) ? average : 0`. `commulativeRating` has held `NaN` in this database, and `NaN` reaching a `RatingBar` crashes the widget (`index.js:1769-1775`).
+8. **Branch — count > 0** → `criteriaAveragesFor` pages `orderBy('date','desc')` in pages of 200 up to 500 documents (`REVIEW_CRITERIA_PAGE`, `REVIEW_CRITERIA_SCAN_LIMIT`), summing only the four whitelisted keys whose value passes `isValidScore` (finite, 1–5, **never clamped**). Unrecognised keys are collected and logged by name once (`index.js:1600-1668`).
+   **Branch — scan throws** → `criteriaScanFailed = true` and `criteriaAvg` is **omitted from the write**, because the write is a merge and an empty map would erase a correct stored value (`index.js:1785-1801`).
+9. Writes, inside a transaction that re-reads `users/{phone}` and aborts if it vanished mid-recompute (`index.js:1837-1852`):
+   ```
+   { commulativeRating: count>0 ? finiteAverage : 0,
+     ratingCount:       count,
+     ratingUpdatedAt:   new Date().toISOString(),
+     ratingScore:       count>0 ? ratingScoreFor(finiteAverage,count)
+                                : FieldValue.delete(),
+     criteriaAvg:       {...}    // omitted only when the scan threw
+   }
+   ```
+   `ratingScoreFor(avg,count) = (avg*count + 4.0*5) / (count + 5)` — a Bayesian shrink toward `RATING_PRIOR_MEAN = 4.0` with `RATING_PRIOR_WEIGHT = 5` (`index.js:1494-1526`).
+   **The `FieldValue.delete()` is load-bearing:** `ratingScore` is the directory's `orderBy` field, and Firestore excludes documents lacking it, so an unrated contractor drops out of the top-rated feed with no `isNull` filter and no extra index. Writing `0` instead would put all ~1,675 accounts into that feed showing no stars (`index.js:1803-1822`).
+10. **Branch — not a fresh create** (`before || !after`) → stop. A reply-only edit already returned; a delete is not something to tell the contractor twice.
+11. **Branch — un-notifiable review.** No `raterPhone`, self-review, or non-finite `rate` → stop (`index.js:1863-1866`).
+12. Creates `users/{phone}/notifications/review|{reviewId}` with `.create()`:
+    `type:'newRating'`, title `'تقييم جديد'`, body `'{raterName || أحد المستخدمين} قام بتقييمك بـ {rate.toFixed(1)} من 5'`, `targetType:'worker'`, `targetId: phone`, `actorPhone: raterPhone`, `createdAt: serverTimestamp()`. `ALREADY_EXISTS` (code 6) is logged as a success (`index.js:1868-1904`).
+
+### Journey 9 — An offer is approved (or un-approved) → the hire index
+
+1. Any write on `users/{p}/askedServices/{d}/applications/{c}` fires `onApplicationApproved` (`index.js:1919-2094`).
+2. **Guard — no boundary crossed.** `wasApproved === isApproved` → return. Filing, editing the price, arranging a visit, rejecting, and every redelivery all land here (`index.js:1932`).
+3. **Approved branch:**
+   1. Reads the parent request for `serviceDetails` and shortens it with `excerptOf` — trim, collapse whitespace, cut at 120 chars + `'...'` (`index.js:1636-1641`). A failure is logged and the summary is left empty; the entitlement matters more than the label.
+   2. Transaction on `users/{customerPhone}/hires/{contractorPhone}`:
+      * always merges `{contractorPhone, serviceDates: arrayUnion(serviceDate), hiredAt: ISO}`, plus `contractorName` and `projectSummary` **only when non-empty** (an empty string would blank a correct value already written by the client path);
+      * `serviceDate` (the *display pointer*) is written **only when it advances**: `typeof stored !== 'string' || serviceDate > stored`. Project ids are timestamps, so the later string is the later job. Accepting an older project after a newer one must not drag the displayed hire backwards (`index.js:2013-2036`).
+4. **Withdrawn branch** — a transaction, not a bare `arrayRemove`:
+   1. Missing document → return.
+   2. `dates = Array.isArray(serviceDates) ? serviceDates : (serviceDate ? [serviceDate] : [])` — this fallback is what lets a pre-migration client-written hire be revoked at all.
+   3. Not in the index → return (`outcome:'unchanged'`).
+   4. `remaining.length === 0` → **delete the document**. An empty `serviceDates` would pass `hireCovers`'s list check and fail on membership, but the profile would still find a document and offer to review a job that no longer exists (`index.js:2069-2077`).
+   5. Otherwise merge `{serviceDates: arrayRemove(serviceDate), serviceDate: remaining.slice().sort()[remaining.length-1]}` — the display pointer moves to the newest surviving project.
+
+### Journey 10 — Delete my account
+
+1. حسابي → حذف الحساب shows a confirm dialog: title `'حذف الحساب'`, message `'هل أنت متأكد من حذف حسابك نهائيا ؟ سيتم حذف بياناتك وخدماتك ومشاريعك ولا يمكن التراجع عن هذه الخطوة.'`, confirm `'حذف الحساب'` (`profile_page.dart:861-869`).
+2. `PushService.instance.unbind()` retires this device's token **first**, so the device is not left registered against an account that no longer exists.
+3. `FunctionsApi().deleteAccount()` calls the callable in a loop, up to **25 rounds**, until `data['done'] == true`; `HttpsCallableOptions(timeout: 2 minutes)` (`functions_api.dart:32-44`). Exhausting 25 rounds throws `StateError('deleteAccount never finished after 25 rounds')`.
+4. Server (`index.js:2255-2392`):
+   1. `phone = request.auth.uid`; **branch — no auth** → `HttpsError('unauthenticated','sign-in required')`. There is no parameter, so there is no "delete someone else's account" to get wrong.
+   2. Deadline `now + 45_000` ms; page size 300.
+   3. `purgeAskedServices` walks `askedServices` with `select()` (ids only, 50 at a time), and for each request purges `applications` then `plan` **before** deleting the request document — a subcollection is only reachable through its parent's path, so the reverse order would orphan other people's applications forever (`index.js:2218-2251`).
+   4. Then `purgeQuery` over each of `ACCOUNT_SUBCOLLECTIONS = ['goods','notifications','fcmTokens','blocked','saved','savedGoods','savedRequests','ideabooks','hires','reviews']` (`index.js:2160-2180`).
+   5. **Branch — a purge throws** → `HttpsError('internal','purge failed')`.
+   6. **Branch — out of time** → `return {done:false, deleted:<n>}`; the client calls again. No cursor is used: deleted documents cannot come back, so "the first N again" always advances (`index.js:2192-2200`).
+   7. Cross-path sweeps, in their own `try` because **they run after the subtree is already gone**: `collectionGroup('reviews').where('raterPhone','==',phone)` then `collectionGroup('hires').where('contractorPhone','==',phone)`. A failure here **returns a partial result rather than throwing**, because throwing would be indistinguishable from "nothing was deleted" to a client whose data is already destroyed (`index.js:2317-2367`).
+      Both queries **require COLLECTION_GROUP-scoped single-field indexes**, declared under `fieldOverrides` in `firestore.indexes.json` and **which must be deployed before the function is** — Firestore's automatic single-field indexes are collection-scoped, so without them each query fails `failed-precondition` at exactly the point where the data is already gone.
+   8. `userRef.delete()`; a failure → `HttpsError('internal','account delete failed')`.
+   9. `admin.auth().deleteUser(phone)` **last**, because a live token from the deleted account could re-create `users/{phone}` (the rules grant `create` to whoever holds a uid equal to that phone). `auth/user-not-found` is normal — a custom token only materialises an Auth record once it has been signed in with (`index.js:2377-2386`).
+   10. Returns `{done:true, deleted:<n>}`.
+5. Client on any throw: `showAlertToast('تعذر حذف الحساب, برجاء المحاولة مرة أخرى')` and clears the spinner (`profile_page.dart:884-890`).
+6. On success: `Session.signOut()`, `prefs.remove('phone')`, `userPhone = null`, `isGuestUser = false`, `restartApp(context)`.
+
+### Journey 11 — Moderator deletes a review (`deleteReview`)
+
+1. Caller must be signed in → else `HttpsError('unauthenticated','sign-in required')`.
+2. `MODERATOR_PHONES.includes(request.auth.uid)` → else `console.warn('deleteReview: refused')` + `HttpsError('permission-denied','moderators only')`.
+3. `data.subjectPhone` and `data.reviewId`, both trimmed strings, both required → else `HttpsError('invalid-argument','subjectPhone and reviewId are required')`.
+4. Either containing `'/'` → `HttpsError('invalid-argument','ids may not contain a slash')`. Both go into a path by concatenation, so a slash would address some other document entirely.
+5. `users/{subjectPhone}/reviews/{reviewId}.delete()`; a throw → `HttpsError('internal','delete failed')`.
+6. Returns `{deleted:true}`.
+7. The delete fires `onReviewWritten`, which recomputes the aggregates. `deleteReview` deliberately never touches them itself — that is what stops the two disagreeing (`index.js:2101-2110`).
+
+### Journey 12 — Any inbox document becomes a push
+
+1. `onNotificationCreated` fires on `users/{phone}/notifications/{id}` create.
+2. **Guard:** both `title` and `body` empty (or non-string) → return.
+3. **Branch — block.** `hasBlocked(phone, notification.actorPhone)` → the push is suppressed but **the inbox row is left in place**. The client hides the row locally (`BlockedUsers` is local-first, works offline and for guests), and deleting the document here would fight that and destroy the record on a later unblock (`index.js:678-687`).
+4. `pushToUser(phone, {title: title || 'مقاولون', body, data:{type, targetId, targetType, notificationId}})`.
+5. `pushToUser` (`index.js:614-698`):
+   1. `tokensFor(phone)` reads **all** of `users/{phone}/fcmTokens`, keeping `{token, ref}` pairs whose `token` is a non-empty string.
+   2. Zero tokens → returns `0` (no error; the row still exists in the inbox).
+   3. `stringifyData` drops `undefined`/`null` and `String()`s the rest — FCM's data payload must be flat strings, and a number or `null` throws at send time and would fail the whole multicast.
+   4. `sendEachForMulticast` in chunks of 500 (`FCM_MULTICAST_LIMIT`), with `notification:{title, body}`, `android:{priority:'high', notification:{channelId:'mokawlon_default', sound:'default'}}`, `apns:{payload:{aps:{sound:'default'}}}`. **No `badge` key, deliberately** — it was hardcoded to `1`, nothing ever cleared it, and the first push an install received left a permanent "1" on the icon (`index.js:642-655`).
+   5. A whole-batch throw is a transport/credentials problem and **never** a reason to delete tokens.
+   6. Per-response: success → `delivered++`; error code in `{messaging/registration-token-not-registered, messaging/invalid-registration-token, messaging/invalid-argument}` → the token's ref is queued for deletion; anything else → `console.warn` only.
+   7. Dead tokens are deleted with individually-swallowed errors.
+
+---
+
+## 3. State model
+
+This is the TypeScript type layer. **Field names and types below are exact.**
+Where a Dart type and a Firestore encoding differ, both are given.
+
+### 3.0 The tolerant-coercion layer (`json_parsing.dart`) — port this first
+
+Production documents are not schema-checked: fields go missing, and numeric
+values are stored sometimes as `String`, sometimes `int`, sometimes `double`.
+Every `fromJson` in the app funnels through these, because assigning a raw value
+into a non-nullable field throws inside `.map()` and takes a whole page down.
+The TypeScript port must reproduce them exactly or the web app will render
+differently from the app on real data.
+
+| Helper | Behaviour | TS signature |
+|---|---|---|
+| `asString(v, {fallback:''})` | `null`→fallback; `String`→as-is; `num`→`v.toString()` unless non-finite→fallback; `bool`→`'true'`/`'false'`; anything else→fallback | `asString(v: unknown, fallback = ''): string` |
+| `asNonEmptyString(v, {required fallback})` | `asString(v)`; if the result is `''`, return `fallback` | `asNonEmptyString(v: unknown, fallback: string): string` |
+| `asNum(v, {fallback:0})` | `num`→finite ? v : fallback; `bool`→`1`/`0`; `String`→`num.tryParse(v.trim())` when finite; else fallback | `asNum(v: unknown, fallback = 0): number` |
+| `asDouble(v, {fallback:0})` | `asNum(...).toDouble()` | same as `asNum` in JS |
+| `asNullableNum(v, {corruptFallback:0})` | `null`→**`null`**; `num`→finite ? v : corruptFallback; blank string→`null`; else `asNum(v, fallback: corruptFallback)`. **Nullability is load-bearing**: the UI reads `commulativeRating == null` as "not rated yet" and force-unwraps it elsewhere, so a stored `NaN` must become `0`, never `null` | `asNullableNum(v: unknown, corruptFallback = 0): number \| null` |
+| `asBool(v, {fallback:false})` | `bool`→v; `num`→`v !== 0`; `'true'`/`'false'` (trimmed, lower-cased)→bool; else fallback | `asBool(v: unknown, fallback = false): boolean` |
+| `asList(v)` | `List`→**a fresh growable copy**; `Iterable`→`toList()`; else `[]`. Always a new array — the UI mutates `services`, `assessments` and `projects` in place | `asList(v: unknown): unknown[]` |
+| `parseLoosePrice(raw)` | see below | `parseLoosePrice(raw: string): number \| null` |
+
+`parseLoosePrice` (`json_parsing.dart:106-144`) reads the **first** number in free
+text and returns `null` when there is none. Algorithm, in order:
+
+1. trim; empty → `null`;
+2. fold `٠-٩` (U+0660–0669) and `۰-۹` (U+06F0–06F9) to ASCII, `٫` (U+066B) → `.`, `٬` (U+066C) and `'` (U+0027) → `,`;
+3. first match of `/\d+(?:[.,]\d+)*/`;
+4. if it contains `,`: `^\d{1,3}(?:,\d{3})+(?:\.\d+)?$` → thousands, strip commas; otherwise treat the comma as a decimal point;
+5. if it contains more than one `.`: must match `^\d{1,3}(?:\.\d{3})+$` (European thousands) or return `null`; then strip the dots;
+6. parse; `null`, non-finite or `<= 0` → `null`.
+
+Two real failures it exists to prevent: `"من 500 إلى 1000 ريال"` used to become
+`5001000` (a fictional five-million-riyal listing at the top of الأعلى سعرًا), and
+`"٥٠٠٠ ريال"` used to parse as `null` and sink to the bottom of both price sorts.
+
+`normalizeArabic` (`lib/data/arabic_text.dart`) is the other shared primitive —
+every `matchesQuery` folds both sides through it. Drop U+0640 (tatweel) and
+U+064B–U+0652 (harakat incl. shadda), then map
+`أ إ آ ٱ ء → ا`, `ة → ه`, `ى ئ → ي`, `ؤ → و`, then `trim()`.
+
+### 3.1 Date encodings — there are four, and they are not interchangeable
+
+| Encoding | Where | Notes |
+|---|---|---|
+| **Dart `DateTime.now().toString()`** — `'2026-09-02 14:30:00.000'` | `date` on almost everything, `askedServices`/`goods` **document ids**, `replyDate`, `resolvedAt`, `decidedAt` (moderator path), `expiresAt` on ads, `hiredAt`… | Lexicographically ordered, so a Firestore string sort on it is chronological, and comparing two of them never throws the way `DateTime.parse` can. **Contains a space, not a `T`** — `new Date(s)` in JS parses it in most engines but is not spec-guaranteed; convert explicitly. |
+| **ISO-8601 string** | `createdAt` on `reports`; `verifiedAt`, `ratingUpdatedAt`, `hiredAt`, `decidedAt`/`seededAt` written by the server; `blocked.createdAt` | `new Date().toISOString()` / `DateTime.toIso8601String()` |
+| **Firestore `Timestamp`** | `createdAt` on `users/{phone}/notifications/*`; `sentAt` on chat messages; `lastMessageAt` on threads; `updatedAt` on `fcmTokens` | Always written with `FieldValue.serverTimestamp()`. **Never write a string here** — the inbox is `orderBy('createdAt','desc')`, Firestore orders *across* types before it orders within one, and strings sort **after** timestamps, so a string does not land at "now", it lands above every real notification that user will ever receive, permanently (`index.js:1016-1020`, `1265-1270`, `1878-1890`). Two functions shipped with this bug and were fixed; rows already delivered with a string keep their wrong position forever. |
+| **Epoch millis (number)** | `expiresAt`, `lastSentAt`, `verifiedAt` inside `otp_requests`; `windowStart`, `lastSeenAt` inside `otp_ip_limits` | Plain `Date.now()` numbers, server-only |
+
+Two tolerant readers exist and must be ported:
+
+* `parseNotificationDate(v, {fallback})` (`notification_model.dart:292-308`) — `Timestamp`→`toDate()`; `DateTime`→itself; finite `num`→`abs() < 1e11` treated as **seconds** (`*1000`) else millis; `String`→`DateTime.tryParse`; else `fallback ?? DateTime.now()`. Falling back to "now" keeps a `serverTimestamp` that reads back `null` for one frame at the top of the list instead of in 1970.
+* `parseChatDate(v)` (`chat_message_model.dart:65-77`) — same idea, threshold `> 99999999999`, string fallback `DateTime.now()`.
+
+---
+
+### 3.2 `UserModel` — `users/{phone}` (`company_model.dart`)
+
+Document id **is** the phone in `+digits` shape. World-readable.
+
+| Field | Dart | Firestore | `fromJson` | In `toJson`? | Notes |
+|---|---|---|---|---|---|
+| `name` | `String` | string | `asString` | ✅ | |
+| `location` | `String` | string | `asString` | ✅ | city from `AllCities` |
+| `date` | `String` | string | `asString` | ✅ | `DateTime.now().toString()`; the directory's secondary sort key |
+| `serial` | `String` | string | `asString` | ✅ | |
+| `imageUrl` | `String` | string | `asString` | ✅ | |
+| `hourlyRate` | `String` | string **or number** | `asString` | ✅ | semantically numeric, stored as text |
+| `aboutMe` | `String` | string | `asString` (default `''`) | ✅ (`"aboutMe"`) | |
+| `phone` | `String` | string | `asString` | ✅ | |
+| `stars` | `String` | string **or number** | `asString` | ✅ | legacy |
+| `services` | `List` (dynamic) | array\<string\> | `asList` | ✅ | trades; `array-contains` target |
+| `jobsDone` | `List` | array | `asList` | ✅ | |
+| `assessments` | `List` | array | `asList` | ❌ | legacy reviews array, **server-owned** |
+| `comments` | `List` | array | `asList` | ❌ | legacy, **server-owned** |
+| `projects` | `List` | array\<map\> | `asList` | ✅ | each element parses as `ProjectModel` |
+| `goods` | `List` | array | `asList` | ✅ | |
+| `commulativeRating` | `num?` | number | `asNullableNum` | ❌ | `null` = never rated; a stored `NaN` becomes `0`, **never** `null` |
+| `wasCustomer` | `bool` | bool | `asBool` (fallback `false`) | ✅ | `false` ⇒ contractor |
+| `isAvailable` | `bool` | bool | `asBool(fallback: **true**)` | ✅ | absent ⇒ available |
+| `ratingCount` | `int?` | number | `e['ratingCount']==null ? null : asNum(...).toInt()` | ❌ | server-owned |
+| `ratingScore` | `num?` | number | `asNullableNum` | ❌ | server-owned; **the directory's `orderBy` key**; *deleted*, not zeroed, for unrated accounts |
+| `criteriaAvg` | `Map<String,dynamic>` | map | `e is Map ? Map.from(e) : {}` | ❌ | server-owned; keys are `ReviewCriterion` names |
+| `quoteResponses` | `int` | number | `asNum(...).toInt()` (default 0) | ✅ | client-incremented |
+| `quoteResponseMinutes` | `num` | number | `asNum` (default 0) | ✅ | client-incremented |
+| `verificationStatus` | `VerificationStatus` | string enum name | `verificationStatusFrom` → `unverified` on anything unknown | ❌ | **server-owned** |
+| `verifiedAt` | `String` | ISO string or `''` | `asString` | ❌ | server-owned |
+| `verificationNote` | `String` | string | `asString` | ❌ | server-owned |
+
+**`toJson` omissions are load-bearing, not tidiness** (`company_model.dart:180-191`).
+The nine omitted fields are all refused to client SDKs by
+`serverOwnedOnCreate`/`serverOwnedOnUpdate` in `firestore.rules.next:333-387`.
+One is fatal rather than cosmetic: the map used to emit `commulativeRating: null`
+on every signup, and the create rule denies an explicit null on a server-owned
+field, so **account creation failed outright**.
+
+Derived getters (pure, port as functions):
+
+* `isVerified` = `verificationStatus === 'verified'` only. `pending` draws nothing to other people.
+* `reviewCount` = `ratingCount ?? assessments.length`.
+* `responseMinutes` = `quoteResponses < 3 || quoteResponseMinutes <= 0 ? null : quoteResponseMinutes / quoteResponses`. **Three is the floor** — one fast answer is luck, two is coincidence.
+* `responseLabel` — `<90` → `'خلال ساعة'`; `<1440` → `'خلال {round(m/60)} ساعات'`; else `days = round(m/1440)`, `1` → `'خلال يوم'`, `2` → `'خلال يومين'`, else `'خلال {days} أيام'`.
+* `respondsFast` = `responseMinutes != null && responseMinutes <= 480`.
+
+### 3.3 `VerificationStatus`, `VerificationDocument`, `VerificationRequest`, `VerificationRules` (`verification.dart`)
+
+```ts
+type VerificationStatus = 'unverified' | 'pending' | 'verified' | 'rejected';
+// labels: غير موثق | قيد المراجعة | موثق | مرفوض
+// unknown/absent → 'unverified' (the safe direction)
+// canSubmit: status === 'unverified' || status === 'rejected'
+
+type VerificationDocument = 'commercialRegistration' | 'freelanceCertificate';
+// labels: السجل التجاري | وثيقة العمل الحر
+// hints:  رقم مكوّن من 10 أرقام | رقم الوثيقة كما يظهر في منصة العمل الحر
+// unknown/absent → 'commercialRegistration'
+```
+
+`verificationRequests/{contractorPhone}` — **write-only from a client** (`allow read: if isModerator()`), because these hold commercial registration numbers.
+
+| Field | Dart | Firestore | `fromJson` fallback | In `toJson`? |
+|---|---|---|---|---|
+| `contractorPhone` | `String` | string | `''` | ✅ |
+| `contractorName` | `String` | string | `'مقاول'` | ✅ |
+| `document` | `VerificationDocument` | enum name | `commercialRegistration` | ✅ (`.name`) |
+| `documentNumber` | `String` | string, digits only | `''` | ✅ |
+| `submittedAt` | `String` | string | `''` | ✅ |
+| `documentPath` | `String` | **Storage object path, not a download URL** | `''` | ✅ |
+| `status` | `String` | string | `'pending'` | ✅ — **always the literal `'pending'`**, never the model's own value |
+| `note` | `String` | string | `''` | ❌ |
+| `documentScanned` | `bool` | bool | `json['documentScanned'] === true` | ❌ |
+| `documentMatches` | `bool?` | bool | `is bool ? v : null` — **`null` = unknown, not "no"** | ❌ |
+| `documentScanNote` | `String` | string | `''` | ❌ |
+| `registryOutcome` | `String` | string | `''` | ❌ |
+| `registryName` | `String` | string | `''` | ❌ |
+| `decidedBy` | `String` | string | `''` | ❌ |
+| `decidedAt` | `String` | string | `''` | ❌ |
+
+The server also writes `registryDetail` onto the request (`index.js:1003`) but the
+Dart model **does not read it** — it exists only for a human triaging the console.
+
+`documentPath` is a path and never a download URL, deliberately: a Firebase
+download URL carries a token that grants access regardless of `storage.rules`
+(`verification.dart:139-148`).
+
+`VerificationRules` — client-side format check, mirrored server-side by
+`describeNumberProblem`:
+
+| Case | Client message (`verification.dart:239-259`) | Server message (`index.js:734-746`) |
+|---|---|---|
+| empty | `أدخل رقم الوثيقة` | `لم يتم إدخال رقم الوثيقة` |
+| CR, length ≠ 10 | `رقم السجل التجاري يتكون من 10 أرقام` | identical |
+| freelance, length < 6 or > 20 | `رقم الوثيقة غير صحيح` | identical |
+
+**The empty-value message differs between the two.** Client and server are not in
+sync on that one string.
+
+### 3.4 `RateModel` + `ReviewCriterion` (`rate__model.dart`)
+
+Document id: `{raterPhone}|{projectDate}` (`ReviewsFirestore.idFor`). Migrated rows
+use `{rater}|legacy-{date}` and duplicates get `…|2`, `…|3` — which is exactly why
+the id is **carried, not derived** (`rate__model.dart:76-93`).
+
+```ts
+type ReviewCriterion = 'workmanship' | 'punctuality' | 'cleanliness' | 'priceAccuracy';
+// labels: جودة التنفيذ | الالتزام بالمواعيد | نظافة الموقع | مطابقة السعر للعرض
+```
+
+| Field (Dart name) | Wire name | Type | `fromJson` | Written when |
+|---|---|---|---|---|
+| `rateAdderPhone` | **`raterPhone`** (new) / `rateAdderPhone` (legacy) | string | `asNonEmptyString(e['raterPhone'], fallback: asString(e['rateAdderPhone']))` | **always** |
+| `date` | `date` | string | `asString` | always |
+| `rate` | `rate` | `double` | `asDouble` — Firestore collapses `4.0` to an int, so `as double` throws on every whole-number rating that round-tripped | always |
+| `subjectPhone` | `subjectPhone` | string | `asString` | only when non-empty |
+| `raterName` | `raterName` | string | `asString` | only when non-empty |
+| `raterImageUrl` | `raterImageUrl` | string | `asString` | only when non-empty |
+| `body` | `body` | string | `asString` | only when non-empty |
+| `projectDate` | `projectDate` | string | `asString` | only when non-empty |
+| `reply` | `reply` | string | `asString` | only when non-empty |
+| `replyDate` | `replyDate` | string | `asString` | only when non-empty |
+| `criteria` | `criteria` | `Map<ReviewCriterion,double>` ↔ `{name: number}` | `_criteriaFrom` | only when non-empty |
+| `_id` | — (the doc id) | string? | passed in from the snapshot | never |
+
+`_criteriaFrom` walks `ReviewCriterion.values` (never the stored keys), skips
+`null`, and keeps only `score > 0`, stored as `score.clamp(1,5)`. Unknown keys are
+dropped, so a criterion added in a later build cannot make an older one throw.
+
+`toJson` emits **both** `raterPhone` and `rateAdderPhone`? No — it emits
+`rateAdderPhone`, `date`, `rate` in the base map and then adds
+`json['raterPhone'] = rateAdderPhone` unconditionally (`rate__model.dart:145-158`).
+So a fresh review carries **both** spellings.
+
+Derived: `isVerified` = `projectDate.trim().isNotEmpty`; `hasBody`; `hasReply`;
+`displayName` = `raterName.trim()` or `'عميل'`.
+
+`canReviewContractor({customerPhone, hiredForProject, existingReviews})` — pure
+(`rate__model.dart:235-252`): false when `customerPhone` is blank, false when
+`hiredForProject` is null/blank, false when an existing review has the same
+`rateAdderPhone` **and** the same `projectDate`; otherwise true. **Not a security
+boundary** — the rules are (`hiredTogether()`).
+
+Limits: `kMaxReviewBodyChars = 400`, `kMaxReviewReplyChars = 300` — both mirrored
+in `firestore.rules.next:485, 512`.
+
+### 3.5 `HireRecord` — `users/{customerPhone}/hires/{contractorPhone}` (`hire_record.dart`)
+
+**No client may write this** (`allow write: if false`). Only
+`onApplicationApproved` (Admin SDK) does. Read is restricted to the two parties.
+
+| Field | Dart | Firestore | `fromJson` | Notes |
+|---|---|---|---|---|
+| `contractorPhone` | `String` | string | `asString` | |
+| `serviceDate` | `String` | string | `asString` | **display pointer** — the most recent hire. Shown, not checked. Only ever advanced |
+| `serviceDates` | `List<String>` | array\<string\> | `asList(...).map(asString).where(isNotEmpty)` | **the field the review rule matches `projectDate` against.** Empty on pre-migration records |
+| `contractorName` | `String` | string | `asString` | |
+| `projectSummary` | `String` | string | `asString` | 120-char excerpt of `serviceDetails` |
+| `hiredAt` | `String` | ISO string | `asString` | |
+
+`covers(projectDate)` — trim; blank → false; if `serviceDates` non-empty →
+`serviceDates.contains(wanted)`; else `serviceDate.trim() === wanted`.
+`latestProject` — `serviceDate.trim()` if non-empty, else `serviceDates.last`, else `''`.
+
+### 3.6 `AskedService` — `users/{customerPhone}/askedServices/{date}` (`asked_service_model.dart`)
+
+Document id **is** `date`.
+
+```ts
+type AskedServiceStatus = 'open' | 'inProgress' | 'completed' | 'closed';
+// labels: مفتوح | قيد التنفيذ | مكتمل | مغلق
+type AskedServiceFilter = 'all' | 'open' | 'closed';
+const kMaxRequestImages = 6;
+```
+
+| Field | Dart | Firestore | `fromJson` | In `toJson`? |
+|---|---|---|---|---|
+| `customerName` | `String` | string | `asString` | ✅ |
+| `customerImageUrl` | `String` | string | `asString` | ✅ |
+| `customerPhone` | `String` | string | `asString` | ✅ |
+| `serviceDetails` | `String` | string | `asString` | ✅ |
+| `date` | `String` | string | `asString` | ✅ |
+| `location` | `String` | string | `asNonEmptyString(fallback: **'الرياض'**)` | ✅ |
+| `isOpen` | `bool` (**getter/setter over `status`**) | bool | `asBool(fallback: **true**)` | ✅ |
+| `status` | `AskedServiceStatus` | enum name | `_statusFrom(v, isOpen:)` — unknown/absent falls back to `isOpen ? open : closed` | ✅ (`.name`) |
+| `completedAt` | `String` | string | `asString` | ✅ |
+| `applicationsCount` | `int` | number | `asNum(...).toInt()` | ✅ |
+| `views` | `int` | number | `asNum(...).toInt()` | ✅ |
+| `services` | `List<String>` | array\<string\> | only `raw is String && trim().isNotEmpty`, **trimmed** — a stray number would render as a chip reading `'3'` | ✅ |
+| `budgetMin` | `num` | number | `_budget` | ✅ |
+| `budgetMax` | `num` | number | `_budget` | ✅ |
+| `images` | `List<String>` | array\<string\> | non-blank strings, trimmed, **capped at 6 in the constructor** | ✅ |
+| `inspirationImages` | `List<String>` | array\<string\> | same treatment, same cap | ✅ |
+| `isUrgent` | `bool` | bool | `asBool(fallback: false)` | ✅ |
+| `locationUrl` | `String` | string | **`mapsUrlOrEmpty(asString(...))`** — gated on the way in as well as at render | ✅ |
+
+`_budget(v)`: `asNum`; `<= 0` → `0`; `> 100000000` → `100000000`. The ceiling
+matches `kMaxQuotePrice` so a budget and the quotes compared against it cannot
+live on different scales.
+
+`isOpen` is a **derived property with a setter**: `get isOpen => status === 'open'`;
+`set isOpen(v) => status = v ? 'open' : 'closed'`. Both spellings go on the wire so
+they cannot disagree.
+
+`mapsUrlOrEmpty(raw)` (`asked_service_model.dart:286-307`) — trim; empty or
+`length > 500` → `''`; must parse and have scheme `https` or `http`; host must be
+in `{maps.google.com, maps.app.goo.gl, maps.apple.com, goo.gl}` **or** be
+`google.com`/`www.google.com` with a path starting `/maps`; and `goo.gl` must also
+have a path starting `/maps`. Anything else → `''`. This is a phishing gate on a
+world-writable field, not a formatting nicety.
+
+`budgetCovers(amount)` — `false` when no budget or `amount <= 0`; a `0` bound does
+not constrain.
+`matchesQuery(q)` — folds `serviceDetails`, `location` and every trade through
+`normalizeArabic`; empty query matches everything.
+`matchesServices(offered)` — **`services.isEmpty` matches everyone** (uncategorised
+requests stay visible); otherwise compares `.trim()`ed on both sides, because
+`jobs` in `data.dart` has an entry with a leading space (`' نقل عفش'`).
+
+### 3.7 `ServiceApplication` — `.../askedServices/{date}/applications/{contractorPhone}` (`service_application_model.dart`)
+
+Document id **is** the contractor's phone — that is what structurally guarantees
+one application per contractor per request.
+
+```ts
+type ServiceApplicationStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+// unknown → 'pending'
+type SiteVisitStatus = 'none' | 'proposed' | 'confirmed' | 'declined';
+// labels: لم تُحدد معاينة | بانتظار التأكيد | موعد مؤكد | تم الاعتذار عن الموعد ; unknown → 'none'
+type QuoteMaterials = 'unspecified' | 'included' | 'excluded';
+// labels:      لم يحدد | شامل المواد | مصنعية فقط
+// shortLabels: المواد غير محددة | شامل المواد | بدون مواد ; unknown → 'unspecified'
+
+const kMokawlonCommissionRate = 0.01;   // 1%, المادة الثانية of the usage agreement
+const kMaxQuotePrice = 100000000;
+const kMaxQuoteDurationDays = 3650;
+```
+
+| Field | Dart | Firestore | `fromJson` |
+|---|---|---|---|
+| `contractorPhone` | `String` | string | `asString` |
+| `contractorName` | `String` | string | `asString(fallback: **'مقاول'**)` |
+| `contractorImageUrl` | `String` | string | `asString` |
+| `message` | `String` | string | `asString` |
+| `date` | `String` | string | `asString` |
+| `status` | enum | enum name | `_statusFrom` |
+| `price` | `num` | number | `<= 0 → 0`, `> 1e8 → 1e8`, else as-is |
+| `durationDays` | `int` | number | `<= 0 → 0`, `> 3650 → 3650`, else `.toInt()` |
+| `materials` | enum | enum name | `_materialsFrom` |
+| `validDays` | `int` | number | `_validDays`: `<= 0 → 0`, `> 3650 → 3650` |
+| `projectSummary` | `String` | string | `asString` |
+| `projectLocation` | `String` | string | `asString` |
+| `customerName` | `String` | string | `asString` |
+| `visitAt` | `String` (mutable) | ISO string or `''` | `asString` |
+| `visitStatus` | enum (mutable) | enum name | `_visitStatusFrom` |
+| `visitProposedBy` | `String` (mutable) | string | `asString` |
+
+`toJson` writes **every** field. That is why `applyToAskedService` deletes
+`visitAt`/`visitStatus`/`visitProposedBy` from the payload on a re-file, and
+deletes `status` when the stored status is `approved` — merging the fresh model's
+defaults over the stored document blanked a confirmed visit and **silently reset an
+approved offer to pending, which `onApplicationApproved` then read as a withdrawal
+and answered by deleting the customer's hire record and their right to review**
+(`users_firestore.dart:828-847`).
+
+Derived: `isPending`/`isApproved`/`isRejected`/`isWithdrawn`;
+`isLive` = pending ∨ approved;
+`validUntil` = `validDays <= 0 ? null : DateTime.tryParse(date)?.add(validDays)`;
+`isExpiredAt(now)` = `validUntil != null && now > validUntil`;
+`isActionableAt(now)` = `isLive && !isExpiredAt(now)` — **the single predicate**
+governing the price comparison, the "الأقل سعرًا" badge and the accept button;
+`canWithdraw` = status === pending;
+`hasPrice` = `price > 0` (`0` means "بعد معاينة الموقع", never "free");
+`hasDuration` = `durationDays > 0`;
+`hasQuote` = `hasPrice || hasDuration || materials !== 'unspecified'`;
+`commission` = `hasPrice ? price * 0.01 : 0`;
+`visitDateTime`, `hasVisit`, `visitIsUpcoming`;
+`awaitingReplyFrom(phone)` = `visitStatus === 'proposed' && visitProposedBy !== '' && visitProposedBy !== phone`.
+
+### 3.8 `ProjectPlan` + `ProjectStage` — `.../askedServices/{date}/plan/agreement` (`project_plan_model.dart`)
+
+A **fixed** document id (`agreement`), so opening the plan is exactly one read and
+two people opening it at once converge on one document. Stages are a list *inside*
+the document, not a subcollection — a subcollection would cost one billed read per
+stage.
+
+```ts
+type StageStatus = 'pending' | 'inProgress' | 'submitted' | 'approved' | 'paid';
+// labels: لم تبدأ | قيد التنفيذ | بانتظار اعتماد العميل | معتمدة | تم السداد
+// unknown → 'pending'. THE ORDER OF THE CONSTANTS IS THE WORKFLOW.
+```
+
+`ProjectStage`: `id` (`asNonEmptyString(json['id'], fallback: asString(json['title']))`),
+`title` (`asNonEmptyString(fallback:'مرحلة')`), `amount` (`asNum`),
+`status`, `updatedAt` (`asString`), `note` (**`_clampNote(asString(...))`** — trim,
+collapse whitespace to single spaces, cut at `maxNoteLength = 280`, applied on the
+way **in** as well as out because the document is world-writable).
+
+`canAdvance(next)`: `false` when `next === status`; `true` for the one legal
+backwards move `submitted → inProgress` (the customer saying "not done yet"); else
+`next.index === status.index + 1`.
+
+`ProjectPlan`: `contractorPhone`, `contractorName` (`asNonEmptyString(fallback:'المقاول')`),
+`stages` (only elements that are Maps), `acceptedByContractor`, `ratedByCustomer`,
+`ratedByContractor`, `jobRecorded` (all `asBool`), `acceptedAt`, `createdAt`,
+`updatedAt` (all `asString`).
+
+Defaults (`_defaultTitles` / `_defaultWeights`, summing to exactly 100):
+
+| # | Title | Weight |
+|---|---|---|
+| s1 | تجهيز الموقع والحفر | 5 |
+| s2 | الأساسات والقواعد | 15 |
+| s3 | الهيكل الخرساني (العظم) | 40 |
+| s4 | التشطيبات الداخلية | 30 |
+| s5 | التسليم النهائي | 10 |
+
+`stagesFromQuote(total)` — non-finite or `<= 0` → `defaultStages()`; otherwise
+`round(total * weight / 100)` per stage, and **the rounding remainder
+(`total.round() - assigned`) is added to the largest-weight stage** so the stages
+sum to exactly `total`.
+
+Derived: `totalAmount`; `paidAmount` (paid only); `dueAmount` (**`approved` only**,
+not `approved || paid`); `approvedCount` (`approved || paid`);
+`isComplete` = non-empty **and** every stage `paid` (an empty plan is not complete —
+`every` on an empty list is `true`, which would declare a fresh plan finished);
+`progress` = `stages.isEmpty ? 0 : approvedCount / stages.length` (guarded against NaN);
+`shouldRequestRatingFrom({asCustomer})` = `isComplete && !(asCustomer ? ratedByCustomer : ratedByContractor)`.
+
+### 3.9 `NotificationModel` — `users/{phone}/notifications/{id}` (`notification_model.dart`)
+
+```ts
+type NotificationType =
+  | 'newRating' | 'newComment' | 'serviceRequested' | 'matchingProject'
+  | 'goodInterest' | 'applicationUpdate' | 'requestUpdate' | 'contactRequest'
+  | 'newMessage' | 'sponsoredAdUpdate' | 'system';
+// unknown → 'system' (never throw; the row still renders and the tap still routes)
+```
+
+The allowlist is duplicated in `firestore.rules.next:830-836` — a value added to the
+enum and not to the rules is a notification the app composes and the database refuses.
+
+| Field | Dart | Firestore | `fromJson` |
+|---|---|---|---|
+| `id` | `String` | the **document id**, never stored in the body | from the snapshot |
+| `type` | `NotificationType` | wire string | `notificationTypeFromWire` |
+| `title` | `String` | string | `asString` |
+| `body` | `String` | string | `asString` |
+| `read` | `bool` | bool | `asBool` (fallback `false`) |
+| `createdAt` | `DateTime` | **`Timestamp`** via `serverTimestamp()` | `parseNotificationDate` |
+| `targetId` | `String?` | string | `_asNullableString` — **`''` becomes `null`** |
+| `targetType` | `String?` | string | `_asNullableString` |
+| `actorPhone` | `String?` | string | `_asNullableString` |
+
+`toJson` writes `createdAt: Timestamp.fromDate(createdAt)`, but every real writer
+overwrites that key with `FieldValue.serverTimestamp()` before the `set`
+(`notifications_firestore.dart:273`).
+
+`NotificationTarget` — `targetId` conventions:
+
+| `targetType` | `targetId` | Composed? |
+|---|---|---|
+| `worker` | the contractor's phone, `+9665…` | no |
+| `good` | `'{ownerPhone}/{goodDate}'` | **yes** |
+| `request` | `'{customerPhone}/{askedServiceDate}'` | **yes** |
+| `sponsoredAd` | the `sponsoredAds/{id}` document id alone | no |
+| `chat` | the deterministic `chats/{chatId}` id | no — **push payload only, never an inbox document** |
+
+`compose(owner, date)` = `` `${owner}/${date}` ``.
+`split(id)` uses **`lastIndexOf('/')`** and returns `null` when the separator is at
+index `<= 0` or is the last character. Neither a phone number nor a Firestore
+document id may contain `/`, which is what makes the last one unambiguous.
+
+### 3.10 `ChatThreadModel` and `ChatMessageModel` (`chat_thread_model.dart`, `chat_message_model.dart`)
+
+`chats/{chatId}` — `chatId = idFor(a,b)`: **strip every non-digit from each number
+first, then sort, then join with `_`**. Cleaning before sorting is the fix for a
+real bug: `'+'` (0x2B) precedes every digit, so the same two people produced two
+different thread ids depending on whether one number carried a leading `+`
+(`chat_thread_model.dart:58-73`).
+
+| `ChatThreadModel` field | Dart | Firestore | `fromJson` |
+|---|---|---|---|
+| `id` | `String` | document id | from the snapshot |
+| `participants` | `List<String>` | array\<string\>, **exactly 2** | non-empty strings only, else `[]` |
+| `participantNames` | `Map<String,String>` | map phone→name | `rawNames.forEach((k,v) => names['$k'] = asString(v))` |
+| `lastMessageText` | `String` | string | `asString` |
+| `lastMessageAt` | `DateTime` | **`Timestamp`** | `parseChatDate` |
+| `lastMessageSender` | `String` | string | `asString` |
+| `unread` | `Map<String,int>` | map phone→number | `asNum(v).toInt()` |
+| `projectSummary` | `String` | string | `asString` — written once at creation, **never updated** |
+
+| `ChatMessageModel` field | Dart | Firestore | Notes |
+|---|---|---|---|
+| `id` | `String` | document id | |
+| `senderPhone` | `String` | string | must equal `request.auth.uid` |
+| `text` | `String` | string, ≤ 4000 | |
+| `sentAt` | `DateTime` | **`serverTimestamp()`** | reads back `null` for one frame on the writing client → `parseChatDate` returns "now" |
+| `imageUrl` | `String` | string, ≤ 2048 | **omitted from `toJson` when empty**, not written as `''` — absence is the canonical "no image" |
+
+`ChatFirestore.imagePreviewText = '📷 صورة'` — **duplicated verbatim in
+`functions/index.js:1303`**; keep in sync.
+
+Derived: `otherParticipant(myPhone)`; `otherName(myPhone)` (falls back to the
+phone); `unreadFor(myPhone)` = `unread[myPhone] ?? 0`; `hasImage`; `isMine(phone)`.
+
+### 3.11 `GoodModel` + `GoodSort` — `users/{phone}/goods/{date}` (`good_model.dart`)
+
+| Field | Dart | Firestore | `fromJson` |
+|---|---|---|---|
+| `name`, `date`, `phone`, `comment`, `imagesUrl`, `user` | `String` | string | `asString` |
+| `price` | `String` | string **or number** | `asString` — semantically numeric but stored as text; a number here used to throw and kill the whole goods page |
+| `wasLargeEquipment` | `bool` | bool | `asBool` |
+| `location` | `String?` | string | **`e['location'] == null ? null : asString(...)`** — nullable by design, a missing location means "unfiltered" |
+| `isAvailable` | `bool` | bool | `asBool(fallback: **true**)` — absent ⇒ still for sale |
+
+`numericPrice` = `parseLoosePrice(price)`; `hasNumericPrice`.
+`matchesQuery(q)` folds `name`, `comment` and `location` through `normalizeArabic`.
+
+```ts
+type GoodSort = 'newest' | 'cheapest' | 'dearest';  // الأحدث | الأقل سعرًا | الأعلى سعرًا
+```
+
+`sortGoods(goods, sort)` — copies the list, then:
+1. sold sinks below available, **whatever the sort**;
+2. for a price sort, an unpriced listing sinks below every priced one (`"حسب الطلب"` sorts last, never as zero);
+3. ties fall back to `b.date.compareTo(a.date)` — **string comparison**, which is chronological here and cannot throw the way `parse` can.
+
+### 3.12 `SponsoredAd` — `sponsoredAds/{id}` (`sponsored_ad_model.dart`)
+
+A **top-level** collection, because both queries that matter cut across authors.
+
+```ts
+type SponsoredAdKind   = 'offering' | 'seeking';        // unknown → 'offering'
+// labels:     يقدم خدمة | يبحث عن
+// formLabels: أقدم خدمة أو منتج | أبحث عن خدمة أو منتج
+type SponsoredAdStatus = 'pending' | 'approved' | 'rejected'; // unknown → 'pending'
+// labels: قيد المراجعة | منشور | مرفوض
+type SponsoredAdFilter = 'all' | 'pending' | 'approved' | 'rejected';
+// labels: الكل | قيد المراجعة | المنشورة | المرفوضة
+const kMaxAdImages = 4;
+const kSponsoredAdDurationDays = 30;
+```
+
+`SponsoredAdKind` degrades to `offering`; `SponsoredAdStatus` degrades to
+`pending` — **the opposite direction, deliberately**: a build that does not
+recognise a status must never render it as approved.
+
+| Field | Dart | Firestore | `fromJson` | In `toJson`? |
+|---|---|---|---|---|
+| `id` | `String` | **document id** | from the snapshot | ❌ |
+| `title` | `String` | string ≤ 80 | `asString` | ✅ |
+| `details` | `String` | string ≤ 1500 | `asString` | ✅ |
+| `kind` | enum | enum name | `_kindFrom` | ✅ |
+| `publisherPhone` | `String` | string | `asString` | ✅ |
+| `publisherName` | `String` | string | `asString` | ✅ |
+| `publisherImageUrl` | `String` | string | `asString` | ✅ |
+| `contactPhone` | `String` | string | `asString` | ✅ |
+| `location` | `String` | string | `asString` | ✅ |
+| `services` | `List<String>` | array | non-empty strings | ✅ |
+| `price` | `String` | string ≤ 40 | `asString` | ✅ |
+| `images` | `List<String>` | array | non-empty strings, **capped at 4** | ✅ |
+| `date` | `String` | string | `asString` | ✅ |
+| `expiresAt` | `String` | string | `asString` | ✅ |
+| `status` | enum | enum name | `_statusFrom` | ✅ (**create pins it to `pending`**) |
+| `isActive` | `bool` | bool | `asBool(fallback: **true**)` | ✅ |
+| `reviewNote` | `String` | string | `asString` | ❌ admin-owned |
+| `reviewedAt` | `String` | string | `asString` | ❌ admin-owned |
+| `reviewedBy` | `String` | string | `asString` | ❌ admin-owned |
+| `views` | `int` | number | `asNum(...).toInt()` | ❌ `FieldValue.increment` only |
+
+Derived: `callablePhone` = `contactPhone.trim() || publisherPhone`; `coverImage` =
+`images[0] ?? null`; `isExpired` = **string comparison** `expiresAt.trim() <= DateTime.now().toString()`, empty → never expires; `isLive` = `status === 'approved' && isActive && !isExpired` — the single definition, asked by the strip, the detail page **and** the admin panel; `daysRemaining` = `null` when empty/expired/unparseable, else `left.inHours <= 0 ? 1 : ceil(hours/24)`; `numericPrice` = `parseLoosePrice(price)`; `hasPrice` = `price.trim().isNotEmpty`.
+
+Expiry is enforced **client-side**, not by a scheduled delete: Firestore cannot
+express "approved AND not expired AND newest first" without a second range filter
+on a different field to the sort, so the query asks for approved-and-newest and the
+model drops the stale ones (`sponsored_ad_model.dart:22-28`).
+
+### 3.13 `ContentReport` — `reports/{autoId}` (`content_report_model.dart`)
+
+```ts
+type ReportReason = 'spam' | 'offensive' | 'scam' | 'prohibitedGoods'
+                  | 'impersonation' | 'other';                    // unknown → 'other'
+type ReportedContentKind = 'profile' | 'good' | 'askedService' | 'chatMessage'
+                         | 'comment' | 'offer' | 'ideaPhoto' | 'review'
+                         | 'sponsoredAd';                          // unknown → 'profile'
+type ReportStatus = 'pending' | 'resolved' | 'dismissed';          // unknown → 'pending'
+// ReportStatus labels: بانتظار المراجعة | تمت المعالجة | لا يستدعي إجراء
+```
+
+**Label drift between Dart and the server** — the push a moderator receives does
+**not** say what the report sheet said:
+
+| wire | Dart label (`content_report_model.dart:26-44, 99-122`) | Server `REASON_LABELS`/`KIND_LABELS` (`index.js:82-100`) |
+|---|---|---|
+| `spam` | محتوى مكرر أو إعلان مزعج | محتوى مكرر أو إعلان مزعج |
+| `offensive` | محتوى مسيء أو غير لائق | محتوى مسيء أو غير لائق |
+| `scam` | **محاولة نصب أو احتيال** | **محاولة احتيال** |
+| `prohibitedGoods` | سلعة أو خدمة ممنوعة | سلعة أو خدمة ممنوعة |
+| `impersonation` | **انتحال شخصية أو حساب مزيف** | **انتحال شخصية** |
+| `other` | سبب آخر | سبب آخر |
+| `profile` | **حساب** | **ملف شخصي** |
+| `good` | سلعة | سلعة |
+| `askedService` | طلب خدمة | طلب خدمة |
+| `chatMessage` | **محادثة** | **رسالة** |
+| `comment` | تعليق | تعليق |
+| `offer` | عرض سعر | عرض سعر |
+| `ideaPhoto` | صورة عمل | صورة عمل |
+| `sponsoredAd` | إعلان ممول | إعلان ممول |
+| `review` | تقييم | **absent — the push falls back to the raw string `'review'`** |
+
+| Field | Dart | Firestore | `fromJson` | In `toJson`? |
+|---|---|---|---|---|
+| `reporterPhone` | `String` | string ≤ 20 | plain `is String ? v : ''` (**not** `asString`) | ✅ |
+| `reportedPhone` | `String` | string | same | ✅ |
+| `kind` | enum | enum name | `kindFrom` | ✅ (`.name`) |
+| `reason` | enum | enum name | `reasonFrom` | ✅ (`.name`) |
+| `details` | `String` | string ≤ 500 | same | ✅ |
+| `contentId` | `String` | string ≤ 200 | same | ✅ |
+| `contentSummary` | `String` | string ≤ 1000 | same | ✅ |
+| `createdAt` | `DateTime` | **ISO-8601 string** | `DateTime.tryParse(...) ?? DateTime(2000)` | ✅ `toIso8601String()` |
+| `status` | `String` | string | `'pending'` when blank | ✅ |
+| `id` | `String` | document id | from the snapshot | ❌ |
+| `resolvedBy` | `String` | string | `''` | ❌ moderator-owned |
+| `resolvedAt` | `String` | string | `''` | ❌ moderator-owned |
+| `resolutionNote` | `String` | string ≤ 300 | `''` | ❌ moderator-owned |
+
+`ContentReport.fromJson` uses a **local `str()` helper**, not `asString` — a number
+stored in `details` reads as `''` here where it would read as `'3'` elsewhere.
+
+### 3.14 `IdeaPhoto`, `IdeaItem`, `Ideabook` (`idea_model.dart`)
+
+```ts
+const kMaxIdeabookItems = 60;      const kMaxIdeabooks = 20;
+const kMaxIdeabookTitleLength = 60; const kMaxIdeaNoteLength = 200;
+const kMaxIdeaReferenceImages = 6;  // matches kMaxRequestImages
+const IDEABOOK_DEFAULT_TITLE = 'أفكاري';
+```
+
+`IdeaPhoto` is a **projection, never a stored document** — it is built from a
+contractor's `projects` array. `fromContractor(user)`: returns `[]` for a customer;
+`trades` = the user's `services`, stringified, trimmed, non-empty; skips project
+entries that are not Maps or have a blank `imageUrl`; **deduplicates by
+`IdeaPhoto.idFor(imageUrl)`**; sorts `b.date.compareTo(a.date)`.
+
+`IdeaPhoto.idFor(url)` — the last path segment of a Firebase Storage download URL:
+find `'/o/'`, take everything up to `'?'`, then everything after the last
+case-insensitive `'%2f'`, then strip any `/`. When the URL is not a Firebase
+download URL, fall back to `'u' + hashCode.toUnsigned(32).toRadixString(36)`
+(unsigned so no id starts with `-`).
+
+Fields (all `asString`/`asBool`/`asList` tolerant): `imageUrl`, `title`, `note`,
+`contractorPhone`, `contractorName`, `contractorImageUrl`, `contractorLocation`,
+`contractorVerified` (`asBool`), `trades` (non-blank), `date`.
+
+`matchesTrade(t)` — `null`/blank matches everything; compares `normalizeArabic(mine.trim())`.
+`matchesCity(c)` — `null`, blank, or `AllCities.cities.first` (`'الكل'`) matches everything.
+
+`IdeaItem` — `{photo: IdeaPhoto, note: String, savedAt: String}`; the photo is
+stored **by value**, so a contractor deleting a project does not empty a customer's
+book. `id` = `photo.id`.
+
+`Ideabook` — `users/{phone}/ideabooks/{id}`, id generated on the device so a book
+created offline keeps its identity. `{id, title, createdAt, updatedAt, items[]}`.
+`fromJson` **drops any item whose photo has a blank `imageUrl`** — that is how a
+partially written document heals itself on the next save.
+Derived: `count`, `isEmpty`, `isFull` (`>= 60`), `coverUrl` (`items[0].photo.imageUrl`),
+`contains(id)`, `itemFor(id)`, `trades` (every trade in the book, **most common
+first**), `referenceImages` (first 6 non-empty image URLs), `contractorPhones` (in
+save order, no repeats).
+`cleanTitle(raw)` — trim, collapse whitespace, blank → `'أفكاري'`, cut at 60.
+`cleanNote(raw)` — trim, collapse whitespace, cut at 200.
+`encode()`/`decode()` — JSON for `shared_preferences`; `decode` returns `null` on a
+throw or an empty id, so one unreadable book does not cost the others.
+
+### 3.15 `CommentModel`, `ProjectModel` (`comment_model.dart`, `project.dart`)
+
+Both are array elements on `users/{phone}`, both four `String` fields, both read
+through `asString`, both `toJson` every field.
+
+* `CommentModel`: `body`, `date`, `commenterName`, `commenterImageUrl`.
+* `ProjectModel`: `name`, `date`, `comment`, `imageUrl`.
+
+### 3.16 Pure view models (no Firestore encoding)
+
+These never touch the database. Port them as pure functions.
+
+**`ProfileCompleteness` / `ProfileGap`** (`profile_completeness.dart`) — a customer
+scores 100 with no gaps. A contractor scores:
+
+| Weight | Present when | `label` | `why` |
+|---|---|---|---|
+| 35 | `services.isNotEmpty` | أضف تخصصاتك | بدون تخصصات لن تصلك إشعارات المشاريع الجديدة ولن تظهر في نتائج العملاء |
+| 20 | `hourlyRate.trim()` non-empty | حدد سعر ساعة العمل | العملاء يقارنون الأسعار قبل التواصل |
+| 20 | `aboutMe.trim()` non-empty | اكتب نبذة عنك | اشرح خبرتك ونوع الأعمال التي تنفذها |
+| 15 | `imageUrl.trim()` non-empty | أضف صورة لملفك | الملفات التي تحمل صورة تحظى بثقة أكبر |
+| 10 | `projects.isNotEmpty` | أضف أعمالًا سابقة | صور أعمالك السابقة أقوى دليل على جودة تنفيذك |
+
+Gaps are sorted **most costly first**; `topGap` = `gaps[0]`; `shouldPrompt` =
+`percent < 70` (deliberately not "anything under 100").
+
+**`QuoteSort` / `QuoteSummary` / `sortApplications`** (`quote_comparison.dart`) —
+`QuoteSort = 'newest' | 'cheapest' | 'fastest'` (الأحدث | الأقل سعرًا | الأسرع تنفيذًا).
+`QuoteSummary.of(applications, {now})` counts **only** offers where
+`isActionableAt(now)`; `total` is the live count, `quotedCount` counts those with
+`hasPrice`; `averagePrice = quoted === 0 ? 0 : sum/quoted` (guarded — a stored NaN
+has already poisoned an `orderBy` in this codebase once); `shortestDurationDays` is
+`0` when nobody stated one; `isComparable` = `quotedCount >= 2`; `spread = highest - lowest`.
+`sortApplications` — approved pinned first; then live above non-live; then the
+sort key with missing values sinking; then `b.date.compareTo(a.date)`.
+
+**`MyOffer` / `OfferFilter` / `OffersSummary` / `BidHistory`** (`my_offer.dart`) —
+`MyOffer` recovers `customerPhone` and `serviceDate` from the document's own path
+(a `collectionGroup('applications')` query returns the offer but not the request
+above it). `title` = `projectSummary.trim()` or
+`'مشروع بتاريخ {serviceDate.substring(0,10)}'` (guarded on length ≥ 10).
+`OfferFilter = 'all' | 'pending' | 'approved'` (الكل | قيد المراجعة | مقبولة).
+`OffersSummary.of` — rejected offers count in `total` **and nowhere else**;
+`commissionOnWon = approvedValue * 0.01`.
+`BidHistory.of` — priced offers only; `median` is `priced[(length-1) ~/ 2]`
+(**the lower of the two middles**, so every figure shown is a price this contractor
+actually quoted); `isUseful` = `pricedCount >= 2`.

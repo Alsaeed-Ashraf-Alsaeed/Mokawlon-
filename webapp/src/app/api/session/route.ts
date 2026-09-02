@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { adminAuth } from "@/lib/firebase/admin";
+
+/**
+ * Turns a Firebase ID token into an HTTP-only session cookie, and back again.
+ *
+ * The browser holds its own Firebase session in IndexedDB, but a Server
+ * Component cannot read that — it only sees cookies. Without this exchange
+ * every server render is anonymous, which means no personalised SSR and no
+ * server-side authorisation check on `/admin`.
+ *
+ * The cookie is HTTP-only so that a script injected into the page cannot read
+ * it, `secure` outside development so it never crosses plain HTTP, and
+ * `sameSite: lax` so it is not sent on cross-site POSTs — the cheapest CSRF
+ * defence available, and enough here because every mutation goes to Firestore
+ * with its own credential rather than to a cookie-authenticated endpoint.
+ */
+
+export const runtime = "nodejs";
+
+/** Firebase caps session cookies at 14 days. */
+const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+export const SESSION_COOKIE = "mokawlon_session";
+
+export async function POST(request: Request) {
+  let idToken: unknown;
+  try {
+    ({ idToken } = (await request.json()) as { idToken?: unknown });
+  } catch {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  if (typeof idToken !== "string" || !idToken) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  try {
+    // Verify before minting. `checkRevoked` costs a lookup but means a session
+    // cookie is never issued off a token whose user was just deleted.
+    const decoded = await adminAuth().verifyIdToken(idToken, true);
+
+    // The uid is the phone number. Anything else means the token was minted by
+    // something other than `verifyOtp`, which should be impossible — refuse
+    // rather than trust it.
+    if (!/^\+\d{8,15}$/.test(decoded.uid)) {
+      return NextResponse.json({ error: "unexpected_uid" }, { status: 403 });
+    }
+
+    const sessionCookie = await adminAuth().createSessionCookie(idToken, {
+      expiresIn: MAX_AGE_MS,
+    });
+
+    const jar = await cookies();
+    jar.set(SESSION_COOKIE, sessionCookie, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: MAX_AGE_MS / 1000,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "invalid_token" }, { status: 401 });
+  }
+}
+
+export async function DELETE() {
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+  return NextResponse.json({ ok: true });
+}

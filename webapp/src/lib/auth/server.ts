@@ -1,0 +1,37 @@
+import "server-only";
+
+import { cookies } from "next/headers";
+import { adminAuth } from "@/lib/firebase/admin";
+import { SESSION_COOKIE } from "@/app/api/session/route";
+
+/**
+ * Who is asking, on the server.
+ *
+ * Returns the caller's phone number — which is their Firebase uid, and so the
+ * same value `request.auth.uid` carries in a security rule — or null when the
+ * request is anonymous.
+ *
+ * Verified on every call rather than cached. A revoked session must stop
+ * working immediately, and a moderator page that trusts a stale decode is a
+ * privilege-escalation bug rather than a slow page.
+ */
+export async function currentPhone(): Promise<string | null> {
+  const jar = await cookies();
+  const cookie = jar.get(SESSION_COOKIE)?.value;
+  if (!cookie) return null;
+
+  try {
+    const decoded = await adminAuth().verifySessionCookie(cookie, true);
+    return decoded.uid;
+  } catch {
+    // Expired, revoked, or forged. All three are "not signed in".
+    return null;
+  }
+}
+
+/** Throws unless someone is signed in. For server actions and route handlers. */
+export async function requirePhone(): Promise<string> {
+  const phone = await currentPhone();
+  if (!phone) throw new Error("unauthenticated");
+  return phone;
+}

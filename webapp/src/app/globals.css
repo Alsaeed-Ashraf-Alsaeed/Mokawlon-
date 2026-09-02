@@ -1,26 +1,180 @@
 @import "tailwindcss";
 
+/* ---------------------------------------------------------------------------
+   Design tokens, taken from the Flutter app so the two front ends cannot drift.
+
+   Sources:
+     mobile-app/lib/styles/app_theme.dart  — colours, radius, shadow
+     mobile-app/lib/styles/my_style.dart   — c1 (tint) and c2 (accent)
+     mobile-app/pubspec.yaml               — the splash green
+
+   Flutter writes these as Material aliases (Colors.black87, grey.shade300).
+   They are spelled out here as literal values because CSS has no equivalent
+   names, and a near-miss on text colour is the kind of drift nobody files a
+   bug about but everybody sees.
+--------------------------------------------------------------------------- */
+@theme {
+  /* Ground and surfaces */
+  --color-surface: #ffffff;
+  --color-card: #ffffff;
+
+  /* MyStyles.c1 — rgb(187, 222, 192). Chips, image placeholders. */
+  --color-tint: #bbdec0;
+
+  /* MyStyles.c2 — rgb(48, 101, 67). The brand green: actions, icons, emphasis. */
+  --color-accent: #306543;
+
+  /* The splash ground. Baked into splash.png, so it must not drift. */
+  --color-brand-splash: #0d854d;
+
+  /* Lines. `border` is Colors.grey.shade300; `divider` is Colors.black12. */
+  --color-line: #e0e0e0;
+  --color-divider: rgba(0, 0, 0, 0.12);
+
+  /* The hairline that actually draws a card's edge (app_theme.dart:60). */
+  --color-card-edge: rgba(0, 0, 0, 0.07);
+
+  /* Text. Material's black87 / black54 / black38. */
+  --color-ink: rgba(0, 0, 0, 0.87);
+  --color-ink-muted: rgba(0, 0, 0, 0.54);
+  --color-ink-faint: rgba(0, 0, 0, 0.38);
+
+  --radius-card: 16px;
+  --radius-pill: 20px;
+
+  /* ---- Motion, from lib/styles/motion.dart -------------------------------
+     Every animation in the Flutter app routes through AppMotion. Same rule
+     here: no bare durations at call sites, or the two apps stop feeling
+     like one product.
+
+     Flutter's named curves as their cubic-bezier equivalents:
+       Curves.easeOutCubic -> 0.215, 0.61,  0.355, 1
+       Curves.easeInCubic  -> 0.55,  0.055, 0.675, 0.19
+       Curves.easeOutBack  -> 0.34,  1.56,  0.64,  1
+       Cubic(0.2, 0, 0, 1) is already a cubic-bezier — Material 3 emphasized.
+  ------------------------------------------------------------------------ */
+  --duration-fast: 140ms;
+  --duration-medium: 260ms;
+  --duration-slow: 340ms;
+  --duration-deliberate: 520ms;
+  --duration-shimmer: 1250ms;
+
+  --ease-enter: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-exit: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Stagger delay between neighbouring list items, and the index past which
+     items stop trailing further behind. AppMotion.stagger / maxStaggerIndex —
+     a list of thirty must not take two seconds to appear. */
+  --stagger-step: 55ms;
+  --stagger-max: 6;
+
+  /* How far a page travels during a route transition (AppPageRoute._travel).
+     Deliberately small: a full-width slide reads as sluggish next to a short,
+     fast one. */
+  --page-travel: 40px;
+
+  /* app_theme.dart:43-52. Two stops, not one: the tight contact stop draws the
+     line under the card, the wide one does the lifting. A single soft shadow
+     left cards with no discernible edge on a white page. */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 5px 14px rgba(0, 0, 0, 0.07);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  /* The app is Arabic throughout. Direction is set on <html> in layout.tsx so
+     that logical properties resolve correctly everywhere below it. */
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* A card, as the Flutter app draws one: white on white, separated by a
+   hairline with the shadow only lifting it off the page. */
+.card {
+  background: var(--color-card);
+  border: 1px solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+/* ---- Entrance animations ------------------------------------------------
+   The Flutter list entrance: items fade up, each trailing the one before it
+   by AppMotion.stagger, capped at maxStaggerIndex.
+-------------------------------------------------------------------------- */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise-in {
+  animation: rise-in var(--duration-medium) var(--ease-enter) both;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger-step));
+}
+
+@keyframes shimmer-sweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* The loading skeleton. One sweep is AppMotion.shimmer. */
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--color-tint) 25%,
+    color-mix(in srgb, var(--color-tint) 45%, white) 50%,
+    var(--color-tint) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-sweep var(--duration-shimmer) linear infinite;
+}
+
+/* Reduced motion is honoured in the Flutter app through
+   MediaQuery.disableAnimationsOf, which falls back to a plain cross-fade
+   rather than to nothing — a fade still tells the user the screen changed.
+   Same intent here: kill travel, keep the fade. */
+@media (prefers-reduced-motion: reduce) {
+  .rise-in {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .shimmer {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Keyboard focus must stay visible: the Flutter app has no equivalent, but a
+   website without it is unusable for anyone not holding a mouse. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }

@@ -37,6 +37,32 @@ const APPSENDER_URL = defineString('APPSENDER_URL', {
 /// Which gateway sends the code: `appsenders` or `meta`.
 const OTP_PROVIDER = defineString('OTP_PROVIDER', {default: 'appsenders'});
 
+// Origins allowed to call the OTP endpoints from a browser.
+//
+// These were `cors: false` while the phone app was the only client: a native
+// app sends no Origin header and is unaffected, so nothing needed opening. The
+// website cannot work that way — a browser preflights both endpoints, and a
+// refusal there makes web sign-in impossible.
+//
+// Deliberately an explicit list rather than `true`. These endpoints send
+// WhatsApp messages and mint credentials, and they are rate-limited per phone
+// and per IP. Allowing any origin would let someone else's page spend a
+// visitor's quota, and burn the daily send cap on numbers they do not own.
+//
+// Comma-separated. Set with:
+//   firebase functions:config or --set-env-vars WEB_ORIGINS="https://…,https://…"
+const WEB_ORIGINS = defineString('WEB_ORIGINS', {
+  default: 'http://localhost:3000,https://mokawlon.vercel.app',
+});
+
+/** The allowlist as an array, for the `cors` option of the OTP endpoints. */
+function webOrigins() {
+  return WEB_ORIGINS.value()
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean);
+}
+
 const TEMPLATE_NAME = defineString('WHATSAPP_TEMPLATE_NAME', {default: 'otp_verification'});
 const TEMPLATE_LANG = defineString('WHATSAPP_TEMPLATE_LANG', {default: 'ar'});
 const GRAPH_VERSION = defineString('WHATSAPP_GRAPH_VERSION', {default: 'v21.0'});
@@ -307,7 +333,7 @@ exports.requestOtp = onRequest(
       APPSENDER_AUTH_KEY,
       OTP_PEPPER,
     ],
-    cors: false,
+    cors: webOrigins(),
   },
   async (req, res) => {
     if (req.method !== 'POST') {
@@ -379,7 +405,7 @@ exports.requestOtp = onRequest(
 );
 
 exports.verifyOtp = onRequest(
-  {secrets: [OTP_PEPPER], cors: false},
+  {secrets: [OTP_PEPPER], cors: webOrigins()},
   async (req, res) => {
     if (req.method !== 'POST') {
       return res.status(405).json({success: false, error: 'method_not_allowed'});

@@ -1,0 +1,222 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import { notFound } from "next/navigation";
+import { getContractor } from "@/lib/data/contractors";
+import { Stars } from "@/components/Stars";
+import { VerifiedBadge } from "@/components/ContractorCard";
+import {
+  isVerified,
+  respondsFast,
+  responseLabel,
+  reviewCount,
+  VERIFICATION_LABEL,
+} from "@/lib/models/user";
+import { asNum } from "@/lib/models/parse";
+
+/**
+ * A contractor's public profile — the page this whole rebuild exists for.
+ *
+ * Server-rendered so that Google sees the contractor's name, city, trades and
+ * rating as text. The Flutter app paints the same information to a canvas,
+ * where a crawler sees nothing at all.
+ *
+ * Revalidated rather than rendered per request: a directory that ranks gets
+ * crawled continuously, and every uncached render is a billed Firestore read.
+ * An hour is well inside how often a profile actually changes.
+ */
+export const revalidate = 3600;
+
+type Params = { params: Promise<{ phone: string }> };
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { phone } = await params;
+  const worker = await getContractor(decodeURIComponent(phone));
+  if (!worker) return { title: "مقاول غير موجود", robots: { index: false } };
+
+  const trades = worker.services.slice(0, 3).join("، ");
+  const where = worker.location ? ` في ${worker.location}` : "";
+  const title = `${worker.name || "مقاول"}${where}`;
+  const description =
+    worker.aboutMe?.slice(0, 155) ||
+    `${worker.name || "مقاول"} — ${trades || "مقاول"}${where}. اطلب عرض سعر عبر مقاولون.`;
+
+  return {
+    title,
+    description,
+    alternates: { canonical: `/contractor/${encodeURIComponent(worker.phone)}` },
+    openGraph: {
+      title,
+      description,
+      type: "profile",
+      images: worker.imageUrl ? [{ url: worker.imageUrl }] : undefined,
+    },
+  };
+}
+
+export default async function ContractorPage({ params }: Params) {
+  const { phone } = await params;
+  const worker = await getContractor(decodeURIComponent(phone));
+  if (!worker) notFound();
+
+  const rating = worker.commulativeRating ?? asNum(worker.stars);
+  const reviews = reviewCount(worker);
+  const response = responseLabel(worker);
+
+  /**
+   * Structured data, so a search result can carry the rating and the trade
+   * rather than just a blue link. `aggregateRating` is omitted entirely when
+   * there are no reviews — Google treats a review count of zero as invalid
+   * markup and can penalise the page for it.
+   */
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "LocalBusiness",
+    name: worker.name || undefined,
+    telephone: worker.phone,
+    image: worker.imageUrl || undefined,
+    description: worker.aboutMe || undefined,
+    areaServed: worker.location || undefined,
+    address: worker.location
+      ? { "@type": "PostalAddress", addressLocality: worker.location, addressCountry: "SA" }
+      : undefined,
+    knowsAbout: worker.services.length ? worker.services : undefined,
+    ...(reviews > 0 && rating > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: rating.toFixed(1),
+            reviewCount: reviews,
+            bestRating: 5,
+            worstRating: 1,
+          },
+        }
+      : {}),
+  };
+
+  return (
+    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+
+      <header className="card rise-in flex gap-4 p-4">
+        <Image
+          src={worker.imageUrl || "/brand/default.png"}
+          alt={worker.name ? `صورة ${worker.name}` : "صورة المقاول"}
+          width={96}
+          height={96}
+          className="size-24 shrink-0 rounded-2xl bg-tint object-cover"
+          priority
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h1 className="truncate text-xl font-bold">
+              {worker.name || worker.phone}
+            </h1>
+            {isVerified(worker.verificationStatus) && <VerifiedBadge />}
+          </div>
+
+          {worker.location && (
+            <p className="mt-1 text-sm text-ink-muted">
+              {worker.location}
+            </p>
+          )}
+
+          {reviews > 0 ? (
+            <div className="mt-2">
+              <Stars value={rating} count={reviews} size={18} />
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-ink-faint">
+              لا توجد تقييمات بعد
+            </p>
+          )}
+
+          {response && (
+            <p
+              className={`mt-2 text-sm ${
+                respondsFast(worker)
+                  ? "text-accent"
+                  : "text-ink-faint"
+              }`}
+            >
+              يرد {response}
+            </p>
+          )}
+        </div>
+      </header>
+
+      {/* The primary action. A tel: link is the one thing a browser does better
+          than the app — it works for a visitor who has never installed it. */}
+      <div
+        className="rise-in mt-4 flex gap-2"
+        style={{ "--i": 1 } as React.CSSProperties}
+      >
+        <a
+          href={`tel:${worker.phone}`}
+          className="flex-1 rounded-card bg-accent px-4 py-3 text-center font-semibold text-white transition-opacity duration-fast hover:opacity-90"
+        >
+          اتصال
+        </a>
+        <a
+          href={`https://wa.me/${worker.phone.replace(/\D/g, "")}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex-1 rounded-card border border-accent px-4 py-3 text-center font-semibold text-accent transition-colors duration-fast hover:bg-tint"
+        >
+          واتساب
+        </a>
+      </div>
+
+      {worker.services.length > 0 && (
+        <Section title="الخدمات" index={2}>
+          <ul className="flex flex-wrap gap-2">
+            {worker.services.map((s) => (
+              <li
+                key={s}
+                className="rounded-pill bg-tint px-3 py-1 text-sm text-accent"
+              >
+                {s}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {worker.aboutMe && (
+        <Section title="نبذة" index={3}>
+          <p className="whitespace-pre-line leading-relaxed text-ink-muted">
+            {worker.aboutMe}
+          </p>
+        </Section>
+      )}
+
+      {!isVerified(worker.verificationStatus) && (
+        <p className="mt-6 text-center text-xs text-ink-faint">
+          حالة التوثيق: {VERIFICATION_LABEL[worker.verificationStatus]}
+        </p>
+      )}
+    </main>
+  );
+}
+
+function Section({
+  title,
+  index,
+  children,
+}: {
+  title: string;
+  index: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      className="card rise-in mt-4 p-4"
+      style={{ "--i": index } as React.CSSProperties}
+    >
+      <h2 className="mb-3 font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
