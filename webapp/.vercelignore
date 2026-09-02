@@ -1,0 +1,14 @@
+# Deploys run with `--cwd webapp`, so the ignore file Vercel reads is this one,
+# not the repo root's. Without it the upload carries node_modules (710 MB) and
+# .next, which is how a deploy spends ten minutes uploading and then stalls.
+node_modules/
+.next/
+.vercel/
+
+# 1.8 MB of reverse-engineering markdown that nothing imports.
+spec/
+
+# Local secrets: the service-account key belongs in the project's environment
+# variables, never in a deployment's file tree.
+.env.local
+.env*.local
