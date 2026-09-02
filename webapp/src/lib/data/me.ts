@@ -1,0 +1,217 @@
+import "server-only";
+
+/**
+ * Server-side reads of one signed-in user's own data.
+ *
+ * Every collection here is `allow read: if true` and `allow create, update: if
+ * isOwner(phone)` under the deployed rules, so reading with the Admin SDK
+ * discloses nothing the rules were hiding — but each function still takes the
+ * caller's phone explicitly and scopes to it. Nothing in this file may take a
+ * phone from a URL: these paths are only ever called with the value from
+ * `currentPhone()`, which comes from a verified session cookie.
+ *
+ * Writes never go through here. They belong on the client SDK, where
+ * `isOwner()` is checked by the database rather than by us.
+ */
+import { adminDb } from "@/lib/firebase/admin";
+import { goodFromJson, type GoodModel } from "@/lib/models/good";
+
+const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
+
+/* -------------------------------------------------------------------- goods */
+
+export async function myGoods(phone: string): Promise<GoodModel[]> {
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collection("users")
+    .doc(phone)
+    .collection("goods")
+    .orderBy("date", "desc")
+    .limit(60)
+    .get();
+  return snap.docs.map((d) =>
+    goodFromJson(d.data() as Record<string, unknown>, {
+      id: d.id,
+      sellerPhone: phone,
+    }),
+  );
+}
+
+/* ------------------------------------------------------------- notifications */
+
+export interface NotificationRow {
+  id: string;
+  title: string;
+  body: string;
+  type: string;
+  read: boolean;
+  /** `createdAt` is a server timestamp, so it arrives as a Firestore Timestamp
+   *  and has to be flattened before it can cross to a client component. */
+  createdAtMs: number | null;
+  targetType: string | null;
+  targetId: string | null;
+}
+
+export async function myNotifications(phone: string): Promise<NotificationRow[]> {
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collection("users")
+    .doc(phone)
+    .collection("notifications")
+    .orderBy("createdAt", "desc")
+    .limit(50)
+    .get();
+
+  return snap.docs.map((d) => {
+    const v = d.data() as Record<string, unknown>;
+    const created = v.createdAt as { toMillis?: () => number } | undefined;
+    return {
+      id: d.id,
+      title: typeof v.title === "string" ? v.title : "",
+      body: typeof v.body === "string" ? v.body : "",
+      type: typeof v.type === "string" ? v.type : "system",
+      read: v.read === true,
+      createdAtMs: typeof created?.toMillis === "function" ? created.toMillis() : null,
+      targetType: typeof v.targetType === "string" ? v.targetType : null,
+      targetId: typeof v.targetId === "string" ? v.targetId : null,
+    };
+  });
+}
+
+export async function unreadCount(phone: string): Promise<number> {
+  if (!configured()) return 0;
+  try {
+    const snap = await adminDb()
+      .collection("users")
+      .doc(phone)
+      .collection("notifications")
+      .where("read", "==", false)
+      .count()
+      .get();
+    return snap.data().count;
+  } catch {
+    // A badge is not worth failing a page over.
+    return 0;
+  }
+}
+
+/* ------------------------------------------------------------------ requests */
+
+export interface RequestRow {
+  id: string;
+  serviceDetails: string;
+  location: string;
+  date: string;
+  isOpen: boolean;
+  status: string;
+  applicationsCount: number;
+  views: number;
+  services: string[];
+  isUrgent: boolean;
+}
+
+function requestRow(id: string, v: Record<string, unknown>): RequestRow {
+  const services = Array.isArray(v.services)
+    ? v.services.filter((s): s is string => typeof s === "string" && s.trim() !== "")
+    : [];
+  return {
+    id,
+    serviceDetails: typeof v.serviceDetails === "string" ? v.serviceDetails : "",
+    location: typeof v.location === "string" ? v.location : "",
+    date: typeof v.date === "string" ? v.date : id,
+    // Absent field means open — every request posted before the lifecycle
+    // existed has no `isOpen`.
+    isOpen: v.isOpen !== false,
+    status: typeof v.status === "string" ? v.status : v.isOpen === false ? "closed" : "open",
+    applicationsCount: typeof v.applicationsCount === "number" ? v.applicationsCount : 0,
+    views: typeof v.views === "number" ? v.views : 0,
+    services,
+    isUrgent: v.isUrgent === true,
+  };
+}
+
+export async function myRequests(phone: string): Promise<RequestRow[]> {
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collection("users")
+    .doc(phone)
+    .collection("askedServices")
+    .orderBy("date", "desc")
+    .limit(50)
+    .get();
+  return snap.docs.map((d) => requestRow(d.id, d.data() as Record<string, unknown>));
+}
+
+/* -------------------------------------------------------------------- offers */
+
+export interface OfferRow {
+  /** Full document path, so the project it belongs to can be reached. */
+  path: string;
+  customerPhone: string;
+  serviceDate: string;
+  message: string;
+  price: number | null;
+  durationDays: number | null;
+  materials: string;
+  status: string;
+  date: string;
+}
+
+/**
+ * Offers this contractor has filed, newest first.
+ *
+ * A collection-group query over `applications` filtered on `contractorPhone`,
+ * matching `paginateMyOffers`. The document id is also the contractor's phone
+ * — a second application to the same project edits the first rather than
+ * queueing — but a collection-group query cannot filter on document id, hence
+ * the field.
+ */
+export async function myOffers(phone: string): Promise<OfferRow[]> {
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collectionGroup("applications")
+    .where("contractorPhone", "==", phone)
+    .orderBy("date", "desc")
+    .limit(50)
+    .get();
+
+  return snap.docs.map((d) => {
+    const v = d.data() as Record<string, unknown>;
+    // users/{customerPhone}/askedServices/{serviceDate}/applications/{phone}
+    const parts = d.ref.path.split("/");
+    return {
+      path: d.ref.path,
+      customerPhone: parts[1] ?? "",
+      serviceDate: parts[3] ?? "",
+      message: typeof v.message === "string" ? v.message : "",
+      price: typeof v.price === "number" ? v.price : null,
+      durationDays: typeof v.durationDays === "number" ? v.durationDays : null,
+      materials: typeof v.materials === "string" ? v.materials : "unspecified",
+      status: typeof v.status === "string" ? v.status : "pending",
+      date: typeof v.date === "string" ? v.date : "",
+    };
+  });
+}
+
+/* --------------------------------------------------------------------- saved */
+
+export interface SavedSets {
+  contractors: string[];
+  goods: string[];
+  requests: string[];
+}
+
+export async function mySaved(phone: string): Promise<SavedSets> {
+  if (!configured()) return { contractors: [], goods: [], requests: [] };
+  const base = adminDb().collection("users").doc(phone);
+  const [c, g, r] = await Promise.all([
+    base.collection("saved").select().get(),
+    base.collection("savedGoods").select().get(),
+    base.collection("savedRequests").select().get(),
+  ]);
+  return {
+    contractors: c.docs.map((d) => d.id),
+    goods: g.docs.map((d) => d.id),
+    requests: r.docs.map((d) => d.id),
+  };
+}
