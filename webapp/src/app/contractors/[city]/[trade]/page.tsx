@@ -22,10 +22,8 @@ type Params = { params: Promise<{ city: string; trade: string }> };
 export async function generateStaticParams() {
   const { pairs } = await geoIndex();
   // Encoded — see the note in `trades/[trade]`.
-  return pairs.map((p) => ({
-    city: encodeURIComponent(p.city),
-    trade: encodeURIComponent(p.trade),
-  }));
+  // Raw on both segments: Next encodes them when it builds the path.
+  return pairs.map((p) => ({ city: p.city, trade: p.trade }));
 }
 
 async function pairInfo(city: string, trade: string) {

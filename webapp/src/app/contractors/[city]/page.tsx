@@ -22,7 +22,10 @@ export async function generateStaticParams() {
     .filter((c) => c.count >= 3)
     .slice(0, 120)
     // Encoded — see the note in `trades/[trade]`.
-    .map((c) => ({ city: encodeURIComponent(c.city) }));
+    // Raw: Next encodes the segment itself. See the note in
+    // /trades/[trade] — pre-encoding builds the page at a URL nothing asks
+    // for.
+    .map((c) => ({ city: c.city }));
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {

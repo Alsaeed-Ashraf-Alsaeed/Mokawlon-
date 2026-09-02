@@ -22,7 +22,12 @@ type Params = { params: Promise<{ trade: string }> };
  * segment, and a total decode is correct for both.
  */
 export async function generateStaticParams() {
-  return TRADES.map((t) => ({ trade: encodeURIComponent(t.label) }));
+  // Raw, not encoded. Next encodes each segment itself when it builds the
+  // path, so a pre-encoded value here generates the page at a
+  // double-encoded URL — which no real request ever matches, and every
+  // landing page 404s in production while working locally on the
+  // render-on-demand path.
+  return TRADES.map((t) => ({ trade: t.label }));
 }
 
 const known = (trade: string) => TRADES.find((t) => t.label === trade) ?? null;
