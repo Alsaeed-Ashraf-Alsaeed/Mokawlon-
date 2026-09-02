@@ -339,7 +339,7 @@ export default async function ContractorPage({ params }: Params) {
 
       {similar.length > 0 && (
         <Section title="مقاولون مشابهون" index={6}>
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {similar.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}

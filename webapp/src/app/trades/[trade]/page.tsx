@@ -114,7 +114,7 @@ export default async function TradePage({ params }: Params) {
         {workers.length === 0 ? (
           <p className="mt-6 text-center text-ink-faint">لا توجد نتائج حالياً</p>
         ) : (
-          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+          <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {workers.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}

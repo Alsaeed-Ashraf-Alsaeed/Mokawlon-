@@ -101,7 +101,7 @@ export default async function ContractorsPage({
           {byRating ? " — الترتيب بالتقييم يعرض من لديهم تقييمات فقط" : ""}
         </p>
       ) : (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {workers.map((w, i) => (
             <ContractorCard key={w.phone} worker={w} index={i} />
           ))}

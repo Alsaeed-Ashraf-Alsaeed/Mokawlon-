@@ -54,7 +54,7 @@ export default async function MePage() {
         </p>
       )}
 
-      <ul className="mt-7 grid gap-3 sm:grid-cols-2">
+      <ul className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {SECTIONS.map((s, i) => (
           <li key={s.href}>
             <Reveal index={i % 6}>

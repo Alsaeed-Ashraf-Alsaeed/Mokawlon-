@@ -52,7 +52,7 @@ export default async function Home() {
       {ads.length > 0 && (
         <section className="mx-auto max-w-6xl px-4 pt-6">
           <h2 className="text-xl font-bold">إعلانات ممولة</h2>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+          <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {ads.map((a, i) => (
               <AdCard key={a.id} ad={a} index={i} />
             ))}
@@ -157,7 +157,7 @@ export default async function Home() {
               عرض الكل
             </Link>
           </div>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}

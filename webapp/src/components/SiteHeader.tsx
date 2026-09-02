@@ -216,8 +216,11 @@ export function SiteHeader() {
       {mounted &&
         createPortal(
           <AnimatePresence>
+            {/* Two keyed siblings, never a fragment: AnimatePresence tracks
+                exits per direct child, and a conditional fragment gives it one
+                unkeyed child it cannot track — the exit animation never ran and
+                the closed drawer stayed mounted. */}
             {open && (
-              <>
                 <motion.div
                   key="scrim"
                   onClick={() => setOpen(false)}
@@ -228,6 +231,8 @@ export function SiteHeader() {
                   className="fixed inset-0 z-[70] bg-black/40 md:hidden"
                   aria-hidden="true"
                 />
+            )}
+            {open && (
                 <motion.div
                   key="panel"
                   ref={panelRef}
@@ -294,7 +299,6 @@ export function SiteHeader() {
                     </AppLink>
                   </div>
                 </motion.div>
-              </>
             )}
           </AnimatePresence>,
           document.body,

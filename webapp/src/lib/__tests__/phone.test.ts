@@ -38,6 +38,21 @@ test("composePhone matches the app for every documented shape", () => {
 test("phone validation carries the app's Arabic verbatim", () => {
   expect(validatePhone("")).toBe("برجاء إدخال رقم الجوال");
   expect(validatePhone("12ab")).toBe("برجاء إدخال أرقام فقط");
+});
+
+test("a Saudi number must be nine digits starting with 5", () => {
+  // 3802027466 reached the gateway in production and was refused with an
+  // opaque 401 — the shape check is what should have caught it.
+  expect(validatePhone("3802027466", SAUDI)).toBe(
+    "رقم الجوال السعودي يبدأ بـ 5 ويتكون من 9 أرقام",
+  );
+  expect(validatePhone("56549215", SAUDI)).toBe(
+    "رقم الجوال السعودي يبدأ بـ 5 ويتكون من 9 أرقام",
+  );
+  expect(validatePhone("556549215", SAUDI)).toBeNull();
+  // The same digits with the trunk zero or the dial code typed in.
+  expect(validatePhone("0556549215", SAUDI)).toBeNull();
+  expect(validatePhone("966556549215", SAUDI)).toBeNull();
   expect(validatePhone("12345")).toBe("رقم الجوال غير صحيح");
   expect(validatePhone("1234567890123456")).toBe("رقم الجوال غير صحيح");
   expect(validatePhone("555876185")).toBe(null);

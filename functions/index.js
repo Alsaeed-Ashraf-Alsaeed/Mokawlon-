@@ -137,6 +137,12 @@ function normalizePhone(raw) {
   if (typeof raw !== 'string') return null;
   const digits = raw.replace(/\D/g, '');
   if (digits.length < 8 || digits.length > 15) return null;
+  // A Saudi number must be 966 5XXXXXXXX. The generic length check let
+  // 9663802027466 through to the gateway, which refused to route it with a
+  // bare 401 "Request Failed" — a paid round-trip to learn what this line
+  // knows for free. Other dial codes pass untouched: their numbering plans
+  // are not ours to encode.
+  if (digits.startsWith('966') && !/^9665\d{8}$/.test(digits)) return null;
   return digits;
 }
 

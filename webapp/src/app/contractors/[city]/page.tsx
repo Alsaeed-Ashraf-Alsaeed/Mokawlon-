@@ -124,7 +124,7 @@ export default async function CityPage({ params }: Params) {
 
       <section className="mt-8">
         <h2 className="text-lg font-bold">أحدث المقاولين</h2>
-        <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+        <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {workers.map((w, i) => (
             <ContractorCard key={w.phone} worker={w} index={i} />
           ))}

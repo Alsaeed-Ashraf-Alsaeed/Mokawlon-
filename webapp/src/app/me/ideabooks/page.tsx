@@ -28,7 +28,7 @@ export default async function IdeabooksPage() {
           }
         />
       ) : (
-        <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+        <ul className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {books.map((b, i) => {
             const cover = coverUrl(b);
             return (

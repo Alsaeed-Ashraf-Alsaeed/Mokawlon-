@@ -74,6 +74,14 @@ export function validatePhone(
   if (country) {
     const digits = composePhone(country, v).replace(/\D/g, "");
     if (digits.length < 8 || digits.length > 15) return "رقم الجوال غير صحيح";
+    // A Saudi mobile is 5XXXXXXXX behind the dial code — nine digits, first
+    // one 5. The generic length check happily passed 3802027466, the provider
+    // refused to route it with an opaque 401, and the form blamed "try again
+    // later". Say what is actually wrong while it can still be fixed. Only
+    // +966 gets this: other countries' plans are not ours to encode.
+    if (country.dialCode === "+966" && !/^9665\d{8}$/.test(digits)) {
+      return "رقم الجوال السعودي يبدأ بـ 5 ويتكون من 9 أرقام";
+    }
   }
   return null;
 }

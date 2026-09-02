@@ -3,9 +3,13 @@ import { cache } from "react";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getAd } from "@/lib/data/ads";
+import { getContractor } from "@/lib/data/contractors";
+import { parseStamp } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
 import { AD_KIND_LABEL, isLive } from "@/lib/models/sponsoredAd";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
+import Link from "next/link";
 
 export const revalidate = 900;
 
@@ -53,11 +57,18 @@ export default async function AdPage({ params }: Params) {
     image: ad.images[0] ? safeImageUrl(ad.images[0]) : undefined,
   };
 
+  // Null for a customer account: the card links to a contractor profile, and
+  // an ad published by a plain customer has no page to send anyone to.
+  const publisher = ad.publisherPhone ? await getContractor(ad.publisherPhone) : null;
+
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }} />
 
-      <p className="text-xs text-ink-faint">{AD_KIND_LABEL[ad.kind]}</p>
+      <p className="text-xs text-ink-faint">
+        {AD_KIND_LABEL[ad.kind]}
+        {agoLabel(parseStamp(ad.date)) && <> · {agoLabel(parseStamp(ad.date))}</>}
+      </p>
       <h1 className="mt-1 text-2xl font-bold">{ad.title}</h1>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
@@ -66,7 +77,7 @@ export default async function AdPage({ params }: Params) {
       </div>
 
       {ad.images.length > 0 && (
-        <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+        <ul className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {ad.images.map((src, i) => (
             <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
               <Image
@@ -96,6 +107,28 @@ export default async function AdPage({ params }: Params) {
             </li>
           ))}
         </ul>
+      )}
+
+      {publisher && (
+        <Link
+          href={`/contractor/${encodeURIComponent(publisher.phone)}`}
+          className="card mt-5 flex items-center gap-3 p-3 transition-shadow duration-fast hover:shadow-md"
+        >
+          <Image
+            src={safeImageUrl(publisher.imageUrl)}
+            alt=""
+            width={44}
+            height={44}
+            className="size-11 shrink-0 rounded-xl bg-tint object-cover"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs text-ink-faint">الناشر</span>
+            <span className="block truncate font-semibold">
+              {publisher.name || ad.publisherName || publisher.phone}
+            </span>
+          </span>
+          <span className="shrink-0 text-sm text-accent">عرض الصفحة</span>
+        </Link>
       )}
 
       {ad.contactPhone && (
