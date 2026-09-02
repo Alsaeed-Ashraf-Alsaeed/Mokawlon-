@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
+import { AccountMenu } from "@/components/auth/AccountMenu";
 
 const NAV = [
   { href: "/contractors", label: "المقاولون" },
@@ -80,12 +81,15 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <Link
-          href={CTA.href}
-          className="hidden shrink-0 rounded-pill bg-accent px-4 py-2 text-sm font-semibold text-white transition-opacity duration-fast hover:opacity-90 md:inline-block"
-        >
-          {CTA.label}
-        </Link>
+        <div className="hidden shrink-0 items-center gap-2 md:flex">
+          <AccountMenu />
+          <Link
+            href={CTA.href}
+            className="rounded-pill bg-accent px-4 py-2 text-sm font-semibold text-white transition-opacity duration-fast hover:opacity-90"
+          >
+            {CTA.label}
+          </Link>
+        </div>
 
         <button
           type="button"
@@ -142,6 +146,9 @@ export function SiteHeader() {
                   </Link>
                 </li>
               ))}
+              <li className="px-3 py-1">
+                <AccountMenu />
+              </li>
               <li className="mt-1.5 px-3 pb-1">
                 <Link
                   href={CTA.href}
