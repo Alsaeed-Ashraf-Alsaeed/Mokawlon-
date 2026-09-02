@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Keep the Admin SDK out of the bundler. It reaches for optional native and
+  // dynamic requires that a bundler cannot resolve statically, and bundling it
+  // is how `firebase-admin/auth` ended up loaded through a path that broke at
+  // runtime rather than at build time.
+  serverExternalPackages: ["firebase-admin"],
+
   images: {
     // Profile photos, site photos and idea images all live in the project's
     // Cloud Storage bucket. Both hosts are needed: the v0 REST endpoint is what
