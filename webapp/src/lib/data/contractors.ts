@@ -19,6 +19,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { userFromJson, type UserModel } from "@/lib/models/user";
 import { CITY_ALIASES, CITY_ALIASES_UNLISTED } from "@/lib/generated/cityAliases";
 import { cachedListing } from "@/lib/data/cached";
+import { reviewFromJson, type Review } from "@/lib/models/review";
 
 /** `users_firestore.dart:88` — the same page size the app uses. */
 export const PAGE_SIZE = 15;
@@ -268,3 +269,26 @@ export const listContractorsCached = cachedListing(
   listContractors,
   1800,
 );
+
+/**
+ * The newest written reviews for one contractor.
+ *
+ * World-readable by rule, so there is no gate to re-apply on this Admin read.
+ * Ordered by the `date` field the rules require on create — the document id is
+ * derived from the *rater's* phone, so id order is not time order. Capped: a
+ * profile is a summary, not an archive.
+ */
+export async function listReviews(phone: string, max = 12): Promise<Review[]> {
+  if (!configured()) {
+    warnUnconfigured("listReviews");
+    return [];
+  }
+  const snap = await adminDb()
+    .collection("users")
+    .doc(phone)
+    .collection("reviews")
+    .orderBy("date", "desc")
+    .limit(max)
+    .get();
+  return snap.docs.map((d) => reviewFromJson(d.data() as Record<string, unknown>, d.id));
+}

@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { getContractor } from "@/lib/data/contractors";
+import { getContractor, listReviews } from "@/lib/data/contractors";
+import { portfolioOf } from "@/lib/models/project";
+import { parseStamp } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
+import { Reviews } from "@/components/Reviews";
 import { Stars } from "@/components/Stars";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import {
@@ -110,6 +114,10 @@ export default async function ContractorPage({ params }: Params) {
       : {}),
   };
 
+  const portfolio = portfolioOf(worker.projects);
+  const reviews = await listReviews(worker.phone);
+  const joined = agoLabel(parseStamp(worker.date));
+
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
       <script
@@ -134,9 +142,11 @@ export default async function ContractorPage({ params }: Params) {
             {isVerified(worker.verificationStatus) && <VerifiedBadge />}
           </div>
 
-          {worker.location && (
+          {(worker.location || joined) && (
             <p className="mt-1 text-sm text-ink-muted">
               {worker.location}
+              {worker.location && joined && " · "}
+              {joined && <span className="text-ink-faint">انضم {joined}</span>}
             </p>
           )}
 
@@ -163,6 +173,31 @@ export default async function ContractorPage({ params }: Params) {
           )}
         </div>
       </header>
+
+      {/* The app's stat strip: rating, delivered jobs, and the asking rate.
+          `jobsDone` counts completed hires recorded by the hire flow, which is
+          a fact about the account rather than a claim typed into it. */}
+      <dl
+        className="card rise-in mt-3 grid grid-cols-3 divide-x divide-x-reverse divide-line/60 p-0 text-center"
+        style={{ "--i": 1 } as React.CSSProperties}
+      >
+        <div className="px-2 py-3">
+          <dt className="text-xs text-ink-faint">التقييم</dt>
+          <dd className="mt-1 font-bold text-accent">
+            {rating ? rating.value.toFixed(1) : "جديد"}
+          </dd>
+        </div>
+        <div className="px-2 py-3">
+          <dt className="text-xs text-ink-faint">أعمال منجزة</dt>
+          <dd className="mt-1 font-bold text-accent">{worker.jobsDone.length}</dd>
+        </div>
+        <div className="px-2 py-3">
+          <dt className="text-xs text-ink-faint">التسعيرة</dt>
+          <dd className="mt-1 truncate font-bold text-accent">
+            {worker.hourlyRate.trim() || "—"}
+          </dd>
+        </div>
+      </dl>
 
       {/* The primary action. A tel: link is the one thing a browser does better
           than the app — it works for a visitor who has never installed it. */}
@@ -220,6 +255,53 @@ export default async function ContractorPage({ params }: Params) {
           </p>
         </Section>
       )}
+
+      {portfolio.length > 0 && (
+        <Section title={`الأعمال السابقة (${portfolio.length})`} index={4}>
+          {/* A horizontal shelf like the app's, not a grid: rows of mixed
+              portrait/landscape photos make a grid ragged, and the shelf keeps
+              the page length independent of how prolific the contractor is. */}
+          <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">
+            {portfolio.map((w, i) => (
+              <li
+                key={`${w.imageUrl}-${i}`}
+                className="w-40 shrink-0 snap-start overflow-hidden rounded-card border border-line/70 bg-surface"
+              >
+                {w.imageUrl && (
+                  /* Storage URLs live outside next/image's remotePatterns —
+                     same trade-off as the chat photos. */
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={safeImageUrl(w.imageUrl)}
+                    alt={w.name || "عمل سابق"}
+                    loading="lazy"
+                    className="h-28 w-full bg-tint object-cover"
+                  />
+                )}
+                <div className="p-2.5">
+                  {w.name && (
+                    <p className="truncate text-sm font-semibold">{w.name}</p>
+                  )}
+                  {w.comment && (
+                    <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                      {w.comment}
+                    </p>
+                  )}
+                  {agoLabel(parseStamp(w.date)) && (
+                    <p className="mt-1 text-xs text-ink-faint">
+                      {agoLabel(parseStamp(w.date))}
+                    </p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      <Section title={`التقييمات${rating ? ` (${rating.count})` : ""}`} index={5}>
+        <Reviews reviews={reviews} />
+      </Section>
 
       {!isVerified(worker.verificationStatus) && (
         <p className="mt-6 text-center text-xs text-ink-faint">

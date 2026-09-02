@@ -2,6 +2,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { goodSlug, numericPrice, type GoodModel } from "@/lib/models/good";
 import { safeImageUrl } from "@/lib/safe";
+import { parseStamp } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
 
 /**
  * One marketplace listing, matching `lib/ui/widgets/good_card.dart`.
@@ -13,6 +15,8 @@ import { safeImageUrl } from "@/lib/safe";
  */
 export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number }) {
   const hasFigure = numericPrice(good) !== null;
+  // The document id *is* the creation date — see the model note.
+  const posted = agoLabel(parseStamp(good.date));
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
@@ -29,8 +33,12 @@ export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number 
         />
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-semibold text-ink">{good.name || "بدون اسم"}</h3>
-          {good.location && (
-            <p className="mt-0.5 truncate text-sm text-ink-muted">{good.location}</p>
+          {(good.location || posted) && (
+            <p className="mt-0.5 truncate text-sm text-ink-muted">
+              {good.location}
+              {good.location && posted && " · "}
+              {posted && <span className="text-ink-faint">{posted}</span>}
+            </p>
           )}
           {good.price && (
             <p

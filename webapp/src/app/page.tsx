@@ -46,6 +46,20 @@ export default async function Home() {
     <main className="pb-20">
       {/* Sized to its content, not the viewport: a 100vh opener pushes the page
           itself out of the first frame. */}
+      {/* The very first thing on the page, above the hero itself — a sponsored
+          placement is sold by its position, and the buyer of "top of the
+          homepage" means the top of the homepage. */}
+      {ads.length > 0 && (
+        <section className="mx-auto max-w-3xl px-4 pt-6">
+          <h2 className="text-xl font-bold">إعلانات ممولة</h2>
+          <ul className="mt-4 flex flex-col gap-3">
+            {ads.map((a, i) => (
+              <AdCard key={a.id} ad={a} index={i} />
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="relative overflow-hidden border-b border-line/60">
         <div
           aria-hidden="true"
@@ -88,18 +102,6 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* Directly under the hero, which is where the app puts the strip: a
-          sponsored placement below three other sections is one nobody paid for. */}
-      {ads.length > 0 && (
-        <section className="mx-auto max-w-3xl px-4 pt-10">
-          <h2 className="text-xl font-bold">إعلانات ممولة</h2>
-          <ul className="mt-4 flex flex-col gap-3">
-            {ads.map((a, i) => (
-              <AdCard key={a.id} ad={a} index={i} />
-            ))}
-          </ul>
-        </section>
-      )}
 
       <section className="mx-auto max-w-3xl px-4 pt-12">
         <div className="flex items-baseline justify-between">

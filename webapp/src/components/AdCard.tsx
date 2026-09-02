@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AD_KIND_LABEL, AD_STATUS_LABEL, type SponsoredAd } from "@/lib/models/sponsoredAd";
+import { parseStamp } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
 import { safeImageUrl } from "@/lib/safe";
 
 export function AdCard({
@@ -12,6 +14,7 @@ export function AdCard({
   index?: number;
   showStatus?: boolean;
 }) {
+  const posted = agoLabel(parseStamp(ad.date));
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <Link
@@ -44,7 +47,11 @@ export function AdCard({
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-ink-faint">{AD_KIND_LABEL[ad.kind]}</p>
+          <p className="mt-0.5 text-xs text-ink-faint">
+            {AD_KIND_LABEL[ad.kind]}
+            {posted && <> · {posted}</>}
+            {ad.publisherName && <> · {ad.publisherName}</>}
+          </p>
           {ad.details && (
             <p className="mt-1 line-clamp-2 text-sm text-ink-muted">{ad.details}</p>
           )}
@@ -52,6 +59,15 @@ export function AdCard({
             {ad.price && <span className="font-semibold text-accent">{ad.price}</span>}
             {ad.location && <span className="text-ink-muted">{ad.location}</span>}
           </div>
+          {ad.services.length > 0 && (
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {ad.services.slice(0, 3).map((t) => (
+                <li key={t} className="rounded-pill bg-tint px-2 py-0.5 text-xs text-accent">
+                  {t}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </Link>
     </li>

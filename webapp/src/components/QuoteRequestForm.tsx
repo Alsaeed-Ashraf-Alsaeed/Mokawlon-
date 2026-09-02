@@ -23,10 +23,9 @@
  * least honest field in this kind of form, and `budgetMin`/`budgetMax` already
  * treat 0 as "not stated" rather than "free". It is carried through only when
  * the cost estimator hands one over, because there it is a number the customer
- * has actually seen. **Photos**: they measurably improve quote quality, but
- * uploading them needs a Storage CORS rule for this origin that does not exist
- * yet (`webapp/README.md`), and a broken upload mid-form costs the whole
- * request. The field is written as `[]` so the app can add them later.
+ * has actually seen. **Photos** are asked on the details
+ * step now that the bucket's CORS rule covers this origin — optional, capped at
+ * `MAX_REQUEST_IMAGES` to match the rule that will refuse a longer list.
  *
  * ## Identity is the last step, and it is the whole account system
  *
@@ -57,6 +56,7 @@ import { composePhone, SAUDI, validateName, validatePhone } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, CITIES, type Country } from "@/lib/generated/geo";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
 import { MAX_REQUEST_IMAGES, riyadhStamp } from "@/lib/models/askedService";
+import { ImagePicker } from "@/components/ImagePicker";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -105,6 +105,7 @@ export function QuoteRequestForm({
   );
   const [details, setDetails] = useState("");
   const [isUrgent, setIsUrgent] = useState(false);
+  const [images, setImages] = useState<string[]>([]);
 
   const [country, setCountry] = useState<Country>(SAUDI);
   const [subscriber, setSubscriber] = useState("");
@@ -298,7 +299,7 @@ export function QuoteRequestForm({
       services: services.slice(0, MAX_TRADES),
       budgetMin,
       budgetMax,
-      images: [] as string[],
+      images: images.slice(0, MAX_REQUEST_IMAGES),
       inspirationImages: [] as string[],
       isUrgent,
       locationUrl: "",
@@ -446,6 +447,15 @@ export function QuoteRequestForm({
               aria-label="تفاصيل المطلوب"
               className="w-full resize-y rounded-card border border-line bg-surface p-3 leading-relaxed outline-none transition-colors duration-fast focus:border-accent"
             />
+            <div className="mt-3">
+              <ImagePicker
+                value={images}
+                onChange={setImages}
+                max={MAX_REQUEST_IMAGES}
+                label="إضافة صور للموقع"
+                hint="صور المكان تساعد المقاول على تسعير أدق"
+              />
+            </div>
             <label className="mt-3 flex items-center gap-2.5 text-sm">
               <input
                 type="checkbox"

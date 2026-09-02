@@ -12,6 +12,7 @@
  */
 import { asBool, asList, asNum, asString } from "./parse";
 import { decodeSegment, safeMapsUrl } from "@/lib/safe";
+import { agoLabel } from "./time";
 
 /**
  * Where a request stands in its life. Persisted by name, never by index.
@@ -291,25 +292,8 @@ export function riyadhStamp(now = new Date()): string {
 }
 
 /** "اليوم", "منذ 3 أيام", "منذ شهرين" — or null when the date will not parse.
- *
- *  Arabic has a dual, so one/two/many are three forms rather than a count and a
- *  noun. Same treatment `responseLabel` gives the response-time badge. */
+ *  The ladder itself lives in `time.ts` now that ads and listings climb it
+ *  too. */
 export function postedLabel(r: AskedServiceModel, now = new Date()): string | null {
-  const d = requestDate(r);
-  if (!d) return null;
-  const days = Math.floor((now.getTime() - d.getTime()) / 86_400_000);
-  if (days < 0) return "اليوم";
-  if (days === 0) return "اليوم";
-  if (days === 1) return "أمس";
-  if (days === 2) return "منذ يومين";
-  if (days < 11) return `منذ ${days} أيام`;
-  if (days < 30) return `منذ ${days} يوماً`;
-  const months = Math.floor(days / 30);
-  if (months === 1) return "منذ شهر";
-  if (months === 2) return "منذ شهرين";
-  if (months < 11) return `منذ ${months} أشهر`;
-  const years = Math.floor(days / 365);
-  if (years <= 1) return "منذ سنة";
-  if (years === 2) return "منذ سنتين";
-  return `منذ ${years} سنوات`;
+  return agoLabel(requestDate(r), now);
 }

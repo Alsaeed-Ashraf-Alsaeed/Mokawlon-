@@ -9,6 +9,8 @@ import {
   type UserModel,
 } from "@/lib/models/user";
 import { safeImageUrl } from "@/lib/safe";
+import { parseStamp } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
 
 /**
  * One contractor in a list, matching `lib/ui/widgets/contractor_card.dart`.
@@ -26,6 +28,8 @@ export function ContractorCard({
 }) {
   const rating = earnedRating(worker);
   const response = responseLabel(worker);
+  const joined = agoLabel(parseStamp(worker.date));
+  const works = worker.projects.length;
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
@@ -71,20 +75,25 @@ export function ContractorCard({
                   {s}
                 </li>
               ))}
+              {worker.services.length > 3 && (
+                <li className="rounded-pill bg-tint px-2 py-0.5 text-xs text-accent">
+                  +{worker.services.length - 3}
+                </li>
+              )}
             </ul>
           )}
 
-          {response && (
-            <p
-              className={`mt-1.5 text-xs ${
-                respondsFast(worker)
-                  ? "text-accent"
-                  : "text-ink-faint"
-              }`}
-            >
-              يرد {response}
-            </p>
-          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-faint">
+            {response && (
+              <span className={respondsFast(worker) ? "text-accent" : undefined}>
+                يرد {response}
+              </span>
+            )}
+            {works > 0 && (
+              <span>{response && "· "}{works} {works === 1 ? "عمل سابق" : works === 2 ? "عملان سابقان" : "أعمال سابقة"}</span>
+            )}
+            {joined && <span>{(response || works > 0) && "· "}انضم {joined === "اليوم" ? "اليوم" : joined}</span>}
+          </div>
         </div>
       </Link>
     </li>
