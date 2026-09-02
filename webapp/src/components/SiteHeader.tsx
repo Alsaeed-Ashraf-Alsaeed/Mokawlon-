@@ -11,6 +11,7 @@ const NAV = [
   { href: "/contractors", label: "المقاولون" },
   { href: "/requests", label: "طلبات المشاريع" },
   { href: "/marketplace", label: "سوق المواد" },
+  { href: "/ideas", label: "أفكار" },
   { href: "/trades", label: "التخصصات" },
   { href: "/cost-estimator", label: "حاسبة التكلفة" },
 ];

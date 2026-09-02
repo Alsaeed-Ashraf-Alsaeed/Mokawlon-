@@ -93,12 +93,17 @@ export default async function MyRequestsPage() {
                     </div>
                   </dl>
 
-                  <Link
-                    href={`/requests/${requestSlugFor(r.id)}`}
-                    className="mt-3 inline-block text-sm text-accent"
-                  >
-                    عرض التفاصيل والعروض
-                  </Link>
+                  <div className="mt-3 flex flex-wrap gap-4 text-sm">
+                    <Link href={`/requests/${requestSlugFor(r.id)}`} className="text-accent">
+                      عرض التفاصيل والعروض
+                    </Link>
+                    <Link
+                      href={`/me/requests/${encodeURIComponent(r.id)}/plan`}
+                      className="text-accent"
+                    >
+                      خطة الدفعات
+                    </Link>
+                  </div>
                 </div>
               </Reveal>
             </li>

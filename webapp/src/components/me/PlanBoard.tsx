@@ -1,0 +1,213 @@
+"use client";
+
+import { useState } from "react";
+import { doc, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+import {
+  canAdvance,
+  paidTotal,
+  planTotal,
+  STAGE_ORDER,
+  STAGE_STATUS_LABEL,
+  stagesForTotal,
+  type ProjectPlan,
+  type ProjectStage,
+  type StageStatus,
+} from "@/lib/models/projectPlan";
+
+/**
+ * The staged payment plan, shared by the customer and the approved contractor.
+ *
+ * One document per project at the fixed id `agreement` — the rules require
+ * exactly that id — and both parties read and write the same one. That is the
+ * whole protection: no money moves through the product, so what makes a claim
+ * mean anything is that the other party can see it the moment it is made.
+ *
+ * Advancement is one step forward, with a single exception: `submitted` may
+ * drop back to `inProgress`. That is the customer saying "not yet", and it is
+ * the only backwards move the workflow has.
+ */
+export function PlanBoard({
+  customerPhone,
+  serviceDate,
+  initial,
+  viewer,
+}: {
+  customerPhone: string;
+  serviceDate: string;
+  initial: ProjectPlan | null;
+  viewer: string;
+}) {
+  const [plan, setPlan] = useState<ProjectPlan | null>(initial);
+  const [total, setTotal] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const isCustomer = viewer === customerPhone;
+
+  async function write(next: ProjectPlan) {
+    setBusy(true);
+    setError(null);
+    try {
+      await setDoc(
+        doc(db, "users", customerPhone, "askedServices", serviceDate, "plan", "agreement"),
+        {
+          contractorPhone: next.contractorPhone,
+          contractorName: next.contractorName,
+          createdAt: next.createdAt,
+          stages: next.stages.map((s) => ({
+            id: s.id,
+            title: s.title,
+            amount: s.amount,
+            status: s.status,
+            updatedAt: s.updatedAt,
+            note: s.note,
+          })),
+        },
+      );
+      setPlan(next);
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? "";
+      setError(
+        code === "permission-denied"
+          ? "تعذر الحفظ: تأكد من أنك مسجل الدخول"
+          : "تعذر الحفظ، برجاء المحاولة مرة أخرى",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function create() {
+    const value = Number(total.replace(/\D/g, ""));
+    await write({
+      contractorPhone: "",
+      contractorName: "",
+      createdAt: new Date().toISOString().replace("T", " "),
+      stages: value > 0 ? stagesForTotal(value) : stagesForTotal(0),
+    });
+  }
+
+  async function move(stage: ProjectStage, next: StageStatus) {
+    if (!plan || !canAdvance(stage.status, next)) return;
+    await write({
+      ...plan,
+      stages: plan.stages.map((s) =>
+        s.id === stage.id
+          ? { ...s, status: next, updatedAt: new Date().toISOString().replace("T", " ") }
+          : s,
+      ),
+    });
+  }
+
+  if (!plan) {
+    return (
+      <div className="card mt-6 p-5">
+        <h2 className="font-semibold">لا توجد خطة دفعات بعد</h2>
+        <p className="mt-1 text-sm text-ink-muted">
+          أنشئ خطة مقسّمة على خمس مراحل، ووزّع قيمة العقد عليها.
+        </p>
+        <label className="mt-4 block">
+          <span className="mb-1.5 block font-medium">قيمة العقد (اختياري)</span>
+          <input
+            value={total}
+            onChange={(e) => setTotal(e.target.value.replace(/\D/g, ""))}
+            inputMode="numeric"
+            dir="ltr"
+            placeholder="200000"
+            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+          />
+        </label>
+        {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+        <button
+          type="button"
+          onClick={create}
+          disabled={busy}
+          className="mt-4 rounded-card bg-accent px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+        >
+          {busy ? "..." : "إنشاء الخطة"}
+        </button>
+      </div>
+    );
+  }
+
+  const sum = planTotal(plan);
+  const paid = paidTotal(plan);
+
+  return (
+    <div className="mt-6 flex flex-col gap-3">
+      <section className="card p-4">
+        <div className="flex items-baseline justify-between">
+          <span className="font-semibold">المدفوع</span>
+          <span className="tabular-nums text-ink-muted">
+            <span className="text-lg font-bold text-accent">
+              {paid.toLocaleString("en-US")}
+            </span>{" "}
+            / {sum.toLocaleString("en-US")} ريال
+          </span>
+        </div>
+        <div
+          className="mt-2 h-2 overflow-hidden rounded-full bg-tint"
+          role="progressbar"
+          aria-valuenow={sum > 0 ? Math.round((paid / sum) * 100) : 0}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="نسبة المدفوع"
+        >
+          <div
+            className="h-full rounded-full bg-accent transition-[width] duration-slow"
+            style={{ width: `${sum > 0 ? (paid / sum) * 100 : 0}%` }}
+          />
+        </div>
+      </section>
+
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+
+      <ul className="flex flex-col gap-2">
+        {plan.stages.map((s, i) => {
+          const nextStates = STAGE_ORDER.filter((n) => canAdvance(s.status, n));
+          return (
+            <li key={s.id} className="rise-in card p-4" style={{ "--i": i } as React.CSSProperties}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{s.title}</p>
+                  <p className="mt-0.5 text-sm text-ink-faint">
+                    {STAGE_STATUS_LABEL[s.status]}
+                  </p>
+                </div>
+                <span className="shrink-0 tabular-nums font-semibold text-accent">
+                  {s.amount.toLocaleString("en-US")}
+                </span>
+              </div>
+
+              {s.note && <p className="mt-2 text-sm text-ink-muted">{s.note}</p>}
+
+              {nextStates.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {nextStates.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => move(s, n)}
+                      className="rounded-pill bg-tint px-3 py-1.5 text-sm text-accent transition-colors duration-fast hover:bg-accent hover:text-white disabled:opacity-60"
+                    >
+                      {STAGE_STATUS_LABEL[n]}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="text-center text-xs text-ink-faint">
+        {isCustomer
+          ? "الاعتماد والدفع من صلاحيتك كصاحب المشروع."
+          : "التقدّم في المراحل من صلاحية المقاول، والاعتماد من العميل."}{" "}
+        لا تمر أي مبالغ عبر المنصة.
+      </p>
+    </div>
+  );
+}
