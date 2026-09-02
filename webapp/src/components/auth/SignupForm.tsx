@@ -1,0 +1,384 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+import { requestOtp, verifyOtp } from "@/lib/auth/otp";
+import { signIn } from "@/lib/auth/session";
+import { composePhone, validateCity, validateName, validatePhone, SAUDI } from "@/lib/phone";
+import { CITIES } from "@/lib/generated/geo";
+import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
+import { TRADES } from "@/lib/generated/services";
+
+type Kind = "customer" | "contractor";
+
+/** The OTP screen's wording. Anything unlisted falls through to the generic
+ *  message — never to "wrong code", which would burn the attempt cap. */
+const OTP_COPY: Record<string, string> = {
+  wrong_code: "الكود الذي أدخلته خاطئ",
+  expired: "انتهت صلاحية الكود, برجاء طلب كود جديد",
+  too_many_attempts: "تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد",
+  no_pending_code: "لا يوجد كود فعال, برجاء طلب كود جديد",
+};
+
+const OTP_FALLBACK = "تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل";
+
+const preferred = PREFERRED_ISO.map((iso) => COUNTRIES.find((c) => c.iso === iso)).filter(
+  (c): c is Country => Boolean(c),
+);
+const rest = COUNTRIES.filter((c) => !PREFERRED_ISO.includes(c.iso));
+
+/**
+ * Creating an account.
+ *
+ * The order matters and is the app's: collect the form, check the number is not
+ * already registered, send the code, verify it, sign in, *then* write the
+ * document. The account is only created once the number is proven, so a
+ * half-finished signup leaves nothing behind.
+ *
+ * The document written is exactly `UserModel.toJson()` at signup, and what it
+ * **omits** is as load-bearing as what it includes: `verificationStatus`,
+ * `verifiedAt`, `verificationNote`, `commulativeRating`, `ratingCount`,
+ * `ratingScore`, `criteriaAvg`, `assessments` and `comments` are all absent.
+ * Sending even `commulativeRating: null` makes the rules' `serverOwnedOnCreate`
+ * deny the create outright.
+ */
+export function SignupForm() {
+  const router = useRouter();
+
+  const [kind, setKind] = useState<Kind>("customer");
+  const [isCompany, setIsCompany] = useState(false);
+  const [country, setCountry] = useState<Country>(SAUDI);
+  const [subscriber, setSubscriber] = useState("");
+  const [name, setName] = useState("");
+  const [city, setCity] = useState("");
+  const [serial, setSerial] = useState("");
+  const [services, setServices] = useState<string[]>([]);
+  const [terms, setTerms] = useState(false);
+
+  const [stage, setStage] = useState<"form" | "code">("form");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const phone = composePhone(country, subscriber);
+  const contractor = kind === "contractor";
+
+  function validate(): string | null {
+    const nameError = validateName(name, contractor && isCompany);
+    if (nameError) return nameError;
+    const cityError = validateCity(city, CITIES);
+    if (cityError) return cityError;
+    const phoneError = validatePhone(subscriber);
+    if (phoneError) return phoneError;
+    // Reported on its own, before the generic message — a contractor with no
+    // trades cannot be found by anybody, so it is worth naming.
+    if (contractor && services.length === 0) return "برجاء اختيار تخصص واحد على الأقل";
+    if (contractor && isCompany && !serial.trim()) return "برجاء إدخال رقم السجل التجاري";
+    if (!terms) return "برجاء الموافقة على الشروط والأحكام";
+    return null;
+  }
+
+  async function start() {
+    const invalid = validate();
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      // Checked before sending a code, so an existing user is told to sign in
+      // rather than being walked through a signup that cannot complete.
+      const existing = await getDoc(doc(db, "users", phone));
+      if (existing.exists()) {
+        setError("هذا الرقم مستخدم مسبقاً");
+        return;
+      }
+      const result = await requestOtp(phone);
+      if (!result.success) {
+        setError(result.message);
+        return;
+      }
+      setStage("code");
+      setNotice("جاري إرسال كود التحقق على رقم الهاتف، برجاء إدخاله بالأسفل فور وصوله");
+    } catch {
+      setError("تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finish() {
+    if (!code.trim()) {
+      setError("برجاء إدخال الكود");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await verifyOtp(phone, code);
+      if (!result.success) {
+        setError(OTP_COPY[result.errorCode ?? ""] ?? OTP_FALLBACK);
+        return;
+      }
+      // The session has to exist before the write: `allow create: if
+      // isOwner(phone)` means an unauthenticated create is refused.
+      if (!(await signIn(result.token, phone))) {
+        setError("تعذر إنشاء الجلسة، برجاء المحاولة مرة أخرى");
+        return;
+      }
+
+      await setDoc(doc(db, "users", phone), {
+        name: name.trim(),
+        location: city.trim(),
+        // The app writes a UTC string here, and `date` is the directory's sort
+        // key — a different format would sort this account to the wrong end.
+        date: new Date().toISOString().replace("T", " ").replace("Z", "Z"),
+        serial: contractor && isCompany ? serial.trim() : "",
+        services: contractor ? services : [],
+        phone,
+        stars: "",
+        wasCustomer: !contractor,
+        jobsDone: [],
+        imageUrl: "",
+        hourlyRate: "",
+        goods: [],
+        aboutMe: "",
+        projects: [],
+        isAvailable: true,
+        quoteResponses: 0,
+        quoteResponseMinutes: 0,
+      });
+
+      router.replace("/me/profile");
+    } catch {
+      setError("تعذر إنشاء الحساب, برجاء المحاولة مرة أخرى");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (stage === "code") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-ink-muted">
+          أرسلنا كود تحقق إلى <span dir="ltr">{phone}</span>
+        </p>
+        <input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          dir="ltr"
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+          placeholder="------"
+          aria-label="كود التحقق"
+          className="w-full rounded-card border border-line px-3 py-2.5 text-center text-2xl tracking-[0.4em] tabular-nums outline-none focus:border-accent"
+        />
+        {notice && <p className="text-sm text-accent">{notice}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={finish}
+          disabled={busy}
+          className="rounded-card bg-accent px-4 py-3 font-semibold text-white disabled:opacity-60"
+        >
+          {busy ? "..." : "إنشاء الحساب"}
+        </button>
+        <button type="button" onClick={() => setStage("form")} className="text-sm text-accent">
+          رجوع
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <span className="mb-2 block font-semibold">نوع الحساب</span>
+        <div className="flex gap-2">
+          {(["customer", "contractor"] as Kind[]).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              aria-pressed={kind === k}
+              className={`flex-1 rounded-card border px-4 py-3 text-sm font-medium transition-colors duration-fast ${
+                kind === k ? "border-accent bg-tint text-accent" : "border-line text-ink-muted"
+              }`}
+            >
+              {k === "customer" ? "صاحب مشروع" : "مقاول"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {contractor && (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={isCompany}
+            onChange={(e) => setIsCompany(e.target.checked)}
+            className="size-4"
+          />
+          <span>حساب منشأة (لديها سجل تجاري)</span>
+        </label>
+      )}
+
+      <label className="block">
+        <span className="mb-1.5 block font-medium">
+          {contractor && isCompany ? "اسم المنشأة" : "الاسم"}
+        </span>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={120}
+          className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+        />
+      </label>
+
+      {contractor && isCompany && (
+        <label className="block">
+          <span className="mb-1.5 block font-medium">رقم السجل التجاري</span>
+          <input
+            value={serial}
+            onChange={(e) => setSerial(e.target.value.replace(/\D/g, ""))}
+            inputMode="numeric"
+            dir="ltr"
+            maxLength={40}
+            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+          />
+        </label>
+      )}
+
+      <label className="block">
+        <span className="mb-1.5 block font-medium">المدينة</span>
+        <select
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+          className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
+        >
+          <option value="">اختر المدينة</option>
+          {CITIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div>
+        <span className="mb-1.5 block font-medium">رقم الجوال</span>
+        <div className="flex gap-2">
+          <select
+            aria-label="رمز الدولة"
+            value={country.iso}
+            onChange={(e) => setCountry(COUNTRIES.find((c) => c.iso === e.target.value) ?? SAUDI)}
+            className="rounded-card border border-line bg-surface px-2 py-2.5 text-sm outline-none focus:border-accent"
+          >
+            <optgroup label="الأكثر استخداماً">
+              {preferred.map((c) => (
+                <option key={c.iso} value={c.iso}>
+                  {c.flag} {c.nameAr} {c.dialCode}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="كل الدول">
+              {rest.map((c) => (
+                <option key={c.iso} value={c.iso}>
+                  {c.flag} {c.nameAr} {c.dialCode}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          <input
+            inputMode="numeric"
+            autoComplete="tel-national"
+            dir="ltr"
+            value={subscriber}
+            onChange={(e) => setSubscriber(e.target.value.replace(/\D/g, ""))}
+            placeholder="05XXXXXXXX"
+            className="min-w-0 flex-1 rounded-card border border-line px-3 py-2.5 text-lg tabular-nums outline-none focus:border-accent"
+          />
+        </div>
+        {subscriber && !validatePhone(subscriber) && (
+          <p className="mt-2 text-sm text-ink-faint" dir="ltr">
+            {phone}
+          </p>
+        )}
+      </div>
+
+      {contractor && (
+        <div>
+          <span className="mb-1.5 block font-medium">التخصصات</span>
+          <p className="mb-2 text-sm text-ink-faint">
+            بدون تخصصات لن تظهر في نتائج العملاء.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {TRADES.map((t) => {
+              const on = services.includes(t.label);
+              return (
+                <button
+                  key={t.label}
+                  type="button"
+                  onClick={() =>
+                    setServices((s) =>
+                      s.includes(t.label) ? s.filter((x) => x !== t.label) : [...s, t.label],
+                    )
+                  }
+                  aria-pressed={on}
+                  className={`rounded-pill px-3 py-1.5 text-sm transition-colors duration-fast ${
+                    on ? "bg-accent text-white" : "bg-tint text-accent"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <label className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          checked={terms}
+          onChange={(e) => setTerms(e.target.checked)}
+          className="mt-1 size-4"
+        />
+        <span className="text-sm">
+          أوافق على{" "}
+          <Link href="/terms" className="text-accent">
+            الشروط والأحكام
+          </Link>{" "}
+          و
+          <Link href="/privacy" className="text-accent">
+            سياسة الخصوصية
+          </Link>
+        </span>
+      </label>
+
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
+
+      <button
+        type="button"
+        onClick={start}
+        disabled={busy}
+        className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+      >
+        {busy ? "..." : "إنشاء حساب"}
+      </button>
+    </div>
+  );
+}

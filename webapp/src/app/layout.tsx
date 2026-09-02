@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { SiteHeader } from "@/components/SiteHeader";
+import { SiteFooter } from "@/components/SiteFooter";
 import "./globals.css";
 
 /**
@@ -62,6 +63,7 @@ export default function RootLayout({
         </a>
         <SiteHeader />
         <div id="main">{children}</div>
+        <SiteFooter />
       </body>
     </html>
   );
