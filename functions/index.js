@@ -49,15 +49,21 @@ const OTP_PROVIDER = defineString('OTP_PROVIDER', {default: 'appsenders'});
 // and per IP. Allowing any origin would let someone else's page spend a
 // visitor's quota, and burn the daily send cap on numbers they do not own.
 //
-// Comma-separated. Set with:
-//   firebase functions:config or --set-env-vars WEB_ORIGINS="https://…,https://…"
-const WEB_ORIGINS = defineString('WEB_ORIGINS', {
-  default: 'http://localhost:3000,https://mokawlon.vercel.app',
-});
+// Read straight from the environment rather than through `defineString`. The
+// `cors` option is consumed while the module is being loaded, and a param's
+// `.value()` at that point resolves at *deploy* time, not at runtime — which
+// bakes the answer into the deployed config and makes the CLI prompt for it on
+// every deploy. `process.env` has no such split: it is empty during the
+// analysis pass and populated in the container, which is exactly the behaviour
+// this needs.
+//
+// Configure with a `WEB_ORIGINS=` line in `functions/.env`, or
+// `--set-env-vars WEB_ORIGINS="https://a,https://b"` at deploy time.
+const DEFAULT_WEB_ORIGINS = 'http://localhost:3000,https://mokawlon.vercel.app';
 
 /** The allowlist as an array, for the `cors` option of the OTP endpoints. */
 function webOrigins() {
-  return WEB_ORIGINS.value()
+  return (process.env.WEB_ORIGINS || DEFAULT_WEB_ORIGINS)
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean);
