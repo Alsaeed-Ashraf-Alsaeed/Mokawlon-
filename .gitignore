@@ -75,3 +75,4 @@ tools/backups/
 *firebase-adminsdk*.json
 *-service-account*.json
 serviceAccountKey*.json
+.vercel

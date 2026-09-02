@@ -1,0 +1,47 @@
+# Only `webapp/` is built on Vercel. Everything else in this repo is the phone
+# app, the Cloud Functions and their test suites — none of it is needed to build
+# the website, and uploading it made a deploy ship 147 MB.
+#
+# The build command in vercel.json is `cd webapp && npm run build`, so anything
+# outside webapp/ that the build does not read can go.
+
+# The Flutter app and its platform folders.
+mobile-app/
+
+# Backend and tooling, deployed separately through the Firebase CLI.
+functions/
+rules-tests/
+tools/
+infra/
+site/
+
+# Firebase config, only used by `firebase deploy`.
+firestore.rules
+firestore.rules.next
+firestore.rules.previous
+firestore.indexes.json
+storage.rules
+firebase.json
+.firebase/
+
+# Reverse-engineering specs: 1.8 MB of Markdown that nothing imports.
+webapp/spec/
+
+# Dependencies and build output are produced on Vercel, never uploaded.
+**/node_modules/
+webapp/.next/
+
+# Docs.
+*.md
+!webapp/README.md
+
+# Local secrets. Vercel gets these from the project's environment variables;
+# an uploaded .env.local would put a service-account private key in the build.
+**/.env.local
+**/.env*.local
+
+# Local noise.
+.DS_Store
+*.log
+upload-keystore.jks
+*.p8
