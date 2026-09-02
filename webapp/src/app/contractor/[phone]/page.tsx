@@ -8,10 +8,9 @@ import {
   isVerified,
   respondsFast,
   responseLabel,
-  reviewCount,
+  earnedRating,
   VERIFICATION_LABEL,
 } from "@/lib/models/user";
-import { asNum } from "@/lib/models/parse";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 
 /**
@@ -59,8 +58,7 @@ export default async function ContractorPage({ params }: Params) {
   const worker = await getContractor(decodeURIComponent(phone));
   if (!worker) notFound();
 
-  const rating = worker.commulativeRating ?? asNum(worker.stars);
-  const reviews = reviewCount(worker);
+  const rating = earnedRating(worker);
   const response = responseLabel(worker);
 
   /**
@@ -81,12 +79,12 @@ export default async function ContractorPage({ params }: Params) {
       ? { "@type": "PostalAddress", addressLocality: worker.location, addressCountry: "SA" }
       : undefined,
     knowsAbout: worker.services.length ? worker.services : undefined,
-    ...(reviews > 0 && rating > 0
+    ...(rating
       ? {
           aggregateRating: {
             "@type": "AggregateRating",
-            ratingValue: rating.toFixed(1),
-            reviewCount: reviews,
+            ratingValue: rating.value.toFixed(1),
+            reviewCount: rating.count,
             bestRating: 5,
             worstRating: 1,
           },
@@ -124,9 +122,9 @@ export default async function ContractorPage({ params }: Params) {
             </p>
           )}
 
-          {reviews > 0 ? (
+          {rating ? (
             <div className="mt-2">
-              <Stars value={rating} count={reviews} size={18} />
+              <Stars value={rating.value} count={rating.count} size={18} />
             </div>
           ) : (
             <p className="mt-2 text-sm text-ink-faint">

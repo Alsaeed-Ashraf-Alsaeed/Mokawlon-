@@ -5,10 +5,9 @@ import {
   isVerified,
   respondsFast,
   responseLabel,
-  reviewCount,
+  earnedRating,
   type UserModel,
 } from "@/lib/models/user";
-import { asNum } from "@/lib/models/parse";
 import { safeImageUrl } from "@/lib/safe";
 
 /**
@@ -25,8 +24,7 @@ export function ContractorCard({
   worker: UserModel;
   index?: number;
 }) {
-  const rating = worker.commulativeRating ?? asNum(worker.stars);
-  const reviews = reviewCount(worker);
+  const rating = earnedRating(worker);
   const response = responseLabel(worker);
 
   return (
@@ -57,9 +55,9 @@ export function ContractorCard({
             </p>
           )}
 
-          {reviews > 0 && (
+          {rating && (
             <div className="mt-1">
-              <Stars value={rating} count={reviews} />
+              <Stars value={rating.value} count={rating.count} />
             </div>
           )}
 

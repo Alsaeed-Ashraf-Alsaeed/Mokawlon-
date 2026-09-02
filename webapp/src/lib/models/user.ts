@@ -124,9 +124,38 @@ export function userFromJson(
   };
 }
 
-/** `UserModel.reviewCount` — the aggregate when present, else the legacy array. */
+/** `UserModel.reviewCount` — the aggregate when present, else the legacy array.
+ *  Kept faithful to the Dart. For *display*, use {@link earnedRating}. */
 export const reviewCount = (u: UserModel): number =>
   u.ratingCount ?? u.assessments.length;
+
+/**
+ * The rating to show, or null when there isn't an earned one.
+ *
+ * Deliberately stricter than {@link reviewCount}, because of what the live data
+ * actually looks like. 35 contractors still carry a legacy `assessments` entry
+ * from 2023, but every one of them has `commulativeRating: 0`, an empty
+ * `stars`, and no `ratingCount` — the reviews migration zeroed those aggregates
+ * on purpose, having audited the survivors and concluded (step 9 of
+ * REVIEWS_MIGRATION.md) that they "should not have been kept either".
+ *
+ * Rendering those naively produces "0 stars from 1 review", which is worse than
+ * showing nothing: it is a public claim about a contractor's work, shown to a
+ * customer deciding who to call, derived from a rating the project already
+ * decided was unearned. So a rating is shown only when a server-written
+ * aggregate says there is one.
+ *
+ * `ratingCount` is written only by `onReviewWritten`, so this starts working by
+ * itself the moment real reviews exist.
+ */
+export function earnedRating(
+  u: UserModel,
+): { value: number; count: number } | null {
+  if (!u.ratingCount || u.ratingCount <= 0) return null;
+  const value = u.commulativeRating;
+  if (value === null || !Number.isFinite(value) || value <= 0) return null;
+  return { value, count: u.ratingCount };
+}
 
 /**
  * `UserModel.responseMinutes`.
