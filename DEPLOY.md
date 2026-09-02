@@ -1,11 +1,24 @@
 # Deploying the website
 
-The Next.js app is in `webapp/`, not at the repo root. That is the one thing
-that trips up a first deploy of this repo: Vercel autodetects a framework by
-looking at the root, finds a Flutter project and a `functions/` directory, and
-builds nothing useful.
+The Next.js app is in `webapp/`, not at the repo root, and that is the one thing
+that trips up a first deploy.
 
-`vercel.json` at the root settles it, so no dashboard configuration is needed.
+**Set the project's Root Directory to `webapp`.** Vercel dashboard -> the
+project -> Settings -> Build and Deployment -> Root Directory -> `webapp`.
+
+A root `vercel.json` with `cd webapp && npm run build` is NOT enough, and this
+is worth knowing because the build appears to work right up until it does not:
+the install and build commands run correctly, then framework detection fails
+with
+
+    Error: No Next.js version detected. Make sure your package.json has "next"
+    in either "dependencies" or "devDependencies". Also check your Root
+    Directory setting matches the directory of your package.json file.
+
+Detection reads `package.json` **at the Root Directory**, before any custom
+command runs. The repo root has no `package.json` at all, so there is nothing to
+detect. Setting Root Directory moves the whole build context into `webapp/`,
+which is also why `vercel.json` no longer needs any command overrides.
 
 ## First deploy
 
