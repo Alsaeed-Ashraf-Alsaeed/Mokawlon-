@@ -1,57 +1,105 @@
 import Link from "next/link";
-import { listContractors } from "@/lib/data/contractors";
+import { listContractors, siteStats } from "@/lib/data/contractors";
+import { goodsCount } from "@/lib/data/goods";
 import { ContractorCard } from "@/components/ContractorCard";
+import { TradeIcon } from "@/components/TradeIcon";
+import { Reveal } from "@/components/motion/Reveal";
+import { CountUp } from "@/components/motion/CountUp";
+import { TRADES, TOP_TRADES } from "@/lib/generated/services";
 
-/** The landing page. Revalidated hourly — it is mostly a shop window. */
 export const revalidate = 3600;
 
 export default async function Home() {
   // Lead with the highest-rated, and fall back to the newest when nothing is
-  // rated yet.
-  //
-  // Not defensive padding: the database currently holds **zero** reviews, since
-  // step 9 of the reviews migration cleared every pre-gate rating as unearned.
-  // `ratingScore` is written only by `onReviewWritten`, so no contractor
-  // carries the field and the rating query returns nothing at all. Leading with
-  // an empty shelf would make a directory of 2,512 contractors look abandoned.
-  //
-  // The fallback also means the page repairs itself: the moment real reviews
-  // land, this becomes the rated shelf with no code change.
+  // rated yet. The database held zero reviews when this was built — step 9 of
+  // the reviews migration cleared every pre-gate rating as unearned — and
+  // `ratingScore` is written only by `onReviewWritten`, so the rating query
+  // returns nothing until real reviews land. An empty shelf would make a
+  // directory of thousands look abandoned; this repairs itself with no code
+  // change once reviews exist.
   const rated = await listContractors({ byRating: true, limit: 6 });
   const showingRated = rated.workers.length > 0;
   const { workers } = showingRated ? rated : await listContractors({ limit: 6 });
 
-  return (
-    <main className="mx-auto max-w-2xl px-4 pb-16">
-      <section className="pt-10 pb-6">
-        <h1 className="text-3xl font-bold leading-tight text-balance">
-          اعثر على مقاول موثوق
-        </h1>
-        <p className="mt-3 leading-relaxed text-ink-muted">
-          تصفح المقاولين حسب التخصص والمدينة، اطلع على أعمالهم السابقة، واطلب
-          عرض سعر مباشرة.
-        </p>
+  const [stats, goods] = await Promise.all([siteStats(), goodsCount()]);
 
-        <div className="mt-6 flex gap-2">
-          <Link
-            href="/contractors"
-            className="rounded-card bg-accent px-5 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90"
-          >
-            تصفح المقاولين
-          </Link>
-          <Link
-            href="/marketplace"
-            className="rounded-card border border-accent px-5 py-3 font-semibold text-accent transition-colors duration-fast hover:bg-tint"
-          >
-            سوق المواد
-          </Link>
+  const featured = TOP_TRADES.map((label) =>
+    TRADES.find((t) => t.label === label),
+  ).filter((t): t is (typeof TRADES)[number] => Boolean(t));
+
+  return (
+    <main className="pb-20">
+      {/* Sized to its content, not the viewport: a 100vh opener pushes the page
+          itself out of the first frame. */}
+      <section className="relative overflow-hidden border-b border-line/60">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_80%_at_80%_0%,var(--color-tint),transparent_70%)] opacity-70"
+        />
+        <div className="relative mx-auto max-w-3xl px-4 pb-12 pt-14">
+          <h1 className="text-balance text-4xl font-bold leading-[1.15] sm:text-5xl">
+            اعثر على <span className="text-accent">مقاول موثوق</span> لمشروعك
+          </h1>
+          <p className="mt-4 max-w-xl text-lg leading-relaxed text-ink-muted">
+            تصفح المقاولين حسب التخصص والمدينة، اطلع على أعمالهم السابقة، واطلب
+            عرض سعر مباشرة — دون وسيط.
+          </p>
+
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Link
+              href="/contractors"
+              className="rounded-card bg-accent px-6 py-3 font-semibold text-white shadow-sm transition-all duration-fast hover:-translate-y-0.5 hover:opacity-95"
+            >
+              تصفح المقاولين
+            </Link>
+            <Link
+              href="/cost-estimator"
+              className="rounded-card border border-accent px-6 py-3 font-semibold text-accent transition-colors duration-fast hover:bg-tint"
+            >
+              احسب تكلفة البناء
+            </Link>
+          </div>
+
+          {(stats || goods !== null) && (
+            <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-line/60 pt-6">
+              {stats && <Stat label="مقاول مسجّل" value={stats.contractors} />}
+              {goods !== null && <Stat label="عرض في السوق" value={goods} />}
+              {stats && <Stat label="منطقة" value={stats.cities} />}
+            </dl>
+          )}
         </div>
       </section>
 
+      <section className="mx-auto max-w-3xl px-4 pt-12">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-xl font-bold">ابحث حسب التخصص</h2>
+          <Link href="/trades" className="text-sm text-accent">
+            كل التخصصات
+          </Link>
+        </div>
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {featured.map((t, i) => (
+            <li key={t.label}>
+              <Reveal index={i % 6}>
+                <Link
+                  href={`/contractors?service=${encodeURIComponent(t.label)}`}
+                  className="card flex h-full items-center gap-2.5 p-3 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-accent">
+                    <TradeIcon icon={t.icon} />
+                  </span>
+                  <span className="text-sm font-medium leading-snug">{t.label}</span>
+                </Link>
+              </Reveal>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {workers.length > 0 && (
-        <section>
+        <section className="mx-auto max-w-3xl px-4 pt-12">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-lg font-bold">
+            <h2 className="text-xl font-bold">
               {showingRated ? "الأعلى تقييماً" : "أحدث المقاولين"}
             </h2>
             <Link
@@ -61,13 +109,43 @@ export default async function Home() {
               عرض الكل
             </Link>
           </div>
-          <ul className="mt-3 flex flex-col gap-3">
+          <ul className="mt-4 flex flex-col gap-3">
             {workers.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}
           </ul>
         </section>
       )}
+
+      <section className="mx-auto mt-14 max-w-3xl px-4">
+        <Reveal>
+          <div className="card bg-tint/40 p-6 text-center">
+            <h2 className="text-lg font-bold">لديك مشروع؟</h2>
+            <p className="mx-auto mt-2 max-w-md leading-relaxed text-ink-muted">
+              اعرف التكلفة التقريبية أولاً، ثم اطلب عروض أسعار من مقاولين في
+              مدينتك وقارن بينها.
+            </p>
+            <Link
+              href="/cost-estimator"
+              className="mt-5 inline-block rounded-card bg-accent px-6 py-3 font-semibold text-white transition-all duration-fast hover:-translate-y-0.5"
+            >
+              ابدأ بحاسبة التكلفة
+            </Link>
+          </div>
+        </Reveal>
+      </section>
     </main>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <dt className="text-xs text-ink-faint">{label}</dt>
+      <dd className="mt-1 text-2xl font-bold tabular-nums text-accent">
+        <CountUp value={value} />
+        <span className="text-base">+</span>
+      </dd>
+    </div>
   );
 }

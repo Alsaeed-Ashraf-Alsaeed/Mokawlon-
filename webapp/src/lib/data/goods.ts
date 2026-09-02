@@ -109,3 +109,14 @@ export async function allGoodKeys(
     .map((d) => ({ sellerPhone: d.ref.parent.parent?.id ?? "", date: d.id }))
     .filter((k) => k.sellerPhone);
 }
+
+/** How many listings exist, for the landing page. See `siteStats`. */
+export async function goodsCount(): Promise<number | null> {
+  if (!configured()) return null;
+  try {
+    return (await adminDb().collectionGroup("goods").count().get()).data().count;
+  } catch (err) {
+    console.error("goodsCount failed", err);
+    return null;
+  }
+}

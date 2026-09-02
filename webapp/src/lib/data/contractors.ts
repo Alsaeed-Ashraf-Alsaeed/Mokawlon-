@@ -162,3 +162,27 @@ export async function allContractorPhones(max = 5000): Promise<string[]> {
     .get();
   return snap.docs.map((d) => d.id);
 }
+
+/**
+ * Headline counts for the landing page.
+ *
+ * Firestore's `count()` aggregation, not a document read: the figures are
+ * shown to build confidence in the directory's size, and paying 2,512 reads an
+ * hour to render "2,512" would be an absurd way to buy that.
+ */
+export async function siteStats(): Promise<{ contractors: number; cities: number } | null> {
+  if (!configured()) return null;
+  try {
+    const snap = await adminDb()
+      .collection("users")
+      .where("wasCustomer", "==", false)
+      .count()
+      .get();
+    return { contractors: snap.data().count, cities: 13 };
+  } catch (err) {
+    // A stat strip is decoration. It must never be the reason the landing page
+    // 500s, so a failure here renders the page without it.
+    console.error("siteStats failed", err);
+    return null;
+  }
+}

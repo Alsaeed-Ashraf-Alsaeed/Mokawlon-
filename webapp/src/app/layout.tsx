@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { SiteHeader } from "@/components/SiteHeader";
 import "./globals.css";
 
 /**
@@ -50,7 +51,18 @@ export default function RootLayout({
   // entire layout.
   return (
     <html lang="ar" dir="rtl">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {/* Skip link: the header is sticky and the nav is the first thing in
+            the tab order, so a keyboard user needs a way past it. */}
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-white"
+        >
+          تخطي إلى المحتوى
+        </a>
+        <SiteHeader />
+        <div id="main">{children}</div>
+      </body>
     </html>
   );
 }
