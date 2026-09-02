@@ -20,6 +20,7 @@ const SECTIONS = [
   { href: "/me/offers", title: "عروضي", body: "العروض التي قدّمتها على مشاريع" },
   { href: "/me/goods", title: "إعلاناتي", body: "ما تعرضه في سوق المواد" },
   { href: "/me/saved", title: "المحفوظات", body: "المقاولون والمشاريع التي حفظتها" },
+  { href: "/me/ads", title: "إعلاناتي الممولة", body: "الإعلانات التي نشرتها وحالتها" },
   { href: "/me/notifications", title: "الإشعارات", body: "كل ما وصلك" },
 ];
 

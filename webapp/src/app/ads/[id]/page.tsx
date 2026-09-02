@@ -1,0 +1,107 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import { notFound } from "next/navigation";
+import { getAd } from "@/lib/data/ads";
+import { AD_KIND_LABEL, isLive } from "@/lib/models/sponsoredAd";
+import { jsonLdScript, safeImageUrl } from "@/lib/safe";
+
+export const revalidate = 900;
+
+type Params = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const ad = await getAd(decodeURIComponent((await params).id));
+  // A pending, rejected or expired ad is readable by id but must never be
+  // indexed — approval is the whole point of the collection.
+  if (!ad || !isLive(ad)) return { title: "إعلان غير متاح", robots: { index: false } };
+  return {
+    title: ad.title,
+    description: ad.details.slice(0, 155) || ad.title,
+    alternates: { canonical: `/ads/${encodeURIComponent(ad.id)}` },
+    openGraph: { title: ad.title, images: ad.images[0] ? [{ url: ad.images[0] }] : undefined },
+  };
+}
+
+export default async function AdPage({ params }: Params) {
+  const ad = await getAd(decodeURIComponent((await params).id));
+  if (!ad || !isLive(ad)) notFound();
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Offer",
+    name: ad.title,
+    description: ad.details || undefined,
+    areaServed: ad.location || undefined,
+    image: ad.images[0] || undefined,
+  };
+
+  return (
+    <main className="mx-auto max-w-2xl px-4 pb-16 pt-8">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }} />
+
+      <p className="text-xs text-ink-faint">{AD_KIND_LABEL[ad.kind]}</p>
+      <h1 className="mt-1 text-2xl font-bold">{ad.title}</h1>
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        {ad.price && <span className="font-semibold text-accent">{ad.price}</span>}
+        {ad.location && <span className="text-ink-muted">{ad.location}</span>}
+      </div>
+
+      {ad.images.length > 0 && (
+        <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+          {ad.images.map((src, i) => (
+            <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
+              <Image
+                src={safeImageUrl(src)}
+                alt=""
+                width={600}
+                height={450}
+                className="aspect-[4/3] w-full rounded-card bg-tint object-cover"
+                priority={i === 0}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {ad.details && (
+        <section className="card mt-5 p-4">
+          <p className="whitespace-pre-line leading-relaxed text-ink-muted">{ad.details}</p>
+        </section>
+      )}
+
+      {ad.services.length > 0 && (
+        <ul className="mt-4 flex flex-wrap gap-2">
+          {ad.services.map((s) => (
+            <li key={s} className="rounded-pill bg-tint px-3 py-1 text-sm text-accent">
+              {s}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {ad.contactPhone && (
+        <div className="mt-6 flex gap-2">
+          <a
+            href={`tel:${ad.contactPhone}`}
+            className="flex-1 rounded-card bg-accent px-4 py-3 text-center font-semibold text-white transition-opacity duration-fast hover:opacity-90"
+          >
+            اتصال
+          </a>
+          <a
+            href={`https://wa.me/${ad.contactPhone.replace(/\D/g, "")}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-1 rounded-card border border-accent px-4 py-3 text-center font-semibold text-accent transition-colors duration-fast hover:bg-tint"
+          >
+            واتساب
+          </a>
+        </div>
+      )}
+
+      <p className="mt-6 text-center text-xs text-ink-faint">
+        إعلان ممول — المحتوى من مسؤولية المعلن
+      </p>
+    </main>
+  );
+}

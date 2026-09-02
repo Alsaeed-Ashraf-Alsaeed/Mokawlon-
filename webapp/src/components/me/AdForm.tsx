@@ -1,0 +1,320 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { collection, doc, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+import { CITIES } from "@/lib/generated/geo";
+import { TRADES } from "@/lib/generated/services";
+import { AD_LIMITS, AD_KIND_LABEL, type AdKind } from "@/lib/models/sponsoredAd";
+import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
+
+/**
+ * Publishing a sponsored announcement.
+ *
+ * Every ceiling below mirrors `_Limits` in `sponsored_ad_form_page.dart`, and
+ * the rules enforce the same numbers. They must not drift: a form that accepts
+ * more than the rules allow produces a publish that fails at the very last step
+ * with nothing useful to say to the person who just typed it all.
+ *
+ * The write is deliberately minimal. `status` is pinned to `'pending'` — an ad
+ * is born awaiting review, and the rules refuse anything else on create — and
+ * `views`, `reviewNote`, `reviewedAt` and `reviewedBy` are **omitted entirely**
+ * rather than sent as empty strings, because the rules check for their absence
+ * (`!('views' in request.resource.data)`), not for their emptiness.
+ */
+export function AdForm({
+  phone,
+  publisherName,
+  publisherImageUrl,
+}: {
+  phone: string;
+  publisherName: string;
+  publisherImageUrl: string;
+}) {
+  const router = useRouter();
+
+  const [kind, setKind] = useState<AdKind>("offering");
+  const [title, setTitle] = useState("");
+  const [details, setDetails] = useState("");
+  const [price, setPrice] = useState("");
+  const [location, setLocation] = useState("");
+  const [contactPhone, setContactPhone] = useState(phone);
+  const [services, setServices] = useState<string[]>([]);
+  const [images, setImages] = useState<string[]>([]);
+
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function addImages(files: FileList | null) {
+    if (!files?.length) return;
+    const room = AD_LIMITS.images - images.length;
+    if (room <= 0) {
+      setError(`الحد الأقصى ${AD_LIMITS.images} صور`);
+      return;
+    }
+    setUploading(true);
+    setError(null);
+    try {
+      const picked = Array.from(files).slice(0, room);
+      const urls = await Promise.all(picked.map((f) => uploadPublicImage(f)));
+      setImages((prev) => [...prev, ...urls.map((u) => u.url)]);
+    } catch {
+      setError("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function publish() {
+    if (title.trim().length < 3) {
+      setError("برجاء إدخال عنوان الإعلان");
+      return;
+    }
+    if (!details.trim()) {
+      setError("برجاء كتابة تفاصيل الإعلان");
+      return;
+    }
+    if (!location) {
+      setError("برجاء اختيار المدينة");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    try {
+      // The document id is generated client-side so the write is a `set` on a
+      // known path — an `addDoc` would need the collection to be listable, and
+      // the id is never meaningful here the way a phone or a date is elsewhere.
+      const id = doc(collection(db, "sponsoredAds")).id;
+      const now = new Date();
+      const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const stamp = (d: Date) => d.toISOString().replace("T", " ");
+
+      await setDoc(doc(db, "sponsoredAds", id), {
+        title: title.trim(),
+        details: details.trim(),
+        kind,
+        publisherPhone: phone,
+        publisherName,
+        publisherImageUrl,
+        contactPhone: contactPhone.trim(),
+        location,
+        services,
+        price: price.trim(),
+        images,
+        date: stamp(now),
+        expiresAt: stamp(expires),
+        isActive: true,
+        // Pinned. The rules refuse any other value on create, and the client
+        // forcing it too means an ad can never be born approved.
+        status: "pending",
+        // views / reviewNote / reviewedAt / reviewedBy are intentionally not
+        // written: the rules require their *absence*, not an empty value.
+      });
+
+      router.replace("/me/ads");
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? "";
+      setError(
+        code === "permission-denied"
+          ? "تعذر النشر: تأكد من أنك مسجل الدخول وأن البيانات ضمن الحدود المسموحة"
+          : "تعذر النشر، برجاء المحاولة مرة أخرى",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-6 flex flex-col gap-4">
+      <section className="card p-4">
+        <span className="mb-2 block font-semibold">نوع الإعلان</span>
+        <div className="flex gap-2">
+          {(["offering", "seeking"] as AdKind[]).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              aria-pressed={kind === k}
+              className={`flex-1 rounded-card border px-4 py-3 text-sm font-medium transition-colors duration-fast ${
+                kind === k ? "border-accent bg-tint text-accent" : "border-line text-ink-muted"
+              }`}
+            >
+              {AD_KIND_LABEL[k]}
+            </button>
+          ))}
+        </div>
+
+        <label className="mt-4 block">
+          <span className="mb-1.5 block font-medium">العنوان</span>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={AD_LIMITS.title}
+            className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+          />
+          <span className="mt-1 block text-xs text-ink-faint tabular-nums">
+            {title.length} / {AD_LIMITS.title}
+          </span>
+        </label>
+
+        <label className="mt-4 block">
+          <span className="mb-1.5 block font-medium">التفاصيل</span>
+          <textarea
+            value={details}
+            onChange={(e) => setDetails(e.target.value)}
+            maxLength={AD_LIMITS.details}
+            rows={6}
+            className="w-full rounded-card border border-line px-3 py-2.5 leading-relaxed outline-none focus:border-accent"
+          />
+          <span className="mt-1 block text-xs text-ink-faint tabular-nums">
+            {details.length} / {AD_LIMITS.details}
+          </span>
+        </label>
+
+        <label className="mt-4 block">
+          <span className="mb-1.5 block font-medium">السعر (اختياري)</span>
+          <input
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            maxLength={AD_LIMITS.price}
+            placeholder="مثال: 5000 ريال أو قابل للتفاوض"
+            className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+          />
+        </label>
+
+        <label className="mt-4 block">
+          <span className="mb-1.5 block font-medium">المدينة</span>
+          <select
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
+          >
+            <option value="">اختر المدينة</option>
+            {CITIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="mt-4 block">
+          <span className="mb-1.5 block font-medium">رقم التواصل</span>
+          <input
+            value={contactPhone}
+            onChange={(e) => setContactPhone(e.target.value)}
+            maxLength={AD_LIMITS.contactPhone}
+            dir="ltr"
+            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+          />
+        </label>
+      </section>
+
+      <section className="card p-4">
+        <h2 className="font-semibold">
+          التخصصات{" "}
+          <span className="text-sm font-normal text-ink-faint">
+            (حتى {AD_LIMITS.services})
+          </span>
+        </h2>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {TRADES.map((t) => {
+            const on = services.includes(t.label);
+            const full = services.length >= AD_LIMITS.services && !on;
+            return (
+              <button
+                key={t.label}
+                type="button"
+                disabled={full}
+                onClick={() =>
+                  setServices((s) =>
+                    s.includes(t.label) ? s.filter((x) => x !== t.label) : [...s, t.label],
+                  )
+                }
+                aria-pressed={on}
+                className={`rounded-pill px-3 py-1.5 text-sm transition-colors duration-fast disabled:opacity-40 ${
+                  on ? "bg-accent text-white" : "bg-tint text-accent"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="card p-4">
+        <h2 className="font-semibold">
+          الصور{" "}
+          <span className="text-sm font-normal text-ink-faint">
+            (حتى {AD_LIMITS.images})
+          </span>
+        </h2>
+
+        {images.length > 0 && (
+          <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {images.map((src, i) => (
+              <li key={src} className="relative">
+                <Image
+                  src={src}
+                  alt=""
+                  width={160}
+                  height={160}
+                  className="aspect-square w-full rounded-lg bg-tint object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => setImages((p) => p.filter((_, j) => j !== i))}
+                  aria-label="حذف الصورة"
+                  className="absolute end-1 top-1 grid size-6 place-items-center rounded-full bg-black/60 text-xs text-white"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {images.length < AD_LIMITS.images && (
+          <label className="mt-3 inline-block cursor-pointer rounded-card border border-accent px-4 py-2 text-sm font-medium text-accent">
+            {uploading ? "جاري الرفع..." : "إضافة صورة"}
+            <input
+              type="file"
+              accept={ACCEPTED}
+              multiple
+              hidden
+              disabled={uploading}
+              onChange={(e) => {
+                addImages(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
+      </section>
+
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
+
+      <p className="text-sm text-ink-faint">
+        يُراجَع الإعلان قبل نشره. ستجده في «إعلاناتي الممولة» بحالة «قيد المراجعة».
+      </p>
+
+      <button
+        type="button"
+        onClick={publish}
+        disabled={busy || uploading}
+        className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+      >
+        {busy ? "..." : "نشر الإعلان"}
+      </button>
+    </div>
+  );
+}
