@@ -1,0 +1,165 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { doc, updateDoc } from "firebase/firestore";
+import { getDownloadURL, ref } from "firebase/storage";
+import { db, storage } from "@/lib/firebase/client";
+import type { VerificationRow } from "@/lib/data/moderation";
+
+const DOC_LABEL: Record<string, string> = {
+  commercialRegistration: "السجل التجاري",
+  freelanceCertificate: "وثيقة العمل الحر",
+};
+
+/**
+ * Verification decisions.
+ *
+ * The document image is fetched **through the Storage SDK with the live
+ * session**, not rendered from a stored URL. `verificationDocs/` is readable
+ * only by a signed-in caller, and a download URL carries a token that would
+ * bypass that rule entirely — which is exactly why the request stores a
+ * `documentPath` rather than a URL in the first place.
+ *
+ * The write goes through the client so the rules can check
+ * `decidedBy == request.auth.uid`: the verdict is signed by the moderator
+ * making it, and `onVerificationRequestDecided` re-checks that signature before
+ * it touches the contractor's badge. The badge itself is never written here.
+ */
+export function VerificationQueue({
+  initial,
+  me,
+}: {
+  initial: VerificationRow[];
+  me: string;
+}) {
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [urls, setUrls] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const entries = await Promise.all(
+        rows
+          .filter((r) => r.documentPath)
+          .map(async (r) => {
+            try {
+              return [r.contractorPhone, await getDownloadURL(ref(storage, r.documentPath))] as const;
+            } catch {
+              return [r.contractorPhone, ""] as const;
+            }
+          }),
+      );
+      if (alive) setUrls(Object.fromEntries(entries.filter(([, u]) => u)));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [rows]);
+
+  async function decide(phone: string, status: "verified" | "rejected") {
+    setBusy(phone);
+    setError(null);
+    try {
+      await updateDoc(doc(db, "verificationRequests", phone), {
+        status,
+        decidedBy: me,
+        decidedAt: new Date().toISOString().replace("T", " "),
+        note: (notes[phone] ?? "").slice(0, 500),
+      });
+      setRows((r) => r.filter((x) => x.contractorPhone !== phone));
+    } catch {
+      setError("تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (rows.length === 0) {
+    return <p className="mt-10 text-center text-ink-faint">لا توجد طلبات توثيق معلّقة</p>;
+  }
+
+  return (
+    <>
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      <ul className="mt-6 flex flex-col gap-3">
+        {rows.map((r) => (
+          <li key={r.contractorPhone} className="card p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-semibold">{r.contractorName}</p>
+                <Link
+                  href={`/contractor/${encodeURIComponent(r.contractorPhone)}`}
+                  className="text-sm text-accent"
+                  dir="ltr"
+                >
+                  {r.contractorPhone}
+                </Link>
+              </div>
+              <span className="shrink-0 rounded-pill bg-tint px-2.5 py-0.5 text-xs text-accent">
+                {DOC_LABEL[r.document] ?? r.document}
+              </span>
+            </div>
+
+            <p className="mt-2 text-sm tabular-nums text-ink-muted" dir="ltr">
+              {r.documentNumber}
+            </p>
+
+            {/* Fetched with the session, never from a stored URL. */}
+            {urls[r.contractorPhone] ? (
+              <a
+                href={urls[r.contractorPhone]}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-block text-sm text-accent"
+              >
+                عرض صورة الوثيقة
+              </a>
+            ) : (
+              <p className="mt-3 text-sm text-ink-faint">لا يمكن تحميل صورة الوثيقة</p>
+            )}
+
+            <label className="mt-3 block">
+              <span className="sr-only">ملاحظة القرار</span>
+              <input
+                value={notes[r.contractorPhone] ?? ""}
+                onChange={(e) =>
+                  setNotes((n) => ({ ...n, [r.contractorPhone]: e.target.value }))
+                }
+                maxLength={500}
+                placeholder="سبب الرفض أو ملاحظة (اختياري)"
+                className="w-full rounded-card border border-line px-3 py-2 text-sm outline-none focus:border-accent"
+              />
+            </label>
+
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                disabled={busy === r.contractorPhone}
+                onClick={() => decide(r.contractorPhone, "verified")}
+                className="rounded-card bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                توثيق
+              </button>
+              <button
+                type="button"
+                disabled={busy === r.contractorPhone}
+                onClick={() => decide(r.contractorPhone, "rejected")}
+                className="rounded-card border border-line px-4 py-2 text-sm font-medium text-ink-muted disabled:opacity-60"
+              >
+                رفض
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

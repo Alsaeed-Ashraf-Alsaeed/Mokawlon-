@@ -1,0 +1,115 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { doc, updateDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+import type { ReportRow } from "@/lib/data/moderation";
+
+/**
+ * Triage.
+ *
+ * The write goes through the **client** SDK deliberately. The rules require
+ * `resolvedBy == request.auth.uid` and restrict the change to exactly four
+ * keys, so the database itself confirms the decision was signed by the
+ * moderator making it. Doing this with the Admin SDK would sign it with
+ * whatever we passed and check nothing.
+ *
+ * A report can be reopened but never deleted: a moderation log that can vanish
+ * cannot be audited, and the rules say `allow delete: if false`.
+ */
+export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string }) {
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  async function decide(id: string, status: "resolved" | "dismissed") {
+    setBusy(id);
+    setError(null);
+    try {
+      await updateDoc(doc(db, "reports", id), {
+        status,
+        resolvedBy: me,
+        resolvedAt: new Date().toISOString().replace("T", " "),
+        resolutionNote: (notes[id] ?? "").slice(0, 300),
+      });
+      setRows((r) => r.filter((x) => x.id !== id));
+    } catch {
+      setError("تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (rows.length === 0) {
+    return <p className="mt-10 text-center text-ink-faint">لا توجد بلاغات معلّقة</p>;
+  }
+
+  return (
+    <>
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      <ul className="mt-6 flex flex-col gap-3">
+        {rows.map((r) => (
+          <li key={r.id} className="card p-4">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="rounded-pill bg-tint px-2.5 py-0.5 text-accent">{r.kind}</span>
+              <span className="text-ink-muted">{r.reason}</span>
+            </div>
+
+            {r.contentSummary && (
+              <p className="mt-2 whitespace-pre-line rounded-card bg-black/[0.03] p-3 text-sm leading-relaxed">
+                {r.contentSummary}
+              </p>
+            )}
+            {r.details && <p className="mt-2 text-sm text-ink-muted">{r.details}</p>}
+
+            <p className="mt-2 text-xs text-ink-faint">
+              ضد{" "}
+              <Link
+                href={`/contractor/${encodeURIComponent(r.reportedPhone)}`}
+                className="text-accent"
+              >
+                {r.reportedPhone}
+              </Link>
+            </p>
+
+            <label className="mt-3 block">
+              <span className="sr-only">ملاحظة القرار</span>
+              <input
+                value={notes[r.id] ?? ""}
+                onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))}
+                maxLength={300}
+                placeholder="ملاحظة (اختياري)"
+                className="w-full rounded-card border border-line px-3 py-2 text-sm outline-none focus:border-accent"
+              />
+            </label>
+
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                disabled={busy === r.id}
+                onClick={() => decide(r.id, "resolved")}
+                className="rounded-card bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                تم اتخاذ إجراء
+              </button>
+              <button
+                type="button"
+                disabled={busy === r.id}
+                onClick={() => decide(r.id, "dismissed")}
+                className="rounded-card border border-line px-4 py-2 text-sm font-medium text-ink-muted disabled:opacity-60"
+              >
+                رفض البلاغ
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
