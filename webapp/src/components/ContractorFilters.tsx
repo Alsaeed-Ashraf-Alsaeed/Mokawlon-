@@ -20,18 +20,20 @@ import { TRADES } from "@/lib/generated/services";
  *   ordered result set; carrying it into a different set silently skips an
  *   arbitrary slice of the new one. Dropping it also stops the URL growing a
  *   cursor per filter change, each of which is a fresh uncached query.
- * - **Changing a filter clears `sort=rating`.** `listContractors` applies
- *   `orderBy(ratingScore)` *instead of* the `where` clauses, not alongside them
- *   — the composite index for a filtered rating sort does not exist, and a
- *   missing index in Firestore returns nothing rather than erroring. Leaving
- *   the sort on would show the user a filter that appears to do nothing.
+ * - **Changing a filter keeps the sort.** The filtered-rating composite
+ *   indexes exist now, so a filter change under "الأعلى تقييماً" stays under
+ *   it rather than silently snapping back to newest.
  */
 export function ContractorFilters({
   service,
   city,
+  sort,
 }: {
   service?: string;
   city?: string;
+  /** Carried through a filter change now that the filtered-rating composite
+   *  indexes exist; absent means the default newest-first. */
+  sort?: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -43,6 +45,7 @@ export function ContractorFilters({
     const p = new URLSearchParams();
     if (next.service) p.set("service", next.service);
     if (next.city) p.set("city", next.city);
+    if (sort) p.set("sort", sort);
     const qs = p.toString();
     startTransition(() => router.push(qs ? `/contractors?${qs}` : "/contractors"));
   }

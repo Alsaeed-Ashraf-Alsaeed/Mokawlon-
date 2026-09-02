@@ -7,6 +7,7 @@ import { TRADES } from "@/lib/generated/services";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
+import { contractorsItemList } from "@/lib/seo";
 import { abs } from "@/lib/site";
 
 export const revalidate = 3600;
@@ -65,8 +66,16 @@ export default async function TradePage({ params }: Params) {
   };
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
+    <main className="mx-auto max-w-5xl px-4 pb-16 pt-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
+      {workers.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: jsonLdScript(contractorsItemList(workers, `${trade} في السعودية`)),
+          }}
+        />
+      )}
 
       <nav aria-label="مسار" className="text-sm text-ink-faint">
         <Link href="/trades" className="hover:text-accent">التخصصات</Link>
@@ -105,7 +114,7 @@ export default async function TradePage({ params }: Params) {
         {workers.length === 0 ? (
           <p className="mt-6 text-center text-ink-faint">لا توجد نتائج حالياً</p>
         ) : (
-          <ul className="mt-3 flex flex-col gap-3">
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
             {workers.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}

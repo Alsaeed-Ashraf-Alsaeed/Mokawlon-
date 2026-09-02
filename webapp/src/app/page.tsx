@@ -50,9 +50,9 @@ export default async function Home() {
           placement is sold by its position, and the buyer of "top of the
           homepage" means the top of the homepage. */}
       {ads.length > 0 && (
-        <section className="mx-auto max-w-3xl px-4 pt-6">
+        <section className="mx-auto max-w-6xl px-4 pt-6">
           <h2 className="text-xl font-bold">إعلانات ممولة</h2>
-          <ul className="mt-4 flex flex-col gap-3">
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
             {ads.map((a, i) => (
               <AdCard key={a.id} ad={a} index={i} />
             ))}
@@ -65,7 +65,8 @@ export default async function Home() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_80%_at_80%_0%,var(--color-tint),transparent_70%)] opacity-70"
         />
-        <div className="relative mx-auto max-w-3xl px-4 pb-12 pt-14">
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-12 pt-14 lg:grid-cols-[1.4fr_1fr]">
+          <div>
           <h1 className="text-balance text-4xl font-bold leading-[1.15] sm:text-5xl">
             اعثر على <span className="text-accent">مقاول موثوق</span> لمشروعك
           </h1>
@@ -93,24 +94,37 @@ export default async function Home() {
           </div>
 
           {(stats || goods !== null) && (
-            <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-line/60 pt-6">
+            <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-line/60 pt-6 lg:hidden">
               {stats && <Stat label="مقاول مسجّل" value={stats.contractors} />}
               {goods !== null && <Stat label="عرض في السوق" value={goods} />}
               {stats && <Stat label="منطقة" value={stats.cities} />}
+            </dl>
+          )}
+          </div>
+
+          {/* The same three figures, shaped for the width: on a phone they are
+              a strip under the copy; on a desktop the empty half of the hero is
+              exactly where they belong. One of the two is always `hidden`, so a
+              crawler still sees each number once per state. */}
+          {(stats || goods !== null) && (
+            <dl className="hidden flex-col gap-3 lg:flex">
+              {stats && <HeroStat label="مقاول مسجّل" value={stats.contractors} />}
+              {goods !== null && <HeroStat label="عرض في السوق" value={goods} />}
+              {stats && <HeroStat label="منطقة" value={stats.cities} />}
             </dl>
           )}
         </div>
       </section>
 
 
-      <section className="mx-auto max-w-3xl px-4 pt-12">
+      <section className="mx-auto max-w-6xl px-4 pt-12">
         <div className="flex items-baseline justify-between">
           <h2 className="text-xl font-bold">ابحث حسب التخصص</h2>
           <Link href="/trades" className="text-sm text-accent">
             كل التخصصات
           </Link>
         </div>
-        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {featured.map((t, i) => (
             <li key={t.label}>
               <Reveal index={i % 6}>
@@ -131,7 +145,7 @@ export default async function Home() {
 
 
       {workers.length > 0 && (
-        <section className="mx-auto max-w-3xl px-4 pt-12">
+        <section className="mx-auto max-w-6xl px-4 pt-12">
           <div className="flex items-baseline justify-between">
             <h2 className="text-xl font-bold">
               {showingRated ? "الأعلى تقييماً" : "أحدث المقاولين"}
@@ -143,7 +157,7 @@ export default async function Home() {
               عرض الكل
             </Link>
           </div>
-          <ul className="mt-4 flex flex-col gap-3">
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}
@@ -151,7 +165,7 @@ export default async function Home() {
         </section>
       )}
 
-      <section className="mx-auto mt-14 max-w-3xl px-4">
+      <section className="mx-auto mt-14 max-w-4xl px-4">
         <Reveal>
           <div className="card bg-tint/40 p-6 text-center">
             <h2 className="text-lg font-bold">لديك مشروع؟</h2>
@@ -175,6 +189,20 @@ export default async function Home() {
         </Reveal>
       </section>
     </main>
+  );
+}
+
+/** One figure in the hero's desktop panel — a card per stat, filling the half
+ *  of the hero that sat empty on wide screens. */
+function HeroStat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="card flex items-baseline justify-between gap-4 border-line/60 bg-surface/70 px-5 py-4 backdrop-blur-sm">
+      <dt className="text-sm text-ink-muted">{label}</dt>
+      <dd className="text-3xl font-bold tabular-nums text-accent">
+        <CountUp value={value} />
+        <span className="text-lg">+</span>
+      </dd>
+    </div>
   );
 }
 

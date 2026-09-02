@@ -31,7 +31,7 @@ export function RequestCard({
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <Link
         href={`/requests/${requestSlug(request)}`}
-        className="card block p-4 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
+        className="card block h-full p-4 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
       >
         <div className="flex items-start gap-2">
           <h3 className="min-w-0 flex-1 font-semibold leading-snug text-ink">

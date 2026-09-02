@@ -3,7 +3,7 @@ import Link from "next/link";
 export function SiteFooter() {
   return (
     <footer className="mt-16 border-t border-line/70 py-8">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 text-sm">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 text-sm">
         <p className="text-ink-faint">مقاولون — مؤسسة ضحى القمة للمقاولات</p>
         <nav aria-label="روابط" className="flex flex-wrap gap-4">
           <Link href="/terms" className="text-ink-muted hover:text-accent">

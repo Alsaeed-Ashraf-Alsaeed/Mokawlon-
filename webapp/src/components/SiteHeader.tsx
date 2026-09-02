@@ -122,7 +122,7 @@ export function SiteHeader() {
 
   const header = (
     <header className="sticky top-0 z-50 border-b border-line/70 bg-surface/85 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
         <Link href="/" className="flex items-center gap-2 font-bold" onClick={() => setOpen(false)}>
           <Wordmark />
         </Link>

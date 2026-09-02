@@ -10,7 +10,7 @@ import "server-only";
  *
  * ## Why there is a floor
  *
- * 1,497 city/trade pairs have at least one contractor, but only 222 have three
+ * 1,497 city/trade pairs have at least one contractor, but far fewer have two
  * or more. A page listing one result is a thin page — it competes with the
  * pages that deserve to rank, and search engines treat a directory full of them
  * as a directory of doorway pages. So combinations below {@link MIN_FOR_PAGE}
@@ -19,9 +19,12 @@ import "server-only";
  */
 import { adminDb } from "@/lib/firebase/admin";
 import { canonicalCity } from "@/lib/generated/cityAliases";
+import { TRADES } from "@/lib/generated/services";
+
+const KNOWN_TRADES = new Set(TRADES.map((t) => t.label));
 
 /** Below this, a combination is served by the filtered directory, not a page. */
-export const MIN_FOR_PAGE = 3;
+export const MIN_FOR_PAGE = 2;
 
 /** The "all cities" sentinel that heads `AllCities.cities`. It is a filter
  *  value, not a place — 439 contractor accounts carry it as their location. */
@@ -80,7 +83,13 @@ export async function geoIndex(): Promise<GeoIndex> {
     for (const raw of services) {
       if (typeof raw !== "string") continue;
       const trade = raw.trim();
-      if (!trade || seen.has(trade)) continue;
+      // Taxonomy trades only. `services` also carries freetext — one account
+      // stores its entire company bio and phone number as a "service" — and a
+      // pair page per typo is at best a doorway page and at worst a build
+      // failure, when the string is long enough to blow the path limit of the
+      // filesystem the prerender writes to. The directory's filter can still
+      // find freetext; the landing-page mesh is for the taxonomy.
+      if (!trade || seen.has(trade) || !KNOWN_TRADES.has(trade)) continue;
       seen.add(trade);
       const key = `${city}||${trade}`;
       pairCount.set(key, (pairCount.get(key) ?? 0) + 1);

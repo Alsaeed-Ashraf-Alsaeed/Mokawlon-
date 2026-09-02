@@ -149,7 +149,7 @@ export default async function ContractorPage({ params }: Params) {
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+    <main className="mx-auto max-w-3xl px-4 pb-16 pt-6">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
@@ -339,7 +339,7 @@ export default async function ContractorPage({ params }: Params) {
 
       {similar.length > 0 && (
         <Section title="مقاولون مشابهون" index={6}>
-          <ul className="flex flex-col gap-3">
+          <ul className="grid gap-3 sm:grid-cols-2">
             {similar.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}

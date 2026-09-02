@@ -35,7 +35,7 @@ export function ContractorCard({
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <Link
         href={`/contractor/${encodeURIComponent(worker.phone)}`}
-        className="card flex gap-3 p-3 transition-shadow duration-fast hover:shadow-md focus-visible:shadow-md"
+        className="card flex h-full gap-3 p-3 transition-shadow duration-fast hover:shadow-md focus-visible:shadow-md"
       >
         <Image
           src={safeImageUrl(worker.imageUrl)}

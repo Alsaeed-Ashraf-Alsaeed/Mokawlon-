@@ -109,23 +109,24 @@ export async function listContractors(
     .collection("users")
     .where("wasCustomer", "==", false) as FirebaseFirestore.Query;
 
-  if (byRating) {
-    q = q.orderBy("ratingScore", "desc");
-  } else {
-    if (service) q = q.where("services", "array-contains", service);
-    if (location) {
-      // Match every spelling that means this city, not just the canonical one.
-      // Firestore has no case- or diacritic-insensitive comparison, so the
-      // variants have to be enumerated — `in` takes up to 30, and no city here
-      // has more than three spellings.
-      const spellings = spellingsOf(location);
-      q =
-        spellings.length > 1
-          ? q.where("location", "in", spellings)
-          : q.where("location", "==", location);
-    }
-    q = q.orderBy("date", "desc");
+  // The same filters apply under either order. Rating order used to *replace*
+  // them because the composite indexes for a filtered rating sort did not
+  // exist — they do now (services CONTAINS / location ASC / wasCustomer ASC /
+  // ratingScore DESC, in firestore.indexes.json). Unrated accounts still drop
+  // out of a rating order: orderBy excludes documents missing the field.
+  if (service) q = q.where("services", "array-contains", service);
+  if (location) {
+    // Match every spelling that means this city, not just the canonical one.
+    // Firestore has no case- or diacritic-insensitive comparison, so the
+    // variants have to be enumerated — `in` takes up to 30, and no city here
+    // has more than three spellings.
+    const spellings = spellingsOf(location);
+    q =
+      spellings.length > 1
+        ? q.where("location", "in", spellings)
+        : q.where("location", "==", location);
   }
+  q = byRating ? q.orderBy("ratingScore", "desc") : q.orderBy("date", "desc");
 
   q = q.limit(limit);
 

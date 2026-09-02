@@ -53,12 +53,7 @@ export default async function ContractorsPage({
   // dead-ends on its own sort tab is the same bug one page over. A stale link
   // to `?sort=rating` degrades to newest rather than to an empty page.
   const rated = await anyRated();
-  const filtered = Boolean(service || city);
-  // The rating sort replaces the `where` clauses rather than joining them, so
-  // it cannot be combined with a filter. Resolving that here — filter wins —
-  // keeps a stale `?sort=rating&city=…` from rendering the unfiltered list
-  // under a heading that claims to be filtered.
-  const byRating = rated && sort === "rating" && !filtered;
+  const byRating = rated && sort === "rating";
 
   const { workers, nextCursor } = await listContractorsCached({
     service: service ?? null,
@@ -83,15 +78,12 @@ export default async function ContractorsPage({
   };
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+    <main className="mx-auto max-w-6xl px-4 pb-16 pt-6">
       <h1 className="text-xl font-bold">دليل المقاولين</h1>
 
-      <ContractorFilters service={service} city={city} />
+      <ContractorFilters service={service} city={city} sort={byRating ? "rating" : undefined} />
 
-      {/* Rating order deliberately ignores the service and city filters — the
-          composite index for a filtered rating sort does not exist, and the
-          app has the same limitation. */}
-      {rated && !filtered && (
+      {rated && (
         <nav className="mt-4 flex gap-2 text-sm" aria-label="الترتيب">
           <SortLink href={qs({ sort: undefined, after: undefined })} active={!byRating}>
             الأحدث
@@ -105,10 +97,11 @@ export default async function ContractorsPage({
       {workers.length === 0 ? (
         <p className="mt-10 text-center text-ink-faint">
           لا يوجد مقاولون مطابقون
-          {filtered ? " لهذه التصفية، جرّب مدينة أو تخصصاً آخر" : ""}
+          {service || city ? " لهذه التصفية، جرّب مدينة أو تخصصاً آخر" : ""}
+          {byRating ? " — الترتيب بالتقييم يعرض من لديهم تقييمات فقط" : ""}
         </p>
       ) : (
-        <ul className="mt-4 flex flex-col gap-3">
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {workers.map((w, i) => (
             <ContractorCard key={w.phone} worker={w} index={i} />
           ))}

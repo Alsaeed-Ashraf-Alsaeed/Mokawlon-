@@ -9,6 +9,7 @@ import { TradeIcon } from "@/components/TradeIcon";
 import { TRADES } from "@/lib/generated/services";
 import { Reveal } from "@/components/motion/Reveal";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
+import { contractorsItemList } from "@/lib/seo";
 import { abs } from "@/lib/site";
 
 export const revalidate = 3600;
@@ -69,8 +70,16 @@ export default async function CityPage({ params }: Params) {
   };
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
+    <main className="mx-auto max-w-5xl px-4 pb-16 pt-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
+      {workers.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: jsonLdScript(contractorsItemList(workers, `مقاولون في ${city}`)),
+          }}
+        />
+      )}
 
       <nav aria-label="مسار" className="text-sm text-ink-faint">
         <Link href="/contractors" className="hover:text-accent">المقاولون</Link>
@@ -87,7 +96,7 @@ export default async function CityPage({ params }: Params) {
       {trades.length > 0 && (
         <section className="mt-7">
           <h2 className="text-lg font-bold">التخصصات في {city}</h2>
-          <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             {trades.slice(0, 18).map((t, i) => {
               const meta = TRADES.find((x) => x.label === t.trade);
               return (
@@ -115,7 +124,7 @@ export default async function CityPage({ params }: Params) {
 
       <section className="mt-8">
         <h2 className="text-lg font-bold">أحدث المقاولين</h2>
-        <ul className="mt-3 flex flex-col gap-3">
+        <ul className="mt-3 grid gap-3 sm:grid-cols-2">
           {workers.map((w, i) => (
             <ContractorCard key={w.phone} worker={w} index={i} />
           ))}

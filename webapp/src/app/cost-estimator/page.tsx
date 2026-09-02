@@ -3,6 +3,7 @@ import { CostEstimator } from "@/components/CostEstimator";
 import { jsonLdScript } from "@/lib/safe";
 import { REGION_LABEL, REGION_ORDER, STAGE_LABEL, STAGE_ORDER, STAGE_RATE, REGION_MULTIPLIER } from "@/lib/buildCost";
 import { ogImages } from "@/lib/og";
+import Link from "next/link";
 
 /**
  * حاسبة تكلفة البناء — a fully static page.
@@ -110,6 +111,26 @@ export default function CostEstimatorPage() {
           الأسعار قبل تطبيق معامل المدينة، ومحسوبة على المساحة الإجمالية لجميع الأدوار.
         </p>
       </section>
+
+      <section className="mt-10">
+        <h2 className="text-lg font-bold">التكلفة حسب المدينة</h2>
+        <p className="mt-1.5 text-sm text-ink-muted">
+          الأسعار تختلف بين المدن الكبرى — لكل مدينة صفحة بنطاقاتها.
+        </p>
+        <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+          {(["riyadh", "jeddah", "dammam", "makkah", "madinah"] as const).map((r) => (
+            <li key={r}>
+              <Link
+                href={`/cost-estimator/${r}`}
+                className="inline-block rounded-pill bg-tint px-3 py-1.5 text-accent"
+              >
+                تكلفة البناء في {REGION_LABEL[r]}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
     </main>
   );
 }

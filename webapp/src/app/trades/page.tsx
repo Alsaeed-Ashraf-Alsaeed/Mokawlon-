@@ -24,13 +24,13 @@ export const metadata: Metadata = {
 
 export default function TradesPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
+    <main className="mx-auto max-w-5xl px-4 pb-16 pt-8">
       <h1 className="text-2xl font-bold">التخصصات</h1>
       <p className="mt-2 leading-relaxed text-ink-muted">
         اختر التخصص الذي تحتاجه لعرض المقاولين المسجّلين تحته.
       </p>
 
-      <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {TRADES.map((t, i) => (
           <li key={t.label}>
             <Reveal index={i % 6}>

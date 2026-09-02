@@ -1,0 +1,78 @@
+/**
+ * JSON-LD builders for the landing pages.
+ *
+ * Landing pages exist to be found. Three schema types do the work: a
+ * `BreadcrumbList` for position (each page already builds its own), an
+ * `ItemList` naming the contractors listed — the thing a "best X in Y" result
+ * wants to show — and a `FAQPage` whose answers come from the same live counts
+ * the page renders, so the markup can never claim what the page does not say.
+ *
+ * Every string here ends up inside a <script> tag. `jsonLdScript` (safe.ts)
+ * escapes on serialisation; builders stay data-only.
+ */
+import type { UserModel } from "@/lib/models/user";
+import { earnedRating } from "@/lib/models/user";
+import { abs } from "@/lib/site";
+
+/** The contractors a landing page lists, as a schema.org ItemList. */
+export function contractorsItemList(workers: UserModel[], listName: string) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: listName,
+    numberOfItems: workers.length,
+    itemListElement: workers.map((w, i) => {
+      const rating = earnedRating(w);
+      return {
+        "@type": "ListItem",
+        position: i + 1,
+        item: {
+          "@type": "LocalBusiness",
+          name: w.name || w.phone,
+          url: abs(`/contractor/${encodeURIComponent(w.phone)}`),
+          areaServed: w.location || undefined,
+          knowsAbout: w.services.length ? w.services : undefined,
+          ...(rating
+            ? {
+                aggregateRating: {
+                  "@type": "AggregateRating",
+                  ratingValue: rating.value.toFixed(1),
+                  reviewCount: rating.count,
+                  bestRating: 5,
+                  worstRating: 1,
+                },
+              }
+            : {}),
+        },
+      };
+    }),
+  };
+}
+
+export interface Faq {
+  q: string;
+  a: string;
+}
+
+export function faqJsonLd(faqs: Faq[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  };
+}
+
+/** The site itself, for the root layout: name, logo, and canonical URL. */
+export function organizationJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "مقاولون",
+    url: abs("/"),
+    logo: abs("/brand/icon_logo.png"),
+  };
+}

@@ -59,7 +59,7 @@ export default async function RequestsPage({
   };
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+    <main className="mx-auto max-w-6xl px-4 pb-16 pt-6">
       <h1 className="text-xl font-bold">طلبات المشاريع</h1>
       <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
         مشاريع نشرها عملاء ويبحثون عن مقاول لتنفيذها. اختر تخصصك وقدّم عرضك من
@@ -69,7 +69,7 @@ export default async function RequestsPage({
       {/* `useSearchParams` in a client child needs the boundary, or the whole
           route opts out of static prerendering — same reason as AccountMenu. */}
       <Suspense>
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <div className="mt-4 flex max-w-2xl flex-col gap-2 sm:flex-row">
           <FilterSelect
             param="service"
             options={TRADES.map((t) => t.label)}
@@ -128,7 +128,7 @@ export default async function RequestsPage({
           </Link>
         </div>
       ) : (
-        <ul className="mt-4 flex flex-col gap-3">
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
           {/* Keyed by date alone, not by owner. React keys are serialised into
               the streaming payload embedded in the HTML, so `phone:date` here
               would publish the very numbers `requestSlugFor` keeps out of the

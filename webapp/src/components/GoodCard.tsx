@@ -22,7 +22,7 @@ export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number 
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <Link
         href={`/marketplace/${goodSlug(good)}`}
-        className="card flex gap-3 p-3 transition-shadow duration-fast hover:shadow-md"
+        className="card flex h-full gap-3 p-3 transition-shadow duration-fast hover:shadow-md"
       >
         <Image
           src={safeImageUrl(good.imagesUrl)}

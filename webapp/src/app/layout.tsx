@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { organizationJsonLd } from "@/lib/seo";
+import { jsonLdScript } from "@/lib/safe";
 import { RouteProgress } from "@/components/nav/RouteProgress";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -72,6 +74,10 @@ export default function RootLayout({
           short page — a contractor with no bio, an empty result set — shows a
           band of dead space beneath it. */}
       <body className="flex min-h-dvh flex-col antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(organizationJsonLd()) }}
+        />
         {/* Skip link: the header is sticky and the nav is the first thing in
             the tab order, so a keyboard user needs a way past it. */}
         <a
