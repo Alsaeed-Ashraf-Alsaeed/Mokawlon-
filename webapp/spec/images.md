@@ -121,8 +121,8 @@ Dart; `.w` / `.h` / `.r` are `flutter_screenutil` units against a **400 x 800 de
 | `save_to_ideabook_sheet.dart:242` | ideabook cover in the list | 38 x 38 | cover | small |
 | `sponsored_ad_form_page.dart:545` | ad photo tile in the form | 56 x 56 | cover | small |
 | `profile_sub_pages.dart:411` | portfolio row thumbnail | 68 x 68 | cover | small |
-| `profile_sheets.dart:877` | inspiration thumb in the request sheet | 78 x 78 | cover | medium (234 ≤ 240 → **small**) |
-| `site_photos.dart:261` | `_Thumb` in `SitePhotoPicker` (`_kThumb = 78.r`) | 78 x 78 | cover | small |
+| `profile_sheets.dart:877` | inspiration thumb in the request sheet | 78 x 78 | cover | small (234, three px under the boundary — see §11.7) |
+| `site_photos.dart:261` | `_Thumb` in `SitePhotoPicker` (`_kThumb = 78.r`) | 78 x 78 | cover | small (234) |
 | `sponsored_card.dart:206` | publisher avatar on the ad card | 34 x 34 | cover | small |
 | `sponsored_ad_page.dart:425` | publisher avatar on the ad page | 48 x 48 | cover | small |
 | `good_card.dart:68` | marketplace card photo | 118.w x 138.w | cover | **medium** |
@@ -948,7 +948,7 @@ comment says "guessing one would spend a 403 per row."
 
 ---
 
-## 10. Web conversion notes
+## 10. Web conversion notes (no browser equivalent, what changes, what must be rebuilt differently)
 
 ### 10.1 The exact rung-selection rule, restated for a browser
 
@@ -980,8 +980,8 @@ Worked examples, all matching `test/image_compression_test.dart:69-94` and the a
 | 46 x 46 avatar | small | small | small (138) |
 | 88 x 88 avatar | small | small (176) | **medium** (264) |
 | 118 x 138 card | small (138) | **medium** (276) | medium (414) |
-| 190 x 150 strip | medium (190) | medium (380) | **full** (570) |
-| 210 x 210 chat bubble | small (210) | **full**? no — 420 → medium | **full** (630) |
+| 190 x 150 strip | small (190) | medium (380) | **full** (570) |
+| 210 x 210 chat bubble | small (210) | medium (420) | **full** (630) |
 | 400 x 300 header | medium (400) | **full** (800) | full (1200) |
 | viewport-size viewer | depends | full | full |
 
@@ -1068,20 +1068,43 @@ Always keep `src={fullUrl}` as the fallback candidate, because for a pre-ladder 
 object `urlFor` returns `null` for both rungs and the only candidate that exists is the
 original.
 
-### 10.4 Next.js `<Image>` is the wrong tool here — and why
+### 10.4 `next/image` — allowed by the config, but pass `unoptimized`
 
-- `next/image` routes through `/_next/image`, which **re-encodes on the server**. The whole
-  point of this pipeline is that the resizing already happened, once, on the uploader's
-  device. Re-optimising is a second encode, a per-request cost, and a Vercel image-
-  transformation bill for images that are already 8–30 KB.
-- It would also need `images.remotePatterns` for `firebasestorage.googleapis.com`, and it
-  would strip the `Cache-Control: public, max-age=31536000, immutable` that the objects were
-  written with (`firebase_storage.dart:183`) in favour of its own.
-- Use a plain `<img>`, or `next/image` with `unoptimized`. The `Cache-Control` header means
-  the browser's HTTP cache does the job `ImageDiskCache` does on the phone — see §10.5.
+`webapp/next.config.ts` **already declares** the hosts, so `next/image` will accept these
+URLs as of the current tree:
 
-If you keep `next/image` for layout ergonomics (`fill`, `sizes`, aspect-ratio boxes), pass
-`unoptimized` and supply the rung URL yourself.
+```ts
+images: { remotePatterns: [
+  { protocol: 'https', hostname: 'firebasestorage.googleapis.com' },
+  { protocol: 'https', hostname: '*.firebasestorage.app' },
+  { protocol: 'https', hostname: 'storage.googleapis.com' },
+]}
+```
+
+Use it for layout ergonomics (`fill`, `sizes`, aspect-ratio boxes) if you like, but pass
+`unoptimized` and supply the rung URL yourself, for three reasons:
+
+- `/_next/image` **re-encodes on the server**. The entire point of this pipeline is that the
+  resizing already happened, once, on the uploader's device. Re-optimising is a second
+  encode, a per-request cost, and a Vercel image-transformation bill for objects that are
+  already 8–30 KB.
+- It replaces the `Cache-Control: public, max-age=31536000, immutable` the objects were
+  written with (`firebase_storage.dart:183`) with its own — throwing away the header that
+  makes the browser's HTTP cache do `ImageDiskCache`'s job (§10.5).
+- The optimizer resizes on **width** only, which is the wrong axis for this ladder (§10.3).
+
+**Host shapes matter to `urlFor`.** Two of the three declared hosts are safe, one is not:
+
+| Host | URL shape | `urlFor` behaviour |
+| --- | --- | --- |
+| `firebasestorage.googleapis.com` | `…/v0/b/{bucket}/o/{encodedName}?alt=media&token=…` | works — this is what `getDownloadURL()` returns and what every URL in Firestore looks like today |
+| `{bucket}.firebasestorage.app` | same `/o/{encodedName}` REST shape | works — the `/o/` scan is host-agnostic (`image_variants.dart:188`) |
+| `storage.googleapis.com` | `…/{bucket}/{objectPath}` — **no `/o/` segment** | **declines** (returns `null`) → always serves full size |
+
+So do not "normalise" stored URLs onto `storage.googleapis.com`: it silently disables the
+entire ladder. If a future migration needs that host, port `urlFor` to recognise it first,
+in both the Dart and the TypeScript, and add a test mirroring
+`image_compression_test.dart:187-194`.
 
 ### 10.5 `ImageDiskCache` has no direct equivalent, and does not need one
 
@@ -1236,7 +1259,7 @@ conditional in the Dart, so both must be conditional in CSS.
 
 | Flutter | Web | What to do |
 | --- | --- | --- |
-| `ImagePicker().pickImage(source: ImageSource.camera)` | `<input capture="environment">` on mobile Safari/Chrome; **nothing** on desktop | keep the two-option sheet on touch devices, collapse to one "choose file" on desktop |
+| `ImagePicker().pickImage(source: ImageSource.camera)` | `<input capture="environment">` on mobile Safari/Chrome; **nothing** on desktop | keep the two-option sheet on touch devices, collapse to one "choose file" on desktop. Note `next.config.ts` now sends `Permissions-Policy: camera=()`, which blocks `getUserMedia` — so an **in-page** camera preview is off the table; the `capture` attribute hands off to the OS camera app and is not gated by that header (see §11.11) |
 | `pickMultiImage()` | `<input multiple>` | direct equivalent; still `.take(remaining)` |
 | `ResizeImage` decode budget (§3.5) | none — the browser decodes at native size | rely on the rung being close to the paint size; that is what makes §10.1 matter more on the web than on the phone |
 | `ImageDescriptor.encoded` header-only read | none | see §10.7(c) |
@@ -1312,5 +1335,15 @@ Colour reference for the whole area:
 9. **GIF detection is by file extension only** (`firebase_storage.dart:101`), not by magic
    bytes. A GIF picked with a `.jpg` name would be run through the compressor and flattened.
    Whether that happens in practice is unknown.
-10. **Vercel/Next.js specifics** in §10.4 (transformation billing, `remotePatterns`) are
-    platform knowledge, not repository facts.
+10. **Vercel/Next.js specifics** in §10.4 (transformation billing, optimizer behaviour) are
+    platform knowledge, not repository facts. The `remotePatterns` and header blocks quoted
+    there **are** repository facts, read from `webapp/next.config.ts` as it stands.
+11. **Whether `Permissions-Policy: camera=()` affects `<input capture>`.** I am confident it
+    blocks `getUserMedia`; browsers today hand `capture` off to the OS camera app and do not
+    gate it on that header, but I did not test it against a real device. If the chat photo
+    flow ships a camera option, verify on iOS Safari and Android Chrome before trusting it.
+12. **`*.firebasestorage.app` URLs are not present in the code I read.** Every URL the
+    Flutter app produces comes from `getDownloadURL()` against
+    `firebasestorage.googleapis.com`. The newer host is declared in `next.config.ts` but I
+    found no document or code path that emits one; the `urlFor` compatibility claim in §10.4
+    is reasoning about the REST shape, not an observation.
