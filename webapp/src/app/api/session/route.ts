@@ -24,6 +24,21 @@ const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const SESSION_COOKIE = "mokawlon_session";
 
+/**
+ * A companion cookie holding nothing but the signed-in phone number, readable
+ * by client JavaScript.
+ *
+ * It carries **no authority**. Authority lives entirely in {@link
+ * SESSION_COOKIE}, which is HTTP-only and verified server-side on every use;
+ * forging this one gets you a header that says "حسابي" and a `/me` page that
+ * still 307s you to sign in.
+ *
+ * It exists for weight. Without it the header has to ask Firebase Auth who is
+ * signed in, which pulls the Firebase SDK — 668 KB — into every page including
+ * the static, server-rendered ones that never touch Firestore.
+ */
+export const UID_COOKIE = "mokawlon_uid";
+
 export async function POST(request: Request) {
   let idToken: unknown;
   try {
@@ -53,13 +68,16 @@ export async function POST(request: Request) {
     });
 
     const jar = await cookies();
-    jar.set(SESSION_COOKIE, sessionCookie, {
-      httpOnly: true,
+    const options = {
       secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
+      sameSite: "lax" as const,
       path: "/",
       maxAge: MAX_AGE_MS / 1000,
-    });
+    };
+
+    jar.set(SESSION_COOKIE, sessionCookie, { ...options, httpOnly: true });
+    // Deliberately readable: it is display state, not a credential.
+    jar.set(UID_COOKIE, decoded.uid, { ...options, httpOnly: false });
 
     return NextResponse.json({ ok: true });
   } catch {
@@ -70,5 +88,6 @@ export async function POST(request: Request) {
 export async function DELETE() {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
+  jar.delete(UID_COOKIE);
   return NextResponse.json({ ok: true });
 }

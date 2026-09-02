@@ -2,22 +2,58 @@
 
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { useSession } from "@/lib/auth/useSession";
-import { signOut } from "@/lib/auth/session";
+import { useState, useSyncExternalStore } from "react";
 
 /**
  * The header's account area.
  *
- * Renders nothing while the session is restoring rather than showing "sign in"
- * and swapping it a moment later — that flicker reads as having been logged
- * out, which is worse than a brief gap.
+ * Reads a **cookie**, not Firebase Auth, and that is the whole point: this
+ * component sits in the header on every page, so importing `firebase/auth` here
+ * pulled the 668 KB Firebase SDK into every static, server-rendered page that
+ * never touches Firestore. The cookie carries no authority — `/me` still
+ * verifies the HTTP-only session server-side — it only decides whether to draw
+ * "دخول" or "حسابي".
+ *
+ * Firebase is imported lazily, on click, when signing out. That is the one
+ * moment the header genuinely needs it, and by then the user has asked for it.
  */
+
+const UID_COOKIE = "mokawlon_uid";
+
+function readUid(): string {
+  if (typeof document === "undefined") return "";
+  const match = document.cookie.match(/(?:^|;\s*)mokawlon_uid=([^;]*)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
+// The cookie changes only through our own sign-in/out, which reload or navigate,
+// so a snapshot read per render is enough — no subscription is needed beyond
+// distinguishing server from client.
+let clientReady = 0;
+const subscribe = (cb: () => void) => {
+  clientReady = 1;
+  cb();
+  return () => {};
+};
+
 export function AccountMenu() {
-  const { phone, loading } = useSession();
   const router = useRouter();
   const pathname = usePathname();
+  const [busy, setBusy] = useState(false);
 
-  if (loading) return <span className="w-16" aria-hidden="true" />;
+  // 0 on the server and during hydration, 1 afterwards — so the markup matches
+  // what the server sent, then swaps once the cookie can actually be read.
+  const ready = useSyncExternalStore(
+    subscribe,
+    () => clientReady,
+    () => 0,
+  );
+
+  const phone = ready ? readUid() : "";
+
+  // Nothing is drawn until the cookie has been read. Showing "دخول" and
+  // swapping it a moment later reads as having been logged out.
+  if (!ready) return <span className="w-16" aria-hidden="true" />;
 
   if (!phone) {
     return (
@@ -30,6 +66,28 @@ export function AccountMenu() {
     );
   }
 
+  async function signOut() {
+    setBusy(true);
+    try {
+      // Lazy: the SDK is only needed to clear the browser's own Firebase
+      // session, and only at this moment.
+      const [{ getAuth, signOut: fbSignOut }, { firebaseApp }] = await Promise.all([
+        import("firebase/auth"),
+        import("@/lib/firebase/client"),
+      ]);
+      await Promise.allSettled([
+        fbSignOut(getAuth(firebaseApp)),
+        fetch("/api/session", { method: "DELETE" }),
+      ]);
+      // Belt and braces: the server clears it, this covers a failed request.
+      document.cookie = `${UID_COOKIE}=; Max-Age=0; path=/`;
+      router.replace("/");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="flex shrink-0 items-center gap-1">
       <Link
@@ -40,12 +98,9 @@ export function AccountMenu() {
       </Link>
       <button
         type="button"
-        onClick={async () => {
-          await signOut();
-          router.replace("/");
-          router.refresh();
-        }}
-        className="rounded-pill px-2 py-1.5 text-sm text-ink-faint transition-colors duration-fast hover:text-ink"
+        onClick={signOut}
+        disabled={busy}
+        className="rounded-pill px-2 py-1.5 text-sm text-ink-faint transition-colors duration-fast hover:text-ink disabled:opacity-50"
       >
         خروج
       </button>
