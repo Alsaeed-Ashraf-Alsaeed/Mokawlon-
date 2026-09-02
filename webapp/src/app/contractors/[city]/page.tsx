@@ -9,6 +9,7 @@ import { TradeIcon } from "@/components/TradeIcon";
 import { TRADES } from "@/lib/generated/services";
 import { Reveal } from "@/components/motion/Reveal";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
+import { abs } from "@/lib/site";
 
 export const revalidate = 3600;
 
@@ -59,7 +60,7 @@ export default async function CityPage({ params }: Params) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "المقاولون", item: "/contractors" },
+      { "@type": "ListItem", position: 1, name: "المقاولون", item: abs("/contractors") },
       { "@type": "ListItem", position: 2, name: city },
     ],
   };

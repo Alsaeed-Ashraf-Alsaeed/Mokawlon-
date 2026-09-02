@@ -5,6 +5,7 @@ import { listContractors } from "@/lib/data/contractors";
 import { geoIndex, MIN_FOR_PAGE } from "@/lib/data/geoIndex";
 import { ContractorCard } from "@/components/ContractorCard";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
+import { abs } from "@/lib/site";
 
 export const revalidate = 3600;
 
@@ -65,8 +66,8 @@ export default async function CityTradePage({ params }: Params) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "المقاولون", item: "/contractors" },
-      { "@type": "ListItem", position: 2, name: city, item: `/contractors/${encodeURIComponent(city)}` },
+      { "@type": "ListItem", position: 1, name: "المقاولون", item: abs("/contractors") },
+      { "@type": "ListItem", position: 2, name: city, item: abs(`/contractors/${encodeURIComponent(city)}`) },
       { "@type": "ListItem", position: 3, name: trade },
     ],
   };

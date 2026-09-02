@@ -443,6 +443,7 @@ export function QuoteRequestForm({
               onChange={(e) => setDetails(e.target.value.slice(0, 4000))}
               rows={5}
               placeholder="مثال: ترميم حمام ٤ أمتار، تغيير السيراميك والخلاطات، الشقة في الدور الثالث."
+              aria-label="تفاصيل المطلوب"
               className="w-full resize-y rounded-card border border-line bg-surface p-3 leading-relaxed outline-none transition-colors duration-fast focus:border-accent"
             />
             <label className="mt-3 flex items-center gap-2.5 text-sm">
@@ -495,6 +496,7 @@ export function QuoteRequestForm({
                 inputMode="numeric"
                 autoComplete="tel-national"
                 placeholder="5XXXXXXXX"
+                aria-label="رقم الجوال"
                 dir="ltr"
                 className="min-w-0 flex-1 rounded-card border border-line bg-surface p-3 text-start outline-none transition-colors duration-fast focus:border-accent"
               />
@@ -522,6 +524,7 @@ export function QuoteRequestForm({
               inputMode="numeric"
               autoComplete="one-time-code"
               placeholder="••••"
+              aria-label="كود التأكيد"
               dir="ltr"
               className="w-full rounded-card border border-line bg-surface p-3 text-center text-lg tracking-[0.4em] outline-none transition-colors duration-fast focus:border-accent"
             />
@@ -552,6 +555,7 @@ export function QuoteRequestForm({
               }}
               autoComplete="name"
               placeholder="الاسم"
+              aria-label="الاسم"
               className="w-full rounded-card border border-line bg-surface p-3 outline-none transition-colors duration-fast focus:border-accent"
             />
             <Actions onNext={confirmName} label="نشر الطلب" busy={busy} />

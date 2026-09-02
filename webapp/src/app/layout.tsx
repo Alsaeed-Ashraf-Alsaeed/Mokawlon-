@@ -27,12 +27,17 @@ export const metadata: Metadata = {
   },
   description:
     "منصة تجمع أصحاب المشاريع بالمقاولين الموثوقين: تصفح المقاولين، اطلب عروض أسعار، وقارن بينها.",
-  alternates: { canonical: "/" },
+  // No `alternates.canonical` and no `openGraph.url` here. Both are inherited
+  // by every page that does not set its own, so a root value made 24 pages —
+  // all of /me, all of /admin, /login, /join — declare the homepage as their
+  // canonical and share as the homepage URL. A page saying "do not index me,
+  // and my canonical is the homepage" is a contradiction; `metadataBase` above
+  // is what makes a per-page relative canonical resolve, which is all that was
+  // wanted.
   openGraph: {
     type: "website",
     locale: "ar_SA",
     siteName: "مقاولون",
-    url: SITE,
   },
   robots: { index: true, follow: true },
 };

@@ -7,6 +7,7 @@ import { TRADES } from "@/lib/generated/services";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
+import { abs } from "@/lib/site";
 
 export const revalidate = 3600;
 
@@ -53,7 +54,7 @@ export default async function TradePage({ params }: Params) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "التخصصات", item: "/trades" },
+      { "@type": "ListItem", position: 1, name: "التخصصات", item: abs("/trades") },
       { "@type": "ListItem", position: 2, name: trade },
     ],
   };

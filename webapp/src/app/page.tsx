@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { listContractors, siteStats } from "@/lib/data/contractors";
 import { goodsCount } from "@/lib/data/goods";
@@ -8,6 +9,11 @@ import { TradeIcon } from "@/components/TradeIcon";
 import { Reveal } from "@/components/motion/Reveal";
 import { CountUp } from "@/components/motion/CountUp";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+  openGraph: { url: "/" },
+};
 
 export const revalidate = 3600;
 
