@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { RouteProgress } from "@/components/nav/RouteProgress";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import "./globals.css";
@@ -17,7 +18,7 @@ import "./globals.css";
  * which is the opposite of the goal. The stack below is the browser equivalent
  * of "whatever this platform uses for Arabic", which is what the app does.
  */
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon-elsaid-s-projects.vercel.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
@@ -38,6 +39,15 @@ export const metadata: Metadata = {
     type: "website",
     locale: "ar_SA",
     siteName: "مقاولون",
+    // A static PNG rather than a generated one. The `opengraph-image` route
+    // this replaces could not be built at all: Satori does not implement the
+    // GSUB lookups Arabic shaping needs, so it threw on every heading it was
+    // given. The result was a site that shared as a blank rectangle.
+    images: [{ url: "/brand/og.png", width: 1200, height: 630, alt: "مقاولون" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: ["/brand/og.png"],
   },
   robots: { index: true, follow: true },
 };
@@ -70,6 +80,8 @@ export default function RootLayout({
         >
           تخطي إلى المحتوى
         </a>
+        {/* Above the header so it survives the page content being replaced. */}
+        <RouteProgress />
         <SiteHeader />
         {/* `tabIndex={-1}` so the skip link actually moves focus — without it
             the browser scrolls to the anchor and leaves focus in the nav, so the

@@ -6,7 +6,7 @@
  * anything compared across pages.
  */
 export const SITE =
-  process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon-elsaid-s-projects.vercel.app";
+  process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
 
 /**
  * An absolute URL for a site-relative path.

@@ -193,3 +193,29 @@ body {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* The route-progress bar.
+   It eases to 90% and stops. Nothing here can know how far a server render has
+   got, so the bar never claims to reach the end on its own — it is removed when
+   the navigation actually resolves. `origin-right` in the component, plus the
+   scaleX here, means it grows from the right, which is the direction reading
+   starts in an RTL document.
+
+   Under `prefers-reduced-motion` the rule below collapses the duration and the
+   bar simply appears at its resting width, which still says "working" without
+   animating. */
+@keyframes route-progress {
+  0% {
+    transform: scaleX(0.02);
+  }
+  40% {
+    transform: scaleX(0.55);
+  }
+  100% {
+    transform: scaleX(0.9);
+  }
+}
+
+.animate-route-progress {
+  animation: route-progress 1.6s var(--ease-enter) forwards;
+}

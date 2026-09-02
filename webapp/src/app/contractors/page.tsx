@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { anyRated, listContractorsCached } from "@/lib/data/contractors";
 import { ContractorCard } from "@/components/ContractorCard";
+import { ContractorFilters } from "@/components/ContractorFilters";
 
 /**
  * The contractor directory — the page that links every profile together, and so
@@ -52,7 +53,12 @@ export default async function ContractorsPage({
   // dead-ends on its own sort tab is the same bug one page over. A stale link
   // to `?sort=rating` degrades to newest rather than to an empty page.
   const rated = await anyRated();
-  const byRating = rated && sort === "rating";
+  const filtered = Boolean(service || city);
+  // The rating sort replaces the `where` clauses rather than joining them, so
+  // it cannot be combined with a filter. Resolving that here — filter wins —
+  // keeps a stale `?sort=rating&city=…` from rendering the unfiltered list
+  // under a heading that claims to be filtered.
+  const byRating = rated && sort === "rating" && !filtered;
 
   const { workers, nextCursor } = await listContractorsCached({
     service: service ?? null,
@@ -80,10 +86,12 @@ export default async function ContractorsPage({
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
       <h1 className="text-xl font-bold">دليل المقاولين</h1>
 
+      <ContractorFilters service={service} city={city} />
+
       {/* Rating order deliberately ignores the service and city filters — the
           composite index for a filtered rating sort does not exist, and the
           app has the same limitation. */}
-      {rated && (
+      {rated && !filtered && (
         <nav className="mt-4 flex gap-2 text-sm" aria-label="الترتيب">
           <SortLink href={qs({ sort: undefined, after: undefined })} active={!byRating}>
             الأحدث
@@ -97,6 +105,7 @@ export default async function ContractorsPage({
       {workers.length === 0 ? (
         <p className="mt-10 text-center text-ink-faint">
           لا يوجد مقاولون مطابقون
+          {filtered ? " لهذه التصفية، جرّب مدينة أو تخصصاً آخر" : ""}
         </p>
       ) : (
         <ul className="mt-4 flex flex-col gap-3">

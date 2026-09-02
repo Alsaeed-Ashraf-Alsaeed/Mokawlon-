@@ -1,11 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { AccountMenu } from "@/components/auth/AccountMenu";
+import { AppLink } from "@/components/nav/AppLink";
 
 const NAV = [
   { href: "/contractors", label: "المقاولون" },
@@ -36,13 +38,29 @@ const AccountSlot = () => (
   </Suspense>
 );
 
+/** The wordmark. `priority` because it sits in the first viewport of every
+ *  page, and a logo that fades in late is the most visible kind of jank. */
+const Wordmark = () => (
+  <>
+    <Image
+      src="/brand/icon_logo.png"
+      alt=""
+      width={28}
+      height={28}
+      priority
+      className="size-7 rounded-lg object-contain"
+    />
+    <span>مقاولون</span>
+  </>
+);
+
 /**
  * The sticky header.
  *
  * The Flutter app navigates through a bottom tab bar, which is a phone idiom —
  * on a desktop viewport the same control would sit hundreds of pixels from the
  * content it switches. This is the web's equivalent rather than a port of the
- * widget: a top bar on desktop, a sheet on mobile.
+ * widget: a top bar on desktop, a drawer on mobile.
  *
  * The active-route underline animates between items with a shared `layoutId`,
  * so it slides rather than cutting — one element moving reads as one navigation,
@@ -52,30 +70,63 @@ export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const reduced = useReducedMotion();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
+
+  // A drawer covers the page, so the page behind it must not scroll — on iOS
+  // in particular, a fixed overlay over a scrollable body scrolls the body.
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
+
+  // Escape closes it, and focus moves into the panel when it opens — a drawer
+  // that traps the eye but not the keyboard is a drawer only some people can
+  // use.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    panelRef.current?.focus();
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  // Any completed navigation closes it. Tapping a link already calls
+  // `setOpen(false)`, but the browser's own back button does not.
+  //
+  // Adjusted during render rather than in an effect: React re-runs this
+  // component before committing, so the drawer never paints open on the new
+  // route. The effect version painted the old drawer over the new page for a
+  // frame — and is the pattern `react-hooks/set-state-in-effect` exists to
+  // catch.
+  const [navKey, setNavKey] = useState(pathname);
+  if (navKey !== pathname) {
+    setNavKey(pathname);
+    if (open) setOpen(false);
+  }
 
   return (
     <header className="sticky top-0 z-50 border-b border-line/70 bg-surface/85 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4">
         <Link href="/" className="flex items-center gap-2 font-bold" onClick={() => setOpen(false)}>
-          <span
-            aria-hidden="true"
-            className="grid size-7 place-items-center rounded-lg bg-accent text-sm text-white"
-          >
-            م
-          </span>
-          <span>مقاولون</span>
+          <Wordmark />
         </Link>
 
         <nav className="ms-auto hidden items-center gap-1 text-sm md:flex" aria-label="التنقل">
           {NAV.map((item) => (
-            <Link
+            <AppLink
               key={item.href}
               href={item.href}
               aria-current={isActive(item.href) ? "page" : undefined}
-              className={`relative rounded-lg px-3 py-2 transition-colors duration-fast ${
+              className={`relative inline-flex items-center rounded-lg px-3 py-2 transition-colors duration-fast group-has-[[data-pending]]:text-accent ${
                 isActive(item.href) ? "text-accent" : "text-ink-muted hover:text-ink"
               }`}
             >
@@ -90,18 +141,18 @@ export function SiteHeader() {
                     transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
                   />
                 ))}
-            </Link>
+            </AppLink>
           ))}
         </nav>
 
         <div className="hidden shrink-0 items-center gap-2 md:flex">
           <AccountSlot />
-          <Link
+          <AppLink
             href={CTA.href}
-            className="rounded-pill bg-accent px-4 py-2 text-sm font-semibold text-white transition-opacity duration-fast hover:opacity-90"
+            className="inline-flex items-center rounded-pill bg-accent px-4 py-2 text-sm font-semibold text-white transition-opacity duration-fast hover:opacity-90 group-has-[[data-pending]]:opacity-80"
           >
             {CTA.label}
-          </Link>
+          </AppLink>
         </div>
 
         <button
@@ -129,50 +180,99 @@ export function SiteHeader() {
         </button>
       </div>
 
-      <AnimatePresence initial={false}>
+      {/* The mobile drawer.
+
+          It slides in from the right edge and covers the page, rather than
+          pushing the page down from under the header. The height-based sheet it
+          replaces had two problems on a phone: with six links plus the account
+          row it pushed the content the user was reading off the screen, and it
+          animated `height: auto`, which cannot be composited — it relayouts
+          every frame on the slowest devices it most needs to be smooth on. A
+          transform slides on the GPU.
+
+          `x: "100%"` is a physical transform, so it enters from the right in an
+          RTL document too, which is what was asked for and also where the
+          opening control sits. */}
+      <AnimatePresence>
         {open && (
-          <motion.nav
-            id="mobile-nav"
-            aria-label="التنقل"
-            initial={reduced ? false : { height: 0, opacity: 0 }}
-            animate={reduced ? undefined : { height: "auto", opacity: 1 }}
-            exit={reduced ? undefined : { height: 0, opacity: 0 }}
-            transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-            className="overflow-hidden border-t border-line/70 md:hidden"
-          >
-            <ul className="mx-auto max-w-5xl px-4 py-2">
-              {NAV.map((item, i) => (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={() => setOpen(false)}
-                    className={`block rounded-lg px-3 py-2.5 transition-colors ${
-                      isActive(item.href) ? "bg-tint text-accent" : "text-ink-muted"
-                    }`}
-                    style={
-                      reduced
-                        ? undefined
-                        : { animation: `rise-in ${FAST}ms var(--ease-enter) ${i * 30}ms both` }
-                    }
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-              <li className="px-3 py-1">
-                <AccountSlot />
-              </li>
-              <li className="mt-1.5 px-3 pb-1">
-                <Link
+          <>
+            <motion.div
+              key="scrim"
+              onClick={() => setOpen(false)}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: seconds(FAST) }}
+              className="fixed inset-0 z-40 bg-black/40 md:hidden"
+              aria-hidden="true"
+            />
+            <motion.div
+              key="panel"
+              ref={panelRef}
+              id="mobile-nav"
+              role="dialog"
+              aria-modal="true"
+              aria-label="القائمة"
+              tabIndex={-1}
+              initial={reduced ? { opacity: 0 } : { x: "100%" }}
+              animate={reduced ? { opacity: 1 } : { x: 0 }}
+              exit={reduced ? { opacity: 0 } : { x: "100%" }}
+              transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
+              className="fixed inset-y-0 right-0 z-50 flex w-[min(19rem,85vw)] flex-col border-s border-line/70 bg-surface shadow-2xl outline-none md:hidden"
+            >
+              <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line/70 px-4 font-bold">
+                <Wordmark />
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="إغلاق القائمة"
+                  className="ms-auto grid size-9 place-items-center rounded-lg text-ink-muted transition-colors duration-fast hover:bg-tint"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                  </svg>
+                </button>
+              </div>
+
+              <nav aria-label="التنقل" className="flex-1 overflow-y-auto overscroll-contain px-3 py-3">
+                <ul className="flex flex-col gap-0.5">
+                  {NAV.map((item, i) => (
+                    <li key={item.href}>
+                      <AppLink
+                        href={item.href}
+                        onClick={() => setOpen(false)}
+                        aria-current={isActive(item.href) ? "page" : undefined}
+                        className={`flex items-center rounded-lg px-3 py-2.5 transition-colors group-has-[[data-pending]]:bg-tint group-has-[[data-pending]]:text-accent ${
+                          isActive(item.href) ? "bg-tint text-accent" : "text-ink-muted"
+                        }`}
+                        style={
+                          reduced
+                            ? undefined
+                            : { animation: `rise-in ${FAST}ms var(--ease-enter) ${i * 30}ms both` }
+                        }
+                      >
+                        {item.label}
+                      </AppLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+
+              <div className="shrink-0 border-t border-line/70 px-3 py-3">
+                <div className="px-3 pb-2">
+                  <AccountSlot />
+                </div>
+                <AppLink
                   href={CTA.href}
                   onClick={() => setOpen(false)}
-                  className="block rounded-card bg-accent px-3 py-2.5 text-center font-semibold text-white"
+                  className="flex items-center justify-center rounded-card bg-accent px-3 py-2.5 text-center font-semibold text-white group-has-[[data-pending]]:opacity-80"
                 >
                   {CTA.label}
-                </Link>
-              </li>
-            </ul>
-          </motion.nav>
+                </AppLink>
+              </div>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </header>
