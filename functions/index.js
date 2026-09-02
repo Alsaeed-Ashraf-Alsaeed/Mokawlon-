@@ -59,7 +59,8 @@ const OTP_PROVIDER = defineString('OTP_PROVIDER', {default: 'appsenders'});
 //
 // Configure with a `WEB_ORIGINS=` line in `functions/.env`, or
 // `--set-env-vars WEB_ORIGINS="https://a,https://b"` at deploy time.
-const DEFAULT_WEB_ORIGINS = 'http://localhost:3000,https://mokawlon.vercel.app';
+const DEFAULT_WEB_ORIGINS =
+    'http://localhost:3000,https://mokawlon-elsaid-s-projects.vercel.app';
 
 /** The allowlist as an array, for the `cors` option of the OTP endpoints. */
 function webOrigins() {

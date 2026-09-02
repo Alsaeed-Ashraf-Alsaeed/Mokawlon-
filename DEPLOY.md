@@ -65,7 +65,7 @@ Or paste them in the dashboard under Settings → Environment Variables. The lis
    it fails quietly.
 
 2. **The OTP CORS allowlist.** `functions/index.js` reads `WEB_ORIGINS`, which
-   currently holds `http://localhost:3000,https://mokawlon.vercel.app`. If the
+   currently holds `http://localhost:3000,https://mokawlon-elsaid-s-projects.vercel.app`. If the
    real domain differs, update it and redeploy the two functions:
 
    ```bash

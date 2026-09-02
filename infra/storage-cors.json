@@ -2,7 +2,7 @@
   {
     "origin": [
       "http://localhost:3000",
-      "https://mokawlon.vercel.app"
+      "https://mokawlon-elsaid-s-projects.vercel.app"
     ],
     "method": ["GET", "HEAD", "PUT", "POST", "DELETE"],
     "responseHeader": [
