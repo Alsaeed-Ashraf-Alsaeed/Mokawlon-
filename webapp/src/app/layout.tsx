@@ -57,7 +57,11 @@ export default function RootLayout({
   // entire layout.
   return (
     <html lang="ar" dir="rtl">
-      <body className="antialiased">
+      {/* A column that is at least the viewport tall, with the content area
+          growing: without it the footer sits wherever the content ends and a
+          short page — a contractor with no bio, an empty result set — shows a
+          band of dead space beneath it. */}
+      <body className="flex min-h-dvh flex-col antialiased">
         {/* Skip link: the header is sticky and the nav is the first thing in
             the tab order, so a keyboard user needs a way past it. */}
         <a
@@ -72,7 +76,7 @@ export default function RootLayout({
             next Tab returns to the header the link exists to escape.
             `scroll-mt` clears the sticky header, which otherwise paints over
             whatever the link jumped to. */}
-        <div id="main" tabIndex={-1} className="scroll-mt-16 outline-none">
+        <div id="main" tabIndex={-1} className="flex-1 scroll-mt-16 outline-none">
           {children}
         </div>
         <SiteFooter />
