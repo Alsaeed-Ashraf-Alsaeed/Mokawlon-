@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { listContractors } from "@/lib/data/contractors";
-import { cityCount, geoIndex, tradesInCity, SPELLING_VARIANTS } from "@/lib/data/geoIndex";
+import { cityCount, geoIndex, tradesInCity } from "@/lib/data/geoIndex";
+import { canonicalCity } from "@/lib/generated/cityAliases";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { TRADES } from "@/lib/generated/services";
@@ -34,7 +35,17 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function CityPage({ params }: Params) {
-  const city = decodeURIComponent((await params).city);
+  const requested = decodeURIComponent((await params).city);
+
+  // A variant spelling gets a 308 to the canonical page rather than its own.
+  // Both spellings are in circulation — 192 accounts were filed under `جده` and
+  // 95 under `جدة` — so old links and already-crawled URLs must keep working,
+  // and they should consolidate their ranking onto one URL rather than compete.
+  const city = canonicalCity(requested);
+  if (city !== requested) {
+    permanentRedirect(`/contractors/${encodeURIComponent(city)}`);
+  }
+
   const count = await cityCount(city);
   if (!count) notFound();
 
@@ -42,9 +53,6 @@ export default async function CityPage({ params }: Params) {
     listContractors({ location: city, limit: 12 }),
     tradesInCity(city),
   ]);
-
-  const variant = SPELLING_VARIANTS[city];
-  const variantCount = variant ? await cityCount(variant) : 0;
 
   const breadcrumbs = {
     "@context": "https://schema.org",
@@ -70,17 +78,6 @@ export default async function CityPage({ params }: Params) {
         {count.toLocaleString("en-US")} مقاول مسجّل في {city}.
       </p>
 
-      {/* Both spellings are canonical in an append-only list, and each holds
-          real accounts. Cross-linking is the only way a visitor on one spelling
-          reaches the contractors filed under the other. */}
-      {variant && variantCount > 0 && (
-        <p className="mt-2 text-sm text-ink-faint">
-          يوجد أيضاً{" "}
-          <Link href={`/contractors/${encodeURIComponent(variant)}`} className="text-accent">
-            {variantCount} مقاول تحت «{variant}»
-          </Link>
-        </p>
-      )}
 
       {trades.length > 0 && (
         <section className="mt-7">

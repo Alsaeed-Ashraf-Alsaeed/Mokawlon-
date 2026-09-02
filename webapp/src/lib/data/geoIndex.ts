@@ -18,6 +18,7 @@ import "server-only";
  * own.
  */
 import { adminDb } from "@/lib/firebase/admin";
+import { canonicalCity } from "@/lib/generated/cityAliases";
 
 /** Below this, a combination is served by the filtered directory, not a page. */
 export const MIN_FOR_PAGE = 3;
@@ -52,7 +53,11 @@ export async function geoIndex(): Promise<GeoIndex> {
 
   for (const doc of snap.docs) {
     const data = doc.data() as { services?: unknown; location?: unknown };
-    const city = typeof data.location === "string" ? data.location.trim() : "";
+    // Folded to the canonical spelling before counting. 192 accounts are filed
+    // under `جده` and 95 under `جدة`; counting them separately builds two city
+    // pages each showing a third of the inventory.
+    const city =
+      typeof data.location === "string" ? canonicalCity(data.location) : "";
     if (!city || city === ALL_CITIES_SENTINEL) continue;
 
     cityCount.set(city, (cityCount.get(city) ?? 0) + 1);
@@ -99,18 +104,3 @@ export async function cityCount(city: string): Promise<number> {
   const { cities } = await geoIndex();
   return cities.find((c) => c.city === city)?.count ?? 0;
 }
-
-/**
- * Cities whose name is a different spelling of the same place.
- *
- * `AllCities.cities` is append-only and carries both `جده` and `جدة`, with 83
- * and 38 contractors filed under them respectively. Neither can be removed
- * without orphaning those accounts, so the pages cross-link instead: a visitor
- * who lands on one spelling can still reach the other 38 contractors.
- *
- * Keyed both ways so a lookup works from either spelling.
- */
-export const SPELLING_VARIANTS: Record<string, string> = {
-  "جده": "جدة",
-  "جدة": "جده",
-};
