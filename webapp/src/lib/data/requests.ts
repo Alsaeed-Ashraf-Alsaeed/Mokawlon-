@@ -91,7 +91,7 @@ export interface RequestsOptions {
  * This is `AskedService.matchesServices` in the Dart, and the reasoning there
  * is the reason it is reproduced rather than simplified.
  */
-export const matchesService = (r: AskedServiceModel, service: string): boolean =>
+const matchesService = (r: AskedServiceModel, service: string): boolean =>
   r.services.length === 0 || r.services.includes(service);
 
 function matches(r: AskedServiceModel, opts: RequestsOptions): boolean {
@@ -164,39 +164,73 @@ export async function listRequests(
   };
 }
 
-/** One request, addressed the way its document is keyed. */
-export async function getRequest(
-  customerPhone: string,
+/**
+ * One request, found by its date alone.
+ *
+ * This is what the public detail page uses, because the URL deliberately does
+ * not carry the customer's phone — see `requestSlugFor`. `date` is both the
+ * document id and a field on the document, so a collection-group equality on
+ * the field finds it without knowing the parent. That costs one indexed query
+ * instead of a direct read, which is the price of keeping a private
+ * individual's number out of a public URL.
+ *
+ * ## Why this is a bounded range and not `where('date', '==', date)`
+ *
+ * The obvious equality form does not work against this database, and fails
+ * loudly rather than quietly: Firestore answers it with
+ * `FAILED_PRECONDITION — the query requires a COLLECTION_GROUP_ASC index for
+ * collection askedServices and field date`. Automatic single-field indexes are
+ * collection-scoped; the only collection-group index this field has is the
+ * descending one, which is what lets `listRequests` order by it at all.
+ *
+ * `orderBy(desc).startAt(x).endAt(x)` selects exactly the same single value and
+ * is served by that existing descending index, so this needs no index
+ * deployment to work. Verified against production: it returns the one document
+ * whose id is `x`.
+ *
+ * `limit(2)` rather than `limit(1)` so a collision is *detected* rather than
+ * silently resolved. Two requests sharing a microsecond-precision timestamp
+ * should not happen; if it ever does, the newest-first ordering makes the
+ * choice deterministic and the log says it happened.
+ */
+export async function getRequestByDate(
   date: string,
 ): Promise<AskedServiceModel | null> {
   if (!configured()) {
-    warnUnconfigured("getRequest");
+    warnUnconfigured("getRequestByDate");
     return null;
   }
-  const doc = await adminDb()
-    .collection("users")
-    .doc(customerPhone)
-    .collection("askedServices")
-    .doc(date)
+
+  const snap = await adminDb()
+    .collectionGroup("askedServices")
+    .orderBy("date", "desc")
+    .startAt(date)
+    .endAt(date)
+    .limit(2)
     .get();
-  if (!doc.exists) return null;
+
+  if (snap.empty) return null;
+  if (snap.size > 1) {
+    console.warn(`[mokawlon] two requests share the date ${date}`);
+  }
+
+  const doc = snap.docs[0];
   return askedServiceFromJson(doc.data() as Record<string, unknown>, {
     id: doc.id,
-    customerPhone,
+    customerPhone: doc.ref.parent.parent?.id,
   });
 }
 
 /**
- * Customer/date pairs for the sitemap, newest first.
+ * The dates of open requests, newest first — the sitemap's whole input, since
+ * a date is the whole URL.
  *
  * Only open requests are listed. A closed project is a page that will never
  * change again and that nobody can act on, and filling a sitemap with them
  * spends the crawl budget that should reach the jobs still taking offers.
  * The filter runs in memory for the reason the whole file does.
  */
-export async function allOpenRequestKeys(
-  max = 2000,
-): Promise<Array<{ customerPhone: string; date: string }>> {
+export async function allOpenRequestDates(max = 2000): Promise<string[]> {
   if (!configured()) return [];
   const snap = await adminDb()
     .collectionGroup("askedServices")
@@ -210,26 +244,6 @@ export async function allOpenRequestKeys(
         customerPhone: d.ref.parent.parent?.id,
       }),
     )
-    .filter((r) => r.customerPhone && requestIsOpen(r))
-    .map((r) => ({ customerPhone: r.customerPhone, date: r.date }));
-}
-
-/**
- * How many requests are on the board, for the landing page.
- *
- * `count()` over the whole collection group, so this is the *total* rather than
- * the open subset: the open count would need every document read, which is the
- * exact cost `siteStats` exists to avoid. A failure renders the page without
- * the figure rather than 500ing it.
- */
-export async function requestsCount(): Promise<number | null> {
-  if (!configured()) return null;
-  try {
-    return (
-      await adminDb().collectionGroup("askedServices").count().get()
-    ).data().count;
-  } catch (err) {
-    console.error("requestsCount failed", err);
-    return null;
-  }
+    .filter((r) => requestIsOpen(r) && r.date)
+    .map((r) => r.date);
 }

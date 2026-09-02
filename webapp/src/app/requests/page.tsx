@@ -101,12 +101,13 @@ export default async function RequestsPage({
         </div>
       ) : (
         <ul className="mt-4 flex flex-col gap-3">
+          {/* Keyed by date alone, not by owner. React keys are serialised into
+              the streaming payload embedded in the HTML, so `phone:date` here
+              would publish the very numbers `requestSlugFor` keeps out of the
+              URL — on the one page that lists all of them at once. The date is
+              already the unique id. */}
           {requests.map((r, i) => (
-            <RequestCard
-              key={`${r.customerPhone}:${r.date}`}
-              request={r}
-              index={i}
-            />
+            <RequestCard key={r.date} request={r} index={i} />
           ))}
         </ul>
       )}

@@ -10,7 +10,7 @@
  * This is the third side of the marketplace. `users` is who will do the work,
  * `goods` is what it will be built from, and this is the work itself.
  */
-import { asBool, asList, asNum, asString, asStringList } from "./parse";
+import { asBool, asList, asNum, asString } from "./parse";
 import { safeMapsUrl } from "@/lib/safe";
 
 /**
@@ -124,7 +124,10 @@ export function askedServiceFromJson(
     completedAt: asString(e.completedAt),
     applicationsCount: Math.trunc(asNum(e.applicationsCount)),
     views: Math.trunc(asNum(e.views)),
-    services: asStringList(e.services).map((s) => s.trim()).slice(0, 5),
+    // `cleanList`, not `asStringList`: the latter stringifies a number, and a
+    // stray `3` in this array would render as a trade chip reading "3" that no
+    // contractor could ever match. The Dart drops non-strings for that reason.
+    services: cleanList(e.services, 5),
     budgetMin: budget(e.budgetMin),
     budgetMax: budget(e.budgetMax),
     images: cleanList(e.images, MAX_REQUEST_IMAGES),
@@ -140,9 +143,6 @@ export function askedServiceFromJson(
 /** Only an open request takes offers. An in-progress or completed project is
  *  no more on the market than a closed one. */
 export const isOpen = (r: AskedServiceModel): boolean => r.status === "open";
-
-export const hasBudget = (r: AskedServiceModel): boolean =>
-  r.budgetMin > 0 || r.budgetMax > 0;
 
 /**
  * The budget as a line of Arabic, or null when none was stated.
@@ -177,23 +177,33 @@ export function requestTitle(r: AskedServiceModel): string {
   return "طلب مشروع";
 }
 
-/** A stable URL id from the two values that key a request document. Same
- *  shape, and the same reasoning, as `goodSlugFor`. */
-export const requestSlugFor = (customerPhone: string, date: string): string =>
-  `${encodeURIComponent(customerPhone)}__${encodeURIComponent(date)}`;
+/**
+ * The URL id for a request: its date, and deliberately **not** its owner.
+ *
+ * `goodSlugFor` keys a marketplace listing by `seller__date`, and that is right
+ * for a listing — the seller is a business publishing a contact number, and the
+ * page shows it with a call button. A project request is the opposite case. The
+ * person who posted it is a private individual who has just announced they are
+ * about to spend money, their phone is the document's parent id, and this page
+ * is public, indexed and listed in the sitemap. The same slug shape would put a
+ * scrapeable list of exactly those numbers on the open web, which is the thing
+ * `RequestPage` refuses to print in the body.
+ *
+ * So the date carries the whole identity. It is `DateTime.now().toString()` at
+ * microsecond precision, which is unique in practice, and it is also a document
+ * *field* — so `getRequestByDate` can find the document without knowing whose
+ * it is. See that function for the cost of this choice, which is one indexed
+ * equality query instead of a direct read.
+ */
+export const requestSlugFor = (date: string): string => encodeURIComponent(date);
 
 export const requestSlug = (r: AskedServiceModel): string =>
-  requestSlugFor(r.customerPhone, r.date);
+  requestSlugFor(r.date);
 
-export function parseRequestSlug(
-  slug: string,
-): { customerPhone: string; date: string } | null {
-  const i = slug.indexOf("__");
-  if (i <= 0) return null;
-  return {
-    customerPhone: decodeURIComponent(slug.slice(0, i)),
-    date: decodeURIComponent(slug.slice(i + 2)),
-  };
+/** The date a slug names, or null when it is not one. */
+export function parseRequestSlug(slug: string): string | null {
+  const date = decodeURIComponent(slug).trim();
+  return date.length > 0 && date.length <= 40 ? date : null;
 }
 
 /**
@@ -210,6 +220,41 @@ export function requestDate(r: AskedServiceModel): Date | null {
   if (!raw) return null;
   const d = new Date(raw.replace(" ", "T"));
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * The document id for a new request, and the sort key every listing orders by.
+ *
+ * The inverse of {@link requestDate}, and it has to match what
+ * `DateTime.now().toString()` writes in Dart — `2026-09-02 18:55:12.123456`: a
+ * space rather than the ISO `T`, and six fractional digits. Anything else sorts
+ * into the wrong place in a collection ordered lexicographically by this string.
+ *
+ * Fixed to Riyadh rather than the browser's own zone, which is the one place
+ * this deliberately improves on the port. Dart writes device-local time, and a
+ * phone in Saudi Arabia *is* Riyadh; a browser is not, and a visitor in London
+ * writing their local clock would file a request that sorts three hours into
+ * the past and reads as stale on a board it has just joined.
+ */
+export function riyadhStamp(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const at = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  // Six fractional digits, as Dart writes microseconds. JavaScript has only
+  // milliseconds, so the last three are zeros rather than invented precision.
+  const micros = String(now.getMilliseconds()).padStart(3, "0") + "000";
+  return (
+    `${at("year")}-${at("month")}-${at("day")} ` +
+    `${at("hour")}:${at("minute")}:${at("second")}.${micros}`
+  );
 }
 
 /** "اليوم", "منذ 3 أيام", "منذ شهرين" — or null when the date will not parse.

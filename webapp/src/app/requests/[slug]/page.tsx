@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getRequest } from "@/lib/data/requests";
+import { getRequestByDate } from "@/lib/data/requests";
 import {
   budgetLabel,
   parseRequestSlug,
@@ -18,9 +18,9 @@ export const revalidate = 900;
 type Params = { params: Promise<{ slug: string }> };
 
 async function load(slug: string): Promise<AskedServiceModel | null> {
-  const key = parseRequestSlug(slug);
-  if (!key) return null;
-  return getRequest(key.customerPhone, key.date);
+  const date = parseRequestSlug(slug);
+  if (!date) return null;
+  return getRequestByDate(date);
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {

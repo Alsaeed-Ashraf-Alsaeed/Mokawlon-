@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { allContractorPhones } from "@/lib/data/contractors";
 import { allGoodKeys } from "@/lib/data/goods";
 import { goodSlugFor } from "@/lib/models/good";
-import { allOpenRequestKeys } from "@/lib/data/requests";
+import { allOpenRequestDates } from "@/lib/data/requests";
 import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
 import { TRADES } from "@/lib/generated/services";
@@ -81,9 +81,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // still taking offers.
   let requests: MetadataRoute.Sitemap = [];
   try {
-    const keys = await allOpenRequestKeys();
-    requests = keys.map((k) => ({
-      url: `${SITE}/requests/${requestSlugFor(k.customerPhone, k.date)}`,
+    const dates = await allOpenRequestDates();
+    requests = dates.map((date) => ({
+      url: `${SITE}/requests/${requestSlugFor(date)}`,
       changeFrequency: "daily" as const,
       priority: 0.7,
     }));

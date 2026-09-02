@@ -56,7 +56,7 @@ import { signIn } from "@/lib/auth/session";
 import { composePhone, SAUDI, validateName, validatePhone } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, CITIES, type Country } from "@/lib/generated/geo";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
-import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
+import { MAX_REQUEST_IMAGES, riyadhStamp } from "@/lib/models/askedService";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -74,39 +74,6 @@ type Step = "trade" | "city" | "details" | "phone" | "code" | "name" | "done";
 /** The screens that carry a progress dot. `code` shares the phone step's dot —
  *  it is the same question, still being answered — and `done` is past the end. */
 const DOTS: Step[] = ["trade", "city", "details", "phone"];
-
-/**
- * The document id, and the sort key for every listing of requests.
- *
- * It has to match what `DateTime.now().toString()` writes in Dart —
- * `2026-09-02 18:55:12.123456`, a space rather than the ISO `T`, and six
- * fractional digits. Anything else sorts into the wrong place in a collection
- * ordered lexicographically by this string.
- *
- * Fixed to Riyadh rather than the browser's own zone, which is the one place
- * this deliberately improves on the port. Dart writes device-local time, and a
- * phone in Saudi Arabia *is* Riyadh; a browser is not, and a visitor in London
- * writing their local clock would file a request that sorts three hours into
- * the past and appears stale on a board it just joined.
- */
-function riyadhStamp(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Riyadh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
-  const at = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
-  const micros = String(now.getMilliseconds()).padStart(3, "0") + "000";
-  return (
-    `${at("year")}-${at("month")}-${at("day")} ` +
-    `${at("hour")}:${at("minute")}:${at("second")}.${micros}`
-  );
-}
 
 /** Collapses whitespace so a retyped duplicate compares equal to the original.
  *  Narrower than the app's `normalizeArabic` fold, which is not ported: this
