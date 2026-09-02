@@ -9,11 +9,11 @@
         "default": {
           "projectId": "mokawlon-2c4da",
           "appId": "1:381966654879:android:09aeb354afb1aa41beb1aa",
-          "fileOutput": "android/app/google-services.json"
+          "fileOutput": "mobile-app/android/app/google-services.json"
         }
       },
       "dart": {
-        "lib/firebase_options.dart": {
+        "mobile-app/lib/firebase_options.dart": {
           "projectId": "mokawlon-2c4da",
           "configurations": {
             "android": "1:381966654879:android:09aeb354afb1aa41beb1aa",

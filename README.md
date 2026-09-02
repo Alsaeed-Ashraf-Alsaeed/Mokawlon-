@@ -1,16 +1,35 @@
-# real_state
+# Mokawlon
 
-A new Flutter project.
+Two front ends over one Firebase backend.
 
-## Getting Started
+```
+mobile-app/   the Flutter app — Android and iOS, and the source the web build compiles from
+webapp/       the browser build and its Vercel deployment
+functions/    Cloud Functions
+rules-tests/  security-rules tests, run against the Firestore emulator
+site/         the privacy and support pages served by Firebase Hosting
+tools/        one-off migration and seeding scripts
+```
 
-This project is a starting point for a Flutter application.
+`firebase.json`, `firestore.rules`, `firestore.indexes.json` and `storage.rules`
+sit at the root because they are shared: one Firestore, one set of rules, one
+set of functions, serving both front ends.
 
-A few resources to get you started if this is your first Flutter project:
+## The apps
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+`mobile-app/` is the Flutter project, and it is the whole app — 175 Dart files.
+Run every `flutter` command from inside it:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+cd mobile-app
+flutter pub get
+flutter analyze lib test
+flutter test
+```
+
+`webapp/` is the browser deployment. Flutter compiles the same Dart to the web,
+so the site is a second output of `mobile-app` rather than a separate codebase —
+which is what keeps its behaviour identical to the phone app. It is not building
+yet; `webapp/README.md` records exactly what is in the way.
+
+Agents working in this repo: read `AGENTS.md` first.
