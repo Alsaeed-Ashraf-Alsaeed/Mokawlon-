@@ -1038,3 +1038,390 @@ above it). `title` = `projectSummary.trim()` or
 `BidHistory.of` — priced offers only; `median` is `priced[(length-1) ~/ 2]`
 (**the lower of the two middles**, so every figure shown is a price this contractor
 actually quoted); `isUseful` = `pricedCount >= 2`.
+
+---
+
+## 4. Firestore reads and writes (exact paths, filters, orderBy, limits, cursors)
+
+### 4.1 Every path this area touches
+
+| Path | Written by | Read by |
+|---|---|---|
+| `otp_requests/{digits}` | `requestOtp` (`set merge`), `verifyOtp` (`update`) | `requestOtp`, `verifyOtp` — **denied to every client SDK** |
+| `otp_ip_limits/{base64url(ip).slice(0,200)}` | `checkIpQuota` (transaction, `set merge`) | same |
+| `serverConfig/wathq` | `wathq.loadConfig` self-seed (`set`) | `wathq.loadConfig`. Rules: `allow read, write: if false` (`firestore.rules.next:1123-1125`) |
+| `users/{phone}` | `onVerificationRequestCreated`, `onVerificationRequestDecided`, `onReviewWritten` (all `set merge`), `deleteAccount` (`delete`) | all four, plus `onAskedServiceCreated`'s query |
+| `users/{phone}/notifications/{id}` | `onVerificationRequestCreated` (`add`), `onVerificationRequestDecided` (`create`, deterministic id), `onAskedServiceCreated` (batched `set`), `onReviewWritten` (`create`, deterministic id) | `onNotificationCreated` (the trigger payload) |
+| `users/{phone}/fcmTokens/{tokenId}` | client only (`PushTokensFirestore`) | `tokensFor` — **`allow read: if false` for every client** |
+| `users/{phone}/blocked/{blockedPhone}` | client only | `hasBlocked` |
+| `users/{customerPhone}/hires/{contractorPhone}` | `onApplicationApproved` **only** (`allow write: if false`) | `onApplicationApproved`, the review rule's `hiredTogether()`, the profile |
+| `users/{phone}/reviews/{reviewId}` | client `create`/`update`; `deleteReview` and `deleteAccount` `delete` (`allow delete: if false` for clients) | `onReviewWritten` |
+| `verificationRequests/{contractorPhone}` | client `create`/`update`; both verification triggers `set merge` | both triggers; moderators |
+| `reports/{reportId}` | client `add`; moderators `update` | `onContentReportCreated`; moderators |
+| `chats/{chatId}` | client | `onChatMessageCreated` |
+| `chats/{chatId}/messages/{id}` | client `create` only | `onChatMessageCreated` (the payload) |
+
+### 4.2 Every server-side query, verbatim
+
+| Function | Query | Index needed |
+|---|---|---|
+| `onAskedServiceCreated` | `users.where('wasCustomer','==',false).where('services','array-contains',trade)[.where('location','==',location)].orderBy('date','desc').limit(12)` — up to 5 of these, stopping at 25 recipients | `users(services CONTAINS, location ASC, wasCustomer ASC, date DESC)` and `users(services CONTAINS, wasCustomer ASC, date DESC)` — both declared |
+| `onReviewWritten` (aggregate) | `users/{p}/reviews.where('rate','>=',1).where('rate','<=',5).aggregate({count, average('rate')})` | none (single-field range) |
+| `onReviewWritten` (criteria) | `users/{p}/reviews.orderBy('date','desc').limit(min(200, 500-scanned))`, cursor = `startAfter(lastDoc)`, loop until `scanned >= 500` or `page.size < pageSize` | automatic single-field on `date` |
+| `deleteAccount` (per subcollection) | `<collection>.limit(300)` repeatedly — **no cursor**, because deleted documents cannot come back so "the first 300 again" always advances | none |
+| `deleteAccount` (requests) | `users/{p}/askedServices.select().limit(50)` — `select()` with no fields returns ids only, and an account's requests carry the longest text in the database | none |
+| `deleteAccount` (sweep 1) | `collectionGroup('reviews').where('raterPhone','==',phone)` | **`reviews.raterPhone` COLLECTION_GROUP ASC** (declared under `fieldOverrides`) |
+| `deleteAccount` (sweep 2) | `collectionGroup('hires').where('contractorPhone','==',phone)` | **`hires.contractorPhone` COLLECTION_GROUP ASC** (declared) |
+| `tokensFor` | `users/{phone}/fcmTokens.get()` — the whole collection, unbounded | none |
+
+**The two collection-group indexes must be deployed before `deleteAccount` is.**
+Firestore's automatic single-field indexes are collection-**scoped**, not
+collection-group-scoped; without them each sweep fails `failed-precondition` at
+exactly the point where the account's own data is already destroyed
+(`index.js:2299-2316`).
+
+### 4.3 Client-side queries in this area
+
+| Class | Query | Page size / cursor |
+|---|---|---|
+| `NotificationsFirestore.fetchPage` | `users/{p}/notifications.orderBy('createdAt','desc').limit(20)`, `startAfterDocument(cursor)` | 20; cursor returned to the caller, never cached in a field (two screens sharing one cursor is what made older list queries skip and duplicate pages) |
+| `NotificationsFirestore.watchUnreadCount` | `users/{p}/notifications.where('read','==',false).limit(20).snapshots()` — **deliberately no `orderBy`**, because an equality filter plus an order on another field needs a composite index that has to be created by hand and would fail in production only | 20; `capped` when `docs.length >= 20`, rendered `20+` |
+| `ReviewsFirestore.fetchReviews` | `users/{subject}/reviews.orderBy('date','desc').limit(15)`, `startAfterDocument` | 15 |
+| `AdminFirestore.fetchReports` | `reports[.where('status','==',s)].orderBy('createdAt','desc').limit(30)`, `startAfterDocument` | 30; index `reports(status ASC, createdAt DESC)` declared |
+| `AdminFirestore.fetchVerificationRequests` | `verificationRequests.where('status','==',s).orderBy('submittedAt').limit(100)` | **not paginated** — a moderator triaging needs the whole queue; index `verificationRequests(status ASC, submittedAt ASC)` declared |
+
+### 4.4 Documents the server writes that no model reads
+
+* `otp_requests/{digits}`: `{codeHash: string, expiresAt: number, attempts: number, lastSentAt: number, sendsToday: number, dayStamp: 'YYYY-MM-DD', verified: boolean, verifiedAt?: number}`.
+* `otp_ip_limits/{id}`: `{dayStamp, sentToday, windowStart, sentThisHour, lastSeenAt, ip}` — all numbers except `dayStamp` and `ip`.
+* `serverConfig/wathq`: `{baseUrl, crPath, authHeader, authPrefix, namePaths[], statusPaths[], activeWords[], enabled, note, seededAt}`.
+* `verificationRequests/*.registryDetail` — written, never read by Dart.
+
+---
+
+## 5. Cloud Function calls (name, request shape, response shape, failure handling)
+
+All twelve, in file order. Region `us-central1` for every one.
+
+### 5.1 `requestOtp` — `onRequest`, **`cors: false`**, unauthenticated
+
+Secrets bound: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `APPSENDER_APP_KEY`,
+`APPSENDER_AUTH_KEY`, `OTP_PEPPER`.
+
+**Request** `POST /requestOtp`, `Content-Type: application/json`, `{ "phone": string }`.
+
+**Responses**
+
+| HTTP | Body | Cause |
+|---|---|---|
+| 200 | `{success:true, expiresInSeconds:300}` | code sent |
+| 405 | `{success:false, error:'method_not_allowed'}` | non-POST |
+| 400 | `{success:false, error:'invalid_phone'}` | digits < 8 or > 15 |
+| 429 | `{success:false, error:'cooldown', retryAfterSeconds:number}` | < 60 s since the last successful send |
+| 429 | `{success:false, error:'daily_limit'}` | 10 sends to this number today (UTC) |
+| 429 | `{success:false, error:'ip_daily_limit'}` | 40 sends from this IP today |
+| 429 | `{success:false, error:'ip_hourly_limit'}` | 12 sends from this IP in the last hour |
+| 500 | `{success:false, error:'not_configured', detail:string}` | a secret is empty or `PLACEHOLDER*` |
+| 502 | `{success:false, error:'send_failed', detail:string}` | the gateway refused or was unreachable |
+
+**Client failure handling** — `OtpApi._post` wraps everything in a try/catch and
+returns `errorCode:'network'` on any throw, including a JSON parse failure on a
+non-JSON body (`otp_api.dart:75-77`). Note that `_post` only reports success when
+`statusCode === 200 && payload.success === true`; otherwise it reads
+`payload['error']`, so a 5xx with an HTML body becomes `'network'`.
+
+### 5.2 `verifyOtp` — `onRequest`, **`cors: false`**, unauthenticated
+
+Secret bound: `OTP_PEPPER`.
+
+**Request** `POST /verifyOtp`, `{ "phone": string, "code": string }`.
+
+**Responses**
+
+| HTTP | Body |
+|---|---|
+| 200 | `{success:true, token: string \| null}` |
+| 405 | `{success:false, error:'method_not_allowed'}` |
+| 400 | `{success:false, error:'invalid_request'}` |
+| 400 | `{success:false, error:'no_pending_code'}` |
+| 400 | `{success:false, error:'expired'}` |
+| 429 | `{success:false, error:'too_many_attempts'}` |
+| 400 | `{success:false, error:'wrong_code', attemptsRemaining:number}` |
+
+**Side effects:** `attempts+1` on a wrong code; `{verified:true, verifiedAt, attempts:0}`
+on a correct one; a Firebase custom token minted for uid `'+' + digits` with claim
+`{phone: '+' + digits}`.
+
+**Idempotency:** a correct code **verifies repeatedly** within its 5-minute window
+and mints a fresh token each time. This is deliberate (§9.1).
+
+### 5.3 `onNotificationCreated` — `onDocumentCreated`, `users/{phone}/notifications/{notificationId}`
+
+* **In:** the new notification document.
+* **Out:** zero or more FCM messages; deletes dead token documents.
+* **Guards:** both title and body empty → no-op; `hasBlocked(phone, actorPhone)` → no push, row kept.
+* **Payload:** `notification:{title: title || 'مقاولون', body}`, `data:{type, targetId, targetType, notificationId}` (nulls dropped, everything `String()`ed).
+* **Idempotency:** none of its own. Eventarc is at-least-once, so a redelivery pushes again. The *writers* carry the deterministic ids that prevent duplicate rows in the first place.
+* **Failure:** a whole-batch throw is logged and skipped (tokens are never deleted for it); a per-token failure only deletes the token for the three `DEAD_TOKEN_CODES`.
+
+### 5.4 `onVerificationRequestCreated` — `onDocumentWritten`, `verificationRequests/{contractorPhone}`
+
+Secret bound: `WATHQ_API_KEY` (so `wathq.isConfigured()` can read it).
+
+* **In:** before/after snapshots.
+* **Out:** `users/{phone}` merge (`verificationStatus`, `verificationNote`, `verifiedAt`); request mirror (`status`, `decidedAt`, `note`, `documentScanned`, `documentMatches`, `documentScanNote`, `registryOutcome`, `registryName`, `registryDetail`); one inbox row (auto-id).
+* **Guards:** withdrawn; `before.submittedAt === after.submittedAt` (the loop guard); `status !== 'pending'`; missing user document.
+* **Idempotency:** the `submittedAt` guard makes the mirror write inert. **The inbox row uses `add()`, not a deterministic id** — an Eventarc redelivery of a *genuine* submission would produce a second row and a second push. In practice the `submittedAt` guard only compares before/after within one event, so a true redelivery of the same create event (before = non-existent) re-enters and re-notifies.
+* **Failure:** a Vision throw is caught inside `scanDocument` and reported as `{ok:false}`; a Wathq throw is caught inside `lookupCommercialRegistration` and reported as `UNAVAILABLE`. Neither is ever held against the contractor.
+
+### 5.5 `onVerificationRequestDecided` — `onDocumentWritten`, same path
+
+* **In:** before/after.
+* **Out:** `users/{phone}` merge; one inbox row at the **deterministic id** `verifDecision|{phone}|{decidedAt || status}`, created with `.create()`.
+* **Guards:** withdrawn; `!decidedBy`; `status ∉ {verified, rejected}`; `before.status === status && before.decidedBy === decidedBy`; `decidedBy` not in `MODERATOR_PHONES`.
+* **Idempotency:** full. The user merge is idempotent, and `ALREADY_EXISTS` (code `6`) on the inbox `create` is swallowed.
+
+### 5.6 `onAskedServiceCreated` — `onDocumentCreated`, `users/{phone}/askedServices/{serviceDate}`
+
+* **In:** the new request.
+* **Out:** ≤ 25 inbox rows, in batches of ≤ 500.
+* **Bounds:** `MAX_TRADES_PER_PROJECT = 5`, `PER_TRADE_LIMIT = 12`, `MAX_ANNOUNCE_RECIPIENTS = 25`.
+* **Guards:** no trades → no-op; a per-trade query failure is caught and the other trades still run; a batch commit failure is logged and the remaining batches still run.
+* **Idempotency:** **none.** The rows use `.doc()` auto-ids, so an Eventarc redelivery writes a second set of up to 25 rows and pushes again. Documented risk, not a bug report — it is a create trigger on a document written once.
+* **Why it lives here:** the Flutter app carried this first and it cost the customer up to 5 queries and 25 writes on their own device, against their own connection, before they could put the phone down (`index.js:1136-1150`).
+
+### 5.7 `onChatMessageCreated` — `onDocumentCreated`, `chats/{chatId}/messages/{messageId}`
+
+* **In:** the new message.
+* **Out:** one push to the other participant. **No inbox document.**
+* **Guards:** no `senderPhone`; both `text` and `imageUrl` empty; missing chat; `participants` not an array; no other participant; recipient has blocked the sender.
+* **Idempotency:** none; a redelivery re-pushes.
+
+### 5.8 `onContentReportCreated` — `onDocumentCreated`, `reports/{reportId}`
+
+* **In:** the new report.
+* **Out:** one push per moderator (2 today), in parallel; each wrapped in `.catch(() => 0)`.
+* **Idempotency:** none; a redelivery re-pushes.
+* **Always logs** `{reportId, reportedPhone, kind, reason, delivered}` — `delivered: 0` is the signal that the doorbell is broken and the console is the only route left.
+
+### 5.9 `onReviewWritten` — `onDocumentWritten`, `users/{phone}/reviews/{reviewId}`
+
+* **In:** before/after.
+* **Out:** the four aggregates (+ `ratingUpdatedAt`) on `users/{phone}`, inside a transaction; on a fresh create only, one inbox row at `review|{reviewId}` via `.create()`.
+* **Recomputed in full, never incrementally** — Eventarc is at-least-once, so a replayed event would double-count and a lost one would under-count, and because the reviews are the only copy of the truth and the average is a bare number, **nothing in the system could tell that it had happened**. A full recompute costs one aggregation query and is self-healing (`index.js:1666-1681`).
+* **Idempotency:** full for the aggregates (a recompute is a pure function of the collection) and full for the notification (deterministic id + `create()`).
+* **Failure:** aggregate throws → return, leaving stale-by-one aggregates; criteria scan throws → `criteriaAvg` **omitted** from the merge so a stored value is not erased; the user document vanishing mid-transaction → abort.
+
+### 5.10 `onApplicationApproved` — `onDocumentWritten`, `users/{phone}/askedServices/{serviceDate}/applications/{contractorPhone}`
+
+* **In:** before/after.
+* **Out:** `users/{customer}/hires/{contractor}` — merged on approval, `arrayRemove`d or deleted on withdrawal. Both inside transactions.
+* **Guard:** `wasApproved === isApproved` → no-op. This is what makes a redelivery free.
+* **Idempotency:** full. `arrayUnion`/`arrayRemove` are idempotent, and the display-pointer comparison is monotonic.
+* **Failure:** a request read failure costs only the `projectSummary` label; a transaction failure is logged and the function returns.
+
+### 5.11 `deleteAccount` — `onCall`, authenticated
+
+**Request:** no parameters at all. The uid is the only input, and it *is* the phone
+`verifyOtp` minted — so there is no "delete somebody else's account" parameter to
+get wrong.
+
+**Response:** `{done: boolean, deleted: number}`.
+
+**Errors:** `unauthenticated` / `'sign-in required'`; `internal` / `'purge failed'`;
+`internal` / `'account delete failed'`.
+
+**Resumable:** on `{done:false}` the client calls again (up to 25 rounds, 2-minute
+timeout each). Budget 45 s, page 300, request page 50. The account document is
+deleted **last**, so an interrupted purge is always resumable and never leaves a
+live account whose data has been half removed.
+
+**Cross-path sweep failures return `{done:false}` instead of throwing**, because by
+then the subtree is already gone and a throw would be indistinguishable from
+"nothing was deleted, try again".
+
+### 5.12 `deleteReview` — `onCall`, authenticated, **moderators only**
+
+**Request:** `{ subjectPhone: string, reviewId: string }`.
+**Response:** `{ deleted: true }`.
+
+| Condition | `HttpsError` |
+|---|---|
+| no `request.auth.uid` | `unauthenticated` / `sign-in required` |
+| uid not in `MODERATOR_PHONES` | `permission-denied` / `moderators only` (+ `console.warn('deleteReview: refused')`) |
+| either id missing after trim | `invalid-argument` / `subjectPhone and reviewId are required` |
+| either id contains `/` | `invalid-argument` / `ids may not contain a slash` |
+| the delete throws | `internal` / `delete failed` |
+
+**No Flutter caller exists.** The web app is the first place this can be wired to a
+UI — see §10.
+
+### 5.13 `functions/wathq.js` — the registry module (not itself a function)
+
+Exports `Outcome`, `DISABLED = 'disabled'`, `CONFIG_DOC = 'serverConfig/wathq'`,
+`DEFAULT_CONFIG`, `loadConfig`, `isConfigured`, `lookupCommercialRegistration`, plus
+`foldArabic`, `nameTokens`, `namesAgree`, `looksActive`, `pick`, `describeShape`
+for tests, and the `WATHQ_API_KEY` secret handle.
+
+`DEFAULT_CONFIG` (`wathq.js:70-99`): `baseUrl:'https://api.wathq.sa'`,
+`crPath:'/v5/commercialregistration/info'`, `authHeader:'apiKey'`, `authPrefix:''`,
+`namePaths:['crName','name','entityName','data.crName','data.name','commercialRegistration.name']`,
+`statusPaths:['status.name','status','crStatus','isActive','data.status.name','data.status']`,
+`activeWords:['نشط','قائم','سارية','ساري','active','valid']`, `enabled:true`.
+
+**Read this before trusting it:** the endpoint path and every response field name
+were written **without access to a Wathq account** and have never executed against
+the real service (`wathq.js:12-27`). That is why they are configuration rather than
+code, and why `describeShape()` logs a redacted structural view of the first real
+response so the mapping can be corrected from a log line.
+
+`lookupCommercialRegistration` outcome table:
+
+| Condition | `Outcome` |
+|---|---|
+| `!isConfigured()` | `notConfigured` / `'no API key'` |
+| `settings.enabled === false` | `notConfigured` / `'disabled in config'` |
+| fetch throws (incl. the 8 s abort) | `unavailable` / `err.message` |
+| HTTP 404 | `notFound` / `'registry returned 404'` |
+| any other non-2xx | `unavailable` / `'registry returned {status}'` |
+| body missing or not an object | `unavailable` / `'unparseable response'` |
+| `looksActive(status) === false` | `inactive` |
+| no `registryName` resolvable | `nameMismatch` / `'registry name not found in response'` |
+| `namesAgree(appName, registryName)` | `confirmed` |
+| otherwise | `nameMismatch` |
+
+`looksActive` returns `undefined` for an **absent** status — absent is *unknown*,
+never "inactive", and that distinction is what decides whether a contractor is
+auto-rejected (`wathq.js:294-301`).
+
+`namesAgree(appName, registryName)` (`wathq.js:225-234`): fold both through
+`foldArabic` (the same map as `normalizeArabic`, minus the `ء → ا` entry which
+`FOLD` **does** include — the two lists match), strip everything outside
+`[؀-ۿ\s]`, split on whitespace, drop words of length ≤ 1 and every word
+in `NOISE` (`مؤسسه مؤسسة موسسه شركه شركة مصنع مكتب مجموعه للمقاولات المقاولات
+مقاولات العامه العامة التجاريه التجارية المحدوده المحدودة ذات مسؤوليه مسئوليه
+محدوده وشريكه واولاده ولاولاده فرع الفرعيه`). Agreement requires **every**
+distinctive word of the app name to appear in the registry name **and at least two
+of them** — a single shared common name is not identification.
+
+---
+
+## 6. Validation rules and error states (exact messages, Arabic where the app shows Arabic)
+
+### 6.1 `OtpApiResult.message` — the toast the login and OTP pages show (`otp_api.dart:24-47`)
+
+| `errorCode` | Arabic |
+|---|---|
+| `invalid_phone` | رقم الهاتف غير صحيح |
+| `cooldown` | برجاء الانتظار قليلا قبل طلب كود جديد |
+| `daily_limit` | لقد تجاوزت الحد المسموح لطلب الكود اليوم |
+| `send_failed` | تعذر إرسال الكود عبر واتساب، برجاء المحاولة لاحقا |
+| `expired` | انتهت صلاحية الكود، برجاء طلب كود جديد |
+| `wrong_code` | الكود الذي أدخلته خاطئ |
+| `too_many_attempts` | لقد تجاوزت عدد المحاولات المسموح بها |
+| `no_pending_code` | برجاء طلب كود جديد |
+| `network` | تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت |
+| anything else (incl. `not_configured`, `ip_daily_limit`, `ip_hourly_limit`, `method_not_allowed`, `invalid_request`) | حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى |
+
+**The three IP-limit and not-configured codes have no dedicated copy** — a user
+throttled by IP is told "an unexpected error occurred".
+
+### 6.2 `OtpPage.checkSmsCode` — the OTP screen's own toasts (`otp_page.dart:288-326`)
+
+| Condition | Arabic |
+|---|---|
+| empty input | برجاء إدخال الكود |
+| `OtpResult.wrongCode` | الكود الذي أدخلته خاطئ |
+| `OtpResult.networkError` | تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت والمحاولة مرة أخرى |
+| `OtpResult.serverError` | تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل |
+| `OtpResult.expired` | انتهت صلاحية الكود, برجاء طلب كود جديد |
+| `OtpResult.tooManyAttempts` | تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد |
+| `OtpResult.noPendingCode` | لا يوجد كود فعال, برجاء طلب كود جديد |
+| account creation write failed | تعذر إنشاء الحساب, برجاء المحاولة مرة أخرى |
+
+Resend cooldown (client-side, presentational): `برجاء الانتظار {n} ثانية قبل طلب كود جديد`
+(`auth_cubit.dart:173, 191`).
+
+### 6.3 Verification messages the server writes into `verificationNote`
+
+| Situation | Arabic |
+|---|---|
+| accepted for review | تم استلام طلبك وهو قيد المراجعة |
+| no number entered | لم يتم إدخال رقم الوثيقة |
+| CR not 10 digits | رقم السجل التجاري يتكون من 10 أرقام |
+| freelance number out of 6–20 | رقم الوثيقة غير صحيح |
+| OCR ran and the number is not in the image | رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة. |
+| registry confirmed | تم التحقق من السجل التجاري |
+| registry: no such CR | لا يوجد سجل تجاري بهذا الرقم |
+| registry: CR not active | السجل التجاري غير نشط |
+| registry: name mismatch | السجل التجاري قائم، وطلبك قيد المراجعة اليدوية |
+| moderator approved, no note | تم توثيق حسابك بعد المراجعة |
+| moderator rejected, no note | لم يتم قبول طلب التوثيق بعد المراجعة |
+
+Notification titles: `تم توثيق حسابك` / `لم يتم قبول طلب التوثيق` / `تم استلام طلب التوثيق`.
+
+### 6.4 Other server-composed copy
+
+| Where | Arabic |
+|---|---|
+| matched-project title | مشروع جديد يناسب تخصصك |
+| matched-project body | `تم نشر مشروع "{trade}"[ في {location}][ بميزانية حتى {n,nnn ريال}]. قدّم عرضك الآن` |
+| new-review title | تقييم جديد |
+| new-review body | `{raterName} قام بتقييمك بـ {rate.toFixed(1)} من 5` |
+| rater with no name | أحد المستخدمين |
+| customer with no name (`onAskedServiceCreated`, logged only) | أحد العملاء |
+| report push title | بلاغ جديد |
+| chat push, photo with no caption | 📷 صورة |
+| chat push, unknown sender name | رسالة جديدة |
+| push title fallback | مقاولون |
+| OTP WhatsApp body (Appsenders) | `رمز التحقق الخاص بك في مقاولون هو: {code}\nينتهي خلال 5 دقائق. لا تشاركه مع أحد.` |
+| `serverConfig/wathq` seed note | إعدادات واثق. المفتاح نفسه في Secret Manager وليس هنا. |
+
+### 6.5 Account deletion (`profile_page.dart:861-890`)
+
+* Dialog title `حذف الحساب`, message `هل أنت متأكد من حذف حسابك نهائيا ؟ سيتم حذف بياناتك وخدماتك ومشاريعك ولا يمكن التراجع عن هذه الخطوة.`, confirm `حذف الحساب`.
+* Any throw → `تعذر حذف الحساب, برجاء المحاولة مرة أخرى`.
+
+### 6.6 Numeric limits enforced in three places (model / rules / function)
+
+| Limit | Value | Model | Rules | Function |
+|---|---|---|---|---|
+| review body | 400 | `kMaxReviewBodyChars` | `isString('body',400)` | — |
+| review reply | 300 | `kMaxReviewReplyChars` | `reply.size() <= 300` | — |
+| review rate | 1–5 | `clamp(1,5)` on criteria | `rate >= 1 && rate <= 5` | `RATE_MIN`/`RATE_MAX` |
+| criteria map | ≤ 8 keys | 4 known keys | `criteria.size() <= 8` | 4-key whitelist |
+| quote price | 0–100 000 000 | `kMaxQuotePrice` | — | — |
+| quote duration / validity | 0–3650 | `kMaxQuoteDurationDays` | — | — |
+| budget bound | 0–100 000 000 | `_budget` | — | — |
+| request images | 6 | `kMaxRequestImages` | enforced | — |
+| ad images | 4 | `kMaxAdImages` | enforced | — |
+| ad title / details / price | 80 / 1500 / 40 | `_Limits` | `isString(...)` | — |
+| stage note | 280 | `ProjectStage.maxNoteLength` | mirrored | — |
+| ideabook items / books / title / note | 60 / 20 / 60 / 200 | constants | — | — |
+| chat message text / imageUrl | 4000 / 2048 | — | `isString` | — |
+| report details / summary / contentId | 500 / 1000 / 200 | — | `isString` | — |
+| CR digits | exactly 10 | `crLength` | — | `CR_DIGITS` |
+| freelance digits | 6–20 | constants | — | `FREELANCE_MIN`/`MAX` |
+| `quoteResponses` / `quoteResponseMinutes` | 0–1 000 000 / 0–20 160 000 000 | — | `respondsStatsBounded()` | — |
+
+---
+
+## 7. Animations and transitions
+
+**Not applicable** — this area is server code and plain data classes; it contains
+no widgets, no curves and no durations in the animation sense. The only
+time-valued constants that reach a user are these, and the web app must honour
+them:
+
+| Constant | Value | Effect the user sees |
+|---|---|---|
+| `CODE_TTL_MS` | 300 000 ms (5 min) | the OTP is valid for five minutes; `expiresInSeconds: 300` comes back on the send |
+| `RESEND_COOLDOWN_MS` / `OtpChallenge.resendCooldown` | 60 000 ms | the resend button counts down 60 s; the count is `ceil(remaining_ms / 1000)` so it shows 60 → 1, never 0 |
+| `MAX_VERIFY_ATTEMPTS` | 5 | five wrong codes burn the code |
+| `MAX_SENDS_PER_DAY` | 10 per number per UTC day | |
+| `MAX_SENDS_PER_IP_PER_DAY` / `_HOUR` | 40 / 12 | |
+| `TIMEOUT_MS` (Wathq) | 8 000 ms | a hung registry cannot hold a function open |
+| `PURGE_TIME_BUDGET_MS` | 45 000 ms | the deletion spinner may run several rounds; each round is at most ~45 s plus overhead |
+| `HttpsCallableOptions(timeout:)` | 2 minutes | per `deleteAccount` round |
+| `http` timeout on the OTP posts | 30 s | after which the toast is `تعذر الاتصال بالخادم…` |
+| `kSponsoredAdDurationDays` | 30 days | an approved ad leaves the strip |

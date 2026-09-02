@@ -14,10 +14,40 @@ const nextConfig: NextConfig = {
   },
 
   async headers() {
+    /**
+     * Content Security Policy.
+     *
+     * The rules bound the *length* of `imageUrl`, `imagesUrl`, `images[]` and
+     * `publisherImageUrl` and check nothing else, so every one of them is an
+     * attacker-controlled URL that ends up in an `<img src>`. `safeImageUrl`
+     * checks each one at the point of use; this is the backstop that catches
+     * anything added later that forgets to.
+     *
+     * `'unsafe-inline'` on style-src is unavoidable while React ships inline
+     * styles. It is deliberately NOT granted to script-src.
+     */
+    const csp = [
+      "default-src 'self'",
+      // Next injects inline bootstrap scripts; 'unsafe-eval' is dev-only.
+      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app",
+      "font-src 'self' data:",
+      // Firestore listeners, Cloud Functions, Firebase Auth, Storage uploads.
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com",
+      "frame-src 'self' https://*.firebaseapp.com",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+      "upgrade-insecure-requests",
+    ].join("; ");
+
     return [
       {
         source: "/:path*",
         headers: [
+          { key: "Content-Security-Policy", value: csp },
           // The site is same-origin throughout and embeds nothing, so the
           // strictest framing policy is also the free one. Blocks clickjacking.
           { key: "X-Frame-Options", value: "DENY" },

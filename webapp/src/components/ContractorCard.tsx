@@ -9,6 +9,7 @@ import {
   type UserModel,
 } from "@/lib/models/user";
 import { asNum } from "@/lib/models/parse";
+import { safeImageUrl } from "@/lib/safe";
 
 /**
  * One contractor in a list, matching `lib/ui/widgets/contractor_card.dart`.
@@ -35,7 +36,7 @@ export function ContractorCard({
         className="card flex gap-3 p-3 transition-shadow duration-fast hover:shadow-md focus-visible:shadow-md"
       >
         <Image
-          src={worker.imageUrl || "/brand/default.png"}
+          src={safeImageUrl(worker.imageUrl)}
           alt=""
           width={72}
           height={72}

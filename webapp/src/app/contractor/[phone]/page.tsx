@@ -12,6 +12,7 @@ import {
   VERIFICATION_LABEL,
 } from "@/lib/models/user";
 import { asNum } from "@/lib/models/parse";
+import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 
 /**
  * A contractor's public profile — the page this whole rebuild exists for.
@@ -97,12 +98,12 @@ export default async function ContractorPage({ params }: Params) {
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
 
       <header className="card rise-in flex gap-4 p-4">
         <Image
-          src={worker.imageUrl || "/brand/default.png"}
+          src={safeImageUrl(worker.imageUrl)}
           alt={worker.name ? `صورة ${worker.name}` : "صورة المقاول"}
           width={96}
           height={96}

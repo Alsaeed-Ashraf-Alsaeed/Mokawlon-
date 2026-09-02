@@ -38,11 +38,11 @@ control.
 
 The three collections where the deployed file *does* check identity:
 
-1. `sponsoredAds` — full owner/moderator model (`firestore.rules:679-807`).
+1. `sponsoredAds` — full owner/moderator model (`firestore.rules:681-755`).
 2. `verificationRequests` — read is moderator-only; the moderator verdict
-   branch is identity-checked (`firestore.rules:824-869`).
+   branch is identity-checked (`firestore.rules:805-842`).
 3. `reports` — read is moderator-only; the resolve branch is identity-checked
-   (`firestore.rules:871-899`).
+   (`firestore.rules:845-874`).
 
 Everything else — user profiles, projects, offers, goods, chats, notifications,
 payment plans, block lists, device tokens — is `allow read: if true` and
@@ -145,7 +145,7 @@ the write from landing, so this is a client-side obligation, not a rule.
 7. **`AuthCubit.verifyCode` now FAILS THE LOGIN when no session comes back**
    (`auth_cubit.dart:126-131` → returns `OtpResult.networkError`). This is the
    change that lets `firestore.rules` use `isOwner()` on `sponsoredAds` at all
-   (`firestore.rules:44-53`).
+   (`firestore.rules:37-54`).
 8. `Session.phone` is `FirebaseAuth.instance.currentUser?.uid` — **the same
    value a rule sees as `request.auth.uid`** (`session.dart:41`).
 
@@ -170,8 +170,8 @@ There is no journey. Moderators are **two hardcoded phone numbers**, in
 | Location | Value |
 |---|---|
 | `mobile-app/lib/data.dart:531-534` `Moderators.phones` | `['+966559020008', '+966539783865']` |
-| `firestore.rules:68-69` `isModerator()` | same two, against `request.auth.uid` |
-| `firestore.rules.next:126-128` `isModerator()` | same two |
+| `firestore.rules:68-70` `isModerator()` | same two, against `request.auth.uid` |
+| `firestore.rules.next:129-131` `isModerator()` | same two |
 | `functions/index.js:73` `MODERATOR_PHONES` | same two |
 | `storage.rules:63` (inline, not a function) | same two |
 
@@ -191,9 +191,9 @@ open questions.
    `reportedPhone`, `kind`, `reason`, `details`, `contentId`, `contentSummary`,
    `createdAt` (**ISO-8601 string**, not a Timestamp), `status: 'pending'`.
 3. **Deployed rules accept it from anyone** including a guest
-   (`firestore.rules:876-885`). `reporterPhone` is documented as *"Empty for a
+   (`firestore.rules:850-862`). `reporterPhone` is documented as *"Empty for a
    guest — guests can browse, so they can report"* (`content_report_model.dart:175`).
-4. **`.next` requires `signedIn()`** (`firestore.rules.next:1055`). **A guest
+4. **`.next` requires `signedIn()`** (`firestore.rules.next:1058`). **A guest
    can no longer file a report after the cutover.** This is a real behavioural
    regression the migration doc does not list — see §9.
 5. `onContentReportCreated` (`functions/index.js:1404`) pushes an inbox row to
@@ -215,7 +215,7 @@ open questions.
 3. `AdminFirestore.resolveReport` (`admin_firestore.dart:63-78`) writes exactly
    four keys: `status` (`.name`), `resolvedBy: Session.phone`,
    `resolvedAt: DateTime.now().toString()`, `resolutionNote: note.trim()`.
-4. The rule (`firestore.rules:889-898`) demands:
+4. The rule (`firestore.rules:864-873`) demands:
    - `isModerator()`
    - `status in ['pending','resolved','dismissed']` — reopening is legal
    - **`resolvedBy == request.auth.uid`** — the verdict is self-signed;
@@ -237,7 +237,7 @@ open questions.
 3. `verificationRequests/{contractorPhone}` is written with exactly
    `{contractorPhone, contractorName, document, documentNumber, submittedAt,
    documentPath, status:'pending'}` (`verification.dart:182-192`).
-4. Deployed create/update rule (`firestore.rules:826-840`):
+4. Deployed create/update rule (`firestore.rules:810-828`):
    `sizeOk()`, `looksLikePhone(contractorPhone)` (the **id**),
    `data.contractorPhone == contractorPhone`,
    `isString('contractorName',120)`, `isString('documentNumber',40)`,
@@ -245,7 +245,7 @@ open questions.
    `document in ['commercialRegistration','freelanceCertificate']`,
    **`status == 'pending'`** — a client may only ever *ask*.
    Deployed rules do **not** check who submits. `.next` adds
-   `isOwner(contractorPhone)` (`firestore.rules.next:1019`,
+   `isOwner(contractorPhone)` (`firestore.rules.next:1018`,
    `auth-rules.test.js:154-166`).
 5. `onVerificationRequestCreated` (`functions/index.js:870`) decides format,
    optionally calls Wathq, and writes `verificationStatus` on the **user**
@@ -256,7 +256,7 @@ open questions.
 7. `AdminFirestore.decideVerification` (`admin_firestore.dart:113-130`) writes
    `status` (`verified`|`rejected`), `decidedBy: Session.phone`, `decidedAt`,
    and `note` **only when non-empty**.
-8. Rule (`firestore.rules:846-859`): `isModerator()`,
+8. Rule (`firestore.rules:831-841`): `isModerator()`,
    `status in ['verified','rejected']`,
    **`decidedBy == request.auth.uid`**, `isString('note',500)`,
    `affectedKeys().hasOnly(['status','decidedBy','decidedAt','note'])`.
@@ -275,8 +275,8 @@ open questions.
 ### Journey 7 — Sponsored ad, the one fully-modelled authorisation flow
 
 The only collection where the **deployed** rules express a real three-party
-model. `firestore.rules:679-807`, and the identical block at
-`firestore.rules.next:923-1044`.
+model. `firestore.rules:681-755`, and the identical block at
+`firestore.rules.next:923-988`.
 
 1. **Author publishes.** `SponsoredAdsFirestore.publish` forces
    `data['status'] = 'pending'` regardless of the model
@@ -317,23 +317,23 @@ Failure toasts (`sponsored_admin_page.dart:98,125,146`):
 
 `firestore.rules` has **no `reviews` block**. `users/{phone}/reviews/{id}`
 therefore falls through to `match /{document=**} { allow read, write: if false; }`
-(`firestore.rules:922-924`) and is **denied in both directions today**. This is
+(`firestore.rules:925-927`) and is **denied in both directions today**. This is
 the single largest behavioural gap between the two files.
 
-Under `.next` (`firestore.rules.next:456-527`):
+Under `.next` (`firestore.rules.next:476-528`):
 
 1. Document id is `` `${raterPhone}|${projectDate}` ``
    (`reviews_firestore.dart:61-66`, mirrored by `reviewIdIsMine` at
-   `firestore.rules.next:220-223`). The rule **rebuilds** the id from
+   `firestore.rules.next:226-229`). The rule **rebuilds** the id from
    `request.auth.uid + '|' + request.resource.data.projectDate` and compares —
    no `split()` anywhere in the file.
-2. `projectDateOk()` (`firestore.rules.next:227-232`) refuses a `/` in
+2. `projectDateOk()` (`firestore.rules.next:234-240`) refuses a `/` in
    `projectDate`, because the id is concatenated into a path.
 3. `hiredTogether(subject)` does up to **two `get()`s**:
    `users/{uid}/hires/{subject}` then `users/{subject}/hires/{uid}`
-   (`firestore.rules.next:257-260`). `hireCovers` requires
+   (`firestore.rules.next:271-274`). `hireCovers` requires
    `hire.data.serviceDates is list && projectDate in hire.data.serviceDates`
-   (`firestore.rules.next:249-253`). A missing document reads as `null` → fails
+   (`firestore.rules.next:256-261`). A missing document reads as `null` → fails
    closed.
 4. Create also demands: `request.auth.uid != phone` (no self-review),
    `raterPhone == request.auth.uid`, `subjectPhone == phone`,
@@ -387,26 +387,26 @@ whenever a session is stale (`reviews_firestore.dart:35-39`).
 |---|---|---|
 | `signedIn()` | :56-58 | `request.auth != null` |
 | `isOwner(phone)` | :60-62 | `signedIn() && request.auth.uid == phone` |
-| `isModerator()` | :67-70 | `signedIn() && uid in [two literals]` |
-| `sizeOk()` | :72-74 | `request.resource.data.size() < 60` **top-level keys**, not bytes |
-| `isString(f,max)` | :76-81 | **optional**: absent passes; else `is string && size() <= max` |
-| `looksLikePhone(v)` | :83-85 | `v.matches('^\\+[0-9]{6,15}$')` |
-| `isNumberInRange(f,min,max)` | :89-95 | optional; inclusive both ends |
+| `isModerator()` | :68-70 | `signedIn() && uid in [two literals]` |
+| `sizeOk()` | :73-75 | `request.resource.data.size() < 60` **top-level keys**, not bytes |
+| `isString(f,max)` | :77-81 | **optional**: absent passes; else `is string && size() <= max` |
+| `looksLikePhone(v)` | :84-86 | `v.matches('^\\+[0-9]{6,15}$')` |
+| `isNumberInRange(f,min,max)` | :90-95 | optional; inclusive both ends |
 | `isOneOf(f,allowed)` | :98-101 | optional; **an explicit `null` FAILS** |
 | `isStringOrNull(f,max)` | :105-111 | optional; explicit `null` passes |
 | `isOneOfOrNull(f,allowed)` | :118-122 | optional; explicit `null` passes |
 | `isPhoneOrNull(f)` | :125-129 | optional; explicit `null` passes |
 | `isServerTime(f)` | :140-143 | **required**: `f in data && data[f] == request.time` |
-| `serverOwnedOnCreate(f,init)` | :157-160 | absent **or** exactly `init`. **An explicit `null` fails.** |
-| `serverOwnedOnUpdate(f)` | :162-167 | absent-both, or present-both-and-equal. Compares the **post-write** document, so a merge passes untouched and only a non-merging `set()` that drops the field is refused. |
-| `isBool(f)` | :171-174 | optional |
-| `respondsStatsBounded()` | :180-183 | `quoteResponses ∈ [0, 1_000_000]`, `quoteResponseMinutes ∈ [0, 20_160_000_000]` |
+| `serverOwnedOnCreate(f,init)` | :156-159 | absent **or** exactly `init`. **An explicit `null` fails.** |
+| `serverOwnedOnUpdate(f)` | :161-166 | absent-both, or present-both-and-equal. Compares the **post-write** document, so a merge passes untouched and only a non-merging `set()` that drops the field is refused. |
+| `isBool(f)` | :170-173 | optional |
+| `respondsStatsBounded()` | :178-181 | `quoteResponses ∈ [0, 1_000_000]`, `quoteResponseMinutes ∈ [0, 20_160_000_000]` |
 | `assessmentsNeverShrink()` | :197-213 | unchanged, **or** a list `size() <= 2000` that grows by at most 1 |
-| `isBoundedList(f,max)` | :220-225 | optional; **size only — rules cannot inspect elements** |
-| `counterMovesForward(f)` | :230-237 | absent either side passes; else `is int && new >= old && new <= old + 1` |
+| `isBoundedList(f,max)` | :222-226 | optional; **size only — rules cannot inspect elements** |
+| `counterMovesForward(f)` | :231-237 | absent either side passes; else `is int && new >= old && new <= old + 1` |
 
 `.next` adds `reviewIdIsMine`, `projectDateOk`, `hireCovers`, `hiredTogether`
-(`firestore.rules.next:220-260`) and drops nothing.
+(`firestore.rules.next:226-275`) and drops nothing.
 
 ### 3.4 Server-owned field inventory
 
@@ -415,14 +415,14 @@ bypasses rules and is the only writer.
 
 | Document | Field | Locked by | Written by |
 |---|---|---|---|
-| `users/{p}` | `verificationStatus` | `serverOwnedOnCreate(…,'unverified')` + `serverOwnedOnUpdate` (`firestore.rules:288,308`) | `onVerificationRequestCreated`, `onVerificationRequestDecided` |
+| `users/{p}` | `verificationStatus` | `serverOwnedOnCreate(…,'unverified')` + `serverOwnedOnUpdate` (`firestore.rules:295-297,308`) | `onVerificationRequestCreated`, `onVerificationRequestDecided` |
 | `users/{p}` | `verifiedAt` | same, initial `''` | same |
 | `users/{p}` | `verificationNote` | same, initial `''` | same |
-| `users/{p}` | `commulativeRating`, `ratingCount`, `ratingScore`, `criteriaAvg`, `ratingUpdatedAt` | **`.next` ONLY** (`firestore.rules.next:339-343, 366-377`) | `onReviewWritten` |
+| `users/{p}` | `commulativeRating`, `ratingCount`, `ratingScore`, `criteriaAvg`, `ratingUpdatedAt` | **`.next` ONLY** (`firestore.rules.next:340-346, 366-377`) | `onReviewWritten` |
 | `users/{p}` | `assessments`, `comments` | **`.next` ONLY** — frozen, not deleted (`firestore.rules.next:385-386`) | migration tooling |
-| `users/{p}/hires/*` | whole document | **`.next` ONLY** (`allow write: if false`, `firestore.rules.next:455`) | `onApplicationApproved` |
-| `sponsoredAds/*` | `publisherPhone`, `date` | `serverOwnedOnUpdate` (`firestore.rules:781-782`) | nobody may move them |
-| `sponsoredAds/*` | `views`, `reviewNote`, `reviewedAt`, `reviewedBy` | absent-on-create (`firestore.rules:772-775`) | admin branch / increment |
+| `users/{p}/hires/*` | whole document | **`.next` ONLY** (`allow write: if false`, `firestore.rules.next:458`) | `onApplicationApproved` |
+| `sponsoredAds/*` | `publisherPhone`, `date` | `serverOwnedOnUpdate` (`firestore.rules:726-727`) | nobody may move them |
+| `sponsoredAds/*` | `views`, `reviewNote`, `reviewedAt`, `reviewedBy` | absent-on-create (`firestore.rules:703-707`) | admin branch / increment |
 
 `verification.test.js` is the suite that pins all of the `verificationStatus`
 locks (`:62-161`), including the subtle one: **a full `set()` that drops the
@@ -446,9 +446,9 @@ recursive-wildcard blocks exist purely to make three screens work:
 
 | Path | Read | Write | Why |
 |---|---|---|---|
-| `/{path=**}/askedServices/{serviceDate}` | **A** | ✗ | home feed `collectionGroup('askedServices')` (`firestore.rules:245-247`) |
-| `/{path=**}/goods/{goodDate}` | **A** | ✗ | materials marketplace (`firestore.rules:249-251`) |
-| `/{path=**}/applications/{contractorPhone}` | **A** | ✗ | «عروضي» filtered on `contractorPhone` (`firestore.rules:262-264`) |
+| `/{path=**}/askedServices/{serviceDate}` | **A** | ✗ | home feed `collectionGroup('askedServices')` (`firestore.rules:257-259`) |
+| `/{path=**}/goods/{goodDate}` | **A** | ✗ | materials marketplace (`firestore.rules:261-263`) |
+| `/{path=**}/applications/{contractorPhone}` | **A** | ✗ | «عروضي» filtered on `contractorPhone` (`firestore.rules:275-277`) |
 
 `rules.test.js:361-373` calls the third *"THE ONE THAT SILENTLY EMPTIES A
 SCREEN"*. Dropping any of these makes the corresponding screen render empty for
@@ -461,7 +461,7 @@ Index required for «عروضي»: `applications` COLLECTION_GROUP
 
 | Op | Deployed | `.next` | Conditions (deployed) |
 |---|---|---|---|
-| read | **A** | **A** | unconditional (`firestore.rules:270`) |
+| read | **A** | **A** | unconditional (`firestore.rules:284`) |
 | create | **A** | **O(phone)** | `sizeOk()`, `looksLikePhone(phone)`, `data.phone == phone`, `serverOwnedOnCreate` × 3, `isBool('isAvailable')`, `isString('name',120)`, `('location',60)`, `('imageUrl',800)`, `('aboutMe',2000)`, `respondsStatsBounded()` |
 | update | **A** | **O(phone)** ∪ jobsDone-branch | `sizeOk()`, **`data.phone == resource.data.phone`**, `serverOwnedOnUpdate` × 3, same string/bool caps, `respondsStatsBounded()`, `assessmentsNeverShrink()` |
 | delete | **A** | **O(phone)** | unconditional today (`firestore.rules:320`) |
@@ -469,14 +469,14 @@ Index required for «عروضي»: `applications` COLLECTION_GROUP
 `.next` create additionally pins the reputation to zero:
 `serverOwnedOnCreate('commulativeRating', 0)`, `('ratingCount', 0)`,
 `('ratingScore', 0)`, `('criteriaAvg', {})`, `('ratingUpdatedAt', '')`,
-`('assessments', [])`, `('comments', [])` (`firestore.rules.next:339-346`).
+`('assessments', [])`, `('comments', [])` (`firestore.rules.next:340-346`).
 **These deny an explicit `null`**, and `UserModel.toJson` sends
 `commulativeRating: null` today — so the key must leave `toJson` before `.next`
 lands (`reviews.test.js:151-158`).
 
 `.next`'s second update branch exists solely for `recordCompletedJob`, which
 writes the **contractor's** document from the **customer's** session
-(`firestore.rules.next:389-419`): `signedIn()`, `sizeOk()`,
+(`firestore.rules.next:387-419`): `signedIn()`, `sizeOk()`,
 `affectedKeys().hasOnly(['jobsDone'])`, `jobsDone is list`, `size() <= 2000`,
 and either (absent before **and** exactly 1 now) or
 (`hasAll(old) && size() == old.size() + 1`). The absent-field arm is not
@@ -499,9 +499,9 @@ Queries the directory runs (all `A`): `where('wasCustomer','==',false)` +
 Deployed conditions: `sizeOk()`, `looksLikePhone(contractorPhone)` (the id),
 `data.contractorPhone == contractorPhone`, `isString('serviceDate',40)`,
 `('contractorName',120)`, `('projectSummary',400)`, `('hiredAt',40)`
-(`firestore.rules:335-343`).
+(`firestore.rules:336-343`).
 
-**Why `.next` forbids all client writes** (`firestore.rules.next:440-450`): a
+**Why `.next` forbids all client writes** (`firestore.rules.next:437-455`): a
 hire record is what entitles somebody to write a review. Under `isOwner(phone)`
 the customer owns this subtree, so a client-written hire would be *"a customer
 forging their own entitlement to review anyone in the directory, unlimited
@@ -511,7 +511,7 @@ times, by inventing project dates."* `onApplicationApproved` writes it instead.
 cannot; and **not even the customer who owns the subtree may write one**.
 
 Note `serviceDates` is a **list**, and that is load-bearing
-(`firestore.rules.next:236-245`): a customer who hires the same contractor
+(`firestore.rules.next:243-254`): a customer who hires the same contractor
 twice must be able to review both jobs. `serviceDate` (singular) is the display
 pointer, only ever advanced (`functions/index.js:2018-2032`).
 
@@ -526,7 +526,7 @@ pointer, only ever advanced (`functions/index.js:2018-2032`).
 
 A web client built against the **live** database must therefore read reviews
 from the legacy `assessments` / `comments` arrays on `users/{phone}`, not from
-this subcollection. `assessmentsNeverShrink()` (`firestore.rules:197-213`) is
+this subcollection. `assessmentsNeverShrink()` (`firestore.rules:195-213`) is
 the only protection those arrays have: they may not shrink, may not exceed
 2000, and may grow by at most 1 per write. That stops mass deletion and bulk
 insertion; it does **not** stop a rewrite that preserves the length.
@@ -541,7 +541,7 @@ insertion; it does **not** stop a rewrite that preserves the length.
 
 `saved` keys by the contractor's bare phone so saving twice is idempotent;
 `savedGoods` and `savedRequests` key by `'{ownerPhone}|{date}'` and therefore
-**cannot** use `looksLikePhone` on the id (`firestore.rules:354-374`,
+**cannot** use `looksLikePhone` on the id (`firestore.rules:352-374`,
 `rules.test.js:136-150`).
 
 ### 4.6 `users/{phone}/ideabooks/{bookId}`
@@ -568,13 +568,13 @@ Conditions both files: `sizeOk()`, `isString('title',60)`,
 | update | **A** | **S** + `(isOwner(phone) \|\| affectedKeys ⊆ {applicationsCount, views})` |
 | delete | **A** | **`isOwner(phone) \|\| isModerator()`** |
 
-**Create** conditions (`firestore.rules:432-443`): `sizeOk()`,
+**Create** conditions (`firestore.rules:438-448`): `sizeOk()`,
 `isString('serviceDetails',4000)`, `('customerName',120)`, `('location',60)`,
 `isBool('isUrgent')`, `isString('locationUrl',500)`,
 `isBoundedList('services',5)`, `('images',6)`, `('inspirationImages',6)`,
 `isNumberInRange('budgetMin',0,100000000)`, `('budgetMax',0,100000000)`.
 
-**Update** conditions (`firestore.rules:449-459`): the same **minus
+**Update** conditions (`firestore.rules:454-465`): the same **minus
 `customerName` and `location`** (deliberate: they are not editable), plus
 `counterMovesForward('applicationsCount')` and `counterMovesForward('views')`.
 
@@ -584,7 +584,7 @@ Caps that must not drift: `services` = 5 (picker), `images` /
 
 `locationUrl` is validated only for length. **The client refuses any
 `locationUrl` that is not a known maps host before rendering it** —
-`AskedService.mapsUrlOrEmpty` (`firestore.rules:426-431`). **A web client must
+`AskedService.mapsUrlOrEmpty` (`firestore.rules:430-437`). **A web client must
 reimplement this allowlist**: the field is writable by anyone and the value is a
 link other people's browsers are offered to open.
 
@@ -593,7 +593,7 @@ Why `.next`'s update degrades to `signedIn()` for the counter branch:
 `applicationsCount` increment in **one atomic `WriteBatch`**
 (`users_firestore.dart:851-866`). A batch is all-or-nothing, so an owner-only
 rule on the parent does not merely drop the counter — **no contractor could
-file an offer at all** (`firestore.rules.next:637-646`,
+file an offer at all** (`firestore.rules.next:631-646`,
 `reviews.test.js:298-312`).
 
 `counterMovesForward` was verified against a real `FieldValue.increment(1)` —
@@ -611,7 +611,7 @@ moves 3 → 4 (`counters-and-paths.test.js:70-87`). Refused: `increment(50)`,
 | update | **A** | same pair, **plus a status gate** |
 | delete | **A** | **`isOwner(contractorPhone) \|\| isOwner(phone)`** |
 
-Shared shape (`firestore.rules:483-499`): `sizeOk()`,
+Shared shape (`firestore.rules:490-506`): `sizeOk()`,
 `looksLikePhone(contractorPhone)` (the id), `isString('message',1000)`,
 `isString('contractorName',120)`,
 `isNumberInRange('price',0,100000000)`,
@@ -621,10 +621,10 @@ Shared shape (`firestore.rules:483-499`): `sizeOk()`,
 `isString('visitAt',40)`, `isString('visitProposedBy',20)`,
 `isOneOf('visitStatus',['none','proposed','confirmed','declined'])`,
 and **`status in ['pending','approved','rejected','withdrawn']` — required, not
-optional** (`firestore.rules:497-499`).
+optional** (`firestore.rules:504-506`).
 
 **`.next` splits create from update, and that split is the integrity of the
-whole review gate** (`firestore.rules.next:678-687`): create pins
+whole review gate** (`firestore.rules.next:683-694`): create pins
 `status == 'pending'`; update allows the four states but adds
 ```
 isOwner(phone)
@@ -640,7 +640,7 @@ manufacture a hire record and therefore a forged review
 The `!= 'approved'` clause is not decoration: `applyToAskedService` re-files
 with a merging `set` carrying `status:'pending'`, so a flat "status may not
 change" rule would deny a contractor re-quoting after a rejection
-(`firestore.rules.next:735-740`). The client mirrors this by stripping
+(`firestore.rules.next:735-742`). The client mirrors this by stripping
 `status`, `visitAt`, `visitStatus`, `visitProposedBy` from a re-file over an
 approved offer (`users_firestore.dart:837-847`).
 
@@ -654,18 +654,18 @@ approved offer (`users_firestore.dart:837-847`).
 
 Conditions both files: `sizeOk()`, **`planId == 'agreement'`** (a fixed id),
 `stages is list`, `stages.size() <= 30`, `isString('contractorPhone',20)`,
-`isString('contractorName',120)` (`firestore.rules:531-536`).
+`isString('contractorName',120)` (`firestore.rules:533-538`).
 
 Neither file can check the pair: *"the contractor is not named anywhere in this
 path — so the pair cannot be checked without a `get()` on the parent, a billed
 read on every plan write. Requiring a session is the floor"*
-(`firestore.rules.next:769-772`). **Any signed-in user can rewrite any project's
+(`firestore.rules.next:768-772`). **Any signed-in user can rewrite any project's
 payment plan under `.next`, and any anonymous caller can today.** The protection
 is social: both parties read the same document.
 
 Per-stage `note` cannot be bounded by rules (no list introspection); the cap
 that holds is `ProjectStage.fromJson`, which **truncates on read**
-(`firestore.rules:524-527`). **A web client must apply the same truncation.**
+(`firestore.rules:525-529`). **A web client must apply the same truncation.**
 
 Error copy: `'لا تملك صلاحية هذا الإجراء'` on `permission-denied`
 (`project_plan_cubit.dart:145-146`).
@@ -680,7 +680,7 @@ Error copy: `'لا تملك صلاحية هذا الإجراء'` on `permission-
 
 Conditions: `sizeOk()`, `isString('name',200)`, `('comment',4000)`,
 `('price',40)`, `('location',60)`, `('imagesUrl',800)`, `isBool('isAvailable')`
-(`firestore.rules:545-553`).
+(`firestore.rules:548-556`).
 
 `isAvailable` typing is the bug the suite caught: it *"was validated on neither
 create nor update … Anyone could have stored `isAvailable: "sold"` on any
@@ -695,7 +695,7 @@ account"* (`rules-tests/README.md:90-94`).
 | update | **A** | **O(phone)** |
 | delete | **A** | **O(phone)** |
 
-Create conditions, **identical in both files** (`firestore.rules:576-608`):
+Create conditions, **identical in both files** (`firestore.rules:585-608`):
 - `sizeOk()`, `isString('title',200)`, `isString('body',1000)`
 - **`isServerTime('createdAt')`** — required, and must equal `request.time`.
   A string `createdAt` is refused because Firestore orders **across types
@@ -715,7 +715,7 @@ Create conditions, **identical in both files** (`firestore.rules:576-608`):
 
 The `*OrNull` variants exist because **the Dart models serialise absent
 optionals as explicit `null` rather than omitting the key**
-(`firestore.rules:114-117`). A plain `isOneOf` would reject every notification
+(`firestore.rules:112-117`). A plain `isOneOf` would reject every notification
 that legitimately has no deep link.
 
 `targetId` for a request is `` `${ownerPhone}/${date}` `` and is split with
@@ -723,7 +723,7 @@ that legitimately has no deep link.
 `'لم يعد هذا العنصر متاحا'` (`fanout.test.js:164-184`).
 
 **The deployed read rule is the most uncomfortable in the file
-(`firestore.rules:562-566`): anyone who knows a phone number can read that
+(`firestore.rules:560-567`): anyone who knows a phone number can read that
 user's entire inbox.** `.next` does not fix it either — only the writes.
 
 Inbox queries: `orderBy('createdAt', desc).limit(15)`
@@ -740,12 +740,12 @@ Error copy: `'لا تملك صلاحية عرض الإشعارات'` (`notificat
 | delete | **A** | **O(phone)** |
 
 Conditions: `sizeOk()`, `token is string`, `token.size() <= 4096`,
-`isString('platform',20)` (`firestore.rules:632-635`).
+`isString('platform',20)` (`firestore.rules:632-636`).
 
 The **only** collection with read denied outright, and it costs nothing: no
 client ever needs to read one. *"Leaving them readable would hand anyone who
 knows a phone number the tokens needed to target that user's devices directly"*
-(`firestore.rules:620-624`). Pinned for both `get` and `list`
+(`firestore.rules:618-625`). Pinned for both `get` and `list`
 (`counters-and-paths.test.js:263-269`).
 
 Under the **deployed** rules, anyone can still *plant* a token on any account.
@@ -760,7 +760,7 @@ Under the **deployed** rules, anyone can still *plant* a token on any account.
 | delete | **A** | **O(phone)** |
 
 Read stays open in both — the client must read its own list back at sign-in and
-there is no way to scope that read to the owner (`firestore.rules:641-646`).
+there is no way to scope that read to the owner (`firestore.rules:640-650`).
 The authoritative copy for feed filtering is **local**, because a feed must be
 filterable synchronously while scrolling and a block must work offline
 (`moderation_firestore.dart:13-17`).
@@ -801,7 +801,7 @@ Field ceilings, which **three** places must agree on (rules, `.next`, and
 
 Create additionally: `!('views' in data)`, `!('reviewNote' in data)`,
 `!('reviewedAt' in data)`, `!('reviewedBy' in data)`
-(`firestore.rules:772-775`).
+(`firestore.rules:703-707`).
 
 Update, top-level AND: `signedIn() && sizeOk() && <all caps> &&
 counterMovesForward('views') && serverOwnedOnUpdate('publisherPhone') &&
@@ -837,7 +837,7 @@ ordering, so the caller drops expired ads via `SponsoredAd.isExpired`
 | update | **M** + signed verdict | identical |
 | delete | **✗ for everyone** | **✗** |
 
-Create conditions (`firestore.rules:876-885`): `sizeOk()`,
+Create conditions (`firestore.rules:850-862`): `sizeOk()`,
 **`looksLikePhone(data.reportedPhone)`** — the *reported* phone must be a real
 phone, `isString('reporterPhone',20)` (may be **empty** for a guest),
 `isString('kind',40)`, `isString('reason',40)`, `isString('details',500)`,
@@ -851,7 +851,7 @@ top of the queue forever — the same class of bug the notification `createdAt`
 rule was written to close. **Not fixed in `.next` either.**
 
 `allow delete: if false` because *"a report that can vanish is a moderation log
-that cannot be audited"* (`firestore.rules:887-888`).
+that cannot be audited"* (`firestore.rules:867-871`).
 
 ### 4.16 `verificationRequests/{contractorPhone}`
 
@@ -864,11 +864,11 @@ that cannot be audited"* (`firestore.rules:887-888`).
 
 Two `allow update` statements coexist and Firestore **ORs** them, so a
 submission-shaped update and a verdict-shaped update are both legal by different
-routes (`firestore.rules:826-869`).
+routes (`firestore.rules:810-841`).
 
 The document holds **commercial registration numbers**. A readable collection
 here would be *"a world-readable list of every registered contractor's CR
-number, indexed by phone"* (`firestore.rules:812-819`). The contractor reads
+number, indexed by phone"* (`firestore.rules:795-803`). The contractor reads
 their **outcome** from the public `verificationStatus` on their user document;
 the **evidence** stays private.
 
@@ -885,9 +885,9 @@ the **evidence** stays private.
 
 Thread conditions: `sizeOk()`, `participants is list`,
 **`participants.size() == 2`**, `isString('projectSummary',200)`
-(`firestore.rules:906-911`).
+(`firestore.rules:885-889`).
 Message conditions: `sizeOk()`, `isString('text',4000)`,
-`isString('imageUrl',2048)` (`firestore.rules:920-922`).
+`isString('imageUrl',2048)` (`firestore.rules:900-902`).
 
 **A thread id is the two participants' phones sorted and joined, so it is
 guessable by anyone who knows both numbers, and the read is open in both
@@ -923,7 +923,7 @@ batch fails.
 | read | **A**, unconditional |
 | write | **✗** — console only |
 
-`firestore.rules:915-919`. *"An app too old to satisfy the rest of this file
+`firestore.rules:917-919`. *"An app too old to satisfy the rest of this file
 must still be able to learn that it is too old."* `AppVersionGate` reads
 `config/appVersion` with a **5-second timeout** and **fails open on every
 error path** (`app_version_gate.dart:82-97`, `:107-119`). Fields:
@@ -934,14 +934,14 @@ legacy `updateUrl` (`app_version_gate.dart:50-62`). A minimum stored as a
 
 ### 4.19 `serverConfig/{document}` — closed both ways
 
-`allow read, write: if false` in both files (`firestore.rules:797`,
-`firestore.rules.next:1119-1121`). Holds `serverConfig/wathq` (registry base
+`allow read, write: if false` in both files (`firestore.rules:787-788`,
+`firestore.rules.next:1123-1124`). Holds `serverConfig/wathq` (registry base
 URL, field mapping, `enabled` switch) and the OTP pepper's neighbours.
 
 **Deliberately in `serverConfig/`, not `config/`** — `config/` is
 world-readable for the version-gate document, and **Firestore ORs overlapping
 matches**, so a closed rule placed under `config/` would be silently overridden
-(`firestore.rules:791-795`, `verification.test.js:234-238`).
+(`firestore.rules:783-786`, `verification.test.js:234-238`).
 
 **The API key is not in Firestore at all** — it is in Secret Manager, *"because
 parts of this database are world-readable by design and a key stored in one is a
@@ -960,7 +960,7 @@ place in the system where the phone is not in `+` form.
 ```
 match /{document=**} { allow read, write: if false; }
 ```
-Both files (`firestore.rules:922-924`). *"A future collection added by a typo
+Both files (`firestore.rules:925-927`). *"A future collection added by a typo
 fails closed."* Pinned at `counters-and-paths.test.js:321-333`, including an
 unexpected subcollection under a user.
 
@@ -1219,7 +1219,7 @@ Three mechanisms, in descending order of strength:
    it is why the uid had to be minted as `+digits`.
 2. **The uid is half the document id.** Reviews: `reviewIdIsMine(reviewId)`
    rebuilds `request.auth.uid + '|' + projectDate` and compares. No `split()`
-   is needed and none appears in either file (`firestore.rules.next:214-219`).
+   is needed and none appears in either file (`firestore.rules.next:213-218`).
    `projectDateOk()` refuses a `/` so the id cannot address a different
    subcollection.
 3. **The uid is a field value.** `isOwner(request.resource.data.publisherPhone)`
@@ -1312,17 +1312,17 @@ harmless."*
    *number* of fields. It does nothing about a 900 KB string or a long array —
    which is exactly why `isBoundedList` exists separately, and why the
    `ideabooks.items` cap is the thing that keeps a book under 1 MB
-   (`firestore.rules:388-392`).
+   (`firestore.rules:383-389`).
 
 2. **Rules cannot iterate a list.** Every list check is a size check. Elements
    of the wrong type survive the rules and are dropped on read:
    `AskedService.fromJson` keeps only non-empty strings
-   (`firestore.rules:222-224`). **A web client must reimplement that filtering
+   (`firestore.rules:219-221`). **A web client must reimplement that filtering
    or it will render whatever was written.**
 
 3. **Rules cannot bound a nested field.** `ProjectStage.note` is capped by
    `ProjectStage.fromJson`, which truncates **on read**
-   (`firestore.rules:524-527`). Both parties see the truncated value whatever
+   (`firestore.rules:525-529`). Both parties see the truncated value whatever
    was stored. Web must truncate identically or the two clients disagree.
 
 4. **`request.resource.data` on an update is the POST-WRITE document.** This is
@@ -1333,7 +1333,7 @@ harmless."*
 
 5. **`isOneOf` denies an explicit `null`; `isOneOfOrNull` does not.** The Dart
    models serialise absent optionals as `null` rather than omitting the key
-   (`firestore.rules:114-117`). Using the wrong variant rejects every
+   (`firestore.rules:112-117`). Using the wrong variant rejects every
    notification that legitimately has no deep link. A web client emitting
    `undefined` (which the Firestore JS SDK drops) rather than `null` will pass
    both — but a web client emitting `null` where the rule uses plain `isOneOf`
@@ -1343,12 +1343,12 @@ harmless."*
    user document that has no `phone` key is an evaluation error, so the update
    rule denies. Same class of bug as `resource.data.jobsDone` on a legacy
    account, which is why `.next` needed an explicit absent-field arm
-   (`firestore.rules.next:405-419`, `reviews.test.js:169-176`).
+   (`firestore.rules.next:403-419`, `reviews.test.js:169-176`).
 
 7. **Firestore ORs overlapping matches.** A restrictive rule cannot be added
    "on top of" a permissive one at an overlapping path. This is why
    `serverConfig/` is a sibling of `config/` rather than a document inside it
-   (`firestore.rules:791-795`) and why `verificationRequests` needs two separate
+   (`firestore.rules:783-786`) and why `verificationRequests` needs two separate
    `allow update` statements rather than one combined condition.
 
 8. **`allow create` only evaluates when the document is absent.** This is the
@@ -1548,7 +1548,7 @@ harmless."*
    client?** The whole matrix in §8.3 changes depending on the answer, and
    `REVIEWS_MIGRATION.md:39` says nothing is deployed. If web ships first it
    becomes the first client with no back catalogue — which is the argument
-   `firestore.rules:44-53` uses to justify tightening `sponsoredAds` alone.
+   `firestore.rules:37-54` uses to justify tightening `sponsoredAds` alone.
    Unverified either way.
 
 2. **Guest reporting after the cutover.** `.next` requires `signedIn()` on
@@ -1586,5 +1586,5 @@ harmless."*
 8. **Whether `firestore.rules.next`'s `hiredTogether` `get()` cost was
    budgeted.** Two document reads per review write, billed. The comment says it
    is *"a cost this file declines to pay on the payment plan and pays here
-   without hesitation"* (`firestore.rules.next:264-269`) — so it is a deliberate
+   without hesitation"* (`firestore.rules.next:263-270`) — so it is a deliberate
    choice, but I found no measured figure.
