@@ -1,5 +1,5 @@
 /**
- * Security-rules tests for `sponsoredAds` in `firestore.rules.next`.
+ * Security-rules tests for `sponsoredAds` in `firestore.rules`.
  *
  * The sponsored strip sits above every feed on the home screen, which makes it
  * the only surface in this app shown to a user who did not go looking for it.
@@ -34,7 +34,7 @@ test.before(async () => {
       host: '127.0.0.1',
       port: 8085,
       rules: fs.readFileSync(
-        path.resolve(__dirname, '../firestore.rules.next'), 'utf8'),
+        path.resolve(__dirname, '../firestore.rules'), 'utf8'),
     },
   });
 });
@@ -251,9 +251,9 @@ test('the admin list matches Moderators.phones in lib/data.dart', async () => {
   // The app decides whether to draw the panel; these rules decide whether the
   // decision lands. A list that disagrees produces a button that fails.
   const dart = fs.readFileSync(
-    path.resolve(__dirname, '../lib/data.dart'), 'utf8');
+    path.resolve(__dirname, '../mobile-app/lib/data.dart'), 'utf8');
   const rules = fs.readFileSync(
-    path.resolve(__dirname, '../firestore.rules.next'), 'utf8');
+    path.resolve(__dirname, '../firestore.rules'), 'utf8');
 
   const inDart = [...dart.matchAll(/'(\+9665\d{8})'/g)].map((m) => m[1]);
   const moderatorLine = rules.match(/request\.auth\.uid in \[([^\]]+)\]/);

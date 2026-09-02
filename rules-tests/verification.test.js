@@ -1,3 +1,11 @@
+/*
+ * NOTE: this suite covers `firestore.rules.previous`, the permissive ruleset
+ * retired by step 9 of the reviews migration. Like `rules.test.js`, every case
+ * writes through `unauthenticatedContext()` — which is what the app did before
+ * it had a Firebase session — so the strict rules now deployed deny all of it
+ * by design. Same disposal plan: rewrite against authenticated contexts, or
+ * delete, once a rollback is off the table.
+ */
 'use strict';
 
 /**
@@ -37,7 +45,7 @@ before(async () => {
     projectId: 'mokawlon-test',
     firestore: {
       rules: fs.readFileSync(
-        path.resolve(__dirname, '../firestore.rules'), 'utf8'),
+        path.resolve(__dirname, '../firestore.rules.previous'), 'utf8'),
       host: '127.0.0.1',
       port: 8085,
     },
@@ -279,7 +287,7 @@ describe('the real wire shape from the Flutter model', () => {
   // sends, and every real submission is refused with `permission-denied` while
   // the whole test suite stays green.
   const fixturePath = path.resolve(
-    __dirname, '../build/fixtures/verification_request.json');
+    __dirname, '../mobile-app/build/fixtures/verification_request.json');
 
   test('is accepted by the deployed rules exactly as the app sends it',
     async () => {

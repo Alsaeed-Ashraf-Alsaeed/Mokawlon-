@@ -1,0 +1,929 @@
+rules_version = '2';
+
+// Access control for mokawlon-2c4da.
+//
+// READ THIS BEFORE DEPLOYING.
+//
+// This app has no Firebase Auth. Identity is a phone number the client keeps
+// in SharedPreferences and passes around itself, so every request reaching
+// Firestore is unauthenticated: `request.auth` is always null. That means
+// these rules CANNOT express "only the owner may edit this" — the database has
+// no way to tell one anonymous caller from another, and a rule like
+// `request.auth.uid == userId` would lock out every single user of the app.
+//
+// So what follows is not authorisation. It is damage limitation: it keeps the
+// app working exactly as it does today while removing the ways an anonymous
+// caller could wreck the database wholesale — mass deletion, unbounded
+// documents, junk collections, and writes that corrupt the shape the client
+// parses.
+//
+// The real fix is Firebase Auth phone sign-in, which would give each user a
+// stable uid to key documents on. Until that lands, treat the data here as
+// publicly writable and keep backups.
+//
+// Deploy with:
+//   firebase deploy --only firestore:rules --project mokawlon-2c4da
+//
+// Test FIRST against the emulator suite or a staging project. A mistake here
+// takes the live app down for every user.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- helpers
+
+    // Rough ceiling on a single document, so one caller cannot push megabytes
+    // of text into a record that the app renders in a card.
+    // ------------------------------------------------ identity (new surfaces)
+    //
+    // The header of this file explains that no rule here can say "only the
+    // owner may edit this", because every request has always arrived
+    // unauthenticated. That is still true of every collection below — and it is
+    // NOT true of `sponsoredAds`.
+    //
+    // `verifyOtp` mints a Firebase session whose uid is the phone number, and
+    // `AuthCubit` now *fails the login* when no session comes back, so every
+    // signed-in user of a current build has one. The reason that fact cannot be
+    // used everywhere is the back catalogue: builds 1-19 predate sign-in
+    // entirely, and requiring `request.auth` on the collections they write
+    // would deny every write they make, silently, with no way to tell them to
+    // update — the whole hazard `firestore.rules.next` is staged behind.
+    //
+    // `sponsoredAds` has no back catalogue. The collection did not exist before
+    // the build that publishes to it, so no shipped client reads or writes it,
+    // and requiring a session there costs nothing and breaks nobody. That is
+    // why these helpers exist here and are used by exactly one match block.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(phone) {
+      return signedIn() && request.auth.uid == phone;
+    }
+
+    // Mirrors `Moderators.phones` in `lib/data.dart` and `isModerator()` in
+    // `firestore.rules.next`. ALL THREE MUST STAY IN SYNC — the app decides
+    // whether the control is drawn, this decides whether it lands. Covered by
+    // a test in `rules-tests/sponsored-ads-live.test.js`.
+    function isModerator() {
+      return signedIn()
+          && request.auth.uid in ['+966559020008', '+966539783865'];
+    }
+
+    function sizeOk() {
+      return request.resource.data.size() < 60;
+    }
+
+    function isString(field, max) {
+      return !(field in request.resource.data)
+          || (request.resource.data[field] is string
+              && request.resource.data[field].size() <= max);
+    }
+
+    // A phone as the app writes it: '+' then 6-15 digits.
+    function looksLikePhone(value) {
+      return value is string && value.matches('^\\+[0-9]{6,15}$');
+    }
+
+    // A bounded number. Optional: legacy documents predate the field, and a
+    // merge write that does not mention it must still pass.
+    function isNumberInRange(field, min, max) {
+      return !(field in request.resource.data)
+          || (request.resource.data[field] is number
+              && request.resource.data[field] >= min
+              && request.resource.data[field] <= max);
+    }
+
+    // One of a fixed set of strings. Optional, for the same reason.
+    function isOneOf(field, allowed) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] in allowed;
+    }
+
+    // [isString], but an explicit null passes too. Same reason as
+    // [isOneOfOrNull]: `targetId` is serialised as null when there is no link.
+    function isStringOrNull(field, max) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || (request.resource.data[field] is string
+              && request.resource.data[field].size() <= max);
+    }
+
+    // [isOneOf], but an explicit null passes too.
+    //
+    // The app's models serialise absent optional fields as `'targetType': null`
+    // rather than omitting the key, so a plain [isOneOf] would reject every
+    // notification that legitimately has no deep link — the welcome notice, a
+    // deleted request — while accepting the ones that do.
+    function isOneOfOrNull(field, allowed) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || request.resource.data[field] in allowed;
+    }
+
+    // A phone, an absent field, or an explicit null. Same reason as above.
+    function isPhoneOrNull(field) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == null
+          || looksLikePhone(request.resource.data[field]);
+    }
+
+    // The field must hold the server's own clock for this request, which is
+    // what `FieldValue.serverTimestamp()` resolves to.
+    //
+    // Two things fall out of it. A caller cannot backdate or post-date a
+    // document to control where it sorts, and — because `request.time` is a
+    // timestamp — a caller cannot write a *string* into a field the app orders
+    // by. Firestore orders across types before it orders within one, so a
+    // string `createdAt` does not land at "now": it lands above every real
+    // entry, permanently.
+    function isServerTime(field) {
+      return field in request.resource.data
+          && request.resource.data[field] == request.time;
+    }
+
+    // A field only the server may ever write.
+    //
+    // This is the strongest guarantee this file can make. Without Firebase Auth
+    // nothing here can tell one caller from another, so "only the owner may
+    // edit this" is unexpressible — but "**nobody** using a client SDK may edit
+    // this" is, and it is enough to make a trust badge mean something. The
+    // Admin SDK bypasses rules entirely, so a Cloud Function or a human in the
+    // console remains able to set it.
+    //
+    // On create the field must be absent or hold `initial`; on update it must
+    // be byte-identical to what is already stored.
+    function serverOwnedOnCreate(field, initial) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == initial;
+    }
+
+    function serverOwnedOnUpdate(field) {
+      return (!(field in request.resource.data) && !(field in resource.data))
+          || (field in resource.data
+              && field in request.resource.data
+              && request.resource.data[field] == resource.data[field]);
+    }
+
+    // A boolean, when present. Optional: legacy documents predate the field,
+    // and a merge write that does not mention it must still pass.
+    function isBool(field) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] is bool;
+    }
+
+    // The "يرد عادةً خلال ..." counters. Both optional — every account written
+    // before they existed carries neither — and both bounded, because they are
+    // a public claim about the contractor that the client increments itself.
+    function respondsStatsBounded() {
+      return isNumberInRange('quoteResponses', 0, 1000000)
+          && isNumberInRange('quoteResponseMinutes', 0, 20160000000);
+    }
+
+    // Reviews may never be removed, and may only ever arrive one at a time.
+    //
+    // This is as close to protecting the review system as a database with no
+    // Firebase Auth can get. It cannot tell whether the writer is the customer
+    // who hired this contractor — that gate lives in the app, see
+    // `HireRecord` — but it can stop the two attacks that need no identity at
+    // all: wiping a rival's reviews, and pasting in a hundred of your own.
+    //
+    // Both writers satisfy it. `addRating` reads the array in a transaction and
+    // writes it back one longer; `replyToRating` writes it back the same
+    // length. Every other write to a user document is field-level and leaves
+    // `assessments` untouched, which reads here as unchanged.
+    function assessmentsNeverShrink() {
+      return !('assessments' in request.resource.data)
+          // Untouched by this write, whatever it holds. Every field-level
+          // update in the app — availability, about, hourly rate, a new
+          // project, a new comment — carries the stored array through
+          // unchanged, and one account whose `assessments` is somehow not an
+          // array must not be locked out of editing its own profile by a rule
+          // about reviews. `UserModel` already tolerates that shape on read.
+          || (('assessments' in resource.data)
+              && request.resource.data.assessments == resource.data.assessments)
+          || (request.resource.data.assessments is list
+              && request.resource.data.assessments.size() <= 2000
+              && (!('assessments' in resource.data)
+                  // A stored value that is not a list is already broken;
+                  // replacing it with one is a repair, not an attack.
+                  || !(resource.data.assessments is list)
+                  || (request.resource.data.assessments.size()
+                        >= resource.data.assessments.size()
+                      && request.resource.data.assessments.size()
+                        <= resource.data.assessments.size() + 1)));
+    }
+
+    // A bounded list. Optional, and size-capped rather than element-typed:
+    // rules have no way to iterate a list, so the check that matters here is
+    // the one that stops an unbounded array being pushed into a document the
+    // client renders as a row of chips. Elements of the wrong type are dropped
+    // by `AskedService.fromJson`, which keeps only non-empty strings.
+    function isBoundedList(field, maxItems) {
+      return !(field in request.resource.data)
+          || (request.resource.data[field] is list
+              && request.resource.data[field].size() <= maxItems);
+    }
+
+    // Counters the client bumps with FieldValue.increment. A write may only
+    // move them forward, and only by one, so nobody can set a project to a
+    // million views or rewind a rival's applicant count.
+    function counterMovesForward(field) {
+      return !(field in request.resource.data)
+          || !(field in resource.data)
+          || (request.resource.data[field] is int
+              && request.resource.data[field] >= resource.data[field]
+              && request.resource.data[field] <= resource.data[field] + 1);
+    }
+
+    // ------------------------------------------------------ collection groups
+    //
+    // The home feed runs `collectionGroup('askedServices')` and the materials
+    // marketplace runs `collectionGroup('goods')`. Firestore does NOT match
+    // those against the nested `match /users/{phone}/askedServices/{id}` and
+    // `.../goods/{id}` blocks below — a collection group query is authorised
+    // only by a rule whose path begins with a recursive wildcard, because the
+    // query is not rooted at any one user document.
+    //
+    // Without these two rules both screens fail with `permission-denied` for
+    // every user, signed in or not, and render empty. That is the same shape of
+    // failure a missing composite index already caused on the chat tab, and it
+    // is invisible until the rules are actually deployed. Verified against the
+    // emulator: removing either block turns the corresponding screen empty.
+    //
+    // Read-only on purpose. Every write still goes through the specific
+    // `users/{phone}/...` paths below, which is where the shape checks live —
+    // a recursive wildcard granting writes would bypass all of them.
+    match /{path=**}/askedServices/{serviceDate} {
+      allow read: if true;
+    }
+
+    match /{path=**}/goods/{goodDate} {
+      allow read: if true;
+    }
+
+    // "عروضي" runs `collectionGroup('applications')` filtered to one
+    // contractor's phone, so it needs a rule rooted at a recursive wildcard for
+    // the same reason the two above do — the nested
+    // `users/{phone}/askedServices/{date}/applications/{id}` block does not
+    // authorise a collection group query.
+    //
+    // Read-only, and it grants nothing new: those documents are already
+    // world-readable through the nested block, which is what lets a customer
+    // see the offers on their own project. Filing and accepting an offer still
+    // goes through the nested path, where the shape checks live.
+    match /{path=**}/applications/{contractorPhone} {
+      allow read: if true;
+    }
+
+    // ------------------------------------------------------------------ users
+    //
+    // The whole directory is public to read: browsing contractors is the point
+    // of the app and happens before anyone signs in.
+    match /users/{phone} {
+      allow read: if true;
+
+      // A new account must at least carry the phone it is keyed by, so the
+      // documents stay addressable and the client's parsing holds.
+      // `verificationStatus` and its companions are the app's only trust
+      // signal, so they are the only fields in this database a client may not
+      // author. See `lib/data/models/verification.dart` for why that asymmetry
+      // is the whole feature.
+      allow create: if sizeOk()
+                    && looksLikePhone(phone)
+                    && request.resource.data.phone == phone
+                    && serverOwnedOnCreate('verificationStatus', 'unverified')
+                    && serverOwnedOnCreate('verifiedAt', '')
+                    && serverOwnedOnCreate('verificationNote', '')
+                    && isBool('isAvailable')
+                    && isString('name', 120)
+                    && isString('location', 60)
+                    && isString('imageUrl', 800)
+                    && isString('aboutMe', 2000)
+                    && respondsStatsBounded();
+
+      allow update: if sizeOk()
+                    && request.resource.data.phone == resource.data.phone
+                    && serverOwnedOnUpdate('verificationStatus')
+                    && serverOwnedOnUpdate('verifiedAt')
+                    && serverOwnedOnUpdate('verificationNote')
+                    && isBool('isAvailable')
+                    && isString('name', 120)
+                    && isString('location', 60)
+                    && isString('imageUrl', 800)
+                    && isString('aboutMe', 2000)
+                    && respondsStatsBounded()
+                    && assessmentsNeverShrink();
+
+      // Account deletion is a real feature, so it stays allowed — but only one
+      // document at a time, which is what the app does.
+      allow delete: if true;
+
+      // --------------------------------------------------------- hires
+      //
+      // "this customer accepted this contractor's offer on their project",
+      // keyed by the contractor's phone so the profile screen can ask it in
+      // one read. It is what gates the right to write a review — see
+      // `HireRecord` — and it is written by the same action that approves the
+      // offer.
+      //
+      // World-readable, like everything else here, and it discloses nothing
+      // new: applications are already public and already carry their own
+      // `status`, so who was approved on what could always be read. This is an
+      // index over public facts, not a new one.
+      match /hires/{contractorPhone} {
+        allow read: if true;
+        allow create, update: if sizeOk()
+                              && looksLikePhone(contractorPhone)
+                              && request.resource.data.contractorPhone
+                                   == contractorPhone
+                              && isString('serviceDate', 40)
+                              && isString('contractorName', 120)
+                              && isString('projectSummary', 400)
+                              && isString('hiredAt', 40);
+        allow delete: if true;
+      }
+
+      // ------------------------------------------------ saved contractors
+      //
+      // One user's shortlist, keyed by the saved contractor's phone so saving
+      // twice is idempotent. Nothing but a timestamp goes in it — the phone is
+      // the id — so the shape check is simply that it stays small.
+      match /saved/{contractorPhone} {
+        allow read: if true;
+        allow create, update: if sizeOk() && looksLikePhone(contractorPhone);
+        allow delete: if true;
+      }
+
+      // The listings shortlist. Keyed by 'ownerPhone|date' rather than a bare
+      // phone, because a listing is only unique within its own seller's
+      // subcollection — so this one cannot use `looksLikePhone` on the id.
+      // Nothing but a timestamp goes in it either way.
+      match /savedGoods/{itemId} {
+        allow read: if true;
+        allow create, update: if sizeOk();
+        allow delete: if true;
+      }
+
+      // The projects shortlist — a contractor bookmarking a request to quote
+      // later. Keyed by 'customerPhone|date' for the same reason the listings
+      // one is, and it carries nothing but a timestamp for the same reason.
+      match /savedRequests/{itemId} {
+        allow read: if true;
+        allow create, update: if sizeOk();
+        allow delete: if true;
+      }
+
+      // ---------------------------------------------------- دفاتر الأفكار
+      //
+      // One user's saved inspiration photos. Unlike the two shortlists above,
+      // these documents carry real content — the photos are embedded rather
+      // than referenced, so a book survives the contractor editing or deleting
+      // the project it was saved from.
+      //
+      // That makes `items` the one thing worth bounding here. It is capped at
+      // the same 60 as `kMaxIdeabookItems`; the two numbers have to be changed
+      // together, and the cap is what keeps a book — read as a single document
+      // on every open — clear of Firestore's 1 MB ceiling. `sizeOk` bounds the
+      // number of top-level fields, which does nothing about a long array.
+      //
+      // Readable by anyone, like the rest of this database: without Firebase
+      // Auth no rule here can tell one caller from another, and that limit is
+      // documented at the top of this file. Nothing personal beyond the photos
+      // themselves is stored, and those are already public under
+      // `storage.rules`.
+      match /ideabooks/{bookId} {
+        allow read: if true;
+
+        allow create, update: if sizeOk()
+                              && isString('title', 60)
+                              && isString('createdAt', 40)
+                              && isString('updatedAt', 40)
+                              && isBoundedList('items', 60);
+
+        allow delete: if true;
+      }
+
+      // ------------------------------------------------- published projects
+      match /askedServices/{serviceDate} {
+        allow read: if true;
+
+        // `services` are the trades wanted and `budgetMin`/`budgetMax` the
+        // range the customer is working to. Both are optional — every request
+        // posted before they existed has neither, and an uncategorised request
+        // is still a valid one.
+        //
+        // The budget bounds share the ceiling used for a contractor's quoted
+        // price, so a budget and the offers measured against it cannot be
+        // written on different scales. `services` is capped at the same 5 the
+        // picker enforces.
+        //
+        // `images` are the site photos. Bounded the same way `services` is —
+        // rules cannot look inside a list, so the cap that holds is the size
+        // one, and `AskedService.fromJson` drops any element that is not a
+        // non-empty string on the way back out. Six matches
+        // `kMaxRequestImages`; the two numbers have to be changed together.
+        //
+        // `inspirationImages` are references to work somebody else has already
+        // done, carried in from a دفتر أفكار. Same cap, same reasoning, and a
+        // separate field on purpose: they say the opposite of what `images`
+        // says — the target rather than the site — and merging them would give
+        // a contractor a gallery they cannot read.
+        // `isUrgent` is the customer's own claim of urgency and `locationUrl`
+        // a maps link to the site. Both optional; the client additionally
+        // refuses any `locationUrl` that is not a known maps host before it
+        // renders one — see `AskedService.mapsUrlOrEmpty` — because this
+        // document is writable by anyone and the field is a link other
+        // people's screens offer to open.
+        allow create: if sizeOk()
+                      && isString('serviceDetails', 4000)
+                      && isString('customerName', 120)
+                      && isString('location', 60)
+                      && isBool('isUrgent')
+                      && isString('locationUrl', 500)
+                      && isBoundedList('services', 5)
+                      && isBoundedList('images', 6)
+                      && isBoundedList('inspirationImages', 6)
+                      && isNumberInRange('budgetMin', 0, 100000000)
+                      && isNumberInRange('budgetMax', 0, 100000000);
+
+        // Updates cover three legitimate cases: the owner editing the text or
+        // the open/closed flag, a contractor's application bumping
+        // applicationsCount, and a viewer bumping views. All three are shape
+        // checked, and the counters may only ever step forward by one.
+        allow update: if sizeOk()
+                      && isString('serviceDetails', 4000)
+                      && isBool('isUrgent')
+                      && isString('locationUrl', 500)
+                      && isBoundedList('services', 5)
+                      && isBoundedList('images', 6)
+                      && isBoundedList('inspirationImages', 6)
+                      && isNumberInRange('budgetMin', 0, 100000000)
+                      && isNumberInRange('budgetMax', 0, 100000000)
+                      && counterMovesForward('applicationsCount')
+                      && counterMovesForward('views');
+
+        allow delete: if true;
+
+        // ------------------------------------------------- applications
+        // Keyed by the applying contractor's phone, so a second application
+        // from the same contractor edits the first instead of piling up.
+        //
+        // `price`, `durationDays` and `materials` are the offer. They get
+        // tighter checks than the rest of this file because they are the only
+        // fields here that another person makes a money decision against: the
+        // customer's comparison bar ranks on `price`, and the payment plan is
+        // seeded from the accepted one. A negative price would sort to the top
+        // of every list on the project, and a price of 10^30 would render as a
+        // number nobody can read. Neither can be written now.
+        //
+        // All three stay optional. Every application filed before quotes
+        // shipped has none of them, and `setApplicationStatus` merges only
+        // `status` — a write that does not mention a field must still pass.
+        match /applications/{contractorPhone} {
+          allow read: if true;
+
+          // `visitAt` is an ISO-8601 string and `visitProposedBy` a phone;
+          // both are optional, because every offer filed before the site
+          // visit existed carries neither. See the site-visit block in
+          // `ServiceApplication`.
+          allow create, update: if sizeOk()
+                                && looksLikePhone(contractorPhone)
+                                && isString('message', 1000)
+                                && isString('contractorName', 120)
+                                && isNumberInRange('price', 0, 100000000)
+                                && isNumberInRange('durationDays', 0, 3650)
+                                && isNumberInRange('validDays', 0, 3650)
+                                && isOneOf('materials',
+                                     ['unspecified', 'included', 'excluded'])
+                                && isString('visitAt', 40)
+                                && isString('visitProposedBy', 20)
+                                && isOneOf('visitStatus',
+                                     ['none', 'proposed', 'confirmed',
+                                      'declined'])
+                                && request.resource.data.status in
+                                     ['pending', 'approved', 'rejected',
+                                      'withdrawn'];
+
+          allow delete: if true;
+        }
+
+        // --------------------------------------------- staged payment plan
+        //
+        // One document per project, at the fixed id 'agreement': the stages
+        // the customer and the approved contractor agreed on, and how far each
+        // one has got. No money moves through the app — this is a shared
+        // record, and its whole protection is that both parties read the same
+        // document, so neither can change it without the other seeing.
+        //
+        // Without Firebase Auth these rules cannot tell the customer from the
+        // contractor from a stranger, so they do what the rest of this file
+        // does: bound the shape, and stop anyone turning it into a dumping
+        // ground. `stages` is capped at 30 entries so a caller cannot push an
+        // unbounded list into a document the client renders as a list of cards.
+        //
+        // Each stage may also carry a short `note` saying what happened on the
+        // last move. Rules cannot reach inside a list to bound it, so the cap
+        // that actually holds is the one in `ProjectStage.fromJson`, which
+        // truncates on read — both parties render the truncated value whatever
+        // was written.
+        match /plan/{planId} {
+          allow read: if true;
+
+          allow create, update: if sizeOk()
+                                && planId == 'agreement'
+                                && request.resource.data.stages is list
+                                && request.resource.data.stages.size() <= 30
+                                && isString('contractorPhone', 20)
+                                && isString('contractorName', 120);
+
+          allow delete: if true;
+        }
+      }
+
+      // ------------------------------------------------------------- goods
+      match /goods/{goodDate} {
+        allow read: if true;
+
+        allow create, update: if sizeOk()
+                              && isString('name', 200)
+                              && isString('comment', 4000)
+                              && isString('price', 40)
+                              && isString('location', 60)
+                              && isString('imagesUrl', 800)
+                              // Whether the listing is still for sale.
+                              && isBool('isAvailable');
+
+        allow delete: if true;
+      }
+
+      // --------------------------------------------------- notifications
+      //
+      // Read is left open because the app has no way to prove who is asking.
+      // This is the most uncomfortable rule in the file: anyone who knows a
+      // phone number can read that user's notifications. Firebase Auth is what
+      // fixes it.
+      match /notifications/{notificationId} {
+        allow read: if true;
+
+        // Shape, not authorisation. Without Firebase Auth these rules cannot
+        // say who is writing — see the header — so an anonymous caller can
+        // still put a row in somebody's inbox, and `onNotificationCreated` will
+        // push whatever it says. Requiring a session is what finally closes
+        // that, and it is `firestore.rules.next`, gated on the adoption
+        // threshold in REVIEWS_MIGRATION.md: tightening it here instead would
+        // silently break every install that has not updated yet.
+        //
+        // What is enforceable today is the shape, and it is worth enforcing.
+        // `type` decides the icon, the channel a mute applies to and how a tap
+        // routes; `targetType` decides which collection a tap reads; and
+        // `createdAt` decides the order of the entire inbox. A junk value in
+        // any of the three is a broken screen for the recipient, and until now
+        // all three were unconstrained — a caller could write `type: 42`,
+        // `targetType: 'anything'`, or a string `createdAt` that pins their row
+        // above every genuine notification the user will ever receive.
+        allow create: if sizeOk()
+                      && isString('title', 200)
+                      && isString('body', 1000)
+                      && isServerTime('createdAt')
+                      // Unread is the only honest state for a row nobody has
+                      // seen; a pre-read notification is one that skips the
+                      // badge and is never noticed.
+                      && request.resource.data.read == false
+                      // KEEP IN SYNC with `NotificationTypeWire.wire` and
+                      // `NotificationTarget` in
+                      // `lib/data/models/notification_model.dart`. A value
+                      // added to the enum and not added here is a notification
+                      // the app composes and the database refuses.
+                      && request.resource.data.type in [
+                           'newRating', 'newComment', 'serviceRequested',
+                           'matchingProject', 'goodInterest',
+                           'applicationUpdate', 'requestUpdate',
+                           'contactRequest', 'newMessage', 'sponsoredAdUpdate',
+                           'system'
+                         ]
+                      && isOneOfOrNull('targetType',
+                           ['worker', 'good', 'request', 'sponsoredAd'])
+                      && isStringOrNull('targetId', 200)
+                      && isPhoneOrNull('actorPhone');
+
+        allow update, delete: if true;
+      }
+
+      // ------------------------------------------------------ push tokens
+      //
+      // One document per device, keyed by the FCM registration token, written
+      // by PushService when a user signs in and deleted when they sign out.
+      //
+      // Reading is denied outright — and this is the one collection in the file
+      // where that costs nothing, because no client ever needs to read it. Only
+      // `onNotificationCreated` and `onChatMessageCreated` read these, through
+      // the Admin SDK, which bypasses rules entirely. Leaving them readable
+      // would hand anyone who knows a phone number the tokens needed to target
+      // that user's devices directly.
+      //
+      // Writes stay open like the rest of this file: without Firebase Auth
+      // there is no way to prove the writer is the owner of {phone}. The damage
+      // is bounded to shape and size — a caller can register a junk token,
+      // which FCM rejects and the server then prunes on the next send.
+      match /fcmTokens/{tokenId} {
+        allow read: if false;
+
+        allow create, update: if sizeOk()
+                              && request.resource.data.token is string
+                              && request.resource.data.token.size() <= 4096
+                              && isString('platform', 20);
+
+        // Sign-out has to be able to retire a device.
+        allow delete: if true;
+      }
+
+      // The owner's Guideline 1.2 block list, mirrored so it follows them to a
+      // new device. Read is open like the rest of `users/{phone}` — it holds
+      // nothing but phone numbers this user has hidden from their own feed, and
+      // the client needs to read its own list back at sign-in. Without Auth
+      // there is no way to scope that read to the owner alone.
+      match /blocked/{blockedPhone} {
+        allow read: if true;
+
+        allow create, update: if sizeOk() && looksLikePhone(blockedPhone);
+
+        // Unblocking is a first-class action, so delete stays open.
+        allow delete: if true;
+      }
+    }
+
+    // ------------------------------------------------- sponsored announcements
+    //
+    // الإعلانات الممولة: the strip at the top of the home screen.
+    //
+    // Read is open, and has to be. The strip is the first thing a new install
+    // renders, before any sign-in, so guests read it — and a guest has no
+    // identity to scope a read to. A pending ad is therefore also readable by
+    // anyone who guesses a document id, which is accepted: it holds nothing its
+    // author is not actively asking to broadcast.
+    //
+    // **What this ruleset cannot do, and `firestore.rules.next` can.** Approval
+    // is the entire point of this collection — nothing may reach the home
+    // screen until an admin says so — and that is a statement about WHO is
+    // writing. Without Firebase Auth this file cannot express it: `status` is
+    // pinned to 'pending' on create, which stops an ad being *born* approved,
+    // but any caller may then update it to 'approved' and there is no way to
+    // tell them from an admin. The check that makes it real is `isModerator()`
+    // in `.next`, against `request.auth.uid`. Until that is deployed, the
+    // admin panel is a convention the app honours rather than a boundary the
+    // database enforces — the same caveat the delete controls on listings and
+    // requests have always carried. See `Moderators` in `lib/data.dart`.
+    //
+    // Every ceiling below mirrors `_Limits` in `sponsored_ad_form_page.dart`.
+    // THE TWO MUST NOT DRIFT: a form that accepts more than this produces a
+    // publish that fails at the last step with nothing useful to say.
+    match /sponsoredAds/{adId} {
+      allow read: if true;
+
+      allow create: if isOwner(request.resource.data.publisherPhone)
+                    && sizeOk()
+                    && isString('title', 80)
+                    && isString('details', 1500)
+                    && isString('price', 40)
+                    && isString('location', 60)
+                    && isString('publisherName', 120)
+                    && isString('publisherImageUrl', 800)
+                    && isString('contactPhone', 20)
+                    && isString('date', 40)
+                    && isString('expiresAt', 40)
+                    && isOneOf('kind', ['offering', 'seeking'])
+                    && isBool('isActive')
+                    && isBoundedList('services', 3)
+                    && isBoundedList('images', 4)
+                    // An ad is born pending, always. Two locks on this: the
+                    // client forces it in `SponsoredAdsFirestore.publish`, and
+                    // this refuses anything else.
+                    && request.resource.data.status == 'pending'
+                    // Owned by the admin and by FieldValue.increment.
+                    && !('views' in request.resource.data)
+                    && !('reviewNote' in request.resource.data)
+                    && !('reviewedAt' in request.resource.data)
+                    && !('reviewedBy' in request.resource.data);
+
+      allow update: if signedIn() && sizeOk()
+                    && isString('title', 80)
+                    && isString('details', 1500)
+                    && isString('price', 40)
+                    && isString('location', 60)
+                    && isString('publisherName', 120)
+                    && isString('publisherImageUrl', 800)
+                    && isString('contactPhone', 20)
+                    && isString('reviewNote', 300)
+                    && isOneOf('kind', ['offering', 'seeking'])
+                    && isOneOf('status', ['pending', 'approved', 'rejected'])
+                    && isBool('isActive')
+                    && isBoundedList('services', 3)
+                    && isBoundedList('images', 4)
+                    && counterMovesForward('views')
+                    // Nobody may reassign an ad, or backdate it to jump the
+                    // queue the admin works through.
+                    && serverOwnedOnUpdate('publisherPhone')
+                    && serverOwnedOnUpdate('date')
+                    && (
+                         // A reader counting a view, and nothing else.
+                         request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['views'])
+
+                         // The author: pausing, or editing back into review.
+                         // They may never move `status` anywhere but 'pending',
+                         // which is what stops an author approving their own ad
+                         // — or publishing something innocuous, waiting for the
+                         // badge, and rewriting the text in place.
+                         || (isOwner(resource.data.publisherPhone)
+                             && (request.resource.data.diff(resource.data)
+                                   .affectedKeys().hasOnly(['isActive'])
+                                 || request.resource.data.status == 'pending'))
+
+                         // An admin's decision: only the four review fields.
+                         // They may not edit somebody else's copy — a moderator
+                         // who can rewrite an ad and then approve their own
+                         // rewrite is not a moderator.
+                         || (isModerator()
+                             && request.resource.data.diff(resource.data)
+                                  .affectedKeys()
+                                  .hasOnly(['status', 'reviewNote',
+                                            'reviewedAt', 'reviewedBy']))
+                       );
+
+      allow delete: if isOwner(resource.data.publisherPhone) || isModerator();
+    }
+
+    // ---------------------------------------------------------------- reports
+    //
+    // App Store Guideline 1.2 content reports, read by moderators out of band.
+    //
+    // Write-only from the app: a client may file a report and may never read,
+    // edit, or delete one. That asymmetry is the point — reports are the one
+    // thing in this database an abusive user would most want to erase, and
+    // unlike everything else here the app never needs to read them back.
+    // `status` is left to whatever triages them.
+    // ------------------------------------------------------ server settings
+    //
+    // Operational configuration written and read only by Cloud Functions
+    // through the Admin SDK, which bypasses these rules. `config/wathq` holds
+    // the registry endpoint and response field mapping.
+    //
+    // Closed in **both** directions, deliberately:
+    //
+    //  * writable would let anyone point the verification trigger at a server
+    //    they control, and have it return "confirmed" for every submission —
+    //    which would hand out verified badges to anyone who asked;
+    //  * readable gives away the integration's shape for no benefit, and a
+    //    future setting added here would be exposed before anyone noticed.
+    //
+    // The API key is **not** here. It is in Secret Manager, because parts of
+    // this database are world-readable by design and a key stored in one is a
+    // published key.
+    // NOT `config/` — that collection is intentionally world-readable further
+    // down (the minimum-build document every client polls), and Firestore ORs
+    // overlapping matches, so a rule here would be silently overridden by it.
+    // Caught by the rules tests, which is exactly what they are for.
+    match /serverConfig/{document} {
+      allow read, write: if false;
+    }
+
+    // --------------------------------------------------- verification requests
+    //
+    // A contractor's claim about themselves, keyed by their phone so
+    // re-submitting replaces rather than queues.
+    //
+    // Write-only from a client, exactly like `reports`, and for a sharper
+    // reason: these hold commercial registration numbers, which are the
+    // contractor's business identity. A readable collection here would be a
+    // world-readable list of every registered contractor's CR number, indexed
+    // by phone.
+    //
+    // The contractor reads their own *outcome* from `verificationStatus` on
+    // their user document, which is public — a badge has to be public to be
+    // worth anything — while the evidence behind it stays private.
+    match /verificationRequests/{contractorPhone} {
+      // Moderators triage this queue in the app; to everyone else the
+      // collection stays invisible — these are business identity papers.
+      allow read: if isModerator();
+
+      allow create, update: if sizeOk()
+                            && looksLikePhone(contractorPhone)
+                            && request.resource.data.contractorPhone
+                                 == contractorPhone
+                            && isString('contractorName', 120)
+                            && isString('documentNumber', 40)
+                            // A storage path, not a download URL — see
+                            // VerificationRequest.documentPath.
+                            && isString('documentPath', 400)
+                            && request.resource.data.document in
+                                 ['commercialRegistration',
+                                  'freelanceCertificate']
+                            // A client may only ever ask. The trigger decides.
+                            && request.resource.data.status == 'pending';
+
+      // A moderator's verdict from the triage screen. Only the decision
+      // fields may move — the submission stays the contractor's own words —
+      // and the verdict is signed with the deciding moderator's uid, which is
+      // what `onVerificationRequestDecided` checks before it touches the
+      // contractor's badge. The badge itself (`verificationStatus` on the
+      // user document) stays server-owned; this write never reaches it.
+      allow update: if isModerator()
+                    && request.resource.data.status in
+                         ['verified', 'rejected']
+                    && request.resource.data.decidedBy == request.auth.uid
+                    && isString('note', 500)
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['status', 'decidedBy', 'decidedAt',
+                                   'note']);
+
+      // Withdrawing a submission is the contractor's to make.
+      allow delete: if true;
+    }
+
+    match /reports/{reportId} {
+      // Moderators work the queue in the app; reporters stay anonymous to
+      // everyone else, including the person they reported.
+      allow read: if isModerator();
+
+      allow create: if sizeOk()
+                    && looksLikePhone(request.resource.data.reportedPhone)
+                    && isString('reporterPhone', 20)
+                    && isString('kind', 40)
+                    && isString('reason', 40)
+                    && isString('details', 500)
+                    && isString('contentId', 200)
+                    && isString('contentSummary', 1000)
+                    && request.resource.data.status == 'pending';
+
+      // Closing a report records who closed it and what they did — and never
+      // rewrites what the reporter said. Reopening (back to pending) is
+      // allowed; deleting is not, because a report that can vanish is a
+      // moderation log that cannot be audited.
+      allow update: if isModerator()
+                    && request.resource.data.status in
+                         ['pending', 'resolved', 'dismissed']
+                    && request.resource.data.resolvedBy == request.auth.uid
+                    && isString('resolutionNote', 300)
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['status', 'resolvedBy', 'resolvedAt',
+                                   'resolutionNote']);
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------ chats
+    //
+    // A thread id is the two participants' phone numbers sorted and joined, so
+    // it is guessable by anyone who knows both numbers. Again: no auth, no way
+    // to do better than shape validation here.
+    match /chats/{chatId} {
+      allow read: if true;
+
+      allow create, update: if sizeOk()
+                            && request.resource.data.participants is list
+                            && request.resource.data.participants.size() == 2
+                            // The project label the thread was opened about.
+                            && isString('projectSummary', 200);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if true;
+
+        // Messages are immutable once sent: create is allowed, editing and
+        // deleting somebody else's message is not.
+        // `imageUrl` is an attached photo's download URL; absent on text
+        // messages, which is why it is validated rather than required.
+        allow create: if sizeOk()
+                      && isString('text', 4000)
+                      && isString('imageUrl', 2048);
+        allow update, delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------- version gate
+    //
+    // The minimum build the backend still serves. Read by every client on
+    // startup, including old ones — which is the whole point, so the read is
+    // open and unauthenticated. An app too old to satisfy the rest of this file
+    // must still be able to learn that it is too old, and say so, rather than
+    // silently failing every write the user attempts.
+    //
+    // Written from the console only. A client that could raise this could lock
+    // every other client out of the app.
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Anything not matched above is denied. Without this, a future collection
+    // added by a typo would inherit nothing and silently fail closed — which
+    // is the behaviour we want.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,5 +1,5 @@
 /**
- * Security-rules tests for `firestore.rules.next` — the tightened rules that
+ * Security-rules tests for `firestore.rules` — the tightened rules that
  * require a Firebase session, staged for deployment once the app that signs in
  * has rolled out.
  *
@@ -39,7 +39,7 @@ test.before(async () => {
     firestore: {
       host: '127.0.0.1',
       port: 8085,
-      rules: fs.readFileSync(path.resolve(__dirname, '../firestore.rules.next'), 'utf8'),
+      rules: fs.readFileSync(path.resolve(__dirname, '../firestore.rules'), 'utf8'),
     },
   });
 });

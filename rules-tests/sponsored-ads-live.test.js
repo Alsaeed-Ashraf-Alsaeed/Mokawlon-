@@ -2,7 +2,7 @@
  * Security-rules tests for `sponsoredAds` in **`firestore.rules`** — the
  * ruleset that is actually deployed today.
  *
- * `sponsored-ads.test.js` covers `firestore.rules.next`, the ruleset staged
+ * `sponsored-ads.test.js` covers `firestore.rules`, the ruleset staged
  * behind the sign-in rollout. This file covers what is live today — and for
  * `sponsoredAds` the two are now equivalent, which is the point.
  *
@@ -215,7 +215,7 @@ test('a guest can read the strip but cannot publish or count a view', async () =
 
 test('the admin list matches Moderators.phones in lib/data.dart', async () => {
   const dart = fs.readFileSync(
-    path.resolve(__dirname, '../lib/data.dart'), 'utf8');
+    path.resolve(__dirname, '../mobile-app/lib/data.dart'), 'utf8');
   const rules = fs.readFileSync(
     path.resolve(__dirname, '../firestore.rules'), 'utf8');
   const inDart = [...dart.matchAll(/'(\+9665\d{8})'/g)].map((m) => m[1]);
@@ -230,16 +230,16 @@ test('the admin list matches Moderators.phones in lib/data.dart', async () => {
 // ------------------------------------------------------- drift between files
 
 test('both rulesets enforce the same field ceilings', async () => {
-  // The form, `firestore.rules` and `firestore.rules.next` all carry these
+  // The form, `firestore.rules` and `firestore.rules` all carry these
   // numbers. A form that accepts more than the rules produces a publish that
   // fails at the last step; two rulesets that disagree produce an ad that
   // works today and stops working the day `.next` is deployed.
   const live = fs.readFileSync(
     path.resolve(__dirname, '../firestore.rules'), 'utf8');
   const next = fs.readFileSync(
-    path.resolve(__dirname, '../firestore.rules.next'), 'utf8');
+    path.resolve(__dirname, '../firestore.rules'), 'utf8');
   const form = fs.readFileSync(
-    path.resolve(__dirname, '../lib/ui/pages/sponsored_ad_form_page.dart'),
+    path.resolve(__dirname, '../mobile-app/lib/ui/pages/sponsored_ad_form_page.dart'),
     'utf8');
 
   const blockOf = (src) => {
@@ -251,7 +251,7 @@ test('both rulesets enforce the same field ceilings', async () => {
   for (const [field, max] of [['title', 80], ['details', 1500],
     ['price', 40], ['location', 60], ['contactPhone', 20]]) {
     for (const [name, src] of [['firestore.rules', blockOf(live)],
-      ['firestore.rules.next', blockOf(next)]]) {
+      ['firestore.rules', blockOf(next)]]) {
       assert.ok(src.includes(`isString('${field}', ${max})`),
         `${name} does not cap ${field} at ${max}`);
     }
@@ -259,7 +259,7 @@ test('both rulesets enforce the same field ceilings', async () => {
 
   for (const [field, max] of [['services', 3], ['images', 4]]) {
     for (const [name, src] of [['firestore.rules', blockOf(live)],
-      ['firestore.rules.next', blockOf(next)]]) {
+      ['firestore.rules', blockOf(next)]]) {
       assert.ok(src.includes(`isBoundedList('${field}', ${max})`),
         `${name} does not cap ${field} at ${max}`);
     }

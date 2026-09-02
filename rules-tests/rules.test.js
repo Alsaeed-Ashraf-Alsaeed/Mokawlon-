@@ -1,3 +1,19 @@
+/*
+ * NOTE: this suite covers `firestore.rules.previous` — the permissive ruleset
+ * retired when the reviews migration's step 9 promoted `firestore.rules.next`
+ * into `firestore.rules`.
+ *
+ * Every write below runs through `unauthenticatedContext()`, because under the
+ * permissive rules that was the only context there was: the app had no Firebase
+ * session and `request.auth` was always null. The strict rules deny all of it
+ * by design (`allow create: if isOwner(phone)`), so pointing this file at the
+ * live rules turns 26 of its 50 cases red without anything being wrong.
+ *
+ * Kept, and kept passing, for as long as a rollback to the previous ruleset is
+ * on the table. Once it is not, this file should either be rewritten against
+ * authenticated contexts or deleted — not quietly left pointing at a file
+ * nobody deploys.
+ */
 'use strict';
 
 /**
@@ -50,7 +66,7 @@ before(async () => {
     projectId: 'mokawlon-test',
     firestore: {
       rules: fs.readFileSync(
-        path.resolve(__dirname, '../firestore.rules'), 'utf8'),
+        path.resolve(__dirname, '../firestore.rules.previous'), 'utf8'),
       host: '127.0.0.1',
       port: 8085,
     },

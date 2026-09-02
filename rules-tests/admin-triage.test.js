@@ -4,7 +4,7 @@
  *
  * Runs the SAME assertions against BOTH rules files — the permissive
  * `firestore.rules` that is deployed today and the hardened
- * `firestore.rules.next` staged behind the version gate — because the triage
+ * `firestore.rules` staged behind the version gate — because the triage
  * screen ships before the cutover and must keep working through it. A branch
  * present in one file and missing from the other is exactly the kind of drift
  * that turns the cutover into a broken admin tab.
@@ -32,9 +32,13 @@ const REPORTER = '+966500000002';
 // trip "Firestore has already been started" inside the compat SDK, so the npm
 // script runs this file twice with ADMIN_RULES set to each variant.
 const VARIANT = process.env.ADMIN_RULES === 'next' ? 'next' : 'deployed';
+// `firestore.rules` is the strict ruleset (what `.next` became when it was
+// promoted); `firestore.rules.previous` is the permissive one it replaced, kept
+// as the rollback artifact. Testing both keeps the triage screen honest for as
+// long as a rollback is still on the table.
 const RULES_FILE = VARIANT === 'next'
-  ? '../firestore.rules.next'
-  : '../firestore.rules';
+  ? '../firestore.rules'
+  : '../firestore.rules.previous';
 
 const report = {
   reporterPhone: REPORTER,

@@ -1,5 +1,5 @@
 /**
- * Security-rules tests for the reviews migration, against `firestore.rules.next`.
+ * Security-rules tests for the reviews migration, against `firestore.rules`.
  *
  * These cover the three things that only become expressible once every client
  * carries a Firebase session, and that the deployed permissive rules cannot
@@ -49,7 +49,7 @@ test.before(async () => {
       host: '127.0.0.1',
       port: 8085,
       rules: fs.readFileSync(
-        path.resolve(__dirname, '../firestore.rules.next'), 'utf8'),
+        path.resolve(__dirname, '../firestore.rules'), 'utf8'),
     },
   });
 });
