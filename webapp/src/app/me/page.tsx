@@ -18,6 +18,7 @@ const SECTIONS = [
   { href: "/me/profile", title: "ملفي", body: "بياناتك، تخصصاتك، ومدينتك" },
   { href: "/me/requests", title: "طلباتي", body: "المشاريع التي نشرتها والعروض عليها" },
   { href: "/me/offers", title: "عروضي", body: "العروض التي قدّمتها على مشاريع" },
+  { href: "/me/chats", title: "المحادثات", body: "رسائلك مع العملاء والمقاولين" },
   { href: "/me/goods", title: "إعلاناتي", body: "ما تعرضه في سوق المواد" },
   { href: "/me/saved", title: "المحفوظات", body: "المقاولون والمشاريع التي حفظتها" },
   { href: "/me/ads", title: "إعلاناتي الممولة", body: "الإعلانات التي نشرتها وحالتها" },

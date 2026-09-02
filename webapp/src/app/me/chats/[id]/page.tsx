@@ -1,0 +1,56 @@
+import { notFound, redirect } from "next/navigation";
+import { currentPhone } from "@/lib/auth/server";
+import { myThread } from "@/lib/data/chat";
+import { adminDb } from "@/lib/firebase/admin";
+import { displayName, messageFromJson, otherParty } from "@/lib/models/chat";
+import { ChatRoom } from "@/components/chat/ChatRoom";
+import { MeShell } from "@/components/me/MeShell";
+
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+export default async function ChatRoomPage({ params }: Params) {
+  const phone = await currentPhone();
+  const chatId = decodeURIComponent((await params).id);
+  if (!phone) {
+    redirect(`/login?next=${encodeURIComponent(`/me/chats/${encodeURIComponent(chatId)}`)}`);
+  }
+
+  // `myThread` returns null unless the caller is in `participants`. A thread id
+  // is two phone numbers joined, so it is guessable — without that check,
+  // constructing an id would be enough to read someone else's conversation.
+  const thread = await myThread(phone, chatId);
+  if (!thread) notFound();
+
+  const other = otherParty(thread, phone);
+
+  // The first page is rendered on the server so the conversation is readable
+  // before any JavaScript runs; the client then attaches the live listener.
+  const snap = await adminDb()
+    .collection("chats")
+    .doc(chatId)
+    .collection("messages")
+    .orderBy("sentAt", "desc")
+    .limit(50)
+    .get();
+
+  const initial = snap.docs
+    .map((d) => messageFromJson(d.data() as Record<string, unknown>, d.id))
+    .reverse();
+
+  return (
+    <MeShell title={displayName(thread, other) || other}>
+      {thread.projectSummary && (
+        <p className="mt-1 text-sm text-ink-faint">{thread.projectSummary}</p>
+      )}
+      <ChatRoom
+        chatId={chatId}
+        me={phone}
+        other={other}
+        otherName={displayName(thread, other) || other}
+        initial={initial}
+      />
+    </MeShell>
+  );
+}
