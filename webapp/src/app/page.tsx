@@ -6,7 +6,20 @@ import { ContractorCard } from "@/components/ContractorCard";
 export const revalidate = 3600;
 
 export default async function Home() {
-  const { workers } = await listContractors({ byRating: true, limit: 6 });
+  // Lead with the highest-rated, and fall back to the newest when nothing is
+  // rated yet.
+  //
+  // Not defensive padding: the database currently holds **zero** reviews, since
+  // step 9 of the reviews migration cleared every pre-gate rating as unearned.
+  // `ratingScore` is written only by `onReviewWritten`, so no contractor
+  // carries the field and the rating query returns nothing at all. Leading with
+  // an empty shelf would make a directory of 2,512 contractors look abandoned.
+  //
+  // The fallback also means the page repairs itself: the moment real reviews
+  // land, this becomes the rated shelf with no code change.
+  const rated = await listContractors({ byRating: true, limit: 6 });
+  const showingRated = rated.workers.length > 0;
+  const { workers } = showingRated ? rated : await listContractors({ limit: 6 });
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16">
@@ -15,8 +28,8 @@ export default async function Home() {
           اعثر على مقاول موثوق
         </h1>
         <p className="mt-3 leading-relaxed text-ink-muted">
-          تصفح المقاولين حسب التخصص والمدينة، اطلع على تقييمات عملاء سابقين،
-          واطلب عرض سعر مباشرة.
+          تصفح المقاولين حسب التخصص والمدينة، اطلع على أعمالهم السابقة، واطلب
+          عرض سعر مباشرة.
         </p>
 
         <div className="mt-6 flex gap-2">
@@ -32,9 +45,11 @@ export default async function Home() {
       {workers.length > 0 && (
         <section>
           <div className="flex items-baseline justify-between">
-            <h2 className="text-lg font-bold">الأعلى تقييماً</h2>
+            <h2 className="text-lg font-bold">
+              {showingRated ? "الأعلى تقييماً" : "أحدث المقاولين"}
+            </h2>
             <Link
-              href="/contractors?sort=rating"
+              href={showingRated ? "/contractors?sort=rating" : "/contractors"}
               className="text-sm text-accent"
             >
               عرض الكل

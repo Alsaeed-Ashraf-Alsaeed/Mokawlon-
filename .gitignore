@@ -65,3 +65,13 @@ tools/backups/
 # never expires — so a copy committed here is a permanent one. Kept outside the
 # repo entirely; this line is the second lock, not the first.
 *.p8
+
+# Firebase service-account keys. A downloaded adminsdk JSON is a private key
+# with full admin access to the project: it can read and write every document
+# regardless of firestore.rules, mint tokens for any user, and delete the
+# database. It cannot be re-downloaded, only revoked and replaced. Keys belong
+# in .env.local (already ignored) and in the deploy platform's secret store —
+# never in the tree. This is the second lock, not the first.
+*firebase-adminsdk*.json
+*-service-account*.json
+serviceAccountKey*.json
