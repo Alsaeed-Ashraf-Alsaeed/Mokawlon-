@@ -27,7 +27,7 @@ export const STAGE_STATUS_LABEL: Record<StageStatus, string> = {
   inProgress: "قيد التنفيذ",
   submitted: "بانتظار اعتماد العميل",
   approved: "معتمدة",
-  paid: "مدفوعة",
+  paid: "تم السداد",
 };
 
 /**

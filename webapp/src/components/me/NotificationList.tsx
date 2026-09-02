@@ -23,7 +23,7 @@ import {
  * hours apart either side of hydration, which React reports as a mismatch and a
  * reader reports as the wrong time.
  */
-const NOTIFICATION_TIME = new Intl.DateTimeFormat("ar-SA", {
+const NOTIFICATION_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", {
   dateStyle: "medium",
   timeStyle: "short",
   timeZone: "Asia/Riyadh",
@@ -106,10 +106,12 @@ export function NotificationList({
           >
             <div className="flex items-start gap-2">
               {!n.read && (
-                <span
-                  aria-label="غير مقروء"
-                  className="mt-1.5 size-2 shrink-0 rounded-full bg-accent"
-                />
+                // A dot is colour, and colour alone is not a state. The text
+                // is what a screen reader reads and what survives a
+                // high-contrast or monochrome rendering.
+                <span className="mt-1.5 size-2 shrink-0 rounded-full bg-accent">
+                  <span className="sr-only">غير مقروء</span>
+                </span>
               )}
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{n.title}</p>

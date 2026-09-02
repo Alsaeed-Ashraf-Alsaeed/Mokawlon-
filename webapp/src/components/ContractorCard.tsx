@@ -95,8 +95,11 @@ export function ContractorCard({
  *  only the server can set that — see `firestore.rules`. */
 export function VerifiedBadge() {
   return (
+    // `role="img"` with a label: a `title` on a span is a tooltip, not a name,
+    // and a bare span's implicit `generic` role discards `aria-label` outright —
+    // so the badge that carries the whole trust signal announced nothing.
     <span
-      title="موثق"
+      role="img"
       aria-label="حساب موثق"
       className="inline-flex shrink-0 items-center text-accent"
     >

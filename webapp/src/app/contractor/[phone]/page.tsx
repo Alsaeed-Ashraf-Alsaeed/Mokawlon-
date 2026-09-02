@@ -13,6 +13,7 @@ import {
   VERIFICATION_LABEL,
 } from "@/lib/models/user";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { StartChatButton } from "@/components/chat/StartChatButton";
 
 /**
  * A contractor's public profile — the page this whole rebuild exists for.
@@ -182,6 +183,18 @@ export default async function ContractorPage({ params }: Params) {
         >
           واتساب
         </a>
+      </div>
+
+      {/* The site could read and reply to conversations but never start one,
+          while /me/chats told the user to do exactly that. */}
+      <div className="mt-2">
+        <StartChatButton
+          otherPhone={worker.phone}
+          otherName={worker.name || worker.phone}
+          className="w-full rounded-card border border-line px-4 py-3 text-center font-semibold text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent"
+        >
+          مراسلة داخل المنصة
+        </StartChatButton>
       </div>
 
       {worker.services.length > 0 && (

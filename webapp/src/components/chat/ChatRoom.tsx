@@ -34,7 +34,7 @@ const IMAGE_PREVIEW = "📷 صورة";
  * to have happened three hours ago. `riyadhStamp` made this same call for the
  * same reason: a browser is not a Saudi phone, so say which clock is meant.
  */
-const MESSAGE_TIME = new Intl.DateTimeFormat("ar-SA", {
+const MESSAGE_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", {
   timeStyle: "short",
   timeZone: "Asia/Riyadh",
 });
@@ -171,7 +171,14 @@ export function ChatRoom({
 
   return (
     <div className="flex h-[calc(100dvh-14rem)] min-h-80 flex-col">
-      <ol className="flex-1 overflow-y-auto pb-4">
+      {/* `polite` so an arriving message is announced without interrupting
+          whatever the user is doing; `relevant="additions"` so the whole
+          conversation is not re-read when the list re-renders. */}
+      <ol
+        className="flex-1 overflow-y-auto pb-4"
+        aria-live="polite"
+        aria-relevant="additions"
+      >
         {messages.length === 0 && (
           <li className="py-10 text-center text-ink-faint">
             ابدأ المحادثة مع {otherName}
