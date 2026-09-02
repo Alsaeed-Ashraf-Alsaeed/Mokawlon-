@@ -1,0 +1,82 @@
+/**
+ * Phone composition and the signup validators, ported from
+ * `mobile-app/lib/data/countries.dart` and the three auth screens.
+ *
+ * `composePhone` is the single most important function in the port. It decides
+ * the string that becomes the account id, the Firebase uid, and
+ * `request.auth.uid` in every security rule — so a browser that composes a
+ * number even slightly differently from the app creates a *second* account for
+ * a user who already has one, and their history disappears.
+ */
+import { COUNTRIES, type Country } from "./generated/geo";
+
+export const SAUDI: Country =
+  COUNTRIES.find((c) => c.iso === "SA") ??
+  { iso: "SA", dialCode: "+966", nameAr: "السعودية", flag: "🇸🇦" };
+
+/** Digits only, e.g. `966`. */
+export const dialDigits = (c: Country): string => c.dialCode.replace("+", "");
+
+/**
+ * The account phone for a subscriber number as users actually type it.
+ *
+ * Users overwhelmingly write the national form `05XXXXXXXX`, and blind
+ * concatenation produced `+96605XXXXXXXX` — an impossible number the WhatsApp
+ * OTP can never reach, and a lookup key that misses the account stored as
+ * `+9665XXXXXXXX`, steering a returning user into "no account on this number"
+ * and a duplicate signup.
+ *
+ * Steps, in the Dart's order:
+ *   1. trim, strip spaces and hyphens;
+ *   2. drop a leading `+`;
+ *   3. strip the country's dial digits if what remains would still be at least
+ *      6 characters — the "pasted 96650… into the field" case;
+ *   4. strip **all** leading zeros (a loop, not a single check) — the trunk prefix;
+ *   5. prepend the dial code, with its `+`.
+ */
+export function composePhone(country: Country, subscriber: string): string {
+  let digits = subscriber.trim().replace(/[\s-]/g, "");
+  if (digits.startsWith("+")) digits = digits.slice(1);
+
+  const dd = dialDigits(country);
+  if (digits.startsWith(dd) && digits.length >= dd.length + 6) {
+    digits = digits.slice(dd.length);
+  }
+  while (digits.startsWith("0")) digits = digits.slice(1);
+
+  return `${country.dialCode}${digits}`;
+}
+
+/* ------------------------------------------------------------------ validators
+ * Arabic copy is verbatim from the Dart. A user who signs up on the app and
+ * again on the site must not be corrected in two different wordings.
+ * ------------------------------------------------------------------------- */
+
+/** Applied to the **subscriber part only**, before {@link composePhone}. */
+export function validatePhone(subscriber: string): string | null {
+  const v = subscriber.trim();
+  if (!v) return "برجاء إدخال رقم الجوال";
+  if (!/^[0-9]+$/.test(v)) return "برجاء إدخال أرقام فقط";
+  if (v.length < 6 || v.length > 15) return "رقم الجوال غير صحيح";
+  return null;
+}
+
+/**
+ * `isCompany` switches only the *empty* message — a company account asks for
+ * the establishment's name, an individual for a person's.
+ */
+export function validateName(value: string, isCompany = false): string | null {
+  const v = value.trim();
+  if (!v) return isCompany ? "برجاء إدخال اسم المؤسسة" : "برجاء إدخال الاسم";
+  if (v.length < 3) return "الاسم قصير جداً";
+  return null;
+}
+
+/** The city must be one of `AllCities.cities` verbatim — every filter in the
+ *  product compares these by equality. */
+export function validateCity(value: string, cities: string[]): string | null {
+  const v = value.trim();
+  if (!v) return "برجاء اختيار المدينة";
+  if (!cities.includes(v)) return "برجاء اختيار المدينة من القائمة";
+  return null;
+}

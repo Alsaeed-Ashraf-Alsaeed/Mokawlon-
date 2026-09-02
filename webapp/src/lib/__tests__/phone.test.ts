@@ -1,0 +1,66 @@
+import { test, expect } from "vitest";
+import {
+  composePhone,
+  validateCity,
+  validateName,
+  validatePhone,
+  SAUDI,
+} from "@/lib/phone";
+import { CITIES } from "@/lib/generated/geo";
+
+/**
+ * `composePhone` decides the account id, the Firebase uid, and the value
+ * `request.auth.uid` carries in every security rule. A browser that composes a
+ * number even slightly differently from the app creates a *second* account for
+ * a user who already has one, and their history disappears — so these are the
+ * spec's own cases, kept as a regression guard rather than a sanity check.
+ */
+test("composePhone matches the app for every documented shape", () => {
+  const cases: Array<[string, string]> = [
+    ["555876185", "+966555876185"],
+    ["0555876185", "+966555876185"],
+    ["00555876185", "+966555876185"],
+    ["966555876185", "+966555876185"],
+    ["+966555876185", "+966555876185"],
+    // The dial-code strip is skipped here: only 3 characters would survive it,
+    // and the rule requires at least 6.
+    ["966555", "+966966555"],
+    [" 055 587-6185 ", "+966555876185"],
+  ];
+  for (const [input, expected] of cases) {
+    expect(composePhone(SAUDI, input), `input ${JSON.stringify(input)}`).toBe(
+      expected,
+    );
+  }
+});
+
+test("phone validation carries the app's Arabic verbatim", () => {
+  expect(validatePhone("")).toBe("برجاء إدخال رقم الجوال");
+  expect(validatePhone("12ab")).toBe("برجاء إدخال أرقام فقط");
+  expect(validatePhone("12345")).toBe("رقم الجوال غير صحيح");
+  expect(validatePhone("1234567890123456")).toBe("رقم الجوال غير صحيح");
+  expect(validatePhone("555876185")).toBe(null);
+});
+
+test("name validation switches only its empty message for a company", () => {
+  expect(validateName("")).toBe("برجاء إدخال الاسم");
+  expect(validateName("", true)).toBe("برجاء إدخال اسم المؤسسة");
+  expect(validateName("اب")).toBe("الاسم قصير جداً");
+  expect(validateName("اب", true)).toBe("الاسم قصير جداً");
+  expect(validateName("أحمد")).toBe(null);
+});
+
+test("city must match AllCities verbatim", () => {
+  expect(validateCity("", CITIES)).toBe("برجاء اختيار المدينة");
+  expect(validateCity("مدينة غير موجودة", CITIES)).toBe(
+    "برجاء اختيار المدينة من القائمة",
+  );
+  expect(validateCity("الرياض", CITIES)).toBe(null);
+  // Two entries carry historical tatweel spellings. They are correct as stored:
+  // every account and listing filed under them compares by equality.
+  expect(validateCity("مكـة المكرمة", CITIES)).toBe(null);
+  // Index 0 is the filter sentinel "all cities", not a place — 439 contractor
+  // accounts carry it as their location.
+  expect(CITIES[0]).toBe("الكل");
+  expect(CITIES.length).toBe(139);
+});
