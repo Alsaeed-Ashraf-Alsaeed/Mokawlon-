@@ -1,16 +1,27 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getAd } from "@/lib/data/ads";
 import { AD_KIND_LABEL, isLive } from "@/lib/models/sponsoredAd";
-import { jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 
 export const revalidate = 900;
 
 type Params = { params: Promise<{ id: string }> };
 
+/**
+ * Memoised for the request.
+ *
+ * `generateMetadata` and the page component both need this, and Next dedupes
+ * `fetch` but not Firestore Admin SDK calls — so without `cache()` every render
+ * of this route pays for the read twice. React's cache is per-request, so two
+ * visitors still get their own read.
+ */
+const load = cache((id: string) => getAd(decodeSegment(id)));
+
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const ad = await getAd(decodeURIComponent((await params).id));
+  const ad = await load((await params).id);
   // A pending, rejected or expired ad is readable by id but must never be
   // indexed — approval is the whole point of the collection.
   if (!ad || !isLive(ad)) return { title: "إعلان غير متاح", robots: { index: false } };
@@ -18,12 +29,18 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: ad.title,
     description: ad.details.slice(0, 155) || ad.title,
     alternates: { canonical: `/ads/${encodeURIComponent(ad.id)}` },
-    openGraph: { title: ad.title, images: ad.images[0] ? [{ url: ad.images[0] }] : undefined },
+    // Vetted, for the reason spelled out in `contractor/[phone]/page.tsx`:
+    // an og:image is fetched by link-preview crawlers, which the CSP does
+    // not govern.
+    openGraph: {
+      title: ad.title,
+      images: ad.images[0] ? [{ url: safeImageUrl(ad.images[0]) }] : undefined,
+    },
   };
 }
 
 export default async function AdPage({ params }: Params) {
-  const ad = await getAd(decodeURIComponent((await params).id));
+  const ad = await load((await params).id);
   if (!ad || !isLive(ad)) notFound();
 
   const jsonLd = {
@@ -32,7 +49,7 @@ export default async function AdPage({ params }: Params) {
     name: ad.title,
     description: ad.details || undefined,
     areaServed: ad.location || undefined,
-    image: ad.images[0] || undefined,
+    image: ad.images[0] ? safeImageUrl(ad.images[0]) : undefined,
   };
 
   return (

@@ -8,7 +8,7 @@ import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { TRADES } from "@/lib/generated/services";
 import { Reveal } from "@/components/motion/Reveal";
-import { jsonLdScript } from "@/lib/safe";
+import { decodeSegment, jsonLdScript } from "@/lib/safe";
 
 export const revalidate = 3600;
 
@@ -20,11 +20,12 @@ export async function generateStaticParams() {
   return cities
     .filter((c) => c.count >= 3)
     .slice(0, 120)
+    // Encoded — see the note in `trades/[trade]`.
     .map((c) => ({ city: encodeURIComponent(c.city) }));
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const city = decodeURIComponent((await params).city);
+  const city = decodeSegment((await params).city);
   const count = await cityCount(city);
   if (!count) return { title: "مدينة غير موجودة", robots: { index: false } };
   return {
@@ -35,7 +36,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function CityPage({ params }: Params) {
-  const requested = decodeURIComponent((await params).city);
+  const requested = decodeSegment((await params).city);
 
   // A variant spelling gets a 308 to the canonical page rather than its own.
   // Both spellings are in circulation — 192 accounts were filed under `جده` and

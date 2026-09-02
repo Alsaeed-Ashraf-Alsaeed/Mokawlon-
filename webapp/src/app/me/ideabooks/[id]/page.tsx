@@ -4,6 +4,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { getIdeabook } from "@/lib/data/ideas";
 import { IdeaTile } from "@/components/IdeaTile";
 import { MeShell, Empty } from "@/components/me/MeShell";
+import { decodeSegment } from "@/lib/safe";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export default async function IdeabookPage({ params }: Params) {
   // Scoped to the signed-in user, never to a phone from the URL: the id in the
   // path names a book *within* this account, so another user's book is not
   // addressable here at all.
-  const book = await getIdeabook(phone, decodeURIComponent((await params).id));
+  const book = await getIdeabook(phone, decodeSegment((await params).id));
   if (!book) notFound();
 
   return (

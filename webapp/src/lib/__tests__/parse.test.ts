@@ -53,3 +53,46 @@ test("asStringList keeps only non-empty strings", () => {
   expect(asStringList(["a", "", "  ", "b", 3, null])).toEqual(["a", "b", "3"]);
   expect(asStringList(null)).toEqual([]);
 });
+
+/* ------------------------------------------------------- notification routing */
+
+import { allowsType, channelFor, type NotificationChannel } from "@/lib/prefs";
+
+/**
+ * `channelFor` is total by construction in the Dart — every wire type maps
+ * somewhere, so a type added later cannot silently become unmutable *or*
+ * unroutable. These pin the mapping, including the one the app's own comment
+ * records as having been broken: while `serviceRequested` still carried
+ * matching projects, `matchingProjects` was reachable from no type at all and
+ * the first switch on the settings screen was wired to nothing.
+ */
+test("every wire type routes to the channel the app routes it to", () => {
+  expect(channelFor("newMessage")).toBe("messages");
+  expect(channelFor("newRating")).toBe("reputationAndLeads");
+  expect(channelFor("newComment")).toBe("reputationAndLeads");
+  expect(channelFor("goodInterest")).toBe("reputationAndLeads");
+  expect(channelFor("contactRequest")).toBe("reputationAndLeads");
+  expect(channelFor("applicationUpdate")).toBe("myWork");
+  expect(channelFor("requestUpdate")).toBe("myWork");
+  expect(channelFor("serviceRequested")).toBe("myWork");
+  expect(channelFor("sponsoredAdUpdate")).toBe("myWork");
+  expect(channelFor("system")).toBe("myWork");
+  expect(channelFor("matchingProject")).toBe("matchingProjects");
+  // An unknown type stays visible rather than being swallowed.
+  expect(channelFor("somethingAddedLater")).toBe("myWork");
+});
+
+test("messages can never be filtered out, whatever is muted", () => {
+  const all = new Set<NotificationChannel>([
+    "matchingProjects",
+    "myWork",
+    "reputationAndLeads",
+    "messages",
+  ]);
+  // A direct message is a person waiting for an answer; muting it is refused
+  // at the switch and again here.
+  expect(allowsType("newMessage", all)).toBe(true);
+  expect(allowsType("matchingProject", all)).toBe(false);
+  expect(allowsType("applicationUpdate", all)).toBe(false);
+  expect(allowsType("applicationUpdate", new Set())).toBe(true);
+});

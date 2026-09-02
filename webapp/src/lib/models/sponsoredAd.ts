@@ -19,6 +19,7 @@
  * for the badge, and rewrite the text underneath it.
  */
 import { asBool, asNum, asString, asStringList } from "./parse";
+import { parseStamp } from "./askedService";
 
 export type AdKind = "offering" | "seeking";
 export type AdStatus = "pending" | "approved" | "rejected";
@@ -116,12 +117,15 @@ export const AD_KIND_LABEL: Record<AdKind, string> = {
  *
  * Approved, switched on, and not past its own expiry. `expiresAt` is a
  * `DateTime.now().toString()` string like every other date in this database —
- * space-separated, not ISO-8601 — so it is normalised before parsing rather
- * than handed to `new Date()` and hoped for.
+ * space-separated, not ISO-8601, and written on a Riyadh clock — so it goes
+ * through `parseStamp`, which knows both of those things, rather than to
+ * `new Date()` to be read in whatever zone the server happens to run in.
+ *
+ * An unparseable expiry keeps the ad live: the alternative is silently
+ * unpublishing something a moderator approved because of a malformed field.
  */
 export function isLive(ad: SponsoredAd, now = Date.now()): boolean {
   if (ad.status !== "approved" || !ad.isActive) return false;
-  if (!ad.expiresAt.trim()) return true;
-  const t = Date.parse(ad.expiresAt.trim().replace(" ", "T"));
-  return Number.isNaN(t) ? true : t > now;
+  const expires = parseStamp(ad.expiresAt);
+  return expires === null ? true : expires.getTime() > now;
 }

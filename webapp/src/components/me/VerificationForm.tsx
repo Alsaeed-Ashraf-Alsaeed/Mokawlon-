@@ -5,6 +5,7 @@ import { doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { ACCEPTED, uploadVerificationDoc } from "@/lib/uploadImage";
 import { VERIFICATION_LABEL, type VerificationStatus } from "@/lib/models/user";
+import { riyadhStamp } from "@/lib/models/askedService";
 
 type DocKind = "commercialRegistration" | "freelanceCertificate";
 
@@ -72,7 +73,7 @@ export function VerificationForm({
         contractorName: name || "مقاول",
         document: kind,
         documentNumber: number.trim(),
-        submittedAt: new Date().toISOString().replace("T", " "),
+        submittedAt: riyadhStamp(),
         // A storage path, never a download URL — see the note above.
         documentPath: path,
         // A client may only ever ask; the trigger decides.
@@ -114,7 +115,18 @@ export function VerificationForm({
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
+    /* A real <form> so Enter and the mobile keyboard's Go key submit. Every
+     * form on this site was a stack of type="button" controls until this was
+     * fixed; ChatRoom was the only one that already used one. */
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy) return;
+        void submit();
+      }}
+      className="mt-6 flex flex-col gap-4"
+    >
       {status === "rejected" && (
         <div className="card border-red-200 p-4">
           <p className="font-semibold">{VERIFICATION_LABEL.rejected}</p>
@@ -174,13 +186,12 @@ export function VerificationForm({
       )}
 
       <button
-        type="button"
-        onClick={submit}
+        type="submit"
         disabled={busy || !canSubmit}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
         {busy ? "..." : "إرسال للمراجعة"}
       </button>
-    </div>
+    </form>
   );
 }

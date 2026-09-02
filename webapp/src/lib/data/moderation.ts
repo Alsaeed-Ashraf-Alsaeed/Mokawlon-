@@ -20,6 +20,16 @@ import { asNum, asString } from "@/lib/models/parse";
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
+/**
+ * How many rows one queue page holds.
+ *
+ * Exported because the pages compare against it: a queue that comes back full
+ * has almost certainly been truncated, and `queueCounts` reports the true total
+ * from a `count()` aggregation — so without saying so, the hub shows "128" above
+ * a list of 100 and nothing on screen explains where the other 28 went.
+ */
+export const QUEUE_LIMIT = 100;
+
 export class NotAModerator extends Error {
   constructor() {
     super("not_a_moderator");
@@ -51,10 +61,16 @@ export async function reports(
 ): Promise<ReportRow[]> {
   assertModerator(viewer);
   if (!configured()) return [];
+  // Ordered in the query, on the existing `(status ASC, createdAt DESC)` index.
+  // An unordered `limit` is served in *document id* order, so sorting the
+  // result afterwards — which is what this did — sorted an arbitrary slice: past
+  // 100 pending reports, which ones a moderator could see had nothing to do
+  // with when they arrived.
   const snap = await adminDb()
     .collection("reports")
     .where("status", "==", status)
-    .limit(100)
+    .orderBy("createdAt", "desc")
+    .limit(QUEUE_LIMIT)
     .get();
   return snap.docs
     .map((d) => {
@@ -73,8 +89,7 @@ export async function reports(
         resolutionNote: asString(v.resolutionNote),
         resolvedBy: asString(v.resolvedBy),
       };
-    })
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    });
 }
 
 export interface VerificationRow {
@@ -95,10 +110,17 @@ export async function verificationQueue(
 ): Promise<VerificationRow[]> {
   assertModerator(viewer);
   if (!configured()) return [];
+  // Oldest first, on the existing `(status ASC, submittedAt ASC)` index — both
+  // halves of that matter. Ordering in the query stops the page being an
+  // arbitrary slice of document ids, and *ascending* is the right discipline for
+  // a queue with a ceiling: when it truncates, what falls off the end is the
+  // requests that arrived a minute ago, not the contractor who has been waiting
+  // a fortnight.
   const snap = await adminDb()
     .collection("verificationRequests")
     .where("status", "==", status)
-    .limit(100)
+    .orderBy("submittedAt", "asc")
+    .limit(QUEUE_LIMIT)
     .get();
   return snap.docs
     .map((d) => {
@@ -117,8 +139,7 @@ export async function verificationQueue(
         note: asString(v.note),
         decidedBy: asString(v.decidedBy),
       };
-    })
-    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+    });
 }
 
 /** Counts for the hub, so a moderator sees where the work is. */

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import type { ReportRow } from "@/lib/data/moderation";
+import { riyadhStamp } from "@/lib/models/askedService";
 
 /**
  * Triage.
@@ -31,7 +32,7 @@ export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string 
       await updateDoc(doc(db, "reports", id), {
         status,
         resolvedBy: me,
-        resolvedAt: new Date().toISOString().replace("T", " "),
+        resolvedAt: riyadhStamp(),
         resolutionNote: (notes[id] ?? "").slice(0, 300),
       });
       setRows((r) => r.filter((x) => x.id !== id));

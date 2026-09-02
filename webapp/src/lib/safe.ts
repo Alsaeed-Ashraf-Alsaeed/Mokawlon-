@@ -9,6 +9,26 @@
  */
 
 /**
+ * `decodeURIComponent` that cannot take a page down.
+ *
+ * The built-in throws `URIError` on any malformed escape — a lone `%`, a `%zz`,
+ * a truncated multi-byte sequence — and a throw inside a route handler is a 500,
+ * not a 404. On the SEO landing pages that is the difference between "this URL
+ * does not exist", which a crawler shrugs at, and "this site is broken", which
+ * Search Console reports and the crawler backs off the whole path for.
+ *
+ * A value that will not decode is returned as-is, so the caller's own lookup
+ * decides — and a lookup for `%` finds nothing, which is the right answer.
+ */
+export function decodeSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/**
  * Serialises data for a `<script type="application/ld+json">` block.
  *
  * `JSON.stringify` escapes quotes but **not** `</script>`, so a contractor
@@ -96,5 +116,38 @@ export function safeImageUrl(
     return fallback;
   } catch {
     return fallback;
+  }
+}
+
+/**
+ * A reserved TLD, so nothing an attacker can write in `next` resolves to it.
+ * Using a sentinel rather than `window.location.origin` keeps this a pure
+ * function that behaves identically on the server and in the browser.
+ */
+const SAME_ORIGIN = "https://mokawlon.invalid";
+
+/**
+ * The post-sign-in destination, or `/me`.
+ *
+ * Resolved with the URL parser and then compared by origin, which is what
+ * `router.replace` does internally before deciding whether a navigation is
+ * same-origin or a hard bounce off the site. Anything that comes back pointing
+ * elsewhere — an absolute URL, a protocol-relative `//host`, a backslash
+ * variant, or a `javascript:` URL, whose origin parses as `null` — is discarded
+ * rather than patched.
+ *
+ * Only the path, query and hash survive, so a value that does resolve here
+ * cannot smuggle another origin through in the part that is kept.
+ */
+export function safeNext(raw: string): string {
+  // `?next=` with nothing after it resolves to `/`, which is safe but is not
+  // what the caller asked for — an empty destination is no destination.
+  if (!raw.trim()) return "/me";
+  try {
+    const url = new URL(raw, SAME_ORIGIN);
+    if (url.origin !== SAME_ORIGIN) return "/me";
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return "/me";
   }
 }

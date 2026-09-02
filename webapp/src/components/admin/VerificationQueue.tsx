@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { doc, updateDoc } from "firebase/firestore";
-import { getDownloadURL, ref } from "firebase/storage";
+import { getBlob, ref } from "firebase/storage";
 import { db, storage } from "@/lib/firebase/client";
 import type { VerificationRow } from "@/lib/data/moderation";
+import { riyadhStamp } from "@/lib/models/askedService";
 
 const DOC_LABEL: Record<string, string> = {
   commercialRegistration: "السجل التجاري",
@@ -15,11 +16,16 @@ const DOC_LABEL: Record<string, string> = {
 /**
  * Verification decisions.
  *
- * The document image is fetched **through the Storage SDK with the live
- * session**, not rendered from a stored URL. `verificationDocs/` is readable
- * only by a signed-in caller, and a download URL carries a token that would
- * bypass that rule entirely — which is exactly why the request stores a
- * `documentPath` rather than a URL in the first place.
+ * The document image is fetched **as bytes, through the Storage SDK with the
+ * live session**, and shown from an object URL that dies with the tab.
+ *
+ * Not `getDownloadURL`, which this used to call: that is not a read, it *mints*
+ * a `downloadTokens` entry on the object and returns a URL that then serves the
+ * file to anyone holding it, forever, bypassing `storage.rules` completely. So
+ * the old code defeated the very rule this queue exists behind — and did it
+ * once per document, at review time, for every commercial-registration paper
+ * that reached a moderator. `getBlob` authorises against the session and mints
+ * nothing, which is what the comment here always claimed was happening.
  *
  * The write goes through the client so the rules can check
  * `decidedBy == request.auth.uid`: the verdict is signed by the moderator
@@ -41,13 +47,20 @@ export function VerificationQueue({
 
   useEffect(() => {
     let alive = true;
+    // Revoked on unmount. An object URL pins its blob in memory until it is
+    // released, and a moderation queue holds a screenful of scanned documents.
+    const made: string[] = [];
+
     (async () => {
       const entries = await Promise.all(
         rows
           .filter((r) => r.documentPath)
           .map(async (r) => {
             try {
-              return [r.contractorPhone, await getDownloadURL(ref(storage, r.documentPath))] as const;
+              const blob = await getBlob(ref(storage, r.documentPath));
+              const url = URL.createObjectURL(blob);
+              made.push(url);
+              return [r.contractorPhone, url] as const;
             } catch {
               return [r.contractorPhone, ""] as const;
             }
@@ -55,8 +68,10 @@ export function VerificationQueue({
       );
       if (alive) setUrls(Object.fromEntries(entries.filter(([, u]) => u)));
     })();
+
     return () => {
       alive = false;
+      for (const url of made) URL.revokeObjectURL(url);
     };
   }, [rows]);
 
@@ -67,7 +82,7 @@ export function VerificationQueue({
       await updateDoc(doc(db, "verificationRequests", phone), {
         status,
         decidedBy: me,
-        decidedAt: new Date().toISOString().replace("T", " "),
+        decidedAt: riyadhStamp(),
         note: (notes[phone] ?? "").slice(0, 500),
       });
       setRows((r) => r.filter((x) => x.contractorPhone !== phone));
@@ -112,7 +127,8 @@ export function VerificationQueue({
               {r.documentNumber}
             </p>
 
-            {/* Fetched with the session, never from a stored URL. */}
+            {/* An object URL over bytes fetched with the session — no download
+                token is minted, so nothing here outlives the tab. */}
             {urls[r.contractorPhone] ? (
               <a
                 href={urls[r.contractorPhone]}

@@ -6,6 +6,7 @@ import {
   validatePhone,
   SAUDI,
 } from "@/lib/phone";
+import type { Country } from "@/lib/generated/geo";
 import { CITIES } from "@/lib/generated/geo";
 
 /**
@@ -63,4 +64,22 @@ test("city must match AllCities verbatim", () => {
   // accounts carry it as their location.
   expect(CITIES[0]).toBe("الكل");
   expect(CITIES.length).toBe(139);
+});
+
+/**
+ * `/api/session` refuses to mint a cookie for a uid outside `^\+\d{8,15}$`.
+ * Validating the subscriber part alone let a short number through the OTP and
+ * into Firebase, then failed at the cookie with a message blaming the network.
+ */
+test("phone validation checks the number it will actually compose", () => {
+  const ANDORRA: Country = { iso: "AD", dialCode: "+376", nameAr: "أندورا", flag: "🇦🇩" };
+  const SHORT: Country = { iso: "XX", dialCode: "+1", nameAr: "اختبار", flag: "🏳️" };
+
+  // Six digits is fine on its own, and fine behind a three-digit dial code.
+  expect(validatePhone("123456")).toBe(null);
+  expect(validatePhone("123456", ANDORRA)).toBe(null);
+  // Behind "+1" the same six digits compose to seven, which the session route
+  // will not accept — so say so here, while it can still be corrected.
+  expect(validatePhone("123456", SHORT)).toBe("رقم الجوال غير صحيح");
+  expect(validatePhone("555876185", SAUDI)).toBe(null);
 });

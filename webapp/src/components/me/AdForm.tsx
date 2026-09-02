@@ -9,6 +9,7 @@ import { CITIES } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
 import { AD_LIMITS, AD_KIND_LABEL, type AdKind } from "@/lib/models/sponsoredAd";
 import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
+import { riyadhStamp } from "@/lib/models/askedService";
 
 /**
  * Publishing a sponsored announcement.
@@ -89,9 +90,10 @@ export function AdForm({
       // known path — an `addDoc` would need the collection to be listable, and
       // the id is never meaningful here the way a phone or a date is elsewhere.
       const id = doc(collection(db, "sponsoredAds")).id;
+      // Riyadh, like every other date in this database — `isLive` reads
+      // `expiresAt` back through `parseStamp`, which assumes that clock.
       const now = new Date();
       const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-      const stamp = (d: Date) => d.toISOString().replace("T", " ");
 
       await setDoc(doc(db, "sponsoredAds", id), {
         title: title.trim(),
@@ -105,8 +107,8 @@ export function AdForm({
         services,
         price: price.trim(),
         images,
-        date: stamp(now),
-        expiresAt: stamp(expires),
+        date: riyadhStamp(now),
+        expiresAt: riyadhStamp(expires),
         isActive: true,
         // Pinned. The rules refuse any other value on create, and the client
         // forcing it too means an ad can never be born approved.
@@ -129,7 +131,18 @@ export function AdForm({
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
+    /* A real <form> so Enter and the mobile keyboard's Go key submit. Every
+     * form on this site was a stack of type="button" controls until this was
+     * fixed; ChatRoom was the only one that already used one. */
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy || uploading) return;
+        void publish();
+      }}
+      className="mt-6 flex flex-col gap-4"
+    >
       <section className="card p-4">
         <span className="mb-2 block font-semibold">نوع الإعلان</span>
         <div className="flex gap-2">
@@ -308,13 +321,12 @@ export function AdForm({
       </p>
 
       <button
-        type="button"
-        onClick={publish}
+        type="submit"
         disabled={busy || uploading}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
         {busy ? "..." : "نشر الإعلان"}
       </button>
-    </div>
+    </form>
   );
 }

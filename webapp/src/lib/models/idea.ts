@@ -8,6 +8,7 @@
  * computed from its URL instead of read off a document.
  */
 import { asBool, asString, asStringList } from "./parse";
+import { decodeSegment } from "@/lib/safe";
 import type { UserModel } from "./user";
 import { isVerified } from "./user";
 
@@ -41,7 +42,7 @@ export interface IdeaPhoto {
 export const photoIdFor = (imageUrl: string): string =>
   encodeURIComponent(imageUrl.trim());
 
-export const photoUrlFromId = (id: string): string => decodeURIComponent(id);
+export const photoUrlFromId = (id: string): string => decodeSegment(id);
 
 export interface ProjectEntry {
   name: string;

@@ -82,7 +82,9 @@ export function threadFromJson(
   return {
     id,
     participants: Array.isArray(e.participants)
-      ? e.participants.map(asString).filter(Boolean)
+      // Called through a lambda, not point-free: `asString` takes a `fallback`
+      // second parameter, and `map` would pass the array index into it.
+      ? e.participants.map((v) => asString(v)).filter(Boolean)
       : [],
     participantNames: names,
     unread,

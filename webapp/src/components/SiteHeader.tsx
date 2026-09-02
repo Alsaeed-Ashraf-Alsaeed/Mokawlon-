@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { AccountMenu } from "@/components/auth/AccountMenu";
@@ -23,6 +23,18 @@ const NAV = [
  * plus a sixth in the same weight is a list nobody reads.
  */
 const CTA = { href: "/request-quote", label: "اطلب عروض أسعار" };
+
+/**
+ * `AccountMenu` reads the query string, and a client component that calls
+ * `useSearchParams` without a boundary opts its whole page out of static
+ * prerendering. The fallback is the same width the menu reserves before it has
+ * read its cookie, so the header does not move when it resolves.
+ */
+const AccountSlot = () => (
+  <Suspense fallback={<span className="w-16" aria-hidden="true" />}>
+    <AccountMenu />
+  </Suspense>
+);
 
 /**
  * The sticky header.
@@ -83,7 +95,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden shrink-0 items-center gap-2 md:flex">
-          <AccountMenu />
+          <AccountSlot />
           <Link
             href={CTA.href}
             className="rounded-pill bg-accent px-4 py-2 text-sm font-semibold text-white transition-opacity duration-fast hover:opacity-90"
@@ -148,7 +160,7 @@ export function SiteHeader() {
                 </li>
               ))}
               <li className="px-3 py-1">
-                <AccountMenu />
+                <AccountSlot />
               </li>
               <li className="mt-1.5 px-3 pb-1">
                 <Link

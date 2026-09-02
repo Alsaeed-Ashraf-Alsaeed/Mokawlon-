@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,11 +12,19 @@ export const revalidate = 3600;
 
 type Params = { params: Promise<{ slug: string }> };
 
-async function load(slug: string) {
+/**
+ * Memoised for the request.
+ *
+ * `generateMetadata` and the page component both need this, and Next dedupes
+ * `fetch` but not Firestore Admin SDK calls — so without `cache()` every render
+ * of this route pays for the read twice. React's cache is per-request, so two
+ * visitors still get their own read.
+ */
+const load = cache(async (slug: string) => {
   const key = parseGoodSlug(slug);
   if (!key) return null;
   return getGood(key.sellerPhone, key.date);
-}
+});
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -31,7 +40,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     alternates: { canonical: `/marketplace/${slug}` },
     openGraph: {
       title: good.name || "عرض",
-      images: good.imagesUrl ? [{ url: good.imagesUrl }] : undefined,
+      images: good.imagesUrl ? [{ url: safeImageUrl(good.imagesUrl) }] : undefined,
     },
   };
 }

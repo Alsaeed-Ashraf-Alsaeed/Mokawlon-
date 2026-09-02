@@ -5,6 +5,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { displayName, messageFromJson, otherParty } from "@/lib/models/chat";
 import { ChatRoom } from "@/components/chat/ChatRoom";
 import { MeShell } from "@/components/me/MeShell";
+import { decodeSegment } from "@/lib/safe";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export default async function ChatRoomPage({ params }: Params) {
   const phone = await currentPhone();
-  const chatId = decodeURIComponent((await params).id);
+  const chatId = decodeSegment((await params).id);
   if (!phone) {
     redirect(`/login?next=${encodeURIComponent(`/me/chats/${encodeURIComponent(chatId)}`)}`);
   }

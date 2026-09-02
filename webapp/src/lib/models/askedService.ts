@@ -11,7 +11,7 @@
  * `goods` is what it will be built from, and this is the work itself.
  */
 import { asBool, asList, asNum, asString } from "./parse";
-import { safeMapsUrl } from "@/lib/safe";
+import { decodeSegment, safeMapsUrl } from "@/lib/safe";
 
 /**
  * Where a request stands in its life. Persisted by name, never by index.
@@ -149,9 +149,17 @@ export const isOpen = (r: AskedServiceModel): boolean => r.status === "open";
  *
  * A single stated bound is a real statement and is rendered as one: a customer
  * who wrote only a ceiling is saying "no more than this", not "exactly this".
+ *
+ * Western digits, `en-US`, like every other figure in the product — offer
+ * prices, the plan board, the cost estimator and the city counts all use it.
+ * This was the one call site on `ar-SA`, whose numbering system is `arab`, so a
+ * request's budget rendered "١٢٬٣٤٥ ريال" while the offers underneath it read
+ * "12,345 ريال" — the two numbers a customer is there to compare, in two
+ * scripts. Changing the other four instead would be equally consistent and a far
+ * larger change; what is not defensible is having both.
  */
 export function budgetLabel(r: AskedServiceModel): string | null {
-  const fmt = (n: number) => new Intl.NumberFormat("ar-SA").format(n);
+  const fmt = (n: number) => n.toLocaleString("en-US");
   if (r.budgetMin > 0 && r.budgetMax > 0) {
     return r.budgetMin === r.budgetMax
       ? `${fmt(r.budgetMin)} ريال`
@@ -202,7 +210,7 @@ export const requestSlug = (r: AskedServiceModel): string =>
 
 /** The date a slug names, or null when it is not one. */
 export function parseRequestSlug(slug: string): string | null {
-  const date = decodeURIComponent(slug).trim();
+  const date = decodeSegment(slug).trim();
   return date.length > 0 && date.length <= 40 ? date : null;
 }
 
@@ -216,9 +224,34 @@ export function parseRequestSlug(slug: string): string | null {
  * "Invalid Date".
  */
 export function requestDate(r: AskedServiceModel): Date | null {
-  const raw = r.date.trim();
-  if (!raw) return null;
-  const d = new Date(raw.replace(" ", "T"));
+  return parseStamp(r.date);
+}
+
+/**
+ * Reads one of this database's timestamp strings back into an instant.
+ *
+ * Two shapes are in circulation and they mean different things:
+ *
+ *   `2026-07-15 19:33:53.661033`    Dart's `DateTime.now().toString()`, and
+ *                                   `riyadhStamp` — *local Riyadh time*, no zone
+ *   `2026-07-15 16:33:53.661Z`      the UTC form earlier web builds wrote
+ *
+ * Handed to `new Date()` unqualified, the first is interpreted in whatever zone
+ * the runtime happens to be in — UTC on Vercel — which reads every phone-written
+ * timestamp three hours late. That is enough to flip "اليوم" to "أمس" on a
+ * request posted this evening, and to keep a sponsored ad live three hours past
+ * its own expiry. So a stamp with no zone is read as Riyadh, which is the clock
+ * that actually wrote it; one that carries `Z` or an offset is left alone.
+ *
+ * Returns null for anything unparseable, and callers render nothing rather than
+ * "Invalid Date".
+ */
+export function parseStamp(raw: string | null | undefined): Date | null {
+  const s = (raw ?? "").trim();
+  if (!s) return null;
+  const iso = s.replace(" ", "T");
+  const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}+03:00`;
+  const d = new Date(zoned);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 

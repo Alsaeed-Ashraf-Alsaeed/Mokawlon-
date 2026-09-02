@@ -30,9 +30,13 @@ export const STAGE_STATUS_LABEL: Record<StageStatus, string> = {
   paid: "مدفوعة",
 };
 
-/** `note` is truncated on the way in as well as out: the document is writable
- *  by either party and an unbounded note renders inside a card on both screens. */
-const MAX_NOTE = 200;
+/**
+ * `ProjectStage.maxNoteLength`. **280, not 200** — the app truncates on read as
+ * well as on write, so a lower cap here silently shortens notes the app wrote
+ * and stored in full, and the shortened copy is what gets written back on the
+ * next stage move. Reading a document must never quietly destroy part of it.
+ */
+const MAX_NOTE = 280;
 const clampNote = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, MAX_NOTE);
 
 export interface ProjectStage {

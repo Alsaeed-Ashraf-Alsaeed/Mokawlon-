@@ -28,12 +28,14 @@ import "server-only";
  * the query without adding the index and running the backfill first.
  */
 import { adminDb } from "@/lib/firebase/admin";
+import { cachedListing } from "@/lib/data/cached";
 import {
   askedServiceFromJson,
   isOpen as requestIsOpen,
   type AskedServiceModel,
   type AskedServiceStatus,
 } from "@/lib/models/askedService";
+import { asString } from "@/lib/models/parse";
 
 /** `users_firestore.dart:88` — the same page size the app uses. */
 export const PAGE_SIZE = 15;
@@ -150,7 +152,12 @@ export async function listRequests(
       if (matches(r, opts)) requests.push(r);
     }
 
-    at = snap.docs.at(-1)?.id ?? at;
+    // The field the query orders by, not the document id. The two are the same
+    // string today — `date` is both — and `getRequestByDate` relies on that. But
+    // nothing enforces it, and a single document written with an id that does
+    // not match its `date` would make `startAfter` land in the wrong place and
+    // silently skip or repeat a whole page of the board.
+    at = asString(snap.docs.at(-1)?.get("date")) || at;
     if (snap.docs.length < limit) {
       exhausted = true;
       break;
@@ -247,3 +254,12 @@ export async function allOpenRequestDates(max = 2000): Promise<string[]> {
     .filter((r) => requestIsOpen(r) && r.date)
     .map((r) => r.date);
 }
+
+/**
+ * `listRequests`, cached across requests by its filters.
+ *
+ * The shortest window of the three at 15 minutes, matching the page's dead
+ * `revalidate`: an open project board goes stale faster than a directory, and a
+ * contractor who arrives after a job closes has wasted the trip. See `./cached`.
+ */
+export const listRequestsCached = cachedListing("listRequests", listRequests, 900);

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
-import { reports, NotAModerator } from "@/lib/data/moderation";
+import { reports, NotAModerator, QUEUE_LIMIT } from "@/lib/data/moderation";
 import { AdminShell, NotAllowed } from "@/components/admin/AdminShell";
 import { ReportQueue } from "@/components/admin/ReportQueue";
 
@@ -25,7 +25,7 @@ export default async function ReportsPage() {
   }
 
   return (
-    <AdminShell title="البلاغات">
+    <AdminShell title="البلاغات" truncatedAt={rows.length === QUEUE_LIMIT ? QUEUE_LIMIT : undefined}>
       <ReportQueue initial={rows} me={phone} />
     </AdminShell>
   );

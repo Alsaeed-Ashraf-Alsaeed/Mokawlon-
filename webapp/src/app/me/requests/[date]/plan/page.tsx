@@ -5,6 +5,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { planFromJson } from "@/lib/models/projectPlan";
 import { PlanBoard } from "@/components/me/PlanBoard";
 import { MeShell } from "@/components/me/MeShell";
+import { decodeSegment } from "@/lib/safe";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ type Params = { params: Promise<{ date: string }> };
 
 export default async function PlanPage({ params }: Params) {
   const phone = await currentPhone();
-  const serviceDate = decodeURIComponent((await params).date);
+  const serviceDate = decodeSegment((await params).date);
   if (!phone) {
     redirect(`/login?next=${encodeURIComponent(`/me/requests/${encodeURIComponent(serviceDate)}/plan`)}`);
   }

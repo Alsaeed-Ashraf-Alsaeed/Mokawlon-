@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { listContractors } from "@/lib/data/contractors";
 import { geoIndex, MIN_FOR_PAGE } from "@/lib/data/geoIndex";
 import { ContractorCard } from "@/components/ContractorCard";
-import { jsonLdScript } from "@/lib/safe";
+import { decodeSegment, jsonLdScript } from "@/lib/safe";
 
 export const revalidate = 3600;
 
@@ -20,6 +20,7 @@ type Params = { params: Promise<{ city: string; trade: string }> };
  */
 export async function generateStaticParams() {
   const { pairs } = await geoIndex();
+  // Encoded — see the note in `trades/[trade]`.
   return pairs.map((p) => ({
     city: encodeURIComponent(p.city),
     trade: encodeURIComponent(p.trade),
@@ -33,8 +34,8 @@ async function pairInfo(city: string, trade: string) {
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const p = await params;
-  const city = decodeURIComponent(p.city);
-  const trade = decodeURIComponent(p.trade);
+  const city = decodeSegment(p.city);
+  const trade = decodeSegment(p.trade);
   const info = await pairInfo(city, trade);
   if (!info) return { title: "غير موجود", robots: { index: false } };
 
@@ -49,8 +50,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function CityTradePage({ params }: Params) {
   const p = await params;
-  const city = decodeURIComponent(p.city);
-  const trade = decodeURIComponent(p.trade);
+  const city = decodeSegment(p.city);
+  const trade = decodeSegment(p.trade);
 
   const info = await pairInfo(city, trade);
   // A pair below the floor is not a 404 in the data sense, but it has no page —

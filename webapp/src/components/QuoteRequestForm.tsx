@@ -152,7 +152,7 @@ export function QuoteRequestForm({
   };
 
   const sendCode = async () => {
-    const invalid = validatePhone(subscriber);
+    const invalid = validatePhone(subscriber, country);
     if (invalid) return setError(invalid);
 
     setBusy(true);

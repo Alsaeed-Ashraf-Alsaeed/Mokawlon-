@@ -36,10 +36,22 @@ export interface GeoIndex {
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
-let cached: GeoIndex | null = null;
+/**
+ * How long one process may reuse its snapshot.
+ *
+ * Matched to the `revalidate` on the pages this feeds. Without a TTL the cache
+ * was permanent: a module-level variable, set on the first call and never
+ * cleared, so the hourly revalidate on `/contractors/[city]` re-rendered a page
+ * from a snapshot that could be days old. New cities never appeared, counts
+ * never moved, and two instances holding different snapshots showed two
+ * different numbers for the same city.
+ */
+const TTL_MS = 3_600_000;
+
+let cached: { at: number; value: GeoIndex } | null = null;
 
 export async function geoIndex(): Promise<GeoIndex> {
-  if (cached) return cached;
+  if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
   if (!configured()) return { cities: [], pairs: [] };
 
   const snap = await adminDb()
@@ -75,7 +87,7 @@ export async function geoIndex(): Promise<GeoIndex> {
     }
   }
 
-  cached = {
+  const value: GeoIndex = {
     cities: [...cityCount.entries()]
       .map(([city, count]) => ({ city, count }))
       .sort((a, b) => b.count - a.count),
@@ -87,7 +99,13 @@ export async function geoIndex(): Promise<GeoIndex> {
       })
       .sort((a, b) => b.count - a.count),
   };
-  return cached;
+
+  // An empty result is never cached. It means the query came back with nothing
+  // — a transient Firestore failure, or credentials that were not ready — and
+  // pinning that for an hour would 404 every city page on this instance until
+  // it recycled, for a fault that has already passed.
+  if (value.cities.length > 0) cached = { at: Date.now(), value };
+  return value;
 }
 
 /** Trades worth a page in this city, most populous first. */

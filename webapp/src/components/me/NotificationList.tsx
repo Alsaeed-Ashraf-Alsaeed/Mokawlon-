@@ -1,11 +1,33 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import type { NotificationRow } from "@/lib/data/me";
 import { Reveal } from "@/components/motion/Reveal";
+import {
+  allowsType,
+  prefsServerSnapshot,
+  prefsSnapshot,
+  readMuted,
+  subscribePrefs,
+} from "@/lib/prefs";
+
+/**
+ * Pinned to Riyadh, never to the runtime's own zone.
+ *
+ * This list is server-rendered from `myNotifications` and then hydrated, and the
+ * two runtimes do not share a clock: Vercel runs UTC, a Saudi visitor's browser
+ * runs Asia/Riyadh. Without the zone the same notification is stamped three
+ * hours apart either side of hydration, which React reports as a mismatch and a
+ * reader reports as the wrong time.
+ */
+const NOTIFICATION_TIME = new Intl.DateTimeFormat("ar-SA", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Riyadh",
+});
 
 /**
  * The inbox.
@@ -27,6 +49,20 @@ export function NotificationList({
   initial: NotificationRow[];
 }) {
   const [rows, setRows] = useState(initial);
+
+  // The channel switches on /me/settings were previously inert: they wrote to
+  // localStorage and nothing read it back, so muting a channel changed the
+  // toggle and nothing else. The inbox now filters by the same `channelFor`
+  // mapping the app uses. Version 0 on the server and during hydration, so the
+  // unfiltered list matches the server markup and narrows once the preference
+  // can actually be read.
+  const version = useSyncExternalStore(
+    subscribePrefs,
+    prefsSnapshot,
+    prefsServerSnapshot,
+  );
+  const muted = version > 0 ? readMuted() : new Set<never>();
+  const visible = rows.filter((n) => allowsType(n.type, muted));
 
   async function markRead(id: string) {
     const before = rows;
@@ -55,7 +91,12 @@ export function NotificationList({
 
   return (
     <ul className="mt-6 flex flex-col gap-2">
-      {rows.map((n, i) => {
+      {visible.length === 0 && rows.length > 0 && (
+        <li className="py-8 text-center text-sm text-ink-faint">
+          كل الإشعارات مخفية بإعدادات القنوات الحالية.
+        </li>
+      )}
+      {visible.map((n, i) => {
         const to = href(n);
         const body = (
           <div
@@ -78,10 +119,7 @@ export function NotificationList({
                     dateTime={new Date(n.createdAtMs).toISOString()}
                     className="mt-1 block text-xs text-ink-faint"
                   >
-                    {new Intl.DateTimeFormat("ar-SA", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    }).format(new Date(n.createdAtMs))}
+                    {NOTIFICATION_TIME.format(new Date(n.createdAtMs))}
                   </time>
                 )}
               </div>

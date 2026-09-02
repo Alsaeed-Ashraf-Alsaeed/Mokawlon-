@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,6 +7,7 @@ import { getRequestByDate } from "@/lib/data/requests";
 import {
   budgetLabel,
   parseRequestSlug,
+  requestSlugFor,
   postedLabel,
   requestTitle,
   STATUS_LABEL,
@@ -17,11 +19,19 @@ export const revalidate = 900;
 
 type Params = { params: Promise<{ slug: string }> };
 
-async function load(slug: string): Promise<AskedServiceModel | null> {
+/**
+ * Memoised for the request.
+ *
+ * `generateMetadata` and the page component both need this, and Next dedupes
+ * `fetch` but not Firestore Admin SDK calls — so without `cache()` every render
+ * of this route pays for the read twice. React's cache is per-request, so two
+ * visitors still get their own read.
+ */
+const load = cache(async (slug: string): Promise<AskedServiceModel | null> => {
   const date = parseRequestSlug(slug);
   if (!date) return null;
   return getRequestByDate(date);
-}
+});
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -34,7 +44,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     description:
       request.serviceDetails.slice(0, 155) ||
       `مشروع في ${request.location} يبحث صاحبه عن مقاول لتنفيذه.`,
-    alternates: { canonical: `/requests/${slug}` },
+    // Built through `requestSlugFor`, exactly as `sitemap.ts` builds it. Taken
+    // from the raw route param instead, the two spellings of the same URL drift
+    // — the sitemap escaped the colons and this did not — and a canonical that
+    // does not match the URL in the sitemap is a canonical nobody asked for.
+    alternates: { canonical: `/requests/${requestSlugFor(request.date)}` },
     // A closed project is a page nobody can act on. It stays reachable, because
     // a link to it should not rot, but it does not belong in an index of live
     // work.

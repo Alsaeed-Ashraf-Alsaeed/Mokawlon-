@@ -52,12 +52,29 @@ export function composePhone(country: Country, subscriber: string): string {
  * again on the site must not be corrected in two different wordings.
  * ------------------------------------------------------------------------- */
 
-/** Applied to the **subscriber part only**, before {@link composePhone}. */
-export function validatePhone(subscriber: string): string | null {
+/**
+ * Applied to the **subscriber part only**, before {@link composePhone}.
+ *
+ * Pass `country` to also check the number this will actually compose to. The
+ * subscriber bounds alone are not enough: `/api/session` refuses to mint a
+ * cookie for any uid outside `^\+\d{8,15}$`, so with a short dial code a
+ * six-digit subscriber composes to something that passes here, passes the OTP,
+ * signs in to Firebase — and then fails at the cookie with "تعذر الاتصال
+ * بالخادم", which blames the network for the one thing demonstrably working.
+ * Better to say the number is wrong while it can still be corrected.
+ */
+export function validatePhone(
+  subscriber: string,
+  country?: Country,
+): string | null {
   const v = subscriber.trim();
   if (!v) return "برجاء إدخال رقم الجوال";
   if (!/^[0-9]+$/.test(v)) return "برجاء إدخال أرقام فقط";
   if (v.length < 6 || v.length > 15) return "رقم الجوال غير صحيح";
+  if (country) {
+    const digits = composePhone(country, v).replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 15) return "رقم الجوال غير صحيح";
+  }
   return null;
 }
 

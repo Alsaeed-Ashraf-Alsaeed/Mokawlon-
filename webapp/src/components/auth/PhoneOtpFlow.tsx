@@ -59,7 +59,7 @@ export function PhoneOtpFlow({
   const phone = composePhone(country, subscriber);
 
   async function send() {
-    const invalid = validatePhone(subscriber);
+    const invalid = validatePhone(subscriber, country);
     if (invalid) {
       setError(invalid);
       return;
@@ -75,6 +75,15 @@ export function PhoneOtpFlow({
       }
       setStage("code");
       setNotice("جاري إرسال كود التحقق على رقم الهاتف، برجاء إدخاله بالأسفل فور وصوله");
+    } catch {
+      // `endpoint()` throws when NEXT_PUBLIC_REQUEST_OTP_URL is unset. Without
+      // this catch that became an unhandled rejection: the spinner stopped, no
+      // message appeared, and the sign-in button was simply dead — the worst
+      // possible presentation of a deployment fault, because it looks like a
+      // bug in the user's own phone number. `QuoteRequestForm.sendCode` has had
+      // this catch all along; the two paths must not disagree about a failure
+      // they share.
+      setError("تعذر إرسال الكود، برجاء المحاولة لاحقاً");
     } finally {
       setBusy(false);
     }
@@ -104,13 +113,32 @@ export function PhoneOtpFlow({
         return;
       }
       onSignedIn(phone);
+    } catch {
+      // Same reasoning as `send`: a missing NEXT_PUBLIC_VERIFY_OTP_URL must
+      // surface as a message rather than as a button that does nothing.
+      setError(OTP_SCREEN_FALLBACK);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    /* A real <form>, not a stack of type="button" controls.
+     *
+     * Enter has to submit this. It is two fields and the gate to every account
+     * screen, and the code input sets autoComplete="one-time-code" — so iOS
+     * fills the code in for the user, who then presses Go and, without a form,
+     * watches nothing happen. The submit handler dispatches on the stage, which
+     * is what keeps a single form across both steps. */
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy) return;
+        void (stage === "phone" ? send() : verify());
+      }}
+      className="flex flex-col gap-4"
+    >
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={stage}
@@ -162,7 +190,7 @@ export function PhoneOtpFlow({
               {/* Shown because the trunk zero is stripped and a dial code is
                   unwrapped — a user who typed 0555… should see the number the
                   code will actually reach before they ask for it. */}
-              {subscriber && !validatePhone(subscriber) && (
+              {subscriber && !validatePhone(subscriber, country) && (
                 <p className="mt-2 text-sm text-ink-faint" dir="ltr">
                   {phone}
                 </p>
@@ -208,8 +236,7 @@ export function PhoneOtpFlow({
       )}
 
       <button
-        type="button"
-        onClick={stage === "phone" ? send : verify}
+        type="submit"
         disabled={busy}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
@@ -219,13 +246,13 @@ export function PhoneOtpFlow({
       {stage === "code" && (
         <button
           type="button"
-          onClick={send}
+          onClick={() => void send()}
           disabled={busy}
           className="text-sm text-accent disabled:opacity-60"
         >
           إعادة إرسال الكود
         </button>
       )}
-    </div>
+    </form>
   );
 }

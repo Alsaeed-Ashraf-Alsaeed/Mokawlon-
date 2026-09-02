@@ -21,6 +21,7 @@ import "server-only";
  */
 import { adminDb } from "@/lib/firebase/admin";
 import { goodFromJson, type GoodModel } from "@/lib/models/good";
+import { cachedListing } from "@/lib/data/cached";
 
 /** `users_firestore.dart:88` — the same page size the app uses. */
 export const PAGE_SIZE = 15;
@@ -120,3 +121,11 @@ export async function goodsCount(): Promise<number | null> {
     return null;
   }
 }
+
+/**
+ * `listGoods`, cached across requests by its filters. `/marketplace` reads
+ * `searchParams` and renders dynamically, so without this every request is a
+ * live collection-group read. Half an hour, as the page's dead `revalidate`
+ * intended. See `./cached`.
+ */
+export const listGoodsCached = cachedListing("listGoods", listGoods, 1800);

@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
 
-/** Static but for the query string the form reads, so there is nothing to
- *  revalidate. */
-export const revalidate = 86400;
+/*
+ * There is nothing to revalidate here, which is why there is no `revalidate`
+ * export: the page reads the query string and renders a client form, and touches
+ * Firestore not at all. The export that used to sit here was doubly inert — a
+ * `searchParams` read makes the route dynamic regardless — and it implied a
+ * caching story for a page that has no data to cache.
+ */
 
 type Search = Promise<{
   service?: string;

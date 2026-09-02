@@ -24,6 +24,22 @@ import { safeImageUrl } from "@/lib/safe";
 const IMAGE_PREVIEW = "📷 صورة";
 
 /**
+ * Pinned to Riyadh, never to the runtime's own zone.
+ *
+ * This component is server-rendered for the first paint and then hydrated, and
+ * the two runtimes do not share a clock: Vercel runs UTC, a Saudi visitor's
+ * browser runs Asia/Riyadh. Leaving the zone unset renders every timestamp
+ * three hours apart in the HTML and after hydration — a React hydration
+ * mismatch, and, for the moments before it resolves, a conversation that claims
+ * to have happened three hours ago. `riyadhStamp` made this same call for the
+ * same reason: a browser is not a Saudi phone, so say which clock is meant.
+ */
+const MESSAGE_TIME = new Intl.DateTimeFormat("ar-SA", {
+  timeStyle: "short",
+  timeZone: "Asia/Riyadh",
+});
+
+/**
  * A conversation.
  *
  * Messages arrive through `onSnapshot`, which is the one place on this site
@@ -195,9 +211,7 @@ export function ChatRoom({
                     dateTime={new Date(m.sentAtMs).toISOString()}
                     className={`mt-1 block text-[11px] ${mine ? "text-white/70" : "text-ink-faint"}`}
                   >
-                    {new Intl.DateTimeFormat("ar-SA", { timeStyle: "short" }).format(
-                      new Date(m.sentAtMs),
-                    )}
+                    {MESSAGE_TIME.format(new Date(m.sentAtMs))}
                   </time>
                 )}
               </div>
@@ -220,13 +234,16 @@ export function ChatRoom({
         }}
         className="flex items-end gap-2 border-t border-line pt-3"
       >
-        <label className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-tint text-accent">
+        {/* `hidden` would take the input out of the tab order, leaving the only
+            way to attach a photo a mouse click on the label. `sr-only` keeps it
+            focusable and operable by keyboard while staying invisible. */}
+        <label className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-tint text-accent focus-within:outline focus-within:outline-2 focus-within:outline-accent">
           <span aria-hidden="true">+</span>
           <span className="sr-only">إرفاق صورة</span>
           <input
             type="file"
             accept={ACCEPTED}
-            hidden
+            className="sr-only"
             disabled={busy}
             onChange={(e) => {
               sendImage(e.target.files?.[0] ?? null);

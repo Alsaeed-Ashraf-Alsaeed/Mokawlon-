@@ -7,6 +7,7 @@
  * seller is `phone` inside the document rather than the parent path.
  */
 import { asBool, asString } from "./parse";
+import { decodeSegment } from "@/lib/safe";
 
 export interface GoodModel {
   /** The parent document's id — the seller's phone. Not in the payload. */
@@ -115,7 +116,7 @@ export function parseGoodSlug(
   const i = slug.indexOf("__");
   if (i <= 0) return null;
   return {
-    sellerPhone: decodeURIComponent(slug.slice(0, i)),
-    date: decodeURIComponent(slug.slice(i + 2)),
+    sellerPhone: decodeSegment(slug.slice(0, i)),
+    date: decodeSegment(slug.slice(i + 2)),
   };
 }

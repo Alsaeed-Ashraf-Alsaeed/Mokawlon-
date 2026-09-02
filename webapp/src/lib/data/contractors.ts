@@ -18,6 +18,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
 import { userFromJson, type UserModel } from "@/lib/models/user";
 import { CITY_ALIASES, CITY_ALIASES_UNLISTED } from "@/lib/generated/cityAliases";
+import { cachedListing } from "@/lib/data/cached";
 
 /** `users_firestore.dart:88` — the same page size the app uses. */
 export const PAGE_SIZE = 15;
@@ -131,7 +132,21 @@ export async function listContractors(
     // startAfter on the ordered field rather than a DocumentSnapshot, so the
     // cursor survives a round trip through a URL — the app can hold a snapshot
     // in memory between pages, a stateless server render cannot.
-    q = q.startAfter(cursor);
+    //
+    // The type has to survive that round trip too. `date` is genuinely a
+    // string, but `ratingScore` is a number written by `onReviewWritten`, and
+    // Firestore orders *across* types: every string sorts after every number.
+    // Handing `startAfter` the string "4.2" in a descending query therefore
+    // skips the whole string band and lands back at the top of the numbers —
+    // page two is page one, forever. So a rating cursor is parsed back to the
+    // number it came from, and a cursor that will not parse is dropped rather
+    // than passed through to restart the list silently.
+    if (byRating) {
+      const score = Number(cursor);
+      if (Number.isFinite(score)) q = q.startAfter(score);
+    } else {
+      q = q.startAfter(cursor);
+    }
   }
 
   const snap = await q.get();
@@ -145,11 +160,38 @@ export async function listContractors(
   const nextCursor = exhausted
     ? null
     : byRating
-      ? String(last?.ratingScore ?? "")
+      ? // `?? ""` would have produced an empty-string cursor for a document the
+        // orderBy cannot have returned; null is the honest answer, and it ends
+        // the list rather than restarting it.
+        (last?.ratingScore != null ? String(last.ratingScore) : null)
       : (last?.date ?? null);
 
   return { workers, nextCursor, exhausted };
 }
+
+/**
+ * Whether any contractor carries a `ratingScore` at all.
+ *
+ * The field is written only by the `onReviewWritten` trigger and deleted when a
+ * review count returns to zero, so until real reviews exist *every* rating query
+ * matches nothing — see `earnedRating`. A sort control that is always empty is
+ * worse than no sort control, so the directory asks this before drawing one.
+ *
+ * One document read, on a page revalidated hourly. It repairs itself with no
+ * code change the moment the first review lands.
+ */
+async function anyRatedUncached(): Promise<boolean> {
+  const { workers } = await listContractors({ byRating: true, limit: 1 });
+  return workers.length > 0;
+}
+
+/**
+ * Cached with the listing it decorates. Uncached, this was a Firestore read on
+ * every single request to `/contractors` — a page that is dynamic and therefore
+ * has no other cache in front of it — to answer a question whose answer is the
+ * same for everybody and changes at most once, ever.
+ */
+export const anyRated = cachedListing("anyRated", anyRatedUncached, 1800);
 
 /**
  * One contractor by phone, or null when there is no such document.
@@ -212,3 +254,17 @@ export async function siteStats(): Promise<{ contractors: number; cities: number
     return null;
   }
 }
+
+/**
+ * `listContractors`, cached across requests by its filters.
+ *
+ * `/contractors` reads `searchParams` and so renders dynamically; this is what
+ * keeps that from meaning a live Firestore read on every crawler hit. Half an
+ * hour is the window the page's own (dead) `revalidate` asked for. See
+ * `./cached` for why the cache sits here rather than on the route.
+ */
+export const listContractorsCached = cachedListing(
+  "listContractors",
+  listContractors,
+  1800,
+);

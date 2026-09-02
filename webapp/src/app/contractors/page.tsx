@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listContractors } from "@/lib/data/contractors";
+import { anyRated, listContractorsCached } from "@/lib/data/contractors";
 import { ContractorCard } from "@/components/ContractorCard";
 
 /**
- * The contractor directory.
+ * The contractor directory — the page that links every profile together, and so
+ * how a crawler reaches them at all.
  *
- * Server-rendered and revalidated: this is the page that links every profile
- * together, so it is how a crawler reaches them at all.
+ * There is deliberately no `export const revalidate` here. This route reads
+ * `searchParams`, which forces dynamic rendering, and a dynamic route has
+ * nothing to revalidate — the export that used to sit here was dead from the day
+ * it was written, and read as caching that was not happening. The caching is
+ * real and lives one layer down, in `listContractorsCached`, keyed by the
+ * filters rather than by the URL.
  */
-export const revalidate = 1800;
 
 type Search = Promise<{ service?: string; city?: string; sort?: string; after?: string }>;
 
@@ -40,9 +44,17 @@ export default async function ContractorsPage({
   searchParams: Search;
 }) {
   const { service, city, sort, after } = await searchParams;
-  const byRating = sort === "rating";
 
-  const { workers, nextCursor } = await listContractors({
+  // The rating sort is offered only when something is actually rated.
+  // `ratingScore` is written by the `onReviewWritten` trigger alone, so before
+  // the first review every rating query matches zero documents — the home page
+  // already falls back to newest for exactly this reason, and a directory that
+  // dead-ends on its own sort tab is the same bug one page over. A stale link
+  // to `?sort=rating` degrades to newest rather than to an empty page.
+  const rated = await anyRated();
+  const byRating = rated && sort === "rating";
+
+  const { workers, nextCursor } = await listContractorsCached({
     service: service ?? null,
     location: city ?? null,
     byRating,
@@ -53,7 +65,9 @@ export default async function ContractorsPage({
     const p = new URLSearchParams();
     if (service) p.set("service", service);
     if (city) p.set("city", city);
-    if (sort) p.set("sort", sort);
+    // Carried only while it is actually in effect, so a stale `?sort=rating`
+    // does not travel with a cursor that is a date.
+    if (byRating) p.set("sort", "rating");
     for (const [k, v] of Object.entries(extra)) {
       if (v === undefined) p.delete(k);
       else p.set(k, v);
@@ -69,14 +83,16 @@ export default async function ContractorsPage({
       {/* Rating order deliberately ignores the service and city filters — the
           composite index for a filtered rating sort does not exist, and the
           app has the same limitation. */}
-      <nav className="mt-4 flex gap-2 text-sm" aria-label="الترتيب">
-        <SortLink href={qs({ sort: undefined, after: undefined })} active={!byRating}>
-          الأحدث
-        </SortLink>
-        <SortLink href={qs({ sort: "rating", after: undefined })} active={byRating}>
-          الأعلى تقييماً
-        </SortLink>
-      </nav>
+      {rated && (
+        <nav className="mt-4 flex gap-2 text-sm" aria-label="الترتيب">
+          <SortLink href={qs({ sort: undefined, after: undefined })} active={!byRating}>
+            الأحدث
+          </SortLink>
+          <SortLink href={qs({ sort: "rating", after: undefined })} active={byRating}>
+            الأعلى تقييماً
+          </SortLink>
+        </nav>
+      )}
 
       {workers.length === 0 ? (
         <p className="mt-10 text-center text-ink-faint">

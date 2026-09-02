@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 
 /**
@@ -39,6 +39,13 @@ const subscribe = (cb: () => void) => {
 export function AccountMenu() {
   const router = useRouter();
   const pathname = usePathname();
+  // The filters are part of where you were. `usePathname` alone dropped them,
+  // so signing in from `/contractors?city=…&service=…` returned you to the
+  // unfiltered directory and made you rebuild the search that made you want an
+  // account in the first place. `SiteHeader` puts this component in a Suspense
+  // boundary, which is what keeps `useSearchParams` from opting whole static
+  // pages out of prerendering.
+  const search = useSearchParams().toString();
   const [busy, setBusy] = useState(false);
 
   // 0 on the server and during hydration, 1 afterwards — so the markup matches
@@ -58,7 +65,7 @@ export function AccountMenu() {
   if (!phone) {
     return (
       <Link
-        href={`/login?next=${encodeURIComponent(pathname)}`}
+        href={`/login?next=${encodeURIComponent(search ? `${pathname}?${search}` : pathname)}`}
         className="shrink-0 rounded-pill px-3 py-1.5 text-sm font-medium text-accent transition-colors duration-fast hover:bg-tint"
       >
         دخول

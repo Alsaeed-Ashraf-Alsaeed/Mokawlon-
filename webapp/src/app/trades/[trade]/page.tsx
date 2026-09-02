@@ -6,12 +6,20 @@ import { geoIndex } from "@/lib/data/geoIndex";
 import { TRADES } from "@/lib/generated/services";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
-import { jsonLdScript } from "@/lib/safe";
+import { decodeSegment, jsonLdScript } from "@/lib/safe";
 
 export const revalidate = 3600;
 
 type Params = { params: Promise<{ trade: string }> };
 
+/**
+ * Encoded, because that is what this version of Next matches an incoming
+ * request path against — a raw Arabic value here produces prerendered routes at
+ * literally-Arabic paths that no percent-encoded request ever reaches, and every
+ * live URL 404s. The page decodes it back with `decodeSegment`: at build time
+ * the param is this string verbatim, at request time it is the already-decoded
+ * segment, and a total decode is correct for both.
+ */
 export async function generateStaticParams() {
   return TRADES.map((t) => ({ trade: encodeURIComponent(t.label) }));
 }
@@ -19,7 +27,7 @@ export async function generateStaticParams() {
 const known = (trade: string) => TRADES.find((t) => t.label === trade) ?? null;
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const trade = decodeURIComponent((await params).trade);
+  const trade = decodeSegment((await params).trade);
   if (!known(trade)) return { title: "تخصص غير موجود", robots: { index: false } };
   return {
     title: `${trade} في السعودية`,
@@ -29,7 +37,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function TradePage({ params }: Params) {
-  const trade = decodeURIComponent((await params).trade);
+  const trade = decodeSegment((await params).trade);
   const meta = known(trade);
   if (!meta) notFound();
 

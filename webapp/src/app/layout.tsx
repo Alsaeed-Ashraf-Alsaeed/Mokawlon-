@@ -62,7 +62,14 @@ export default function RootLayout({
           تخطي إلى المحتوى
         </a>
         <SiteHeader />
-        <div id="main">{children}</div>
+        {/* `tabIndex={-1}` so the skip link actually moves focus — without it
+            the browser scrolls to the anchor and leaves focus in the nav, so the
+            next Tab returns to the header the link exists to escape.
+            `scroll-mt` clears the sticky header, which otherwise paints over
+            whatever the link jumped to. */}
+        <div id="main" tabIndex={-1} className="scroll-mt-16 outline-none">
+          {children}
+        </div>
         <SiteFooter />
       </body>
     </html>

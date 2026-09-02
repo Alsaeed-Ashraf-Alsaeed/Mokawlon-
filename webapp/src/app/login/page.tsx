@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import Link from "next/link";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
+import { safeNext } from "@/lib/safe";
 
 /**
  * Sign in.
@@ -18,8 +19,17 @@ function LoginInner() {
   // Only a same-origin path is honoured. An absolute URL here would make this
   // an open redirect — a phishing link that logs a real user in and then bounces
   // them to somebody else's page.
+  //
+  // The check is "resolves to our own origin", not "looks like a path", because
+  // the two are not the same string test. `/\evil.com` starts with a single
+  // slash and is still absolute: a backslash and a forward slash are
+  // interchangeable in a special-scheme URL, so a browser reads it as
+  // `//evil.com`. Next's router agrees — it compares origins, finds one that is
+  // not ours, and performs a full-page navigation off-site. Resolving the value
+  // the same way the router will is the only version of this check that cannot
+  // be one encoding trick short.
   const raw = params.get("next") ?? "/me";
-  const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/me";
+  const next = safeNext(raw);
 
   return (
     <main className="mx-auto max-w-md px-4 pb-16 pt-10">

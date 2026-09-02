@@ -7,6 +7,7 @@ import {
   requestDate,
   requestSlugFor,
   requestTitle,
+  parseStamp,
   riyadhStamp,
   type AskedServiceModel,
 } from "@/lib/models/askedService";
@@ -171,5 +172,40 @@ describe("request slugs", () => {
   it("refuse a slug that is not a plausible date", () => {
     expect(parseRequestSlug("")).toBeNull();
     expect(parseRequestSlug(encodeURIComponent("x".repeat(60)))).toBeNull();
+  });
+});
+
+/**
+ * Two timestamp shapes are in circulation and they mean different things: Dart
+ * and `riyadhStamp` write local Riyadh time with no zone, while earlier web
+ * builds wrote UTC with a `Z`. Read unqualified, the first is interpreted in
+ * whatever zone the runtime happens to be in — UTC on Vercel — which put every
+ * phone-written request three hours in the past and kept expired ads live.
+ */
+describe("parseStamp", () => {
+  it("reads a zone-less stamp as Riyadh, not as the runtime's zone", () => {
+    expect(parseStamp("2026-09-02 15:00:00.000000")?.toISOString()).toBe(
+      "2026-09-02T12:00:00.000Z",
+    );
+  });
+
+  it("leaves a stamp that states its own zone alone", () => {
+    expect(parseStamp("2026-09-02 12:00:00.000Z")?.toISOString()).toBe(
+      "2026-09-02T12:00:00.000Z",
+    );
+    expect(parseStamp("2026-09-02T12:00:00.000+00:00")?.toISOString()).toBe(
+      "2026-09-02T12:00:00.000Z",
+    );
+  });
+
+  it("round-trips what riyadhStamp writes", () => {
+    const now = new Date("2026-09-02T12:00:00.000Z");
+    expect(parseStamp(riyadhStamp(now))?.toISOString()).toBe(now.toISOString());
+  });
+
+  it("returns null rather than an Invalid Date", () => {
+    expect(parseStamp("")).toBeNull();
+    expect(parseStamp(null)).toBeNull();
+    expect(parseStamp("not a date")).toBeNull();
   });
 });

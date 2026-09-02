@@ -48,7 +48,8 @@ const MAX_EDGE = 1600;
 const QUALITY = 0.82;
 
 export interface UploadResult {
-  /** The download URL to persist. */
+  /** The download URL to persist — **empty for a private upload**, which
+   *  deliberately never mints one. See {@link put}. */
   url: string;
   /** The storage path, for `verificationRequests.documentPath`, which stores a
    *  path rather than a URL so the document stays behind the rules. */
@@ -100,7 +101,27 @@ const objectId = (ext: string) => `${crypto.randomUUID()}.${ext}`;
 const extFor = (type: string) =>
   type === "image/png" ? "png" : type === "image/webp" ? "webp" : type === "image/gif" ? "gif" : "jpg";
 
-async function put(path: string, blob: Blob, contentType: string): Promise<UploadResult> {
+/**
+ * Uploads, and hands back a download URL **only when one is wanted**.
+ *
+ * `getDownloadURL` is not a read — it *mints* a `downloadTokens` entry on the
+ * object, and the URL it returns then serves that object to anyone holding it,
+ * bypassing `storage.rules` completely and permanently. That is exactly the
+ * right trade for `images/`, which is world-readable anyway and needs a URL to
+ * put in an `<img src>`.
+ *
+ * It is exactly the wrong trade for `verificationDocs/`, whose whole purpose is
+ * to be readable only behind a rule — so calling it there quietly punched a
+ * public hole through the rule for every commercial-registration document
+ * uploaded, even though `VerificationForm` correctly discards the URL it got
+ * back. Discarding the URL does not un-mint the token.
+ */
+async function put(
+  path: string,
+  blob: Blob,
+  contentType: string,
+  mintUrl: boolean,
+): Promise<UploadResult> {
   const metadata: UploadMetadata = {
     contentType,
     // A year: these objects are immutable — a new upload gets a new id rather
@@ -109,14 +130,14 @@ async function put(path: string, blob: Blob, contentType: string): Promise<Uploa
   };
   const r = ref(storage, path);
   await uploadBytes(r, blob, metadata);
-  return { url: await getDownloadURL(r), path };
+  return { url: mintUrl ? await getDownloadURL(r) : "", path };
 }
 
 /** A public image: profile photo, listing, request photo, chat attachment. */
 export async function uploadPublicImage(file: File): Promise<UploadResult> {
   const blob = await prepare(file);
   const type = blob.type || file.type || "image/jpeg";
-  return put(`images/${objectId(extFor(type))}`, blob, type);
+  return put(`images/${objectId(extFor(type))}`, blob, type, true);
 }
 
 /**
@@ -126,9 +147,14 @@ export async function uploadPublicImage(file: File): Promise<UploadResult> {
  * read — these are commercial registration papers, and the whole point of the
  * separate prefix is that they are not world-readable the way `images/` is.
  *
- * The caller stores the returned **path**, not the URL: a download URL carries
- * a token that bypasses the rule entirely, which is exactly what the app avoids
- * by persisting `documentPath`.
+ * The caller stores the returned **path**, and `url` comes back empty: a
+ * download URL carries a token that bypasses the rule entirely, which is exactly
+ * what the app avoids by persisting `documentPath`. This used to mint one
+ * anyway and rely on the caller to throw it away — but the token is minted on
+ * the object, so throwing the string away left the hole open.
+ *
+ * Moderators reach these through the Admin SDK, which ignores `storage.rules`
+ * and needs no token.
  */
 export async function uploadVerificationDoc(
   file: File,
@@ -136,5 +162,5 @@ export async function uploadVerificationDoc(
 ): Promise<UploadResult> {
   const blob = await prepare(file);
   const type = blob.type || file.type || "image/jpeg";
-  return put(`verificationDocs/${phone}/${objectId(extFor(type))}`, blob, type);
+  return put(`verificationDocs/${phone}/${objectId(extFor(type))}`, blob, type, false);
 }

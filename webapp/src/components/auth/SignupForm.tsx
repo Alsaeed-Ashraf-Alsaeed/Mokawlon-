@@ -11,6 +11,7 @@ import { composePhone, validateCity, validateName, validatePhone, SAUDI } from "
 import { CITIES } from "@/lib/generated/geo";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
+import { riyadhStamp } from "@/lib/models/askedService";
 
 type Kind = "customer" | "contractor";
 
@@ -72,7 +73,7 @@ export function SignupForm() {
     if (nameError) return nameError;
     const cityError = validateCity(city, CITIES);
     if (cityError) return cityError;
-    const phoneError = validatePhone(subscriber);
+    const phoneError = validatePhone(subscriber, country);
     if (phoneError) return phoneError;
     // Reported on its own, before the generic message — a contractor with no
     // trades cannot be found by anybody, so it is worth naming.
@@ -135,9 +136,13 @@ export function SignupForm() {
       await setDoc(doc(db, "users", phone), {
         name: name.trim(),
         location: city.trim(),
-        // The app writes a UTC string here, and `date` is the directory's sort
-        // key — a different format would sort this account to the wrong end.
-        date: new Date().toISOString().replace("T", " ").replace("Z", "Z"),
+        // `date` is the directory's sort key — `orderBy("date","desc")` in
+        // every listing, and the pagination cursor — so the format is not
+        // cosmetic. `riyadhStamp` is what the app writes and what
+        // `QuoteRequestForm` writes when it creates a user; the UTC ISO string
+        // that used to be here sorted a web signup three hours down a
+        // newest-first list it should have been heading.
+        date: riyadhStamp(),
         serial: contractor && isCompany ? serial.trim() : "",
         services: contractor ? services : [],
         phone,
@@ -164,7 +169,17 @@ export function SignupForm() {
 
   if (stage === "code") {
     return (
-      <div className="flex flex-col gap-4">
+      /* The code step submits too: autoComplete="one-time-code" means iOS fills
+       * this in and the user presses Go, which without a form did nothing. */
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (busy) return;
+          void finish();
+        }}
+        className="flex flex-col gap-4"
+      >
         <p className="text-sm text-ink-muted">
           أرسلنا كود تحقق إلى <span dir="ltr">{phone}</span>
         </p>
@@ -185,8 +200,7 @@ export function SignupForm() {
           </p>
         )}
         <button
-          type="button"
-          onClick={finish}
+          type="submit"
           disabled={busy}
           className="rounded-card bg-accent px-4 py-3 font-semibold text-white disabled:opacity-60"
         >
@@ -195,12 +209,23 @@ export function SignupForm() {
         <button type="button" onClick={() => setStage("form")} className="text-sm text-accent">
           رجوع
         </button>
-      </div>
+      </form>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    /* A real <form> so Enter and the mobile keyboard's Go key submit. Every
+     * form on this site was a stack of type="button" controls until this was
+     * fixed; ChatRoom was the only one that already used one. */
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy) return;
+        void start();
+      }}
+      className="flex flex-col gap-4"
+    >
       <div>
         <span className="mb-2 block font-semibold">نوع الحساب</span>
         <div className="flex gap-2">
@@ -308,7 +333,7 @@ export function SignupForm() {
             className="min-w-0 flex-1 rounded-card border border-line px-3 py-2.5 text-lg tabular-nums outline-none focus:border-accent"
           />
         </div>
-        {subscriber && !validatePhone(subscriber) && (
+        {subscriber && !validatePhone(subscriber, country) && (
           <p className="mt-2 text-sm text-ink-faint" dir="ltr">
             {phone}
           </p>
@@ -372,13 +397,12 @@ export function SignupForm() {
       )}
 
       <button
-        type="button"
-        onClick={start}
+        type="submit"
         disabled={busy}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
         {busy ? "..." : "إنشاء حساب"}
       </button>
-    </div>
+    </form>
   );
 }

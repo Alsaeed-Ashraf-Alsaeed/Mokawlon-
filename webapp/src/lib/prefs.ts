@@ -107,6 +107,53 @@ export const CHANNEL_DESCRIPTION: Record<NotificationChannel, string> = {
  */
 export const canMute = (c: NotificationChannel): boolean => c !== "messages";
 
+/**
+ * Which channel a wire type belongs to, from `channelFor` in
+ * `notification_prefs.dart`.
+ *
+ * Total by construction: every `NotificationType` the rules accept maps
+ * somewhere, so a type added later cannot silently become unmutable *or*
+ * unroutable. The Dart comment records what happened when it was not — while
+ * `serviceRequested` still carried matching projects, `matchingProjects` was
+ * reachable from no type at all and the first switch on the settings screen was
+ * wired to nothing.
+ */
+const CHANNEL_OF: Record<string, NotificationChannel> = {
+  newMessage: "messages",
+
+  newRating: "reputationAndLeads",
+  newComment: "reputationAndLeads",
+  goodInterest: "reputationAndLeads",
+  contactRequest: "reputationAndLeads",
+
+  applicationUpdate: "myWork",
+  requestUpdate: "myWork",
+  // Everything about work already in flight that happens to be shaped like a
+  // project: a bid invitation, a plan proposed or accepted, a stage moved.
+  serviceRequested: "myWork",
+  // An admin's decision on your announcement, and the notice that one is
+  // waiting. Both are "something of mine moved".
+  sponsoredAdUpdate: "myWork",
+  system: "myWork",
+
+  // The fan-out the switch exists for: a project matching your trades. Nothing
+  // else routes here, so muting it can never cost somebody a stage approval.
+  matchingProject: "matchingProjects",
+};
+
+/** An unknown type is treated as `myWork` — visible rather than swallowed. */
+export const channelFor = (type: string): NotificationChannel =>
+  CHANNEL_OF[type] ?? "myWork";
+
+/** Whether this device wants to see a notification of this type. */
+export const allowsType = (
+  type: string,
+  muted: Set<NotificationChannel>,
+): boolean => {
+  const channel = channelFor(type);
+  return !canMute(channel) || !muted.has(channel);
+};
+
 const MUTED_KEY = "mutedNotificationChannels";
 
 export function readMuted(): Set<NotificationChannel> {

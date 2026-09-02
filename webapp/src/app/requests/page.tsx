@@ -1,13 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listRequests } from "@/lib/data/requests";
+import { listRequestsCached } from "@/lib/data/requests";
 import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES } from "@/lib/generated/services";
 
-/** Requests turn over faster than anything else on the site — a job posted this
- *  morning is the whole point of the page — so this revalidates on the
- *  marketplace's cadence rather than the directory's. */
-export const revalidate = 900;
+/**
+ * Requests turn over faster than anything else on the site — a job posted this
+ * morning is the whole point of the page — so `listRequestsCached` holds the
+ * shortest window of the three listings.
+ *
+ * No `export const revalidate`: this route reads `searchParams` and is therefore
+ * dynamic, which is exactly what made the export that used to sit here dead.
+ */
 
 type Search = Promise<{
   service?: string;
@@ -31,7 +35,7 @@ export default async function RequestsPage({
   const { service, city, status, after } = await searchParams;
   const showAll = status === "all";
 
-  const { requests, nextCursor } = await listRequests({
+  const { requests, nextCursor } = await listRequestsCached({
     service: service ?? null,
     location: city ?? null,
     status: showAll ? "any" : "open",

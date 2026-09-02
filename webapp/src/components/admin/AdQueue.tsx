@@ -7,6 +7,7 @@ import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { AD_LIMITS, type SponsoredAd } from "@/lib/models/sponsoredAd";
 import { safeImageUrl } from "@/lib/safe";
+import { riyadhStamp } from "@/lib/models/askedService";
 
 /**
  * Reviewing sponsored ads.
@@ -32,7 +33,7 @@ export function AdQueue({ initial, me }: { initial: SponsoredAd[]; me: string })
       await updateDoc(doc(db, "sponsoredAds", id), {
         status,
         reviewNote: (notes[id] ?? "").slice(0, AD_LIMITS.reviewNote),
-        reviewedAt: new Date().toISOString().replace("T", " "),
+        reviewedAt: riyadhStamp(),
         reviewedBy: me,
       });
       setRows((r) => r.filter((x) => x.id !== id));

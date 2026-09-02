@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -17,12 +18,19 @@ type Params = { params: Promise<{ id: string }> };
  * its id encodes. Bounded by `galleryPhotos`' own scan limit — a photo outside
  * that window is reachable from its contractor's profile instead of getting a
  * page that would need an unbounded search to render.
+ *
+ * **Memoised, and it is not optional here.** The sweep is a 900-document query,
+ * and `generateMetadata` and the page component both call it — so uncached, one
+ * render of one idea page cost roughly 1,800 billed reads. React's cache is
+ * per-request, so this halves it without making two visitors share a result.
+ * The sweep itself is still the expensive part; the way out of that is an index
+ * of photos rather than a scan of their owners.
  */
-async function findPhoto(id: string) {
+const findPhoto = cache(async (id: string) => {
   const url = photoUrlFromId(id);
   const photos = await galleryPhotos(400, 900);
   return photos.find((p) => p.imageUrl === url) ?? null;
-}
+});
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const photo = await findPhoto((await params).id);
@@ -34,7 +42,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
       photo.note?.slice(0, 155) ||
       `${photo.title || "عمل"} من تنفيذ ${who}${photo.contractorLocation ? ` في ${photo.contractorLocation}` : ""}.`,
     alternates: { canonical: `/ideas/${photo.id}` },
-    openGraph: { images: [{ url: photo.imageUrl }] },
+    openGraph: { images: [{ url: safeImageUrl(photo.imageUrl) }] },
   };
 }
 

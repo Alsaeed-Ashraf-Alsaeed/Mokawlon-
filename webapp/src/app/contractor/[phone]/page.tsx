@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getContractor } from "@/lib/data/contractors";
@@ -11,7 +12,7 @@ import {
   earnedRating,
   VERIFICATION_LABEL,
 } from "@/lib/models/user";
-import { jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 
 /**
  * A contractor's public profile — the page this whole rebuild exists for.
@@ -28,9 +29,19 @@ export const revalidate = 3600;
 
 type Params = { params: Promise<{ phone: string }> };
 
+/**
+ * Memoised for the request.
+ *
+ * `generateMetadata` and the page component both need this, and Next dedupes
+ * `fetch` but not Firestore Admin SDK calls — so without `cache()` every render
+ * of this route pays for the read twice. React's cache is per-request, so two
+ * visitors still get their own read.
+ */
+const load = cache((phone: string) => getContractor(decodeSegment(phone)));
+
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { phone } = await params;
-  const worker = await getContractor(decodeURIComponent(phone));
+  const worker = await load(phone);
   if (!worker) return { title: "مقاول غير موجود", robots: { index: false } };
 
   const trades = worker.services.slice(0, 3).join("، ");
@@ -48,14 +59,19 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
       title,
       description,
       type: "profile",
-      images: worker.imageUrl ? [{ url: worker.imageUrl }] : undefined,
+      // Through `safeImageUrl` like every <img> already is. The CSP is no
+      // backstop here: `img-src` governs the visitor's browser, while an
+      // og:image is fetched by whatever renders the link preview — so an
+      // unvetted value here picks the host that WhatsApp, X and Slack call
+      // every time somebody shares this profile.
+      images: [{ url: safeImageUrl(worker.imageUrl) }],
     },
   };
 }
 
 export default async function ContractorPage({ params }: Params) {
   const { phone } = await params;
-  const worker = await getContractor(decodeURIComponent(phone));
+  const worker = await load(phone);
   if (!worker) notFound();
 
   const rating = earnedRating(worker);
@@ -72,7 +88,7 @@ export default async function ContractorPage({ params }: Params) {
     "@type": "LocalBusiness",
     name: worker.name || undefined,
     telephone: worker.phone,
-    image: worker.imageUrl || undefined,
+    image: safeImageUrl(worker.imageUrl),
     description: worker.aboutMe || undefined,
     areaServed: worker.location || undefined,
     address: worker.location

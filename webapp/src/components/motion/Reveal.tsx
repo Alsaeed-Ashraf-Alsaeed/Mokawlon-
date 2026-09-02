@@ -1,47 +1,51 @@
-"use client";
-
-import { motion, useReducedMotion } from "motion/react";
-import { EASE, MEDIUM, seconds, staggerDelay } from "@/lib/motion";
-
 /**
- * Reveals its children as they scroll into view.
+ * A staggered entrance for a list item, in CSS.
  *
- * Under reduced motion it renders from a *visible* resting state rather than
- * from `opacity: 0`. The Flutter app's rule is that reduced motion degrades to a
- * static frame and never to nothing, and the web has a second reason: a viewer
- * whose observer never fires must still be able to read the page.
+ * ## Why this is not a scroll-triggered motion component any more
  *
- * `once` is deliberate. Content that re-animates every time it scrolls past is a
- * distraction in a directory people are scanning.
+ * It was one: `motion.div` with `initial={{ opacity: 0 }}` and `whileInView`.
+ * That put `style="opacity:0;transform:translateY(12px)"` into the
+ * **server-rendered HTML** — 80 hidden blocks on `/trades`, 18 on a city page,
+ * 13 on the home page — and left it there until an IntersectionObserver fired.
+ * Every consumer that does not run our JavaScript therefore received a blank
+ * page: link previews, reader modes, text-only crawlers, and any visit where
+ * the motion chunk failed to load. `/trades` is the hub linking all 81 trade
+ * pages and `/contractors/[city]` holds the city×trade grid, so the two worst
+ * affected pages were the internal link graph the whole sitemap strategy rests
+ * on.
+ *
+ * `.rise-in` in `globals.css` — which every card in the product already uses —
+ * animates the same 12px fade with a capped stagger, needs no JavaScript, no
+ * observer and no client bundle, and cannot leave content invisible: a CSS
+ * animation runs on paint, and a reader who ignores CSS entirely reads the
+ * markup as written. It also drops `motion/react` from the bundle of every page
+ * that only wanted a fade.
+ *
+ * The trade is that items animate on load rather than on scroll-in. That is
+ * already how `ContractorCard`, `AdCard`, `GoodCard` and `IdeaTile` behave, so
+ * this makes the site consistent rather than making it worse.
+ *
+ * Reduced motion is handled in the stylesheet — `.rise-in` resolves to a static
+ * visible frame under `prefers-reduced-motion: reduce`, which is the app's rule
+ * too: degrade to a still frame, never to nothing.
  */
 export function Reveal({
   children,
   index = 0,
   className,
-  y = 12,
 }: {
   children: React.ReactNode;
+  /** Position in its list. The stylesheet caps the delay at `--stagger-max`,
+   *  so a long list still arrives quickly and no clamp is needed here. */
   index?: number;
   className?: string;
-  y?: number;
 }) {
-  const reduced = useReducedMotion();
-
-  if (reduced) return <div className={className}>{children}</div>;
-
   return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "0px 0px -10% 0px" }}
-      transition={{
-        duration: seconds(MEDIUM),
-        ease: EASE.enter,
-        delay: seconds(staggerDelay(index)),
-      }}
+    <div
+      className={className ? `rise-in ${className}` : "rise-in"}
+      style={{ "--i": index } as React.CSSProperties}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

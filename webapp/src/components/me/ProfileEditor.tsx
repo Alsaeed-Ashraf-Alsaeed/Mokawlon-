@@ -93,7 +93,18 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
+    /* A real <form> so Enter and the mobile keyboard's Go key submit. Every
+     * form on this site was a stack of type="button" controls until this was
+     * fixed; ChatRoom was the only one that already used one. */
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy) return;
+        void save();
+      }}
+      className="mt-6 flex flex-col gap-4"
+    >
       {!user.wasCustomer && (
         <Reveal>
           <section className="card p-4">
@@ -228,14 +239,13 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
       {saved && <p className="text-sm text-accent">تم الحفظ</p>}
 
       <button
-        type="button"
-        onClick={save}
+        type="submit"
         disabled={busy}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
         {busy ? "..." : "حفظ التغييرات"}
       </button>
-    </div>
+    </form>
   );
 }
 

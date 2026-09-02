@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listGoods } from "@/lib/data/goods";
+import { listGoodsCached } from "@/lib/data/goods";
 import { GoodCard } from "@/components/GoodCard";
 
-/** The materials marketplace. Revalidated: listings turn over faster than
- *  profiles, and this is the page that links every listing together. */
-export const revalidate = 1800;
+/**
+ * The materials marketplace — the page that links every listing together.
+ *
+ * No `export const revalidate`: reading `searchParams` makes this route dynamic,
+ * and a dynamic route has nothing to revalidate. The caching that the export
+ * used to imply is real, and sits in `listGoodsCached`.
+ */
 
 type Search = Promise<{ city?: string; heavy?: string; after?: string }>;
 
@@ -20,7 +24,7 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
   const { city, heavy, after } = await searchParams;
   const largeEquipment = heavy === "1" ? true : null;
 
-  const { goods, nextCursor } = await listGoods({
+  const { goods, nextCursor } = await listGoodsCached({
     location: city ?? null,
     largeEquipment,
     cursor: after ?? null,

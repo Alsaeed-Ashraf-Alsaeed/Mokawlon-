@@ -1,9 +1,14 @@
 /**
  * The five-star rating, matching `flutter_rating_bar` as the app configures it.
  *
- * Drawn as SVG rather than as text glyphs so half-stars are possible and so the
- * shape does not change with the user's font. `aria-label` carries the number,
- * because a row of stars is meaningless to a screen reader.
+ * Drawn as SVG rather than text glyphs so half-stars are possible and the shape
+ * does not change with the user's font.
+ *
+ * The accessible name lives on `role="img"`, not on a bare `<span>`: a span has
+ * an implicit role of `generic`, which does not support naming, so an
+ * `aria-label` on one is discarded and the whole rating announces as nothing.
+ * The review count sits *outside* that element so it is read as its own text
+ * rather than being swallowed into the image's name.
  */
 
 interface Props {
@@ -20,14 +25,14 @@ const STAR_PATH =
 export function Stars({ value, size = 16, count = null }: Props) {
   const safe = Number.isFinite(value) ? Math.min(5, Math.max(0, value)) : 0;
   const pct = (safe / 5) * 100;
-  const label = `${safe.toFixed(1)} من 5`;
 
   return (
-    <span className="inline-flex items-center gap-1.5" aria-label={label}>
+    <span className="inline-flex items-center gap-1.5">
       <span
+        role="img"
+        aria-label={`التقييم ${safe.toFixed(1)} من 5`}
         className="relative inline-block shrink-0"
         style={{ width: size * 5, height: size }}
-        aria-hidden="true"
       >
         {/* The empty track, then the filled portion clipped over it. In RTL the
             fill must start from the right, hence `inset-inline-start`. */}
@@ -40,8 +45,9 @@ export function Stars({ value, size = 16, count = null }: Props) {
         </span>
       </span>
       {count !== null && (
-        <span className="text-ink-faint text-xs tabular-nums">
-          ({count})
+        <span className="text-xs tabular-nums text-ink-faint">
+          <span aria-hidden="true">({count})</span>
+          <span className="sr-only">من {count} تقييم</span>
         </span>
       )}
     </span>
@@ -50,7 +56,7 @@ export function Stars({ value, size = 16, count = null }: Props) {
 
 function StarRow({ size, className }: { size: number; className: string }) {
   return (
-    <span className={`flex ${className}`} style={{ height: size }}>
+    <span className={`flex ${className}`} style={{ height: size }} aria-hidden="true">
       {Array.from({ length: 5 }, (_, i) => (
         <svg
           key={i}

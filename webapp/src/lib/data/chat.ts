@@ -12,21 +12,44 @@ import "server-only";
  * rather than trusting an id from a URL.
  */
 import { adminDb } from "@/lib/firebase/admin";
-import { threadFromJson, type ChatThread } from "@/lib/models/chat";
+import { threadFromJson, otherParty, type ChatThread } from "@/lib/models/chat";
+import { blockedSet, isBlocked } from "@/lib/data/blocked";
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
-export async function myThreads(phone: string): Promise<ChatThread[]> {
+/**
+ * The caller's conversations, minus anyone they have blocked.
+ *
+ * The block filter is applied *here* rather than in the page, because
+ * `/me/blocked` promises "ولا تصلك رسائلها" — their messages do not reach you —
+ * and a promise kept in one caller and forgotten in the next is not kept. It is
+ * a post-filter for the reason `blocked.ts` explains: no Firestore query can
+ * express "not in this other collection", and no rule can either.
+ *
+ * Fetched over-limit so blocking somebody does not shorten the inbox: filtering
+ * 50 rows down to 43 and calling it a page would quietly hide seven
+ * conversations that are not blocked at all.
+ */
+export async function myThreads(phone: string, limit = 50): Promise<ChatThread[]> {
   if (!configured()) return [];
-  const snap = await adminDb()
-    .collection("chats")
-    .where("participants", "array-contains", phone)
-    .orderBy("lastMessageAt", "desc")
-    .limit(50)
-    .get();
-  return snap.docs.map((d) =>
+  const [snap, blocked] = await Promise.all([
+    adminDb()
+      .collection("chats")
+      .where("participants", "array-contains", phone)
+      .orderBy("lastMessageAt", "desc")
+      .limit(limit * 2)
+      .get(),
+    blockedSet(phone),
+  ]);
+
+  const threads = snap.docs.map((d) =>
     threadFromJson(d.data() as Record<string, unknown>, d.id),
   );
+  if (blocked.size === 0) return threads.slice(0, limit);
+
+  return threads
+    .filter((t) => !isBlocked(blocked, otherParty(t, phone)))
+    .slice(0, limit);
 }
 
 /**
@@ -46,9 +69,15 @@ export async function myThread(
   if (!doc.exists) return null;
   const thread = threadFromJson(doc.data() as Record<string, unknown>, doc.id);
   const digits = (s: string) => s.replace(/\D/g, "");
-  return thread.participants.some((p) => digits(p) === digits(phone))
-    ? thread
-    : null;
+  if (!thread.participants.some((p) => digits(p) === digits(phone))) return null;
+
+  // A blocked conversation is gone, not merely absent from the list. Filtering
+  // only `myThreads` would leave the thread reachable by URL — and it is a URL
+  // the reader has already visited, so it is in their own history.
+  const blocked = await blockedSet(phone);
+  if (isBlocked(blocked, otherParty(thread, phone))) return null;
+
+  return thread;
 }
 
 export async function totalUnread(phone: string): Promise<number> {
