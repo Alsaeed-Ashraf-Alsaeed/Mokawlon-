@@ -18,6 +18,9 @@ import {
 } from "@/lib/models/user";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
+import { ShareButton } from "@/components/ShareButton";
+import { ContractorCard } from "@/components/ContractorCard";
+import { listContractorsCached } from "@/lib/data/contractors";
 import { ogImages } from "@/lib/og";
 
 /**
@@ -117,6 +120,33 @@ export default async function ContractorPage({ params }: Params) {
   const portfolio = portfolioOf(worker.projects);
   const reviews = await listReviews(worker.phone);
   const joined = agoLabel(parseStamp(worker.date));
+
+  // Who else does this work here. The first listed trade is the app's notion
+  // of the primary one. Excluding the profile's own card can leave the list
+  // one short of the query's five; showing four is fine, padding is not.
+  let similar: typeof worker[] = [];
+  const trade = worker.services[0];
+  if (trade) {
+    const near = await listContractorsCached({
+      service: trade,
+      location: worker.location || null,
+      byRating: false,
+      cursor: null,
+      limit: 5,
+    });
+    similar = near.workers.filter((w) => w.phone !== worker.phone);
+    if (similar.length < 2) {
+      const anywhere = await listContractorsCached({
+        service: trade,
+        location: null,
+        byRating: false,
+        cursor: null,
+        limit: 5,
+      });
+      similar = anywhere.workers.filter((w) => w.phone !== worker.phone);
+    }
+    similar = similar.slice(0, 4);
+  }
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
@@ -219,6 +249,10 @@ export default async function ContractorPage({ params }: Params) {
         >
           واتساب
         </a>
+        <ShareButton
+          title={worker.name || "مقاول"}
+          className="rounded-card border border-line px-4 py-3 font-semibold text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent"
+        />
       </div>
 
       {/* The site could read and reply to conversations but never start one,
@@ -302,6 +336,16 @@ export default async function ContractorPage({ params }: Params) {
       <Section title={`التقييمات${rating ? ` (${rating.count})` : ""}`} index={5}>
         <Reviews reviews={reviews} />
       </Section>
+
+      {similar.length > 0 && (
+        <Section title="مقاولون مشابهون" index={6}>
+          <ul className="flex flex-col gap-3">
+            {similar.map((w, i) => (
+              <ContractorCard key={w.phone} worker={w} index={i} />
+            ))}
+          </ul>
+        </Section>
+      )}
 
       {!isVerified(worker.verificationStatus) && (
         <p className="mt-6 text-center text-xs text-ink-faint">

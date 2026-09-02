@@ -35,7 +35,12 @@ const nextConfig: NextConfig = {
     const csp = [
       "default-src 'self'",
       // Next injects inline bootstrap scripts; 'unsafe-eval' is dev-only.
-      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+      // apis.google.com: the Firebase Auth SDK lazily pulls gapi for its
+      // iframe fallback on every page that touches auth. Sign-in here is
+      // custom-token so nothing *uses* it, but the blocked load logged a CSP
+      // error on every audit run — allowed rather than silenced, since the
+      // script is Google's own and the frame it feeds is already permitted.
+      `script-src 'self' 'unsafe-inline' https://apis.google.com${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app",
       "font-src 'self' data:",
