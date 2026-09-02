@@ -94,6 +94,46 @@ export function canAdvance(from: StageStatus, next: StageStatus): boolean {
   return STAGE_ORDER.indexOf(next) === STAGE_ORDER.indexOf(from) + 1;
 }
 
+export type PlanRole = "customer" | "contractor" | "observer";
+
+/**
+ * The move this role may make from this state, or null.
+ *
+ * Ported from `plan_widgets.dart:340-366`, and the split is the whole point of
+ * the feature: each side confirms only its own half, so the record is two
+ * parties agreeing rather than one party asserting.
+ *
+ *   pending    -> inProgress   contractor  "بدء التنفيذ"
+ *   inProgress -> submitted    contractor  "تم إنجاز المرحلة"
+ *   submitted  -> approved     customer    "اعتماد الإنجاز"
+ *   submitted  -> inProgress   customer    the rejection, "not yet"
+ *   approved   -> paid         customer    "تأكيد سداد الدفعة"
+ *
+ * Without this gate a customer could mark the contractor's work started and
+ * finished, then approve and pay it — the whole schedule, alone, which is
+ * exactly what the two-sided record exists to prevent.
+ */
+export function moveFor(
+  role: PlanRole,
+  from: StageStatus,
+): { next: StageStatus; label: string } | null {
+  if (role === "contractor") {
+    if (from === "pending") return { next: "inProgress", label: "بدء التنفيذ" };
+    if (from === "inProgress") return { next: "submitted", label: "تم إنجاز المرحلة" };
+    return null;
+  }
+  if (role === "customer") {
+    if (from === "submitted") return { next: "approved", label: "اعتماد الإنجاز" };
+    if (from === "approved") return { next: "paid", label: "تأكيد سداد الدفعة" };
+    return null;
+  }
+  return null;
+}
+
+/** The customer's "not yet" on a submitted stage — the one backwards move. */
+export const canReject = (role: PlanRole, from: StageStatus): boolean =>
+  role === "customer" && from === "submitted";
+
 const DEFAULT_TITLES = [
   "تجهيز الموقع والحفر",
   "الأساسات والقواعد",

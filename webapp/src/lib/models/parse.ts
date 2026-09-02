@@ -9,41 +9,56 @@
  * never trusting a field's declared type, and the website has to cope with
  * exactly the same documents.
  *
- * So these are permissive on purpose. Throwing on a malformed field would take
- * down a page over one bad record written years ago.
+ * **These must agree with the Dart exactly, encoding for encoding.** A field the
+ * app reads as `false` and the website reads as `true` is not a rendering
+ * difference — for `isAvailable` it is a contractor who looks open for work on
+ * one and closed on the other.
  */
 
-/** A number, a string, or nothing at all becomes a string. */
-export function asString(v: unknown): string {
-  if (v === null || v === undefined) return "";
+/**
+ * A string. Numbers and booleans are stringified; a non-finite number is
+ * corrupt rather than the text "NaN", so it falls back.
+ */
+export function asString(v: unknown, fallback = ""): string {
+  if (v === null || v === undefined) return fallback;
   if (typeof v === "string") return v;
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
-  return "";
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : fallback;
+  if (typeof v === "boolean") return String(v);
+  return fallback;
+}
+
+/** A string, falling back when it is missing *or* empty. */
+export function asNonEmptyString(v: unknown, fallback: string): string {
+  const s = asString(v);
+  return s === "" ? fallback : s;
 }
 
 export function asList(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
 }
 
-/** A list narrowed to its string members, which is how every `List` field here
- *  is actually consumed. */
+/** A list narrowed to its non-empty string members, which is how every `List`
+ *  field here is actually consumed. */
 export function asStringList(v: unknown): string[] {
-  return asList(v).map(asString).filter((s) => s.length > 0);
+  return asList(v)
+    .map((x) => asString(x))
+    .filter((s) => s.trim().length > 0);
 }
 
 /**
- * A finite number, or `fallback`. Strings that look numeric are accepted,
- * because several numeric fields are stored as text.
+ * A finite number.
  *
- * NaN and Infinity are rejected rather than passed through: the Dart comment on
- * `commulativeRating` records that stored NaN used to crash the rating widget,
- * and a NaN reaching React renders as an empty node instead — quieter, but
- * still wrong.
+ * Accepts numbers, numeric strings and booleans — `true` is 1, matching the
+ * Dart. Non-finite values (NaN, Infinity, which older builds wrote into
+ * `commulativeRating`) are corrupt and replaced by `fallback`.
  */
 export function asNum(v: unknown, fallback = 0): number {
   if (typeof v === "number") return Number.isFinite(v) ? v : fallback;
-  if (typeof v === "string" && v.trim() !== "") {
-    const n = Number(v);
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "string") {
+    const trimmed = v.trim();
+    if (trimmed === "") return fallback;
+    const n = Number(trimmed);
     return Number.isFinite(n) ? n : fallback;
   }
   return fallback;
@@ -57,11 +72,26 @@ export function asNullableNum(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * A boolean.
+ *
+ * Two encodings beyond a real boolean, both of which appear in production and
+ * both of which this used to get wrong:
+ *
+ * - **a number**, where anything non-zero is true. `isAvailable: 0` therefore
+ *   means *not* available. Reading it as "not a boolean, use the fallback"
+ *   returned `true` — the exact opposite — and showed a contractor as open for
+ *   work on the website while the app showed them closed.
+ * - **a string**, compared trimmed and lowercased, so `"True"` and `" false "`
+ *   are read the way the app reads them rather than falling through.
+ */
 export function asBool(v: unknown, fallback = false): boolean {
   if (typeof v === "boolean") return v;
+  if (typeof v === "number") return Number.isFinite(v) ? v !== 0 : fallback;
   if (typeof v === "string") {
-    if (v === "true") return true;
-    if (v === "false") return false;
+    const normalized = v.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
   }
   return fallback;
 }

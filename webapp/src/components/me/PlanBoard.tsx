@@ -4,16 +4,18 @@ import { useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import {
-  canAdvance,
+  canReject,
+  moveFor,
   paidTotal,
   planTotal,
-  STAGE_ORDER,
   STAGE_STATUS_LABEL,
   stagesForTotal,
   type ProjectPlan,
   type ProjectStage,
+  type PlanRole,
   type StageStatus,
 } from "@/lib/models/projectPlan";
+import { riyadhStamp } from "@/lib/models/askedService";
 
 /**
  * The staged payment plan, shared by the customer and the approved contractor.
@@ -43,18 +45,34 @@ export function PlanBoard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isCustomer = viewer === customerPhone;
+  // Each side confirms only its own half — that is what makes the plan a record
+  // of two parties agreeing rather than one party asserting.
+  const digits = (p: string) => p.replace(/\D/g, "");
+  const role: PlanRole =
+    digits(viewer) === digits(customerPhone)
+      ? "customer"
+      : plan && digits(viewer) === digits(plan.contractorPhone)
+        ? "contractor"
+        : "observer";
 
   async function write(next: ProjectPlan) {
     setBusy(true);
     setError(null);
     try {
+      // `merge: true`, and it is not optional. The app's `ProjectPlan.toJson`
+      // carries six fields this form never shows — `acceptedByContractor`,
+      // `ratedByCustomer`, `ratedByContractor`, `jobRecorded`, `acceptedAt`,
+      // `updatedAt` — and a plain `set` deletes every one of them. A customer
+      // opening the plan on the website would erase the contractor's acceptance
+      // and both parties' "already rated" flags, letting the same project be
+      // rated twice.
       await setDoc(
         doc(db, "users", customerPhone, "askedServices", serviceDate, "plan", "agreement"),
         {
           contractorPhone: next.contractorPhone,
           contractorName: next.contractorName,
           createdAt: next.createdAt,
+          updatedAt: riyadhStamp(new Date()),
           stages: next.stages.map((s) => ({
             id: s.id,
             title: s.title,
@@ -64,6 +82,7 @@ export function PlanBoard({
             note: s.note,
           })),
         },
+        { merge: true },
       );
       setPlan(next);
     } catch (e) {
@@ -83,18 +102,24 @@ export function PlanBoard({
     await write({
       contractorPhone: "",
       contractorName: "",
-      createdAt: new Date().toISOString().replace("T", " "),
+      createdAt: riyadhStamp(),
       stages: value > 0 ? stagesForTotal(value) : stagesForTotal(0),
     });
   }
 
   async function move(stage: ProjectStage, next: StageStatus) {
-    if (!plan || !canAdvance(stage.status, next)) return;
+    // Re-checked here, not only in the render: the buttons are drawn from the
+    // same matrix, but a state that changed under an open page must not let a
+    // stale button through.
+    const allowed =
+      moveFor(role, stage.status)?.next === next ||
+      (canReject(role, stage.status) && next === "inProgress");
+    if (!plan || !allowed) return;
     await write({
       ...plan,
       stages: plan.stages.map((s) =>
         s.id === stage.id
-          ? { ...s, status: next, updatedAt: new Date().toISOString().replace("T", " ") }
+          ? { ...s, status: next, updatedAt: riyadhStamp() }
           : s,
       ),
     });
@@ -165,7 +190,8 @@ export function PlanBoard({
 
       <ul className="flex flex-col gap-2">
         {plan.stages.map((s, i) => {
-          const nextStates = STAGE_ORDER.filter((n) => canAdvance(s.status, n));
+          const forward = moveFor(role, s.status);
+          const reject = canReject(role, s.status);
           return (
             <li key={s.id} className="rise-in card p-4" style={{ "--i": i } as React.CSSProperties}>
               <div className="flex items-start justify-between gap-3">
@@ -182,19 +208,28 @@ export function PlanBoard({
 
               {s.note && <p className="mt-2 text-sm text-ink-muted">{s.note}</p>}
 
-              {nextStates.length > 0 && (
+              {(forward || reject) && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {nextStates.map((n) => (
+                  {forward && (
                     <button
-                      key={n}
                       type="button"
                       disabled={busy}
-                      onClick={() => move(s, n)}
-                      className="rounded-pill bg-tint px-3 py-1.5 text-sm text-accent transition-colors duration-fast hover:bg-accent hover:text-white disabled:opacity-60"
+                      onClick={() => move(s, forward.next)}
+                      className="rounded-pill bg-accent px-3 py-1.5 text-sm text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
                     >
-                      {STAGE_STATUS_LABEL[n]}
+                      {forward.label}
                     </button>
-                  ))}
+                  )}
+                  {reject && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => move(s, "inProgress")}
+                      className="rounded-pill border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+                    >
+                      لم تكتمل بعد
+                    </button>
+                  )}
                 </div>
               )}
             </li>
@@ -203,9 +238,11 @@ export function PlanBoard({
       </ul>
 
       <p className="text-center text-xs text-ink-faint">
-        {isCustomer
-          ? "الاعتماد والدفع من صلاحيتك كصاحب المشروع."
-          : "التقدّم في المراحل من صلاحية المقاول، والاعتماد من العميل."}{" "}
+        {role === "customer"
+          ? "الاعتماد وتأكيد السداد من صلاحيتك كصاحب المشروع، وبدء المراحل وإنجازها من صلاحية المقاول."
+          : role === "contractor"
+            ? "بدء المراحل وإنجازها من صلاحيتك، والاعتماد وتأكيد السداد من صاحب المشروع."
+            : "أنت تطّلع على هذه الخطة فقط."}{" "}
         لا تمر أي مبالغ عبر المنصة.
       </p>
     </div>
