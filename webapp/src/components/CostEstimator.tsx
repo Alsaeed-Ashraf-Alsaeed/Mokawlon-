@@ -146,11 +146,21 @@ export function CostEstimator() {
             {formatSar(result.perSquareMetreLow)} – {formatSar(result.perSquareMetreHigh)} ريال
             للمتر المربع
           </p>
+          {/* The range travels with the customer. This is the one place on the
+              site a budget is a figure they have actually seen rather than one
+              they were made to invent, which is why the request form asks for
+              no budget of its own and only accepts one from here. */}
           <Link
-            href="/contractors"
+            href={`/request-quote?min=${Math.round(result.low)}&max=${Math.round(result.high)}`}
             className="mt-4 block rounded-card bg-accent px-4 py-3 text-center font-semibold text-white transition-opacity duration-fast hover:opacity-90"
           >
             اطلب عرض سعر من مقاول
+          </Link>
+          <Link
+            href="/contractors"
+            className="mt-2 block rounded-card border border-accent px-4 py-3 text-center font-semibold text-accent transition-colors duration-fast hover:bg-tint"
+          >
+            تصفح المقاولين
           </Link>
         </section>
       ) : (

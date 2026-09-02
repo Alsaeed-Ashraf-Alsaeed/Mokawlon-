@@ -35,7 +35,7 @@ export default function TradesPage() {
           <li key={t.label}>
             <Reveal index={i % 6}>
               <Link
-                href={`/contractors?service=${encodeURIComponent(t.label)}`}
+                href={`/trades/${encodeURIComponent(t.label)}`}
                 className="card flex h-full items-center gap-2.5 p-3 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-accent">

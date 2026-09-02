@@ -1,0 +1,235 @@
+import "server-only";
+
+/**
+ * Server-side reads of the project-requests board.
+ *
+ * Ported from `paginateAskedServices`
+ * (`mobile-app/lib/data/web_services/users_firestore/users_firestore.dart:658`).
+ *
+ * Requests live at `users/{customerPhone}/askedServices/{date}` and are read
+ * with a **collection-group** query, authorised by the recursive-wildcard rule
+ * `match /{path=**}/askedServices/{serviceDate} { allow read: if true }`. The
+ * nested `users/{phone}/askedServices/{id}` block does not cover a collection
+ * group query; that is why the wildcard rule exists at all.
+ *
+ * ## The query is `orderBy('date')` and nothing else, on purpose
+ *
+ * `firestore.indexes.json` has **no** composite index on `askedServices`. Every
+ * filter below therefore runs in memory over documents already fetched, exactly
+ * as the app does it. Moving `isOpen`, `services` or `location` into the
+ * Firestore query would need a composite index each, and a missing index here
+ * fails *silently and totally* — the query returns nothing and the board
+ * renders empty rather than erroring.
+ *
+ * The Dart carries a standing note about this: `isOpen` cannot become a `where`
+ * clause until a backfill has written the field onto every document that
+ * predates it, because `orderBy`/`where` drop documents missing the field.
+ * The same trap applies to anything added here. Do not "optimise" a filter into
+ * the query without adding the index and running the backfill first.
+ */
+import { adminDb } from "@/lib/firebase/admin";
+import {
+  askedServiceFromJson,
+  isOpen as requestIsOpen,
+  type AskedServiceModel,
+  type AskedServiceStatus,
+} from "@/lib/models/askedService";
+
+/** `users_firestore.dart:88` — the same page size the app uses. */
+export const PAGE_SIZE = 15;
+
+/**
+ * How many underlying Firestore pages one call will scan before giving up on
+ * filling a page.
+ *
+ * Because filtering is post-query, a narrow filter — one trade in one small
+ * city — can walk a long way through the backlog for a handful of matches. The
+ * cap is what stops a single page view from reading the whole collection: worst
+ * case is `MAX_SCANS * PAGE_SIZE` documents, and the caller still gets a cursor
+ * to continue from, so nothing is lost except the illusion that the page was
+ * free.
+ */
+const MAX_SCANS = 6;
+
+const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
+
+function warnUnconfigured(what: string): void {
+  console.warn(
+    `[mokawlon] ${what} skipped: FIREBASE_SERVICE_ACCOUNT is not set, so this ` +
+      `render has no Firestore access. The page will be empty. Set it in ` +
+      `.env.local and in the Vercel project's environment variables.`,
+  );
+}
+
+export interface RequestsPage {
+  requests: AskedServiceModel[];
+  /** Pass back as `cursor`. Null when the backlog is exhausted. */
+  nextCursor: string | null;
+  exhausted: boolean;
+}
+
+export interface RequestsOptions {
+  /** One trade. A request with an **empty** `services` list is uncategorised
+   *  and stays visible under every trade — see {@link matchesService}. */
+  service?: string | null;
+  location?: string | null;
+  /** Defaults to `open`: a board of jobs nobody can bid on is not a board.
+   *  Pass null for everything. */
+  status?: AskedServiceStatus | "any" | null;
+  /** The `date` of the last document *scanned* by the previous call — not the
+   *  last one shown, which would skip everything filtered out between them. */
+  cursor?: string | null;
+  limit?: number;
+}
+
+/**
+ * Whether a request belongs under `service`.
+ *
+ * **An empty `services` list means uncategorised, and uncategorised requests
+ * match everything.** Every request posted before the field existed has none,
+ * and dropping them would silently delete the back catalogue from the board.
+ * This is `AskedService.matchesServices` in the Dart, and the reasoning there
+ * is the reason it is reproduced rather than simplified.
+ */
+export const matchesService = (r: AskedServiceModel, service: string): boolean =>
+  r.services.length === 0 || r.services.includes(service);
+
+function matches(r: AskedServiceModel, opts: RequestsOptions): boolean {
+  const status = opts.status === undefined ? "open" : opts.status;
+  if (status && status !== "any" && r.status !== status) return false;
+  if (opts.service && !matchesService(r, opts.service)) return false;
+  if (opts.location && r.location !== opts.location) return false;
+  return true;
+}
+
+/**
+ * One page of project requests, newest first.
+ *
+ * Keeps scanning while a page comes back full but nothing in it matched — an
+ * empty result from one underlying page means "nothing here matched", not "end
+ * of data", and treating those as the same is the bug the Dart's `QueryPage`
+ * comment warns about.
+ */
+export async function listRequests(
+  opts: RequestsOptions = {},
+): Promise<RequestsPage> {
+  const { cursor, limit = PAGE_SIZE } = opts;
+
+  if (!configured()) {
+    warnUnconfigured("listRequests");
+    return { requests: [], nextCursor: null, exhausted: true };
+  }
+
+  const base = adminDb()
+    .collectionGroup("askedServices")
+    // `date` is a string here too, so lexicographic descending is newest-first.
+    // Not a Timestamp; do not convert it.
+    .orderBy("date", "desc");
+
+  const requests: AskedServiceModel[] = [];
+  let at: string | null = cursor ?? null;
+  let exhausted = false;
+
+  for (let scan = 0; scan < MAX_SCANS && requests.length < limit; scan++) {
+    let q = base.limit(limit);
+    if (at) q = q.startAfter(at);
+
+    const snap = await q.get();
+    if (snap.empty) {
+      exhausted = true;
+      break;
+    }
+
+    for (const doc of snap.docs) {
+      const r = askedServiceFromJson(doc.data() as Record<string, unknown>, {
+        id: doc.id,
+        // The parent of an `askedServices` document is the customer's user
+        // document, so the phone is in the path even when the payload omits it.
+        customerPhone: doc.ref.parent.parent?.id,
+      });
+      if (matches(r, opts)) requests.push(r);
+    }
+
+    at = snap.docs.at(-1)?.id ?? at;
+    if (snap.docs.length < limit) {
+      exhausted = true;
+      break;
+    }
+  }
+
+  return {
+    requests: requests.slice(0, limit),
+    nextCursor: exhausted ? null : at,
+    exhausted,
+  };
+}
+
+/** One request, addressed the way its document is keyed. */
+export async function getRequest(
+  customerPhone: string,
+  date: string,
+): Promise<AskedServiceModel | null> {
+  if (!configured()) {
+    warnUnconfigured("getRequest");
+    return null;
+  }
+  const doc = await adminDb()
+    .collection("users")
+    .doc(customerPhone)
+    .collection("askedServices")
+    .doc(date)
+    .get();
+  if (!doc.exists) return null;
+  return askedServiceFromJson(doc.data() as Record<string, unknown>, {
+    id: doc.id,
+    customerPhone,
+  });
+}
+
+/**
+ * Customer/date pairs for the sitemap, newest first.
+ *
+ * Only open requests are listed. A closed project is a page that will never
+ * change again and that nobody can act on, and filling a sitemap with them
+ * spends the crawl budget that should reach the jobs still taking offers.
+ * The filter runs in memory for the reason the whole file does.
+ */
+export async function allOpenRequestKeys(
+  max = 2000,
+): Promise<Array<{ customerPhone: string; date: string }>> {
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collectionGroup("askedServices")
+    .orderBy("date", "desc")
+    .limit(max)
+    .get();
+  return snap.docs
+    .map((d) =>
+      askedServiceFromJson(d.data() as Record<string, unknown>, {
+        id: d.id,
+        customerPhone: d.ref.parent.parent?.id,
+      }),
+    )
+    .filter((r) => r.customerPhone && requestIsOpen(r))
+    .map((r) => ({ customerPhone: r.customerPhone, date: r.date }));
+}
+
+/**
+ * How many requests are on the board, for the landing page.
+ *
+ * `count()` over the whole collection group, so this is the *total* rather than
+ * the open subset: the open count would need every document read, which is the
+ * exact cost `siteStats` exists to avoid. A failure renders the page without
+ * the figure rather than 500ing it.
+ */
+export async function requestsCount(): Promise<number | null> {
+  if (!configured()) return null;
+  try {
+    return (
+      await adminDb().collectionGroup("askedServices").count().get()
+    ).data().count;
+  } catch (err) {
+    console.error("requestsCount failed", err);
+    return null;
+  }
+}

@@ -2,6 +2,10 @@ import type { MetadataRoute } from "next";
 import { allContractorPhones } from "@/lib/data/contractors";
 import { allGoodKeys } from "@/lib/data/goods";
 import { goodSlugFor } from "@/lib/models/good";
+import { allOpenRequestKeys } from "@/lib/data/requests";
+import { requestSlugFor } from "@/lib/models/askedService";
+import { geoIndex } from "@/lib/data/geoIndex";
+import { TRADES } from "@/lib/generated/services";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
 
@@ -13,6 +17,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE}/`, changeFrequency: "daily", priority: 1 },
     { url: `${SITE}/contractors`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE}/marketplace`, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE}/requests`, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE}/request-quote`, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE}/cost-estimator`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE}/trades`, changeFrequency: "monthly", priority: 0.8 },
   ];
@@ -45,5 +51,51 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.error("sitemap: goods listing failed", err);
   }
 
-  return [...staticRoutes, ...contractors, ...goods];
+  // City and city x trade landing pages. Only pairs above the floor appear —
+  // see `geoIndex`; a sitemap full of single-result pages reads as doorway
+  // pages in aggregate and dilutes the ones that deserve to rank.
+  let geo: MetadataRoute.Sitemap = [];
+  try {
+    const { cities, pairs } = await geoIndex();
+    geo = [
+      ...cities
+        .filter((c) => c.count >= 3)
+        .slice(0, 120)
+        .map((c) => ({
+          url: `${SITE}/contractors/${encodeURIComponent(c.city)}`,
+          changeFrequency: "weekly" as const,
+          priority: 0.85,
+        })),
+      ...pairs.map((p) => ({
+        url: `${SITE}/contractors/${encodeURIComponent(p.city)}/${encodeURIComponent(p.trade)}`,
+        changeFrequency: "weekly" as const,
+        priority: 0.75,
+      })),
+    ];
+  } catch (err) {
+    console.error("sitemap: geo index failed", err);
+  }
+
+  // Only open requests. A closed project is a page nobody can act on, and
+  // filling the file with them spends crawl budget that should reach the jobs
+  // still taking offers.
+  let requests: MetadataRoute.Sitemap = [];
+  try {
+    const keys = await allOpenRequestKeys();
+    requests = keys.map((k) => ({
+      url: `${SITE}/requests/${requestSlugFor(k.customerPhone, k.date)}`,
+      changeFrequency: "daily" as const,
+      priority: 0.7,
+    }));
+  } catch (err) {
+    console.error("sitemap: requests listing failed", err);
+  }
+
+  const trades: MetadataRoute.Sitemap = TRADES.map((t) => ({
+    url: `${SITE}/trades/${encodeURIComponent(t.label)}`,
+    changeFrequency: "weekly" as const,
+    priority: 0.7,
+  }));
+
+  return [...staticRoutes, ...geo, ...contractors, ...requests, ...goods, ...trades];
 }

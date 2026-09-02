@@ -8,10 +8,19 @@ import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 
 const NAV = [
   { href: "/contractors", label: "المقاولون" },
+  { href: "/requests", label: "طلبات المشاريع" },
   { href: "/marketplace", label: "سوق المواد" },
   { href: "/trades", label: "التخصصات" },
   { href: "/cost-estimator", label: "حاسبة التكلفة" },
 ];
+
+/**
+ * The one action on this site that starts something, rather than browsing
+ * something. It is a button rather than a sixth nav link because it is the
+ * conversion the whole directory exists to produce — and because five links
+ * plus a sixth in the same weight is a list nobody reads.
+ */
+const CTA = { href: "/request-quote", label: "اطلب عروض أسعار" };
 
 /**
  * The sticky header.
@@ -71,6 +80,13 @@ export function SiteHeader() {
           ))}
         </nav>
 
+        <Link
+          href={CTA.href}
+          className="hidden shrink-0 rounded-pill bg-accent px-4 py-2 text-sm font-semibold text-white transition-opacity duration-fast hover:opacity-90 md:inline-block"
+        >
+          {CTA.label}
+        </Link>
+
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
@@ -126,6 +142,15 @@ export function SiteHeader() {
                   </Link>
                 </li>
               ))}
+              <li className="mt-1.5 px-3 pb-1">
+                <Link
+                  href={CTA.href}
+                  onClick={() => setOpen(false)}
+                  className="block rounded-card bg-accent px-3 py-2.5 text-center font-semibold text-white"
+                >
+                  {CTA.label}
+                </Link>
+              </li>
             </ul>
           </motion.nav>
         )}

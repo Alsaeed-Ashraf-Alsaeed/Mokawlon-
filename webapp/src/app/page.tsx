@@ -46,17 +46,20 @@ export default async function Home() {
           </p>
 
           <div className="mt-7 flex flex-wrap gap-3">
+            {/* The request comes first now that there is somewhere for it to
+                go. Browsing a directory is work the customer does; posting a
+                request is work the directory does for them. */}
             <Link
-              href="/contractors"
+              href="/request-quote"
               className="rounded-card bg-accent px-6 py-3 font-semibold text-white shadow-sm transition-all duration-fast hover:-translate-y-0.5 hover:opacity-95"
             >
-              تصفح المقاولين
+              اطلب عروض أسعار
             </Link>
             <Link
-              href="/cost-estimator"
+              href="/contractors"
               className="rounded-card border border-accent px-6 py-3 font-semibold text-accent transition-colors duration-fast hover:bg-tint"
             >
-              احسب تكلفة البناء
+              تصفح المقاولين
             </Link>
           </div>
 
@@ -82,7 +85,7 @@ export default async function Home() {
             <li key={t.label}>
               <Reveal index={i % 6}>
                 <Link
-                  href={`/contractors?service=${encodeURIComponent(t.label)}`}
+                  href={`/trades/${encodeURIComponent(t.label)}`}
                   className="card flex h-full items-center gap-2.5 p-3 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
                 >
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-accent">
@@ -122,15 +125,21 @@ export default async function Home() {
           <div className="card bg-tint/40 p-6 text-center">
             <h2 className="text-lg font-bold">لديك مشروع؟</h2>
             <p className="mx-auto mt-2 max-w-md leading-relaxed text-ink-muted">
-              اعرف التكلفة التقريبية أولاً، ثم اطلب عروض أسعار من مقاولين في
-              مدينتك وقارن بينها.
+              اشرح مشروعك مرة واحدة، ويصلك عروض أسعار من مقاولين في مدينتك
+              متخصصين في نوع العمل المطلوب — دون أن تتصل بأحد.
             </p>
             <Link
-              href="/cost-estimator"
+              href="/request-quote"
               className="mt-5 inline-block rounded-card bg-accent px-6 py-3 font-semibold text-white transition-all duration-fast hover:-translate-y-0.5"
             >
-              ابدأ بحاسبة التكلفة
+              اطلب عروض أسعار
             </Link>
+            <p className="mt-3 text-sm text-ink-muted">
+              أو{" "}
+              <Link href="/cost-estimator" className="text-accent underline">
+                احسب التكلفة التقريبية أولاً
+              </Link>
+            </p>
           </div>
         </Reveal>
       </section>

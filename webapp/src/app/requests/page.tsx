@@ -1,0 +1,161 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { listRequests } from "@/lib/data/requests";
+import { RequestCard } from "@/components/RequestCard";
+import { TOP_TRADES } from "@/lib/generated/services";
+
+/** Requests turn over faster than anything else on the site — a job posted this
+ *  morning is the whole point of the page — so this revalidates on the
+ *  marketplace's cadence rather than the directory's. */
+export const revalidate = 900;
+
+type Search = Promise<{
+  service?: string;
+  city?: string;
+  status?: string;
+  after?: string;
+}>;
+
+export const metadata: Metadata = {
+  title: "طلبات المشاريع",
+  description:
+    "مشاريع يبحث أصحابها عن مقاولين لتنفيذها. تصفح الطلبات المفتوحة حسب التخصص والمدينة، وقدّم عرض سعرك.",
+  alternates: { canonical: "/requests" },
+};
+
+export default async function RequestsPage({
+  searchParams,
+}: {
+  searchParams: Search;
+}) {
+  const { service, city, status, after } = await searchParams;
+  const showAll = status === "all";
+
+  const { requests, nextCursor } = await listRequests({
+    service: service ?? null,
+    location: city ?? null,
+    status: showAll ? "any" : "open",
+    cursor: after ?? null,
+  });
+
+  const qs = (extra: Record<string, string | undefined>) => {
+    const p = new URLSearchParams();
+    if (service) p.set("service", service);
+    if (city) p.set("city", city);
+    if (status) p.set("status", status);
+    for (const [k, v] of Object.entries(extra)) {
+      if (v === undefined) p.delete(k);
+      else p.set(k, v);
+    }
+    const s = p.toString();
+    return s ? `/requests?${s}` : "/requests";
+  };
+
+  return (
+    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+      <h1 className="text-xl font-bold">طلبات المشاريع</h1>
+      <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
+        مشاريع نشرها عملاء ويبحثون عن مقاول لتنفيذها. اختر تخصصك وقدّم عرضك من
+        داخل التطبيق.
+      </p>
+
+      <nav className="mt-4 flex flex-wrap gap-2 text-sm" aria-label="تصفية">
+        <Chip href={qs({ status: undefined, after: undefined })} active={!showAll}>
+          المفتوحة
+        </Chip>
+        <Chip href={qs({ status: "all", after: undefined })} active={showAll}>
+          الكل
+        </Chip>
+      </nav>
+
+      <nav
+        className="mt-2 flex flex-wrap gap-2 text-sm"
+        aria-label="تصفية حسب التخصص"
+      >
+        <Chip
+          href={qs({ service: undefined, after: undefined })}
+          active={!service}
+        >
+          كل التخصصات
+        </Chip>
+        {TOP_TRADES.map((t) => (
+          <Chip
+            key={t}
+            href={qs({ service: t, after: undefined })}
+            active={service === t}
+          >
+            {t}
+          </Chip>
+        ))}
+      </nav>
+
+      {requests.length === 0 ? (
+        <div className="mt-12 text-center">
+          <p className="text-ink-faint">لا توجد طلبات مطابقة</p>
+          <Link
+            href="/request-quote"
+            className="mt-4 inline-block rounded-card bg-accent px-6 py-3 font-semibold text-white"
+          >
+            انشر طلبك
+          </Link>
+        </div>
+      ) : (
+        <ul className="mt-4 flex flex-col gap-3">
+          {requests.map((r, i) => (
+            <RequestCard
+              key={`${r.customerPhone}:${r.date}`}
+              request={r}
+              index={i}
+            />
+          ))}
+        </ul>
+      )}
+
+      {nextCursor && (
+        <div className="mt-6 text-center">
+          <Link
+            href={qs({ after: nextCursor })}
+            className="inline-block rounded-card border border-accent px-6 py-2.5 font-semibold text-accent"
+          >
+            عرض المزيد
+          </Link>
+        </div>
+      )}
+
+      <section className="card mt-10 bg-tint/40 p-5 text-center">
+        <h2 className="font-bold">لديك مشروع؟</h2>
+        <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-ink-muted">
+          انشر طلبك مرة واحدة، ويصلك عروض من مقاولين في مدينتك.
+        </p>
+        <Link
+          href="/request-quote"
+          className="mt-4 inline-block rounded-card bg-accent px-6 py-2.5 font-semibold text-white"
+        >
+          اطلب عروض أسعار
+        </Link>
+      </section>
+    </main>
+  );
+}
+
+function Chip({
+  href,
+  active,
+  children,
+}: {
+  href: string;
+  active: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "true" : undefined}
+      className={`rounded-pill px-3 py-1.5 transition-colors duration-fast ${
+        active ? "bg-accent text-white" : "bg-tint text-accent"
+      }`}
+    >
+      {children}
+    </Link>
+  );
+}
