@@ -62,6 +62,7 @@ export function RequestCard({
           {request.applicationsCount > 0 && (
             <span>· {request.applicationsCount} عرض</span>
           )}
+          {request.views > 0 && <span>· {request.views} مشاهدة</span>}
           {request.images.length > 0 && (
             <span>· {request.images.length} صورة</span>
           )}

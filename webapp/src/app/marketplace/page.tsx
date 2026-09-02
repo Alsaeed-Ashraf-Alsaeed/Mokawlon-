@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { listGoodsCached } from "@/lib/data/goods";
 import { GoodCard } from "@/components/GoodCard";
+import { CITIES } from "@/lib/generated/geo";
+import { FilterSelect } from "@/components/FilterSelect";
+import { Suspense } from "react";
 
 /**
  * The materials marketplace — the page that links every listing together.
@@ -46,7 +49,19 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
       <h1 className="text-xl font-bold">سوق المواد والمعدات</h1>
 
-      <nav className="mt-4 flex gap-2 text-sm" aria-label="تصفية">
+      <Suspense>
+        <div className="mt-4 sm:max-w-xs">
+          <FilterSelect
+            param="city"
+            options={CITIES.slice(1)}
+            allLabel="كل المدن"
+            label="المدينة"
+            basePath="/marketplace"
+          />
+        </div>
+      </Suspense>
+
+      <nav className="mt-3 flex gap-2 text-sm" aria-label="تصفية">
         <Filter href={qs({ heavy: undefined, after: undefined })} active={!largeEquipment}>
           الكل
         </Filter>

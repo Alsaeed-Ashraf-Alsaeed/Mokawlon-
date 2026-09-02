@@ -14,6 +14,7 @@ import {
   type AskedServiceModel,
 } from "@/lib/models/askedService";
 import { safeImageUrl } from "@/lib/safe";
+import { BumpRequestViews } from "@/components/BumpRequestViews";
 
 export const revalidate = 900;
 
@@ -73,6 +74,7 @@ export default async function RequestPage({ params }: Params) {
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+      <BumpRequestViews customerPhone={request.customerPhone} date={request.date} />
       <nav className="text-sm text-ink-muted">
         <Link href="/requests" className="text-accent">
           طلبات المشاريع
@@ -96,6 +98,9 @@ export default async function RequestPage({ params }: Params) {
           {posted && <Fact label="نُشر" value={posted} />}
           {budget && <Fact label="الميزانية" value={budget} accent />}
           <Fact label="الحالة" value={STATUS_LABEL[request.status]} />
+          {request.views > 0 && (
+            <Fact label="المشاهدات" value={`${request.views}`} />
+          )}
           {request.applicationsCount > 0 && (
             <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
           )}

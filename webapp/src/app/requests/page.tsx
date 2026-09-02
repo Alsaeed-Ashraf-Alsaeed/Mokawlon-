@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { listRequestsCached } from "@/lib/data/requests";
 import { RequestCard } from "@/components/RequestCard";
-import { TOP_TRADES } from "@/lib/generated/services";
+import { TOP_TRADES, TRADES } from "@/lib/generated/services";
+import { CITIES } from "@/lib/generated/geo";
+import { FilterSelect } from "@/components/FilterSelect";
+import { Suspense } from "react";
 
 /**
  * Requests turn over faster than anything else on the site — a job posted this
@@ -63,7 +66,28 @@ export default async function RequestsPage({
         داخل التطبيق.
       </p>
 
-      <nav className="mt-4 flex flex-wrap gap-2 text-sm" aria-label="تصفية">
+      {/* `useSearchParams` in a client child needs the boundary, or the whole
+          route opts out of static prerendering — same reason as AccountMenu. */}
+      <Suspense>
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <FilterSelect
+            param="service"
+            options={TRADES.map((t) => t.label)}
+            allLabel="كل التخصصات"
+            label="التخصص"
+            basePath="/requests"
+          />
+          <FilterSelect
+            param="city"
+            options={CITIES.slice(1)}
+            allLabel="كل المدن"
+            label="المدينة"
+            basePath="/requests"
+          />
+        </div>
+      </Suspense>
+
+      <nav className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="تصفية">
         <Chip href={qs({ status: undefined, after: undefined })} active={!showAll}>
           المفتوحة
         </Chip>
