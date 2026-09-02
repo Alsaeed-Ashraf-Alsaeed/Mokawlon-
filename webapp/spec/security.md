@@ -401,7 +401,7 @@ whenever a session is stale (`reviews_firestore.dart:35-39`).
 | `serverOwnedOnUpdate(f)` | :161-166 | absent-both, or present-both-and-equal. Compares the **post-write** document, so a merge passes untouched and only a non-merging `set()` that drops the field is refused. |
 | `isBool(f)` | :170-173 | optional |
 | `respondsStatsBounded()` | :178-181 | `quoteResponses ∈ [0, 1_000_000]`, `quoteResponseMinutes ∈ [0, 20_160_000_000]` |
-| `assessmentsNeverShrink()` | :197-213 | unchanged, **or** a list `size() <= 2000` that grows by at most 1 |
+| `assessmentsNeverShrink()` | :195-213 | unchanged, **or** a list `size() <= 2000` that grows by at most 1 |
 | `isBoundedList(f,max)` | :222-226 | optional; **size only — rules cannot inspect elements** |
 | `counterMovesForward(f)` | :231-237 | absent either side passes; else `is int && new >= old && new <= old + 1` |
 
@@ -415,11 +415,11 @@ bypasses rules and is the only writer.
 
 | Document | Field | Locked by | Written by |
 |---|---|---|---|
-| `users/{p}` | `verificationStatus` | `serverOwnedOnCreate(…,'unverified')` + `serverOwnedOnUpdate` (`firestore.rules:295-297,308`) | `onVerificationRequestCreated`, `onVerificationRequestDecided` |
+| `users/{p}` | `verificationStatus` | `serverOwnedOnCreate(…,'unverified')` + `serverOwnedOnUpdate` (`firestore.rules:295-297` create, `:307-309` update) | `onVerificationRequestCreated`, `onVerificationRequestDecided` |
 | `users/{p}` | `verifiedAt` | same, initial `''` | same |
 | `users/{p}` | `verificationNote` | same, initial `''` | same |
 | `users/{p}` | `commulativeRating`, `ratingCount`, `ratingScore`, `criteriaAvg`, `ratingUpdatedAt` | **`.next` ONLY** (`firestore.rules.next:340-346, 366-377`) | `onReviewWritten` |
-| `users/{p}` | `assessments`, `comments` | **`.next` ONLY** — frozen, not deleted (`firestore.rules.next:385-386`) | migration tooling |
+| `users/{p}` | `assessments`, `comments` | **`.next` ONLY** — frozen, not deleted (`firestore.rules.next:386-387`) | migration tooling |
 | `users/{p}/hires/*` | whole document | **`.next` ONLY** (`allow write: if false`, `firestore.rules.next:458`) | `onApplicationApproved` |
 | `sponsoredAds/*` | `publisherPhone`, `date` | `serverOwnedOnUpdate` (`firestore.rules:726-727`) | nobody may move them |
 | `sponsoredAds/*` | `views`, `reviewNote`, `reviewedAt`, `reviewedBy` | absent-on-create (`firestore.rules:703-707`) | admin branch / increment |
