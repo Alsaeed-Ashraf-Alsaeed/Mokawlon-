@@ -19,6 +19,17 @@
  *
  * A value that will not decode is returned as-is, so the caller's own lookup
  * decides — and a lookup for `%` finds nothing, which is the right answer.
+ *
+ * ## What this does not cover
+ *
+ * A route with `generateStaticParams` never reaches its handler for such a URL:
+ * Next's own `getRouteMatcher` decodes the captured segment while it resolves
+ * params and throws `failed to decode param` first. `/trades/%25`,
+ * `/contractors/%25` and `/contractors/%25/%25` are still 500s for that reason,
+ * and nothing in this file can catch them — a `proxy.ts` matcher was tried and
+ * does not run early enough either. The routes *without* static params —
+ * `/ads/[id]`, `/contractor/[phone]`, `/marketplace/[slug]`, `/requests/[slug]`,
+ * `/ideas/[id]` — do reach their handler, and this is what keeps them at 404.
  */
 export function decodeSegment(raw: string): string {
   try {
