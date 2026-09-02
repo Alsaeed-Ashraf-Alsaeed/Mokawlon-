@@ -11,6 +11,7 @@
     "test:wathq": "node --test wathq.test.js",
     "test:verification": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/verification-trigger.test.js\"",
     "test:auth": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-auth \"node --test rules-tests/auth-rules.test.js\"",
+    "test:chat": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-chat \"node --test --test-concurrency=1 rules-tests/chat-privacy.test.js\"",
     "test:wathq-decisions": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/wathq-decisions.test.js\"",
     "test:reviews": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-reviews \"node --test rules-tests/reviews.test.js\"",
     "test:otp": "cd .. && firebase emulators:exec --only firestore --project mokawlon-test \"node --test rules-tests/otp-idempotency.test.js\"",

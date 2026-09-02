@@ -1089,7 +1089,39 @@ service cloud.firestore {
     // it is guessable by anyone who knows both numbers. Again: no auth, no way
     // to do better than shape validation here.
     match /chats/{chatId} {
-      allow read: if true;
+      // ## Why this is the one collection whose reads are NOT open
+      //
+      // Everything else here is `allow read: if true` because browsing without
+      // an account is the product. A private conversation is the exception, and
+      // it has to be, because the thread id is not a secret: it is
+      // `sorted(digits(a), digits(b)).join('_')` — see `ChatThreadModel.idFor`
+      // and its web twin `threadIdFor` — so it is *derivable* from two phone
+      // numbers. The website publishes 2,513 contractor phone numbers in its own
+      // sitemap, which makes one half of every contractor's thread ids public by
+      // design.
+      //
+      // So an open read here is not "a guest can browse", it is "anyone can read
+      // any conversation in the product, signed out, by constructing the id".
+      // The participants list is the only thing that can gate this.
+      //
+      // Server-rendered pages are unaffected either way: the Admin SDK bypasses
+      // rules, and `webapp/src/lib/data/chat.ts` already filters on
+      // `participants` for itself. This closes the *client* path — which is what
+      // `ChatRoom.tsx` and `chat_firestore.dart` actually use.
+
+      // `resource == null` is the existence probe `openThread` performs inside
+      // its transaction before creating a thread. It discloses absence and
+      // nothing else, and refusing it would break opening a new conversation.
+      allow get: if signedIn()
+                 && (resource == null
+                     || request.auth.uid in resource.data.participants);
+
+      // Queries only ever run as "my threads" (`participants array-contains me`
+      // in both front ends). The rule is checked against every document a query
+      // returns, so one that could reach somebody else's thread fails whole
+      // rather than leaking a row.
+      allow list: if signedIn()
+                  && request.auth.uid in resource.data.participants;
 
       allow create, update: if signedIn()
                             && request.auth.uid in request.resource.data.participants
@@ -1102,15 +1134,42 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
-        allow read: if true;
+        // One `get()` of the parent thread, so a single message and the live
+        // window `watchRecentMessages`/`onSnapshot` open are gated identically.
+        // The check does not touch the message document, so it is uniform across
+        // every document a query returns — which is what makes it safe to use on
+        // a `list` as well as a `get`.
+        //
+        // A thread that does not exist makes `get()` null, `.data` errors, and
+        // the read is denied. That is the right answer: there is no conversation
+        // to be a participant of.
+        allow read: if signedIn()
+                    && request.auth.uid in
+                       get(/databases/$(database)/documents/chats/$(chatId))
+                         .data.participants;
 
         // Messages are immutable once sent: create is allowed, editing and
         // deleting somebody else's message is not.
-        // A message may only be sent under the sender's own name.
+        //
+        // Two separate checks, and both are load-bearing:
+        //
+        //   senderPhone == uid   a message may only be sent under the sender's
+        //                        own name;
+        //   uid in participants  and only into a conversation they are in.
+        //
+        // The second used to be missing, which — with an id derivable from two
+        // phone numbers — let any signed-in account inject a message into any
+        // thread in the product, correctly attributed to themselves. Being
+        // unable to forge somebody else's name is no protection when the message
+        // lands in their inbox regardless.
+        //
         // `imageUrl` is an attached photo's download URL; absent on text
         // messages, which is why it is validated rather than required.
         allow create: if signedIn()
                       && request.resource.data.senderPhone == request.auth.uid
+                      && request.auth.uid in
+                         get(/databases/$(database)/documents/chats/$(chatId))
+                           .data.participants
                       && sizeOk() && isString('text', 4000)
                       && isString('imageUrl', 2048);
         allow update, delete: if false;
