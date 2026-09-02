@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
 import { allContractorPhones } from "@/lib/data/contractors";
+import { allGoodKeys } from "@/lib/data/goods";
+import { goodSlugFor } from "@/lib/models/good";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
 
@@ -10,6 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${SITE}/`, changeFrequency: "daily", priority: 1 },
     { url: `${SITE}/contractors`, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE}/marketplace`, changeFrequency: "daily", priority: 0.9 },
   ];
 
   // A bucket this size fits one sitemap comfortably; the 50k URL limit is far
@@ -28,5 +31,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.error("sitemap: contractor listing failed", err);
   }
 
-  return [...staticRoutes, ...contractors];
+  let goods: MetadataRoute.Sitemap = [];
+  try {
+    const keys = await allGoodKeys();
+    goods = keys.map((k) => ({
+      url: `${SITE}/marketplace/${goodSlugFor(k.sellerPhone, k.date)}`,
+      changeFrequency: "weekly" as const,
+      priority: 0.7,
+    }));
+  } catch (err) {
+    console.error("sitemap: goods listing failed", err);
+  }
+
+  return [...staticRoutes, ...contractors, ...goods];
 }

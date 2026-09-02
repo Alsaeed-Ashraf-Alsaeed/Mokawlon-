@@ -1,0 +1,111 @@
+import "server-only";
+
+/**
+ * Server-side reads of the materials marketplace.
+ *
+ * Ported from `paginateAllGoods`
+ * (`mobile-app/lib/data/web_services/users_firestore/users_firestore.dart:326-344`).
+ *
+ * Listings live at `users/{sellerPhone}/goods/{date}` and are read with a
+ * **collection-group** query — the feed is not rooted at any one seller.
+ * `firestore.rules` authorises that through a separate recursive-wildcard rule
+ * (`match /{path=**}/goods/{goodDate}`), because a collection-group query is
+ * not covered by the nested `users/{phone}/goods/{id}` block. Both are `allow
+ * read: if true`, so nothing here is hidden by rules the Admin SDK bypasses.
+ *
+ * One thing the rules do NOT do is filter blocked users: the app drops any
+ * listing whose `phone` is in the reader's own `BlockedUsers` set, client-side,
+ * after the query. A public page has no reader to block on behalf of, so that
+ * post-filter has no equivalent here — worth remembering before this data is
+ * reused on a signed-in screen, which *does* need it.
+ */
+import { adminDb } from "@/lib/firebase/admin";
+import { goodFromJson, type GoodModel } from "@/lib/models/good";
+
+/** `users_firestore.dart:88` — the same page size the app uses. */
+export const PAGE_SIZE = 15;
+
+const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
+
+export interface GoodsPage {
+  goods: GoodModel[];
+  nextCursor: string | null;
+  exhausted: boolean;
+}
+
+export interface GoodsOptions {
+  /** Only heavy equipment, when true. Omitted entirely when null. */
+  largeEquipment?: boolean | null;
+  location?: string | null;
+  /** The `date` of the last document on the previous page. */
+  cursor?: string | null;
+  limit?: number;
+}
+
+export async function listGoods(opts: GoodsOptions = {}): Promise<GoodsPage> {
+  const { largeEquipment = null, location = null, cursor, limit = PAGE_SIZE } = opts;
+
+  if (!configured()) {
+    console.warn("[mokawlon] listGoods skipped: FIREBASE_SERVICE_ACCOUNT is not set.");
+    return { goods: [], nextCursor: null, exhausted: true };
+  }
+
+  let q = adminDb().collectionGroup("goods") as FirebaseFirestore.Query;
+  if (largeEquipment !== null) q = q.where("wasLargeEquipment", "==", largeEquipment);
+  if (location) q = q.where("location", "==", location);
+  // `date` is a string here too, so lexicographic descending is newest-first.
+  q = q.orderBy("date", "desc").limit(limit);
+  if (cursor) q = q.startAfter(cursor);
+
+  const snap = await q.get();
+  const goods = snap.docs.map((d) =>
+    goodFromJson(d.data() as Record<string, unknown>, {
+      id: d.id,
+      // The parent of a `goods` document is the seller's user document, so the
+      // seller's phone is in the path even when the payload omits it.
+      sellerPhone: d.ref.parent.parent?.id,
+    }),
+  );
+
+  const exhausted = snap.docs.length < limit;
+  return {
+    goods,
+    nextCursor: exhausted ? null : (goods.at(-1)?.date ?? null),
+    exhausted,
+  };
+}
+
+/** One listing, addressed the way its document is keyed. */
+export async function getGood(
+  sellerPhone: string,
+  date: string,
+): Promise<GoodModel | null> {
+  if (!configured()) return null;
+  const doc = await adminDb()
+    .collection("users")
+    .doc(sellerPhone)
+    .collection("goods")
+    .doc(date)
+    .get();
+  if (!doc.exists) return null;
+  return goodFromJson(doc.data() as Record<string, unknown>, {
+    id: doc.id,
+    sellerPhone,
+  });
+}
+
+/** Seller/date pairs for the sitemap. */
+export async function allGoodKeys(
+  max = 5000,
+): Promise<Array<{ sellerPhone: string; date: string }>> {
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collectionGroup("goods")
+    .orderBy("date", "desc")
+    .limit(max)
+    .select()
+    .get();
+  return snap.docs
+    .map((d) => ({ sellerPhone: d.ref.parent.parent?.id ?? "", date: d.id }))
+    .filter((k) => k.sellerPhone);
+}

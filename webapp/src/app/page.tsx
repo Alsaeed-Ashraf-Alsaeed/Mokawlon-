@@ -39,6 +39,12 @@ export default async function Home() {
           >
             تصفح المقاولين
           </Link>
+          <Link
+            href="/marketplace"
+            className="rounded-card border border-accent px-5 py-3 font-semibold text-accent transition-colors duration-fast hover:bg-tint"
+          >
+            سوق المواد
+          </Link>
         </div>
       </section>
 
