@@ -123,7 +123,7 @@ class SponsoredKindChip extends StatelessWidget {
 /// number instead of one per ad. `test/sponsored_widgets_test.dart` pins it,
 /// because the card is composed backwards from this figure and one stray line
 /// of text silently breaks it.
-const double kSponsoredCardHeight = 159;
+const double kSponsoredCardHeight = 127;
 
 /// One announcement, laid out as a post.
 ///
@@ -144,17 +144,25 @@ const double kSponsoredCardHeight = 159;
 /// It sits above every feed on the home screen, so every point it takes is a
 /// point of somebody else's content pushed off the fold, and the card is built
 /// to a fixed [kSponsoredCardHeight] for that reason — the strip it sits in is
-/// 161pt against the 230pt it stood at, 30% less.
+/// 129pt against the 230pt it stood at, 44% less.
 ///
-/// Nearly all of that cut came out of chrome rather than out of the picture:
-/// the cover went from 95pt to 93pt and the other 68pt came off the layout
-/// around it. The card used to stack three rows — author, cover, text — and the
-/// author row alone cost about 48pt of padding around a 34pt avatar. Taking the
-/// whole 70pt out of the cover instead would have left an advertisement whose
-/// photo was a 6:1 letterbox sliver, which is the one part of an ad nobody buys
-/// the slot to shrink. So the author and the disclosure moved onto the picture
-/// over a gradient scrim, that row went away entirely, and the one-line extract
-/// of `details` under the headline went with it.
+/// The first cut, 230pt to 161pt, came almost entirely out of chrome rather
+/// than out of the picture: the cover went from 95pt to 93pt and the other
+/// 68pt came off the layout around it. The card used to stack three rows —
+/// author, cover, text — and the author row alone cost about 48pt of padding
+/// around a 34pt avatar. So the author and the disclosure moved onto the
+/// picture over a gradient scrim, that row went away entirely, and the
+/// one-line extract of `details` under the headline went with it.
+///
+/// The second cut, a further 20% to 127pt, had no chrome left to take: the
+/// body is already a one-line headline over the action row, and the 12pt of
+/// padding around it and the 5pt gap inside it are what keep those two lines
+/// from touching the edges. So 26 of the 32 points came off the cover, 93pt
+/// to 67pt, and the picture is now a 5.7:1 band rather than the 4:1 it was.
+/// That is the shape this cut buys — an ad's photo is the part of the card
+/// nobody buys the slot to shrink, so if the strip is ever asked to give back
+/// height, take it from the cover last and put the extract of `details` back
+/// only after that.
 ///
 /// The body under it is a headline and the ask, one line each. The ad's own
 /// details are one tap away and the card's job is only to earn that tap.
@@ -226,7 +234,7 @@ class SponsoredAdCard extends StatelessWidget {
   Widget _cover() {
     return Stack(
       children: <Widget>[
-        SizedBox(width: double.infinity, height: 93.h, child: _coverImage()),
+        SizedBox(width: double.infinity, height: 67.h, child: _coverImage()),
         // A scrim over the lower half only. The author line is white text on
         // somebody else's photograph, which can be white sky, and a gradient is
         // what keeps it readable without dimming the picture it sits on.
@@ -236,7 +244,7 @@ class SponsoredAdCard extends StatelessWidget {
           bottom: 0,
           child: IgnorePointer(
             child: Container(
-              height: 54.h,
+              height: 46.h,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.bottomCenter,
@@ -276,10 +284,12 @@ class SponsoredAdCard extends StatelessWidget {
         alignment: Alignment.center,
         // Lifted clear of the author line, so the mark is centred in the part
         // of the band the scrim leaves alone rather than half-buried under it.
-        padding: EdgeInsets.only(bottom: 24.h),
+        // The band is 67pt and the author row takes its bottom 33, so the mark
+        // has 34pt to sit in and is sized to that rather than to the cover.
+        padding: EdgeInsets.only(bottom: 32.h),
         child: Icon(
           Icons.campaign_outlined,
-          size: 30.r,
+          size: 22.r,
           color: SponsoredPalette.edge,
         ),
       );
@@ -289,7 +299,7 @@ class SponsoredAdCard extends StatelessWidget {
       // Bound by the card's own width, so a full-bleed image scales with the
       // layout instead of being pinned to a number that only suits one screen.
       width: double.infinity,
-      height: 93.h,
+      height: 67.h,
       fallbackIcon: Icons.campaign_outlined,
     );
   }
@@ -366,7 +376,7 @@ class SponsoredAdCard extends StatelessWidget {
   /// the full text is one tap away on the ad's own page.
   Widget _body() {
     return Padding(
-      padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 8.h),
+      padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 6.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -383,7 +393,7 @@ class SponsoredAdCard extends StatelessWidget {
               color: AppTheme.textPrimary,
             ),
           ),
-          SizedBox(height: 7.h),
+          SizedBox(height: 5.h),
           // 23pt is the price chip's own height, held as a floor so an ad
           // without a price is not a shorter card than one with. The strip's
           // pager has room for exactly one number, and price is optional on

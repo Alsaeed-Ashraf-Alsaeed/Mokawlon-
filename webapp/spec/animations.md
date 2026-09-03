@@ -1186,7 +1186,7 @@ constant, the countdown text updates **without** re-running the switcher — onl
 | **Reduced motion** | the tick reschedules and advances nothing |
 | **Restart** | every `onPageChanged` (manual swipe included) reschedules the 6 s dwell |
 | **Guard** | fewer than 2 ads → timer cancelled and not rescheduled |
-| **Pager height** | `(kSponsoredCardHeight + 2).h` = `161.h` (fixed, because every `SponsoredAdCard` is the same height) |
+| **Pager height** | `(kSponsoredCardHeight + 2).h` = `129.h` (fixed, because every `SponsoredAdCard` is the same height) |
 | **Page padding** | `symmetric(horizontal: 10.w)` |
 
 ### 7.20 Scroll animations
