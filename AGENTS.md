@@ -6,11 +6,37 @@ The repo holds two front ends over one backend:
 
 * `mobile-app/` — the Flutter project. Every `flutter` command in this file is
   run from inside it, and every `lib/...` path in this file is relative to it.
-* `webapp/` — the browser build and its Vercel deployment. See its README; it
-  is a second output of `mobile-app`'s Dart, not a rewrite.
+* `webapp/` — the site: a Next.js App Router project in TypeScript, deployed on
+  Vercel. It is a separate implementation of the same product, not a build
+  output of `mobile-app` (its README still says otherwise and is wrong).
 * the root — the shared Firebase backend (`functions/`, `firestore.rules`,
   `storage.rules`, `firestore.indexes.json`, `rules-tests/`) plus `site/` and
   `tools/`. Both front ends talk to it, so it belongs to neither.
+
+## A feature is not done until it is in both
+
+Whatever ships in the app ships on the site. The two are one product to the
+people using them, and they should be identical: same screens, same fields, same
+validation, same Arabic copy, same permissions. A contractor who signs up on the
+phone and then opens the browser must find the same Mokawlon, not an older one.
+
+This is hand work in two stacks, not a build step. `webapp/README.md` still
+describes the browser build as a second output of `mobile-app`'s Dart; it is
+not. `webapp/src/app` is a hand-written Next.js App Router project in
+TypeScript, and `mobile-app/lib` is Flutter in Dart. Nothing propagates on its
+own, so a change to one is only half the change.
+
+So when you add or alter a feature:
+
+* land it in `mobile-app/lib` **and** `webapp/src` in the same session, and say
+  in the commit message that both were done;
+* if the backend moved with it — `firestore.rules`, `functions/`,
+  `firestore.indexes.json` — remember both front ends read those, and check the
+  other one still works against the new rules rather than assuming it does;
+* if the two genuinely cannot match yet (a platform can't do it, or the port is
+  a large job of its own), do not leave that silent. Ship the half you can,
+  write down in the commit message what the other side is still missing, and
+  treat it as outstanding work rather than a finished feature.
 
 ## Work on `main`, and only on `main`
 
