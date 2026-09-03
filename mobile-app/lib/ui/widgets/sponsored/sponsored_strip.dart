@@ -169,8 +169,6 @@ class _StripState extends State<_Strip> {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         SizedBox(height: 12.h),
-        _header(),
-        SizedBox(height: 8.h),
         SizedBox(
           // Matches the card's own height exactly; see `SponsoredAdCard`,
           // which is built to a fixed compact height so this pager needs one
@@ -229,32 +227,21 @@ class _StripState extends State<_Strip> {
     );
   }
 
-  /// Names the row as advertising, once, above the cards.
-  ///
-  /// The per-card badge is the disclosure that has to survive being scrolled;
-  /// this is the one that tells somebody what the whole row is before they
-  /// start reading it. Both, deliberately — a reader who lands mid-strip sees
-  /// the badge, a reader coming down the page sees the heading.
-  Widget _header() {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
-      child: Row(
-        children: <Widget>[
-          const Spacer(),
-          Text(
-            'إعلانات ممولة',
-            style: TextStyle(
-              fontSize: 15.r,
-              fontWeight: FontWeight.bold,
-              color: SponsoredPalette.deepInk,
-            ),
-          ),
-          SizedBox(width: 6.w),
-          Icon(Icons.campaign, size: 18.r, color: SponsoredPalette.ink),
-        ],
-      ),
-    );
-  }
+  // The "إعلانات ممولة" heading that used to sit above the cards is gone.
+  //
+  // It was the second of two disclosures, and the weaker one. Every card still
+  // carries [SponsoredBadge] — "مموّل" — and the ad's own page repeats it in
+  // full ("إعلان ممول — المحتوى من نشر المعلن وليس توصية من مقاولون"), so a
+  // reader is still told, on the thing itself, that a placement is paid for.
+  // That is the disclosure that has to survive being scrolled, and it is the
+  // one that must never be removed: an unlabelled paid placement is deceptive
+  // to users whatever it does for the page.
+  //
+  // What the heading added was a bold advertising banner across the top of the
+  // home screen, naming the first thing in the app as advertising before a
+  // reader had seen anything else. Dropping it takes nothing away from what a
+  // user is told and a good deal away from what the screen announces itself to
+  // be.
 }
 
 /// The vertical equivalent, for a page that lists ads rather than carouselling
