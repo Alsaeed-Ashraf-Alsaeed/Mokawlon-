@@ -111,39 +111,141 @@ WHICH ACCOUNT SHOWS WHAT
 
 ON MINIMUM FUNCTIONALITY (Guideline 4.2.2)
 
-  Mokawlon is a two-sided marketplace, not a brochure. It has no marketing
-  website behind it that it duplicates: there is no separate site where a
-  customer can post a project, no site where a contractor can quote one, and no
-  site where the two can message each other. The transaction only exists here.
+  Mokawlon is a two-sided construction marketplace with an on-device cost
+  estimator. It is not a brochure for a website: there is no site where a
+  customer can post a project, no site where a contractor can price one, and no
+  site where the two can message each other. The transaction exists only here.
 
-  Everything below is interactive, writes to the backend, and is reachable from
-  the two demo accounts above:
+  A SIXTY-SECOND WALKTHROUGH THAT NEEDS NO ACCOUNT
 
-    * publishing a project request — trades, city, budget, description and
-      site photographs, submitted by a customer;
-    * quoting — a contractor prices a request and sends a delivery estimate,
-      and the customer compares the quotes that come back and accepts one;
-    * one-to-one chat between customer and contractor, with photo attachments
-      and push notifications;
-    * a goods marketplace where contractors and suppliers list construction
-      materials with photos and prices;
-    * a contractor directory with search, city and trade filters, availability
-      and multi-criteria reviews written by customers who have hired them;
-    * معرض الأفكار — a gallery of photographs of finished work, saveable into
-      idea books, and an idea book can be turned into a project request that
-      carries its photos as references;
-    * identity verification, moderated in-app: a contractor submits their
-      commercial registration and a moderator approves or rejects it;
-    * user-generated-content controls throughout — reporting, blocking and
-      obscenity filtering at the point of posting;
-    * push notifications for quotes, messages, and decisions on a request.
+  Please try this before anything else. Every step below works on a fresh
+  install with no sign-in at all, so none of it depends on the demo accounts.
 
-  If the previous review saw an app that appeared to have little to do, the
-  cause is the sign-in defect described above: the review account had no
-  authenticated session, so every one of the features in this list silently
-  refused to save anything. Browsing was all that worked, which is exactly what
-  an app with no functionality looks like from the outside. Signing in with
-  either demo account on this build reaches all of it.
+    1. Launch the app and tap الدخول كزائر (Continue as guest) on the first
+       screen.
+
+    2. Tap احسب in the centre of the bottom bar — the build-cost estimator.
+       (It is also reachable at حسابي → حاسبة تكلفة البناء.) Enter a project
+       area, for example 200 square metres, then set the number of floors, the
+       construction stage and the city. It returns a cost range in Saudi
+       riyals and recomputes live as you change any input: add a floor and the
+       figure rises, change the city from الرياض to مكة and it rises again.
+
+       This is arithmetic running on the device — no network call, no server,
+       no web page. It works in airplane mode.
+
+    3. Tap الخدمات in the bottom bar. This is the marketplace: several hundred
+       live listings of construction materials, equipment and contractor
+       services, each with photographs, prices and a city. Search and the city
+       and trade filters at the top all work as a guest.
+
+    4. Open any contractor from that grid. Their profile carries a portfolio of
+       photographs of finished work, their trades, their city, their
+       availability, their rating, and the ⋮ menu in the top right that reports
+       or blocks them.
+
+    5. Back on the home screen, scroll to معرض الأفكار and open a photograph.
+       The bookmark saves it into a دفتر أفكار (idea book) — a collection a
+       guest can build and keep.
+
+  WHAT THE TWO DEMO ACCOUNTS ADD
+
+  The walkthrough above is browsing plus one tool. The transactional half of
+  the app needs an identity, and the two demo accounts at the top of these
+  notes reach all of it. The fastest way to see the loop end to end is to use
+  them against each other:
+
+    * signed in as the CUSTOMER (+201555767012), publish a project request —
+      trades, city, budget, description, photographs of the site;
+    * signed in as the CONTRACTOR (+201555767011), find that request, and send
+      a priced quote with a delivery estimate;
+    * back on the customer account, the quote has arrived with a push
+      notification. Compare the quotes side by side and accept one;
+    * either account can then open a one-to-one chat, with photo attachments;
+    * once the job is marked done, the customer leaves a multi-criteria review
+      that changes the contractor's rating in the directory.
+
+  Also behind sign-in: publishing a listing to the goods marketplace,
+  publishing a portfolio project into معرض الأفكار, turning a whole idea book
+  into a project request that carries its photographs as references, and
+  requesting identity verification (توثيق الحساب), which a moderator approves
+  or rejects inside the app.
+
+  WHAT WAS WRONG WITH THE BUILD YOU REVIEWED, AND WHAT WE CHANGED
+
+  We went looking for what a reviewer would actually have been able to *do* in
+  the previous build, and we found it. We are not disputing the rejection: the
+  app behaved close to the way it was described, and we have changed the app
+  rather than only arguing about it.
+
+  1. A visitor without an account could barely open anything.
+
+     Every contractor card in the app — the ranked row on the home screen, the
+     directory, the contractor behind a photograph in معرض الأفكار — and every
+     project request answered a tap with a toast reading "الرجاء تسجيل الدخول
+     للوصول إلى هذه الصفحة", and went nowhere. A goods listing was the only
+     thing in the entire app a visitor could open. A reviewer browsing without
+     an account therefore met a wall on four of the five sections of the home
+     screen, one after another. "Limited or no user-facing interactive
+     features" is a fair description of that experience.
+
+     The gate was protecting nothing. Our database rules publish contractor
+     profiles and project requests to everyone, and the profile screen was
+     already written to hide its owner-only controls from a visitor — it was a
+     sign-up prompt in the wrong place. It is gone. A visitor can now open any
+     contractor profile and read the portfolio, trades, city, availability,
+     rating and reviews, and can open any project request. Sign-in is asked for
+     where it earns something — reaching a phone number, posting, quoting,
+     messaging, reviewing — and not at the door.
+
+  2. The most prominent control in the app sold advertising.
+
+     The centre destination of the bottom bar — the round, filled button that
+     reads as the main action of an app — was أعلن, a composer for buying a
+     sponsored placement, and for a visitor it did nothing at all except ask
+     them to sign in. So the most prominent control in the app sold advertising
+     space, and to a visitor it was not even a control. We can see how that
+     reads.
+
+     In this build the centre of the bottom bar is the account's own primary
+     action. For a visitor it is احسب — the build-cost estimator, step 2 of the
+     walkthrough above, which is a working tool rather than a sign-in prompt.
+     For a customer it is اطلب — post a project request. Only a contractor, who
+     is the one party that does buy placements, still sees أعلن.
+
+  3. Nothing on the first screen did anything.
+
+     The home feed now opens on the estimator itself, with the input field in
+     the fold and the answer computed in place as the user types. The sponsored
+     strip has moved below two sections of ordinary content.
+
+  Sponsored listings do appear on the home screen, labelled as sponsored. They
+  are one strip on one tab — ten of them in the entire database: a minor
+  revenue line that keeps the marketplace free for the customers posting jobs,
+  not the substance of the app. Everything in the walkthrough above, and the
+  whole transaction described below it, is reachable without ever tapping one.
+
+  THE ONE EXTERNAL LINK
+
+  The "دفع العمولة" panel is the only place the app sends a user out to the
+  web, and it is covered separately under Guideline 3.1.1 / 3.1.5 below.
+  Nothing else in the app is a link to a web page.
+
+  IF THE PREVIOUS REVIEW COULD NOT SIGN IN
+
+  One earlier rejection had a different cause, now fixed, and it is worth
+  stating because it produces exactly the same symptom. The build reviewed on
+  2 September 2026 let the review account skip the verification step, and
+  skipping that step also skipped the call that issues the account's
+  server-side session. The reviewer reached the home screen with no identity
+  behind it, so posting, quoting, messaging and editing the profile were all
+  refused by the database, silently. Browsing was all that worked — which is
+  precisely what an app with no functionality looks like.
+
+  Both demo accounts now sign in through the ordinary, fully authenticated
+  path. This was verified against the production server on 3 September 2026:
+  the fixed code returns a real session token. Nothing in the app is read-only
+  and nothing is stubbed.
 
 THE IDEA GALLERY (معرض الأفكار)
 
