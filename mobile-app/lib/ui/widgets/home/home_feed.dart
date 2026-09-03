@@ -6,12 +6,10 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/asked_services_page.dart';
-import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/goodes_page.dart';
 import 'package:real_state/ui/pages/idea_gallery_page.dart';
 import 'package:real_state/ui/pages/workers_by_ratings_oage.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
-import 'package:real_state/ui/widgets/home/cost_estimator_card.dart';
 import 'package:real_state/ui/widgets/home/goods_carousel.dart';
 import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
@@ -95,23 +93,6 @@ class _HomeFeedViewState extends State<HomeFeedView> {
     return !isGuestUser && user != null && !user.wasCustomer;
   }
 
-  /// Opens the full estimator from the card at the top of the feed.
-  ///
-  /// Deliberately plain: no cubit is provided, because the estimator reads
-  /// nothing from Firestore, and no request hand-off is wired up here. The
-  /// profile tab's copy does offer "اطلب عرض سعر" — it can, because it already
-  /// holds the sheet that publishes a request. Duplicating that plumbing onto
-  /// the home feed would mean two paths into the same sheet with two sets of
-  /// guest checks; the card's job is to be answerable in the fold, and the
-  /// estimator's own screen is one tap away for the rest.
-  void _openCostEstimator() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext ctx) => const CostEstimatorPage(),
-      ),
-    );
-  }
-
   /// Carries the existing cubit into a pushed route, which every "see more"
   /// destination on this feed needs.
   void _push(Widget page) {
@@ -149,18 +130,12 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           // provides its own), so without this inset the first card would run
           // under the clock.
           SizedBox(height: MediaQuery.paddingOf(context).top + 8.h),
-          // First, and it is the only thing on this feed the user *does*
-          // rather than reads.
-          //
-          // The sponsored strip used to be here, which meant the first screen
-          // of the app was a paid advertisement followed by three carousels of
-          // other people's listings. Apple read that as a classifieds site and
-          // rejected it under Guideline 4.2.2 — "apps shouldn't primarily be
-          // marketing materials, advertisements ... content aggregators".
-          // Putting an interactive tool in the fold is the substantive answer
-          // to that, and the estimator was already written; it was just buried
-          // in the profile tab where nobody found it. See [CostEstimatorCard].
-          CostEstimatorCard(onOpenFull: _openCostEstimator),
+          // Above everything, including "شوهد مؤخرًا" — that is what makes it a
+          // sponsored placement rather than another feed section. It draws
+          // nothing at all when there are no ads, so on an install that has
+          // never seen one this line costs a zero-height box. See
+          // [SponsoredStrip].
+          const SponsoredStrip(),
           const RecentlyViewedRow(),
           const SectionDivider(),
           // First of the three, and deliberately above the requests carousel.
@@ -202,18 +177,6 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           AskedServicesCarousel(
             onCreateRequest: _isContractor ? null : widget.onRequestService,
           ),
-          // Below the fold, and below two sections of real content, rather than
-          // above everything.
-          //
-          // It is still a sponsored placement — it is the only strip on the
-          // feed that is paid for, it keeps its own labelling, and it sits
-          // ahead of the goods carousel that the ads compete with. What it no
-          // longer is, is the first impression of the app. That ordering is
-          // what a store reviewer opening the app for the first time sees, and
-          // an advert in that slot is the whole of Guideline 4.2.2's first
-          // clause. It still draws nothing when there are no ads, so on an
-          // install that has never seen one this costs a zero-height box.
-          const SponsoredStrip(),
           const SectionDivider(),
           SectionHeader(
             title: 'معرض المنتجات',
