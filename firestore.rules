@@ -49,6 +49,36 @@ service cloud.firestore {
               && request.resource.data[field].size() <= max);
     }
 
+    // A city, as the pickers write it.
+    //
+    // [isString] plus one refusal: 'الكل' ("all") is the value that *clears* a
+    // city filter, not a place. Stored as a location it is unreachable by every
+    // city query and by the matching-projects fan-out in `functions/index.js`,
+    // which between them are every route the product has for finding anyone.
+    // 439 accounts are already in that state, because the web signup form
+    // offered the whole list, sentinel included.
+    //
+    // The last disjunct grandfathers those accounts: `request.resource.data` is
+    // the *post-write* document, so without it every unrelated edit — a name,
+    // an avatar — by an account already holding the sentinel would be refused,
+    // locking exactly the people who need to fix their city out of their own
+    // profile. `resource` is null on a create, so a create can never take that
+    // branch and new documents are held to the strict rule.
+    //
+    // Deliberately NOT a membership test against the 139 entries. That list is
+    // append-only and lives in `mobile-app/lib/data.dart`; a copy here would be
+    // a fourth to keep in sync, and it would refuse every edit by the accounts
+    // whose stored city predates the picker — a much larger group than the
+    // sentinel's, and blameless.
+    function locationOk() {
+      return isString('location', 60)
+          && (!('location' in request.resource.data)
+              || request.resource.data.location != 'الكل'
+              || (resource != null
+                  && 'location' in resource.data
+                  && resource.data.location == 'الكل'));
+    }
+
     // A phone as the app writes it: '+' then 6-15 digits.
     function looksLikePhone(value) {
       return value is string && value.matches('^\\+[0-9]{6,15}$');
@@ -348,7 +378,7 @@ service cloud.firestore {
                     && serverOwnedOnCreate('comments', [])
                     && isBool('isAvailable')
                     && isString('name', 120)
-                    && isString('location', 60)
+                    && locationOk()
                     && isString('imageUrl', 800)
                     && isString('aboutMe', 2000)
                     && respondsStatsBounded();
@@ -387,7 +417,7 @@ service cloud.firestore {
                         && serverOwnedOnUpdate('comments')
                         && isBool('isAvailable')
                         && isString('name', 120)
-                        && isString('location', 60)
+                        && locationOk()
                         && isString('imageUrl', 800)
                         && isString('aboutMe', 2000)
                         && respondsStatsBounded())
@@ -617,7 +647,7 @@ service cloud.firestore {
         allow create: if isOwner(phone) && sizeOk()
                       && isString('serviceDetails', 4000)
                       && isString('customerName', 120)
-                      && isString('location', 60)
+                      && locationOk()
                       && isBool('isUrgent')
                       && isString('locationUrl', 500)
                       && isBoundedList('services', 5)
@@ -643,6 +673,10 @@ service cloud.firestore {
         allow update: if signedIn() && sizeOk()
                       && isString('serviceDetails', 4000)
                       && isBool('isUrgent')
+                      // Checked on create since it was written, but not here,
+                      // so the owner could rewrite the one field the whole
+                      // board filters on to any type and any length.
+                      && locationOk()
                       && isString('locationUrl', 500)
                       && isBoundedList('services', 5)
                       && isBoundedList('images', 6)
@@ -790,7 +824,7 @@ service cloud.firestore {
                               && isString('name', 200)
                               && isString('comment', 4000)
                               && isString('price', 40)
-                              && isString('location', 60)
+                              && locationOk()
                               && isString('imagesUrl', 800)
                               // Whether the listing is still for sale.
                               && isBool('isAvailable');
@@ -928,7 +962,7 @@ service cloud.firestore {
                     && isString('title', 80)
                     && isString('details', 1500)
                     && isString('price', 40)
-                    && isString('location', 60)
+                    && locationOk()
                     && isString('publisherName', 120)
                     && isString('publisherImageUrl', 800)
                     && isString('contactPhone', 20)
@@ -948,7 +982,7 @@ service cloud.firestore {
                     && isString('title', 80)
                     && isString('details', 1500)
                     && isString('price', 40)
-                    && isString('location', 60)
+                    && locationOk()
                     && isString('publisherName', 120)
                     && isString('publisherImageUrl', 800)
                     && isString('contactPhone', 20)

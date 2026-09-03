@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   askedServiceFromJson,
   budgetLabel,
+  locationLabel,
   parseRequestSlug,
   postedLabel,
   requestDate,
@@ -59,9 +60,18 @@ describe("askedServiceFromJson", () => {
     ).toBe("https://maps.app.goo.gl/abc");
   });
 
-  it("falls back to الرياض for a blank location, as the Dart does", () => {
-    expect(askedServiceFromJson({ location: "   " }).location).toBe("الرياض");
+  it("keeps a blank location blank rather than inventing a city", () => {
+    // This used to fall back to الرياض. A request stored with no city is not in
+    // Riyadh, and saying it is renders a city whose filter can never return it.
+    expect(askedServiceFromJson({ location: "   " }).location).toBe("");
     expect(askedServiceFromJson({ location: "جدة" }).location).toBe("جدة");
+  });
+
+  it("labels a blank location as unspecified for display", () => {
+    expect(locationLabel(askedServiceFromJson({ location: "  " }))).toBe(
+      "مدينة غير محددة",
+    );
+    expect(locationLabel(askedServiceFromJson({ location: " جدة " }))).toBe("جدة");
   });
 
   it("takes the owner from the path, not the payload", () => {

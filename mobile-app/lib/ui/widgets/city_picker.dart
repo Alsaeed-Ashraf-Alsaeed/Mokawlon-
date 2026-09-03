@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
+import '../../data/arabic_text.dart';
 import '../../styles/my_style.dart';
 
 /// Picks a city from [AllCities.cities].
@@ -44,16 +45,14 @@ class _CitySheet extends StatefulWidget {
 class _CitySheetState extends State<_CitySheet> {
   final TextEditingController _search = TextEditingController();
 
-  static const String _allSentinel = 'الكل';
+  static const String _allSentinel = AllCities.allSentinel;
 
   List<String> get _all {
-    final List<String> cities = AllCities.cities
-        .where((c) => c != _allSentinel)
-        .map((c) => c.toString())
-        .toList();
     // Pinned to the top rather than left in place: it is the reset, not a
     // region, and the user reaches for it after having already scrolled.
-    return widget.includeAll ? <String>[_allSentinel, ...cities] : cities;
+    return widget.includeAll
+        ? <String>[_allSentinel, ...AllCities.places]
+        : AllCities.places;
   }
 
   late List<String> _results = _all;
@@ -65,9 +64,19 @@ class _CitySheetState extends State<_CitySheet> {
   }
 
   void _onQueryChanged(String query) {
-    final String q = query.trim();
+    // Folded through [normalizeArabic] on both sides, like every other search
+    // in the app. A raw `contains` hid two cities that are impossible to type:
+    // 'مكـة المكرمة' and 'الجـوف' are stored with a tatweel (U+0640), so
+    // searching 'مكة' or 'الجوف' returned "لا توجد نتائج" for a city that is
+    // right there in the list. Folding also makes ة/ه and أ/ا interchangeable,
+    // so 'مكه' and 'ابها' find their entries too.
+    final String needle = normalizeArabic(query);
     setState(() {
-      _results = q.isEmpty ? _all : _all.where((c) => c.contains(q)).toList();
+      _results = needle.isEmpty
+          ? _all
+          : _all
+              .where((String c) => normalizeArabic(c).contains(needle))
+              .toList();
     });
   }
 

@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { getRequestByDate } from "@/lib/data/requests";
 import {
   budgetLabel,
+  locationLabel,
   parseRequestSlug,
   requestSlugFor,
   postedLabel,
@@ -40,11 +41,17 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!request) return { title: "طلب غير موجود", robots: { index: false } };
 
   const title = requestTitle(request);
+  // A city-less request gets a title and description that simply omit the city,
+  // rather than the placeholder [locationLabel] renders on the page: "طلب —
+  // مدينة غير محددة" is a worse search result than the title on its own.
+  const city = request.location.trim();
   return {
-    title: `${title} — ${request.location}`,
+    title: city ? `${title} — ${city}` : title,
     description:
       request.serviceDetails.slice(0, 155) ||
-      `مشروع في ${request.location} يبحث صاحبه عن مقاول لتنفيذه.`,
+      (city
+        ? `مشروع في ${city} يبحث صاحبه عن مقاول لتنفيذه.`
+        : "مشروع يبحث صاحبه عن مقاول لتنفيذه."),
     // Built through `requestSlugFor`, exactly as `sitemap.ts` builds it. Taken
     // from the raw route param instead, the two spellings of the same URL drift
     // — the sitemap escaped the colons and this did not — and a canonical that
@@ -94,7 +101,7 @@ export default async function RequestPage({ params }: Params) {
         </div>
 
         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-          <Fact label="المدينة" value={request.location} />
+          <Fact label="المدينة" value={locationLabel(request)} />
           {posted && <Fact label="نُشر" value={posted} />}
           {budget && <Fact label="الميزانية" value={budget} accent />}
           <Fact label="الحالة" value={STATUS_LABEL[request.status]} />

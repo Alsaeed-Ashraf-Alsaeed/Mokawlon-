@@ -34,13 +34,22 @@ export const revalidate = 86400;
 const REGIONS = ["riyadh", "jeddah", "dammam", "makkah", "madinah"] as const;
 type PageRegion = (typeof REGIONS)[number];
 
-/** Where this region's contractors live in the directory. `dammam` maps to the
- *  Eastern Province — the city list is a regions list, and الدمام is not in
- *  it. Spellings must match `AllCities.cities` exactly, tatweel included. */
+/**
+ * Where this region's contractors live in the directory.
+ *
+ * Spellings must be `AllCities.cities` entries verbatim, tatweel included — the
+ * value goes straight into a `/contractors/[city]` link, and that page 404s on
+ * anything `geoIndex` has no contractors under.
+ *
+ * `dammam` maps to the Eastern Province rather than to الدمام, which *is* in the
+ * city list but holds almost nobody: it was appended long after launch, while
+ * the accounts in that part of the country were all filed under the region. The
+ * region is where the contractors actually are.
+ */
 const DIRECTORY_CITY: Record<PageRegion, string> = {
   riyadh: "الرياض",
   jeddah: "جدة",
-  dammam: "الشرقية",
+  dammam: "المنطقة الشرقية",
   makkah: "مكـة المكرمة",
   madinah: "المدينة المنورة",
 };

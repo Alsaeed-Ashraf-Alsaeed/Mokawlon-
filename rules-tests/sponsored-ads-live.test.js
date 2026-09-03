@@ -249,13 +249,29 @@ test('both rulesets enforce the same field ceilings', async () => {
   };
 
   for (const [field, max] of [['title', 80], ['details', 1500],
-    ['price', 40], ['location', 60], ['contactPhone', 20]]) {
+    ['price', 40], ['contactPhone', 20]]) {
     for (const [name, src] of [['firestore.rules', blockOf(live)],
       ['firestore.rules', blockOf(next)]]) {
       assert.ok(src.includes(`isString('${field}', ${max})`),
         `${name} does not cap ${field} at ${max}`);
     }
   }
+
+  // `location` goes through `locationOk()` rather than a bare `isString`: it
+  // carries the same 60-char ceiling *and* refuses the 'الكل' filter sentinel,
+  // which is a real place in no city list. Both halves are asserted, so
+  // swapping the helper back for a plain `isString` fails here rather than
+  // quietly reopening the hole.
+  for (const [name, src] of [['firestore.rules', blockOf(live)],
+    ['firestore.rules', blockOf(next)]]) {
+    assert.ok(src.includes('locationOk()'),
+      `${name} does not run location through locationOk()`);
+  }
+  const helper = live.slice(live.indexOf('function locationOk()'));
+  assert.ok(helper.includes("isString('location', 60)"),
+    'locationOk no longer caps location at 60');
+  assert.ok(helper.includes("!= 'الكل'"),
+    'locationOk no longer refuses the all-cities sentinel');
 
   for (const [field, max] of [['services', 3], ['images', 4]]) {
     for (const [name, src] of [['firestore.rules', blockOf(live)],

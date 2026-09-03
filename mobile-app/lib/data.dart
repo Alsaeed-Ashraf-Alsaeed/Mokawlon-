@@ -164,6 +164,39 @@ class AllCities {
     'دومة الجندل',
     'طبرجل',
   ];
+
+  /// The one entry of [cities] that is not a place.
+  ///
+  /// It means "no city filter". Handing it to a query as a location searches for
+  /// somewhere literally named 'الكل' and matches nothing, so every filter has
+  /// to translate it to `null` — see [placeOrNull].
+  static const String allSentinel = 'الكل';
+
+  /// [cities] without [allSentinel]: the entries that are actual places.
+  ///
+  /// Anything asking a person where they live or work offers this, never
+  /// [cities]. Offering the sentinel is how 439 contractor accounts came to hold
+  /// 'الكل' as their location — unreachable by every city filter and by the
+  /// notification fan-out in `functions/index.js`, which is every route the
+  /// product has for finding a contractor.
+  static final List<String> places =
+      cities.where((String c) => c != allSentinel).toList(growable: false);
+
+  /// A location filter value as a query wants it: `null` for "no filter".
+  ///
+  /// Empty and [allSentinel] both mean unfiltered. This lives next to the list
+  /// rather than in each screen because the app has already shipped the bug it
+  /// prevents once — the goods dropdown passed 'الكل' straight through as a
+  /// location and returned nothing.
+  static String? placeOrNull(String? value) {
+    final String trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty || trimmed == allSentinel) return null;
+    return trimmed;
+  }
+
+  /// Whether [value] is a real place — a [cities] entry that is not the
+  /// sentinel. What the registration forms must require.
+  static bool isPlace(String? value) => places.contains((value ?? '').trim());
 }
 
 String condition1 =

@@ -9,6 +9,7 @@
  * a user who already has one, and their history disappears.
  */
 import { COUNTRIES, type Country } from "./generated/geo";
+import { ALL_CITIES_SENTINEL } from "./cities";
 
 export const SAUDI: Country =
   COUNTRIES.find((c) => c.iso === "SA") ??
@@ -97,11 +98,21 @@ export function validateName(value: string, isCompany = false): string | null {
   return null;
 }
 
-/** The city must be one of `AllCities.cities` verbatim — every filter in the
- *  product compares these by equality. */
+/**
+ * The city must be one of `AllCities.cities` verbatim — every filter in the
+ * product compares these by equality.
+ *
+ * The sentinel is rejected even though it *is* a member of `cities`, because it
+ * is the value that clears a city filter and not a place anyone lives. Leaving
+ * that to the caller is what let it through: `cities.includes("الكل")` is true,
+ * so a form offering the whole list validated cleanly and stored an account no
+ * city filter can ever return. Checked here rather than only in the pickers so
+ * a form cannot reintroduce it by passing the wrong list.
+ */
 export function validateCity(value: string, cities: string[]): string | null {
   const v = value.trim();
   if (!v) return "برجاء اختيار المدينة";
+  if (v === ALL_CITIES_SENTINEL) return "برجاء اختيار المدينة من القائمة";
   if (!cities.includes(v)) return "برجاء اختيار المدينة من القائمة";
   return null;
 }

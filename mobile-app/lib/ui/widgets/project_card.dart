@@ -198,7 +198,7 @@ class ProjectCard extends StatelessWidget {
                       size: 12.r, color: AppTheme.textFaint),
                   SizedBox(width: 3.w),
                   Text(
-                    askedService.location,
+                    askedService.locationLabel,
                     style: TextStyle(
                         fontSize: 11.r, color: AppTheme.textSecondary),
                   ),

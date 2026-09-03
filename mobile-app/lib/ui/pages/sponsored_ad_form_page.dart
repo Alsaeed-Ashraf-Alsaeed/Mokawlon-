@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
 import '../../data/web_services/users_firestore/session.dart';
@@ -174,6 +175,18 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       _price.text,
     ]);
     if (obscene != null) return obscene;
+
+    // The city was never validated — the picker was the only constraint, so a
+    // value that reached this state published an ad filed under something no
+    // filter returns. Empty stays legal on purpose: `SponsoredAd.location`
+    // documents it as "not tied to one city", which is honest for a supplier
+    // who delivers Kingdom-wide. What is refused is a *set* city that is not a
+    // real place — the 'الكل' sentinel above all, which the prefill below can
+    // inherit from an account that holds it.
+    final String city = _location.trim();
+    if (city.isNotEmpty && !AllCities.isPlace(city)) {
+      return 'برجاء اختيار المدينة من القائمة';
+    }
 
     return null;
   }

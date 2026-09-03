@@ -73,7 +73,10 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
   String? _validateCity(String raw) {
     final String value = raw.trim();
     if (value.isEmpty) return 'برجاء اختيار المدينة';
-    if (!AllCities.cities.contains(value)) {
+    // [AllCities.isPlace], not `cities.contains`: the sentinel 'الكل' is a
+    // member of `cities`, so the old check accepted "all cities" as a place of
+    // residence and stored an account no city filter can ever return.
+    if (!AllCities.isPlace(value)) {
       return 'برجاء اختيار المدينة من القائمة';
     }
     return null;

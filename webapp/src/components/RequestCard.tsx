@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   budgetLabel,
+  locationLabel,
   postedLabel,
   requestSlug,
   requestTitle,
@@ -56,7 +57,7 @@ export function RequestCard({
         )}
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint">
-          <span>{request.location}</span>
+          <span>{locationLabel(request)}</span>
           {posted && <span>· {posted}</span>}
           {budget && <span className="font-medium text-accent">· {budget}</span>}
           {request.applicationsCount > 0 && (

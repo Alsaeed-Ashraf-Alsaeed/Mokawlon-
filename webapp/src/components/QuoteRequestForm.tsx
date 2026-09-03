@@ -53,7 +53,8 @@ import { db } from "@/lib/firebase/client";
 import { requestOtp, verifyOtp } from "@/lib/auth/otp";
 import { signIn } from "@/lib/auth/session";
 import { composePhone, SAUDI, validateName, validatePhone } from "@/lib/phone";
-import { COUNTRIES, PREFERRED_ISO, CITIES, type Country } from "@/lib/generated/geo";
+import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
+import { PLACES } from "@/lib/cities";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
 import { MAX_REQUEST_IMAGES, riyadhStamp } from "@/lib/models/askedService";
 import { ImagePicker } from "@/components/ImagePicker";
@@ -62,8 +63,6 @@ import { ImagePicker } from "@/components/ImagePicker";
  *  a customer is told before the write fails rather than after. */
 const MAX_TRADES = 5;
 
-/** `CITIES[0]` is the "الكل" filter sentinel, not a place anyone lives. */
-const PLACES = CITIES.filter((c) => c !== "الكل");
 
 const PREFERRED_COUNTRIES: Country[] = PREFERRED_ISO.map((iso) =>
   COUNTRIES.find((c) => c.iso === iso),

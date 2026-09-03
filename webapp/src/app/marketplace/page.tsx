@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { listGoodsCached } from "@/lib/data/goods";
 import { GoodCard } from "@/components/GoodCard";
-import { CITIES } from "@/lib/generated/geo";
+import { PLACES } from "@/lib/cities";
 import { FilterSelect } from "@/components/FilterSelect";
 import { Suspense } from "react";
 
@@ -53,7 +53,7 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
         <div className="mt-4 max-w-xs">
           <FilterSelect
             param="city"
-            options={CITIES.slice(1)}
+            options={PLACES}
             allLabel="كل المدن"
             label="المدينة"
             basePath="/marketplace"

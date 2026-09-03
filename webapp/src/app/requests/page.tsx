@@ -3,7 +3,7 @@ import Link from "next/link";
 import { listRequestsCached } from "@/lib/data/requests";
 import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES, TRADES } from "@/lib/generated/services";
-import { CITIES } from "@/lib/generated/geo";
+import { PLACES } from "@/lib/cities";
 import { FilterSelect } from "@/components/FilterSelect";
 import { Suspense } from "react";
 
@@ -79,7 +79,7 @@ export default async function RequestsPage({
           />
           <FilterSelect
             param="city"
-            options={CITIES.slice(1)}
+            options={PLACES}
             allLabel="كل المدن"
             label="المدينة"
             basePath="/requests"

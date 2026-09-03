@@ -132,12 +132,27 @@ void main() {
       expect(service.views, 10);
     });
 
-    test('a missing location falls back to الرياض rather than a blank chip',
-        () {
-      expect(AskedService.fromJson(<String, dynamic>{}).location, 'الرياض');
+    test('a missing location stays empty rather than inventing a city', () {
+      // This used to fall back to 'الرياض'. A request stored with no city is
+      // not in Riyadh: the fabricated value rendered on the card, was copied
+      // onto the contractor's offer as `projectLocation` and went out in the
+      // matching-project push, all for a city no Riyadh filter could return.
+      expect(AskedService.fromJson(<String, dynamic>{}).location, '');
       expect(
         AskedService.fromJson(<String, dynamic>{'location': ''}).location,
-        'الرياض',
+        '',
+      );
+    });
+
+    test('labels a missing location rather than showing a blank chip', () {
+      expect(
+        AskedService.fromJson(<String, dynamic>{}).locationLabel,
+        'مدينة غير محددة',
+      );
+      expect(
+        AskedService.fromJson(<String, dynamic>{'location': ' جدة '})
+            .locationLabel,
+        'جدة',
       );
     });
 

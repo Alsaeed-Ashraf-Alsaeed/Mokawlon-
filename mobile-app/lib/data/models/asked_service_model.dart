@@ -112,6 +112,17 @@ class AskedService {
   /// document speak.
   bool get isOpen => status == AskedServiceStatus.open;
 
+  /// What to show for this request's city.
+  ///
+  /// A request written before the field existed, or by a client whose account
+  /// had no city, stores an empty [location]. Saying so is the honest
+  /// rendering: the request genuinely is not filed under any city, and naming
+  /// one promises a filter match that cannot happen.
+  String get locationLabel {
+    final String city = location.trim();
+    return city.isEmpty ? 'مدينة غير محددة' : city;
+  }
+
   /// Flipping the boolean is the legacy مفتوح/مغلق toggle: reopening makes the
   /// request [AskedServiceStatus.open], closing makes it
   /// [AskedServiceStatus.closed]. Lifecycle transitions (hired, finished) set
@@ -398,7 +409,14 @@ class AskedService {
       customerPhone: asString(e['customerPhone']),
       serviceDetails: asString(e['serviceDetails']),
       date: asString(e['date']),
-      location: asNonEmptyString(e['location'], fallback: 'الرياض'),
+      // Kept exactly as stored, empty included. This used to fall back to
+      // 'الرياض', which meant a request with no city *rendered* as Riyadh
+      // while no Riyadh filter could ever return it — and the fabricated
+      // value did not stay on screen: it was copied onto the contractor's
+      // offer as `projectLocation` and into the 'مشروع مطابق في الرياض'
+      // push, so a city nobody picked became durable in a second document.
+      // Render it through [locationLabel].
+      location: asString(e['location']),
       // Absent field => open. See [isOpen].
       isOpen: asBool(e['isOpen'], fallback: true),
       // Absent on every document written before the lifecycle: derived from

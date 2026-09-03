@@ -18,7 +18,7 @@ import "server-only";
  * own.
  */
 import { adminDb } from "@/lib/firebase/admin";
-import { canonicalCity } from "@/lib/generated/cityAliases";
+import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
 
 const KNOWN_TRADES = new Set(TRADES.map((t) => t.label));
@@ -26,9 +26,7 @@ const KNOWN_TRADES = new Set(TRADES.map((t) => t.label));
 /** Below this, a combination is served by the filtered directory, not a page. */
 export const MIN_FOR_PAGE = 2;
 
-/** The "all cities" sentinel that heads `AllCities.cities`. It is a filter
- *  value, not a place — 439 contractor accounts carry it as their location. */
-export const ALL_CITIES_SENTINEL = "الكل";
+export { ALL_CITIES_SENTINEL };
 
 export interface GeoIndex {
   /** city -> contractor count, descending. */

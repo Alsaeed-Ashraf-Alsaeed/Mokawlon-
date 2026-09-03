@@ -14,6 +14,7 @@ const admin = require('firebase-admin');
 // bit. This entry point resolves identically in both environments.
 const {FieldValue, AggregateField} = require('firebase-admin/firestore');
 const wathq = require('./wathq');
+const {withCityFilter} = require('./city_aliases');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1364,10 +1365,14 @@ exports.onAskedServiceCreated = onDocumentCreated(
 
         // `array-contains` may appear once per query, so this is one query per
         // trade — at most five, on the composite index the app already uses for
-        // its contractor directory.
-        if (location && location !== 'الكل') {
-          query = query.where('location', '==', location);
-        }
+        // its contractor directory. `in` uses the same index as `==` for the
+        // field, so folding the spellings costs no new index.
+        //
+        // Folded rather than a bare `==`: a contractor filed under a variant
+        // spelling matched nothing, so the fan-out skipped them silently and
+        // the request notified fewer people than it should — or nobody, logged
+        // below as 'matched nobody'.
+        query = withCityFilter(query, location);
 
         const page = await query
           .orderBy('date', 'desc')

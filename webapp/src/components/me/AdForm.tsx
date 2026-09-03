@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { collection, doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
-import { CITIES } from "@/lib/generated/geo";
+import { PLACES } from "@/lib/cities";
+import { validateCity } from "@/lib/phone";
 import { TRADES } from "@/lib/generated/services";
 import { AD_LIMITS, AD_KIND_LABEL, type AdKind } from "@/lib/models/sponsoredAd";
 import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
@@ -78,8 +79,13 @@ export function AdForm({
       setError("برجاء كتابة تفاصيل الإعلان");
       return;
     }
-    if (!location) {
-      setError("برجاء اختيار المدينة");
+    // Checked against the vocabulary, not merely for emptiness: the `<select>`
+    // was the only constraint, so any value that reached this state — a stale
+    // bundle, a restored form, the sentinel this list used to offer — published
+    // an ad filed under a city no filter returns.
+    const cityError = validateCity(location, PLACES);
+    if (cityError) {
+      setError(cityError);
       return;
     }
 
@@ -207,7 +213,7 @@ export function AdForm({
             className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
           >
             <option value="">اختر المدينة</option>
-            {CITIES.map((c) => (
+            {PLACES.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>

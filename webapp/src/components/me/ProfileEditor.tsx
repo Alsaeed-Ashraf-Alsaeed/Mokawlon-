@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
-import { CITIES } from "@/lib/generated/geo";
+import { PLACES } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
 import { validateCity, validateName } from "@/lib/phone";
 import { completenessOf } from "@/lib/models/completeness";
@@ -59,7 +59,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
 
   async function save() {
     const nameError = validateName(name, isCompany);
-    const cityError = validateCity(location, CITIES);
+    const cityError = validateCity(location, PLACES);
     if (nameError || cityError) {
       setError(nameError ?? cityError);
       return;
@@ -158,7 +158,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
             className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
           >
             <option value="">اختر المدينة</option>
-            {CITIES.map((c) => (
+            {PLACES.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>

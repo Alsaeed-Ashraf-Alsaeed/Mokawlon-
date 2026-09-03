@@ -274,7 +274,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                         SizedBox(width: 3.w),
                         Flexible(
                           child: Text(
-                            widget.askedService.location,
+                            widget.askedService.locationLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { CITIES } from "@/lib/generated/geo";
+import { PLACES } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
 
 /**
@@ -85,7 +85,7 @@ export function ContractorFilters({
             {/* Index 0 is the sentinel "الكل", which is a filter value in the
                 app's own picker and not a place — 439 accounts store it as
                 their location. Offering it here would read as a city. */}
-            {CITIES.slice(1).map((c) => (
+            {PLACES.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>

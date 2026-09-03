@@ -14,9 +14,12 @@
 // copy that will eventually disagree with the first — and a policy that
 // contradicts the app is the rejection, not the absence of one.
 //
-// So the page is compiled from `lib/data/privacy_policy.dart`, which is the
-// single source. Editing the policy means editing the Dart file and re-running
-// this; there is no second place to forget.
+// So the page is compiled from `mobile-app/lib/data/privacy_policy.dart`, which
+// is the single source. Editing the policy means editing the Dart file and
+// re-running this; there is no second place to forget.
+//
+// Run from anywhere — paths resolve against the repo root, not the shell's
+// working directory:  node tools/build_site.mjs
 
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {dirname, join} from 'node:path';
@@ -49,8 +52,14 @@ const APP_NAME = 'مقاولون';
 /// first triple quote, so an unrelated block string added above it later
 /// cannot silently become the policy.
 function readPolicy() {
+  // `mobile-app/lib/...`, not `lib/...`: the Flutter project moved under
+  // `mobile-app/` and this path did not follow it, so the generator threw
+  // ENOENT and nobody could regenerate the pages. The hosted policy then sat
+  // at whatever the last successful run produced, which is exactly the silent
+  // second copy this script exists to prevent — it kept telling readers the
+  // city is free text for as long as the picker had been shipping.
   const source = readFileSync(
-    join(ROOT, 'lib/data/privacy_policy.dart'), 'utf8');
+    join(ROOT, 'mobile-app/lib/data/privacy_policy.dart'), 'utf8');
 
   const open = source.indexOf("const String privacyPolicy = '''");
   if (open < 0) throw new Error('privacyPolicy declaration not found');

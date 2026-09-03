@@ -76,9 +76,9 @@ test("city must match AllCities verbatim", () => {
   // every account and listing filed under them compares by equality.
   expect(validateCity("مكـة المكرمة", CITIES)).toBe(null);
   // Index 0 is the filter sentinel "all cities", not a place — 439 contractor
-  // accounts carry it as their location.
+  // accounts carry it as their location, and `validateCity` refuses it.
   expect(CITIES[0]).toBe("الكل");
-  expect(CITIES.length).toBe(139);
+  expect(validateCity("الكل", CITIES)).toBe("برجاء اختيار المدينة من القائمة");
 });
 
 /**

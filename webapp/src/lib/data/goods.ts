@@ -22,6 +22,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
 import { goodFromJson, type GoodModel } from "@/lib/models/good";
 import { cachedListing } from "@/lib/data/cached";
+import { withCityFilter } from "@/lib/cities";
 
 /** `users_firestore.dart:88` — the same page size the app uses. */
 export const PAGE_SIZE = 15;
@@ -53,7 +54,10 @@ export async function listGoods(opts: GoodsOptions = {}): Promise<GoodsPage> {
 
   let q = adminDb().collectionGroup("goods") as FirebaseFirestore.Query;
   if (largeEquipment !== null) q = q.where("wasLargeEquipment", "==", largeEquipment);
-  if (location) q = q.where("location", "==", location);
+  // Alias-folded rather than a bare `==` on the raw `?city=` parameter: 52 of
+  // the listings this reads are still filed under a variant spelling, so a
+  // filter on جدة was missing every good stored as جده.
+  q = withCityFilter(q, location);
   // `date` is a string here too, so lexicographic descending is newest-first.
   q = q.orderBy("date", "desc").limit(limit);
   if (cursor) q = q.startAfter(cursor);

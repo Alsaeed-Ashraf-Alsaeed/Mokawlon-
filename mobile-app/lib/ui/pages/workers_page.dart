@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -28,8 +29,6 @@ class WorkersPage extends StatefulWidget {
 }
 
 class _WorkersPageState extends State<WorkersPage> {
-  TextEditingController serviceController = TextEditingController();
-
   /// The active city filter; `null` means كل المناطق.
   ///
   /// Was two shadowing pieces of state — an untyped `dropDownValue` holding the
@@ -38,8 +37,6 @@ class _WorkersPageState extends State<WorkersPage> {
   /// the two disagreed about 'الكل' (the label kept it, the query nulled it),
   /// so different call sites read different filters.
   String? _location;
-
-  TextEditingController locationController = TextEditingController();
 
   final TextEditingController _nameController = TextEditingController();
 
@@ -158,7 +155,10 @@ class _WorkersPageState extends State<WorkersPage> {
   @override
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
-    _location = widget.location;
+    // Normalised, not taken raw: `location` is a public constructor
+    // parameter and 'الكل' is the obvious value to hand it, which as a
+    // literal filter matches nothing.
+    _location = AllCities.placeOrNull(widget.location);
     usersCubit.paginateAllWorkersByServiceAndLocation(
       service: widget.job,
       location: _location,
@@ -174,8 +174,6 @@ class _WorkersPageState extends State<WorkersPage> {
     usersCubit.resetWorkersWhenDisposeWorkersPage();
     scrollController.removeListener(_onScroll);
     scrollController.dispose();
-    serviceController.dispose();
-    locationController.dispose();
     super.dispose();
   }
 
@@ -444,7 +442,7 @@ class _WorkersPageState extends State<WorkersPage> {
     if (picked == null || !mounted) return;
 
     setState(() {
-      _location = picked == 'الكل' ? null : picked;
+      _location = AllCities.placeOrNull(picked);
       wasPaginatingAccordingToLocation = true;
       _completed = false;
       _hasError = false;

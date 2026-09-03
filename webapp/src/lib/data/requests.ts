@@ -36,6 +36,7 @@ import {
   type AskedServiceStatus,
 } from "@/lib/models/askedService";
 import { asString } from "@/lib/models/parse";
+import { cityMatches } from "@/lib/cities";
 
 /** `users_firestore.dart:88` — the same page size the app uses. */
 export const PAGE_SIZE = 15;
@@ -100,7 +101,9 @@ function matches(r: AskedServiceModel, opts: RequestsOptions): boolean {
   const status = opts.status === undefined ? "open" : opts.status;
   if (status && status !== "any" && r.status !== status) return false;
   if (opts.service && !matchesService(r, opts.service)) return false;
-  if (opts.location && r.location !== opts.location) return false;
+  // Both sides folded: this compares a raw `?city=` parameter against a stored
+  // value, and either can be a variant spelling.
+  if (!cityMatches(r.location, opts.location)) return false;
   return true;
 }
 

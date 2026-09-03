@@ -119,8 +119,12 @@ export function askedServiceFromJson(
     customerName: asString(e.customerName),
     customerImageUrl: asString(e.customerImageUrl),
     serviceDetails: asString(e.serviceDetails),
-    // `asNonEmptyString(..., fallback: 'الرياض')` in the Dart.
-    location: location || "الرياض",
+    // Kept exactly as stored, empty included. This used to fall back to
+    // 'الرياض' (as the Dart did), which meant a request with no city *rendered*
+    // as Riyadh while no Riyadh filter could ever return it — the displayed
+    // city, the stored city and the matchable city all disagreed. Use
+    // [locationLabel] to render it.
+    location,
     status: statusFrom(e.status, isOpen),
     completedAt: asString(e.completedAt),
     applicationsCount: Math.trunc(asNum(e.applicationsCount)),
@@ -144,6 +148,17 @@ export function askedServiceFromJson(
 /** Only an open request takes offers. An in-progress or completed project is
  *  no more on the market than a closed one. */
 export const isOpen = (r: AskedServiceModel): boolean => r.status === "open";
+
+/**
+ * What to show for a request's city.
+ *
+ * A request written before the field existed, or by a client whose account had
+ * no city, stores an empty `location`. Saying so is the honest rendering: the
+ * request genuinely is not filed under any city, and naming one would promise a
+ * filter match that cannot happen.
+ */
+export const locationLabel = (r: AskedServiceModel): string =>
+  r.location.trim() || "مدينة غير محددة";
 
 /**
  * The budget as a line of Arabic, or null when none was stated.

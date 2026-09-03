@@ -10,6 +10,7 @@ import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
@@ -225,7 +226,7 @@ class _ProfilePageState extends State<ProfilePage> {
               ? 'لم تحدد المدينة'
               : user.location,
           icon: Icons.location_on_outlined,
-          showChevron: false,
+          onTap: _openEditCity,
         ),
       ],
     );
@@ -567,6 +568,35 @@ class _ProfilePageState extends State<ProfilePage> {
       currentName: user.name,
     );
     if (!mounted || !saved) return;
+    setState(() {});
+  }
+
+  /// Lets the account move city.
+  ///
+  /// The tile used to be display-only, so a city picked once at registration
+  /// was permanent — and an account left with an empty or free-text-era
+  /// `location` had no in-app way back into the city filters at all.
+  Future<void> _openEditCity() async {
+    final UserModel? user = _user;
+    if (user == null || isGuestUser) {
+      _requireSignIn();
+      return;
+    }
+
+    final String current = user.location.trim();
+    final String? picked = await showCityPicker(
+      context,
+      // No `includeAll`: 'الكل' clears a filter, it is not somewhere to live.
+      selected: current.isEmpty ? null : current,
+    );
+    if (!mounted || picked == null || picked == current) return;
+
+    await usersCubit.updateLocationFromCubit(
+      location: picked,
+      phone: widget.phone,
+      context: context,
+    );
+    if (!mounted) return;
     setState(() {});
   }
 

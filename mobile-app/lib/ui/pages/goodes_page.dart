@@ -651,7 +651,7 @@ class _GoodsPageState extends State<GoodsPage> {
     if (picked == null || !mounted) return;
 
     setState(() {
-      dropDownValue = picked == 'الكل' ? null : picked;
+      dropDownValue = AllCities.placeOrNull(picked);
       wasLocationFiltering = true;
       _completed = false;
       _hasError = false;

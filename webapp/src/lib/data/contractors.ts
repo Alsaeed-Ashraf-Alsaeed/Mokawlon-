@@ -17,7 +17,7 @@ import "server-only";
  */
 import { adminDb } from "@/lib/firebase/admin";
 import { userFromJson, type UserModel } from "@/lib/models/user";
-import { CITY_ALIASES, CITY_ALIASES_UNLISTED } from "@/lib/generated/cityAliases";
+import { withCityFilter } from "@/lib/cities";
 import { cachedListing } from "@/lib/data/cached";
 import { reviewFromJson, type Review } from "@/lib/models/review";
 
@@ -42,21 +42,6 @@ function warnUnconfigured(what: string): void {
       `render has no Firestore access. The page will be empty. Set it in ` +
       `.env.local and in the Vercel project's environment variables.`,
   );
-}
-
-/**
- * Every stored spelling that resolves to `canonical`, including itself.
- *
- * Needed because a city filter compares by equality: before the normalisation
- * migration has run, `جدة` matches 95 of the 287 contractors in Jeddah. After
- * it runs this returns a single value and the query falls back to `==`.
- */
-function spellingsOf(canonical: string): string[] {
-  const all = { ...CITY_ALIASES_UNLISTED, ...CITY_ALIASES };
-  const variants = Object.entries(all)
-    .filter(([, target]) => target === canonical)
-    .map(([variant]) => variant);
-  return [canonical, ...variants];
 }
 
 export interface ContractorPage {
@@ -115,17 +100,7 @@ export async function listContractors(
   // ratingScore DESC, in firestore.indexes.json). Unrated accounts still drop
   // out of a rating order: orderBy excludes documents missing the field.
   if (service) q = q.where("services", "array-contains", service);
-  if (location) {
-    // Match every spelling that means this city, not just the canonical one.
-    // Firestore has no case- or diacritic-insensitive comparison, so the
-    // variants have to be enumerated — `in` takes up to 30, and no city here
-    // has more than three spellings.
-    const spellings = spellingsOf(location);
-    q =
-      spellings.length > 1
-        ? q.where("location", "in", spellings)
-        : q.where("location", "==", location);
-  }
+  q = withCityFilter(q, location);
   q = byRating ? q.orderBy("ratingScore", "desc") : q.orderBy("date", "desc");
 
   q = q.limit(limit);

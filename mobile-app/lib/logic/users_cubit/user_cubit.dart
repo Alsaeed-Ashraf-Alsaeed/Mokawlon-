@@ -209,7 +209,13 @@ class UsersCubit extends Cubit<UserStates> {
 // based on the if the variable is null or not ;
     final bool? equipmentFilter =
         wasLargeEquipment == false ? null : wasLargeEquipment;
-    final String key = 'goods|$equipmentFilter|$location';
+    // Normalised here rather than at the call site: the page's ternary was the
+    // only thing standing between the sentinel and a
+    // `where('location', isEqualTo: 'الكل')` that matches nothing, and this is
+    // a public method. Done before the key so 'الكل' and "no filter" are one
+    // cache entry, not two.
+    final String? wantedCity = AllCities.placeOrNull(location);
+    final String key = 'goods|$equipmentFilter|$wantedCity';
 
     await _awaitInFlight('goods');
 
@@ -242,7 +248,7 @@ class UsersCubit extends Cubit<UserStates> {
       try {
         final QueryPage page = await usersFirestore.paginateAllGoods(
           wasLargeEquipment: equipmentFilter,
-          location: location,
+          location: wantedCity,
           reset: wantsFirstPage,
         );
 
@@ -322,7 +328,10 @@ class UsersCubit extends Cubit<UserStates> {
 
   Future paginateAllWorkersByServiceAndLocation(
       {String? location, String? service, bool? reset}) async {
-    final String key = 'workers|$service|$location';
+    // See [paginateAllGoods] for why the sentinel is normalised here and not at
+    // the call site.
+    final String? wantedCity = AllCities.placeOrNull(location);
+    final String key = 'workers|$service|$wantedCity';
 
     await _awaitInFlight('workers');
 
@@ -345,7 +354,7 @@ class UsersCubit extends Cubit<UserStates> {
     await _runGuarded('workers', () async {
       try {
         final QueryPage page = await usersFirestore.paginateAllWorkers(
-          location: location,
+          location: wantedCity,
           reset: wantsFirstPage,
           service: service,
         );
@@ -464,12 +473,7 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Normalises the city sentinel to `null`, so 'الكل' and "no filter" are one
   /// cache key and one query rather than two.
-  static String? _cityOrNull(String? city) {
-    if (city == null) return null;
-    final String trimmed = city.trim();
-    if (trimmed.isEmpty || trimmed == AllCities.cities.first) return null;
-    return trimmed;
-  }
+  static String? _cityOrNull(String? city) => AllCities.placeOrNull(city);
 
   Future<void> paginateIdeas({
     String? trade,
@@ -593,9 +597,16 @@ class UsersCubit extends Cubit<UserStates> {
     ));
   }
 
+  /// The trade counterpart of [_cityOrNull].
+  ///
+  /// Strips 'الكل' as well as the empty string. No entry of `jobs` is named
+  /// that — the filter rail models "all trades" as a `null` chip whose *label*
+  /// is the word — so a caller that passes the label instead of the value gets
+  /// an unfiltered list rather than an `arrayContains` that matches nothing.
   static String? _tradeOrNull(String? trade) {
     final String trimmed = (trade ?? '').trim();
-    return trimmed.isEmpty ? null : trimmed;
+    if (trimmed.isEmpty || trimmed == AllCities.allSentinel) return null;
+    return trimmed;
   }
 
   /// Which slice of the requests is currently loaded (الكل / المفتوحة /
@@ -1710,6 +1721,29 @@ class UsersCubit extends Cubit<UserStates> {
     // — showing a toast through a defunct element throws. The state emit below
     // is the part that must always happen; the toast is courtesy.
     if (context.mounted) showDoneToast('تم تعديل الأسم', context);
+    emit(UserDataStates(
+      userModel: currentUserModel!,
+    ));
+  }
+
+  /// Moves the signed-in account to another city.
+  ///
+  /// The profile had no way to do this at all, which made a wrong city
+  /// permanent: an account created in the free-text era, or one whose
+  /// `location` is empty, is invisible to every city filter and to the
+  /// matching-projects fan-out, and the person it belongs to had no way to
+  /// repair it from the app. Guarded by [AllCities.isPlace] because a value
+  /// outside the list — the 'الكل' sentinel included — would move the account
+  /// from one unmatchable state to another.
+  Future updateLocationFromCubit(
+      {required String location,
+      required String phone,
+      required BuildContext context}) async {
+    if (!AllCities.isPlace(location)) return;
+    await usersFirestore.updateLocation(location: location, phone: phone);
+    currentUserModel!.location = location.trim();
+    // See [updateNameFromCubit] for why this is `context.mounted`.
+    if (context.mounted) showDoneToast('تم تعديل المدينة', context);
     emit(UserDataStates(
       userModel: currentUserModel!,
     ));

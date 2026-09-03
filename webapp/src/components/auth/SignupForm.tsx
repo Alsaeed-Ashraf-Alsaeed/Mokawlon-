@@ -8,7 +8,7 @@ import { db } from "@/lib/firebase/client";
 import { requestOtp, verifyOtp } from "@/lib/auth/otp";
 import { signIn } from "@/lib/auth/session";
 import { composePhone, validateCity, validateName, validatePhone, SAUDI } from "@/lib/phone";
-import { CITIES } from "@/lib/generated/geo";
+import { PLACES } from "@/lib/cities";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
 import { riyadhStamp } from "@/lib/models/askedService";
@@ -71,7 +71,7 @@ export function SignupForm() {
   function validate(): string | null {
     const nameError = validateName(name, contractor && isCompany);
     if (nameError) return nameError;
-    const cityError = validateCity(city, CITIES);
+    const cityError = validateCity(city, PLACES);
     if (cityError) return cityError;
     const phoneError = validatePhone(subscriber, country);
     if (phoneError) return phoneError;
@@ -291,7 +291,7 @@ export function SignupForm() {
           className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
         >
           <option value="">اختر المدينة</option>
-          {CITIES.map((c) => (
+          {PLACES.map((c) => (
             <option key={c} value={c}>
               {c}
             </option>

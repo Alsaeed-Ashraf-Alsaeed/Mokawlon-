@@ -214,6 +214,17 @@ class UsersFirestore {
     });
   }
 
+  /// Moves an account's city.
+  ///
+  /// One field, one write — `location` is what every city filter compares by
+  /// equality, so the caller must pass an `AllCities.places` entry verbatim.
+  Future updateLocation(
+      {required String location, required String phone}) async {
+    await dB.collection('users').doc(phone).update({
+      'location': location.trim(),
+    });
+  }
+
   Future<void> updateImageUrl(
       {required String url,
       required String phone,
