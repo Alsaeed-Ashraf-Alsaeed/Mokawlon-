@@ -75,7 +75,7 @@ test("city must match AllCities verbatim", () => {
   // Two entries carry historical tatweel spellings. They are correct as stored:
   // every account and listing filed under them compares by equality.
   expect(validateCity("مكـة المكرمة", CITIES)).toBe(null);
-  // Index 0 is the filter sentinel "all cities", not a place — 439 contractor
+  // Index 0 is the filter sentinel "all cities", not a place — 451 contractor
   // accounts carry it as their location, and `validateCity` refuses it.
   expect(CITIES[0]).toBe("الكل");
   expect(validateCity("الكل", CITIES)).toBe("برجاء اختيار المدينة من القائمة");

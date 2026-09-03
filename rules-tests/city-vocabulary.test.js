@@ -10,14 +10,15 @@
  *
  * The specific value that matters is 'الكل' ("all"), the entry that *clears* a
  * city filter. Stored as a location it is unreachable by every city query and
- * by the matching-projects fan-out in `functions/index.js`. 439 accounts are
- * already in that state because the web signup form offered the whole list
+ * by the matching-projects fan-out in `functions/index.js`. 451 accounts are
+ * already in that state (451 measured 2026-09-03) because the web signup form
+ * offered the whole list
  * including the sentinel, and the shared validator could not catch it —
  * `CITIES.includes('الكل')` is true.
  *
  * The grandfathering cases are the ones worth reading twice. `request.resource
  * .data` is the post-write document, so a naive refusal would reject every
- * unrelated edit made by those 439 accounts and lock exactly the people who
+ * unrelated edit made by those 451 accounts and lock exactly the people who
  * need to fix their city out of their own profile.
  *
  *   npm --prefix rules-tests run test:cities
@@ -96,7 +97,7 @@ test('an account cannot be moved to the sentinel', async () => {
 });
 
 test('an account already on the sentinel can still edit everything else', async () => {
-  // The 439. Refusing this would lock them out of their own profile — and out
+  // The 451. Refusing this would lock them out of their own profile — and out
   // of the city editor that is the only way to leave the state they are in.
   await seed(`users/${OWNER}`, account({ location: SENTINEL }));
   await assertSucceeds(asOwner().doc(`users/${OWNER}`).update({ name: 'اسم جديد' }));
@@ -139,7 +140,7 @@ test('a request location is checked on update, not only on create', async () => 
 test('a counter still moves on a request already stored under the sentinel', async () => {
   // `BumpRequestViews` on the website updates `views` on every request page
   // view, and the rule prefix it passes through now includes locationOk(). A
-  // request inherited from one of the 439 accounts carries the sentinel, so
+  // request inherited from one of the 451 accounts carries the sentinel, so
   // without the grandfathering branch every page view of it would 403 — the
   // read-only visitor path, broken by a write rule about a field they never
   // touched.

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/verification.dart';
 import 'package:real_state/data/models/json_parsing.dart';
@@ -64,6 +65,26 @@ class QueryPage {
   /// nothing about whether more pages exist.
   QueryPage withDocs(List<DocumentSnapshot> filtered) =>
       QueryPage(filtered, exhausted: exhausted);
+}
+
+/// Narrows [query] to one place, as the city filters mean it.
+///
+/// A *region* matches the region itself and every city inside it: the list is
+/// flat, so a contractor who picked الدرعية was invisible to a customer
+/// filtering الرياض even though both meant the Riyadh region. A *city* matches
+/// only itself — expanding that direction too would make a city filter
+/// meaningless. See `AllCities.filterValuesFor`.
+///
+/// `whereIn` and `isEqualTo` are served by the same single-field index, so the
+/// region case costs no new index and no extra read: Firestore merges the
+/// disjunction server-side and still bills one document per result.
+Query _whereLocation(Query query, String? location) {
+  final List<String> values = AllCities.filterValuesFor(location);
+  if (values.isEmpty) return query;
+  if (values.length == 1) {
+    return query.where('location', isEqualTo: values.first);
+  }
+  return query.where('location', whereIn: values);
 }
 
 class UsersFirestore {
@@ -280,9 +301,7 @@ class UsersFirestore {
         if (service != null) {
           query = query.where('services', arrayContains: service);
         }
-        if (location != null) {
-          query = query.where('location', isEqualTo: location);
-        }
+        query = _whereLocation(query, location);
         return query.orderBy('date', descending: true);
       },
     );
@@ -322,9 +341,7 @@ class UsersFirestore {
         if (service != null) {
           query = query.where('services', arrayContains: service);
         }
-        if (location != null) {
-          query = query.where('location', isEqualTo: location);
-        }
+        query = _whereLocation(query, location);
         // Same ordering, and therefore the same composite indexes, as
         // [paginateAllWorkers] — see `firestore.indexes.json`. Reusing them is
         // why this feed needed no new index, and a missing index has already
@@ -346,9 +363,7 @@ class UsersFirestore {
           // on `true`, and callers pass `null` for "no filter".
           query = query.where('wasLargeEquipment', isEqualTo: true);
         }
-        if (location != null) {
-          query = query.where('location', isEqualTo: location);
-        }
+        query = _whereLocation(query, location);
         return query.orderBy('date', descending: true);
       },
     );
@@ -399,9 +414,7 @@ class UsersFirestore {
             .collection('users')
             .where('wasCustomer', isEqualTo: false)
             .where('services', arrayContains: needle);
-        if (location != null && location.isNotEmpty && location != 'الكل') {
-          query = query.where('location', isEqualTo: location);
-        }
+        query = _whereLocation(query, location);
 
         final QuerySnapshot snapshot =
             await query.orderBy('date', descending: true).limit(perTrade).get();

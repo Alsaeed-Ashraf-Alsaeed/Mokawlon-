@@ -516,7 +516,7 @@ class _RequestDraftStore {
 /// Neither the request sheet nor the goods sheet asks for a city: both copy
 /// `user.location`, on the reasoning that the write side and the filter side
 /// can then only agree. That holds right up until the account's own city is
-/// not a real place — the 'الكل' sentinel (439 accounts hold it), or nothing at
+/// not a real place — the 'الكل' sentinel (451 accounts hold it), or nothing at
 /// all — at which point the copy is a value `firestore.rules` refuses, and the
 /// publish dies on a permission error with no field on screen to fix and no
 /// message saying what went wrong.

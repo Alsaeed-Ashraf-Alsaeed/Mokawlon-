@@ -107,3 +107,46 @@ test('the sentinel is never a fold target', () => {
   assert.ok(!targets.includes(fns.ALL_CITIES_SENTINEL),
     'a spelling folds onto the all-cities sentinel');
 });
+
+/** `AllCities.regions` as declared in the Dart. */
+function dartRegions() {
+  const dart = fs.readFileSync(repo('mobile-app/lib/data.dart'), 'utf8');
+  const start = dart.indexOf('static const Map<String, List<String>> regions');
+  assert.ok(start > 0, 'AllCities.regions not found');
+  const block = dart.slice(start, dart.indexOf('\n  };', start));
+
+  const out = {};
+  let current = null;
+  for (const raw of block.split('\n')) {
+    const line = raw.trim();
+    const open = /^'(.+)': <String>\[$/.exec(line);
+    if (open) { current = open[1]; out[current] = []; continue; }
+    const entry = /^'(.+)',$/.exec(line);
+    if (entry && current) out[current].push(entry[1]);
+  }
+  return out;
+}
+
+test('the functions region map matches the Dart', () => {
+  // A region that gains a city in the app but not here means a project posted
+  // in that region silently stops notifying contractors in that city.
+  assert.deepStrictEqual(fns.REGIONS, dartRegions(),
+    'functions/city_aliases.js REGIONS has drifted from AllCities.regions');
+});
+
+test('every region expansion fits one Firestore `in` query', () => {
+  // Region cities and their spelling variants compose, so the 30-value ceiling
+  // is closer than it looks — and the city list is append-only.
+  for (const region of Object.keys(fns.REGIONS)) {
+    const n = fns.filterSpellingsFor(region).length;
+    assert.ok(n <= 30, `${region} expands to ${n} values, over Firestore's 30`);
+  }
+});
+
+test('a region reaches its cities, and a city stays itself', () => {
+  const riyadh = fns.filterSpellingsFor('الرياض');
+  assert.ok(riyadh.includes('الرياض'));
+  assert.ok(riyadh.includes('الدرعية'), 'the whole point: Diriyah is in Riyadh');
+  assert.deepStrictEqual(fns.filterSpellingsFor('الدرعية'), ['الدرعية'],
+    'a city filter must not widen to its region');
+});

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CITIES } from "@/lib/generated/geo";
+import { REGIONS } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
 
 /**
@@ -75,5 +76,36 @@ describe("generated/services.ts", () => {
     );
     expect(labels.length).toBeGreaterThan(0);
     expect(TRADES.map((t) => t.label)).toEqual(labels);
+  });
+});
+
+describe("cities.ts REGIONS", () => {
+  it("mirrors AllCities.regions in the Dart", () => {
+    // Hand-copied like the rest of the vocabulary, so it needs the same guard.
+    // A region that gains a city in the app but not here means the site's
+    // region filter silently stops returning contractors in that city.
+    const dart = readFileSync(repo("mobile-app/lib/data.dart"), "utf8");
+    const start = dart.indexOf(
+      "static const Map<String, List<String>> regions",
+    );
+    expect(start).toBeGreaterThan(0);
+    const block = dart.slice(start, dart.indexOf("\n  };", start));
+
+    const parsed: Record<string, string[]> = {};
+    let current: string | null = null;
+    for (const raw of block.split("\n")) {
+      const line = raw.trim();
+      const open = /^'(.+)': <String>\[$/.exec(line);
+      if (open) {
+        current = open[1];
+        parsed[current] = [];
+        continue;
+      }
+      const entry = /^'(.+)',$/.exec(line);
+      if (entry && current) parsed[current].push(entry[1]);
+    }
+
+    expect(Object.keys(parsed)).toHaveLength(13);
+    expect(REGIONS).toEqual(parsed);
   });
 });

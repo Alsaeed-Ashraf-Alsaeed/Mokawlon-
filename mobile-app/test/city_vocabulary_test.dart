@@ -48,6 +48,71 @@ void main() {
     });
   });
 
+  group('AllCities.regions', () {
+    test('every key is one of the 13 region entries of cities', () {
+      // The regions are the entries between the sentinel and the first city.
+      final List<String> head = AllCities.cities.skip(1).take(13).toList();
+      expect(AllCities.regions.keys.toSet(), head.toSet());
+      expect(AllCities.regions, hasLength(13));
+    });
+
+    test('every city belongs to exactly one region', () {
+      // This is the test that fires when someone appends a city to `cities` and
+      // forgets `regions`: the new city is in no region, so filtering its
+      // region will not find it — the original bug, reintroduced.
+      final List<String> grouped =
+          AllCities.regions.values.expand((List<String> c) => c).toList();
+      expect(grouped.toSet(), hasLength(grouped.length),
+          reason: 'a city is listed under two regions');
+
+      final Set<String> regionNames = AllCities.regions.keys.toSet();
+      final Iterable<String> cities =
+          AllCities.places.where((String c) => !regionNames.contains(c));
+      expect(grouped.toSet(), cities.toSet());
+    });
+
+    test('every listed city is a real entry of cities', () {
+      for (final String city
+          in AllCities.regions.values.expand((List<String> c) => c)) {
+        expect(AllCities.cities, contains(city));
+      }
+    });
+
+    test('a region filter matches the region and its cities', () {
+      final List<String> riyadh = AllCities.filterValuesFor('الرياض');
+      expect(riyadh.first, 'الرياض');
+      // The case the whole map exists for: Diriyah is in the Riyadh region, and
+      // a customer filtering الرياض could not see contractors there.
+      expect(riyadh, contains('الدرعية'));
+      expect(riyadh, contains('الخرج'));
+      expect(riyadh, hasLength(21));
+    });
+
+    test('a city filter matches only that city', () {
+      // The asymmetry is deliberate: expanding a city up to its region would
+      // make every city filter return the whole region.
+      expect(AllCities.filterValuesFor('الدرعية'), <String>['الدرعية']);
+      expect(AllCities.filterValuesFor('جدة'), <String>['جدة']);
+    });
+
+    test('no filter for the sentinel or a blank', () {
+      // Empty means "add no clause" — never "match nothing".
+      expect(AllCities.filterValuesFor(AllCities.allSentinel), isEmpty);
+      expect(AllCities.filterValuesFor(''), isEmpty);
+      expect(AllCities.filterValuesFor(null), isEmpty);
+    });
+
+    test('no region exceeds Firestore\'s 30-value whereIn ceiling', () {
+      // Silent limit: Firestore rejects a `whereIn` of more than 30, and the
+      // list is append-only, so this is the guard that fires when a region
+      // grows past what one query can express.
+      for (final String region in AllCities.regions.keys) {
+        expect(AllCities.filterValuesFor(region).length, lessThanOrEqualTo(30),
+            reason: '$region has outgrown a single whereIn');
+      }
+    });
+  });
+
   group('showCityPicker', () {
     Widget host({required bool includeAll}) => ScreenUtilInit(
           designSize: const Size(400, 800),

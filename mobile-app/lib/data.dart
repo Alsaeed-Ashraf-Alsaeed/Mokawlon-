@@ -175,7 +175,7 @@ class AllCities {
   /// [cities] without [allSentinel]: the entries that are actual places.
   ///
   /// Anything asking a person where they live or work offers this, never
-  /// [cities]. Offering the sentinel is how 439 contractor accounts came to hold
+  /// [cities]. Offering the sentinel is how 451 contractor accounts came to hold
   /// 'الكل' as their location — unreachable by every city filter and by the
   /// notification fan-out in `functions/index.js`, which is every route the
   /// product has for finding a contractor.
@@ -197,6 +197,208 @@ class AllCities {
   /// Whether [value] is a real place — a [cities] entry that is not the
   /// sentinel. What the registration forms must require.
   static bool isPlace(String? value) => places.contains((value ?? '').trim());
+
+  /// The cities inside each of the 13 launch regions.
+  ///
+  /// The keys are exactly the region entries of [cities] — the 13 that follow
+  /// [allSentinel] — and the values are the city entries grouped under them, in
+  /// the order the list declares them.
+  ///
+  /// This exists because [cities] is *flat*: it holds regions and the cities
+  /// inside them as peers, and every filter compares by equality. So a
+  /// contractor who picked الدرعية was invisible to a customer filtering
+  /// الرياض, even though Diriyah is in the Riyadh region and both people meant
+  /// the same place. Two users who agree were kept apart by the data model.
+  ///
+  /// The mapping is one-way, and that asymmetry is the whole design: filtering
+  /// a *region* matches the region and every city in it, while filtering a
+  /// *city* matches only that city. Expanding it the other way — having
+  /// الدرعية also return everyone stored as الرياض — would make a city filter
+  /// mean nothing.
+  ///
+  /// Kept as an explicit table rather than parsed from the `//` region comments
+  /// in [cities]: a comment is not a contract, and a rename would silently
+  /// empty a region. `city_vocabulary_test.dart` pins it against [cities]
+  /// instead — every city in exactly one region, every key a real region — so
+  /// appending a city to [cities] without adding it here fails the suite.
+  static const Map<String, List<String>> regions = <String, List<String>>{
+    'الرياض': <String>[
+      'الدرعية',
+      'الخرج',
+      'الدوادمي',
+      'المجمعة',
+      'الزلفي',
+      'شقراء',
+      'وادي الدواسر',
+      'الأفلاج',
+      'حوطة بني تميم',
+      'عفيف',
+      'السليل',
+      'ضرما',
+      'المزاحمية',
+      'رماح',
+      'ثادق',
+      'حريملاء',
+      'الحريق',
+      'الغاط',
+      'مرات',
+      'القويعية',
+    ],
+    'مكـة المكرمة': <String>[
+      'جدة',
+      'الطائف',
+      'رابغ',
+      'الجموم',
+      'خليص',
+      'الكامل',
+      'الليث',
+      'القنفذة',
+      'أضم',
+      'بحرة',
+      'تربة',
+      'الخرمة',
+      'رنية',
+      'العرضيات',
+    ],
+    'المدينة المنورة': <String>[
+      'ينبع',
+      'العلا',
+      'مهد الذهب',
+      'الحناكية',
+      'بدر',
+      'خيبر',
+      'وادي الفرع',
+    ],
+    'القصيم': <String>[
+      'بريدة',
+      'عنيزة',
+      'الرس',
+      'المذنب',
+      'البكيرية',
+      'البدائع',
+      'الأسياح',
+      'النبهانية',
+      'عيون الجواء',
+      'رياض الخبراء',
+      'الشماسية',
+    ],
+    'المنطقة الشرقية': <String>[
+      'الدمام',
+      'الخبر',
+      'الظهران',
+      'الأحساء',
+      'الهفوف',
+      'المبرز',
+      'الجبيل',
+      'القطيف',
+      'سيهات',
+      'صفوى',
+      'تاروت',
+      'رأس تنورة',
+      'بقيق',
+      'النعيرية',
+      'قرية العليا',
+      'الخفجي',
+      'حفر الباطن',
+    ],
+    'عسير': <String>[
+      'أبها',
+      'خميس مشيط',
+      'بيشة',
+      'النماص',
+      'محايل عسير',
+      'ظهران الجنوب',
+      'تثليث',
+      'سراة عبيدة',
+      'رجال ألمع',
+      'أحد رفيدة',
+      'المجاردة',
+      'بلقرن',
+      'تنومة',
+      'بارق',
+    ],
+    'تبوك': <String>[
+      'الوجه',
+      'ضباء',
+      'تيماء',
+      'أملج',
+      'حقل',
+      'البدع',
+    ],
+    'حائل': <String>[
+      'بقعاء',
+      'الغزالة',
+      'الشنان',
+      'موقق',
+    ],
+    'الحدود الشمالية': <String>[
+      'عرعر',
+      'رفحاء',
+      'طريف',
+      'العويقيلة',
+    ],
+    'جازان': <String>[
+      'صبيا',
+      'أبو عريش',
+      'صامطة',
+      'بيش',
+      'الدرب',
+      'فرسان',
+      'ضمد',
+      'أحد المسارحة',
+      'العارضة',
+      'الريث',
+      'الدائر',
+      'فيفاء',
+    ],
+    'نجران': <String>[
+      'شرورة',
+      'حبونا',
+      'بدر الجنوب',
+      'يدمة',
+      'ثار',
+      'خباش',
+    ],
+    'الباحة': <String>[
+      'بلجرشي',
+      'المندق',
+      'المخواة',
+      'قلوة',
+      'العقيق',
+      'القرى',
+    ],
+    'الجـوف': <String>[
+      'سكاكا',
+      'القريات',
+      'دومة الجندل',
+      'طبرجل',
+    ],
+  };
+
+  /// Whether [value] is one of the 13 regions rather than a city.
+  static bool isRegion(String? value) =>
+      regions.containsKey((value ?? '').trim());
+
+  /// Every stored value a filter on [value] should match.
+  ///
+  /// A region expands to itself plus its cities; anything else is just itself.
+  /// The region is included because it is a value accounts actually hold — the
+  /// 13 were the entire list at launch, so most of the directory is filed under
+  /// them rather than under any city.
+  ///
+  /// Returns an empty list for "no filter" ([allSentinel] or blank), which
+  /// callers must read as "add no clause" rather than "match nothing".
+  ///
+  /// Stays inside Firestore's 30-value `whereIn` ceiling: the largest region is
+  /// الرياض at 20 cities, so 21 values. A test pins that, because appending
+  /// cities is exactly what this list is for and the ceiling is silent.
+  static List<String> filterValuesFor(String? value) {
+    final String? place = placeOrNull(value);
+    if (place == null) return const <String>[];
+    final List<String>? cities = regions[place];
+    if (cities == null) return <String>[place];
+    return <String>[place, ...cities];
+  }
 }
 
 String condition1 =

@@ -83,7 +83,7 @@ export function ContractorFilters({
           >
             <option value="">كل المدن</option>
             {/* Index 0 is the sentinel "الكل", which is a filter value in the
-                app's own picker and not a place — 439 accounts store it as
+                app's own picker and not a place — 451 accounts store it as
                 their location. Offering it here would read as a city. */}
             {PLACES.map((c) => (
               <option key={c} value={c}>

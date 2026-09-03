@@ -52,6 +52,172 @@ const CITY_ALIASES_UNLISTED = {
   'الشرقية': 'المنطقة الشرقية',
 };
 
+/**
+ * The cities inside each of the 13 launch regions. Mirrors `AllCities.regions`
+ * in `mobile-app/lib/data.dart`; `rules-tests/city-aliases-drift.test.js` pins
+ * them together.
+ *
+ * The city list is flat — regions and their cities are peers — so a project
+ * posted in الرياض reached only contractors who had picked الرياض itself, never
+ * the ones in الدرعية or الخرج. They are in the Riyadh region and were exactly
+ * who the project wanted.
+ *
+ * One-way: a region matches its cities, a city matches only itself.
+ */
+const REGIONS = {
+  'الرياض': [
+    'الدرعية',
+    'الخرج',
+    'الدوادمي',
+    'المجمعة',
+    'الزلفي',
+    'شقراء',
+    'وادي الدواسر',
+    'الأفلاج',
+    'حوطة بني تميم',
+    'عفيف',
+    'السليل',
+    'ضرما',
+    'المزاحمية',
+    'رماح',
+    'ثادق',
+    'حريملاء',
+    'الحريق',
+    'الغاط',
+    'مرات',
+    'القويعية',
+  ],
+  'مكـة المكرمة': [
+    'جدة',
+    'الطائف',
+    'رابغ',
+    'الجموم',
+    'خليص',
+    'الكامل',
+    'الليث',
+    'القنفذة',
+    'أضم',
+    'بحرة',
+    'تربة',
+    'الخرمة',
+    'رنية',
+    'العرضيات',
+  ],
+  'المدينة المنورة': [
+    'ينبع',
+    'العلا',
+    'مهد الذهب',
+    'الحناكية',
+    'بدر',
+    'خيبر',
+    'وادي الفرع',
+  ],
+  'القصيم': [
+    'بريدة',
+    'عنيزة',
+    'الرس',
+    'المذنب',
+    'البكيرية',
+    'البدائع',
+    'الأسياح',
+    'النبهانية',
+    'عيون الجواء',
+    'رياض الخبراء',
+    'الشماسية',
+  ],
+  'المنطقة الشرقية': [
+    'الدمام',
+    'الخبر',
+    'الظهران',
+    'الأحساء',
+    'الهفوف',
+    'المبرز',
+    'الجبيل',
+    'القطيف',
+    'سيهات',
+    'صفوى',
+    'تاروت',
+    'رأس تنورة',
+    'بقيق',
+    'النعيرية',
+    'قرية العليا',
+    'الخفجي',
+    'حفر الباطن',
+  ],
+  'عسير': [
+    'أبها',
+    'خميس مشيط',
+    'بيشة',
+    'النماص',
+    'محايل عسير',
+    'ظهران الجنوب',
+    'تثليث',
+    'سراة عبيدة',
+    'رجال ألمع',
+    'أحد رفيدة',
+    'المجاردة',
+    'بلقرن',
+    'تنومة',
+    'بارق',
+  ],
+  'تبوك': [
+    'الوجه',
+    'ضباء',
+    'تيماء',
+    'أملج',
+    'حقل',
+    'البدع',
+  ],
+  'حائل': [
+    'بقعاء',
+    'الغزالة',
+    'الشنان',
+    'موقق',
+  ],
+  'الحدود الشمالية': [
+    'عرعر',
+    'رفحاء',
+    'طريف',
+    'العويقيلة',
+  ],
+  'جازان': [
+    'صبيا',
+    'أبو عريش',
+    'صامطة',
+    'بيش',
+    'الدرب',
+    'فرسان',
+    'ضمد',
+    'أحد المسارحة',
+    'العارضة',
+    'الريث',
+    'الدائر',
+    'فيفاء',
+  ],
+  'نجران': [
+    'شرورة',
+    'حبونا',
+    'بدر الجنوب',
+    'يدمة',
+    'ثار',
+    'خباش',
+  ],
+  'الباحة': [
+    'بلجرشي',
+    'المندق',
+    'المخواة',
+    'قلوة',
+    'العقيق',
+    'القرى',
+  ],
+  'الجـوف': [
+    'سكاكا',
+    'القريات',
+    'دومة الجندل',
+    'طبرجل',
+  ],
+};
+
 /** The "all cities" filter value. Never a place. */
 const ALL_CITIES_SENTINEL = 'الكل';
 
@@ -75,23 +241,44 @@ function spellingsOf(canonical) {
 }
 
 /**
- * Narrows `query` to one city, matching every spelling of it.
+ * Every stored spelling a filter on `location` should match, folding the region
+ * expansion and the spelling variants together.
+ *
+ * Empty means "no filter" — never "match nothing".
+ */
+function filterSpellingsFor(location) {
+  const canonical = canonicalCity(location);
+  if (!canonical || canonical === ALL_CITIES_SENTINEL) return [];
+  const places = [canonical].concat(REGIONS[canonical] || []);
+  const out = [];
+  for (const place of places) {
+    for (const spelling of spellingsOf(place)) {
+      if (!out.includes(spelling)) out.push(spelling);
+    }
+  }
+  return out;
+}
+
+/**
+ * Narrows `query` to one place, matching every spelling and — for a region —
+ * every city inside it.
  *
  * Returns the query untouched for an empty value or the sentinel, both of which
  * mean "every city": passing either to `==` searches for somewhere literally
  * named 'الكل' and matches nothing.
  */
 function withCityFilter(query, location) {
-  const canonical = canonicalCity(location);
-  if (!canonical || canonical === ALL_CITIES_SENTINEL) return query;
-  const spellings = spellingsOf(canonical);
-  return spellings.length > 1
-    ? query.where('location', 'in', spellings)
-    : query.where('location', '==', canonical);
+  const values = filterSpellingsFor(location);
+  if (values.length === 0) return query;
+  return values.length > 1
+    ? query.where('location', 'in', values)
+    : query.where('location', '==', values[0]);
 }
 
 module.exports = {
   ALL_CITIES_SENTINEL,
+  REGIONS,
+  filterSpellingsFor,
   CITY_ALIASES,
   CITY_ALIASES_UNLISTED,
   canonicalCity,

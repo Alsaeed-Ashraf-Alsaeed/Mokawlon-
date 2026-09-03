@@ -29,8 +29,10 @@ export const ALL_CITIES_SENTINEL = "الكل";
  * `CITIES` minus the sentinel: the entries that are actual places.
  *
  * Any form that asks a person where they live or work must offer this list, not
- * `CITIES`. Offering the sentinel is how 439 contractor accounts came to hold
- * `الكل` as their location — a value no city filter can return (`geoIndex`
+ * `CITIES`. Offering the sentinel is how 451 contractor accounts came to hold
+ * `الكل` as their location — 451 of them, plus 189 marketplace listings that
+ * inherited it (measured 2026-09-03). It is a value no city filter can return
+ * (`geoIndex`
  * skips it outright) and that the notification fan-out in
  * `functions/index.js` can never match, so those accounts are unreachable by
  * every route the product has for finding a contractor.
@@ -64,6 +66,200 @@ export function spellingsOf(canonical: string): string[] {
 }
 
 /**
+ * The cities inside each of the 13 launch regions. Mirrors `AllCities.regions`
+ * in `mobile-app/lib/data.dart`; `generatedDrift.test.ts` pins the two together.
+ *
+ * `CITIES` is *flat* — it holds the regions and the cities inside them as peers
+ * — and every filter compares by equality, so a contractor who picked الدرعية
+ * was invisible to a customer filtering الرياض even though Diriyah is in the
+ * Riyadh region and both people meant the same place.
+ *
+ * The expansion is one-way, and that asymmetry is the design: a *region* filter
+ * matches the region and its cities, a *city* filter matches only that city.
+ * Widening the other direction would make every city filter return its whole
+ * region.
+ */
+export const REGIONS: Record<string, string[]> = {
+  "الرياض": [
+    "الدرعية",
+    "الخرج",
+    "الدوادمي",
+    "المجمعة",
+    "الزلفي",
+    "شقراء",
+    "وادي الدواسر",
+    "الأفلاج",
+    "حوطة بني تميم",
+    "عفيف",
+    "السليل",
+    "ضرما",
+    "المزاحمية",
+    "رماح",
+    "ثادق",
+    "حريملاء",
+    "الحريق",
+    "الغاط",
+    "مرات",
+    "القويعية",
+  ],
+  "مكـة المكرمة": [
+    "جدة",
+    "الطائف",
+    "رابغ",
+    "الجموم",
+    "خليص",
+    "الكامل",
+    "الليث",
+    "القنفذة",
+    "أضم",
+    "بحرة",
+    "تربة",
+    "الخرمة",
+    "رنية",
+    "العرضيات",
+  ],
+  "المدينة المنورة": [
+    "ينبع",
+    "العلا",
+    "مهد الذهب",
+    "الحناكية",
+    "بدر",
+    "خيبر",
+    "وادي الفرع",
+  ],
+  "القصيم": [
+    "بريدة",
+    "عنيزة",
+    "الرس",
+    "المذنب",
+    "البكيرية",
+    "البدائع",
+    "الأسياح",
+    "النبهانية",
+    "عيون الجواء",
+    "رياض الخبراء",
+    "الشماسية",
+  ],
+  "المنطقة الشرقية": [
+    "الدمام",
+    "الخبر",
+    "الظهران",
+    "الأحساء",
+    "الهفوف",
+    "المبرز",
+    "الجبيل",
+    "القطيف",
+    "سيهات",
+    "صفوى",
+    "تاروت",
+    "رأس تنورة",
+    "بقيق",
+    "النعيرية",
+    "قرية العليا",
+    "الخفجي",
+    "حفر الباطن",
+  ],
+  "عسير": [
+    "أبها",
+    "خميس مشيط",
+    "بيشة",
+    "النماص",
+    "محايل عسير",
+    "ظهران الجنوب",
+    "تثليث",
+    "سراة عبيدة",
+    "رجال ألمع",
+    "أحد رفيدة",
+    "المجاردة",
+    "بلقرن",
+    "تنومة",
+    "بارق",
+  ],
+  "تبوك": [
+    "الوجه",
+    "ضباء",
+    "تيماء",
+    "أملج",
+    "حقل",
+    "البدع",
+  ],
+  "حائل": [
+    "بقعاء",
+    "الغزالة",
+    "الشنان",
+    "موقق",
+  ],
+  "الحدود الشمالية": [
+    "عرعر",
+    "رفحاء",
+    "طريف",
+    "العويقيلة",
+  ],
+  "جازان": [
+    "صبيا",
+    "أبو عريش",
+    "صامطة",
+    "بيش",
+    "الدرب",
+    "فرسان",
+    "ضمد",
+    "أحد المسارحة",
+    "العارضة",
+    "الريث",
+    "الدائر",
+    "فيفاء",
+  ],
+  "نجران": [
+    "شرورة",
+    "حبونا",
+    "بدر الجنوب",
+    "يدمة",
+    "ثار",
+    "خباش",
+  ],
+  "الباحة": [
+    "بلجرشي",
+    "المندق",
+    "المخواة",
+    "قلوة",
+    "العقيق",
+    "القرى",
+  ],
+  "الجـوف": [
+    "سكاكا",
+    "القريات",
+    "دومة الجندل",
+    "طبرجل",
+  ],
+};
+
+/** Whether `value` names one of the 13 regions rather than a city. */
+export const isRegion = (value: string): boolean =>
+  Object.prototype.hasOwnProperty.call(REGIONS, value.trim());
+
+/**
+ * Every stored spelling a filter on `location` should match, folding both the
+ * region expansion and the spelling variants.
+ *
+ * The region entries themselves matter as much as their cities: the 13 were the
+ * whole list at launch, so most of the directory is filed under a region rather
+ * than any city.
+ *
+ * Returns an empty array for "no filter" — blank or the sentinel — which
+ * callers must read as "add no clause", never as "match nothing".
+ */
+export function filterSpellingsFor(
+  location: string | null | undefined,
+): string[] {
+  const canonical = canonicalCity(location);
+  if (!canonical || canonical === ALL_CITIES_SENTINEL) return [];
+  const places = [canonical, ...(REGIONS[canonical] ?? [])];
+  // Each place may itself be stored under a variant spelling, so both folds
+  // compose: filtering مكـة المكرمة has to reach a contractor stored as جده.
+  return [...new Set(places.flatMap(spellingsOf))];
+}
+
+/**
  * The one method of a Firestore query this module needs, structurally.
  *
  * Spelled out rather than imported so this file stays usable from a client
@@ -87,12 +283,11 @@ export function withCityFilter<T extends CityQueryable<T>>(
   q: T,
   location: string | null | undefined,
 ): T {
-  const canonical = canonicalCity(location);
-  if (!canonical || canonical === ALL_CITIES_SENTINEL) return q;
-  const spellings = spellingsOf(canonical);
-  return spellings.length > 1
-    ? q.where("location", "in", spellings)
-    : q.where("location", "==", canonical);
+  const values = filterSpellingsFor(location);
+  if (values.length === 0) return q;
+  return values.length === 1
+    ? q.where("location", "==", values[0])
+    : q.where("location", "in", values);
 }
 
 /**
@@ -104,7 +299,7 @@ export function cityMatches(
   stored: string | null | undefined,
   filter: string | null | undefined,
 ): boolean {
-  const canonical = canonicalCity(filter);
-  if (!canonical || canonical === ALL_CITIES_SENTINEL) return true;
-  return canonicalCity(stored) === canonical;
+  const values = filterSpellingsFor(filter);
+  if (values.length === 0) return true;
+  return values.includes(canonicalCity(stored));
 }
