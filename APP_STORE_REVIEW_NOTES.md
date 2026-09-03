@@ -23,280 +23,47 @@ the two below are the references it points into.
 
 ## 1. App Review Information → Notes
 
-Paste verbatim into the "Notes" field:
+Paste verbatim into the "Notes" field. The field caps at 4,000 characters
+and this block is ~3,540, so it fits — measure again after any edit with
+`awk '/^```$/{f=!f;next} f' APP_STORE_REVIEW_NOTES.md | wc -m` (first block).
+The long-form rationale that used to live here is in
+`APP_REVIEW_RESOLUTION_REPLY.md` and in git history.
 
 ```
-The app is in Arabic (right-to-left) and serves the Saudi construction market.
-It connects two roles: customers who post construction projects, and
-contractors who apply to them. Browsing works without an account; posting,
-applying and messaging require sign-in.
+Mokawlon is an Arabic (RTL) two-sided construction marketplace for Saudi Arabia: customers post building projects, contractors answer with priced quotes, the two chat and see the job through in the app. Browsing needs no account; posting, quoting and messaging need sign-in. None of this exists on a website of ours — the transaction exists only in this app.
 
-HOW TO SIGN IN — TWO DEMO ACCOUNTS, ONE FOR EACH ACCOUNT TYPE
+DEMO ACCOUNTS. Sign-in is a WhatsApp one-time code, which a reviewer cannot receive, so both accounts below accept a FIXED, reusable code. No message is sent and none needs to arrive.
 
-Sign-in is a phone number plus a one-time code delivered over WhatsApp, so a
-reviewer cannot receive a real code. Both demo accounts below therefore accept
-a FIXED code. No WhatsApp message is sent to them and none needs to be
-received. The code does not expire between sessions and can be reused as many
-times as you like.
+  Code for both accounts: 410927
+  CONTRACTOR: +20 (Egypt) 1555767011
+  CUSTOMER:   +20 (Egypt) 1555767012
 
-  Verification code for both accounts:  410927
+  1. On the first screen pick مصر ‎+20 in the country picker, type the number, tap تسجيل الدخول.
+  2. Enter 410927 and tap تأكيد.
 
-  CONTRACTOR / COMPANY account ("مقاول")
-    Country code: +20 (Egypt)   Number: 1555767011
-    Full number:  +201555767011
+Both accounts sign in through the ordinary, fully authenticated path — verified against the production server. Nothing is read-only and nothing is stubbed. (The previously reviewed build let the demo account skip verification, which also skipped the call that mints its server session, so every write was silently refused. That is fixed.)
 
-  CUSTOMER account ("عميل")
-    Country code: +20 (Egypt)   Number: 1555767012
-    Full number:  +201555767012
+WITHOUT ANY ACCOUNT — tap الدخول كزائر (Continue as guest) on the first screen:
+  * احسب, centre of the bottom bar: the build-cost estimator. Enter an area (e.g. 200 m²), floors, stage and city; it returns a cost range in riyals and recomputes live as inputs change. On-device arithmetic — works in airplane mode.
+  * الخدمات: the marketplace — hundreds of live listings of materials, equipment and services, with photos, prices, search and city/trade filters.
+  * Open any contractor: portfolio photos of finished work, trades, city, availability, rating, customer reviews.
+  * معرض الأفكار: tap any photo to reach the contractor behind it; the bookmark saves it into a دفتر أفكار (idea book) a guest can build and keep.
 
-  1. Launch the app. The first screen is the sign-in screen: a country-code
-     picker and one phone field. No role is chosen here — the role comes from
-     the account.
-  2. Tap the country-code picker on the right of the field and choose
-     مصر +20 (Egypt). Then type 1555767011 (or 1555767012) into the phone
-     field. Pasting the full number with its +20 also works.
-  3. Tap تسجيل الدخول (Sign in).
-  4. On the next screen, type 410927 into the code field and tap تأكيد
-     (Confirm).
+THE CORE LOOP, using the two accounts against each other:
+  * as CUSTOMER, publish a project request — trades, city, budget, site photos;
+  * as CONTRACTOR, open that request and send a priced quote with a delivery estimate;
+  * back on the customer account the quote has arrived with a push notification; compare quotes side by side and accept one;
+  * chat one-to-one with photo attachments; once the job is done, the customer leaves a multi-criteria review that changes the contractor's rating.
+Also behind sign-in: listing materials for sale, publishing portfolio work into the gallery, sending a whole idea book as a project request, and identity verification (توثيق الحساب), approved in-app by a moderator.
 
-  You are now fully signed in, with a real authenticated session. Every
-  feature is available: nothing is read-only and nothing is stubbed.
+MODERATION (Guideline 1.2):
+  * Obscene text is refused at the point of posting in every public field and in chat: "تعذر النشر: النص يحتوي على كلمات غير لائقة".
+  * Report and block: the ⋮ menu on any contractor profile, chat, listing, project request or gallery photo. A block hides that account everywhere — feeds, gallery, search, notifications, conversations. Reports are reviewed within 24 hours; this commitment is shown inside the report form.
+  * Blocked accounts are managed under حسابي → الحسابات المحظورة. The EULA must be accepted before an account is created.
 
-If a previous submission was reviewed and sign-in did not work, that is fixed
-in this build and the cause is worth stating plainly. The old build let the
-review account skip the verification step, and skipping that step also skipped
-the call that issues the account's server-side session. The reviewer reached
-the home screen but had no identity behind it, so every action that writes —
-posting, applying, messaging, editing the profile — was refused by the database,
-and the app signed itself out on the next launch. Both demo accounts now sign in
-through the ordinary, fully authenticated path.
+THE ONE EXTERNAL LINK (3.1.1 / 3.1.5): the دفع العمولة panel pays Mokawlon's 1% commission on completed physical construction work or goods — a marketplace fee handled outside IAP as Guideline 3.1.5(a) requires. Nothing in the app sells digital content or unlockable features.
 
-WHICH ACCOUNT SHOWS WHAT
-
-  The app has exactly two account types and a demo account is provided for
-  each, because they see genuinely different apps.
-
-  CONTRACTOR (+201555767011) — the account is السعيد أشرف, based in الرياض,
-  with a photo and a completed profile. Signed in as this account you can:
-    * browse incoming project requests from customers and filter them;
-    * open a request and submit a priced quote with a delivery estimate;
-    * publish a portfolio project with photographs, which then appears in
-      معرض الأفكار (the idea gallery) for everyone;
-    * list construction materials for sale in the goods marketplace;
-    * chat with a customer, including sending photos;
-    * request identity verification (توثيق الحساب) and see its status;
-    * mark yourself unavailable when your yard is full.
-
-  CUSTOMER (+201555767012) — a customer account in الرياض. Signed in as this
-  account you can:
-    * publish a project request, choosing the trades it needs, the city, the
-      budget and photographs of the site;
-    * receive and compare the quotes contractors submit against it, side by
-      side, and accept one;
-    * browse and search the contractor directory, filter by city and trade,
-      and read reviews;
-    * chat with a contractor;
-    * save photographs from معرض الأفكار into a دفتر أفكار (idea book), and
-      send a whole idea book as a project request carrying its photos as
-      references;
-    * leave a multi-criteria review on a contractor once a job is done.
-
-  The two accounts can be used against each other, which is the fastest way to
-  see the core loop end to end: sign in as the customer on one device or run,
-  publish a project request, then sign in as the contractor and quote it. The
-  quote arrives back in the customer's account with a push notification.
-
-  Guest browsing is also available, without any account, via الدخول كزائر
-  (Continue as guest) on the sign-in screen.
-
-ON MINIMUM FUNCTIONALITY (Guideline 4.2.2)
-
-  Mokawlon is a two-sided construction marketplace with an on-device cost
-  estimator. It is not a brochure for a website: there is no site where a
-  customer can post a project, no site where a contractor can price one, and no
-  site where the two can message each other. The transaction exists only here.
-
-  A SIXTY-SECOND WALKTHROUGH THAT NEEDS NO ACCOUNT
-
-  Please try this before anything else. Every step below works on a fresh
-  install with no sign-in at all, so none of it depends on the demo accounts.
-
-    1. Launch the app and tap الدخول كزائر (Continue as guest) on the first
-       screen.
-
-    2. Tap احسب in the centre of the bottom bar — the build-cost estimator.
-       (It is also reachable at حسابي → حاسبة تكلفة البناء.) Enter a project
-       area, for example 200 square metres, then set the number of floors, the
-       construction stage and the city. It returns a cost range in Saudi
-       riyals and recomputes live as you change any input: add a floor and the
-       figure rises, change the city from الرياض to مكة and it rises again.
-
-       This is arithmetic running on the device — no network call, no server,
-       no web page. It works in airplane mode.
-
-    3. Tap الخدمات in the bottom bar. This is the marketplace: several hundred
-       live listings of construction materials, equipment and contractor
-       services, each with photographs, prices and a city. Search and the city
-       and trade filters at the top all work as a guest.
-
-    4. Open any contractor from that grid. Their profile carries a portfolio of
-       photographs of finished work, their trades, their city, their
-       availability, their rating, and the ⋮ menu in the top right that reports
-       or blocks them.
-
-    5. Back on the home screen, scroll to معرض الأفكار and open a photograph.
-       The bookmark saves it into a دفتر أفكار (idea book) — a collection a
-       guest can build and keep.
-
-  WHAT THE TWO DEMO ACCOUNTS ADD
-
-  The walkthrough above is browsing plus one tool. The transactional half of
-  the app needs an identity, and the two demo accounts at the top of these
-  notes reach all of it. The fastest way to see the loop end to end is to use
-  them against each other:
-
-    * signed in as the CUSTOMER (+201555767012), publish a project request —
-      trades, city, budget, description, photographs of the site;
-    * signed in as the CONTRACTOR (+201555767011), find that request, and send
-      a priced quote with a delivery estimate;
-    * back on the customer account, the quote has arrived with a push
-      notification. Compare the quotes side by side and accept one;
-    * either account can then open a one-to-one chat, with photo attachments;
-    * once the job is marked done, the customer leaves a multi-criteria review
-      that changes the contractor's rating in the directory.
-
-  Also behind sign-in: publishing a listing to the goods marketplace,
-  publishing a portfolio project into معرض الأفكار, turning a whole idea book
-  into a project request that carries its photographs as references, and
-  requesting identity verification (توثيق الحساب), which a moderator approves
-  or rejects inside the app.
-
-  WHAT WAS WRONG WITH THE BUILD YOU REVIEWED, AND WHAT WE CHANGED
-
-  We went looking for what a reviewer would actually have been able to *do* in
-  the previous build, and we found it. We are not disputing the rejection: the
-  app behaved close to the way it was described, and we have changed the app
-  rather than only arguing about it.
-
-  1. A visitor without an account could barely open anything.
-
-     Every contractor card in the app — the ranked row on the home screen, the
-     directory, the contractor behind a photograph in معرض الأفكار — and every
-     project request answered a tap with a toast reading "الرجاء تسجيل الدخول
-     للوصول إلى هذه الصفحة", and went nowhere. A goods listing was the only
-     thing in the entire app a visitor could open. A reviewer browsing without
-     an account therefore met a wall on four of the five sections of the home
-     screen, one after another. "Limited or no user-facing interactive
-     features" is a fair description of that experience.
-
-     The gate was protecting nothing. Our database rules publish contractor
-     profiles and project requests to everyone, and the profile screen was
-     already written to hide its owner-only controls from a visitor — it was a
-     sign-up prompt in the wrong place. It is gone. A visitor can now open any
-     contractor profile and read the portfolio, trades, city, availability,
-     rating and reviews, and can open any project request. Sign-in is asked for
-     where it earns something — reaching a phone number, posting, quoting,
-     messaging, reviewing — and not at the door.
-
-  2. The most prominent control in the app sold advertising.
-
-     The centre destination of the bottom bar — the round, filled button that
-     reads as the main action of an app — was أعلن, a composer for buying a
-     sponsored placement, and for a visitor it did nothing at all except ask
-     them to sign in. So the most prominent control in the app sold advertising
-     space, and to a visitor it was not even a control. We can see how that
-     reads.
-
-     In this build the centre of the bottom bar is the account's own primary
-     action. For a visitor it is احسب — the build-cost estimator, step 2 of the
-     walkthrough above, which is a working tool rather than a sign-in prompt.
-     For a customer it is اطلب — post a project request. Only a contractor, who
-     is the one party that does buy placements, still sees أعلن.
-
-  Between them, those two changes are the difference between an app a visitor
-  can only scroll and one they can use. Nothing else about the app changed:
-  every feature listed below was already there, and was already reachable by a
-  signed-in account. What was missing was any way for someone without an
-  account to reach or operate any of it.
-
-  Sponsored listings do appear on the home screen, labelled as sponsored. They
-  are one strip on one tab — ten of them in the entire database: a minor
-  revenue line that keeps the marketplace free for the customers posting jobs,
-  not the substance of the app. Everything in the walkthrough above, and the
-  whole transaction described below it, is reachable without ever tapping one.
-
-  THE ONE EXTERNAL LINK
-
-  The "دفع العمولة" panel is the only place the app sends a user out to the
-  web, and it is covered separately under Guideline 3.1.1 / 3.1.5 below.
-  Nothing else in the app is a link to a web page.
-
-  IF THE PREVIOUS REVIEW COULD NOT SIGN IN
-
-  One earlier rejection had a different cause, now fixed, and it is worth
-  stating because it produces exactly the same symptom. The build reviewed on
-  2 September 2026 let the review account skip the verification step, and
-  skipping that step also skipped the call that issues the account's
-  server-side session. The reviewer reached the home screen with no identity
-  behind it, so posting, quoting, messaging and editing the profile were all
-  refused by the database, silently. Browsing was all that worked — which is
-  precisely what an app with no functionality looks like.
-
-  Both demo accounts now sign in through the ordinary, fully authenticated
-  path. This was verified against the production server on 3 September 2026:
-  the fixed code returns a real session token. Nothing in the app is read-only
-  and nothing is stubbed.
-
-THE IDEA GALLERY (معرض الأفكار)
-
-  The green banner at the top of the الخدمات tab, and the first section of the
-  home screen, open a gallery of photographs of finished work published by
-  contractors. Tap any photo for the contractor behind it; the bookmark saves
-  it into a دفتر أفكار (idea book), and a book can be sent as a project request
-  carrying its photos as references. Browsing and saving both work without an
-  account, so no sign-in is needed to see this.
-
-WHERE TO FIND THE MODERATION FEATURES (Guideline 1.2)
-
-  - Filtering: obscene text is refused at the point of posting, in every field
-    that becomes public — project requests, product listings, portfolio
-    projects (which are what the idea gallery shows), the display name, the
-    profile bio, and chat messages. To see it,
-    type an obscenity into any of those and submit: the post is refused with
-    "تعذر النشر: النص يحتوي على كلمات غير لائقة".
-  - Report / block: the ⋮ button in the top-right of any contractor profile
-    ("ملف المقاول"), any chat conversation, any product listing, any project
-    request, and any photo opened from معرض الأفكار. It offers
-    "الإبلاغ عن..." (report) and "حظر هذا الحساب" (block). Reporting a gallery
-    photo files it as "صورة عمل" rather than as an account, so a photo can be
-    reported without accusing the whole profile.
-  - Blocking is enforced everywhere, not just on the screen it was used from:
-    the blocked account disappears from the browse and goods feeds, from the
-    idea gallery, from search results, from notifications, and from the
-    conversation list, and the server stops sending their push notifications.
-  - Reports are reviewed within 24 hours; offending content is removed and the
-    responsible account is suspended. This commitment is shown to the user
-    inside the report form itself.
-  - Blocked accounts are managed under حسابي (Profile) → "الحسابات المحظورة",
-    where any block can be undone.
-  - The usage agreement (EULA) must be accepted with a checkbox before an
-    account can be created; its full text is shown in-app on the sign-up screen.
-
-THE COMMISSION LINK ON THE HOME SCREEN (Guideline 3.1.1 / 3.1.5)
-
-  The "دفع العمولة" panel calculates Mokawlon's 1% commission on a completed
-  construction job or material sale and links to an external page to pay it.
-  This is not a purchase of digital content and is not subject to in-app
-  purchase: the commission is a marketplace fee on physical construction work
-  and goods delivered in the real world, which Guideline 3.1.5(a) requires be
-  handled by a method other than IAP. Nothing anywhere in the app sells digital
-  content, subscriptions, or unlockable features.
-
-ACCOUNT DELETION (Guideline 5.1.1(v))
-
-  حسابي (Profile) → "حذف الحساب" → confirm. No support contact is required.
-  This deletes the account document and all of its data.
-
+ACCOUNT DELETION (5.1.1(v)): حسابي → حذف الحساب → confirm. No support contact required; the account and its data are deleted.
 ```
 
 ## 2. App Review Information → Contact
