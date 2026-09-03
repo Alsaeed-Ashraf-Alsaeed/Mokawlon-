@@ -14,6 +14,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/project.dart';
+import 'package:real_state/logic/users_cubit/goods_dedupe.dart';
 
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
@@ -119,6 +120,10 @@ class UsersCubit extends Cubit<UserStates> {
   final Map<String, Completer<void>> _inFlight = <String, Completer<void>>{};
 
   String? _goodsKey;
+
+  /// Keeps reposts out of [goods] as it paginates. See [GoodsDedupe].
+  final GoodsDedupe _goodsSeen = GoodsDedupe();
+
   String? _workersKey;
   static const String _ratingsKey = 'workersByRating';
   static const String _askedServicesKey = 'askedServices';
@@ -227,7 +232,10 @@ class UsersCubit extends Cubit<UserStates> {
       return;
     }
 
-    if (wantsFirstPage) goods = [];
+    if (wantsFirstPage) {
+      goods = [];
+      _goodsSeen.clear();
+    }
     _goodsKey = key;
 
     await _runGuarded('goods', () async {
@@ -238,8 +246,11 @@ class UsersCubit extends Cubit<UserStates> {
           reset: wantsFirstPage,
         );
 
-        goods.addAll(page.docs.map((e) => GoodModel.fromJson(e.data() as Map)).where(
-            (GoodModel good) => !BlockedUsers.instance.contains(good.phone)));
+        goods.addAll(page.docs
+            .map((e) => GoodModel.fromJson(e.data() as Map))
+            .where((GoodModel good) =>
+                !BlockedUsers.instance.contains(good.phone) &&
+                _goodsSeen.admit(good)));
         _markLoaded(key, completed: page.exhausted);
         emit(UserGoodsStates(goods: goods, completed: page.exhausted));
       } catch (e, s) {

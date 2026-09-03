@@ -10,6 +10,7 @@ import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/browse_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
+import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -216,12 +217,14 @@ class _HomePageState extends State<HomePage>
       ...content.take(middle),
       _HomeTab(
         id: _TabId.publish,
-        label: 'أعلن',
-        icon: Icons.campaign_outlined,
-        selectedIcon: Icons.campaign,
+        // Not a fixed label any more: the centre of the bar carries whichever
+        // action this account actually came to perform. See [publishLabel].
+        label: publishLabel,
+        icon: publishIcon,
+        selectedIcon: publishIcon,
         // No builder: this destination is a button, not a page. See
         // [selectTab] and the null branch of the IndexedStack below.
-        onSelected: openPublishAd,
+        onSelected: openPrimaryAction,
       ),
       ...content.skip(middle),
     ];
@@ -240,6 +243,80 @@ class _HomePageState extends State<HomePage>
   }
 
   int get profileTabIndex => indexOf(_TabId.profile);
+
+  // ==========================================================================
+  // The middle of the bar
+  //
+  // It used to be "أعلن" for everybody: the centre destination of the bottom
+  // bar, drawn as a filled circle so it reads as *the* action of the app,
+  // opened the paid sponsored-ad composer — and for a guest it opened nothing
+  // at all, only a toast asking them to sign in.
+  //
+  // That is what a store reviewer met. Without an account the bar offered
+  // الرئيسية (carousels), **أعلن** (dead), الخدمات (a grid of listings) and
+  // حسابي (a sign-in prompt), over a feed that opened on a sponsored strip. An
+  // app whose most prominent control sells advertising space, and whose every
+  // other surface is a list of other people's postings, is the literal shape of
+  // Guideline 4.2.2 — "apps that are primarily marketing materials or
+  // advertisements are not appropriate for the App Store".
+  //
+  // The honest fix is not to hide the ad composer but to stop it standing for
+  // the app. Each kind of account has a primary *action*, and none of them is
+  // "buy an ad":
+  //
+  //   * a guest has not told us who they are, so the action is the one thing
+  //     that needs no account and no network — the build-cost estimator;
+  //   * a customer's action is to post the job they came here to get done;
+  //   * a contractor's is to publish, which is what the composer already is.
+  //
+  // Contractors therefore keep exactly the destination they had. Nobody loses
+  // the composer: it also lives on حسابي → إعلاناتي for every signed-in
+  // account.
+  // ==========================================================================
+
+  /// The label under the centre destination.
+  String get publishLabel {
+    if (isGuestUser) return 'احسب';
+    return isCustomer ? 'اطلب' : 'أعلن';
+  }
+
+  /// The centre destination's glyph. Filled by [_ActionIcon] either way.
+  IconData get publishIcon {
+    if (isGuestUser) return Icons.calculate_outlined;
+    return isCustomer ? Icons.post_add : Icons.campaign_outlined;
+  }
+
+  /// Runs the centre destination.
+  void openPrimaryAction() {
+    if (isGuestUser) {
+      openCostEstimator();
+      return;
+    }
+    if (isCustomer) {
+      openRequestService();
+      return;
+    }
+    openPublishAd();
+  }
+
+  /// The build-cost estimator, pushed over whatever tab is showing.
+  ///
+  /// No cubit and no `BlocProvider`, because [CostEstimatorPage] reads nothing
+  /// from Firestore — it is pure arithmetic on the device. That is the point of
+  /// putting it in a guest's hands: it works on a cold start, with no account
+  /// and no signal, which no amount of browsing does.
+  ///
+  /// `onRequestQuote` is deliberately left null here. The hand-off from an
+  /// estimate into a priced request needs the sheet that حسابي owns, and a
+  /// guest has nothing to post it as; the estimator's own screen is the whole
+  /// of what this destination promises.
+  void openCostEstimator() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => const CostEstimatorPage(),
+      ),
+    );
+  }
 
   /// Opens the sponsored-ad composer.
   ///
