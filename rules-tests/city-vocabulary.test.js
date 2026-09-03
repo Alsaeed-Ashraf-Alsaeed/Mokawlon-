@@ -136,6 +136,17 @@ test('a request location is checked on update, not only on create', async () => 
     asOwner().doc(REQUEST_PATH).update({ location: 'x'.repeat(61) }));
 });
 
+test('a counter still moves on a request already stored under the sentinel', async () => {
+  // `BumpRequestViews` on the website updates `views` on every request page
+  // view, and the rule prefix it passes through now includes locationOk(). A
+  // request inherited from one of the 439 accounts carries the sentinel, so
+  // without the grandfathering branch every page view of it would 403 — the
+  // read-only visitor path, broken by a write rule about a field they never
+  // touched.
+  await seed(REQUEST_PATH, request({ location: SENTINEL, views: 1 }));
+  await assertSucceeds(asOwner().doc(REQUEST_PATH).update({ views: 2 }));
+});
+
 test('a marketplace listing cannot be filed under the sentinel', async () => {
   await assertSucceeds(
     asOwner().doc(GOOD_PATH).set({ name: 'حديد', price: '100', location: 'جدة' }));

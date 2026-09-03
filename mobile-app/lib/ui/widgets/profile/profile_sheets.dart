@@ -16,6 +16,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
@@ -510,6 +511,43 @@ class _RequestDraftStore {
   }
 }
 
+/// Makes sure the account has a real city before a document inherits it.
+///
+/// Neither the request sheet nor the goods sheet asks for a city: both copy
+/// `user.location`, on the reasoning that the write side and the filter side
+/// can then only agree. That holds right up until the account's own city is
+/// not a real place — the 'الكل' sentinel (439 accounts hold it), or nothing at
+/// all — at which point the copy is a value `firestore.rules` refuses, and the
+/// publish dies on a permission error with no field on screen to fix and no
+/// message saying what went wrong.
+///
+/// So ask, once, at the only moment it matters, and write the answer back to
+/// the account: the next publish inherits a real city and never sees this. It
+/// also repairs the account itself, which is the actual defect — the copy was
+/// only where it surfaced.
+///
+/// Returns the city to file the document under, or `null` if the person
+/// dismissed the picker, in which case the caller must abandon the publish
+/// rather than fall back to something unmatchable.
+Future<String?> _ensureCity(
+  BuildContext context, {
+  required UserModel user,
+  required UsersCubit cubit,
+}) async {
+  final String current = user.location.trim();
+  if (AllCities.isPlace(current)) return current;
+
+  final String? picked = await showCityPicker(context);
+  if (picked == null || !context.mounted) return null;
+
+  await cubit.updateLocationFromCubit(
+    location: picked,
+    phone: user.phone,
+    context: context,
+  );
+  return picked;
+}
+
 class _AskServiceSheet extends StatefulWidget {
   const _AskServiceSheet({
     required this.cubit,
@@ -793,6 +831,16 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       if (proceed != true || !mounted) return;
     }
 
+    // Before the spinner: the picker is a sheet of its own, and opening it from
+    // under a busy state leaves the form disabled behind it.
+    final String? city =
+        await _ensureCity(context, user: widget.user, cubit: widget.cubit);
+    if (!mounted) return;
+    if (city == null) {
+      setState(() => error = 'اختر مدينتك قبل نشر الطلب');
+      return;
+    }
+
     setState(() {
       busy = true;
       error = null;
@@ -803,7 +851,7 @@ class _AskServiceSheetState extends State<_AskServiceSheet> {
       customerImageUrl: widget.user.imageUrl,
       customerPhone: widget.user.phone,
       serviceDetails: details,
-      location: widget.user.location,
+      location: city,
       date: DateTime.now().toString(),
       services: services,
       budgetMin: budgetMin,
@@ -1199,6 +1247,15 @@ class _AddGoodSheetState extends State<_AddGoodSheet> {
       return;
     }
 
+    // See the request sheet: asked before the busy state, for the same reason.
+    final String? city =
+        await _ensureCity(context, user: widget.user, cubit: widget.cubit);
+    if (!mounted) return;
+    if (city == null) {
+      setState(() => error = 'اختر مدينتك قبل نشر السلعة');
+      return;
+    }
+
     setState(() {
       busy = true;
       error = null;
@@ -1206,7 +1263,7 @@ class _AddGoodSheetState extends State<_AddGoodSheet> {
 
     final GoodModel goodModel = GoodModel(
       wasLargeEquipment: wasLargeEquipment,
-      location: widget.user.location,
+      location: city,
       name: nameController.text.trim(),
       date: DateTime.now().toString(),
       phone: widget.user.phone,
