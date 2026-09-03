@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";

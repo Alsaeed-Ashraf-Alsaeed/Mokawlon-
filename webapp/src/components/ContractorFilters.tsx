@@ -1,9 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useEffect, useTransition } from "react";
 import { PLACES } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
+import { Spinner } from "@/components/Busy";
+import { beginNav, endNav } from "@/lib/navProgress";
 
 /**
  * City and trade filters for the directory.
@@ -37,6 +39,14 @@ export function ContractorFilters({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+
+  // Same reasoning as FilterSelect: a filter change is a navigation and
+  // belongs in the page-level progress bar.
+  useEffect(() => {
+    if (!pending) return;
+    beginNav();
+    return endNav;
+  }, [pending]);
 
   /** Takes the whole next pair, never a patch. `next.service ?? service` reads
    *  naturally and is wrong: clearing a filter passes `undefined`, and `??`
@@ -106,10 +116,7 @@ export function ContractorFilters({
           </button>
           {pending && (
             <span className="flex items-center gap-1.5 text-sm text-ink-faint">
-              <span
-                aria-hidden="true"
-                className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
-              />
+              <Spinner className="size-3" />
               جارٍ التحديث…
             </span>
           )}

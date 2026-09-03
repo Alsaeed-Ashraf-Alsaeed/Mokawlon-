@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
 import { galleryPhotos, contractorPhotos } from "@/lib/data/ideas";
 import { photoUrlFromId } from "@/lib/models/idea";

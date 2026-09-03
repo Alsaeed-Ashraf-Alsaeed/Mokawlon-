@@ -10,8 +10,10 @@ import {
   propertyFromJson,
   typeLabel,
 } from "@/lib/models/property";
+import { placeTagsFor, regionOf } from "@/lib/cities";
 import {
   COMMON_FIELDS,
+  PROPERTY_GROUPS,
   MAX_PROPERTY_IMAGES,
   MAX_SPEC_ENTRIES,
   MIN_PROPERTY_IMAGES,
@@ -146,6 +148,44 @@ describe("mapsHref", () => {
     );
     const noPin = propertyFromJson(raw(), "p");
     expect(mapsHref(noPin, "")).toBe("");
+  });
+});
+
+describe("placeTags — the region filter", () => {
+  it("a city carries itself and its region; a region carries only itself", () => {
+    expect(placeTagsFor("الدرعية")).toEqual(["الدرعية", "الرياض"]);
+    // One-way on purpose: widening the other direction would make every city
+    // filter return its whole region.
+    expect(placeTagsFor("الرياض")).toEqual(["الرياض"]);
+  });
+
+  it("folds a variant spelling to the canonical city first", () => {
+    // جده is stored by real accounts; it must tag as جدة and reach مكـة المكرمة.
+    expect(placeTagsFor("جده")).toEqual(["جدة", "مكـة المكرمة"]);
+  });
+
+  it("returns nothing for the sentinel or a blank", () => {
+    expect(placeTagsFor("الكل")).toEqual([]);
+    expect(placeTagsFor("")).toEqual([]);
+    expect(placeTagsFor(null)).toEqual([]);
+  });
+
+  it("regionOf agrees with the Dart implementation's contract", () => {
+    expect(regionOf("أبها")).toBe("عسير");
+    expect(regionOf("عسير")).toBe("عسير");
+    expect(regionOf("مدينة غير مدرجة")).toBe("");
+  });
+
+  it("the place clause and a whole type group fit Firestore's ceiling", () => {
+    // array-contains is one value, not a disjunction, so the product is just
+    // the widest group's key count — the reason the board can filter by
+    // region and by group at the same time at all.
+    const widest = Math.max(
+      ...PROPERTY_GROUPS.map(
+        (g) => PROPERTY_TYPES.filter((t) => t.group === g.key).length,
+      ),
+    );
+    expect(1 * widest).toBeLessThanOrEqual(30);
   });
 });
 

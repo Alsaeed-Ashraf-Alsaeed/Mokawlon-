@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { Suspense } from "react";
 import { listPropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
@@ -61,7 +61,7 @@ export default async function PropertiesPage({
 
   const { properties, nextCursor } = await listPropertiesCached({
     offerGroup,
-    city: city ?? undefined,
+    place: city ?? undefined,
     type: typeParamToKey(type),
     cursor: after ?? null,
   });

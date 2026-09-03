@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { requestOtp, verifyOtp } from "@/lib/auth/otp";
@@ -12,6 +12,7 @@ import { PLACES } from "@/lib/cities";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { BusyLabel } from "@/components/Busy";
 
 type Kind = "customer" | "contractor";
 
@@ -204,7 +205,7 @@ export function SignupForm() {
           disabled={busy}
           className="rounded-card bg-accent px-4 py-3 font-semibold text-white disabled:opacity-60"
         >
-          {busy ? "..." : "إنشاء الحساب"}
+          <BusyLabel busy={busy} busyText="جارٍ الإنشاء…">إنشاء الحساب</BusyLabel>
         </button>
         <button type="button" onClick={() => setStage("form")} className="text-sm text-accent">
           رجوع
@@ -401,7 +402,7 @@ export function SignupForm() {
         disabled={busy}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
-        {busy ? "..." : "إنشاء حساب"}
+        <BusyLabel busy={busy} busyText="جارٍ الإنشاء…">إنشاء حساب</BusyLabel>
       </button>
     </form>
   );

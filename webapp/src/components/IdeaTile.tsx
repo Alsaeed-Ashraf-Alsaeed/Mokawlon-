@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import type { IdeaPhoto } from "@/lib/models/idea";
 import { safeImageUrl } from "@/lib/safe";
@@ -7,7 +7,7 @@ import { VerifiedBadge } from "@/components/ContractorCard";
 export function IdeaTile({ photo, index = 0 }: { photo: IdeaPhoto; index?: number }) {
   return (
     <li className="rise-in" style={{ "--i": index % 6 } as React.CSSProperties}>
-      <Link
+      <CardLink
         href={`/ideas/${photo.id}`}
         className="group block overflow-hidden rounded-card border border-card-edge bg-card"
       >
@@ -27,7 +27,7 @@ export function IdeaTile({ photo, index = 0 }: { photo: IdeaPhoto; index?: numbe
             {photo.contractorVerified && <VerifiedBadge />}
           </p>
         </div>
-      </Link>
+      </CardLink>
     </li>
   );
 }

@@ -9,7 +9,7 @@ import { agoLabel } from "@/lib/models/time";
 import { AD_KIND_LABEL, isLive } from "@/lib/models/sponsoredAd";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 
 export const revalidate = 900;
 

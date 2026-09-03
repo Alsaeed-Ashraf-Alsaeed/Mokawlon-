@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useLinkStatus } from "next/link";
 import { useEffect } from "react";
 import { beginNav, endNav } from "@/lib/navProgress";
+import { Spinner } from "@/components/Busy";
 
 /**
  * Reports the pending state of the link it sits inside.
@@ -27,10 +28,7 @@ function PendingBeacon({ spinner }: { spinner: boolean }) {
   return (
     <span data-pending="" className="contents">
       {spinner && (
-        <span
-          aria-hidden="true"
-          className="ms-1.5 inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent align-[-1px] opacity-70"
-        />
+        <Spinner className="ms-1.5 size-3 align-[-1px] opacity-70" />
       )}
       <span className="sr-only">جارٍ التحميل…</span>
     </span>
@@ -62,3 +60,4 @@ export function AppLink({
     </Link>
   );
 }
+

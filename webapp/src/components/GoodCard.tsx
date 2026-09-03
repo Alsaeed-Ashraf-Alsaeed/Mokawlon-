@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import { goodSlug, numericPrice, type GoodModel } from "@/lib/models/good";
 import { safeImageUrl } from "@/lib/safe";
@@ -20,7 +20,7 @@ export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number 
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      <Link
+      <CardLink
         href={`/marketplace/${goodSlug(good)}`}
         className="card flex h-full gap-3 p-3 transition-shadow duration-fast hover:shadow-md"
       >
@@ -58,7 +58,7 @@ export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number 
             </span>
           )}
         </div>
-      </Link>
+      </CardLink>
     </li>
   );
 }

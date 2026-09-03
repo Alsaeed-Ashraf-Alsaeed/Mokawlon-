@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { anyRated, listContractorsCached } from "@/lib/data/contractors";
 import { ContractorCard } from "@/components/ContractorCard";
 import { ContractorFilters } from "@/components/ContractorFilters";

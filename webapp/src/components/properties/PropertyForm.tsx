@@ -38,7 +38,7 @@ import {
   type AdvertiserRole,
   type Property,
 } from "@/lib/models/property";
-import { PLACES } from "@/lib/cities";
+import { PLACES, placeTagsFor, regionOf } from "@/lib/cities";
 import { ImagePicker } from "@/components/ImagePicker";
 import { riyadhStamp } from "@/lib/models/askedService";
 
@@ -210,8 +210,11 @@ export function PropertyForm({
         propertyType: typeKey,
         offerType: offer,
         offerGroup: offerMeta?.group ?? "sale",
-        region: existing?.region ?? "",
+        // Both derived from the city, so a listing cannot claim a region its
+        // city is not in; `firestore.rules` pins `city in placeTags`.
+        region: regionOf(city),
         city,
+        placeTags: placeTagsFor(city),
         district: district.trim(),
         locationUrl: locationUrl.trim(),
         nationalAddress: "",

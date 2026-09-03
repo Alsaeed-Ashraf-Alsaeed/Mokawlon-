@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { TRADES } from "@/lib/generated/services";
 import { TradeIcon } from "@/components/TradeIcon";
 import { Reveal } from "@/components/motion/Reveal";

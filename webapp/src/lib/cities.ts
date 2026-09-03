@@ -238,6 +238,35 @@ export const isRegion = (value: string): boolean =>
   Object.prototype.hasOwnProperty.call(REGIONS, value.trim());
 
 /**
+ * The region a place belongs to: itself when it is a region, its containing
+ * region when it is a city, and `""` when neither. Mirrors
+ * `AllCities.regionOf` in `mobile-app/lib/data.dart`.
+ */
+export function regionOf(value: string | null | undefined): string {
+  const place = canonicalCity(value);
+  if (!place || place === ALL_CITIES_SENTINEL) return "";
+  if (isRegion(place)) return place;
+  for (const [region, cities] of Object.entries(REGIONS)) {
+    if (cities.includes(place)) return region;
+  }
+  return "";
+}
+
+/**
+ * The place values a listing is filed under: its city, plus the region that
+ * city sits in. Written to `properties.placeTags` and matched with
+ * `array-contains`, which is what lets one indexed field answer both "in
+ * الدرعية" and "in الرياض" — see the note on `placeTags` in
+ * `mobile-app/lib/data/models/property_model.dart`.
+ */
+export function placeTagsFor(city: string | null | undefined): string[] {
+  const canonical = canonicalCity(city);
+  if (!canonical || canonical === ALL_CITIES_SENTINEL) return [];
+  const region = regionOf(canonical);
+  return region && region !== canonical ? [canonical, region] : [canonical];
+}
+
+/**
  * Every stored spelling a filter on `location` should match, folding both the
  * region expansion and the spelling variants.
  *

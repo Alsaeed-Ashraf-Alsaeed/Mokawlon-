@@ -65,6 +65,7 @@ const newProperty = (overrides = {}) => ({
   offerGroup: 'sale',
   region: 'منطقة الرياض',
   city: 'الرياض',
+  placeTags: ['الرياض'],
   district: 'النرجس',
   lat: 24.83,
   lng: 46.65,
@@ -211,6 +212,24 @@ test('the city is required and may not be the الكل sentinel', async () => {
     .set(newProperty({city: 'الكل'})));
   await assertFails(as(AUTHOR).doc('properties/p2')
     .set(newProperty({city: ''})));
+});
+
+test('a listing cannot file itself under a place its city is not', async () => {
+  // `placeTags` is what a region filter reads, so a listing that could tag
+  // itself anywhere would appear in every region in the Kingdom. Rules cannot
+  // compute regionOf, so they pin the half that matters: the city must be in
+  // the list, and the list is capped at two.
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({city: 'أبها', placeTags: ['الرياض', 'عسير']})));
+  await assertFails(as(AUTHOR).doc('properties/p2')
+    .set(newProperty({placeTags: []})));
+  await assertFails(as(AUTHOR).doc('properties/p3')
+    .set(newProperty({city: 'أبها', placeTags: ['أبها', 'عسير', 'الرياض']})));
+});
+
+test('a city plus its region is the shape that is allowed', async () => {
+  await assertSucceeds(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({city: 'الدرعية', placeTags: ['الدرعية', 'الرياض']})));
 });
 
 test('an oversized specs map is refused', async () => {

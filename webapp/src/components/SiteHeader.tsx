@@ -1,14 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { AccountMenu } from "@/components/auth/AccountMenu";
-import { AppLink } from "@/components/nav/AppLink";
+import { AppLink, AppLink as Link } from "@/components/nav/AppLink";
 import { useHydrated } from "@/lib/useHydrated";
 
 const NAV = [

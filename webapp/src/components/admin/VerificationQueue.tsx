@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { doc, updateDoc } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
 import { db, storage } from "@/lib/firebase/client";

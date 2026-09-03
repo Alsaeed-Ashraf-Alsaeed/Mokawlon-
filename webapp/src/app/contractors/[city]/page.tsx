@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound, permanentRedirect } from "next/navigation";
 import { listContractors } from "@/lib/data/contractors";
 import { cityCount, geoIndex, tradesInCity } from "@/lib/data/geoIndex";

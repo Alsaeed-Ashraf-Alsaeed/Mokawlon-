@@ -211,6 +211,61 @@ void main() {
     });
   });
 
+  group('placeTags — the region filter', () {
+    test('a city carries itself and the region it sits in', () {
+      final Property p =
+          Property.fromJson(raw(overrides: {'city': 'الدرعية'}), id: 'p');
+      // Filtering الرياض must reach Diriyah: they are the same place to the
+      // two people who mean it.
+      expect(p.placeTags, <String>['الدرعية', 'الرياض']);
+    });
+
+    test('a region carries only itself — the widening is ONE-WAY', () {
+      // The opposite direction would make every city filter return its whole
+      // region, which is the opposite complaint.
+      final Property p =
+          Property.fromJson(raw(overrides: {'city': 'الرياض'}), id: 'p');
+      expect(p.placeTags, <String>['الرياض']);
+    });
+
+    test('an unlisted or empty city degrades without throwing', () {
+      expect(
+          Property.fromJson(raw(overrides: {'city': 'مدينة غير مدرجة'}), id: 'p')
+              .placeTags,
+          <String>['مدينة غير مدرجة']);
+      expect(Property.fromJson(raw(overrides: {'city': ''}), id: 'p').placeTags,
+          isEmpty);
+    });
+
+    test('toJson writes placeTags and a region derived from the city', () {
+      final Map<String, dynamic> json =
+          Property.fromJson(raw(overrides: {'city': 'أبها'}), id: 'p').toJson();
+      expect(json['placeTags'], <String>['أبها', 'عسير']);
+      expect(json['region'], 'عسير');
+    });
+
+    test('a listing cannot file itself under a region it is not in', () {
+      // The document is written from `city` alone — a hostile `region` in the
+      // source data is discarded, and the rules pin `city in placeTags`.
+      final Map<String, dynamic> json = Property.fromJson(
+              raw(overrides: {'city': 'أبها', 'region': 'الرياض'}), id: 'p')
+          .toJson();
+      expect(json['region'], 'عسير');
+      expect(json['placeTags'], isNot(contains('الرياض')));
+    });
+
+    test('every region stays inside the array-contains + in ceiling', () {
+      // The place clause costs ONE combination (array-contains is a single
+      // value, not a disjunction) and the widest type group costs its key
+      // count. Firestore caps the product at 30; this is the assertion that
+      // speaks up the day a group grows instead of production erroring.
+      final int widestGroup = PropertyGroup.values
+          .map((PropertyGroup g) => typesInGroup(g).length)
+          .reduce((int a, int b) => a > b ? a : b);
+      expect(1 * widestGroup, lessThanOrEqualTo(30));
+    });
+  });
+
   group('derived values', () {
     test('price zero reads as على السوم', () {
       final Property p =

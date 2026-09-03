@@ -1133,6 +1133,16 @@ service cloud.firestore {
           && request.resource.data.city != 'الكل'
           && request.resource.data.district is string
           && request.resource.data.district.size() <= 60
+          // The place index: the city plus the region it sits in, so ONE
+          // `array-contains` answers both "in الدرعية" and "in الرياض". Rules
+          // cannot compute `regionOf`, so what is pinned here is the part
+          // that matters — the listing cannot be filed anywhere its own city
+          // is not — plus a ceiling of two, which stops a publisher tagging
+          // themselves into every region in the Kingdom.
+          && request.resource.data.placeTags is list
+          && request.resource.data.placeTags.size() >= 1
+          && request.resource.data.placeTags.size() <= 2
+          && request.resource.data.city in request.resource.data.placeTags
           && request.resource.data.locationUrl is string
           && request.resource.data.locationUrl.size() <= 500
           && request.resource.data.nationalAddress is string

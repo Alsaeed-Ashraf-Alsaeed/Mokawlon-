@@ -11,13 +11,15 @@ import "server-only";
  *
  * ## The query shape, mirrored from the app
  *
- * Equality filters only — `status` always, `offerGroup` always (the board's
- * primary tab), then optionally `city` and one type or a whole group's types
- * via `in` (≤13 keys, same composite index as the equality). Price/area
- * ranges and free text are narrowed AFTER the fetch, inside the page the
- * cursor walked — a range filter per facet is what would multiply
- * `firestore.indexes.json` past reason. Six composite indexes serve every
- * query below; adding a filter here means adding an index there first.
+ * `status` always, `offerGroup` always (the board's primary tab), then
+ * optionally a place and a type. The place is one `array-contains` over
+ * `placeTags` (the listing's city plus its region), which is what lets
+ * filtering عسير reach a listing filed under أبها — the `whereIn` region
+ * expansion the rest of the site uses would collide with the type `in` and
+ * blow Firestore's 30-combination ceiling. The type is one key or a whole
+ * group's keys via `in` (≤13). Price/area ranges and free text are narrowed
+ * AFTER the fetch, inside the page the cursor walked. Six composite indexes
+ * serve every query below; adding a filter means adding an index first.
  */
 import { adminDb } from "@/lib/firebase/admin";
 import {
@@ -29,6 +31,7 @@ import {
 } from "@/lib/models/property";
 import { typeSpec, PROPERTY_TYPES } from "@/lib/generated/propertySchema";
 import { asString } from "@/lib/models/parse";
+import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
 import { cachedListing } from "./cached";
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -68,7 +71,8 @@ export async function getProperty(id: string): Promise<Property | null> {
 
 export interface PropertiesOptions {
   offerGroup?: OfferGroup;
-  city?: string;
+  /** A city or a region — `placeTags` answers both. */
+  place?: string;
   /** A catalogue type key, or a `PropertyGroup` key for a whole group. */
   type?: string;
   cursor?: string | null;
@@ -97,7 +101,7 @@ function typeKeys(type: string | undefined): string[] {
 export async function listProperties(
   opts: PropertiesOptions = {},
 ): Promise<PropertiesPage> {
-  const { offerGroup = "sale", city, type, cursor, limit = PAGE_SIZE } = opts;
+  const { offerGroup = "sale", place, type, cursor, limit = PAGE_SIZE } = opts;
   if (!configured()) {
     return { properties: [], nextCursor: null, exhausted: true };
   }
@@ -105,7 +109,10 @@ export async function listProperties(
   let q = col()
     .where("status", "==", "approved")
     .where("offerGroup", "==", offerGroup);
-  if (city && city !== "الكل") q = q.where("city", "==", city);
+  const narrowed = canonicalCity(place);
+  if (narrowed && narrowed !== ALL_CITIES_SENTINEL) {
+    q = q.where("placeTags", "array-contains", narrowed);
+  }
   const keys = typeKeys(type);
   if (keys.length === 1) q = q.where("propertyType", "==", keys[0]);
   else if (keys.length > 1) q = q.where("propertyType", "in", keys.slice(0, 30));
@@ -167,7 +174,8 @@ export async function similarProperties(p: Property): Promise<Property[]> {
   const snap = await col()
     .where("status", "==", "approved")
     .where("offerGroup", "==", p.offerGroup)
-    .where("city", "==", p.city)
+    // The exact city, through the board's own index.
+    .where("placeTags", "array-contains", p.city)
     .where("propertyType", "==", p.propertyType)
     .orderBy("date", "desc")
     .limit(5)

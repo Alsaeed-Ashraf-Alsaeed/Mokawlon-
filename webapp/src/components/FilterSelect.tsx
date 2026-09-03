@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useEffect, useTransition } from "react";
+import { Spinner } from "@/components/Busy";
+import { beginNav, endNav } from "@/lib/navProgress";
 
 /**
  * One URL-backed filter dropdown.
@@ -33,6 +35,15 @@ export function FilterSelect({
   const [pending, startTransition] = useTransition();
   const current = search.get(param) ?? "";
 
+  // A filter change IS a navigation, so it belongs in the same progress bar a
+  // tapped link feeds. Without this the top of the page stayed still while a
+  // board re-queried, which is the moment it most needed to say something.
+  useEffect(() => {
+    if (!pending) return;
+    beginNav();
+    return endNav;
+  }, [pending]);
+
   function apply(value: string) {
     const p = new URLSearchParams(search);
     if (value) p.set(param, value);
@@ -43,7 +54,7 @@ export function FilterSelect({
   }
 
   return (
-    <label className="min-w-0 flex-1">
+    <label className="relative min-w-0 flex-1">
       <span className="sr-only">{label}</span>
       <select
         value={current}
@@ -58,6 +69,12 @@ export function FilterSelect({
           </option>
         ))}
       </select>
+      {pending && (
+        <span className="pointer-events-none absolute inset-y-0 start-2.5 flex items-center">
+          <Spinner className="size-3.5 text-accent" />
+          <span className="sr-only">جارٍ التحديث…</span>
+        </span>
+      )}
     </label>
   );
 }

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CardLink } from "@/components/nav/CardLink";
 import {
   budgetLabel,
   locationLabel,
@@ -30,7 +30,7 @@ export function RequestCard({
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      <Link
+      <CardLink
         href={`/requests/${requestSlug(request)}`}
         className="card block h-full p-4 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
       >
@@ -68,7 +68,7 @@ export function RequestCard({
             <span>· {request.images.length} صورة</span>
           )}
         </div>
-      </Link>
+      </CardLink>
     </li>
   );
 }

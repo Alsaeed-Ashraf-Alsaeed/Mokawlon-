@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { listGoodsCached } from "@/lib/data/goods";
 import { GoodCard } from "@/components/GoodCard";
 import { PLACES } from "@/lib/cities";

@@ -9,6 +9,7 @@ import { validateCity, validateName } from "@/lib/phone";
 import { completenessOf } from "@/lib/models/completeness";
 import { userFromJson, type UserModel } from "@/lib/models/user";
 import { Reveal } from "@/components/motion/Reveal";
+import { BusyLabel } from "@/components/Busy";
 
 /**
  * Editing your own profile.
@@ -243,7 +244,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
         disabled={busy}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
-        {busy ? "..." : "حفظ التغييرات"}
+        <BusyLabel busy={busy} busyText="جارٍ الحفظ…">حفظ التغييرات</BusyLabel>
       </button>
     </form>
   );

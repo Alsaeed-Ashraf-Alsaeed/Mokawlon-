@@ -219,3 +219,43 @@ body {
 .animate-route-progress {
   animation: route-progress 1.6s var(--ease-enter) forwards;
 }
+
+/* The page transition.
+   A shared-axis slide along the reading direction paired with a fade, which is
+   `pageTransition` in `src/lib/motion.ts` — the same vocabulary the Flutter
+   app's `AppPageRoute` uses, so a route change feels the same in both. The
+   travel is negative because the document is RTL: forward navigation brings
+   the new page in from the leading edge, which is the left one here.
+
+   CSS rather than `motion`, for the reason spelled out at the top of
+   `Reveal.tsx`: a keyframe animation runs on paint, needs no hydration and no
+   client bundle, and cannot leave a page invisible to a reader that never runs
+   our JavaScript. The only JS involved is the `key` that replays it.
+
+   `both` holds the first frame before the animation starts, so there is no
+   flash of the final position. Reduced motion is handled by the global rule
+   above, which collapses the duration — the page still changes, it simply does
+   not travel. */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--page-travel), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.page-enter {
+  --page-travel: -40px;
+  animation: page-enter var(--duration-slow) var(--ease-emphasized) both;
+}
+
+/* A tapped card holds still and dims while its page loads, rather than looking
+   ignored. Paired with `CardLink`, which paints the overlay and the marker. */
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 

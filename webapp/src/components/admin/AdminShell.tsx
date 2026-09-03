@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 
 /**
  * The "not a moderator" state — a real state, not an empty list.

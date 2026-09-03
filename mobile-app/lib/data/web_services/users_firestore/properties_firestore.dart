@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../data.dart';
 import '../../models/property_model.dart';
 import '../../properties/property_schema.dart';
 
@@ -51,15 +52,19 @@ class PropertiesPage {
 ///
 /// ## The board's query shape, and why it is exactly this
 ///
-/// The server answers equality filters only: `status` always, `offerGroup`
-/// always (the board's primary tab), then optionally `city` and either one
-/// `propertyType` or a whole group of them via `whereIn` (a group is ≤13
-/// types, and Firestore serves `in` from the same composite index as the
-/// equality). Price and area ranges, room counts and free text are filtered
-/// client-side inside the fetched page — a range filter per facet is what
-/// would multiply `firestore.indexes.json` past reason. Six composite indexes
-/// cover every shape this file issues; adding a filter here means adding an
-/// index there first.
+/// The server answers `status` always, `offerGroup` always (the board's
+/// primary tab), then optionally a place and a type. The place is matched
+/// with `array-contains` against [Property.placeTags] — one clause that
+/// answers both a city and a region; see that getter for why the `whereIn`
+/// region expansion the rest of the app uses cannot be reused here. The type
+/// is one key, or a whole group's keys via `whereIn` (≤13, served by the same
+/// composite index as the equality).
+///
+/// Price and area ranges, room counts and free text are filtered client-side
+/// inside the fetched page — a range filter per facet is what would multiply
+/// `firestore.indexes.json` past reason. Six composite indexes cover every
+/// shape this file issues; adding a filter here means adding an index there
+/// first.
 class PropertiesFirestore {
   PropertiesFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
@@ -94,16 +99,18 @@ class PropertiesFirestore {
   /// One page of the public board, newest first.
   ///
   /// [offerGroup] is required by the query design (see the class doc);
-  /// [city] and [propertyTypes] narrow further. [propertyTypes] carries either
-  /// one type key or one group's whole key list — never more than 13, well
-  /// inside Firestore's 30-value `whereIn` ceiling.
+  /// [place] and [propertyTypes] narrow further. [place] may be a city OR a
+  /// region — `array-contains` over `placeTags` answers both, so picking عسير
+  /// reaches a listing filed under أبها. [propertyTypes] carries one type key
+  /// or one group's whole key list — never more than 13, inside Firestore's
+  /// 30-combination ceiling alongside the place clause, which costs one.
   ///
   /// Liveness (`isLive`) is NOT filtered here: expiry and the licence clock
   /// cannot share a range slot with the `date` ordering, so callers over-fetch
   /// and drop, exactly as the sponsored strip does.
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,
-    String city = '',
+    String place = '',
     List<String> propertyTypes = const <String>[],
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
     int? limit,
@@ -111,8 +118,11 @@ class PropertiesFirestore {
     Query<Map<String, dynamic>> query = _properties
         .where('status', isEqualTo: PropertyStatus.approved.name)
         .where('offerGroup', isEqualTo: offerGroup.name);
-    if (city.trim().isNotEmpty && city != 'الكل') {
-      query = query.where('city', isEqualTo: city);
+    // `placeOrNull` is what turns the 'الكل' sentinel into "no clause" rather
+    // than a search for a city literally named الكل.
+    final String? narrowed = AllCities.placeOrNull(place);
+    if (narrowed != null) {
+      query = query.where('placeTags', arrayContains: narrowed);
     }
     if (propertyTypes.length == 1) {
       query = query.where('propertyType', isEqualTo: propertyTypes.first);
@@ -194,7 +204,9 @@ class PropertiesFirestore {
     final QuerySnapshot<Map<String, dynamic>> snapshot = await _properties
         .where('status', isEqualTo: PropertyStatus.approved.name)
         .where('offerGroup', isEqualTo: property.offerGroup.name)
-        .where('city', isEqualTo: property.city)
+        // The exact city, through the same index the board uses — a listing's
+        // own city is always the first of its `placeTags`.
+        .where('placeTags', arrayContains: property.city)
         .where('propertyType', isEqualTo: property.propertyType)
         .orderBy('date', descending: true)
         .limit(limit + 1)

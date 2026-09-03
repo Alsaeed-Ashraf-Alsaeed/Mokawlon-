@@ -1,3 +1,4 @@
+import '../../data.dart';
 import '../arabic_text.dart';
 import '../properties/property_schema.dart';
 import 'asked_service_model.dart' show AskedService;
@@ -197,9 +198,9 @@ class Property {
   /// How it is offered. [PropertyOfferType.group] gives the board tab.
   PropertyOfferType offerType;
 
-  /// Where it is. [city] comes from `AllCities` verbatim; [district] is free
-  /// text (pre-filled from the map pin's reverse geocode); [region] is the
-  /// `AllCities` group heading the city sits under.
+  /// Where it is. [city] comes from `AllCities` verbatim and [district] is
+  /// free text; [region] is derived from the city by [AllCities.regionOf] at
+  /// write time — see [placeTags] for what it is for.
   String region;
   String city;
   String district;
@@ -286,6 +287,32 @@ class Property {
   PropertyGroup get group => typeSpec?.group ?? PropertyGroup.residential;
 
   PropertyOfferGroup get offerGroup => offerType.group;
+
+  /// Every place value a filter on this listing should match: its city, and
+  /// the region that city sits in.
+  ///
+  /// Written to the document and queried with `array-contains`, which is what
+  /// lets ONE indexed field answer both "in الدرعية" and "in الرياض" — a
+  /// listing in Diriyah is in the Riyadh region, and two users who agree about
+  /// that must not be kept apart by the data model. Commit `ec2c607` solved
+  /// the same problem for contractors, requests and goods by expanding a
+  /// region into a `whereIn` over its cities; that shape cannot be reused
+  /// here, because the board ALSO sends `propertyType whereIn` for a whole
+  /// group and Firestore caps a query's disjunction combinations at 30 —
+  /// الرياض (21 values) × سكني (13 types) is 273 and would be refused.
+  ///
+  /// Denormalising instead costs nothing this collection has to pay: it is
+  /// new, so there is no back catalogue to migrate, and the array replaces
+  /// the plain `city` index rather than adding one. Derived here rather than
+  /// carried as state so it cannot drift from [city].
+  List<String> get placeTags {
+    final String place = city.trim();
+    if (place.isEmpty) return const <String>[];
+    final String group = AllCities.regionOf(place);
+    return group.isEmpty || group == place
+        ? <String>[place]
+        : <String>[place, group];
+  }
 
   String get callablePhone =>
       contactPhone.trim().isEmpty ? ownerPhone : contactPhone.trim();
@@ -375,8 +402,11 @@ class Property {
       'propertyType': propertyType,
       'offerType': offerType.name,
       'offerGroup': offerType.group.name,
-      'region': region,
+      // Both derived from `city`, so a listing cannot claim a region its city
+      // is not in. `firestore.rules` additionally pins `city in placeTags`.
+      'region': AllCities.regionOf(city),
       'city': city,
+      'placeTags': placeTags,
       'district': district,
       if (lat != null) 'lat': lat,
       if (lng != null) 'lng': lng,

@@ -38,7 +38,8 @@
  */
 
 import { useState } from "react";
-import Link from "next/link";
+import { BusyLabel } from "@/components/Busy";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import {
   collection,
   doc,
@@ -624,7 +625,7 @@ function Actions({
         disabled={busy}
         className="flex-1 rounded-card bg-accent px-6 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-95 disabled:opacity-60"
       >
-        {busy ? "…" : label}
+        <BusyLabel busy={Boolean(busy)}>{label}</BusyLabel>
       </button>
       {onBack && (
         <button

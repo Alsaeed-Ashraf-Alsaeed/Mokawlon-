@@ -3,7 +3,7 @@ import { CostEstimator } from "@/components/CostEstimator";
 import { jsonLdScript } from "@/lib/safe";
 import { REGION_LABEL, REGION_ORDER, STAGE_LABEL, STAGE_ORDER, STAGE_RATE, REGION_MULTIPLIER } from "@/lib/buildCost";
 import { ogImages } from "@/lib/og";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 
 /**
  * حاسبة تكلفة البناء — a fully static page.

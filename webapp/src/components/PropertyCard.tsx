@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import {
   DEAL_STATUS_LABEL,
@@ -46,7 +46,7 @@ export function PropertyCard({
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      <Link
+      <CardLink
         href={`/properties/${encodeURIComponent(p.id)}`}
         className="card group/prop flex h-full flex-col overflow-hidden p-0 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
       >
@@ -122,7 +122,7 @@ export function PropertyCard({
             </p>
           )}
         </div>
-      </Link>
+      </CardLink>
     </li>
   );
 }

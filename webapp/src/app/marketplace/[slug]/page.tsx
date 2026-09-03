@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
 import { getGood } from "@/lib/data/goods";
 import { getContractor } from "@/lib/data/contractors";

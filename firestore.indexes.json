@@ -303,8 +303,8 @@
           "order": "ASCENDING"
         },
         {
-          "fieldPath": "city",
-          "order": "ASCENDING"
+          "fieldPath": "placeTags",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "date",
@@ -357,8 +357,8 @@
           "order": "ASCENDING"
         },
         {
-          "fieldPath": "city",
-          "order": "ASCENDING"
+          "fieldPath": "placeTags",
+          "arrayConfig": "CONTAINS"
         },
         {
           "fieldPath": "propertyType",

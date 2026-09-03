@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { planFromJson } from "@/lib/models/projectPlan";

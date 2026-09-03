@@ -7,6 +7,7 @@ import { signIn } from "@/lib/auth/session";
 import { composePhone, validatePhone, SAUDI } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
+import { BusyLabel } from "@/components/Busy";
 
 /**
  * The two-step WhatsApp OTP: send a code, then exchange it for a session.
@@ -240,7 +241,7 @@ export function PhoneOtpFlow({
         disabled={busy}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
-        {busy ? "..." : stage === "phone" ? "إرسال الكود" : submitLabel}
+        <BusyLabel busy={busy}>{stage === "phone" ? "إرسال الكود" : submitLabel}</BusyLabel>
       </button>
 
       {stage === "code" && (

@@ -379,6 +379,22 @@ class AllCities {
   static bool isRegion(String? value) =>
       regions.containsKey((value ?? '').trim());
 
+  /// The region [value] belongs to: the region itself when [value] is one,
+  /// the containing region when it is a city, and `''` when neither.
+  ///
+  /// The inverse of [regions], computed rather than stored as a second map so
+  /// the two can never disagree — the list is append-only and a hand-kept
+  /// reverse index is exactly the thing that rots when a city is appended.
+  static String regionOf(String? value) {
+    final String place = (value ?? '').trim();
+    if (place.isEmpty || place == allSentinel) return '';
+    if (regions.containsKey(place)) return place;
+    for (final MapEntry<String, List<String>> entry in regions.entries) {
+      if (entry.value.contains(place)) return entry.key;
+    }
+    return '';
+  }
+
   /// Every stored value a filter on [value] should match.
   ///
   /// A region expands to itself plus its cities; anything else is just itself.

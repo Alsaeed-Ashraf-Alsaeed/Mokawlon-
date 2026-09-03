@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import { Stars } from "./Stars";
 import {
@@ -33,7 +33,7 @@ export function ContractorCard({
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      <Link
+      <CardLink
         href={`/contractor/${encodeURIComponent(worker.phone)}`}
         className="card flex h-full gap-3 p-3 transition-shadow duration-fast hover:shadow-md focus-visible:shadow-md"
       >
@@ -95,7 +95,7 @@ export function ContractorCard({
             {joined && <span>{(response || works > 0) && "· "}انضم {joined === "اليوم" ? "اليوم" : joined}</span>}
           </div>
         </div>
-      </Link>
+      </CardLink>
     </li>
   );
 }

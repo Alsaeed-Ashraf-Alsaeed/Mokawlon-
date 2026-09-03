@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import type { Metadata } from "next";
 import { SignupForm } from "@/components/auth/SignupForm";
 

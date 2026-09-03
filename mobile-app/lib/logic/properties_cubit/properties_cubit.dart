@@ -67,6 +67,9 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   // the primary tab — and defaults to sale, which is how every Saudi
   // property surface opens.
   PropertyOfferGroup boardOfferGroup = PropertyOfferGroup.sale;
+
+  /// The place the board is narrowed to: a city OR a region, both answered by
+  /// one `array-contains` over `placeTags`. Empty means every place.
   String boardCity = '';
 
   /// A `kPropertyTypes` key, a `PropertyGroup.name`, or `''` for everything.
@@ -264,7 +267,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     try {
       final PropertiesPage page = await _properties.fetchBoard(
         offerGroup: boardOfferGroup,
-        city: boardCity,
+        place: boardCity,
         propertyTypes: _boardTypeKeys,
         startAfter: more ? _boardCursor : null,
       );

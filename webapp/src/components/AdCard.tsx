@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import { AD_KIND_LABEL, AD_STATUS_LABEL, type SponsoredAd } from "@/lib/models/sponsoredAd";
 import { parseStamp } from "@/lib/models/askedService";
@@ -43,7 +43,7 @@ export function AdCard({
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      <Link
+      <CardLink
         href={`/ads/${encodeURIComponent(ad.id)}`}
         className="card group/ad flex h-full flex-col overflow-hidden p-0 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
       >
@@ -113,7 +113,7 @@ export function AdCard({
             ))}
           </div>
         </div>
-      </Link>
+      </CardLink>
     </li>
   );
 }

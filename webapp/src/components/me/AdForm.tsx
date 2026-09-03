@@ -11,6 +11,7 @@ import { TRADES } from "@/lib/generated/services";
 import { AD_LIMITS, AD_KIND_LABEL, type AdKind } from "@/lib/models/sponsoredAd";
 import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { BusyLabel } from "@/components/Busy";
 
 /**
  * Publishing a sponsored announcement.
@@ -331,7 +332,7 @@ export function AdForm({
         disabled={busy || uploading}
         className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
       >
-        {busy ? "..." : "نشر الإعلان"}
+        <BusyLabel busy={busy} busyText="جارٍ النشر…">نشر الإعلان</BusyLabel>
       </button>
     </form>
   );

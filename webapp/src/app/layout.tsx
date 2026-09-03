@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { organizationJsonLd } from "@/lib/seo";
 import { jsonLdScript } from "@/lib/safe";
 import { RouteProgress } from "@/components/nav/RouteProgress";
+import { PageTransition } from "@/components/nav/PageTransition";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import "./globals.css";
@@ -95,7 +96,7 @@ export default function RootLayout({
             `scroll-mt` clears the sticky header, which otherwise paints over
             whatever the link jumped to. */}
         <div id="main" tabIndex={-1} className="flex-1 scroll-mt-16 outline-none">
-          {children}
+          <PageTransition>{children}</PageTransition>
         </div>
         <SiteFooter />
       </body>

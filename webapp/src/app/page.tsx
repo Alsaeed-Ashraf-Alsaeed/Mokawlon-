@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { listContractors, siteStats } from "@/lib/data/contractors";
 import { goodsCount } from "@/lib/data/goods";
 import { liveAds } from "@/lib/data/ads";
