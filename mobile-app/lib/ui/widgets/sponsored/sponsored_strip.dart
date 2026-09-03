@@ -173,7 +173,7 @@ class _StripState extends State<_Strip> {
           // Matches the card's own height exactly; see `SponsoredAdCard`,
           // which is built to a fixed compact height so this pager needs one
           // number rather than one per ad.
-          height: 245.h,
+          height: 230.h,
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.ads.length,

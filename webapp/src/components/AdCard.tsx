@@ -42,12 +42,12 @@ export function AdCard({
               alt=""
               width={640}
               height={256}
-              className="h-40 w-full bg-tint object-cover transition-transform duration-medium group-hover/ad:scale-[1.02]"
+              className="h-36 w-full bg-tint object-cover transition-transform duration-medium group-hover/ad:scale-[1.02]"
             />
           ) : (
             <div
               aria-hidden="true"
-              className="grid h-40 w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/60"
+              className="grid h-36 w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/60"
             >
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 11l18-5v12L3 14v-3z" />

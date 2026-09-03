@@ -134,7 +134,7 @@ class SponsoredKindChip extends StatelessWidget {
 /// It sits above every feed on the home screen, so every point it takes is a
 /// point of somebody else's content pushed off the fold. The trims are all in
 /// the same direction: one line for the headline and one for the body instead
-/// of two, a 110pt cover rather than 150, and tighter padding throughout. The
+/// of two, a 95pt cover rather than 150, and tighter padding throughout. The
 /// full text is one tap away and the card's job is only to earn that tap.
 ///
 /// So it takes the full width and is built like a post: who is speaking at the
@@ -274,7 +274,7 @@ class SponsoredAdCard extends StatelessWidget {
     final String? url = ad.coverImage;
     if (url == null) {
       return Container(
-        height: 110.h,
+        height: 95.h,
         color: SponsoredPalette.wash,
         alignment: Alignment.center,
         child: Icon(
@@ -289,7 +289,7 @@ class SponsoredAdCard extends StatelessWidget {
       // Bound by the card's own width, so a full-bleed image scales with the
       // layout instead of being pinned to a number that only suits one screen.
       width: double.infinity,
-      height: 110.h,
+      height: 95.h,
       fallbackIcon: Icons.campaign_outlined,
     );
   }

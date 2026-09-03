@@ -129,7 +129,7 @@ Dart; `.w` / `.h` / `.r` are `flutter_screenutil` units against a **400 x 800 de
 | `each_worker_page.dart:1081` | portfolio tile on a contractor page | 150.w x 100.h | cover | medium |
 | `chat_room_page.dart:363` | photo bubble | 210.w x 210.w | cover | **full** (630 > 480) |
 | `rated_workers_carousel.dart:316` | ideas strip tile | `cardWidth/n` x 62.h | cover | small…medium |
-| `sponsored_card.dart:287` | ad cover on the home strip | ∞ x 110.h | cover | see §9.2 |
+| `sponsored_card.dart:287` | ad cover on the home strip | ∞ x 95.h | cover | see §9.2 |
 | `sponsored_ad_page.dart:651` | ad photo on the detail page | ∞ x 220.h | cover | see §9.2 |
 | `site_photos.dart:408` | `SitePhotoStrip` item | 300.w or 190.w x 150.h | cover | medium/full |
 | `site_photos.dart:591` | `SitePhotoThumbnail` on a request card | `size` x `size` | cover | caller-dependent |
