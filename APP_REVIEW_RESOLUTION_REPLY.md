@@ -24,6 +24,13 @@ re-confirm them in the build you actually submit:
       `openPrimaryAction`). This survived the `68c0756` revert — that commit's
       message claims otherwise and is mistaken — but it is the load-bearing
       step of the walkthrough, so check it rather than trust either of us.
+- [ ] **A guest can open a contractor profile and a project request.** This is
+      the claim section 1 of the reply rests on, and it is the one thing in
+      here that is new rather than restated. Tap a contractor in الأفضل تقييماً
+      on the home screen, in the directory, and behind a photo in معرض الأفكار;
+      tap a project request in المشاريع المعروضة. All four must open the page,
+      not a toast. Covered by `test/guest_browsing_test.dart`, but this is
+      worth doing by hand on the build you submit.
 
 This reply deliberately makes **no claim about where the sponsored strip sits**
 in the home feed. As of `68c0756` it is back at the top, by the maintainer's
@@ -46,6 +53,34 @@ we have also changed the app so that it no longer gives the impression it gave
 you. Both are described below.
 
 1. WHY THE APP APPEARED TO HAVE NO FUNCTIONALITY
+
+There were two causes, and we found the second one only after this rejection.
+
+FIRST: WITHOUT AN ACCOUNT, ALMOST NOTHING IN THE APP COULD BE OPENED
+
+This is the one we had missed, and it explains a review that found the app
+inert even after our sign-in fix.
+
+In the build you reviewed, every contractor in the app — the ranked row on the
+home screen, the directory, the contractor behind a photograph in the idea
+gallery — and every project request answered a tap from a visitor with a
+message reading "please sign in to reach this page", and went nowhere. A single
+listing type was the only thing in the whole app a visitor could open. Anyone
+browsing without an account therefore hit a dead end on four of the five
+sections of the home screen, one after another.
+
+That gate was protecting nothing: those profiles and requests are public in our
+database rules, and the profile screen was already written to hide its
+owner-only controls from a visitor. It was a sign-up prompt in the wrong place,
+and it made the app look exactly like what you described.
+
+It is gone. A visitor can now open any contractor profile and read the
+portfolio, trades, city, availability, rating and reviews, and can open any
+project request in full. We ask for sign-in where it earns the user something —
+reaching a phone number, posting, quoting, messaging, reviewing — and no longer
+at the door. Section 2 below is the result, and none of it needs an account.
+
+SECOND: THE DEMO ACCOUNTS HAD NO AUTHENTICATED SESSION
 
 Signing in to Mokawlon is a phone number plus a one-time code delivered over
 WhatsApp. A reviewer cannot receive one, so we provide demo accounts that
