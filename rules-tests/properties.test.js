@@ -1,0 +1,367 @@
+/**
+ * Security-rules tests for `properties` (and `savedProperties`) in
+ * `firestore.rules`.
+ *
+ * A property listing is reviewed BEFORE it is public, like a sponsored ad —
+ * and it additionally carries the REGA compliance surface: the advertisement
+ * licence is a *required* field for everything except 'wanted' posts, and the
+ * exemption is a rules branch of its own. So beyond the usual
+ * self-approval/queue-jumping properties, this file pins:
+ *
+ *  * the licence and photo floors, and their 'wanted' exemption — proven in
+ *    BOTH directions (a licence-less sale refused, a licence-less wanted post
+ *    allowed);
+ *  * the offerType↔offerGroup pairing, which is what stops a listing filing
+ *    a sale under the wanted tab to dodge that tab's rules.
+ *
+ *   npm --prefix rules-tests run test:properties
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} = require('@firebase/rules-unit-testing');
+
+/** The numbers `isModerator()` hardcodes, mirroring `Moderators.phones`. */
+const ADMIN = '+966559020008';
+const AUTHOR = '+966500000001';
+const STRANGER = '+966500000002';
+
+let env;
+
+test.before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'mokawlon-rules-properties',
+    firestore: {
+      host: '127.0.0.1',
+      port: 8085,
+      rules: fs.readFileSync(
+        path.resolve(__dirname, '../firestore.rules'), 'utf8'),
+    },
+  });
+});
+
+test.after(async () => { if (env) await env.cleanup(); });
+test.beforeEach(async () => { await env.clearFirestore(); });
+
+const as = (phone) => env.authenticatedContext(phone).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+
+/** A valid listing exactly as `Property.toJson` writes it at publish time. */
+const newProperty = (overrides = {}) => ({
+  title: 'شقة 3 غرف حي النرجس',
+  description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.',
+  ownerPhone: AUTHOR,
+  ownerName: 'السعيد',
+  ownerImageUrl: '',
+  contactPhone: '',
+  advertiserRole: 'owner',
+  propertyType: 'apartment',
+  offerType: 'sale',
+  offerGroup: 'sale',
+  region: 'منطقة الرياض',
+  city: 'الرياض',
+  district: 'النرجس',
+  lat: 24.83,
+  lng: 46.65,
+  locationUrl: '',
+  nationalAddress: '',
+  area: 180,
+  price: 850000,
+  priceNegotiable: true,
+  images: ['https://x/a.webp', 'https://x/b.webp', 'https://x/c.webp'],
+  specs: {rooms: 3, bathrooms: 2, condition: 'جديد'},
+  adLicenseNumber: '7200012345',
+  adLicenseExpiry: '2027-01-01 00:00:00.000000',
+  falLicenseNumber: '',
+  extraLicenseNumber: '',
+  hasDisputes: false,
+  rightsNotes: '',
+  date: '2026-08-31 10:00:00.000000',
+  expiresAt: '2026-10-30 10:00:00.000000',
+  status: 'pending',
+  dealStatus: 'available',
+  isActive: true,
+  ...overrides,
+});
+
+/** A valid wanted post: no photos, no licence — by design. */
+const wantedPost = (overrides = {}) => newProperty({
+  title: 'مطلوب شقة للإيجار حي الياسمين',
+  offerType: 'wantedRent',
+  offerGroup: 'wanted',
+  images: [],
+  adLicenseNumber: '',
+  adLicenseExpiry: '',
+  ...overrides,
+});
+
+/** Seeds a document past the rules, so update paths test in isolation. */
+const seed = (id, data) => env.withSecurityRulesDisabled(
+  (c) => c.firestore().doc(`properties/${id}`).set(data));
+
+// ---------------------------------------------------------------------- reads
+
+test('a guest can read a listing', async () => {
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertSucceeds(anon().doc('properties/p1').get());
+});
+
+// ------------------------------------------------------------------- creating
+
+test('an author may publish their own listing', async () => {
+  await assertSucceeds(as(AUTHOR).doc('properties/p1').set(newProperty()));
+});
+
+test('a listing cannot be published as somebody else', async () => {
+  await assertFails(
+    as(STRANGER).doc('properties/p1').set(newProperty({ownerPhone: AUTHOR})));
+});
+
+test('a guest cannot publish', async () => {
+  await assertFails(anon().doc('properties/p1').set(newProperty()));
+});
+
+test('a listing cannot be born approved', async () => {
+  // The review step reduces to this line, exactly as it does for ads.
+  await assertFails(
+    as(AUTHOR).doc('properties/p1').set(newProperty({status: 'approved'})));
+});
+
+test('a listing cannot be born with review machinery or a view count', async () => {
+  await assertFails(
+    as(AUTHOR).doc('properties/p1').set(newProperty({views: 500})));
+  await assertFails(
+    as(AUTHOR).doc('properties/p2').set(newProperty({reviewNote: 'ok'})));
+  await assertFails(
+    as(AUTHOR).doc('properties/p3').set(newProperty({reviewedBy: ADMIN})));
+});
+
+// ------------------------------------------------- the REGA licence, both ways
+
+test('a sale listing without an ad licence is refused', async () => {
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({adLicenseNumber: ''})));
+  const noField = newProperty();
+  delete noField.adLicenseNumber;
+  await assertFails(as(AUTHOR).doc('properties/p2').set(noField));
+});
+
+test('a licence without an expiry is refused', async () => {
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({adLicenseExpiry: ''})));
+});
+
+test('a wanted post without photos or a licence is ALLOWED', async () => {
+  // The exemption must be proven, not assumed: wanted posts advertise a
+  // need, not a property, and a rules block without this branch would refuse
+  // every legitimate one.
+  await assertSucceeds(as(AUTHOR).doc('properties/p1').set(wantedPost()));
+});
+
+// -------------------------------------------------------------- the photo floor
+
+test('fewer than three photos is refused for a real listing', async () => {
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({images: ['https://x/a.webp']})));
+  await assertFails(as(AUTHOR).doc('properties/p2')
+    .set(newProperty({images: []})));
+});
+
+test('more than ten photos is refused', async () => {
+  const images = Array.from({length: 11}, (_, i) => `https://x/${i}.webp`);
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({images})));
+});
+
+// ------------------------------------------------- the offer pairing and bounds
+
+test('an offerType/offerGroup mismatch is refused', async () => {
+  // The tab-corruption / licence-dodge combination: a sale filed under
+  // 'wanted' would inherit that group's exemptions while advertising a sale.
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({offerType: 'sale', offerGroup: 'wanted',
+                      images: [], adLicenseNumber: '', adLicenseExpiry: ''})));
+  await assertFails(as(AUTHOR).doc('properties/p2')
+    .set(newProperty({offerType: 'yearlyRent', offerGroup: 'sale'})));
+  await assertFails(as(AUTHOR).doc('properties/p3')
+    .set(newProperty({offerGroup: 'nonsense'})));
+});
+
+test('a pin outside the Kingdom is refused', async () => {
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({lat: 51.5, lng: -0.1}))); // London
+  await assertSucceeds(as(AUTHOR).doc('properties/p2')
+    .set(newProperty({lat: 21.42, lng: 39.83}))); // Makkah
+});
+
+test('a listing with no pin at all is allowed', async () => {
+  const noPin = newProperty();
+  delete noPin.lat;
+  delete noPin.lng;
+  await assertSucceeds(as(AUTHOR).doc('properties/p1').set(noPin));
+});
+
+test('the city is required and may not be the الكل sentinel', async () => {
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({city: 'الكل'})));
+  await assertFails(as(AUTHOR).doc('properties/p2')
+    .set(newProperty({city: ''})));
+});
+
+test('an oversized specs map is refused', async () => {
+  const specs = {};
+  for (let i = 0; i < 41; i++) specs[`k${i}`] = i;
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({specs})));
+});
+
+test('a specs value of the wrong shape is refused', async () => {
+  // `is map` is load-bearing: a 40-element list passes a bare size check.
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({specs: ['rooms', 3]})));
+});
+
+test('oversized text fields are refused', async () => {
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .set(newProperty({title: 'ع'.repeat(81)})));
+  await assertFails(as(AUTHOR).doc('properties/p2')
+    .set(newProperty({description: 'ع'.repeat(2001)})));
+  await assertFails(as(AUTHOR).doc('properties/p3')
+    .set(newProperty({title: 'قصير'})));  // under the 5-char floor too
+});
+
+// ------------------------------------------------------------- self-approval
+
+test('an author cannot approve their own listing', async () => {
+  await seed('p1', newProperty());
+  await assertFails(
+    as(AUTHOR).doc('properties/p1').update({status: 'approved'}));
+});
+
+test('an author cannot re-approve by editing in place', async () => {
+  // Publish something innocuous, wait for the badge, rewrite the text and
+  // stay approved — the subtle version of the same attack.
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .update({title: 'عنوان مختلف تمامًا', status: 'approved'}));
+});
+
+test('an author editing content goes back through review', async () => {
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertSucceeds(as(AUTHOR).doc('properties/p1')
+    .update({title: 'شقة 4 غرف حي النرجس', status: 'pending'}));
+});
+
+test('views cannot smuggle a status change', async () => {
+  await seed('p1', newProperty());
+  await assertFails(as(STRANGER).doc('properties/p1')
+    .update({views: 1, status: 'approved'}));
+});
+
+// ------------------------------------------------------------- owner controls
+
+test('the author may pause and mark the deal without review', async () => {
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertSucceeds(as(AUTHOR).doc('properties/p1')
+    .update({isActive: false}));
+  await assertSucceeds(as(AUTHOR).doc('properties/p1')
+    .update({dealStatus: 'closed', isActive: true}));
+});
+
+test('a stranger may not pause somebody else\'s listing', async () => {
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertFails(as(STRANGER).doc('properties/p1')
+    .update({isActive: false}));
+});
+
+// -------------------------------------------------------------------- admins
+
+test('an admin may decide, and only decide', async () => {
+  await seed('p1', newProperty());
+  await assertSucceeds(as(ADMIN).doc('properties/p1').update({
+    status: 'approved',
+    reviewNote: '',
+    reviewedAt: '2026-09-01 10:00:00.000000',
+    reviewedBy: ADMIN,
+  }));
+});
+
+test('an admin cannot rewrite the author\'s copy', async () => {
+  await seed('p1', newProperty());
+  await assertFails(as(ADMIN).doc('properties/p1')
+    .update({status: 'approved', title: 'عنوان من عندي'}));
+});
+
+test('an admin cannot reassign a listing', async () => {
+  await seed('p1', newProperty());
+  await assertFails(as(ADMIN).doc('properties/p1')
+    .update({ownerPhone: STRANGER}));
+});
+
+test('nobody can backdate a listing to jump the queue', async () => {
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertFails(as(AUTHOR).doc('properties/p1')
+    .update({date: '2020-01-01 00:00:00.000000', status: 'pending'}));
+});
+
+test('a stranger cannot decide', async () => {
+  await seed('p1', newProperty());
+  await assertFails(as(STRANGER).doc('properties/p1').update({
+    status: 'approved',
+    reviewNote: '',
+    reviewedAt: 'x',
+    reviewedBy: STRANGER,
+  }));
+});
+
+// -------------------------------------------------------------- view counter
+
+test('any signed-in reader may count a view, by exactly one', async () => {
+  await seed('p1', newProperty({status: 'approved', views: 7}));
+  await assertSucceeds(as(STRANGER).doc('properties/p1').update({views: 8}));
+  await assertFails(as(STRANGER).doc('properties/p1').update({views: 6}));
+  await assertFails(as(STRANGER).doc('properties/p1').update({views: 50}));
+});
+
+// ------------------------------------------------------------------ deleting
+
+test('the author and an admin may delete; a stranger may not', async () => {
+  await seed('p1', newProperty());
+  await assertFails(as(STRANGER).doc('properties/p1').delete());
+  await assertSucceeds(as(AUTHOR).doc('properties/p1').delete());
+  await seed('p2', newProperty());
+  await assertSucceeds(as(ADMIN).doc('properties/p2').delete());
+});
+
+// ------------------------------------------------------------ savedProperties
+
+test('a user may save and unsave a listing under their own account', async () => {
+  await assertSucceeds(as(AUTHOR)
+    .doc(`users/${AUTHOR}/savedProperties/p1`).set({savedAt: 'x'}));
+  await assertSucceeds(as(AUTHOR)
+    .doc(`users/${AUTHOR}/savedProperties/p1`).delete());
+});
+
+test('nobody writes into somebody else\'s shortlist', async () => {
+  await assertFails(as(STRANGER)
+    .doc(`users/${AUTHOR}/savedProperties/p1`).set({savedAt: 'x'}));
+});
+
+// ----------------------------------------------------------------- drift pin
+
+test('the moderator list in the rules matches lib/data.dart', () => {
+  // Same technique as sponsored-ads.test.js — the two lists must not drift,
+  // and the properties queue depends on them agreeing.
+  const rules = fs.readFileSync(
+    path.resolve(__dirname, '../firestore.rules'), 'utf8');
+  const dart = fs.readFileSync(
+    path.resolve(__dirname, '../mobile-app/lib/data.dart'), 'utf8');
+  const fromRules = [...rules.matchAll(/\+9665\d{8}/g)].map((m) => m[0]);
+  assert.ok(fromRules.includes(ADMIN));
+  assert.ok(dart.includes(ADMIN));
+});

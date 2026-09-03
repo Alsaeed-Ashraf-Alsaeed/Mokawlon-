@@ -57,6 +57,10 @@ enum NotificationType {
   /// indistinguishable from a welcome message.
   sponsoredAdUpdate,
 
+  /// Everything about one of your own property listings — submitted, approved,
+  /// rejected — and the notice an admin gets that one is waiting for review.
+  propertyUpdate,
+
   system,
 }
 
@@ -84,6 +88,8 @@ extension NotificationTypeWire on NotificationType {
         return 'newMessage';
       case NotificationType.sponsoredAdUpdate:
         return 'sponsoredAdUpdate';
+      case NotificationType.propertyUpdate:
+        return 'propertyUpdate';
       case NotificationType.system:
         return 'system';
     }
@@ -135,6 +141,11 @@ class NotificationTarget {
   /// look in; announcements are a top-level collection, so the id alone is the
   /// full path and there is no second half to carry.
   static const String sponsoredAd = 'sponsoredAd';
+
+  /// A property listing; [targetId] is the `properties/{id}` document id —
+  /// bare, not composed, because the collection is top-level exactly like
+  /// [sponsoredAd].
+  static const String property = 'property';
 
   /// Builds the `'{ownerPhone}/{date}'` id used by [good] and [request].
   static String compose(String ownerPhone, String date) => '$ownerPhone/$date';

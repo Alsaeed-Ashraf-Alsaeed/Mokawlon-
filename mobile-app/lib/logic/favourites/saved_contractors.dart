@@ -205,3 +205,17 @@ abstract class SavedRequests {
   static String idFor({required String customerPhone, required String date}) =>
       '$customerPhone|$date';
 }
+
+/// The property listings this device has shortlisted.
+///
+/// Keyed by the **bare document id** — `properties` is a top-level collection,
+/// so unlike goods and requests the id needs no owner prefix to be unique.
+final SavedIdStore savedPropertiesStore = SavedIdStore(
+  prefsKey: 'savedProperties',
+  remoteCollection: 'savedProperties',
+);
+
+/// The property shortlist, addressed the same way.
+abstract class SavedProperties {
+  static SavedIdStore get instance => savedPropertiesStore;
+}

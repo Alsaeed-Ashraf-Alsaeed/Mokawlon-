@@ -1,0 +1,341 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/models/company_model.dart';
+import '../../data/models/property_model.dart';
+import '../../data/properties/property_schema.dart';
+import '../../logic/properties_cubit/properties_cubit.dart';
+import '../../logic/properties_cubit/properties_states.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/home/home_dialogs.dart';
+import '../widgets/list_footer.dart';
+import '../widgets/properties/property_card.dart';
+import '../widgets/properties/property_strip.dart';
+import 'property_form_page.dart';
+
+/// «عقاراتي»: the signed-in user's listings in every status — including the
+/// refused ones, because this is the only place the rejection reason is
+/// shown, and a refusal the author cannot find reads as the app having eaten
+/// their post.
+class MyPropertiesPage extends StatefulWidget {
+  const MyPropertiesPage({super.key, required this.user});
+
+  final UserModel user;
+
+  @override
+  State<MyPropertiesPage> createState() => _MyPropertiesPageState();
+}
+
+class _MyPropertiesPageState extends State<MyPropertiesPage> {
+  final ScrollController _scroll = ScrollController();
+  final Set<String> _busyIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    cubit.loadMine();
+    _scroll.addListener(() {
+      if (_scroll.position.pixels >
+          _scroll.position.maxScrollExtent - 300.h) {
+        cubit.loadMine(more: true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'عقاراتي'),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'addMyProperty',
+        backgroundColor: AppTheme.accent,
+        onPressed: () => _openComposer(),
+        icon: Icon(Icons.add_home_work_outlined,
+            size: 20.r, color: Colors.white),
+        label: Text(
+          'إضافة عقار',
+          style: TextStyle(
+            fontSize: 13.r,
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: BlocBuilder<PropertiesCubit, PropertiesStates>(
+        buildWhen: (PropertiesStates previous, PropertiesStates current) =>
+            current is PropertiesMineState,
+        builder: (BuildContext context, PropertiesStates state) {
+          final PropertiesCubit cubit = context.read<PropertiesCubit>();
+          final PropertiesMineState? mine =
+              state is PropertiesMineState ? state : null;
+          return RefreshIndicator(
+            onRefresh: () => cubit.loadMine(reset: true),
+            child: mine == null
+                ? ListView(children: <Widget>[
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: 80.h),
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
+                  ])
+                : mine.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: <Widget>[
+                          PropertiesEmptyState(
+                            message: mine.hasError
+                                ? 'تعذر تحميل عقاراتك، تحقق من الاتصال'
+                                : 'لم تنشر أي إعلان عقاري بعد.\n'
+                                    'أضف عقارك وسيظهر بعد مراجعته واعتماده',
+                          ),
+                        ],
+                      )
+                    : ListView(
+                        controller: _scroll,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.only(top: 12.h, bottom: 90.h),
+                        children: <Widget>[
+                          for (final Property property in mine.properties)
+                            PropertyListTile(
+                              property: property,
+                              onTap: () =>
+                                  openPropertyPage(context, property),
+                              trailing: _tileFooter(property),
+                            ),
+                          ListEndFooter(
+                            loading: mine.loadingMore,
+                            completed: mine.completed,
+                            error: mine.error,
+                            endLabel: 'لا توجد إعلانات أخرى',
+                            onLoadMore: () => cubit.loadMine(more: true),
+                            onRetry: () => cubit.loadMine(more: true),
+                          ),
+                        ],
+                      ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _tileFooter(Property property) {
+    final bool busy = _busyIds.contains(property.id);
+    final bool needsFreshLicence = property.isLicenceExpired &&
+        property.offerGroup != PropertyOfferGroup.wanted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // The refusal, in red, above the actions — the reason is the only
+        // thing that tells the author what to change before trying again.
+        if (property.status == PropertyStatus.rejected &&
+            property.reviewNote.trim().isNotEmpty)
+          Container(
+            margin: EdgeInsets.only(bottom: 8.h),
+            padding: EdgeInsets.all(10.r),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFDEDED),
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: const Color(0xFFF5C6C4)),
+            ),
+            child: Text(
+              'سبب الرفض: ${property.reviewNote}',
+              style: TextStyle(
+                fontSize: 11.5.r,
+                height: 1.6,
+                color: const Color(0xFF7A1F1A),
+              ),
+            ),
+          ),
+        if (needsFreshLicence && property.status == PropertyStatus.approved)
+          Container(
+            margin: EdgeInsets.only(bottom: 8.h),
+            padding: EdgeInsets.all(10.r),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E6),
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: const Color(0xFFE8C86A)),
+            ),
+            child: Text(
+              'انتهت صلاحية ترخيص الإعلان فتوقف عرضه — أصدر ترخيصًا جديدًا '
+              'من منصة الهيئة العامة للعقار ثم جدّد الإعلان.',
+              style: TextStyle(
+                fontSize: 11.5.r,
+                height: 1.6,
+                color: const Color(0xFF7A5A05),
+              ),
+            ),
+          ),
+        Row(
+          children: <Widget>[
+            PropertyStatusPill(property: property),
+            SizedBox(width: 6.w),
+            Icon(Icons.visibility_outlined,
+                size: 13.r, color: AppTheme.textFaint),
+            SizedBox(width: 2.w),
+            Text(
+              '${property.views}',
+              style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+            ),
+            const Spacer(),
+            if (busy)
+              SizedBox(
+                width: 16.r,
+                height: 16.r,
+                child: const CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              PopupMenuButton<String>(
+                tooltip: 'إجراءات',
+                icon: Icon(Icons.more_horiz,
+                    size: 20.r, color: AppTheme.textSecondary),
+                onSelected: (String action) => _handle(property, action),
+                itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                  PopupMenuItem<String>(
+                    value: 'edit',
+                    child: Text(
+                      property.status == PropertyStatus.rejected ||
+                              needsFreshLicence
+                          ? 'تعديل وإعادة الإرسال'
+                          : 'تعديل (يعيد المراجعة)',
+                      style: TextStyle(fontSize: 12.5.r),
+                    ),
+                  ),
+                  if (property.status == PropertyStatus.approved)
+                    PopupMenuItem<String>(
+                      value: 'toggleActive',
+                      child: Text(
+                        property.isActive ? 'إيقاف مؤقت' : 'إعادة التشغيل',
+                        style: TextStyle(fontSize: 12.5.r),
+                      ),
+                    ),
+                  if (property.status == PropertyStatus.approved)
+                    PopupMenuItem<String>(
+                      value: 'deal',
+                      child: Text('تحديث حالة الصفقة',
+                          style: TextStyle(fontSize: 12.5.r)),
+                    ),
+                  PopupMenuItem<String>(
+                    value: 'delete',
+                    child: Text(
+                      'حذف',
+                      style: TextStyle(
+                          fontSize: 12.5.r, color: const Color(0xFFB3261E)),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _handle(Property property, String action) async {
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    switch (action) {
+      case 'edit':
+        _openComposer(existing: property);
+        return;
+      case 'toggleActive':
+        setState(() => _busyIds.add(property.id));
+        final bool ok = await cubit.setOwnerFlags(
+          property: property,
+          isActive: !property.isActive,
+        );
+        if (!mounted) return;
+        setState(() => _busyIds.remove(property.id));
+        if (!ok) showAlertToast('تعذر تحديث الإعلان', context);
+        return;
+      case 'deal':
+        final PropertyDealStatus? next =
+            await showModalBottomSheet<PropertyDealStatus>(
+          context: context,
+          backgroundColor: AppTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+          ),
+          builder: (BuildContext ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(height: 12.h),
+                Text('حالة الصفقة',
+                    style: TextStyle(
+                        fontSize: 14.r, fontWeight: FontWeight.bold)),
+                SizedBox(height: 6.h),
+                for (final PropertyDealStatus status
+                    in PropertyDealStatus.values)
+                  ListTile(
+                    title: Text(status.label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13.r,
+                          fontWeight: property.dealStatus == status
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: property.dealStatus == status
+                              ? AppTheme.accent
+                              : AppTheme.textPrimary,
+                        )),
+                    onTap: () => Navigator.of(ctx).pop(status),
+                  ),
+                SizedBox(height: 8.h),
+              ],
+            ),
+          ),
+        );
+        if (next == null || next == property.dealStatus || !mounted) return;
+        setState(() => _busyIds.add(property.id));
+        final bool ok =
+            await cubit.setOwnerFlags(property: property, dealStatus: next);
+        if (!mounted) return;
+        setState(() => _busyIds.remove(property.id));
+        if (!ok) showAlertToast('تعذر تحديث حالة الصفقة', context);
+        return;
+      case 'delete':
+        final bool confirmed = await showConfirmDialog(
+          context,
+          title: 'حذف الإعلان العقاري',
+          message: 'سيتم حذف الإعلان نهائيًا ولا يمكن التراجع.',
+          confirmText: 'حذف نهائي',
+        );
+        if (!confirmed || !mounted) return;
+        setState(() => _busyIds.add(property.id));
+        final bool ok = await cubit.deleteProperty(property);
+        if (!mounted) return;
+        setState(() => _busyIds.remove(property.id));
+        if (!ok) showAlertToast('تعذر حذف الإعلان', context);
+        return;
+    }
+  }
+
+  void _openComposer({Property? existing}) {
+    final PropertiesCubit properties = context.read<PropertiesCubit>();
+    final UsersCubit users = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => MultiBlocProvider(
+          providers: [
+            BlocProvider<PropertiesCubit>.value(value: properties),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: PropertyFormPage(
+            user: widget.user,
+            cubit: users,
+            existing: existing,
+          ),
+        ),
+      ),
+    );
+  }
+}

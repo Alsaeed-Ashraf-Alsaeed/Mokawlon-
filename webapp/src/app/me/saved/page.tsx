@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { mySaved } from "@/lib/data/me";
 import { getContractor } from "@/lib/data/contractors";
+import { getProperty } from "@/lib/data/properties";
+import { PropertyCard } from "@/components/PropertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 
@@ -22,8 +24,17 @@ export default async function SavedPage() {
     await Promise.all(saved.contractors.slice(0, 30).map((p) => getContractor(p)))
   ).filter((w): w is NonNullable<typeof w> => Boolean(w));
 
+  // Property ids ARE addressable on their own (top-level collection), so the
+  // shortlist fetches and renders full cards — capped like the contractors.
+  const properties = (
+    await Promise.all(saved.properties.slice(0, 12).map((id) => getProperty(id)))
+  ).filter((x): x is NonNullable<typeof x> => Boolean(x));
+
   const nothing =
-    workers.length === 0 && saved.goods.length === 0 && saved.requests.length === 0;
+    workers.length === 0 &&
+    properties.length === 0 &&
+    saved.goods.length === 0 &&
+    saved.requests.length === 0;
 
   return (
     <MeShell title="المحفوظات">
@@ -44,6 +55,17 @@ export default async function SavedPage() {
               <ul className="mt-3 flex flex-col gap-3">
                 {workers.map((w, i) => (
                   <ContractorCard key={w.phone} worker={w} index={i} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {properties.length > 0 && (
+            <section className="mt-6">
+              <h2 className="text-lg font-bold">العقارات</h2>
+              <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {properties.map((p, i) => (
+                  <PropertyCard key={p.id} property={p} index={i} />
                 ))}
               </ul>
             </section>

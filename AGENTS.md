@@ -92,9 +92,11 @@ design, decided before you write the query, not as something to tune later.
 
 The cheap shape is almost always the same one, and this repo already uses it:
 
-* **Store the answer, don't compute it.** `applicationsCount` and `ratingCount`
-  are fields on the parent document, maintained by `FieldValue.increment` in a
-  `functions/index.js` trigger. One read gets you the number. Never
+* **Store the answer, don't compute it.** `applicationsCount` is bumped by a
+  client-side `FieldValue.increment` inside the same atomic batch as the
+  application document, and `ratingCount` is recomputed by an aggregation
+  query in the `onReviewWritten` trigger. Either way one read gets the number
+  at display time. Never
   `getDocs()`/`.get()` a collection so you can take its `.length`, and reach for
   `count()`/`getCountFromServer()` only when a stored counter genuinely cannot
   work — it is cheaper than reading the docs, but a stored field is cheaper
@@ -121,8 +123,8 @@ of a new screen is. If the cheap shape needs a schema change or a new trigger,
 that is the right amount of work — do it, rather than shipping the expensive
 query and leaving the bill running.
 
-Cloud Functions are billed too, and `functions/index.js` already carries 6
-`onDocumentWritten` and 5 `onDocumentCreated` triggers. A trigger that writes a
+Cloud Functions are billed too, and `functions/index.js` already carries 5
+`onDocumentWritten` and 4 `onDocumentCreated` triggers. A trigger that writes a
 document which fires another trigger is how a small feature turns into a runaway
 loop, so check what your write wakes up before you add one.
 
@@ -140,7 +142,7 @@ what your feature allows *and* for what it must refuse, then run them. A rule
 change nobody wrote a denial test for is an untested rule.
 
 Rules cost money as well as safety: each `get()` or `exists()` inside a rule is
-a billed document read on every request it guards. There are 9 in
+a billed document read on every request it guards. There are 4 in
 `firestore.rules` today, which is a deliberate number — prefer a field on the
 document being written, or a custom auth claim, over a lookup on the hot path.
 

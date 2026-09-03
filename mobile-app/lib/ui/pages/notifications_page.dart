@@ -5,9 +5,12 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
@@ -194,6 +197,22 @@ class _NotificationsPageState extends State<NotificationsPage> {
             BlocProvider<UsersCubit>.value(value: users),
           ],
           child: SponsoredAdPage(ad: ad),
+        );
+      case NotificationTarget.property:
+        // Same shape as the sponsored branch: top-level collection, the id
+        // is the whole path, and the cubits are read before the await.
+        final PropertiesCubit propertiesCubit =
+            context.read<PropertiesCubit>();
+        final UsersCubit usersCubit = context.read<UsersCubit>();
+        final Property? property =
+            await propertiesCubit.loadById(notification.targetId ?? '');
+        if (property == null) return null;
+        return MultiBlocProvider(
+          providers: [
+            BlocProvider<PropertiesCubit>.value(value: propertiesCubit),
+            BlocProvider<UsersCubit>.value(value: usersCubit),
+          ],
+          child: PropertyPage(property: property),
         );
       default:
         return null;

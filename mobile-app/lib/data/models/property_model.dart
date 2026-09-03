@@ -1,0 +1,491 @@
+import '../arabic_text.dart';
+import '../properties/property_schema.dart';
+import 'asked_service_model.dart' show AskedService;
+import 'json_parsing.dart';
+
+/// Where a listing stands with the admin who has to let it through.
+///
+/// Same machine as `SponsoredAdStatus`, for the same reason: the properties
+/// strip and board are public surfaces where anybody can put arbitrary text
+/// and photos in front of every user, so they are reviewed *before* they are
+/// shown. And Saudi real-estate advertising is regulated — REGA requires a
+/// licence per advertisement with mandatory disclosures — so the queue is
+/// also where a listing with no licence number stops.
+///
+/// Persisted by `.name`; unknown values degrade to [pending] — a build that
+/// does not recognise a status must never render it as approved.
+enum PropertyStatus {
+  pending,
+  approved,
+  rejected;
+
+  String get label {
+    switch (this) {
+      case PropertyStatus.pending:
+        return 'قيد المراجعة';
+      case PropertyStatus.approved:
+        return 'منشور';
+      case PropertyStatus.rejected:
+        return 'مرفوض';
+    }
+  }
+}
+
+PropertyStatus _statusFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final PropertyStatus status in PropertyStatus.values) {
+    if (status.name == raw) return status;
+  }
+  return PropertyStatus.pending;
+}
+
+/// The owner's own answer about the deal, independent of review [status] and
+/// of the [Property.isActive] pause switch.
+///
+/// Marking a villa sold must not need an admin, and must not re-open review —
+/// nothing about the content changed. `firestore.rules` lets the owner move
+/// this field (and `isActive`) without touching anything else.
+enum PropertyDealStatus {
+  available,
+  reserved,
+  closed;
+
+  String get label {
+    switch (this) {
+      case PropertyDealStatus.available:
+        return 'متاح';
+      case PropertyDealStatus.reserved:
+        return 'محجوز';
+      case PropertyDealStatus.closed:
+        return 'تم البيع / التأجير';
+    }
+  }
+}
+
+PropertyDealStatus _dealStatusFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final PropertyDealStatus status in PropertyDealStatus.values) {
+    if (status.name == raw) return status;
+  }
+  return PropertyDealStatus.available;
+}
+
+/// Who is doing the advertising, in REGA's terms.
+///
+/// Art. 5 of the marketing-and-advertising regulation requires the advertiser
+/// named, and a broker (وسيط) must additionally show their FAL activity
+/// licence. The form makes [Property.falLicenseNumber] required for
+/// [broker] and [agent].
+enum AdvertiserRole {
+  owner,
+  broker,
+  agent;
+
+  String get label {
+    switch (this) {
+      case AdvertiserRole.owner:
+        return 'مالك العقار';
+      case AdvertiserRole.broker:
+        return 'وسيط عقاري مرخّص';
+      case AdvertiserRole.agent:
+        return 'مفوّض عن المالك';
+    }
+  }
+}
+
+AdvertiserRole _roleFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final AdvertiserRole role in AdvertiserRole.values) {
+    if (role.name == raw) return role;
+  }
+  return AdvertiserRole.owner;
+}
+
+/// One property listing, at `properties/{id}`.
+///
+/// ## Why this is a top-level collection
+///
+/// The same reason `sponsoredAds` is: the two hot queries — "every approved
+/// listing, newest first" for the public surfaces, "every pending one" for
+/// the admin queue — cut across authors, so a subcollection would force
+/// collection-group reads and [ownerPhone] would have to reconstruct the path
+/// anyway.
+///
+/// ## What lives top-level vs inside [specs]
+///
+/// Everything a query or a rule touches is a top-level field: city, type,
+/// offer, price, area, the licence block, the review block. The per-type
+/// answers — rooms, boundary lengths, ceiling heights — live in the [specs]
+/// map, whose *contents* the rules cannot validate (only its size). The
+/// catalogue in `property_schema.dart` is what gives those keys meaning.
+///
+/// [ownerName] and [ownerImageUrl] are a publish-time snapshot of the author,
+/// exactly like `SponsoredAd.publisherName` — the card must not cost an extra
+/// read per row. The authority for ownership is [ownerPhone] alone.
+class Property {
+  Property({
+    required this.id,
+    required this.title,
+    required this.ownerPhone,
+    required this.ownerName,
+    required this.date,
+    required this.propertyType,
+    this.description = '',
+    this.ownerImageUrl = '',
+    this.contactPhone = '',
+    this.advertiserRole = AdvertiserRole.owner,
+    this.offerType = PropertyOfferType.sale,
+    this.region = '',
+    this.city = '',
+    this.district = '',
+    this.lat,
+    this.lng,
+    this.locationUrl = '',
+    this.nationalAddress = '',
+    this.area = 0,
+    this.price = 0,
+    this.priceNegotiable = false,
+    this.adLicenseNumber = '',
+    this.adLicenseExpiry = '',
+    this.falLicenseNumber = '',
+    this.extraLicenseNumber = '',
+    this.hasDisputes = false,
+    this.rightsNotes = '',
+    this.status = PropertyStatus.pending,
+    this.dealStatus = PropertyDealStatus.available,
+    this.reviewNote = '',
+    this.reviewedAt = '',
+    this.reviewedBy = '',
+    this.isActive = true,
+    this.views = 0,
+    this.expiresAt = '',
+    List<String>? images,
+    Map<String, dynamic>? specs,
+  })  : images = <String>[...(images ?? const <String>[]).take(kMaxPropertyImages)],
+        specs = Map<String, dynamic>.from(specs ?? const <String, dynamic>{});
+
+  /// The Firestore document id — from the snapshot, never stored in the data.
+  final String id;
+
+  /// The one line that earns the tap. "شقة 3 غرف حي النرجس" beats a paragraph.
+  String title;
+
+  /// The body, shown in full on the detail page.
+  String description;
+
+  /// The account that published it: uid == phone, the authority for
+  /// ownership, the avatar tap and block filtering.
+  final String ownerPhone;
+
+  /// Snapshot of the author at publish time. Decoration, not authority.
+  String ownerName;
+  String ownerImageUrl;
+
+  /// The number enquiries go to. Empty means "use [ownerPhone]" — REGA
+  /// requires the contact route to match the licence application, which the
+  /// admin eyeballs in the queue.
+  String contactPhone;
+
+  /// Who is advertising: owner, licensed broker, or the owner's agent.
+  AdvertiserRole advertiserRole;
+
+  /// A key into [kPropertyTypes]. Unknown keys keep their raw value so a
+  /// document written by a newer build still renders (with a generic label)
+  /// rather than being misfiled as an apartment.
+  final String propertyType;
+
+  /// How it is offered. [PropertyOfferType.group] gives the board tab.
+  PropertyOfferType offerType;
+
+  /// Where it is. [city] comes from `AllCities` verbatim; [district] is free
+  /// text (pre-filled from the map pin's reverse geocode); [region] is the
+  /// `AllCities` group heading the city sits under.
+  String region;
+  String city;
+  String district;
+
+  /// The pin. Null on listings published without one — `wanted` posts, or a
+  /// publisher who skipped the map. `firestore.rules` bounds present values
+  /// to the Saudi bounding box.
+  double? lat;
+  double? lng;
+
+  /// A pasted maps link, host-whitelisted through
+  /// [AskedService.mapsUrlOrEmpty] on the way in and at render.
+  String locationUrl;
+
+  /// The SPL short address (e.g. "RRRD2929"), optional.
+  String nationalAddress;
+
+  /// Square metres. Zero reads as "not stated".
+  num area;
+
+  /// The asking amount in riyals. **Zero means «على السوم»** — price on
+  /// request, the Saudi convention — so the card and detail page render the
+  /// phrase, never "0". A number rather than the free text `goods` carry,
+  /// because listings genuinely sort and compare by it later.
+  num price;
+  bool priceNegotiable;
+
+  /// Photos: full-size download URLs from `Storage.uploadImage`, carrying the
+  /// resolution ladder. At least [kMinPropertyImages] except for `wanted`
+  /// posts; the rules enforce the same floor.
+  List<String> images;
+
+  /// The per-type answers, keyed by `SpecField.key`. Validated client-side by
+  /// `validateSpecs` and by the admin's eyes — the rules only bound its size.
+  Map<String, dynamic> specs;
+
+  /// The REGA advertisement licence: number and expiry, both **required** for
+  /// everything except `wanted` posts, and both rendered prominently — that
+  /// is what the regulation demands, not bookkeeping.
+  String adLicenseNumber;
+  String adLicenseExpiry;
+
+  /// The FAL brokerage licence — required when [advertiserRole] is not
+  /// [AdvertiserRole.owner].
+  String falLicenseNumber;
+
+  /// The extra per-offer licence: tourism permit for daily rent, وافي for
+  /// off-plan. See [PropertyOfferType.extraLicenceLabel].
+  String extraLicenseNumber;
+
+  /// Art. 5 requires disclosing the rights attached to the property,
+  /// *including disputes*. [hasDisputes] is the honest switch; [rightsNotes]
+  /// is the space to say what.
+  bool hasDisputes;
+  String rightsNotes;
+
+  /// App-wide sortable `DateTime.now().toString()` stamps.
+  final String date;
+  String expiresAt;
+
+  PropertyStatus status;
+  PropertyDealStatus dealStatus;
+
+  /// The admin's decision trail — admin-owned, never in [toJson].
+  String reviewNote;
+  String reviewedAt;
+  String reviewedBy;
+
+  /// The author's pause switch, independent of [status].
+  bool isActive;
+
+  /// Detail-page opens, deduplicated per device and incremented server-side
+  /// with `FieldValue.increment` — reader-owned, never in [toJson].
+  int views;
+
+  /// The catalogue entry, or `null` for a key this build does not know.
+  PropertyTypeSpec? get typeSpec => kPropertyTypes[propertyType];
+
+  /// The Arabic type name, degrading to "عقار" for unknown keys.
+  String get typeLabel => typeSpec?.label ?? 'عقار';
+
+  /// The group, derived from the catalogue (never stored separately —
+  /// deriving it means the two cannot disagree).
+  PropertyGroup get group => typeSpec?.group ?? PropertyGroup.residential;
+
+  PropertyOfferGroup get offerGroup => offerType.group;
+
+  String get callablePhone =>
+      contactPhone.trim().isEmpty ? ownerPhone : contactPhone.trim();
+
+  bool get hasImages => images.isNotEmpty;
+  String? get coverImage => images.isEmpty ? null : images.first;
+  bool get hasPin => lat != null && lng != null;
+
+  /// «على السوم» when the price was left unstated.
+  bool get priceOnRequest => price <= 0;
+
+  /// Riyals per square metre, for land cards, or `null` when either side is
+  /// unstated.
+  num? get pricePerMeter {
+    if (price <= 0 || area <= 0) return null;
+    return price / area;
+  }
+
+  /// Whether the listing's own 60-day run is over. String comparison on the
+  /// sortable stamps, exactly like `SponsoredAd.isExpired`; empty never
+  /// expires, so legacy-shaped documents fail open rather than vanishing.
+  bool get isExpired {
+    final String until = expiresAt.trim();
+    if (until.isEmpty) return false;
+    return until.compareTo(DateTime.now().toString()) <= 0;
+  }
+
+  /// Whether the REGA licence has lapsed. The regulation requires the expiry
+  /// displayed and a lapsed licence retires the ad, so this errs the *other*
+  /// way from [isExpired]: a licence date we cannot read as a date is treated
+  /// as lapsed for anything except `wanted` posts (which carry none).
+  bool get isLicenceExpired {
+    if (offerGroup == PropertyOfferGroup.wanted) return false;
+    final String until = adLicenseExpiry.trim();
+    if (until.isEmpty) return true;
+    final DateTime? end = DateTime.tryParse(until);
+    if (end == null) return true;
+    return !end.isAfter(DateTime.now());
+  }
+
+  /// The single definition of "belongs on a public surface right now":
+  /// the admin's answer, the author's switch, the deal, the clock, and the
+  /// licence — all at once. Strip, board, detail and admin panel all ask this
+  /// rather than re-deriving it.
+  bool get isLive =>
+      status == PropertyStatus.approved &&
+      isActive &&
+      dealStatus != PropertyDealStatus.closed &&
+      !isExpired &&
+      !isLicenceExpired;
+
+  bool get isAwaitingReview => status == PropertyStatus.pending;
+
+  /// Free-text search over the fields somebody would actually type, folded
+  /// through `normalizeArabic` on both sides. Client-side over pages already
+  /// fetched, like every search in this app.
+  bool matchesQuery(String query) {
+    final String needle = normalizeArabic(query.trim());
+    if (needle.isEmpty) return true;
+    if (normalizeArabic(title).contains(needle)) return true;
+    if (normalizeArabic(description).contains(needle)) return true;
+    if (normalizeArabic(city).contains(needle)) return true;
+    if (normalizeArabic(district).contains(needle)) return true;
+    if (normalizeArabic(typeLabel).contains(needle)) return true;
+    if (normalizeArabic(offerType.label).contains(needle)) return true;
+    return false;
+  }
+
+  /// The document as written at publish time.
+  ///
+  /// [status] appears only because creation must state it (the rules pin it
+  /// to `pending`); [reviewNote]/[reviewedAt]/[reviewedBy]/[views] are owned
+  /// by the admin or by `FieldValue.increment` and are **not** round-tripped
+  /// — writing them back is exactly the write `firestore.rules` refuses.
+  /// The offer *group* is stored despite being derivable because it is the
+  /// board's always-on equality filter; the rules pin the pair together so
+  /// they cannot drift.
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'title': title,
+      'description': description,
+      'ownerPhone': ownerPhone,
+      'ownerName': ownerName,
+      'ownerImageUrl': ownerImageUrl,
+      'contactPhone': contactPhone,
+      'advertiserRole': advertiserRole.name,
+      'propertyType': propertyType,
+      'offerType': offerType.name,
+      'offerGroup': offerType.group.name,
+      'region': region,
+      'city': city,
+      'district': district,
+      if (lat != null) 'lat': lat,
+      if (lng != null) 'lng': lng,
+      'locationUrl': AskedService.mapsUrlOrEmpty(locationUrl),
+      'nationalAddress': nationalAddress,
+      'area': area,
+      'price': price,
+      'priceNegotiable': priceNegotiable,
+      'images': images,
+      'specs': specs,
+      'adLicenseNumber': adLicenseNumber,
+      'adLicenseExpiry': adLicenseExpiry,
+      'falLicenseNumber': falLicenseNumber,
+      'extraLicenseNumber': extraLicenseNumber,
+      'hasDisputes': hasDisputes,
+      'rightsNotes': rightsNotes,
+      'date': date,
+      'expiresAt': expiresAt,
+      'status': status.name,
+      'dealStatus': dealStatus.name,
+      'isActive': isActive,
+    };
+  }
+
+  /// Reads a document back, tolerantly. [id] comes from the snapshot.
+  factory Property.fromJson(Map<dynamic, dynamic> e, {required String id}) {
+    final Map<String, dynamic> specs = <String, dynamic>{};
+    final dynamic rawSpecs = e['specs'];
+    if (rawSpecs is Map) {
+      rawSpecs.forEach((dynamic key, dynamic value) {
+        specs[asString(key)] = value;
+      });
+    }
+    return Property(
+      id: id,
+      title: asString(e['title']),
+      description: asString(e['description']),
+      ownerPhone: asString(e['ownerPhone']),
+      ownerName: asString(e['ownerName']),
+      ownerImageUrl: asString(e['ownerImageUrl']),
+      contactPhone: asString(e['contactPhone']),
+      advertiserRole: _roleFrom(e['advertiserRole']),
+      // The raw key survives even when this build's catalogue lacks it.
+      propertyType: asString(e['propertyType'], fallback: 'apartment'),
+      offerType: propertyOfferTypeFrom(e['offerType']),
+      region: asString(e['region']),
+      city: asString(e['city']),
+      district: asString(e['district']),
+      lat: asNullableNum(e['lat'])?.toDouble(),
+      lng: asNullableNum(e['lng'])?.toDouble(),
+      locationUrl: AskedService.mapsUrlOrEmpty(asString(e['locationUrl'])),
+      nationalAddress: asString(e['nationalAddress']),
+      area: asNum(e['area']),
+      price: asNum(e['price']),
+      priceNegotiable: asBool(e['priceNegotiable']),
+      images: asList(e['images'])
+          .map((dynamic url) => asString(url))
+          .where((String url) => url.isNotEmpty)
+          .toList(),
+      specs: specs,
+      adLicenseNumber: asString(e['adLicenseNumber']),
+      adLicenseExpiry: asString(e['adLicenseExpiry']),
+      falLicenseNumber: asString(e['falLicenseNumber']),
+      extraLicenseNumber: asString(e['extraLicenseNumber']),
+      hasDisputes: asBool(e['hasDisputes']),
+      rightsNotes: asString(e['rightsNotes']),
+      date: asString(e['date']),
+      expiresAt: asString(e['expiresAt']),
+      status: _statusFrom(e['status']),
+      dealStatus: _dealStatusFrom(e['dealStatus']),
+      reviewNote: asString(e['reviewNote']),
+      reviewedAt: asString(e['reviewedAt']),
+      reviewedBy: asString(e['reviewedBy']),
+      isActive: asBool(e['isActive'], fallback: true),
+      views: asNum(e['views']).toInt(),
+    );
+  }
+}
+
+/// The admin panel's status selector — same contract as `SponsoredAdFilter`.
+enum PropertyFilter {
+  all,
+  pending,
+  approved,
+  rejected;
+
+  String get label {
+    switch (this) {
+      case PropertyFilter.all:
+        return 'الكل';
+      case PropertyFilter.pending:
+        return 'قيد المراجعة';
+      case PropertyFilter.approved:
+        return 'المنشورة';
+      case PropertyFilter.rejected:
+        return 'المرفوضة';
+    }
+  }
+
+  bool matches(PropertyStatus status) {
+    switch (this) {
+      case PropertyFilter.all:
+        return true;
+      case PropertyFilter.pending:
+        return status == PropertyStatus.pending;
+      case PropertyFilter.approved:
+        return status == PropertyStatus.approved;
+      case PropertyFilter.rejected:
+        return status == PropertyStatus.rejected;
+    }
+  }
+}

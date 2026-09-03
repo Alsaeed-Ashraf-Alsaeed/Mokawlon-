@@ -23,6 +23,7 @@ const SECTIONS = [
   { href: "/me/goods", title: "إعلاناتي", body: "ما تعرضه في سوق المواد" },
   { href: "/me/saved", title: "المحفوظات", body: "المقاولون والمشاريع التي حفظتها" },
   { href: "/me/ads", title: "إعلاناتي الممولة", body: "الإعلانات التي نشرتها وحالتها" },
+  { href: "/me/properties", title: "عقاراتي", body: "إعلاناتك العقارية وحالة مراجعتها" },
   { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "الصور التي حفظتها لمشروعك" },
   { href: "/me/verification", title: "توثيق الحساب", body: "أرسل وثائقك للحصول على علامة التوثيق" },
   { href: "/me/notifications", title: "الإشعارات", body: "كل ما وصلك" },

@@ -15,7 +15,9 @@ import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/home/recently_viewed.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/ui/widgets/properties/property_strip.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
 /// The home tab: a summary and entry point, not a copy of every other tab.
@@ -70,6 +72,7 @@ class _HomeFeedViewState extends State<HomeFeedView> {
       // contents can change without any of these users doing anything — an
       // admin approving an ad elsewhere is what puts it here.
       context.read<SponsoredCubit>().loadStrip(reset: true),
+      context.read<PropertiesCubit>().loadStrip(reset: true),
       usersCubit.paginateAllGoods(reset: true),
       usersCubit.paginateAllWorkersByRatings(true),
       // `reset: true` is load-bearing. Without it this paginates *forward*:
@@ -136,6 +139,10 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           // never seen one this line costs a zero-height box. See
           // [SponsoredStrip].
           const SponsoredStrip(),
+          // قسم العقارات — directly below the sponsored ads, by design: the
+          // ads are placements, the listings are the first content section.
+          // Collapses with its header when there is nothing approved yet.
+          const PropertiesHomeSection(),
           const RecentlyViewedRow(),
           const SectionDivider(),
           // First of the three, and deliberately above the requests carousel.

@@ -13,6 +13,7 @@ import { useHydrated } from "@/lib/useHydrated";
 
 const NAV = [
   { href: "/contractors", label: "المقاولون" },
+  { href: "/properties", label: "العقارات" },
   { href: "/requests", label: "طلبات المشاريع" },
   { href: "/marketplace", label: "سوق المواد" },
   { href: "/ideas", label: "أفكار" },

@@ -1,0 +1,299 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../../models/property_model.dart';
+import '../../properties/property_schema.dart';
+
+/// One page of listings plus the cursor for the next one.
+///
+/// The cursor is handed back to the caller rather than cached on the service —
+/// the board, the home strip, "عقاراتي" and the admin queue are alive at the
+/// same time and walk this collection at different speeds, so each holds its
+/// own position. Same contract as `SponsoredAdsPage`.
+class PropertiesPage {
+  const PropertiesPage({
+    required this.properties,
+    required this.cursor,
+    required this.exhausted,
+  });
+
+  /// Nothing left to read — and no query was issued to find that out.
+  static const PropertiesPage end = PropertiesPage(
+    properties: <Property>[],
+    cursor: null,
+    exhausted: true,
+  );
+
+  final List<Property> properties;
+
+  /// Pass back as `startAfter` to advance. `null` once the end is reached.
+  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+
+  final bool exhausted;
+
+  /// The same page with [properties] narrowed, for callers that post-filter
+  /// (liveness, blocks). Keeps the cursor and the verdict intact.
+  PropertiesPage withProperties(List<Property> filtered) => PropertiesPage(
+        properties: filtered,
+        cursor: cursor,
+        exhausted: exhausted,
+      );
+}
+
+/// Data access for the property listings at `properties/{id}`.
+///
+/// ## The one rule this file exists to keep
+///
+/// A client may **create** a document at [PropertyStatus.pending] and may edit
+/// or retire its own. Moving a listing to `approved` is [decide], refused by
+/// `firestore.rules` for anybody but a moderator — the same asymmetry as the
+/// sponsored ads, with an extra stake: the REGA advertisement licence is a
+/// required field, and the review queue is where a listing without one stops.
+///
+/// ## The board's query shape, and why it is exactly this
+///
+/// The server answers equality filters only: `status` always, `offerGroup`
+/// always (the board's primary tab), then optionally `city` and either one
+/// `propertyType` or a whole group of them via `whereIn` (a group is ≤13
+/// types, and Firestore serves `in` from the same composite index as the
+/// equality). Price and area ranges, room counts and free text are filtered
+/// client-side inside the fetched page — a range filter per facet is what
+/// would multiply `firestore.indexes.json` past reason. Six composite indexes
+/// cover every shape this file issues; adding a filter here means adding an
+/// index there first.
+class PropertiesFirestore {
+  PropertiesFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
+
+  final FirebaseFirestore? _injectedDb;
+
+  /// Bound lazily, never in the initializer list — `FirebaseFirestore.instance`
+  /// throws before Firebase is initialised.
+  FirebaseFirestore get dB => _injectedDb ?? FirebaseFirestore.instance;
+
+  /// Documents fetched per page. Matches `UsersFirestore.pageSize`.
+  static const int pageSize = 15;
+
+  /// How many listings the home strip asks for — paid on every cold start of
+  /// the home screen, so it stays small. Matches the sponsored strip.
+  static const int stripSize = 6;
+
+  CollectionReference<Map<String, dynamic>> get _properties =>
+      dB.collection('properties');
+
+  /// Writes a new listing and returns its document id.
+  ///
+  /// Belt and braces over `toJson`: whatever the model was constructed with,
+  /// what reaches the collection is pending. The rules pin it as well.
+  Future<String> publish(Property property) async {
+    final Map<String, dynamic> data = property.toJson();
+    data['status'] = PropertyStatus.pending.name;
+    final DocumentReference<Map<String, dynamic>> doc =
+        await _properties.add(data);
+    return doc.id;
+  }
+
+  /// One page of the public board, newest first.
+  ///
+  /// [offerGroup] is required by the query design (see the class doc);
+  /// [city] and [propertyTypes] narrow further. [propertyTypes] carries either
+  /// one type key or one group's whole key list — never more than 13, well
+  /// inside Firestore's 30-value `whereIn` ceiling.
+  ///
+  /// Liveness (`isLive`) is NOT filtered here: expiry and the licence clock
+  /// cannot share a range slot with the `date` ordering, so callers over-fetch
+  /// and drop, exactly as the sponsored strip does.
+  Future<PropertiesPage> fetchBoard({
+    required PropertyOfferGroup offerGroup,
+    String city = '',
+    List<String> propertyTypes = const <String>[],
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int? limit,
+  }) {
+    Query<Map<String, dynamic>> query = _properties
+        .where('status', isEqualTo: PropertyStatus.approved.name)
+        .where('offerGroup', isEqualTo: offerGroup.name);
+    if (city.trim().isNotEmpty && city != 'الكل') {
+      query = query.where('city', isEqualTo: city);
+    }
+    if (propertyTypes.length == 1) {
+      query = query.where('propertyType', isEqualTo: propertyTypes.first);
+    } else if (propertyTypes.isNotEmpty) {
+      query = query.where('propertyType', whereIn: propertyTypes.take(30));
+    }
+    return _run(
+      query.orderBy('date', descending: true),
+      startAfter: startAfter,
+      limit: limit ?? pageSize,
+    );
+  }
+
+  /// One page across every offer group, for the home strip: approved only,
+  /// newest first — the `(status, date)` index.
+  Future<PropertiesPage> fetchStrip({int? limit}) {
+    return _run(
+      _properties
+          .where('status', isEqualTo: PropertyStatus.approved.name)
+          .orderBy('date', descending: true),
+      startAfter: null,
+      limit: limit ?? pageSize,
+    );
+  }
+
+  /// One page for the admin queue. [status] narrows to a single review state;
+  /// `null` reads every state — the "الكل" tab.
+  Future<PropertiesPage> fetchByStatus({
+    PropertyStatus? status,
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int? limit,
+  }) {
+    Query<Map<String, dynamic>> query = _properties;
+    if (status != null) {
+      query = query.where('status', isEqualTo: status.name);
+    }
+    return _run(
+      query.orderBy('date', descending: true),
+      startAfter: startAfter,
+      limit: limit ?? pageSize,
+    );
+  }
+
+  /// One page of [phone]'s own listings, whatever their status — this is
+  /// where an author finds a rejection and its reason.
+  Future<PropertiesPage> fetchByOwner(
+    String phone, {
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int? limit,
+  }) {
+    if (phone.trim().isEmpty) {
+      return Future<PropertiesPage>.value(PropertiesPage.end);
+    }
+    return _run(
+      _properties
+          .where('ownerPhone', isEqualTo: phone)
+          .orderBy('date', descending: true),
+      startAfter: startAfter,
+      limit: limit ?? pageSize,
+    );
+  }
+
+  /// A single listing by id, or `null` when it is gone. One read by known
+  /// path — the notification deep link and the similar-listings tap.
+  Future<Property?> fetchById(String id) async {
+    if (id.trim().isEmpty) return null;
+    final DocumentSnapshot<Map<String, dynamic>> doc =
+        await _properties.doc(id).get();
+    final Map<String, dynamic>? data = doc.data();
+    if (!doc.exists || data == null) return null;
+    return Property.fromJson(data, id: doc.id);
+  }
+
+  /// Up to [limit] live listings that look like [property]: same offer group,
+  /// same city, same type, excluding itself. Served by the widest composite
+  /// index; costs [limit] + 1 reads at most.
+  Future<List<Property>> fetchSimilar(Property property, {int limit = 4}) async {
+    if (property.city.trim().isEmpty) return <Property>[];
+    final QuerySnapshot<Map<String, dynamic>> snapshot = await _properties
+        .where('status', isEqualTo: PropertyStatus.approved.name)
+        .where('offerGroup', isEqualTo: property.offerGroup.name)
+        .where('city', isEqualTo: property.city)
+        .where('propertyType', isEqualTo: property.propertyType)
+        .orderBy('date', descending: true)
+        .limit(limit + 1)
+        .get();
+    return snapshot.docs
+        .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+            Property.fromJson(doc.data(), id: doc.id))
+        .where((Property p) => p.id != property.id && p.isLive)
+        .take(limit)
+        .toList();
+  }
+
+  /// Records an admin's decision — only the four review fields, so an
+  /// approval cannot disturb the author's copy. [note] is cleared on approval
+  /// rather than left behind.
+  Future<void> decide({
+    required String id,
+    required PropertyStatus status,
+    required String adminPhone,
+    String note = '',
+  }) async {
+    await _properties.doc(id).update(<String, dynamic>{
+      'status': status.name,
+      'reviewNote': status == PropertyStatus.rejected ? note.trim() : '',
+      'reviewedAt': DateTime.now().toString(),
+      'reviewedBy': adminPhone,
+    });
+  }
+
+  /// The author's own pause switch and deal marker — the one write the rules
+  /// let an owner make without re-entering review, because neither changes
+  /// the content that was approved.
+  Future<void> setOwnerFlags({
+    required String id,
+    bool? isActive,
+    PropertyDealStatus? dealStatus,
+  }) async {
+    final Map<String, dynamic> data = <String, dynamic>{
+      if (isActive != null) 'isActive': isActive,
+      if (dealStatus != null) 'dealStatus': dealStatus.name,
+    };
+    if (data.isEmpty) return;
+    await _properties.doc(id).update(data);
+  }
+
+  /// Replaces the editable body of a listing and sends it back through
+  /// review. An approved listing whose text can be rewritten in place is an
+  /// unreviewed listing on the board — re-review is what closes that. Renewal
+  /// runs through here too, with a fresh licence: a REGA licence is per
+  /// advertisement, so a renewal that reused the old number would be
+  /// advertising on a licence that no longer covers it.
+  Future<void> updateContent(Property property) async {
+    final Map<String, dynamic> data = property.toJson();
+    data['status'] = PropertyStatus.pending.name;
+    data['reviewNote'] = '';
+    data['reviewedAt'] = '';
+    data['reviewedBy'] = '';
+    await _properties.doc(property.id).update(data);
+  }
+
+  /// Removes a listing outright — the author's delete and the admin's
+  /// takedown are the same operation.
+  Future<void> delete(String id) async {
+    await _properties.doc(id).delete();
+  }
+
+  /// Counts one opening of the detail page. Never throws — a view counter
+  /// that fails must not cost the reader the page. Deduplication is the
+  /// caller's job.
+  Future<void> incrementViews(String id) async {
+    try {
+      await _properties.doc(id).update(<String, dynamic>{
+        'views': FieldValue.increment(1),
+      });
+    } catch (_) {
+      // Deleted between tap and write, or denied — neither worth surfacing.
+    }
+  }
+
+  /// Runs [query] one page at a time. A page shorter than [limit] proves the
+  /// end — no `count()` aggregation involved.
+  Future<PropertiesPage> _run(
+    Query<Map<String, dynamic>> query, {
+    required DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    required int limit,
+  }) async {
+    Query<Map<String, dynamic>> paged = query.limit(limit);
+    if (startAfter != null) paged = paged.startAfterDocument(startAfter);
+
+    final QuerySnapshot<Map<String, dynamic>> snapshot = await paged.get();
+    if (snapshot.docs.isEmpty) return PropertiesPage.end;
+
+    return PropertiesPage(
+      properties: snapshot.docs
+          .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+              Property.fromJson(doc.data(), id: doc.id))
+          .toList(),
+      cursor: snapshot.docs.last,
+      exhausted: snapshot.docs.length < limit,
+    );
+  }
+}

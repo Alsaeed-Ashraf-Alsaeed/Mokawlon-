@@ -145,18 +145,20 @@ export async function verificationQueue(
 /** Counts for the hub, so a moderator sees where the work is. */
 export async function queueCounts(
   viewer: string | null,
-): Promise<{ reports: number; verifications: number; ads: number }> {
+): Promise<{ reports: number; verifications: number; ads: number; properties: number }> {
   assertModerator(viewer);
-  if (!configured()) return { reports: 0, verifications: 0, ads: 0 };
+  if (!configured()) return { reports: 0, verifications: 0, ads: 0, properties: 0 };
   const db = adminDb();
-  const [r, v, a] = await Promise.all([
+  const [r, v, a, p] = await Promise.all([
     db.collection("reports").where("status", "==", "pending").count().get(),
     db.collection("verificationRequests").where("status", "==", "pending").count().get(),
     db.collection("sponsoredAds").where("status", "==", "pending").count().get(),
+    db.collection("properties").where("status", "==", "pending").count().get(),
   ]);
   return {
     reports: asNum(r.data().count),
     verifications: asNum(v.data().count),
     ads: asNum(a.data().count),
+    properties: asNum(p.data().count),
   };
 }

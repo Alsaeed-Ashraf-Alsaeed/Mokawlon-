@@ -15,6 +15,7 @@
     "test:wathq-decisions": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/wathq-decisions.test.js\"",
     "test:reviews": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-reviews \"node --test rules-tests/reviews.test.js\"",
     "test:otp": "cd .. && firebase emulators:exec --only firestore --project mokawlon-test \"node --test rules-tests/otp-idempotency.test.js\"",
+    "test:properties": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-properties \"node --test rules-tests/properties.test.js\"",
     "test:ads": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-ads \"node --test rules-tests/sponsored-ads.test.js\"",
     "test:ads-live": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-ads-live \"node --test rules-tests/sponsored-ads-live.test.js\"",
     "test:admin": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-admin \"ADMIN_RULES=deployed node --test rules-tests/admin-triage.test.js && ADMIN_RULES=next node --test rules-tests/admin-triage.test.js\"",

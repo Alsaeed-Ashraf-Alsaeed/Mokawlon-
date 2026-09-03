@@ -30,6 +30,8 @@ IconData notificationTypeIcon(NotificationType type) {
       return Icons.forum_outlined;
     case NotificationType.sponsoredAdUpdate:
       return Icons.campaign_outlined;
+    case NotificationType.propertyUpdate:
+      return Icons.home_work_outlined;
     case NotificationType.system:
       return Icons.info_outline;
   }
@@ -61,6 +63,10 @@ Color notificationTypeColor(NotificationType type) {
     // announcement is recognisably about the same thing as the card it opens.
     case NotificationType.sponsoredAdUpdate:
       return const Color(0xFFB8860B);
+    // The brand green: a listing is content, not a placement, and its inbox
+    // row should read like the section it opens.
+    case NotificationType.propertyUpdate:
+      return MyStyles.c2;
     case NotificationType.system:
       return const Color(0xFF5B6B60);
   }

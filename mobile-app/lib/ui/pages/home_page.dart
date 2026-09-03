@@ -9,6 +9,7 @@ import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/browse_page.dart';
+import 'properties_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
@@ -18,6 +19,7 @@ import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/home/home_feed.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/ui/pages/admin_hub_page.dart';
@@ -81,6 +83,11 @@ class _HomePageState extends State<HomePage>
     final SponsoredCubit sponsored = context.read<SponsoredCubit>();
     sponsored.bind(isGuestUser ? '' : widget.phone);
     sponsored.loadStrip();
+    // Same contract for the property listings: guests browse, '' is the
+    // supported guest binding, and the strip is one cached page.
+    final PropertiesCubit properties = context.read<PropertiesCubit>();
+    properties.bind(isGuestUser ? '' : widget.phone);
+    properties.loadStrip();
     if (!isGuestUser) {
       BlocProvider.of<NotificationsCubit>(context).start(widget.phone);
       // Files this device's FCM token against the signed-in user, asking for
@@ -172,6 +179,13 @@ class _HomePageState extends State<HomePage>
         icon: Icons.grid_view_outlined,
         selectedIcon: Icons.grid_view_rounded,
         builder: (context) => const BrowsePage(),
+      ),
+      _HomeTab(
+        id: _TabId.properties,
+        label: 'عقارات',
+        icon: Icons.home_work_outlined,
+        selectedIcon: Icons.home_work,
+        builder: (context) => const PropertiesPage(),
       ),
       if (!isGuestUser)
         _HomeTab(
@@ -522,7 +536,7 @@ class _LiftedIcon extends StatelessWidget {
 /// literal, and the two that survived into the home feed's callbacks
 /// (`selectTab(1)`, `selectTab(isGuestUser ? 1 : 2)`) would have started
 /// opening the wrong tab the moment anything was inserted before them.
-enum _TabId { home, services, publish, requests, chats, profile, admin }
+enum _TabId { home, services, properties, publish, requests, chats, profile, admin }
 
 /// The publish destination's glyph: filled, not outlined.
 ///

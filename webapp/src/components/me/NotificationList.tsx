@@ -81,6 +81,10 @@ export function NotificationList({
         return `/contractor/${encodeURIComponent(n.targetId)}`;
       case "request":
         return `/requests/${encodeURIComponent(n.targetId)}`;
+      // A property IS addressable on its own — top-level collection, the id
+      // is the whole path — unlike the two below.
+      case "property":
+        return `/properties/${encodeURIComponent(n.targetId)}`;
       // `good` and `sponsoredAd` target ids are not addressable on their own —
       // a listing is keyed by seller *and* date — so those rows stay unlinked
       // rather than pointing somewhere that 404s.

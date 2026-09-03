@@ -3,6 +3,7 @@ import { allContractorPhones } from "@/lib/data/contractors";
 import { allGoodKeys } from "@/lib/data/goods";
 import { goodSlugFor } from "@/lib/models/good";
 import { allOpenRequestDates } from "@/lib/data/requests";
+import { allApprovedPropertyKeys } from "@/lib/data/properties";
 import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
 import { galleryPhotos } from "@/lib/data/ideas";
@@ -19,6 +20,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE}/contractors`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE}/marketplace`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE}/requests`, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE}/properties`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE}/request-quote`, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE}/cost-estimator`, changeFrequency: "monthly", priority: 0.8 },
     // The five regional cost pages — static constants, no reads.
@@ -47,6 +49,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // A sitemap that 500s is worse than a short one: Search Console drops the
     // whole file rather than keeping the last good version.
     console.error("sitemap: contractor listing failed", err);
+  }
+
+  let properties: MetadataRoute.Sitemap = [];
+  try {
+    const keys = await allApprovedPropertyKeys();
+    properties = keys.map((k) => ({
+      url: `${SITE}/properties/${encodeURIComponent(k.id)}`,
+      changeFrequency: "weekly" as const,
+      priority: 0.7,
+    }));
+  } catch (err) {
+    console.error("sitemap: property listing failed", err);
   }
 
   let goods: MetadataRoute.Sitemap = [];
@@ -123,6 +137,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     ...staticRoutes,
+    ...properties,
     ...geo,
     ...contractors,
     ...requests,

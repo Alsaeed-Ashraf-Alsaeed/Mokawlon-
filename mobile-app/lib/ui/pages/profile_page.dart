@@ -20,6 +20,7 @@ import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/ui/pages/ideabooks_page.dart';
 import 'package:real_state/ui/pages/my_goods_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
+import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
@@ -297,6 +298,13 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         if (!isGuestUser)
           ProfileTile(
+            title: 'عقاراتي',
+            value: 'إعلاناتك العقارية وحالة مراجعتها',
+            icon: Icons.home_work_outlined,
+            onTap: _openMyProperties,
+          ),
+        if (!isGuestUser)
+          ProfileTile(
             title: 'إعدادات الإشعارات',
             value: 'اختر ما يصلك من تنبيهات',
             icon: Icons.notifications_none,
@@ -520,6 +528,24 @@ class _ProfilePageState extends State<ProfilePage> {
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
           child: MySponsoredAdsPage(user: user),
+        ),
+      ),
+    );
+  }
+
+  /// عقاراتي — same contract as إعلاناتي: needs the loaded account, because
+  /// the composer snapshots the author's name and photo onto every listing.
+  void _openMyProperties() {
+    final UserModel? user = _user;
+    if (user == null) {
+      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: MyPropertiesPage(user: user),
         ),
       ),
     );

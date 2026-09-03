@@ -55,8 +55,8 @@ service cloud.firestore {
     // city filter, not a place. Stored as a location it is unreachable by every
     // city query and by the matching-projects fan-out in `functions/index.js`,
     // which between them are every route the product has for finding anyone.
-    // 439 accounts are already in that state, because the web signup form
-    // offered the whole list, sentinel included.
+    // 451 accounts are already in that state (measured 2026-09-03), because
+    // the web signup form offered the whole list, sentinel included.
     //
     // The last disjunct grandfathers those accounts: `request.resource.data` is
     // the *post-write* document, so without it every unrelated edit — a name,
@@ -589,6 +589,15 @@ service cloud.firestore {
         allow delete: if isOwner(phone);
       }
 
+      // The property shortlist — a listing bookmarked to compare later. Keyed
+      // by the listing's own document id (top-level collection, so the bare id
+      // is unique) and carries nothing but a timestamp, like the other two.
+      match /savedProperties/{propertyId} {
+        allow read: if true;
+        allow create, update: if isOwner(phone) && sizeOk();
+        allow delete: if isOwner(phone);
+      }
+
       // ---------------------------------------------------- دفاتر الأفكار
       //
       // One user's saved inspiration photos. Unlike the two shortlists above,
@@ -866,10 +875,11 @@ service cloud.firestore {
                            'matchingProject', 'goodInterest',
                            'applicationUpdate', 'requestUpdate',
                            'contactRequest', 'newMessage', 'sponsoredAdUpdate',
-                           'system'
+                           'propertyUpdate', 'system'
                          ]
                       && isOneOfOrNull('targetType',
-                           ['worker', 'good', 'request', 'sponsoredAd'])
+                           ['worker', 'good', 'request', 'sponsoredAd',
+                            'property'])
                       && isStringOrNull('targetId', 200)
                       && isPhoneOrNull('actorPhone');
         // Marking read and clearing are the owner's alone.
@@ -1019,6 +1029,229 @@ service cloud.firestore {
       // The author's own delete, and an admin's takedown. The same pair that
       // may delete a listing or a request.
       allow delete: if isOwner(resource.data.publisherPhone) || isModerator();
+    }
+
+    // ------------------------------------------------------- property listings
+    //
+    // قسم العقارات: listings of anything on or in the ground — a bed space, a
+    // villa, a land parcel, a mall — published by any signed-in user and
+    // reviewed by an admin BEFORE they are public, exactly like
+    // `sponsoredAds` above and for the same reason: the home screen shows
+    // them to people who did not go looking.
+    //
+    // One extra stake the ads do not have: Saudi real-estate advertising is
+    // regulated. REGA requires a licence per advertisement, displayed with
+    // its expiry, and a FAL licence for brokers — so the licence block here
+    // is REQUIRED, not merely bounded, for everything except 'wanted' posts
+    // (which advertise a need, not a property, and are exempt from both the
+    // licence and the photo floor — that exemption is a branch HERE, not just
+    // form logic, or legitimate wanted posts would be refused outright when
+    // `images.size()` errors on the absent field).
+    //
+    // What a query touches is top-level and validated below. The per-type
+    // answers (rooms, boundary lengths, ceiling heights) live in the `specs`
+    // map, whose CONTENTS rules cannot iterate — only its size is bounded.
+    // Deep validation of specs is `validateSpecs` in
+    // `property_schema.dart` plus the admin's eyes, and that trade-off is
+    // deliberate and documented in the plan and the spec.
+    //
+    // Every ceiling mirrors `_Limits` in `property_form_page.dart` and
+    // `PROPERTY_LIMITS` in `webapp/src/lib/models/property.ts`.
+    // ALL THREE MUST STAY IN SYNC.
+
+    // The offer group is stored (it is the board's always-on equality filter)
+    // but derivable — so the pair is pinned together here, or a listing could
+    // claim `offerType: 'sale'` under the 'wanted' group and dodge that
+    // group's photo floor and licence requirement while still advertising a
+    // sale.
+    function propertyOfferPairOk() {
+      return (
+               (request.resource.data.offerGroup == 'sale'
+                && request.resource.data.offerType in
+                     ['sale', 'offPlanSale', 'auction'])
+            || (request.resource.data.offerGroup == 'rent'
+                && request.resource.data.offerType in
+                     ['yearlyRent', 'monthlyRent', 'dailyRent',
+                      'investment', 'keyMoney'])
+            || (request.resource.data.offerGroup == 'wanted'
+                && request.resource.data.offerType in
+                     ['wantedBuy', 'wantedRent'])
+            || (request.resource.data.offerGroup == 'other'
+                && request.resource.data.offerType == 'partnership')
+             );
+    }
+
+    // The REGA advertisement licence: number and expiry, both present and
+    // non-empty — except for 'wanted' posts, which carry none.
+    function propertyLicenceOk() {
+      return request.resource.data.offerGroup == 'wanted'
+          || (request.resource.data.adLicenseNumber.size() > 0
+              && request.resource.data.adLicenseExpiry.size() > 0);
+    }
+
+    // At least three photos — client validation alone is decoration — with
+    // the same 'wanted' exemption, and guarded presence so the absent-field
+    // access cannot error the whole rule.
+    function propertyPhotosOk() {
+      return request.resource.data.offerGroup == 'wanted'
+          || request.resource.data.images.size() >= 3;
+    }
+
+    // Everything below runs on create AND update: `request.resource.data`
+    // is the whole post-write document, so required fields cannot be edited
+    // away later either.
+    //
+    // Unlike the `sponsoredAds` block this validates by DIRECT access
+    // (`data.title is string`) rather than the absence-tolerant `isString`
+    // helper, for two reasons at once: `Property.toJson` always writes every
+    // one of these fields, so absence is malformation and the erroring access
+    // correctly denies it — and the direct form costs half the expressions,
+    // which matters because the first draft of this function tripped
+    // Firestore's 1,000-expressions-per-evaluation ceiling and denied every
+    // valid create. Only `lat`/`lng` (absent when no pin was set) and `specs`
+    // keep the tolerant form.
+    function propertyFieldsOk() {
+      return sizeOk()
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 5
+          && request.resource.data.title.size() <= 80
+          && request.resource.data.description is string
+          && request.resource.data.description.size() <= 2000
+          && request.resource.data.ownerName is string
+          && request.resource.data.ownerName.size() <= 120
+          && request.resource.data.ownerImageUrl is string
+          && request.resource.data.ownerImageUrl.size() <= 800
+          && request.resource.data.contactPhone is string
+          && request.resource.data.contactPhone.size() <= 20
+          && request.resource.data.region is string
+          && request.resource.data.region.size() <= 40
+          // The city, from `AllCities` — required, and never the 'الكل'
+          // sentinel, which is a filter value and not a place.
+          && request.resource.data.city is string
+          && request.resource.data.city.size() > 0
+          && request.resource.data.city.size() <= 60
+          && request.resource.data.city != 'الكل'
+          && request.resource.data.district is string
+          && request.resource.data.district.size() <= 60
+          && request.resource.data.locationUrl is string
+          && request.resource.data.locationUrl.size() <= 500
+          && request.resource.data.nationalAddress is string
+          && request.resource.data.nationalAddress.size() <= 20
+          // The pin, when present, must sit inside the Kingdom's bounding box.
+          && isNumberInRange('lat', 15, 33)
+          && isNumberInRange('lng', 34, 56)
+          && request.resource.data.area is number
+          && request.resource.data.area >= 0
+          && request.resource.data.area <= 10000000
+          // Zero price is «على السوم» — allowed, but the field must be stated.
+          && request.resource.data.price is number
+          && request.resource.data.price >= 0
+          && request.resource.data.price <= 100000000000
+          && request.resource.data.priceNegotiable is bool
+          && request.resource.data.hasDisputes is bool
+          && request.resource.data.isActive is bool
+          && request.resource.data.rightsNotes is string
+          && request.resource.data.rightsNotes.size() <= 500
+          && request.resource.data.adLicenseNumber is string
+          && request.resource.data.adLicenseNumber.size() <= 40
+          && request.resource.data.adLicenseExpiry is string
+          && request.resource.data.adLicenseExpiry.size() <= 40
+          && request.resource.data.falLicenseNumber is string
+          && request.resource.data.falLicenseNumber.size() <= 40
+          && request.resource.data.extraLicenseNumber is string
+          && request.resource.data.extraLicenseNumber.size() <= 40
+          && request.resource.data.date is string
+          && request.resource.data.date.size() <= 40
+          && request.resource.data.expiresAt is string
+          && request.resource.data.expiresAt.size() <= 40
+          && request.resource.data.propertyType is string
+          && request.resource.data.propertyType.size() > 0
+          && request.resource.data.propertyType.size() <= 40
+          && request.resource.data.images is list
+          && request.resource.data.images.size() <= 10
+          // `is map` matters: a 40-element list would pass a bare size check.
+          && (!('specs' in request.resource.data)
+              || (request.resource.data.specs is map
+                  && request.resource.data.specs.size() <= 40))
+          && request.resource.data.advertiserRole in
+               ['owner', 'broker', 'agent']
+          && request.resource.data.dealStatus in
+               ['available', 'reserved', 'closed']
+          && request.resource.data.status in
+               ['pending', 'approved', 'rejected']
+          && propertyOfferPairOk()
+          && propertyLicenceOk()
+          && propertyPhotosOk();
+    }
+
+    match /properties/{propertyId} {
+      // Public like every browsing surface: guests are the audience, and the
+      // client filters liveness (`isLive`) after reading.
+      allow read: if true;
+
+      // Born pending, owned by its author, carrying none of the review
+      // machinery. `status == 'pending'` on create is the entire review
+      // feature — without it the queue is decoration.
+      allow create: if isOwner(request.resource.data.ownerPhone)
+                    && propertyFieldsOk()
+                    && request.resource.data.status == 'pending'
+                    && !('views' in request.resource.data)
+                    && !('reviewNote' in request.resource.data)
+                    && !('reviewedAt' in request.resource.data)
+                    && !('reviewedBy' in request.resource.data);
+
+      // Three writers, three disjoint field sets — the `sponsoredAds`
+      // asymmetry, reproduced exactly:
+      //  * any signed-in reader may bump `views` and touch nothing else;
+      //  * the AUTHOR may pause/resume and mark the deal
+      //    (`isActive`/`dealStatus` — marking a villa sold must not need an
+      //    admin), or edit content — which forces `status` back to 'pending',
+      //    so an edit can never keep an approval it was not reviewed under;
+      //  * an ADMIN may move only the four review fields, never the copy.
+      // The full `propertyFieldsOk()` runs only on the author's content
+      // edit — the one branch that can change the fields it validates. The
+      // other two branches touch tiny fixed field sets, validated inline;
+      // running the whole battery on every view bump is what pushed this
+      // rule past Firestore's per-evaluation expression ceiling.
+      allow update: if signedIn()
+                    && counterMovesForward('views')
+                    // No reassigning, no backdating to jump the queue.
+                    && serverOwnedOnUpdate('ownerPhone')
+                    && serverOwnedOnUpdate('date')
+                    && (
+                         // A reader counting a view.
+                         request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['views'])
+
+                         // The author: pausing or marking the deal (both
+                         // enum-checked here, nothing else moves under this
+                         // hasOnly), or editing content back into review.
+                         || (isOwner(resource.data.ownerPhone)
+                             && ((request.resource.data.diff(resource.data)
+                                    .affectedKeys()
+                                    .hasOnly(['isActive', 'dealStatus'])
+                                  && isBool('isActive')
+                                  && isOneOf('dealStatus',
+                                       ['available', 'reserved', 'closed']))
+                                 || (request.resource.data.status == 'pending'
+                                     && propertyFieldsOk())))
+
+                         // An admin's decision, and nothing else — the four
+                         // fields validated inline, the author's copy locked
+                         // by the hasOnly.
+                         || (isModerator()
+                             && request.resource.data.diff(resource.data)
+                                  .affectedKeys()
+                                  .hasOnly(['status', 'reviewNote',
+                                            'reviewedAt', 'reviewedBy'])
+                             && isOneOf('status',
+                                  ['pending', 'approved', 'rejected'])
+                             && isString('reviewNote', 300)
+                             && isString('reviewedAt', 40)
+                             && isString('reviewedBy', 20))
+                       );
+
+      allow delete: if isOwner(resource.data.ownerPhone) || isModerator();
     }
 
     // ---------------------------------------------------------------- reports

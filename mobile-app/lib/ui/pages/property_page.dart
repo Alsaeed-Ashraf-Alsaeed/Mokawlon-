@@ -1,0 +1,664 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/models/content_report_model.dart';
+import '../../data/models/property_model.dart';
+import '../../data/properties/property_schema.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../../styles/my_style.dart';
+import '../widgets/home/remote_image.dart';
+import '../widgets/moderation/moderation_menu.dart';
+import '../widgets/notifications/arabic_relative_time.dart';
+import '../widgets/properties/location_picker.dart';
+import '../widgets/properties/property_card.dart';
+import '../widgets/properties/save_property_button.dart';
+import '../../logic/properties_cubit/properties_cubit.dart';
+
+/// One listing, in full: gallery, price, the answered specs, the description,
+/// the REGA disclosure strip, the map link, similar listings, and the
+/// contact bar.
+///
+/// The disclosure strip is not decoration. Art. 5 of the advertising
+/// regulation requires the advertiser's name, the licence number shown
+/// prominently, its expiry, and the FAL number for brokers — so they are a
+/// bordered block above the fold of the details, not a line buried in text.
+class PropertyPage extends StatefulWidget {
+  const PropertyPage({super.key, required this.property});
+
+  final Property property;
+
+  @override
+  State<PropertyPage> createState() => _PropertyPageState();
+}
+
+class _PropertyPageState extends State<PropertyPage> {
+  Property get property => widget.property;
+
+  int _photo = 0;
+  List<Property>? _similar;
+
+  @override
+  void initState() {
+    super.initState();
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    // Deduplicated per device, author excluded — see the cubit.
+    cubit.registerPropertyView(property);
+    cubit.loadSimilar(property).then((List<Property> similar) {
+      if (mounted) setState(() => _similar = similar);
+    });
+  }
+
+  bool get _isMine {
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    return cubit.phone.isNotEmpty && cubit.phone == property.ownerPhone;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(
+        context,
+        property.typeLabel,
+        actions: <Widget>[
+          SavePropertyButton(property: property),
+          IconButton(
+            tooltip: 'مشاركة',
+            icon: Icon(Icons.share_outlined,
+                size: 20.r, color: AppTheme.textPrimary),
+            onPressed: _share,
+          ),
+          ModerationMenu(
+            authorPhone: property.ownerPhone,
+            authorName: property.ownerName,
+            kind: ReportedContentKind.property,
+            contentId: property.id,
+            contentSummary: property.title,
+            iconColor: AppTheme.textPrimary,
+            onBlocked: () => Navigator.of(context).maybePop(),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: EdgeInsets.only(bottom: 20.h),
+        children: <Widget>[
+          if (property.hasImages) _gallery(),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _headline(),
+                SizedBox(height: 10.h),
+                _priceRow(),
+                SizedBox(height: 10.h),
+                _locationRow(),
+                SizedBox(height: 16.h),
+                _disclosureStrip(),
+                if (property.hasDisputes) ...<Widget>[
+                  SizedBox(height: 12.h),
+                  _disputesNote(),
+                ],
+                if (_answeredSpecs().isNotEmpty) ...<Widget>[
+                  SizedBox(height: 18.h),
+                  _sectionTitle('المواصفات'),
+                  SizedBox(height: 8.h),
+                  _specsGrid(),
+                ],
+                if (property.description.trim().isNotEmpty) ...<Widget>[
+                  SizedBox(height: 18.h),
+                  _sectionTitle('الوصف'),
+                  SizedBox(height: 8.h),
+                  Text(
+                    property.description,
+                    textAlign: TextAlign.start,
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      height: 1.7,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+                SizedBox(height: 16.h),
+                _footerLine(),
+              ],
+            ),
+          ),
+          if (_similar != null && _similar!.isNotEmpty) ...<Widget>[
+            SizedBox(height: 18.h),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16.w),
+              child: _sectionTitle('عقارات مشابهة'),
+            ),
+            SizedBox(height: 10.h),
+            SizedBox(
+              height: kPropertyCardHeight.w,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(horizontal: 16.w),
+                itemCount: _similar!.length,
+                separatorBuilder: (BuildContext ctx, int idx) =>
+                    SizedBox(width: 12.w),
+                itemBuilder: (BuildContext ctx, int idx) => PropertyCard(
+                  property: _similar![idx],
+                  width: 250.w,
+                  onTap: () => _openSimilar(_similar![idx]),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      bottomNavigationBar: _isMine ? null : _contactBar(),
+    );
+  }
+
+  void _openSimilar(Property similar) {
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => BlocProvider<PropertiesCubit>.value(
+          value: cubit,
+          child: PropertyPage(property: similar),
+        ),
+      ),
+    );
+  }
+
+  // ----------------------------------------------------------------- gallery
+
+  Widget _gallery() {
+    return SizedBox(
+      height: 240.h,
+      child: Stack(
+        children: <Widget>[
+          PageView.builder(
+            itemCount: property.images.length,
+            onPageChanged: (int page) => setState(() => _photo = page),
+            itemBuilder: (BuildContext ctx, int idx) => RemoteImage(
+              url: property.images[idx],
+              width: double.infinity,
+              height: 240.h,
+              fallbackIcon: Icons.home_work_outlined,
+            ),
+          ),
+          if (property.images.length > 1)
+            PositionedDirectional(
+              bottom: 10.h,
+              end: 12.w,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .55),
+                  borderRadius: BorderRadius.circular(20.r),
+                ),
+                child: Text(
+                  '${_photo + 1} / ${property.images.length}',
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(fontSize: 11.r, color: Colors.white),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ header
+
+  Widget _headline() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Wrap(
+          spacing: 6.w,
+          runSpacing: 6.h,
+          children: <Widget>[
+            PropertyOfferChip(offerType: property.offerType),
+            if (_isMine) PropertyStatusPill(property: property),
+            if (property.dealStatus == PropertyDealStatus.reserved && !_isMine)
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB8860B).withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(20.r),
+                ),
+                child: Text(
+                  'محجوز',
+                  style: TextStyle(
+                    fontSize: 10.r,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFFB8860B),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        SizedBox(height: 8.h),
+        Text(
+          property.title,
+          textAlign: TextAlign.start,
+          style: TextStyle(
+            fontSize: 17.r,
+            height: 1.4,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _priceRow() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Text(
+          propertyPriceLabel(property),
+          style: TextStyle(
+            fontSize: 20.r,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.accent,
+          ),
+        ),
+        if (!property.priceOnRequest) ...<Widget>[
+          SizedBox(width: 6.w),
+          Padding(
+            padding: EdgeInsets.only(bottom: 3.h),
+            child: Text(
+              property.offerType.priceUnitLabel,
+              style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+            ),
+          ),
+        ],
+        if (property.priceNegotiable) ...<Widget>[
+          SizedBox(width: 8.w),
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+            decoration: BoxDecoration(
+              color: AppTheme.tint,
+              borderRadius: BorderRadius.circular(20.r),
+            ),
+            child: Text(
+              'قابل للتفاوض',
+              style: TextStyle(fontSize: 10.r, color: AppTheme.accent),
+            ),
+          ),
+        ],
+        const Spacer(),
+        if (property.pricePerMeter != null)
+          Text(
+            '${property.pricePerMeter!.round()} ريال/م²',
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+          ),
+      ],
+    );
+  }
+
+  Widget _locationRow() {
+    final String mapsUrl = propertyMapsUrl(
+      locationUrl: property.locationUrl,
+      lat: property.lat,
+      lng: property.lng,
+    );
+    return Row(
+      children: <Widget>[
+        Icon(Icons.place_outlined, size: 16.r, color: AppTheme.textSecondary),
+        SizedBox(width: 4.w),
+        Expanded(
+          child: Text(
+            <String>[
+              if (property.city.trim().isNotEmpty) property.city,
+              if (property.district.trim().isNotEmpty) property.district,
+            ].join(' — '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary),
+          ),
+        ),
+        if (mapsUrl.isNotEmpty)
+          TextButton.icon(
+            onPressed: () => openExternalUri(
+              context,
+              Uri.parse(mapsUrl),
+              failureMessage: 'تعذر فتح الخرائط على هذا الجهاز',
+            ),
+            icon: Icon(Icons.map_outlined, size: 16.r),
+            label: Text('افتح في الخرائط', style: TextStyle(fontSize: 11.5.r)),
+          ),
+      ],
+    );
+  }
+
+  // -------------------------------------------------------------- disclosure
+
+  Widget _disclosureStrip() {
+    final bool wanted = property.offerGroup == PropertyOfferGroup.wanted;
+    final DateTime? expiry = DateTime.tryParse(property.adLicenseExpiry);
+    final String expiryLabel = expiry == null
+        ? ''
+        : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
+    return Container(
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          _disclosureRow(
+            Icons.person_outline,
+            'المعلن',
+            '${property.ownerName.trim().isEmpty ? 'أحد المستخدمين' : property.ownerName} — ${property.advertiserRole.label}',
+          ),
+          if (!wanted && property.adLicenseNumber.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            _disclosureRow(
+              Icons.verified_outlined,
+              'رقم ترخيص الإعلان',
+              expiryLabel.isEmpty
+                  ? property.adLicenseNumber
+                  : '${property.adLicenseNumber} — ينتهي في $expiryLabel',
+            ),
+          ],
+          if (property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            _disclosureRow(Icons.badge_outlined, 'رخصة فال',
+                property.falLicenseNumber),
+          ],
+          if (property.extraLicenseNumber.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            _disclosureRow(
+              Icons.workspace_premium_outlined,
+              property.offerType.extraLicenceLabel ?? 'ترخيص إضافي',
+              property.extraLicenseNumber,
+            ),
+          ],
+          SizedBox(height: 8.h),
+          Text(
+            'المحتوى من نشر المعلن وعلى مسؤوليته، وتمت مراجعته قبل النشر.',
+            style: TextStyle(fontSize: 10.r, height: 1.5, color: AppTheme.textFaint),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _disclosureRow(IconData icon, String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(icon, size: 15.r, color: AppTheme.accent),
+        SizedBox(width: 6.w),
+        Text(
+          '$label: ',
+          style: TextStyle(
+            fontSize: 11.5.r,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.start,
+            style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _disputesNote() {
+    return Container(
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDEDED),
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: const Color(0xFFF5C6C4)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.gavel_outlined,
+              size: 16.r, color: const Color(0xFFB3261E)),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              property.rightsNotes.trim().isEmpty
+                  ? 'أفصح المعلن عن وجود نزاع أو حقوق مرتبطة بهذا العقار.'
+                  : 'نزاع أو حقوق على العقار: ${property.rightsNotes}',
+              style: TextStyle(
+                fontSize: 11.5.r,
+                height: 1.6,
+                color: const Color(0xFF7A1F1A),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------- specs
+
+  Widget _sectionTitle(String text) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 14.r,
+        fontWeight: FontWeight.bold,
+        color: AppTheme.textPrimary,
+      ),
+    );
+  }
+
+  /// The answered questions, in the catalogue's own order — so two listings
+  /// of the same type always read in the same order.
+  List<MapEntry<SpecField, String>> _answeredSpecs() {
+    final PropertyTypeSpec? spec = property.typeSpec;
+    if (spec == null) return const <MapEntry<SpecField, String>>[];
+    final List<MapEntry<SpecField, String>> rows =
+        <MapEntry<SpecField, String>>[];
+    for (final SpecField field in fieldsFor(spec, property.offerType)) {
+      final dynamic value = property.specs[field.key];
+      if (value == null) continue;
+      String label;
+      if (value is bool) {
+        if (!value) continue; // "لا" rows are noise; absence says it.
+        label = 'نعم';
+      } else if (value is List) {
+        final String joined = value.whereType<String>().join('، ');
+        if (joined.isEmpty) continue;
+        label = joined;
+      } else if (value is num) {
+        label = value == value.roundToDouble()
+            ? '${value.toInt()}${field.unit == null ? '' : ' ${field.unit}'}'
+            : '$value${field.unit == null ? '' : ' ${field.unit}'}';
+      } else {
+        final String text = '$value'.trim();
+        if (text.isEmpty) continue;
+        label = text;
+      }
+      rows.add(MapEntry<SpecField, String>(field, label));
+    }
+    return rows;
+  }
+
+  Widget _specsGrid() {
+    final List<MapEntry<SpecField, String>> rows = _answeredSpecs();
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 4.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        children: <Widget>[
+          for (int i = 0; i < rows.length; i++) ...<Widget>[
+            if (i > 0) Divider(height: 1, color: AppTheme.border),
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 9.h),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      rows[i].key.label,
+                      textAlign: TextAlign.start,
+                      style: TextStyle(
+                        fontSize: 12.r,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 10.w),
+                  Flexible(
+                    child: Text(
+                      rows[i].value,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 12.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _footerLine() {
+    final DateTime? published = DateTime.tryParse(property.date);
+    return Row(
+      children: <Widget>[
+        Icon(Icons.schedule, size: 13.r, color: AppTheme.textFaint),
+        SizedBox(width: 4.w),
+        Text(
+          published == null
+              ? 'إعلان عقاري'
+              : 'نُشر ${arabicRelativeTime(published)}',
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+        ),
+        const Spacer(),
+        Icon(Icons.visibility_outlined,
+            size: 13.r, color: AppTheme.textFaint),
+        SizedBox(width: 4.w),
+        Text(
+          '${property.views} مشاهدة',
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+        ),
+      ],
+    );
+  }
+
+  // ----------------------------------------------------------------- actions
+
+  Future<void> _share() async {
+    final List<String> lines = <String>['إعلان عقاري من تطبيق مقاولون:', ''];
+    lines.add(property.title);
+    if (property.city.trim().isNotEmpty) {
+      lines.add('الموقع: ${property.city}'
+          '${property.district.trim().isEmpty ? '' : ' — ${property.district}'}');
+    }
+    lines.add('السعر: ${propertyPriceLabel(property)}');
+    // The site URL, so the person receiving this lands on the listing rather
+    // than on a paragraph — a share with no link is a dead end.
+    lines.add('');
+    lines.add('https://mokawlon.vercel.app/properties/${property.id}');
+    await openExternalUri(
+      context,
+      whatsAppShareUri(message: lines.join('\n')),
+      failureMessage: 'تعذر فتح واتساب، تأكد من تثبيته',
+    );
+  }
+
+  Widget _contactBar() {
+    final String phone = property.callablePhone;
+    if (phone.trim().isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        border: Border(top: BorderSide(color: AppTheme.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: SizedBox(
+                height: 44.h,
+                child: OutlinedButton.icon(
+                  onPressed: () => openExternalUri(
+                    context,
+                    Uri.parse('tel:$phone'),
+                    failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
+                  ),
+                  icon: Icon(Icons.call, size: 17.r, color: MyStyles.c2),
+                  label: Text(
+                    'اتصال',
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      color: MyStyles.c2,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: MyStyles.c2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: 10.w),
+            Expanded(
+              child: SizedBox(
+                height: 44.h,
+                child: ElevatedButton.icon(
+                  onPressed: () => openExternalUri(
+                    context,
+                    whatsAppUri(
+                      phone: phone,
+                      message:
+                          'مرحبا، أتواصل معك بخصوص «${property.title}» عبر منصة مقاولون',
+                    ),
+                    failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
+                  ),
+                  icon: Icon(Icons.chat, size: 17.r, color: Colors.white),
+                  label: Text(
+                    'واتساب',
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: MyStyles.c2,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

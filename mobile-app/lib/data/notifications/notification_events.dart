@@ -651,6 +651,72 @@ class NotificationEvents {
   }
 
   // ===========================================================================
+  // Property listings
+  // ===========================================================================
+
+  /// Somebody submitted a property listing and it is waiting for a decision.
+  /// -> every admin in `Moderators.phones`. Same doorbell, same reason, as
+  /// [sponsoredAdSubmitted].
+  static NotificationEvent propertySubmitted({
+    required String propertyId,
+    required String title,
+    required String ownerName,
+    required String ownerPhone,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.propertyUpdate,
+      title: 'عقار جديد بانتظار المراجعة',
+      body: '${_name(ownerName)}: "${_excerpt(title, max: 40)}"',
+      targetId: propertyId,
+      targetType: NotificationTarget.property,
+      actorPhone: ownerPhone,
+    );
+  }
+
+  /// An admin let a listing through. -> its author.
+  ///
+  /// SENT SERVER-SIDE: `onPropertyDecided` in `functions/index.js` writes
+  /// this row with a deterministic id (idempotent against redelivery), so no
+  /// client calls this factory today. It stays as the canonical copy the
+  /// function's strings must match — KEEP THE TWO IN SYNC.
+  static NotificationEvent propertyApproved({
+    required String propertyId,
+    required String title,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.propertyUpdate,
+      title: 'تم نشر إعلانك العقاري',
+      body: 'إعلانك "${_excerpt(title, max: 40)}" ظاهر الآن في قسم العقارات',
+      targetId: propertyId,
+      targetType: NotificationTarget.property,
+    );
+  }
+
+  /// An admin refused a listing. -> its author, with the reason in the body —
+  /// a refusal the author has to go looking for reads as the app having eaten
+  /// their post, exactly as [sponsoredAdRejected] documents.
+  ///
+  /// SENT SERVER-SIDE, like [propertyApproved] — the canonical copy for
+  /// `onPropertyDecided`. KEEP THE TWO IN SYNC.
+  static NotificationEvent propertyRejected({
+    required String propertyId,
+    required String title,
+    String reason = '',
+  }) {
+    final String note = reason.trim();
+    return NotificationEvent(
+      type: NotificationType.propertyUpdate,
+      title: 'لم يتم نشر إعلانك العقاري',
+      body: note.isEmpty
+          ? 'إعلانك "${_excerpt(title, max: 40)}" لم يُقبل. يمكنك تعديله '
+              'وإعادة إرساله'
+          : 'إعلانك "${_excerpt(title, max: 30)}": ${_excerpt(note, max: 80)}',
+      targetId: propertyId,
+      targetType: NotificationTarget.property,
+    );
+  }
+
+  // ===========================================================================
   // Account
   // ===========================================================================
 

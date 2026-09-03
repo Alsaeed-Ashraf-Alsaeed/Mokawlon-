@@ -1,0 +1,198 @@
+import "server-only";
+
+/**
+ * Property listings — the site half of قسم العقارات.
+ *
+ * `allow read: if true`, like every browsing surface: guests are the
+ * audience. What is not open is *showing* an unfit document — `isLive`
+ * (status, pause switch, deal, run, REGA licence clock) is applied in this
+ * file, so a pending or lapsed listing cannot reach a public surface by
+ * someone forgetting the filter.
+ *
+ * ## The query shape, mirrored from the app
+ *
+ * Equality filters only — `status` always, `offerGroup` always (the board's
+ * primary tab), then optionally `city` and one type or a whole group's types
+ * via `in` (≤13 keys, same composite index as the equality). Price/area
+ * ranges and free text are narrowed AFTER the fetch, inside the page the
+ * cursor walked — a range filter per facet is what would multiply
+ * `firestore.indexes.json` past reason. Six composite indexes serve every
+ * query below; adding a filter here means adding an index there first.
+ */
+import { adminDb } from "@/lib/firebase/admin";
+import {
+  isLive,
+  propertyFromJson,
+  type Property,
+  type OfferGroup,
+  type PropertyStatus,
+} from "@/lib/models/property";
+import { typeSpec, PROPERTY_TYPES } from "@/lib/generated/propertySchema";
+import { asString } from "@/lib/models/parse";
+import { cachedListing } from "./cached";
+
+const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
+
+const PAGE_SIZE = 12;
+
+/** The admin queue's page — capped, and the page SAYS so when it truncates
+ *  rather than silently eating the backlog. */
+export const QUEUE_LIMIT = 100;
+
+const col = () => adminDb().collection("properties");
+
+const fromDoc = (d: FirebaseFirestore.DocumentSnapshot): Property =>
+  propertyFromJson(d.data() as Record<string, unknown>, d.id);
+
+/**
+ * The home strip: newest live listings across every offer. Over-fetches for
+ * the liveness filter exactly as `liveAds` does — expiry and the licence
+ * clock cannot share a range slot with the `date` ordering.
+ */
+export async function liveProperties(limit = 6): Promise<Property[]> {
+  if (!configured()) return [];
+  const snap = await col()
+    .where("status", "==", "approved")
+    .orderBy("date", "desc")
+    .limit(limit * 3)
+    .get();
+  return snap.docs.map(fromDoc).filter((p) => isLive(p)).slice(0, limit);
+}
+
+export async function getProperty(id: string): Promise<Property | null> {
+  if (!configured() || !id) return null;
+  const doc = await col().doc(id).get();
+  if (!doc.exists) return null;
+  return fromDoc(doc);
+}
+
+export interface PropertiesOptions {
+  offerGroup?: OfferGroup;
+  city?: string;
+  /** A catalogue type key, or a `PropertyGroup` key for a whole group. */
+  type?: string;
+  cursor?: string | null;
+  limit?: number;
+}
+
+export interface PropertiesPage {
+  properties: Property[];
+  nextCursor: string | null;
+  exhausted: boolean;
+}
+
+/** The type keys one `type` filter value asks the query for. */
+function typeKeys(type: string | undefined): string[] {
+  if (!type) return [];
+  if (typeSpec(type)) return [type];
+  const group = PROPERTY_TYPES.filter((t) => t.group === type);
+  return group.map((t) => t.key);
+}
+
+/**
+ * The public board. The cursor is the last row's `date` string — the field
+ * the query orders by — so it survives a round-trip through a URL, exactly
+ * like the requests board's.
+ */
+export async function listProperties(
+  opts: PropertiesOptions = {},
+): Promise<PropertiesPage> {
+  const { offerGroup = "sale", city, type, cursor, limit = PAGE_SIZE } = opts;
+  if (!configured()) {
+    return { properties: [], nextCursor: null, exhausted: true };
+  }
+
+  let q = col()
+    .where("status", "==", "approved")
+    .where("offerGroup", "==", offerGroup);
+  if (city && city !== "الكل") q = q.where("city", "==", city);
+  const keys = typeKeys(type);
+  if (keys.length === 1) q = q.where("propertyType", "==", keys[0]);
+  else if (keys.length > 1) q = q.where("propertyType", "in", keys.slice(0, 30));
+
+  let query = q.orderBy("date", "desc").limit(limit * 2);
+  if (cursor) query = query.startAfter(cursor);
+
+  const snap = await query.get();
+  const rows = snap.docs.map(fromDoc);
+  const live = rows.filter((p) => isLive(p)).slice(0, limit);
+  const exhausted = snap.docs.length < limit * 2;
+  const nextCursor = exhausted
+    ? null
+    : asString(snap.docs.at(-1)?.get("date")) || null;
+  return { properties: live, nextCursor, exhausted };
+}
+
+/** The cached public board — the read is the cost, the render is cheap. */
+export const listPropertiesCached = cachedListing<
+  PropertiesOptions,
+  PropertiesPage
+>("listProperties", listProperties, 900);
+
+export const livePropertiesCached = cachedListing<
+  { limit?: number },
+  Property[]
+>("liveProperties", (o) => liveProperties(o.limit ?? 6), 900);
+
+/** Every listing this user published, whatever its status — the rejected
+ *  ones carry the review note they need to act on. */
+export async function myProperties(phone: string): Promise<Property[]> {
+  if (!configured() || !phone) return [];
+  const snap = await col()
+    .where("ownerPhone", "==", phone)
+    .orderBy("date", "desc")
+    .limit(50)
+    .get();
+  return snap.docs.map(fromDoc);
+}
+
+/** The admin queue. Server-gated by the CALLER (`assertModerator` via the
+ *  admin pages) — the Admin SDK bypasses rules, so `isModerator()` there
+ *  protects nothing here. */
+export async function propertiesByStatus(
+  status: PropertyStatus | "all",
+  limit = QUEUE_LIMIT,
+): Promise<Property[]> {
+  if (!configured()) return [];
+  let q: FirebaseFirestore.Query = col();
+  if (status !== "all") q = q.where("status", "==", status);
+  const snap = await q.orderBy("date", "desc").limit(limit).get();
+  return snap.docs.map(fromDoc);
+}
+
+/** Up to four live lookalikes: same offer group, city and type. Served by
+ *  the widest composite index; five reads at most. */
+export async function similarProperties(p: Property): Promise<Property[]> {
+  if (!configured() || !p.city) return [];
+  const snap = await col()
+    .where("status", "==", "approved")
+    .where("offerGroup", "==", p.offerGroup)
+    .where("city", "==", p.city)
+    .where("propertyType", "==", p.propertyType)
+    .orderBy("date", "desc")
+    .limit(5)
+    .get();
+  return snap.docs
+    .map(fromDoc)
+    .filter((x) => x.id !== p.id && isLive(x))
+    .slice(0, 4);
+}
+
+/**
+ * Ids + dates for the sitemap — a `select()` projection, so the hourly
+ * rebuild reads keys, not forty-field documents. Liveness beyond `approved`
+ * is not re-checked here: a stale sitemap URL renders a 404 page, which is
+ * the acceptable failure, where reading every full document hourly is not.
+ */
+export async function allApprovedPropertyKeys(): Promise<
+  { id: string; date: string }[]
+> {
+  if (!configured()) return [];
+  const snap = await col()
+    .where("status", "==", "approved")
+    .orderBy("date", "desc")
+    .limit(2000)
+    .select("date")
+    .get();
+  return snap.docs.map((d) => ({ id: d.id, date: asString(d.get("date")) }));
+}

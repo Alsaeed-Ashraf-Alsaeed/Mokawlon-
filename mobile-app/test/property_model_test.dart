@@ -1,0 +1,291 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/property_schema.dart';
+
+/// Tests for قسم العقارات — the model half.
+///
+/// Same two stakes as the sponsored-ads tests, plus a third. Deserialization
+/// is the blast radius (one wrong-typed field inside `.map()` takes down a
+/// board, not a card). `status` decides whether arbitrary text reaches public
+/// surfaces, so every degradation path around it must fail *closed*. And this
+/// model additionally carries the REGA compliance surface — the licence
+/// expiry retires a listing, and that check erring open would keep a lapsed
+/// advertisement public, which is the legal failure mode.
+void main() {
+  Map<String, dynamic> raw({Map<String, dynamic> overrides = const {}}) {
+    return <String, dynamic>{
+      'title': 'شقة 3 غرف حي النرجس',
+      'description': 'شقة جديدة بدور أول مع مصعد وموقف خاص',
+      'ownerPhone': '+966500000001',
+      'ownerName': 'السعيد',
+      'ownerImageUrl': '',
+      'contactPhone': '',
+      'advertiserRole': 'owner',
+      'propertyType': 'apartment',
+      'offerType': 'sale',
+      'offerGroup': 'sale',
+      'region': 'منطقة الرياض',
+      'city': 'الرياض',
+      'district': 'النرجس',
+      'lat': 24.83,
+      'lng': 46.65,
+      'locationUrl': '',
+      'nationalAddress': '',
+      'area': 180,
+      'price': 850000,
+      'priceNegotiable': true,
+      'images': <String>['https://x/a.webp', 'https://x/b.webp', 'https://x/c.webp'],
+      'specs': <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد'},
+      'adLicenseNumber': '7200012345',
+      'adLicenseExpiry': '2999-01-01 00:00:00.000000',
+      'falLicenseNumber': '',
+      'extraLicenseNumber': '',
+      'hasDisputes': false,
+      'rightsNotes': '',
+      'date': '2026-08-31 10:00:00.000000',
+      'expiresAt': '2999-01-01 00:00:00.000000',
+      'status': 'approved',
+      'dealStatus': 'available',
+      'isActive': true,
+      ...overrides,
+    };
+  }
+
+  group('Property deserialization', () {
+    test('reads a fully populated document', () {
+      final Property p = Property.fromJson(raw(), id: 'p1');
+      expect(p.id, 'p1');
+      expect(p.title, 'شقة 3 غرف حي النرجس');
+      expect(p.propertyType, 'apartment');
+      expect(p.typeLabel, 'شقة');
+      expect(p.group, PropertyGroup.residential);
+      expect(p.offerType, PropertyOfferType.sale);
+      expect(p.offerGroup, PropertyOfferGroup.sale);
+      expect(p.status, PropertyStatus.approved);
+      expect(p.specs['rooms'], 3);
+      expect(p.lat, closeTo(24.83, 0.001));
+      expect(p.isLive, isTrue);
+    });
+
+    test('the id comes from the snapshot, never from the data', () {
+      final Property p =
+          Property.fromJson(raw(overrides: {'id': 'wrong'}), id: 'real');
+      expect(p.id, 'real');
+    });
+
+    test('tolerates missing fields without throwing', () {
+      final Property p = Property.fromJson(<String, dynamic>{}, id: 'p1');
+      expect(p.title, '');
+      expect(p.status, PropertyStatus.pending);
+      expect(p.images, isEmpty);
+      expect(p.specs, isEmpty);
+      expect(p.lat, isNull);
+      expect(p.area, 0);
+    });
+
+    test('tolerates a string price and area, which loose writers produce', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {'price': '850000', 'area': '180'}),
+          id: 'p1');
+      expect(p.price, 850000);
+      expect(p.area, 180);
+    });
+
+    test('an unknown status degrades to pending — closed, never approved', () {
+      final Property p =
+          Property.fromJson(raw(overrides: {'status': 'shiny'}), id: 'p1');
+      expect(p.status, PropertyStatus.pending);
+      expect(p.isLive, isFalse);
+    });
+
+    test('an unknown propertyType keeps its raw key and a generic label', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {'propertyType': 'spaceStation'}), id: 'p1');
+      expect(p.propertyType, 'spaceStation');
+      expect(p.typeSpec, isNull);
+      expect(p.typeLabel, 'عقار');
+    });
+
+    test('a corrupt specs value survives deserialization', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {'specs': 'not a map'}), id: 'p1');
+      expect(p.specs, isEmpty);
+    });
+
+    test('images are capped at the ceiling on every construction path', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {
+            'images': List<String>.generate(20, (int i) => 'https://x/$i.webp'),
+          }),
+          id: 'p1');
+      expect(p.images.length, kMaxPropertyImages);
+    });
+
+    test('a hostile locationUrl is dropped at the parse boundary', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {'locationUrl': 'https://evil.example.com/track'}),
+          id: 'p1');
+      expect(p.locationUrl, '');
+    });
+  });
+
+  group('liveness — every gate must hold at once', () {
+    test('approved + active + licensed + in date is live', () {
+      expect(Property.fromJson(raw(), id: 'p').isLive, isTrue);
+    });
+
+    test('pending is never live', () {
+      expect(
+          Property.fromJson(raw(overrides: {'status': 'pending'}), id: 'p')
+              .isLive,
+          isFalse);
+    });
+
+    test('the author pause switch takes it down', () {
+      expect(
+          Property.fromJson(raw(overrides: {'isActive': false}), id: 'p')
+              .isLive,
+          isFalse);
+    });
+
+    test('a closed deal takes it down', () {
+      expect(
+          Property.fromJson(raw(overrides: {'dealStatus': 'closed'}), id: 'p')
+              .isLive,
+          isFalse);
+      // Reserved stays visible — a reservation falls through often enough
+      // that hiding the listing would punish honesty.
+      expect(
+          Property.fromJson(raw(overrides: {'dealStatus': 'reserved'}), id: 'p')
+              .isLive,
+          isTrue);
+    });
+
+    test('a lapsed listing run takes it down', () {
+      expect(
+          Property.fromJson(
+                  raw(overrides: {'expiresAt': '2020-01-01 00:00:00.000000'}),
+                  id: 'p')
+              .isLive,
+          isFalse);
+    });
+
+    test('a lapsed REGA licence takes it down — the regulation, not taste', () {
+      expect(
+          Property.fromJson(
+                  raw(overrides: {
+                    'adLicenseExpiry': '2020-01-01 00:00:00.000000'
+                  }),
+                  id: 'p')
+              .isLive,
+          isFalse);
+    });
+
+    test('an unreadable licence expiry fails CLOSED, unlike expiresAt', () {
+      // expiresAt errs open (legacy documents must not vanish); the licence
+      // errs closed (an unproven licence is no licence).
+      expect(
+          Property.fromJson(raw(overrides: {'adLicenseExpiry': 'garbage'}),
+                  id: 'p')
+              .isLive,
+          isFalse);
+      expect(
+          Property.fromJson(raw(overrides: {'adLicenseExpiry': ''}), id: 'p')
+              .isLive,
+          isFalse);
+    });
+
+    test('wanted posts carry no licence and stay live without one', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {
+            'offerType': 'wantedBuy',
+            'offerGroup': 'wanted',
+            'adLicenseNumber': '',
+            'adLicenseExpiry': '',
+            'images': <String>[],
+          }),
+          id: 'p');
+      expect(p.offerGroup, PropertyOfferGroup.wanted);
+      expect(p.isLicenceExpired, isFalse);
+      expect(p.isLive, isTrue);
+    });
+  });
+
+  group('derived values', () {
+    test('price zero reads as على السوم', () {
+      final Property p =
+          Property.fromJson(raw(overrides: {'price': 0}), id: 'p');
+      expect(p.priceOnRequest, isTrue);
+      expect(p.pricePerMeter, isNull);
+    });
+
+    test('price per meter divides through', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {'price': 1000000, 'area': 500}), id: 'p');
+      expect(p.pricePerMeter, 2000);
+    });
+
+    test('callablePhone falls back to the owner', () {
+      expect(Property.fromJson(raw(), id: 'p').callablePhone, '+966500000001');
+      expect(
+          Property.fromJson(raw(overrides: {'contactPhone': '+966511111111'}),
+                  id: 'p')
+              .callablePhone,
+          '+966511111111');
+    });
+  });
+
+  group('toJson — ownership boundaries', () {
+    test('never round-trips the admin or counter fields', () {
+      final Property p = Property.fromJson(
+          raw(overrides: {
+            'reviewNote': 'note',
+            'reviewedAt': 'x',
+            'reviewedBy': 'y',
+            'views': 40,
+          }),
+          id: 'p');
+      final Map<String, dynamic> json = p.toJson();
+      expect(json.containsKey('reviewNote'), isFalse);
+      expect(json.containsKey('reviewedAt'), isFalse);
+      expect(json.containsKey('reviewedBy'), isFalse);
+      expect(json.containsKey('views'), isFalse);
+      expect(json.containsKey('id'), isFalse);
+    });
+
+    test('offerGroup is stored and always agrees with offerType', () {
+      for (final PropertyOfferType offer in PropertyOfferType.values) {
+        final Property p = Property.fromJson(
+            raw(overrides: {'offerType': offer.name}), id: 'p');
+        expect(p.toJson()['offerGroup'], offer.group.name,
+            reason: 'offer ${offer.name} must file under its own group');
+      }
+    });
+
+    test('a pin is omitted, not written as null, when absent', () {
+      final Map<String, dynamic> json = Property.fromJson(
+          raw(overrides: {'lat': null, 'lng': null}), id: 'p').toJson();
+      expect(json.containsKey('lat'), isFalse);
+      expect(json.containsKey('lng'), isFalse);
+    });
+  });
+
+  group('search', () {
+    test('matches folded Arabic across title, city and type label', () {
+      final Property p = Property.fromJson(raw(), id: 'p');
+      expect(p.matchesQuery('شقه'), isTrue); // ة folded to ه
+      expect(p.matchesQuery('النرجس'), isTrue);
+      expect(p.matchesQuery('الرياض'), isTrue);
+      expect(p.matchesQuery('مستودع'), isFalse);
+      expect(p.matchesQuery(''), isTrue);
+    });
+  });
+
+  group('PropertyFilter', () {
+    test('matches statuses like the admin panel expects', () {
+      expect(PropertyFilter.all.matches(PropertyStatus.rejected), isTrue);
+      expect(PropertyFilter.pending.matches(PropertyStatus.pending), isTrue);
+      expect(PropertyFilter.pending.matches(PropertyStatus.approved), isFalse);
+    });
+  });
+}

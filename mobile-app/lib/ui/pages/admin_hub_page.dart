@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import 'reports_admin_page.dart';
+import 'properties_admin_page.dart';
 import 'sponsored_admin_page.dart';
 import 'verification_admin_page.dart';
 
@@ -28,12 +30,14 @@ class AdminHubPage extends StatelessWidget {
     // The queues live under the hub's providers: the sponsored queue needs its
     // cubit, and the reports queue resolves accounts through the users cubit.
     final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    final PropertiesCubit properties = context.read<PropertiesCubit>();
     final UsersCubit users = context.read<UsersCubit>();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MultiBlocProvider(
           providers: <BlocProvider<dynamic>>[
             BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<PropertiesCubit>.value(value: properties),
             BlocProvider<UsersCubit>.value(value: users),
           ],
           child: page,
@@ -57,6 +61,13 @@ class AdminHubPage extends StatelessWidget {
               title: 'الإعلانات الممولة',
               subtitle: 'مراجعة واعتماد الإعلانات قبل ظهورها',
               page: const SponsoredAdminPage(),
+            ),
+            _door(
+              context,
+              icon: Icons.home_work_outlined,
+              title: 'العقارات',
+              subtitle: 'مراجعة واعتماد إعلانات العقارات قبل نشرها',
+              page: const PropertiesAdminPage(),
             ),
             _door(
               context,

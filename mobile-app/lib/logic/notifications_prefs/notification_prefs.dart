@@ -109,6 +109,11 @@ NotificationChannel channelFor(NotificationType type) {
     case NotificationType.sponsoredAdUpdate:
       return NotificationChannel.myWork;
 
+    // Same grouping and same reasoning as the sponsored ads: a decision on
+    // your own listing is "something of mine moved".
+    case NotificationType.propertyUpdate:
+      return NotificationChannel.myWork;
+
     case NotificationType.system:
       return NotificationChannel.myWork;
   }

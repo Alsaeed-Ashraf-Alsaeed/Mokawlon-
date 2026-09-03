@@ -208,6 +208,7 @@ const KIND_LABELS = {
   offer: 'عرض سعر',
   ideaPhoto: 'صورة عمل',
   sponsoredAd: 'إعلان ممول',
+  property: 'إعلان عقاري',
 };
 
 /// Reduces '+966 55 123 4567' and friends to the bare digits Meta expects.
@@ -1293,6 +1294,103 @@ exports.onVerificationRequestDecided = onDocumentWritten(
   },
 );
 
+/// A moderator's verdict on a property listing -> one inbox row for its
+/// author, written here rather than by the moderator's client for the same
+/// three reasons `onVerificationRequestDecided` is server-side: it is
+/// idempotent against Eventarc redelivery (deterministic id + `create()`),
+/// it cannot be skipped by a flaky connection on the moderator's phone, and
+/// the rules re-check lives on infrastructure rather than in an app build.
+///
+/// The Arabic strings are the canonical copy in
+/// `mobile-app/lib/data/notifications/notification_events.dart`
+/// (`propertyApproved` / `propertyRejected`) — KEEP THE TWO IN SYNC.
+///
+/// It deliberately writes the inbox document and stops: push, block
+/// suppression and dead-token pruning all belong to `onNotificationCreated`,
+/// the single fan-out point.
+exports.onPropertyDecided = onDocumentWritten(
+  {
+    document: 'properties/{propertyId}',
+    region: TRIGGER_REGION,
+  },
+  async (event) => {
+    const beforeSnap = event.data && event.data.before;
+    const afterSnap = event.data && event.data.after;
+    if (!afterSnap || !afterSnap.exists) return; // deleted
+    const after = afterSnap.data() || {};
+    const before = beforeSnap && beforeSnap.exists ? beforeSnap.data() || {} : {};
+
+    const propertyId = event.params.propertyId;
+    const status = after.status;
+    const reviewedBy =
+      typeof after.reviewedBy === 'string' ? after.reviewedBy : '';
+
+    // Guard on the state TRANSITION, not the event: edits to an already
+    // decided listing, view bumps and owner pause flips all land here too.
+    if (status !== 'approved' && status !== 'rejected') return;
+    if (!reviewedBy) return; // created pending, or resubmitted
+    if (before.status === status && before.reviewedBy === reviewedBy &&
+        before.reviewedAt === after.reviewedAt) {
+      return;
+    }
+
+    // The rules already refuse a non-moderator decision; this is the last
+    // line for a ruleset deployed wrong.
+    if (!MODERATOR_PHONES.includes(reviewedBy)) {
+      console.error('onPropertyDecided: reviewedBy is not a moderator',
+        {propertyId, reviewedBy});
+      return;
+    }
+
+    const ownerPhone =
+      typeof after.ownerPhone === 'string' ? after.ownerPhone : '';
+    if (!ownerPhone) return;
+    // A moderator deciding on their own listing already knows.
+    if (ownerPhone === reviewedBy) return;
+
+    const title = typeof after.title === 'string' ? after.title : '';
+    const excerpt = title.length > 40 ? `${title.slice(0, 40)}…` : title;
+    const note =
+      typeof after.reviewNote === 'string' ? after.reviewNote.trim() : '';
+
+    const approved = status === 'approved';
+    const body = approved
+      ? `إعلانك "${excerpt}" ظاهر الآن في قسم العقارات`
+      : (note
+        ? `إعلانك "${title.length > 30 ? `${title.slice(0, 30)}…` : title}": ${
+          note.length > 80 ? `${note.slice(0, 80)}…` : note}`
+        : `إعلانك "${excerpt}" لم يُقبل. يمكنك تعديله وإعادة إرساله`);
+
+    // Deterministic id: one decision, one inbox row, however many times the
+    // event is delivered. `create()` refuses the replay outright.
+    const reviewedAt =
+      typeof after.reviewedAt === 'string' ? after.reviewedAt : '';
+    const inboxRef = db.collection('users').doc(ownerPhone)
+      .collection('notifications')
+      .doc(`propertyDecision|${propertyId}|${reviewedAt || status}`);
+    try {
+      await inboxRef.create({
+        type: 'propertyUpdate',
+        title: approved ? 'تم نشر إعلانك العقاري' : 'لم يتم نشر إعلانك العقاري',
+        body,
+        read: false,
+        // A Timestamp, never an ISO string — a string createdAt sorts above
+        // every real notification forever. See onVerificationRequestCreated.
+        createdAt: FieldValue.serverTimestamp(),
+        targetType: 'property',
+        targetId: propertyId,
+      });
+    } catch (err) {
+      if (err.code !== 6) { // ALREADY_EXISTS is the absorbed replay
+        console.error('onPropertyDecided: notification failed',
+          {propertyId, ownerPhone, detail: err.message});
+      }
+    }
+
+    console.log('onPropertyDecided', {propertyId, status, reviewedBy});
+  },
+);
+
 /// A new project -> an inbox row for every contractor whose trades match it.
 ///
 /// This is what makes the trade categories on a project worth collecting. A
@@ -2340,6 +2438,7 @@ const ACCOUNT_SUBCOLLECTIONS = [
   'ideabooks',
   'hires',
   'reviews',
+  'savedProperties',
 ];
 
 /// A second level Firestore will not cascade either.
@@ -2516,6 +2615,17 @@ exports.deleteAccount = onCall(
       if (done) {
         done = await purgeQuery(
           db.collectionGroup('hires').where('contractorPhone', '==', phone),
+          deadline, counters);
+      }
+
+      // The account's property listings. Top-level, keyed by `ownerPhone`,
+      // so the per-user subcollection loop above never sees them — without
+      // this sweep a deleted account leaves its name, photo and phone on
+      // public listings forever. (`sponsoredAds` predates this function and
+      // has the same gap; when it gets fixed it belongs exactly here.)
+      if (done) {
+        done = await purgeQuery(
+          db.collection('properties').where('ownerPhone', '==', phone),
           deadline, counters);
       }
     } catch (err) {

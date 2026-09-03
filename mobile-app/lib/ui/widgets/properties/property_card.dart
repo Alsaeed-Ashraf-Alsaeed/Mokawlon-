@@ -1,0 +1,424 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/property_model.dart';
+import '../../../data/properties/property_schema.dart';
+import '../../../styles/app_theme.dart';
+import '../home/animations.dart';
+import '../home/remote_image.dart';
+
+/// What a [PropertyCard] measures, in `.w` design units.
+///
+/// Fixed for the same two reasons `GoodCard`'s is: a horizontal carousel
+/// needs one number, and a listing is scannable only when every card is the
+/// same size. Measured in `.w` throughout — height and contents in the same
+/// unit — because the goods card's 138.w-box-with-.h-contents mismatch is a
+/// documented overflow this file must not re-create.
+const double kPropertyCardHeight = 224;
+
+/// "٣ غرف · ٢ دورات مياه · ١٨٠ م²" — the two or three facts a scanner reads
+/// before the price. Pulled from the top-level [Property.area] and the
+/// `specs` map; missing answers simply drop out of the line.
+String propertyMetaLine(Property property) {
+  final List<String> parts = <String>[];
+  final num rooms = _specNum(property, 'rooms');
+  final num bedrooms = _specNum(property, 'bedrooms');
+  final num bathrooms = _specNum(property, 'bathrooms');
+  final num floors = _specNum(property, 'floors');
+  if (rooms > 0) {
+    parts.add('$rooms غرف');
+  } else if (bedrooms > 0) {
+    parts.add('$bedrooms غرف نوم');
+  }
+  if (bathrooms > 0) parts.add('$bathrooms دورات مياه');
+  if (parts.isEmpty && floors > 0) parts.add('$floors أدوار');
+  if (property.area > 0) {
+    final String area = property.area == property.area.roundToDouble()
+        ? '${property.area.toInt()}'
+        : '${property.area}';
+    parts.add('$area م²');
+  }
+  return parts.join(' · ');
+}
+
+num _specNum(Property property, String key) {
+  final dynamic value = property.specs[key];
+  if (value is num && value.isFinite) return value;
+  if (value is String) return num.tryParse(value) ?? 0;
+  return 0;
+}
+
+/// The price as the card and the detail page say it: «على السوم» for an
+/// unstated price, otherwise the number grouped western-style — the same
+/// `toLocaleString("en-US")` convention the site uses, because Arabic-Indic
+/// grouping rendered inconsistently across devices.
+String propertyPriceLabel(Property property) {
+  if (property.priceOnRequest) return 'على السوم';
+  final String digits = property.price
+      .toInt()
+      .toString()
+      .replaceAllMapped(
+        RegExp(r'(\d)(?=(\d{3})+$)'),
+        (Match m) => '${m[1]},',
+      );
+  return digits;
+}
+
+/// A chip naming how the property is offered — للبيع، إيجار سنوي، مطلوب…
+///
+/// Green tinted, not amber: a listing is content the reader came to browse,
+/// unlike a sponsored placement, and dressing it in the ad palette would
+/// blur the one distinction that palette exists to draw.
+class PropertyOfferChip extends StatelessWidget {
+  const PropertyOfferChip({super.key, required this.offerType});
+
+  final PropertyOfferType offerType;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool wanted = offerType.group == PropertyOfferGroup.wanted;
+    final Color ink = wanted ? const Color(0xFF2E6FA8) : AppTheme.accent;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .92),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text(
+        offerType.label,
+        style: TextStyle(
+          fontSize: 10.r,
+          fontWeight: FontWeight.bold,
+          color: ink,
+        ),
+      ),
+    );
+  }
+}
+
+/// Where a listing stands, for the owner's and the admin's lists — never on
+/// the public card, where only approved content appears in the first place.
+class PropertyStatusPill extends StatelessWidget {
+  const PropertyStatusPill({super.key, required this.property});
+
+  final Property property;
+
+  @override
+  Widget build(BuildContext context) {
+    final String label;
+    final Color ink;
+    if (property.status == PropertyStatus.rejected) {
+      label = property.status.label;
+      ink = const Color(0xFFB3261E);
+    } else if (property.status == PropertyStatus.pending) {
+      label = property.status.label;
+      ink = const Color(0xFFB8860B);
+    } else if (property.dealStatus == PropertyDealStatus.closed) {
+      label = property.dealStatus.label;
+      ink = AppTheme.textSecondary;
+    } else if (!property.isActive) {
+      label = 'متوقف مؤقتًا';
+      ink = AppTheme.textSecondary;
+    } else if (property.isLicenceExpired || property.isExpired) {
+      label = 'منتهي الصلاحية';
+      ink = const Color(0xFFB3261E);
+    } else {
+      label = property.status.label;
+      ink = AppTheme.accent;
+    }
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: .1),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, color: ink),
+      ),
+    );
+  }
+}
+
+/// One property listing, laid out for scanning: picture, what it is, the two
+/// or three facts, the price, and where.
+///
+/// The REGA licence line sits at the foot of the card, small but present —
+/// the regulation requires the licence number displayed with the ad, not
+/// merely stored — and the detail page repeats it in full in the disclosure
+/// strip. `wanted` posts carry no licence and the line collapses.
+class PropertyCard extends StatelessWidget {
+  const PropertyCard({
+    super.key,
+    required this.property,
+    required this.onTap,
+    this.width,
+  });
+
+  final Property property;
+  final VoidCallback onTap;
+
+  /// Fixed width for the home carousel; `null` fills the list.
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget card = PressableCard(
+      onTap: onTap,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: AppTheme.cardDecoration,
+        height: kPropertyCardHeight.w,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _cover(),
+            Expanded(child: _body()),
+          ],
+        ),
+      ),
+    );
+    if (width == null) return card;
+    return SizedBox(width: width, child: card);
+  }
+
+  Widget _cover() {
+    return SizedBox(
+      height: 118.w,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          _coverImage(),
+          PositionedDirectional(
+            top: 8.w,
+            start: 8.w,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                PropertyOfferChip(offerType: property.offerType),
+                if (property.dealStatus == PropertyDealStatus.reserved) ...<Widget>[
+                  SizedBox(width: 6.w),
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFB8860B).withValues(alpha: .92),
+                      borderRadius: BorderRadius.circular(20.r),
+                    ),
+                    child: Text(
+                      'محجوز',
+                      style: TextStyle(
+                        fontSize: 10.r,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          PositionedDirectional(
+            bottom: 8.w,
+            end: 8.w,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: .55),
+                borderRadius: BorderRadius.circular(20.r),
+              ),
+              child: Text(
+                property.typeLabel,
+                style: TextStyle(
+                  fontSize: 10.r,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _coverImage() {
+    final String? url = property.coverImage;
+    if (url == null) {
+      // Deliberate stand-in, not a broken image: wanted posts legitimately
+      // have no photos.
+      return Container(
+        color: AppTheme.tint,
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.home_work_outlined,
+          size: 34.r,
+          color: AppTheme.accent.withValues(alpha: .5),
+        ),
+      );
+    }
+    return RemoteImage(
+      url: url,
+      width: double.infinity,
+      height: 118.w,
+      fallbackIcon: Icons.home_work_outlined,
+    );
+  }
+
+  Widget _body() {
+    final String meta = propertyMetaLine(property);
+    final String licence = property.adLicenseNumber.trim();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12.w, 8.w, 12.w, 8.w),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            property.title,
+            textAlign: TextAlign.start,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5.r,
+              height: 1.3,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          SizedBox(height: 4.w),
+          Text(
+            meta.isEmpty ? property.offerType.label : meta,
+            textAlign: TextAlign.start,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+          ),
+          const Spacer(),
+          Row(
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  propertyPriceLabel(property),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.accent,
+                  ),
+                ),
+              ),
+              if (!property.priceOnRequest) ...<Widget>[
+                SizedBox(width: 4.w),
+                Text(
+                  property.offerType.priceUnitLabel,
+                  style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
+                ),
+              ],
+              const Spacer(),
+              Icon(Icons.place_outlined, size: 13.r, color: AppTheme.textFaint),
+              SizedBox(width: 2.w),
+              Flexible(
+                child: Text(
+                  property.district.trim().isEmpty
+                      ? property.city
+                      : '${property.city} · ${property.district}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5.r, color: AppTheme.textSecondary),
+                ),
+              ),
+            ],
+          ),
+          if (licence.isNotEmpty) ...<Widget>[
+            SizedBox(height: 5.w),
+            Row(
+              children: <Widget>[
+                Icon(Icons.verified_outlined,
+                    size: 11.r, color: AppTheme.textFaint),
+                SizedBox(width: 3.w),
+                Flexible(
+                  child: Text(
+                    'ترخيص الإعلان: $licence',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(fontSize: 9.5.r, color: AppTheme.textFaint),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The vertical equivalent, for the board, "عقاراتي" and the admin queue —
+/// [trailing] carries status pills, review notes and admin buttons, kept out
+/// of [PropertyCard] so the public card stays exactly what was approved.
+class PropertyListTile extends StatelessWidget {
+  const PropertyListTile({
+    super.key,
+    required this.property,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final Property property;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          PropertyCard(property: property, onTap: onTap),
+          if (trailing != null) ...<Widget>[
+            SizedBox(height: 8.h),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared empty state for the vertical lists.
+class PropertiesEmptyState extends StatelessWidget {
+  const PropertiesEmptyState({
+    super.key,
+    required this.message,
+    this.icon = Icons.home_work_outlined,
+  });
+
+  final String message;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 32.w, vertical: 60.h),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 44.r, color: AppTheme.textFaint),
+          SizedBox(height: 12.h),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.r,
+              height: 1.6,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -24,7 +24,7 @@ the two below are the references it points into.
 ## 1. App Review Information → Notes
 
 Paste verbatim into the "Notes" field. The field caps at 4,000 characters
-and this block is ~3,540, so it fits — measure again after any edit with
+and this block is ~3,980, so it fits (barely — trim before adding) — measure again after any edit with
 `awk '/^```$/{f=!f;next} f' APP_STORE_REVIEW_NOTES.md | wc -m` (first block).
 The long-form rationale that used to live here is in
 `APP_REVIEW_RESOLUTION_REPLY.md` and in git history.
@@ -56,9 +56,11 @@ THE CORE LOOP, using the two accounts against each other:
   * chat one-to-one with photo attachments; once the job is done, the customer leaves a multi-criteria review that changes the contractor's rating.
 Also behind sign-in: listing materials for sale, publishing portfolio work into the gallery, sending a whole idea book as a project request, and identity verification (توثيق الحساب), approved in-app by a moderator.
 
+PROPERTY LISTINGS (قسم العقارات): signed-in users can publish property listings (45 types). Every listing is reviewed by a moderator BEFORE it is public. Saudi law requires a REGA advertising-licence number per listing; demo accounts may enter any test value (e.g. 7200012345) — our human moderator checks it, software does not. The moderator account approves/rejects from الإدارة → العقارات; rejection reasons reach the author.
+
 MODERATION (Guideline 1.2):
   * Obscene text is refused at the point of posting in every public field and in chat: "تعذر النشر: النص يحتوي على كلمات غير لائقة".
-  * Report and block: the ⋮ menu on any contractor profile, chat, listing, project request or gallery photo. A block hides that account everywhere — feeds, gallery, search, notifications, conversations. Reports are reviewed within 24 hours; this commitment is shown inside the report form.
+  * Report and block: the ⋮ menu on any contractor profile, chat, listing, property listing, project request or gallery photo. A block hides that account everywhere — feeds, gallery, search, notifications, conversations. Reports are reviewed within 24 hours; this commitment is shown inside the report form.
   * Blocked accounts are managed under حسابي → الحسابات المحظورة. The EULA must be accepted before an account is created.
 
 THE ONE EXTERNAL LINK (3.1.1 / 3.1.5): the دفع العمولة panel pays Mokawlon's 1% commission on completed physical construction work or goods — a marketplace fee handled outside IAP as Guideline 3.1.5(a) requires. Nothing in the app sells digital content or unlockable features.

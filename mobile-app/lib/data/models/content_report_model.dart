@@ -94,6 +94,14 @@ enum ReportedContentKind {
   /// second line rather than the first — it catches what review let through,
   /// and it is what a Guideline 1.2 reviewer will look for on a promoted card.
   sponsoredAd,
+
+  /// A property listing from قسم العقارات.
+  ///
+  /// Its own kind for the same reason [sponsoredAd] has one: it is free text
+  /// and photos on a public browsing surface, reviewed before publication —
+  /// so a report here is the second line, catching what review let through,
+  /// and a moderator acting on "حساب" would be looking at the wrong thing.
+  property,
 }
 
 extension ReportedContentKindLabel on ReportedContentKind {
@@ -117,6 +125,8 @@ extension ReportedContentKindLabel on ReportedContentKind {
         return 'تقييم';
       case ReportedContentKind.sponsoredAd:
         return 'إعلان ممول';
+      case ReportedContentKind.property:
+        return 'إعلان عقاري';
     }
   }
 }

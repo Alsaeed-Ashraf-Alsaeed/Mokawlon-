@@ -199,19 +199,24 @@ export interface SavedSets {
   contractors: string[];
   goods: string[];
   requests: string[];
+  properties: string[];
 }
 
 export async function mySaved(phone: string): Promise<SavedSets> {
-  if (!configured()) return { contractors: [], goods: [], requests: [] };
+  if (!configured()) {
+    return { contractors: [], goods: [], requests: [], properties: [] };
+  }
   const base = adminDb().collection("users").doc(phone);
-  const [c, g, r] = await Promise.all([
+  const [c, g, r, p] = await Promise.all([
     base.collection("saved").select().get(),
     base.collection("savedGoods").select().get(),
     base.collection("savedRequests").select().get(),
+    base.collection("savedProperties").select().get(),
   ]);
   return {
     contractors: c.docs.map((d) => d.id),
     goods: g.docs.map((d) => d.id),
     requests: r.docs.map((d) => d.id),
+    properties: p.docs.map((d) => d.id),
   };
 }

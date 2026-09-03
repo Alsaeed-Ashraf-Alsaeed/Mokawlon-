@@ -3,6 +3,8 @@ import Link from "next/link";
 import { listContractors, siteStats } from "@/lib/data/contractors";
 import { goodsCount } from "@/lib/data/goods";
 import { liveAds } from "@/lib/data/ads";
+import { livePropertiesCached } from "@/lib/data/properties";
+import { PropertyCard } from "@/components/PropertyCard";
 import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
@@ -30,12 +32,13 @@ export default async function Home() {
   const showingRated = rated.workers.length > 0;
   const { workers } = showingRated ? rated : await listContractors({ limit: 6 });
 
-  const [stats, goods, ads] = await Promise.all([
+  const [stats, goods, ads, properties] = await Promise.all([
     siteStats(),
     goodsCount(),
     // Only approved, active and unexpired ads reach here — `liveAds` applies
     // that filter so a pending one cannot surface by a caller forgetting it.
     liveAds(4),
+    livePropertiesCached({ limit: 6 }),
   ]);
 
   const featured = TOP_TRADES.map((label) =>
@@ -55,6 +58,29 @@ export default async function Home() {
           <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {ads.map((a, i) => (
               <AdCard key={a.id} ad={a} index={i} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* قسم العقارات — directly below the sponsored ads, by design: the ads
+          are placements, the listings are the first content section. Renders
+          nothing until the first listing is approved. */}
+      {properties.length > 0 && (
+        <section className="mx-auto max-w-6xl px-4 pt-8">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-xl font-bold">عقارات</h2>
+            <Link href="/properties" className="text-sm font-semibold text-accent">
+              عرض الكل
+            </Link>
+          </div>
+          <p className="mt-1 text-sm text-ink-muted">
+            شقق وفلل وأراضٍ وكل أنواع العقارات — بيع وإيجار، بإعلانات مرخصة
+            تمت مراجعتها.
+          </p>
+          <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {properties.map((p, i) => (
+              <PropertyCard key={p.id} property={p} index={i} />
             ))}
           </ul>
         </section>

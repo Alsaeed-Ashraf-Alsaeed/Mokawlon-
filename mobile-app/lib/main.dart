@@ -21,6 +21,7 @@ import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/motion.dart';
@@ -80,6 +81,7 @@ void main() async {
   await SavedContractors.instance.load();
   await SavedGoods.instance.load();
   await SavedRequests.instance.load();
+  await SavedProperties.instance.load();
   // The inbox filters on these as it maps documents to models, so they have to
   // be in memory before the first list is built — same constraint as the block
   // list, same one-read cost.
@@ -98,6 +100,7 @@ void main() async {
     unawaited(SavedContractors.instance.syncFromServer(userPhone!));
     unawaited(SavedGoods.instance.syncFromServer(userPhone!));
     unawaited(SavedRequests.instance.syncFromServer(userPhone!));
+    unawaited(SavedProperties.instance.syncFromServer(userPhone!));
     unawaited(Ideabooks.instance.syncFromServer(userPhone!));
   }
 
@@ -161,6 +164,8 @@ class MyApp extends StatelessWidget {
               // one of them would mean an approval made in the panel could not
               // reach the strip behind it.
               BlocProvider<SponsoredCubit>(create: (ctx) => SponsoredCubit()),
+              BlocProvider<PropertiesCubit>(
+                  create: (ctx) => PropertiesCubit()),
             ],
             child: MaterialApp(
               // Owned by PushService: a notification tap has to be able to

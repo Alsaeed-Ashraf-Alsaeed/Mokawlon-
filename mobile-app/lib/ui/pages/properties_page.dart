@@ -1,0 +1,529 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/models/property_model.dart';
+import '../../data/properties/property_schema.dart';
+import '../../logic/properties_cubit/properties_cubit.dart';
+import '../../logic/properties_cubit/properties_states.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/city_picker.dart';
+import '../widgets/list_footer.dart';
+import '../widgets/properties/property_card.dart';
+import '../widgets/properties/property_strip.dart';
+import 'property_form_page.dart';
+
+/// Client-side narrowing over the fetched pages: price, area and rooms
+/// ranges, plus free text. These are NOT part of the Firestore query — a
+/// range filter per facet is what would multiply the composite indexes past
+/// reason, and the plan keeps them on the client deliberately.
+class _LocalFilters {
+  num? priceMin, priceMax, areaMin, areaMax;
+  int? roomsMin;
+  String query = '';
+
+  bool get anyActive =>
+      priceMin != null ||
+      priceMax != null ||
+      areaMin != null ||
+      areaMax != null ||
+      roomsMin != null;
+
+  bool matches(Property p) {
+    if (priceMin != null && (p.priceOnRequest || p.price < priceMin!)) {
+      return false;
+    }
+    if (priceMax != null && (p.priceOnRequest || p.price > priceMax!)) {
+      return false;
+    }
+    if (areaMin != null && p.area < areaMin!) return false;
+    if (areaMax != null && (p.area <= 0 || p.area > areaMax!)) return false;
+    if (roomsMin != null) {
+      final dynamic rooms = p.specs['rooms'] ?? p.specs['bedrooms'];
+      final num count = rooms is num ? rooms : (num.tryParse('$rooms') ?? 0);
+      if (count < roomsMin!) return false;
+    }
+    if (query.isNotEmpty && !p.matchesQuery(query)) return false;
+    return true;
+  }
+}
+
+/// The public board: every live listing, offer-first like every Saudi
+/// property surface — للبيع / للإيجار / مطلوب / أخرى as the primary tabs,
+/// then city and type narrowing the server query, then the local filters.
+class PropertiesPage extends StatefulWidget {
+  const PropertiesPage({super.key});
+
+  @override
+  State<PropertiesPage> createState() => _PropertiesPageState();
+}
+
+class _PropertiesPageState extends State<PropertiesPage> {
+  final ScrollController _scroll = ScrollController();
+  final TextEditingController _search = TextEditingController();
+  final _LocalFilters _filters = _LocalFilters();
+
+  @override
+  void initState() {
+    super.initState();
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    cubit.loadBoard();
+    _scroll.addListener(() {
+      if (_scroll.position.pixels >
+          _scroll.position.maxScrollExtent - 400.h) {
+        cubit.loadBoard(more: true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'العقارات'),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'addProperty',
+        backgroundColor: AppTheme.accent,
+        onPressed: _openComposer,
+        icon: Icon(Icons.add_home_work_outlined, size: 20.r, color: Colors.white),
+        label: Text(
+          'أضف عقارك',
+          style: TextStyle(
+            fontSize: 13.r,
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: BlocBuilder<PropertiesCubit, PropertiesStates>(
+        buildWhen: (PropertiesStates previous, PropertiesStates current) =>
+            current is PropertiesBoardState,
+        builder: (BuildContext context, PropertiesStates state) {
+          final PropertiesCubit cubit = context.read<PropertiesCubit>();
+          final PropertiesBoardState? board =
+              state is PropertiesBoardState ? state : null;
+          final List<Property> rows = (board?.properties ?? const <Property>[])
+              .where(_filters.matches)
+              .toList();
+          return RefreshIndicator(
+            onRefresh: () => cubit.loadBoard(reset: true),
+            child: ListView(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(top: 8.h, bottom: 90.h),
+              children: <Widget>[
+                _offerTabs(cubit),
+                SizedBox(height: 8.h),
+                _filterRow(cubit),
+                SizedBox(height: 8.h),
+                _searchBox(),
+                SizedBox(height: 10.h),
+                if (board == null || board.loading)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: 60.h),
+                    child: const Center(child: CircularProgressIndicator()),
+                  )
+                else if (rows.isEmpty)
+                  PropertiesEmptyState(
+                    message: board.hasError
+                        ? 'تعذر تحميل العقارات، تحقق من الاتصال وحاول مرة أخرى'
+                        : (_filters.anyActive || _filters.query.isNotEmpty
+                            ? 'لا توجد نتائج مطابقة — جرّب تعديل الفلاتر'
+                            : 'لا توجد عقارات في هذا القسم بعد — كن أول من يضيف'),
+                  )
+                else ...<Widget>[
+                  for (final Property property in rows)
+                    PropertyListTile(
+                      property: property,
+                      onTap: () => openPropertyPage(context, property),
+                    ),
+                  ListEndFooter(
+                    loading: board.loadingMore,
+                    completed: board.completed,
+                    error: board.error,
+                    endLabel: 'لا توجد عقارات أخرى',
+                    onLoadMore: () => cubit.loadBoard(more: true),
+                    onRetry: () => cubit.loadBoard(more: true),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ filters
+
+  Widget _offerTabs(PropertiesCubit cubit) {
+    return SizedBox(
+      height: 36.h,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: 16.w),
+        children: <Widget>[
+          for (final PropertyOfferGroup group in PropertyOfferGroup.values)
+            Padding(
+              padding: EdgeInsets.only(left: 8.w),
+              child: ChoiceChip(
+                label: Text(group.label, style: TextStyle(fontSize: 12.r)),
+                selected: cubit.boardOfferGroup == group,
+                selectedColor: AppTheme.tint,
+                labelStyle: TextStyle(
+                  fontSize: 12.r,
+                  fontWeight: cubit.boardOfferGroup == group
+                      ? FontWeight.bold
+                      : FontWeight.normal,
+                  color: cubit.boardOfferGroup == group
+                      ? AppTheme.accent
+                      : AppTheme.textSecondary,
+                ),
+                onSelected: (_) => cubit.loadBoard(offerGroup: group),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterRow(PropertiesCubit cubit) {
+    final String cityLabel =
+        cubit.boardCity.isEmpty ? 'كل المدن' : cubit.boardCity;
+    final String typeLabel = _typeFilterLabel(cubit.boardTypeFilter);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16.w),
+      child: Row(
+        children: <Widget>[
+          Expanded(child: _filterChip(Icons.place_outlined, cityLabel, () async {
+            final String? picked =
+                await showCityPicker(context, selected: cubit.boardCity);
+            if (picked != null) {
+              cubit.loadBoard(city: picked == 'الكل' ? '' : picked);
+            }
+          })),
+          SizedBox(width: 8.w),
+          Expanded(
+              child: _filterChip(Icons.category_outlined, typeLabel,
+                  () => _pickTypeFilter(cubit))),
+          SizedBox(width: 8.w),
+          _filterChip(
+            Icons.tune,
+            _filters.anyActive ? 'فلاتر ✓' : 'فلاتر',
+            _openLocalFilters,
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _typeFilterLabel(String filter) {
+    if (filter.isEmpty) return 'كل الأنواع';
+    final PropertyTypeSpec? type = kPropertyTypes[filter];
+    if (type != null) return type.label;
+    for (final PropertyGroup group in PropertyGroup.values) {
+      if (group.name == filter) return group.label;
+    }
+    return 'كل الأنواع';
+  }
+
+  Widget _filterChip(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(20.r),
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: AppTheme.card,
+          borderRadius: BorderRadius.circular(20.r),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 14.r, color: AppTheme.accent),
+            SizedBox(width: 4.w),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickTypeFilter(PropertiesCubit cubit) async {
+    final String? picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppTheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+      ),
+      builder: (BuildContext ctx) => SafeArea(
+        child: ListView(
+          padding: EdgeInsets.all(16.r),
+          children: <Widget>[
+            Text(
+              'نوع العقار',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 12.h),
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: <Widget>[
+                ChoiceChip(
+                  label: Text('الكل', style: TextStyle(fontSize: 12.r)),
+                  selected: cubit.boardTypeFilter.isEmpty,
+                  onSelected: (_) => Navigator.of(ctx).pop(''),
+                ),
+                for (final PropertyGroup group in PropertyGroup.values)
+                  ChoiceChip(
+                    label: Text(group.label, style: TextStyle(fontSize: 12.r)),
+                    selected: cubit.boardTypeFilter == group.name,
+                    selectedColor: AppTheme.tint,
+                    onSelected: (_) => Navigator.of(ctx).pop(group.name),
+                  ),
+              ],
+            ),
+            SizedBox(height: 14.h),
+            for (final PropertyGroup group in PropertyGroup.values) ...<Widget>[
+              Text(
+                group.label,
+                textAlign: TextAlign.start,
+                style: TextStyle(
+                  fontSize: 12.5.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+              SizedBox(height: 8.h),
+              Wrap(
+                spacing: 8.w,
+                runSpacing: 8.h,
+                children: <Widget>[
+                  for (final PropertyTypeSpec type in typesInGroup(group))
+                    ChoiceChip(
+                      label:
+                          Text(type.label, style: TextStyle(fontSize: 11.5.r)),
+                      selected: cubit.boardTypeFilter == type.key,
+                      selectedColor: AppTheme.tint,
+                      onSelected: (_) => Navigator.of(ctx).pop(type.key),
+                    ),
+                ],
+              ),
+              SizedBox(height: 12.h),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (picked != null) cubit.loadBoard(typeFilter: picked);
+  }
+
+  Widget _searchBox() {
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16.w),
+      child: TextField(
+        controller: _search,
+        onChanged: (String text) =>
+            setState(() => _filters.query = text.trim()),
+        style: TextStyle(fontSize: 13.r),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: AppTheme.card,
+          hintText: 'ابحث بالعنوان أو الحي أو النوع…',
+          prefixIcon: Icon(Icons.search, size: 20.r, color: AppTheme.textFaint),
+          suffixIcon: _filters.query.isEmpty
+              ? null
+              : IconButton(
+                  icon: Icon(Icons.close, size: 18.r),
+                  onPressed: () {
+                    _search.clear();
+                    setState(() => _filters.query = '');
+                  },
+                ),
+          contentPadding:
+              EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14.r),
+            borderSide: BorderSide(color: AppTheme.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14.r),
+            borderSide: BorderSide(color: AppTheme.border),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openLocalFilters() async {
+    final TextEditingController priceMin = TextEditingController(
+        text: _filters.priceMin?.toInt().toString() ?? '');
+    final TextEditingController priceMax = TextEditingController(
+        text: _filters.priceMax?.toInt().toString() ?? '');
+    final TextEditingController areaMin = TextEditingController(
+        text: _filters.areaMin?.toInt().toString() ?? '');
+    final TextEditingController areaMax = TextEditingController(
+        text: _filters.areaMax?.toInt().toString() ?? '');
+    final TextEditingController rooms = TextEditingController(
+        text: _filters.roomsMin?.toString() ?? '');
+
+    Widget numberField(TextEditingController controller, String hint) {
+      return TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.left,
+        style: TextStyle(fontSize: 13.r),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: hint,
+          contentPadding:
+              EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
+        ),
+      );
+    }
+
+    final bool? applied = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+      ),
+      builder: (BuildContext ctx) => Padding(
+        padding: EdgeInsets.only(
+          left: 16.w,
+          right: 16.w,
+          top: 16.h,
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom + 16.h,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'الفلاتر',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 14.h),
+            Text('السعر (ريال)',
+                style:
+                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+            SizedBox(height: 6.h),
+            Row(children: <Widget>[
+              Expanded(child: numberField(priceMin, 'من')),
+              SizedBox(width: 8.w),
+              Expanded(child: numberField(priceMax, 'إلى')),
+            ]),
+            SizedBox(height: 12.h),
+            Text('المساحة (م²)',
+                style:
+                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+            SizedBox(height: 6.h),
+            Row(children: <Widget>[
+              Expanded(child: numberField(areaMin, 'من')),
+              SizedBox(width: 8.w),
+              Expanded(child: numberField(areaMax, 'إلى')),
+            ]),
+            SizedBox(height: 12.h),
+            Text('عدد الغرف على الأقل',
+                style:
+                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+            SizedBox(height: 6.h),
+            numberField(rooms, 'مثال: 3'),
+            SizedBox(height: 16.h),
+            Row(children: <Widget>[
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () {
+                    priceMin.clear();
+                    priceMax.clear();
+                    areaMin.clear();
+                    areaMax.clear();
+                    rooms.clear();
+                    Navigator.of(ctx).pop(true);
+                  },
+                  child: Text('مسح الكل', style: TextStyle(fontSize: 13.r)),
+                ),
+              ),
+              SizedBox(width: 10.w),
+              Expanded(
+                flex: 2,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accent,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text('تطبيق', style: TextStyle(fontSize: 13.r)),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+    if (applied == true && mounted) {
+      setState(() {
+        _filters.priceMin = num.tryParse(priceMin.text.trim());
+        _filters.priceMax = num.tryParse(priceMax.text.trim());
+        _filters.areaMin = num.tryParse(areaMin.text.trim());
+        _filters.areaMax = num.tryParse(areaMax.text.trim());
+        _filters.roomsMin = int.tryParse(rooms.text.trim());
+      });
+    }
+    priceMin.dispose();
+    priceMax.dispose();
+    areaMin.dispose();
+    areaMax.dispose();
+    rooms.dispose();
+  }
+
+  // ----------------------------------------------------------------- compose
+
+  void _openComposer() {
+    final PropertiesCubit properties = context.read<PropertiesCubit>();
+    if (properties.phone.isEmpty) {
+      showAlertToast('سجّل الدخول لنشر إعلان عقاري', context);
+      return;
+    }
+    final UsersCubit users = context.read<UsersCubit>();
+    final user = users.currentUserModel;
+    if (user == null) {
+      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => MultiBlocProvider(
+          providers: [
+            BlocProvider<PropertiesCubit>.value(value: properties),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: PropertyFormPage(user: user, cubit: users),
+        ),
+      ),
+    );
+  }
+}
