@@ -17,6 +17,32 @@ world-readable, or blocks first paint, is not finished — it is a defect that
 happens to render. Each of the three has its own section below; they are the
 important ones.
 
+## How to answer
+
+Answer in points. The maintainer reads these on a phone, between other things,
+and needs to know what to do — not how you got there.
+
+1. **Lead with the answer.** First line says what happened, or what to do next.
+   Never open with what you searched or what you are about to try.
+2. **Numbered points for anything actionable.** One action per point, with the
+   exact command to paste. If there are three things to do, say 1, 2, 3.
+3. **Verify before you claim.** "Done", "working" and "all good" are claims.
+   Run the test, curl the URL, check the deployment — then say it. If you did
+   not check, say you did not check.
+4. **Separate written from shipped.** Code committed is not code deployed, and
+   a Flutter fix is not live until a build ships. Say which state a thing is in.
+5. **Put caveats at the end, in their own point.** What is still broken, still
+   outstanding, or still someone's decision goes last — never buried mid-
+   paragraph where it reads as done.
+6. **Prose only for the why,** and only when the why changes what the
+   maintainer would do. Two sentences, not two screens.
+7. **No narration.** Do not restate the request, do not list what you
+   considered and rejected, do not describe the tools you used.
+
+Long-form is for one case only: a review or audit that was *asked* for, where
+the finding list is the deliverable. Even then, the points come first and the
+reasoning after.
+
 ## Where things live
 
 The repo holds two front ends over one backend:
