@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
-import 'package:real_state/main.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
@@ -80,12 +78,12 @@ class _AskedServiceCard extends StatelessWidget {
       askedService: askedService,
       width: 250.w,
       compact: true,
+      // Open to guests, for the reasons set out on the same tap handler in
+      // `workers_page.dart`. [FullAskedServcePoge] already expects one: its
+      // `_isOwner` is false for a guest, the edit and delete controls are
+      // hidden, and [ApplicationsSection] renders empty rather than reading
+      // quotes the rules would refuse.
       onTap: () {
-        if (isGuestUser) {
-          showToast('الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',
-              context: context);
-          return;
-        }
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (ctx) => BlocProvider.value(

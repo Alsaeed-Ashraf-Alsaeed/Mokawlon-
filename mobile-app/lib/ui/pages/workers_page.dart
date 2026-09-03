@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
-import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/contractor_card.dart';
@@ -292,13 +290,32 @@ class _WorkersPageState extends State<WorkersPage> {
                       }
                       return ContractorCard(
                         worker: visible[idx],
+                        // Opens for a guest too.
+                        //
+                        // It used to answer every guest with "الرجاء تسجيل
+                        // الدخول للوصول إلى هذه الصفحة" and go nowhere, and
+                        // the same wall stood on the rated-contractors
+                        // carousel, the requests carousel, the requests board
+                        // and the contractor behind a gallery photo. Four of
+                        // the five things on the home screen were a toast.
+                        //
+                        // That is what App Review met, and Guideline 4.2.2 is
+                        // what came back: "limited or no user-facing
+                        // interactive features". It was not a fair reading of
+                        // the app, but it was a fair reading of what the app
+                        // let them do — a visitor could open a goods listing
+                        // and nothing else.
+                        //
+                        // Nothing was being protected. `firestore.rules` has
+                        // `match /users/{phone} { allow read: if true }`, so
+                        // the document is public either way, and
+                        // [EachWorkerPage] has always been written for a
+                        // guest: `loadHire` returns early for one, the review
+                        // composer is hidden, and اتصال and واتساب ask for
+                        // sign-in at the point of contact. Sign-in is gated
+                        // where it earns something — reaching a phone number,
+                        // posting, quoting, messaging — not at the door.
                         onTap: () {
-                          if (isGuestUser) {
-                            showToast(
-                                'الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',
-                                context: context);
-                            return;
-                          }
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (ctx) =>

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 
 import 'package:real_state/data/models/company_model.dart';
 
@@ -14,7 +13,6 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
-import '../../main.dart';
 
 class WorkersByRatingPage extends StatefulWidget {
   const WorkersByRatingPage({
@@ -181,13 +179,9 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
                           horizontal: false,
                           child: ContractorCard(
                             worker: workersByRatiings[idx],
+                            // Open to guests, for the reasons set out on the
+                            // same tap handler in `workers_page.dart`.
                             onTap: () {
-                              if (isGuestUser) {
-                                showToast(
-                                    'الرجاء تسجيل الدخول للوصول إلى هذه الصفحة',
-                                    context: context);
-                                return;
-                              }
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (ctx) => EachWorkerPage(

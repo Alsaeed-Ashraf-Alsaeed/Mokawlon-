@@ -213,11 +213,11 @@ ON MINIMUM FUNCTIONALITY (Guideline 4.2.2)
      For a customer it is اطلب — post a project request. Only a contractor, who
      is the one party that does buy placements, still sees أعلن.
 
-  3. Nothing on the first screen did anything.
-
-     The home feed now opens on the estimator itself, with the input field in
-     the fold and the answer computed in place as the user types. The sponsored
-     strip has moved below two sections of ordinary content.
+  Between them, those two changes are the difference between an app a visitor
+  can only scroll and one they can use. Nothing else about the app changed:
+  every feature listed below was already there, and was already reachable by a
+  signed-in account. What was missing was any way for someone without an
+  account to reach or operate any of it.
 
   Sponsored listings do appear on the home screen, labelled as sponsored. They
   are one strip on one tab — ten of them in the entire database: a minor

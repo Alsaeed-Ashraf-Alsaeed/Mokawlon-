@@ -243,11 +243,9 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
       children: [
         ProjectCard(
           askedService: askedService,
+          // Open to guests, for the reasons set out on the same tap handler in
+          // `workers_page.dart`.
           onTap: () {
-            if (isGuestUser) {
-              showAlertToast('الرجاء تسجيل الدخول لعرض المشروع', context);
-              return;
-            }
             Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (ctx) => BlocProvider.value(

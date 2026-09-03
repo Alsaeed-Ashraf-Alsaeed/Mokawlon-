@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
-import 'package:real_state/main.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -158,11 +156,11 @@ class _RatedWorkerCard extends StatelessWidget {
 
   static const Color _gold = Color(0xFFE8A33D);
 
+  /// Open to guests, for the reasons set out on the same tap handler in
+  /// `workers_page.dart`. This one mattered most of the four: it is the first
+  /// row of contractors on the home screen, so it was the first thing a
+  /// visitor tapped and the first wall they met.
   void _open(BuildContext context) {
-    if (isGuestUser) {
-      showToast('الرجاء تسجيل الدخول للوصول إلى هذه الصفحة', context: context);
-      return;
-    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (ctx) => EachWorkerPage(worker: worker)),
     );

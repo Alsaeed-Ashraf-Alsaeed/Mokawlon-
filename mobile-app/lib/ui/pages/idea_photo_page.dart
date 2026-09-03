@@ -73,11 +73,10 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
   /// past.
   Future<void> _openProfile() async {
     if (_openingProfile) return;
-    if (isGuestUser) {
-      showAlertToast('الرجاء تسجيل الدخول لعرض ملف المقاول', context);
-      return;
-    }
-
+    // Open to guests, for the reasons set out on the same tap handler in
+    // `workers_page.dart`. This is the tap the idea gallery exists to invite —
+    // a visitor sees work they like and wants to know who built it — and
+    // answering it with "sign in first" made the gallery a dead end.
     final NavigatorState navigator = Navigator.of(context);
     setState(() => _openingProfile = true);
     try {
