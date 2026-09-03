@@ -128,7 +128,7 @@ Everything in §2 follows from these, and the web app must preserve both:
     * `success && token` → `Session.signIn(token, expectedUid: phone)`; on `false` the login **fails** with `OtpResult.networkError` (`auth_cubit.dart:124-133`).
     * `wrong_code` → `OtpResult.wrongCode`; `expired` → `expired`; `too_many_attempts` → `tooManyAttempts`; `no_pending_code` → `noPendingCode`; `network` (a thrown fetch/JSON error) → `networkError`; **anything else, including `method_not_allowed` and `invalid_request`** → `serverError` (`auth_cubit.dart:136-155`).
 13. `Session.signIn` has a recovery branch: if `signInWithCustomToken` throws something other than `FirebaseAuthException` (observed: a Pigeon `TypeError` on a real Pixel *after* the sign-in succeeded), it re-reads `FirebaseAuth.instance.currentUser` and accepts it when the uid's digits equal `expectedUid`'s digits (`session.dart:66-96`).
-14. **Reviewer bypass.** `phone == '+201555767011'` (`reviewerTestPhone`, `auth_cubit.dart:28`) skips both `requestOtp` and `verifyOtp` entirely — the OTP screen navigates without a send and the code check is skipped (`auth_cubit.dart:196-212`, `otp_page.dart:285-287`). **This account therefore never gets a Firebase session.**
+14. **Demo accounts are server-side, and the client has no bypass.** `DEFAULT_DEMO_ACCOUNTS` in `index.js` maps `+201555767011` (contractor) and `+201555767012` (customer) to the fixed code `410927`. `requestOtp` arms that code without sending a WhatsApp message; `verifyOtp` accepts it without consulting the `otp_requests` record and mints a session exactly as it does for any other number. **A demo account therefore gets a real Firebase session, and the web app needs no special case for it.** Set `DEMO_ACCOUNTS=` (empty) to switch demo sign-in off. This replaces a client-side skip that never minted a session — see §9.1 note 8.
 
 ### Journey 3 — Contractor submits verification documents
 
@@ -1524,7 +1524,7 @@ trigger at a server they control and have it confirm every submission
 5. **`x-forwarded-for` is caller-supplied and spoofable.** It throttles; it does not authorise. App Check is what would make it a guarantee (`index.js:268-273`).
 6. **A failed send burns IP quota but not phone quota** — `checkIpQuota` increments before the send, and `otp_requests` is only written after a success.
 7. **A token-mint failure still reports success.** `token` comes back `null` and the client's `Session.signIn` returns `false`, which `AuthCubit.verifyCode` now treats as a **failed login** (`OtpResult.networkError`). The server comment describes the older "stay on the legacy unauthenticated path" behaviour; the client has since made it fatal (`index.js:486-496` vs `auth_cubit.dart:124-133`).
-8. **The reviewer account `+201555767011` never gets a session at all** — both OTP calls are skipped, so `Session.phone` is `null` and every rule that checks `request.auth.uid` will refuse it once `firestore.rules.next` is live.
+8. **The demo accounts take the ordinary path and do get a session.** They used to not: the client skipped both OTP calls for `+201555767011`, so `Session.phone` was `null` and every rule checking `request.auth.uid` refused it once the strict rules went live. That shipped, and Apple rejected the app for it twice — 2.1(a) ("we cannot access the company accounts") and 4.2.2, submission cc0138db, 2 September 2026. The bypass now lives in `requestOtp`/`verifyOtp` instead, which is the only place that can mint a session.
 9. `verifyOtp` accepts `code: ''` past the type check (`typeof === 'string'` then `.trim()`), so an empty code reaches the hash comparison and burns an attempt rather than returning `invalid_request`.
 
 ### 9.2 Triggers
@@ -1646,7 +1646,7 @@ throttle rethought.
 17. **`otp_requests`/`otp_ip_limits`/`serverConfig` are unreadable from any client.** A web admin page cannot show OTP state; it would need its own callable.
 18. **Rate limiting by IP will behave differently.** Behind Vercel/Cloudflare the `x-forwarded-for` chain is longer, and if the web app proxies OTP through its own route handler (§10.1) **every user shares the proxy's egress IP** — 40 sends/day for the entire site. Either forward the real client IP in the proxied request body/header and change `callerIp` to trust it (only safe if the endpoint is not otherwise reachable), or raise `MAX_SENDS_PER_IP_PER_DAY`, or drop the IP throttle in favour of the platform's own.
 19. **`Session.migrationRequired`** — the web app has no shipped-binary rollout window, so this flag can be `true` unconditionally from day one: no session ⇒ login screen.
-20. **The reviewer test account (`+201555767011`)** bypasses OTP entirely and therefore has **no Firebase session**. If the web app is ever submitted to a store review, reproduce the bypass *and* mint a session for it, or every rule-checked action will fail for the reviewer.
+20. **The demo accounts need nothing from the web app.** They are `requestOtp`/`verifyOtp` behaviour now, so a web client that calls those two endpoints normally signs into `+201555767011` or `+201555767012` with the code `410927` and gets a real session. Do not reintroduce a client-side skip: the Flutter app had one, it never minted a session, and it is what got the iOS submission rejected.
 
 ### 10.4 Suggested TypeScript file layout
 

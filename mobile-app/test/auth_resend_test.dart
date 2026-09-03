@@ -8,9 +8,13 @@ import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 /// The branch that does send calls `OtpApi.requestOtp`, a static that cannot be
 /// injected, so it is deliberately out of scope here — exercising it would put
 /// a real HTTP request in the unit suite, and send a real WhatsApp message.
-/// What is covered is everything that runs *before* that call: the reviewer
-/// short-circuit and the resend cooldown, both of which return without
-/// touching the network.
+/// What is covered is everything that runs *before* that call: the resend
+/// cooldown, which returns without touching the network.
+///
+/// There is no longer a store-review short-circuit to cover. It used to be the
+/// first branch of this method, and it was removed along with the rest of the
+/// client-side bypass — a demo account is an ordinary number here now, and
+/// `functions/index.js` is what knows it is special.
 ///
 /// That these tests can construct an `AuthCubit` at all is itself the point of
 /// the lazy Firestore binding — this used to throw without a live Firebase.
@@ -37,22 +41,14 @@ void main() {
     expect(cubit.pendingPhone, isNull);
   });
 
-  group('reviewer account', () {
-    test('reports success without contacting the gateway', () async {
-      // No code is ever sent to the store-review number and none is expected,
-      // so a resend is a no-op rather than a failure. If this branch were
-      // missing the test would hang on a real HTTP call.
-      expect(await cubit.resendCodeTo(reviewerTestPhone), isNull);
-    });
+  test('no number is exempt from the cooldown', () async {
+    // The regression guard for removing the bypass. The demo number used to
+    // return `null` here without touching the cooldown, because the reviewer
+    // branch ran first; it must now be treated like every other number, or the
+    // bypass has survived in a place nobody is looking at.
+    otp.arm(phone: '+201555767011', code: '123456');
 
-    test('is not blocked by an active cooldown', () async {
-      otp.arm(phone: reviewerTestPhone, code: '123456');
-      expect(otp.secondsUntilResend(), greaterThan(0));
-
-      // The reviewer check runs before the cooldown check, so a reviewer is
-      // never locked out of the screen.
-      expect(await cubit.resendCodeTo(reviewerTestPhone), isNull);
-    });
+    expect(await cubit.resendCodeTo('+201555767011'), contains('ثانية'));
   });
 
   group('cooldown', () {

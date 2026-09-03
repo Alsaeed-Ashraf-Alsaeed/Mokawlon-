@@ -18,14 +18,21 @@ import '../../ui/pages/otp_page.dart';
 export 'package:real_state/logic/auth_cubit/otp_challenge.dart'
     show OtpChallenge, OtpResult;
 
-/// The single store-review test number.
-///
-/// One constant, referenced by the login screen, this cubit and the OTP screen.
-/// It used to be written out separately in each of them, and they drifted: the
-/// login screen built `+39`/`+966` numbers while the OTP bypass looked for
-/// `+20`, so the bypass was unreachable and the reviewer would have been locked
-/// out. Delete this constant to remove the bypass everywhere at once.
-const String reviewerTestPhone = '+201555767011';
+// The store-review bypass used to live here, as a hard-coded number this cubit,
+// the login screen and the OTP screen each checked for. It is gone, and the
+// demo accounts it existed for now live in `functions/index.js` — see the
+// `DEFAULT_DEMO_ACCOUNTS` block there.
+//
+// It had to move because skipping `verifyOtp` is also what skips the only call
+// that mints a Firebase session. That was harmless while the database was
+// unauthenticated and became fatal the day `firestore.rules` started checking
+// `request.auth.uid`: the reviewer signed in, saw a home screen that read fine,
+// and had every write silently refused — then got logged out on the next launch
+// by the stale-session check in `main.dart`. Apple rejected the app for it
+// twice, under 2.1(a) and 4.2.2.
+//
+// A demo number now takes the ordinary path through this file. Nothing below
+// knows it is special; the server does, and hands back a real session token.
 
 class AuthCubit extends Cubit<AuthStates> {
   AuthCubit({
@@ -171,10 +178,6 @@ class AuthCubit extends Cubit<AuthStates> {
   /// why not. The cooldown is enforced here rather than in the UI so it cannot
   /// be bypassed by rebuilding the screen.
   Future<String?> resendCodeTo(String phone) async {
-    // The store-review account never has a code sent to it and never expects
-    // one, so a resend is a no-op rather than a failure.
-    if (phone == reviewerTestPhone) return null;
-
     final int wait = secondsUntilResend();
     if (wait > 0) return 'برجاء الانتظار $wait ثانية قبل طلب كود جديد';
 
@@ -198,26 +201,6 @@ class AuthCubit extends Cubit<AuthStates> {
     final int wait = secondsUntilResend();
     if (wait > 0 && _otp.pendingPhone == phone) {
       showAlertToast('برجاء الانتظار $wait ثانية قبل طلب كود جديد', context);
-      return;
-    }
-
-    // Store-review test account: no code is sent and none is expected, so the
-    // send must be skipped entirely. Sending first and refusing to navigate on
-    // failure — correct for real users — locks this account out, because the
-    // gateway has nothing to deliver to.
-    if (phone == reviewerTestPhone) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (ctx) => BlocProvider<AuthCubit>.value(
-            value: this,
-            child: OtpPage(
-              phone: phone,
-              wasExisted: wasExisted,
-              userModel: userModel,
-            ),
-          ),
-        ),
-      );
       return;
     }
 

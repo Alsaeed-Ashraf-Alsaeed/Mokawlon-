@@ -92,12 +92,19 @@ marketplace apps with chat get rejected.
 The app already deletes accounts from the profile page. Verify it fully removes
 the user's data, is reachable without contacting support, and works on iOS.
 
-### 6. Review notes and demo account
-Reviewers cannot receive a WhatsApp code. There is a bypass account —
-`+201555767011` — that skips code verification. Put it in App Store Connect
-review notes with exact steps: enter the number, tap تسجيل الدخول, tap تأكيد on
-the code screen without typing anything. Also state that the app is Arabic and
-serves the Saudi construction market.
+### 6. Review notes and demo accounts
+Reviewers cannot receive a WhatsApp code. Two demo accounts accept the fixed
+code `410927` instead — `+201555767011` (contractor) and `+201555767012`
+(customer) — one for each account type the app has. Put both in the App Store
+Connect review notes with exact steps: choose +20 (Egypt), type the subscriber
+number, tap تسجيل الدخول, type `410927`, tap تأكيد. Also state that the app is
+Arabic and serves the Saudi construction market.
+
+Both accounts sign in through the ordinary authenticated path — the fixed code
+is honoured by `verifyOtp`, which still mints the Firebase session. Do **not**
+reintroduce a client-side skip of the code screen: that is what caused the
+2 September 2026 rejection, because skipping verification also skips the session
+and leaves the reviewer with an app that can read everything and write nothing.
 
 ### 7. Things you will notice that are NOT iOS bugs — do not chase them
 - **Every image is broken.** Firebase Storage returns HTTP 402 because the

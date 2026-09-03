@@ -31,38 +31,119 @@ It connects two roles: customers who post construction projects, and
 contractors who apply to them. Browsing works without an account; posting,
 applying and messaging require sign-in.
 
-HOW TO SIGN IN (no SMS or email is involved)
+HOW TO SIGN IN — TWO DEMO ACCOUNTS, ONE FOR EACH ACCOUNT TYPE
 
 Sign-in is a phone number plus a one-time code delivered over WhatsApp, so a
-reviewer cannot receive a real code. Use the review bypass account below, which
-skips code verification entirely:
+reviewer cannot receive a real code. Both demo accounts below therefore accept
+a FIXED code. No WhatsApp message is sent to them and none needs to be
+received. The code does not expire between sessions and can be reused as many
+times as you like.
 
-  Phone number: +201555767011
+  Verification code for both accounts:  410927
+
+  CONTRACTOR / COMPANY account ("مقاول")
+    Country code: +20 (Egypt)   Number: 1555767011
+    Full number:  +201555767011
+
+  CUSTOMER account ("عميل")
+    Country code: +20 (Egypt)   Number: 1555767012
+    Full number:  +201555767012
 
   1. Launch the app. The first screen is the sign-in screen: a country-code
-     picker and one phone field. No role is chosen here.
-  2. Set the country code to +20 (Egypt) and type 1555767011, or paste the
-     full number — both are accepted.
+     picker and one phone field. No role is chosen here — the role comes from
+     the account.
+  2. Tap the country-code picker on the right of the field and choose
+     مصر +20 (Egypt). Then type 1555767011 (or 1555767012) into the phone
+     field. Pasting the full number with its +20 also works.
   3. Tap تسجيل الدخول (Sign in).
-  4. On the code screen, tap تأكيد (Confirm) WITHOUT typing anything.
-     The code field is ignored for this number.
+  4. On the next screen, type 410927 into the code field and tap تأكيد
+     (Confirm).
 
-You are now signed in as a **contractor** ("مقاول") — the account is
-السعيد أشرف, based in الرياض, with a photo and a completed profile.
+  You are now fully signed in, with a real authenticated session. Every
+  feature is available: nothing is read-only and nothing is stubbed.
 
-The app has two roles and this account is one of them. Everything a contractor
-does is reachable: browsing project requests, submitting a priced quote,
-publishing a portfolio project, listing a product for sale, chatting with a
-customer, and requesting account verification.
+If a previous submission was reviewed and sign-in did not work, that is fixed
+in this build and the cause is worth stating plainly. The old build let the
+review account skip the verification step, and skipping that step also skipped
+the call that issues the account's server-side session. The reviewer reached
+the home screen but had no identity behind it, so every action that writes —
+posting, applying, messaging, editing the profile — was refused by the database,
+and the app signed itself out on the next launch. Both demo accounts now sign in
+through the ordinary, fully authenticated path.
 
-The customer side — publishing a project request and comparing quotes — is
-reachable in two ways without a second login:
+WHICH ACCOUNT SHOWS WHAT
 
-  * Tap الدخول كزائر (Continue as guest) on the sign-in screen. Guest mode
-    browses the whole marketplace, both sides, with no account.
-  * Or create a customer account with your own phone number: tap
-    "إنشاء حساب" (Create account), choose عميل (customer), and a real
-    verification code is delivered over WhatsApp within a few seconds.
+  The app has exactly two account types and a demo account is provided for
+  each, because they see genuinely different apps.
+
+  CONTRACTOR (+201555767011) — the account is السعيد أشرف, based in الرياض,
+  with a photo and a completed profile. Signed in as this account you can:
+    * browse incoming project requests from customers and filter them;
+    * open a request and submit a priced quote with a delivery estimate;
+    * publish a portfolio project with photographs, which then appears in
+      معرض الأفكار (the idea gallery) for everyone;
+    * list construction materials for sale in the goods marketplace;
+    * chat with a customer, including sending photos;
+    * request identity verification (توثيق الحساب) and see its status;
+    * mark yourself unavailable when your yard is full.
+
+  CUSTOMER (+201555767012) — a customer account in الرياض. Signed in as this
+  account you can:
+    * publish a project request, choosing the trades it needs, the city, the
+      budget and photographs of the site;
+    * receive and compare the quotes contractors submit against it, side by
+      side, and accept one;
+    * browse and search the contractor directory, filter by city and trade,
+      and read reviews;
+    * chat with a contractor;
+    * save photographs from معرض الأفكار into a دفتر أفكار (idea book), and
+      send a whole idea book as a project request carrying its photos as
+      references;
+    * leave a multi-criteria review on a contractor once a job is done.
+
+  The two accounts can be used against each other, which is the fastest way to
+  see the core loop end to end: sign in as the customer on one device or run,
+  publish a project request, then sign in as the contractor and quote it. The
+  quote arrives back in the customer's account with a push notification.
+
+  Guest browsing is also available, without any account, via الدخول كزائر
+  (Continue as guest) on the sign-in screen.
+
+ON MINIMUM FUNCTIONALITY (Guideline 4.2.2)
+
+  Mokawlon is a two-sided marketplace, not a brochure. It has no marketing
+  website behind it that it duplicates: there is no separate site where a
+  customer can post a project, no site where a contractor can quote one, and no
+  site where the two can message each other. The transaction only exists here.
+
+  Everything below is interactive, writes to the backend, and is reachable from
+  the two demo accounts above:
+
+    * publishing a project request — trades, city, budget, description and
+      site photographs, submitted by a customer;
+    * quoting — a contractor prices a request and sends a delivery estimate,
+      and the customer compares the quotes that come back and accepts one;
+    * one-to-one chat between customer and contractor, with photo attachments
+      and push notifications;
+    * a goods marketplace where contractors and suppliers list construction
+      materials with photos and prices;
+    * a contractor directory with search, city and trade filters, availability
+      and multi-criteria reviews written by customers who have hired them;
+    * معرض الأفكار — a gallery of photographs of finished work, saveable into
+      idea books, and an idea book can be turned into a project request that
+      carries its photos as references;
+    * identity verification, moderated in-app: a contractor submits their
+      commercial registration and a moderator approves or rejects it;
+    * user-generated-content controls throughout — reporting, blocking and
+      obscenity filtering at the point of posting;
+    * push notifications for quotes, messages, and decisions on a request.
+
+  If the previous review saw an app that appeared to have little to do, the
+  cause is the sign-in defect described above: the review account had no
+  authenticated session, so every one of the features in this list silently
+  refused to save anything. Browsing was all that worked, which is exactly what
+  an app with no functionality looks like from the outside. Signing in with
+  either demo account on this build reaches all of it.
 
 THE IDEA GALLERY (معرض الأفكار)
 
@@ -311,11 +392,17 @@ access to the Apple Developer account and the Firebase console.
 - [ ] **Publish a support page** carrying developer contact information, and
       set it as the app's Support URL.
 - [ ] Upload a signed archive and confirm the build validates.
-- [ ] **After approval, close the reviewer bypass.** `reviewerTestPhone` in
-      `lib/logic/auth_cubit/auth_cubit.dart:27` is checked entirely on the
-      client, so the shipped binary lets anyone who enters `+201555767011` sign
-      in as that account with no code. That is exactly what the reviewer needs
-      and it must stay for the submission, but it is a standing backdoor
-      afterwards. Either delete it in the next release, or move the decision
-      server-side into `verifyOtp` so the number can be switched off without
-      shipping an update. Keep whatever data lives on that account worthless.
+- [x] **Move the reviewer bypass server-side.** Done, and it was the cause of
+      the 2 September 2026 rejection rather than merely a tidiness issue. The
+      client used to recognise one hard-coded number and skip verification for
+      it — which also skipped the only call that mints a Firebase session, so
+      the reviewer signed in with no `request.auth.uid` and had every write
+      refused by `firestore.rules`. See `DEFAULT_DEMO_ACCOUNTS` in
+      `functions/index.js`.
+- [ ] **After approval, decide what to do with the demo accounts.** They are
+      configuration now, so switching them off is a `DEMO_ACCOUNTS=` line in
+      `functions/.env.mokawlon-2c4da` and a redeploy of `requestOtp` and
+      `verifyOtp` — no app update, no submission. Leaving them on is the usual
+      choice, because the next submission needs them again; rotate the code
+      instead if it leaks. Keep whatever data lives on those accounts
+      worthless either way.

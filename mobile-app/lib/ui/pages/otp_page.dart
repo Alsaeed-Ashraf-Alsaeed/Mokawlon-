@@ -278,52 +278,51 @@ class _OtpPageState extends State<OtpPage> {
     final NavigatorState navigator = Navigator.of(context);
     final AuthCubit authCubit = BlocProvider.of<AuthCubit>(context);
 
-    // Google Play reviewer test account: no code is ever sent to it, so the
-    // code check is skipped — but only the check. It used to return outright,
-    // which meant a reviewer signing up got no account document and no saved
-    // session, so the app logged them out again on the next launch.
-    final bool isReviewer = widget.phone == reviewerTestPhone;
+    // Every number verifies, store-review demo accounts included.
+    //
+    // This screen used to skip the check for one hard-coded number. Skipping it
+    // also skips `Session.signIn`, which is the only thing that turns a
+    // verified code into a Firebase session — so the bypass handed the reviewer
+    // an app in which nothing could be written. The demo accounts now live on
+    // the server and answer a fixed code with a real token; see the
+    // `DEFAULT_DEMO_ACCOUNTS` block in `functions/index.js`.
+    final String input = controller.text.trim();
+    if (input.isEmpty) {
+      showAlertToast('برجاء إدخال الكود', context);
+      return;
+    }
 
-    if (!isReviewer) {
-      final String input = controller.text.trim();
-      if (input.isEmpty) {
-        showAlertToast('برجاء إدخال الكود', context);
+    // Verification is a network call now, so the context can die mid-flight
+    // exactly as it can during the send.
+    final OtpResult outcome =
+        await authCubit.verifyCode(input, phone: widget.phone);
+    if (!context.mounted) return;
+
+    switch (outcome) {
+      case OtpResult.success:
+        break;
+      case OtpResult.wrongCode:
+        showAlertToast('الكود الذي أدخلته خاطئ', context);
         return;
-      }
-
-      // Verification is a network call now, so the context can die mid-flight
-      // exactly as it can during the send.
-      final OtpResult outcome =
-          await authCubit.verifyCode(input, phone: widget.phone);
-      if (!context.mounted) return;
-
-      switch (outcome) {
-        case OtpResult.success:
-          break;
-        case OtpResult.wrongCode:
-          showAlertToast('الكود الذي أدخلته خاطئ', context);
-          return;
-        case OtpResult.networkError:
-          showAlertToast(
-              'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت والمحاولة مرة أخرى',
-              context);
-          return;
-        case OtpResult.serverError:
-          showAlertToast(
-              'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
-          return;
-        case OtpResult.expired:
-          showAlertToast('انتهت صلاحية الكود, برجاء طلب كود جديد', context);
-          return;
-        case OtpResult.tooManyAttempts:
-          showAlertToast(
-              'تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد',
-              context);
-          return;
-        case OtpResult.noPendingCode:
-          showAlertToast('لا يوجد كود فعال, برجاء طلب كود جديد', context);
-          return;
-      }
+      case OtpResult.networkError:
+        showAlertToast(
+            'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت والمحاولة مرة أخرى',
+            context);
+        return;
+      case OtpResult.serverError:
+        showAlertToast(
+            'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
+        return;
+      case OtpResult.expired:
+        showAlertToast('انتهت صلاحية الكود, برجاء طلب كود جديد', context);
+        return;
+      case OtpResult.tooManyAttempts:
+        showAlertToast(
+            'تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد', context);
+        return;
+      case OtpResult.noPendingCode:
+        showAlertToast('لا يوجد كود فعال, برجاء طلب كود جديد', context);
+        return;
     }
 
     // The account record has to exist before we leave this route: the previous

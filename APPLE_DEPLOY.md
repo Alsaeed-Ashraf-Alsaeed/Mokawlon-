@@ -93,7 +93,8 @@ Everything App Store Connect asks for that is already decided:
 | **Privacy Policy URL** | `https://mokawlon-2c4da.web.app/privacy` |
 | **Contact email** | `alsaidbedir@gmail.com` |
 | Support phones | `+966559020008`, `+966539783865` |
-| Demo account | `+201555767011` — no password; tap تأكيد on the code screen without typing |
+| Demo contractor | `+201555767011`, code `410927` |
+| Demo customer | `+201555767012`, code `410927` |
 
 ---
 
@@ -205,10 +206,22 @@ sink submissions:
 * **EU trader status** — App Store Connect → Business → Trader Status. Without
   it the app is removed from EU storefronts.
 * **URLs** — the two at the top of this file.
-* **App Review Information** — demo number `+201555767011`, no password, and
-  paste section 1 of [`APP_STORE_REVIEW_NOTES.md`](APP_STORE_REVIEW_NOTES.md)
-  **verbatim**. Re-read the sign-in steps against the running app first: they
-  have gone stale once already.
+* **App Review Information** — demo number `+201555767011` with password
+  `410927`, and paste section 1 of
+  [`APP_STORE_REVIEW_NOTES.md`](APP_STORE_REVIEW_NOTES.md) **verbatim**; the
+  second demo account, the customer one, exists only in those notes because the
+  form has room for one. Re-read the sign-in steps against the running app
+  first: they have gone stale once already, and a stale set cost this app a
+  2.1(a) rejection.
+* **Deploy the OTP functions before submitting.** The demo accounts are
+  server-side now, so a build uploaded against the old `requestOtp` /
+  `verifyOtp` cannot sign them in:
+
+  ```bash
+  firebase deploy --only functions:requestOtp,functions:verifyOtp \
+      --project mokawlon-2c4da
+  node tools/seed_demo_accounts.js check
+  ```
 
 ---
 
@@ -332,12 +345,11 @@ the day before you submit.
 
 ## After approval
 
-* **Close the reviewer bypass.** `reviewerTestPhone` in
-  `lib/logic/auth_cubit/auth_cubit.dart` is checked on the client, so the
-  shipped binary lets anyone entering `+201555767011` sign in with no code.
-  Correct for review, a standing backdoor afterwards — delete it in the next
-  release, or move the decision into `verifyOtp` so it can be switched off
-  without shipping an update.
+* **The reviewer bypass is already closed.** It moved into `verifyOtp` — see
+  `DEFAULT_DEMO_ACCOUNTS` in `functions/index.js`. Nothing in the shipped binary
+  treats any number specially any more, and the demo accounts can be turned off
+  or re-coded with a `DEMO_ACCOUNTS=` line and a redeploy of the two OTP
+  functions, without an app update.
 * **Upgrade `firebase_messaging`** (pinned at 14.7.10). It predates Flutter's
   UIScene lifecycle, so `getInitialMessage()` never completes and a notification
   tap that launches the app from cold does not deep-link. `main.dart` bounds it

@@ -163,17 +163,24 @@ shown publicly on the product page.
 |---|---|
 | Sign-in required | **Yes** |
 | Demo phone | `+201555767011` |
-| Demo password | *(leave blank — the code screen is bypassed, see notes)* |
+| Demo password | `410927` |
 | Contact first / last name | `<<NAME>>` |
 | Contact phone | `<<MONITORED PHONE>>` |
 | Contact email | `<<MONITORED EMAIL>>` |
 | Notes | paste section 1 of `APP_STORE_REVIEW_NOTES.md` **verbatim** |
 
+The two fields only have room for one account, and the app has two roles, so the
+**customer** account (`+201555767012`, same code `410927`) exists only in the
+notes. That is not a detail to trim: the 2 September 2026 rejection was
+literally *"we cannot access the company accounts"*, and a reviewer who is given
+one role and told nothing about the other has no way to know the second exists.
+
 The notes are not boilerplate. They tell the reviewer how to get past a WhatsApp
-code they cannot receive, where the Guideline 1.2 moderation controls are, and
-why the commission link is not an in-app-purchase violation. A reviewer who
-cannot sign in files a "Guideline 2.1 — Information Needed" and the submission
-sits for another cycle.
+code they cannot receive, name both demo accounts and what each one can do,
+answer Guideline 4.2.2 directly, say where the Guideline 1.2 moderation controls
+are, and explain why the commission link is not an in-app-purchase violation. A
+reviewer who cannot sign in files a "Guideline 2.1 — Information Needed" and the
+submission sits for another cycle.
 
 Re-read the sign-in steps before pasting and confirm they still match the app.
 They have already gone stale once: they described a role picker on the welcome

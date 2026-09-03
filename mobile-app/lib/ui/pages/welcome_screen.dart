@@ -399,31 +399,15 @@ class _WelcomePageState extends State<WelcomePage> {
     );
   }
 
-  /// The store-review account, recognised either as the full number or as the
-  /// subscriber part typed on its own. Derived from [reviewerTestPhone] so the
-  /// number lives in exactly one place.
-  bool _isReviewerPhone(String raw) {
-    const String plain = reviewerTestPhone; // '+2015...'
-    return raw == plain ||
-        raw == plain.replaceFirst('+', '') ||
-        raw == plain.substring(3) ||
-        '${selectedCountry.dialCode}$raw' == plain;
-  }
+  // A store-review shortcut used to sit here, matching one hard-coded number in
+  // four shapes and skipping both validation and the existence check. It is
+  // gone: the demo accounts are ordinary accounts now, and signing into one is
+  // the same three taps as signing into any other. What makes them demo
+  // accounts lives in `functions/index.js`, which answers their fixed code
+  // without sending a WhatsApp message — and, crucially, still mints the
+  // session the old shortcut skipped.
 
   Future<void> _login() async {
-    // Store-review shortcut. Deliberately bypasses validation and the existence
-    // check, and submits the canonical constant so the cubit's reviewer branch
-    // recognises it.
-    if (_isReviewerPhone(phoneController.text.trim())) {
-      await BlocProvider.of<AuthCubit>(context).verifyPhoneNumber2(
-        wasExisted: true,
-        phone: reviewerTestPhone,
-        context: context,
-        userModel: null,
-      );
-      return;
-    }
-
     final String? error = _validatePhone(phoneController.text);
     if (error != null) {
       setState(() => _phoneError = error);

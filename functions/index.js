@@ -102,6 +102,77 @@ const MAX_SENDS_PER_IP_PER_DAY = 40;
 const MAX_SENDS_PER_IP_PER_HOUR = 12;
 const HOUR_MS = 60 * 60 * 1000;
 
+// --------------------------------------------------------------- demo accounts
+//
+// Store-review accounts, and the reason this lives on the server.
+//
+// The app used to carry the bypass itself: the login screen recognised one
+// hard-coded number, the OTP screen skipped the code check for it, and the
+// reviewer was let straight through. That worked while the database was
+// unauthenticated, and it stopped working the day `firestore.rules` began
+// checking `request.auth.uid` — because skipping `verifyOtp` also skips the
+// only thing that mints a Firebase session. The reviewer reached a home screen
+// where every read was fine and every write was refused, and was logged out on
+// the next launch by the stale-session check in `main.dart`. Apple saw an app
+// they could not sign into and could not do anything in, and rejected it twice
+// (2.1(a) and 4.2.2, submission cc0138db, 2 September 2026).
+//
+// So the bypass moves here, to the one place that can honestly issue a session.
+// A demo number takes the *same* path as everyone else — `requestOtp` then
+// `verifyOtp` then a minted custom token — and the only difference is that no
+// WhatsApp message is sent and the code is fixed instead of random. The
+// reviewer ends up with a real `request.auth.uid`, so every rule that governs
+// posting, applying, chatting and profile editing passes for them exactly as it
+// does for a real account.
+//
+// Two consequences worth keeping:
+//
+//  * the client no longer contains a bypass at all, so a shipped binary cannot
+//    be talked into signing somebody in without a code;
+//  * these credentials are configuration, not code. Rotating them is a
+//    `DEMO_ACCOUNTS=` line and a redeploy of the two OTP functions — no app
+//    update, no App Store submission. Set it empty to turn demo sign-in off.
+//
+// Format: `+phone:code`, comma-separated. Read from `process.env` rather than
+// through `defineString` for the reason spelled out above `DEFAULT_WEB_ORIGINS`
+// — a param's `.value()` resolves at deploy time and makes the CLI prompt for
+// it on every deploy.
+const DEFAULT_DEMO_ACCOUNTS =
+    '+201555767011:410927,+201555767012:410927';
+
+/// The demo allowlist, keyed the way `normalizePhone` returns numbers.
+///
+/// Keyed by bare digits, not by the `+` form, because that is what both
+/// endpoints are holding by the time they ask. A key that disagreed by one
+/// character would silently fall through to the real send path and mail a code
+/// to a number nobody reads.
+function demoAccounts() {
+  const raw = process.env.DEMO_ACCOUNTS === undefined ?
+      DEFAULT_DEMO_ACCOUNTS :
+      process.env.DEMO_ACCOUNTS;
+  const map = new Map();
+  for (const entry of raw.split(',')) {
+    const [phone, code] = entry.split(':').map((part) => (part || '').trim());
+    const key = normalizePhone(phone);
+    if (key && code) map.set(key, code);
+  }
+  return map;
+}
+
+/// The fixed code for [phone], or null when it is not a demo account.
+function demoCodeFor(phone) {
+  return demoAccounts().get(phone) || null;
+}
+
+/// How long a demo code stays good for.
+///
+/// Deliberately far longer than `CODE_TTL_MS`. A reviewer reads the credentials
+/// out of App Store Connect, switches apps, and types them; five minutes is a
+/// clock to race for no benefit, and an expired demo code looks from the
+/// outside exactly like an app that cannot be signed into — which is the
+/// failure this whole block exists to remove.
+const DEMO_CODE_TTL_MS = 24 * 60 * 60 * 1000;
+
 /// Who receives a content report.
 ///
 /// Must stay in step with `Moderators.phones` in `lib/data.dart`, which is the
@@ -368,6 +439,31 @@ exports.requestOtp = onRequest(
     const now = Date.now();
     const today = dayStamp();
 
+    // Demo accounts arm the fixed code and stop here.
+    //
+    // Ahead of the cooldown, the daily cap and the IP quota, all three of which
+    // exist to protect a paid WhatsApp sender that this branch never touches.
+    // Applying them anyway would mean a reviewer who taps "resend" twice is
+    // told to wait a minute, and a reviewer behind a shared corporate IP can be
+    // rate-limited out of the app by traffic that is not theirs.
+    const demoCode = demoCodeFor(phone);
+    if (demoCode) {
+      await ref.set({
+        codeHash: hashCode(OTP_PEPPER.value(), phone, demoCode),
+        expiresAt: now + DEMO_CODE_TTL_MS,
+        attempts: 0,
+        lastSentAt: now,
+        sendsToday: 0,
+        dayStamp: today,
+        verified: false,
+        demo: true,
+      }, {merge: true});
+      return res.json({
+        success: true,
+        expiresInSeconds: DEMO_CODE_TTL_MS / 1000,
+      });
+    }
+
     const snap = await ref.get();
     const prev = snap.exists ? snap.data() : null;
 
@@ -436,48 +532,69 @@ exports.verifyOtp = onRequest(
       return res.status(400).json({success: false, error: 'invalid_request'});
     }
 
-    const ref = db.collection(COLLECTION).doc(phone);
-    const snap = await ref.get();
-    if (!snap.exists) {
-      return res.status(400).json({success: false, error: 'no_pending_code'});
-    }
-
-    const data = snap.data();
-    if (Date.now() > (data.expiresAt || 0)) {
-      return res.status(400).json({success: false, error: 'expired'});
-    }
-    if ((data.attempts || 0) >= MAX_VERIFY_ATTEMPTS) {
-      return res.status(429).json({success: false, error: 'too_many_attempts'});
-    }
-
-    const matches = constantTimeEquals(hashCode(OTP_PEPPER.value(), phone, code), data.codeHash || '');
-    if (!matches) {
-      await ref.update({attempts: FieldValue.increment(1)});
-      const remaining = MAX_VERIFY_ATTEMPTS - ((data.attempts || 0) + 1);
-      return res.status(400).json({success: false, error: 'wrong_code', attemptsRemaining: remaining});
-    }
-
-    // Mark it used, but do **not** destroy the hash or the expiry.
+    // A demo account's fixed code is accepted on its own evidence, without
+    // consulting the `otp_requests` record at all.
     //
-    // This used to clear `codeHash` and set `expiresAt: 0` the instant a code
-    // matched, so a correct code could only ever be spent once. That is the
-    // right instinct and the wrong mechanism, because the client cannot tell a
-    // request that never arrived from a response that was lost on the way back.
+    // `requestOtp` writes that record for a demo number too, so the ordinary
+    // path below would normally succeed — but only if the send actually
+    // happened first, and only inside its expiry. Neither is something to bet a
+    // store review on: a reviewer who backgrounds the app, comes back to a
+    // stale OTP screen and types the code from App Store Connect would be told
+    // `no_pending_code` or `expired`, and would read that as an app that cannot
+    // be signed into. There is nothing for the record to protect here anyway —
+    // no message was sent, and the code is the credential Apple was handed.
     //
-    // What it produced, reported from a real device: the first tap verifies
-    // successfully, the reply is dropped, the app says it could not reach the
-    // server — and every retry of the *correct* code answers `expired`. The
-    // user is locked out by a single dropped packet, and after
-    // MAX_SENDS_PER_DAY requests they are locked out for the day. On a
-    // construction site, which is where this app is used, patchy signal is the
-    // normal case rather than the edge one.
-    //
-    // Leaving the hash in place until the code expires on its own makes a
-    // retry idempotent: the same code verifies again and mints a fresh session.
-    // The replay window this opens is exactly the window the code was already
-    // valid for — five minutes — so it widens nothing that was not already
-    // open, and `attempts` still caps guessing at MAX_VERIFY_ATTEMPTS.
-    await ref.update({verified: true, verifiedAt: Date.now(), attempts: 0});
+    // Constant-time compared like the real one. The demo code is not a secret
+    // worth much, but this is the endpoint that mints sessions, and it should
+    // have exactly one comparison discipline rather than two.
+    const demoCode = demoCodeFor(phone);
+    const isDemo = demoCode !== null && constantTimeEquals(demoCode, code);
+
+    if (!isDemo) {
+      const ref = db.collection(COLLECTION).doc(phone);
+      const snap = await ref.get();
+      if (!snap.exists) {
+        return res.status(400).json({success: false, error: 'no_pending_code'});
+      }
+
+      const data = snap.data();
+      if (Date.now() > (data.expiresAt || 0)) {
+        return res.status(400).json({success: false, error: 'expired'});
+      }
+      if ((data.attempts || 0) >= MAX_VERIFY_ATTEMPTS) {
+        return res.status(429).json({success: false, error: 'too_many_attempts'});
+      }
+
+      const matches = constantTimeEquals(hashCode(OTP_PEPPER.value(), phone, code), data.codeHash || '');
+      if (!matches) {
+        await ref.update({attempts: FieldValue.increment(1)});
+        const remaining = MAX_VERIFY_ATTEMPTS - ((data.attempts || 0) + 1);
+        return res.status(400).json({success: false, error: 'wrong_code', attemptsRemaining: remaining});
+      }
+
+      // Mark it used, but do **not** destroy the hash or the expiry.
+      //
+      // This used to clear `codeHash` and set `expiresAt: 0` the instant a code
+      // matched, so a correct code could only ever be spent once. That is the
+      // right instinct and the wrong mechanism, because the client cannot tell
+      // a request that never arrived from a response lost on the way back.
+      //
+      // What it produced, reported from a real device: the first tap verifies
+      // successfully, the reply is dropped, the app says it could not reach the
+      // server — and every retry of the *correct* code answers `expired`. The
+      // user is locked out by a single dropped packet, and after
+      // MAX_SENDS_PER_DAY requests they are locked out for the day. On a
+      // construction site, which is where this app is used, patchy signal is
+      // the normal case rather than the edge one.
+      //
+      // Leaving the hash in place until the code expires on its own makes a
+      // retry idempotent: the same code verifies again and mints a fresh
+      // session. The replay window this opens is exactly the window the code
+      // was already valid for — five minutes — so it widens nothing that was
+      // not already open, and `attempts` still caps guessing at
+      // MAX_VERIFY_ATTEMPTS.
+      await ref.update({verified: true, verifiedAt: Date.now(), attempts: 0});
+    }
 
     // Mint a Firebase session for the number that was just proven.
     //

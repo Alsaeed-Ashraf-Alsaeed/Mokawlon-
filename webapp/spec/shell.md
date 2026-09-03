@@ -684,8 +684,9 @@ submit:
 * unknown number → toast `لا يوجد حساب على هذا الرقم، برجاء إنشاء حساب جديد`
   (red, top, 5 s).
 
-The store-review number `+201555767011` (`auth_cubit.dart:28`) bypasses
-validation and the existence check entirely (`welcome_screen.dart:405-425`).
+No number is exempt from either check. The store-review numbers used to bypass
+both from the client; the demo accounts are server-side now (`requestOtp` /
+`verifyOtp`), so they validate, exist in `users/`, and sign in like any other.
 
 ### 6.8 Toast primitives (`shared.dart:100-116`)
 

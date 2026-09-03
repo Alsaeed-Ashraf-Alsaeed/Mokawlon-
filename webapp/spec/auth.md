@@ -474,28 +474,25 @@ Column:
    Non-digits are rejected as typed; max 15 digits.
 2. Every keystroke re-runs `_validatePhone` and updates the inline error slot.
 3. Tap `'تسجيل الدخول'` (or press Enter) → `_login()` (`welcome_screen.dart:413-463`):
-   1. **Reviewer short-circuit** (checked *before* validation and before the
-      existence check): if the raw trimmed input matches `reviewerTestPhone`
-      (`'+201555767011'`) in any of four shapes — the full string, the string
-      without `+`, `substring(3)` = `'555767011'`, or
-      `selectedCountry.dialCode + raw` — then
-      `verifyPhoneNumber2(wasExisted: true, phone: reviewerTestPhone, userModel: null)`
-      is called and `_login` returns. **No `wasLoggingIn` is set on this path**,
-      so the button never shows a spinner for the reviewer.
-   2. `_validatePhone(phoneController.text)` — non-null → set `_phoneError`, stop.
-   3. `phone = selectedCountry.composePhone(text)` (§6.1).
-   4. Unfocus, `setState(wasLoggingIn = true)` (button + field + picker +
+   1. `_validatePhone(phoneController.text)` — non-null → set `_phoneError`, stop.
+   2. `phone = selectedCountry.composePhone(text)` (§6.1).
+   3. Unfocus, `setState(wasLoggingIn = true)` (button + field + picker +
       guest button + sign-up link all disable).
-   5. `await cubit.checkUserExistanceFromCubit(phone)` — a Firestore query (§4.1).
-   6. `if (!mounted) return;`
-   7. **Exists** → `await cubit.verifyPhoneNumber2(wasExisted: true, phone, userModel: null)`
+   4. `await cubit.checkUserExistanceFromCubit(phone)` — a Firestore query (§4.1).
+   5. `if (!mounted) return;`
+   6. **Exists** → `await cubit.verifyPhoneNumber2(wasExisted: true, phone, userModel: null)`
       (Journey 4), then `await Future.delayed(3s)` — a hard 3-second wait that
       runs *after* the OTP page has been pushed and keeps `wasLoggingIn` true
       underneath it.
-   8. **Does not exist** → a top toast, red, 5 s,
+   7. **Does not exist** → a top toast, red, 5 s,
       `toastHorizontalMargin: 20`:
       `'لا يوجد حساب على هذا الرقم، برجاء إنشاء حساب جديد'`.
-   9. `finally` → `if (mounted) setState(wasLoggingIn = false)`.
+   8. `finally` → `if (mounted) setState(wasLoggingIn = false)`.
+
+   There is **no reviewer short-circuit** here any more. One used to run ahead
+   of both validation and the existence check, matching `'+201555767011'` in
+   four shapes; it was removed when the demo accounts moved server-side, and
+   nothing in the client now treats any number specially.
 
 ### Journey 3 — Register (customer or contractor)
 
@@ -693,22 +690,25 @@ do.
 5. `Session.signOut()`, `prefs.remove('phone')`, `userPhone = null`,
    `isGuestUser = false`, `restartApp(context)`.
 
-### Journey 11 — Store-reviewer bypass
+### Journey 11 — Store-review demo accounts
 
-The constant is `reviewerTestPhone = '+201555767011'` (`auth_cubit.dart:28`) —
-one definition, referenced by the welcome screen, the cubit and the OTP screen.
+There is no client-side journey any more. `+201555767011` (contractor) and
+`+201555767012` (customer) are ordinary numbers as far as this app is concerned,
+and signing into one is Journey 2, unmodified. The only difference is on the
+server: `DEFAULT_DEMO_ACCOUNTS` in `functions/index.js` maps both to the fixed
+code `410927`, which `requestOtp` arms without sending a WhatsApp message and
+`verifyOtp` accepts without consulting the `otp_requests` record — still minting
+the same custom token as any real verification.
 
-1. Type any of the four accepted shapes into the welcome screen's phone field
-   (§2 Journey 2 step 3.1). Validation and the existence check are both skipped.
-2. `verifyPhoneNumber2` pushes `OtpPage(phone: '+201555767011', wasExisted: true,
-   userModel: null)` without contacting the gateway.
-3. On the OTP page, `checkSmsCode()` skips the code check entirely. It then
-   skips account creation too (`wasExisted == true`), stores
-   `'+201555767011'` in `SharedPreferences['phone']`, and goes home.
-4. **No Firebase session is minted on this path**, because `Session.signIn` is
-   only reached through `verifyCode`. Consequence: the very next cold start hits
-   `Session.needsReauth` → the stored phone is dropped → the reviewer is signed
-   out again (see §9).
+**Why it moved.** The old journey ran entirely on the client: the welcome screen
+matched the number in four shapes and skipped validation and the existence
+check, `verifyPhoneNumber2` pushed the OTP page without contacting the gateway,
+and `checkSmsCode()` skipped the code check. That last skip is the one that
+mattered, because `Session.signIn` is only reached through `verifyCode` — so no
+Firebase session was ever minted. Under the permissive rules that was invisible;
+under the strict ones it meant every write was refused, and the next cold start
+hit `Session.needsReauth` and signed the reviewer out again (see §9). Apple
+rejected the submission for exactly that, twice, under 2.1(a) and 4.2.2.
 
 ---
 
