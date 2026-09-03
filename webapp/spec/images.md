@@ -123,7 +123,7 @@ Dart; `.w` / `.h` / `.r` are `flutter_screenutil` units against a **400 x 800 de
 | `profile_sub_pages.dart:411` | portfolio row thumbnail | 68 x 68 | cover | small |
 | `profile_sheets.dart:877` | inspiration thumb in the request sheet | 78 x 78 | cover | small (234, three px under the boundary — see §11.7) |
 | `site_photos.dart:261` | `_Thumb` in `SitePhotoPicker` (`_kThumb = 78.r`) | 78 x 78 | cover | small (234) |
-| `sponsored_card.dart:206` | publisher avatar on the ad card | 34 x 34 | cover | small |
+| `sponsored_card.dart:306` | publisher avatar, laid over the ad cover | 26 x 26 | cover | small |
 | `sponsored_ad_page.dart:425` | publisher avatar on the ad page | 48 x 48 | cover | small |
 | `good_card.dart:68` | marketplace card photo | 118.w x 138.w | cover | **medium** |
 | `each_worker_page.dart:1081` | portfolio tile on a contractor page | 150.w x 100.h | cover | medium |

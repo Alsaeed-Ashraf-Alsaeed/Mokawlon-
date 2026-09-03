@@ -148,7 +148,7 @@ Full inventory of every implicit/explicit animation widget in `lib/`:
 | Widget | Count | Files |
 | --- | --- | --- |
 | `AnimatedBuilder` | 17 | 5 are real animations (`motion.dart` ×2, `splash_page.dart`, `home_page.dart`, `animations.dart`); the other 12 are `Listenable` rebuild plumbing over `ChangeNotifier` singletons — see § 9.7 |
-| `AnimatedContainer` | 5 | `otp_page.dart:462`, `auth_widgets.dart:286`, `constructor_login_page.dart:236`, `sponsored_strip.dart:216`, `sponsored_ad_page.dart:703` |
+| `AnimatedContainer` | 5 | `otp_page.dart:462`, `auth_widgets.dart:286`, `constructor_login_page.dart:236`, `sponsored_strip.dart:219`, `sponsored_ad_page.dart:703` |
 | `AnimatedSize` | 4 | `auth_widgets.dart:309`, `welcome_screen.dart:152`, `cost_estimator_page.dart:152`, `project_plan_editor_page.dart:196` |
 | `AnimatedSwitcher` | 5 | `cost_estimator_page.dart:156`, `otp_page.dart:516`, `blocked_accounts_page.dart:232`, `idea_tile.dart:186`, `remote_image.dart:241` |
 | `AnimatedScale` | 2 | `animations.dart:108` (PressableCard), `chat_room_page.dart:458` |
@@ -423,7 +423,7 @@ React these become CSS transitions on the corresponding property.
 | OTP digit cell | `digit != null` (filled), `active` (is the cursor here) | `otp_page.dart:451-490` |
 | Auth field shell | `_focused` (from a `Focus` widget's `onFocusChange`), `error != null` | `auth_widgets.dart:260-322` |
 | Register account-type tab | `personAccount == value` | `constructor_login_page.dart:222-254` |
-| Sponsored strip dot | `i == _page` | `sponsored_strip.dart:211-230` |
+| Sponsored strip dot | `i == _page` | `sponsored_strip.dart:214-233` |
 | Sponsored-ad-page dot | `i == _page` | `sponsored_ad_page.dart:697-714` |
 | Chat send button | `_canSend` | `chat_room_page.dart:457-472` |
 | Bookmark | `Ideabooks.instance.isSaved(photoId)` | `idea_tile.dart:165` |
@@ -1097,7 +1097,7 @@ title fades up (60 ms, 520 ms, `easeOutCubic`), message (110 ms), action (160 ms
 | 1 | `otp_page.dart:462-490` (`_Box`, one OTP digit cell) | `digit` fills/clears, `active` moves | `140 ms` | `easeOutCubic` | `color`: `Colors.grey.shade50` (`#FAFAFA`) → `AppTheme.tint @ 0.45` (`rgba(187,222,192,0.45)`) when filled; `border.color`: `Colors.grey.shade300` (`#E0E0E0`) → `MyStyles.c2 @ 0.4` when filled → `MyStyles.c2` when active; `border.width`: `1 → 2` when active. Box is a fixed `44.w × 56.h`, `borderRadius: 12.r`. |
 | 2 | `auth_widgets.dart:286-303` (`AuthFieldShell`) | focus gained/lost (via a `Focus` widget's `onFocusChange`), or `error` set/cleared | `140 ms` | `easeOutCubic` | `color`: `Colors.grey.shade50` → `Colors.red.shade50 @ 0.5` on error; `border.color`: `Colors.grey.shade300` → `MyStyles.c2` on focus → `Colors.red.shade300` on error; `border.width`: `1 → 1.6` when focused and not in error. Height fixed `54.h`, `borderRadius: 14.r`. |
 | 3 | `constructor_login_page.dart:236-254` (`_typeTab`) | Account-type tab tapped | `200 ms` | none → `Curves.linear` | `color`: `Colors.transparent → MyStyles.c2`. `borderRadius: 11.r`, `padding: symmetric(vertical: 11.h)`. The label colour (`Colors.black54 → Colors.white`) is **not** animated — it is a plain `TextStyle` that snaps. |
-| 4 | `sponsored_strip.dart:216-227` (page dots) | `_page` changes (swipe or auto-advance) | `200 ms` | `Curves.linear` | `width`: `6.w → 18.w` for the active dot; `color`: `SponsoredPalette.edge @ 0.6` (`rgba(232,200,106,0.6)`) → `SponsoredPalette.ink` (`#B8860B`). `height: 6.h`, `margin: symmetric(horizontal: 3.w)`, `borderRadius: 4.r`. |
+| 4 | `sponsored_strip.dart:219-230` (page dots) | `_page` changes (swipe or auto-advance) | `200 ms` | `Curves.linear` | `width`: `6.w → 18.w` for the active dot; `color`: `SponsoredPalette.edge @ 0.6` (`rgba(232,200,106,0.6)`) → `SponsoredPalette.ink` (`#B8860B`). `height: 6.h`, `margin: symmetric(horizontal: 3.w)`, `borderRadius: 4.r`. |
 | 5 | `sponsored_ad_page.dart:703-712` (ad photo dots) | `_page` changes | `200 ms` | `Curves.linear` | `width`: `6.w → 16.w`; `color`: `AppTheme.border` (`Colors.grey.shade300`) → `AppTheme.accent` (`#306543`). `height: 6.h`, `margin: symmetric(horizontal: 2.5.w)`, `borderRadius: 4.r`. |
 
 ### 7.14 The four `AnimatedSize`s
@@ -1186,7 +1186,7 @@ constant, the countdown text updates **without** re-running the switcher — onl
 | **Reduced motion** | the tick reschedules and advances nothing |
 | **Restart** | every `onPageChanged` (manual swipe included) reschedules the 6 s dwell |
 | **Guard** | fewer than 2 ads → timer cancelled and not rescheduled |
-| **Pager height** | `245.h` (fixed, because every `SponsoredAdCard` is the same height) |
+| **Pager height** | `(kSponsoredCardHeight + 2).h` = `161.h` (fixed, because every `SponsoredAdCard` is the same height) |
 | **Page padding** | `symmetric(horizontal: 10.w)` |
 
 ### 7.20 Scroll animations

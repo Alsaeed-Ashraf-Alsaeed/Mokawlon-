@@ -170,10 +170,15 @@ class _StripState extends State<_Strip> {
       children: <Widget>[
         SizedBox(height: 12.h),
         SizedBox(
-          // Matches the card's own height exactly; see `SponsoredAdCard`,
+          // The card's own height plus two points; see `SponsoredAdCard`,
           // which is built to a fixed compact height so this pager needs one
-          // number rather than one per ad.
-          height: 230.h,
+          // number rather than one per ad. [kSponsoredCardHeight] is measured
+          // rather than guessed — a test pins it — but it is only exact at the
+          // 400x800 design size: font metrics do not scale with `.h`, so on a
+          // real density the card lands a fraction of a point either side of
+          // it and a pager sized to the nose overflows by 0.143px on a Pixel 6.
+          // The slack is the two points, and it is deliberately small.
+          height: (kSponsoredCardHeight + 2).h,
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.ads.length,

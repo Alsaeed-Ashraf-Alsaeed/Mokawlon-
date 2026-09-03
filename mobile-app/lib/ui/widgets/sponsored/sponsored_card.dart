@@ -115,6 +115,16 @@ class SponsoredKindChip extends StatelessWidget {
   }
 }
 
+/// What a [SponsoredAdCard] measures, in design units.
+///
+/// At the 400x800 design size every card measures exactly this, whatever is in
+/// it — photo or none, price or none, a one-word title or forty — which is the
+/// property the home strip's pager is built on: it can hand its `PageView` one
+/// number instead of one per ad. `test/sponsored_widgets_test.dart` pins it,
+/// because the card is composed backwards from this figure and one stray line
+/// of text silently breaks it.
+const double kSponsoredCardHeight = 159;
+
 /// One announcement, laid out as a post.
 ///
 /// ## Why a post rather than a tile
@@ -132,16 +142,29 @@ class SponsoredKindChip extends StatelessWidget {
 ///
 /// Deliberately compact — well short of what this layout came to naturally.
 /// It sits above every feed on the home screen, so every point it takes is a
-/// point of somebody else's content pushed off the fold. The trims are all in
-/// the same direction: one line for the headline and one for the body instead
-/// of two, a 95pt cover rather than 150, and tighter padding throughout. The
-/// full text is one tap away and the card's job is only to earn that tap.
+/// point of somebody else's content pushed off the fold, and the card is built
+/// to a fixed [kSponsoredCardHeight] for that reason — the strip it sits in is
+/// 161pt against the 230pt it stood at, 30% less.
 ///
-/// So it takes the full width and is built like a post: who is speaking at the
-/// top, what they are showing in the middle, what they are asking at the
-/// bottom. That is also the shape every reader already knows from every other
-/// feed they use, which means the disclosure lands where an advertising label
-/// lands elsewhere — beside the author, at the top.
+/// Nearly all of that cut came out of chrome rather than out of the picture:
+/// the cover went from 95pt to 93pt and the other 68pt came off the layout
+/// around it. The card used to stack three rows — author, cover, text — and the
+/// author row alone cost about 48pt of padding around a 34pt avatar. Taking the
+/// whole 70pt out of the cover instead would have left an advertisement whose
+/// photo was a 6:1 letterbox sliver, which is the one part of an ad nobody buys
+/// the slot to shrink. So the author and the disclosure moved onto the picture
+/// over a gradient scrim, that row went away entirely, and the one-line extract
+/// of `details` under the headline went with it.
+///
+/// The body under it is a headline and the ask, one line each. The ad's own
+/// details are one tap away and the card's job is only to earn that tap.
+///
+/// So it still reads as a post — who is speaking and what they are showing
+/// together at the top, what they are asking at the bottom — and the
+/// disclosure still sits beside the author, which is where an advertising
+/// label lands in every feed a reader already knows. It is also the shape the
+/// site's `AdCard` uses, which has carried its ممول tag on the photo since it
+/// was redrawn.
 class SponsoredAdCard extends StatelessWidget {
   const SponsoredAdCard({
     super.key,
@@ -173,7 +196,6 @@ class SponsoredAdCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            _header(),
             _cover(),
             _body(),
           ],
@@ -185,69 +207,143 @@ class SponsoredAdCard extends StatelessWidget {
     return SizedBox(width: width, child: card);
   }
 
-  /// Who is speaking, and the disclosure.
+  /// The picture, the disclosure and who is speaking — one band.
   ///
-  /// The avatar and the "مُموّل" badge share this row deliberately: the two
-  /// facts a reader needs before they read a word are who wrote it and that it
-  /// was placed rather than chosen, and putting them on the same line makes it
-  /// impossible to take in one without the other.
+  /// The cover is always drawn, even with no photo, and that is what lets the
+  /// strip page cleanly: every card is then exactly the same height, so a
+  /// horizontal pager needs one fixed height rather than a different one per
+  /// ad. The stand-in is the amber wash and the mark rather than a grey box, so
+  /// an ad without a picture reads as deliberate instead of as an image that
+  /// failed to load.
   ///
-  /// Laid out in logical order — avatar, name, badge — so the RTL locale puts
-  /// the avatar against the right edge, which is where an Arabic reader expects
-  /// a post's author, and the badge against the left. The old layout wrote the
-  /// badge first, which parked the author's face on the far left of their own
-  /// announcement.
-  Widget _header() {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 6.h),
-      child: Row(
-        children: <Widget>[
-          ClipOval(
-            child: RemoteImage(
-              url: ad.publisherImageUrl,
-              width: 34.r,
-              height: 34.r,
-              fallbackIcon: Icons.person,
-              backgroundColor: AppTheme.tint,
+  /// Everything else in this band is laid over it. The avatar and the "مُموّل"
+  /// badge are the two facts a reader needs before they read a word — who wrote
+  /// it, and that it was placed rather than chosen — and they stay on the same
+  /// surface so it is impossible to take in one without the other. The badge
+  /// keeps its amber wash and hairline instead of being tinted for the photo:
+  /// it has to be as legible over a dark image as over the empty state, and the
+  /// disclosure is the last thing on this card allowed to become decorative.
+  Widget _cover() {
+    return Stack(
+      children: <Widget>[
+        SizedBox(width: double.infinity, height: 93.h, child: _coverImage()),
+        // A scrim over the lower half only. The author line is white text on
+        // somebody else's photograph, which can be white sky, and a gradient is
+        // what keeps it readable without dimming the picture it sits on.
+        PositionedDirectional(
+          start: 0,
+          end: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: Container(
+              height: 54.h,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: <Color>[
+                    Colors.black.withValues(alpha: .72),
+                    Colors.black.withValues(alpha: .34),
+                    Colors.transparent,
+                  ],
+                  stops: const <double>[0, .55, 1],
+                ),
+              ),
             ),
           ),
-          SizedBox(width: 10.w),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  ad.publisherName.trim().isEmpty
-                      ? 'أحد المستخدمين'
-                      : ad.publisherName,
-                  textAlign: TextAlign.start,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                SizedBox(height: 1.h),
-                Text(
-                  _subtitle(),
-                  textAlign: TextAlign.start,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.r,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
-            ),
+        ),
+        PositionedDirectional(
+          top: 8.h,
+          start: 8.w,
+          child: const SponsoredBadge(),
+        ),
+        PositionedDirectional(
+          start: 10.w,
+          end: 10.w,
+          bottom: 7.h,
+          child: _author(),
+        ),
+      ],
+    );
+  }
+
+  /// The image itself, or a deliberate stand-in for it.
+  Widget _coverImage() {
+    final String? url = ad.coverImage;
+    if (url == null) {
+      return Container(
+        color: SponsoredPalette.wash,
+        alignment: Alignment.center,
+        // Lifted clear of the author line, so the mark is centred in the part
+        // of the band the scrim leaves alone rather than half-buried under it.
+        padding: EdgeInsets.only(bottom: 24.h),
+        child: Icon(
+          Icons.campaign_outlined,
+          size: 30.r,
+          color: SponsoredPalette.edge,
+        ),
+      );
+    }
+    return RemoteImage(
+      url: url,
+      // Bound by the card's own width, so a full-bleed image scales with the
+      // layout instead of being pinned to a number that only suits one screen.
+      width: double.infinity,
+      height: 93.h,
+      fallbackIcon: Icons.campaign_outlined,
+    );
+  }
+
+  /// Who is speaking, laid over the foot of the picture.
+  ///
+  /// Logical order — avatar, then name — so the RTL locale puts the face
+  /// against the right edge, which is where an Arabic reader expects a post's
+  /// author.
+  Widget _author() {
+    return Row(
+      children: <Widget>[
+        ClipOval(
+          child: RemoteImage(
+            url: ad.publisherImageUrl,
+            width: 26.r,
+            height: 26.r,
+            fallbackIcon: Icons.person,
+            backgroundColor: AppTheme.tint,
           ),
-          SizedBox(width: 8.w),
-          const SponsoredBadge(),
-        ],
-      ),
+        ),
+        SizedBox(width: 8.w),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                ad.publisherName.trim().isEmpty
+                    ? 'أحد المستخدمين'
+                    : ad.publisherName,
+                textAlign: TextAlign.start,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.r,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              Text(
+                _subtitle(),
+                textAlign: TextAlign.start,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5.r,
+                  color: Colors.white.withValues(alpha: .88),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -262,38 +358,12 @@ class SponsoredAdCard extends StatelessWidget {
     return '${ad.kind.label} · $city';
   }
 
-  /// The image, or a deliberate stand-in for it.
+  /// What is on offer, and the ask.
   ///
-  /// Always drawn, even with no photo, and that is what lets the strip page
-  /// cleanly: every card is then exactly the same height, so a horizontal
-  /// pager needs one fixed height rather than a different one per ad. The
-  /// stand-in is the amber wash and the mark rather than a grey box, so an ad
-  /// without a picture reads as deliberate instead of as an image that failed
-  /// to load.
-  Widget _cover() {
-    final String? url = ad.coverImage;
-    if (url == null) {
-      return Container(
-        height: 95.h,
-        color: SponsoredPalette.wash,
-        alignment: Alignment.center,
-        child: Icon(
-          Icons.campaign_outlined,
-          size: 34.r,
-          color: SponsoredPalette.edge,
-        ),
-      );
-    }
-    return RemoteImage(
-      url: url,
-      // Bound by the card's own width, so a full-bleed image scales with the
-      // layout instead of being pinned to a number that only suits one screen.
-      width: double.infinity,
-      height: 95.h,
-      fallbackIcon: Icons.campaign_outlined,
-    );
-  }
-
+  /// The headline and the action row, and nothing between them. A one-line
+  /// extract of `details` used to sit here; it went with the header, because a
+  /// truncated half-sentence was the cheapest 18pt on the card to give back and
+  /// the full text is one tap away on the ad's own page.
   Widget _body() {
     return Padding(
       padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 8.h),
@@ -313,57 +383,49 @@ class SponsoredAdCard extends StatelessWidget {
               color: AppTheme.textPrimary,
             ),
           ),
-          if (ad.details.trim().isNotEmpty) ...<Widget>[
-            SizedBox(height: 3.h),
-            Text(
-              ad.details,
-              textAlign: TextAlign.right,
-              // An ad with no photo would otherwise be a headline and a lot of
-              // white space; two lines of the body give it something to say.
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.r,
-                height: 1.4,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-          ],
-          SizedBox(height: 8.h),
-          Row(
-            children: <Widget>[
-              if (ad.hasPrice)
-                Flexible(
-                  child: Container(
-                    padding:
-                        EdgeInsets.symmetric(horizontal: 9.w, vertical: 3.h),
-                    decoration: BoxDecoration(
-                      color: AppTheme.tint,
-                      borderRadius: BorderRadius.circular(20.r),
-                    ),
-                    child: Text(
-                      ad.price,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.r,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.accent,
+          SizedBox(height: 7.h),
+          // 23pt is the price chip's own height, held as a floor so an ad
+          // without a price is not a shorter card than one with. The strip's
+          // pager has room for exactly one number, and price is optional on
+          // every ad. A minimum rather than a `SizedBox` so a reader on a large
+          // system text size gets a taller row instead of a clipped one.
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: 23.h),
+            child: Row(
+              children: <Widget>[
+                if (ad.hasPrice)
+                  Flexible(
+                    child: Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 9.w, vertical: 3.h),
+                      decoration: BoxDecoration(
+                        color: AppTheme.tint,
+                        borderRadius: BorderRadius.circular(20.r),
+                      ),
+                      child: Text(
+                        ad.price,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.r,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.accent,
+                        ),
                       ),
                     ),
                   ),
+                const Spacer(),
+                Text(
+                  'عرض التفاصيل',
+                  style: TextStyle(
+                    fontSize: 12.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.accent,
+                  ),
                 ),
-              const Spacer(),
-              Text(
-                'عرض التفاصيل',
-                style: TextStyle(
-                  fontSize: 12.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.accent,
-                ),
-              ),
-              Icon(Icons.chevron_left, size: 18.r, color: AppTheme.accent),
-            ],
+                Icon(Icons.chevron_left, size: 18.r, color: AppTheme.accent),
+              ],
+            ),
           ),
         ],
       ),

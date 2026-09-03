@@ -51,12 +51,15 @@ SponsoredAd _ad({
   SponsoredAdStatus status = SponsoredAdStatus.approved,
   String price = '5000',
   String location = 'الرياض',
+  String details = 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
+  List<String> images = const <String>[],
   bool isActive = true,
 }) {
   return SponsoredAd(
     id: 'ad1',
     title: title,
-    details: 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
+    details: details,
+    images: images,
     kind: kind,
     publisherPhone: '+966500000001',
     publisherName: 'السعيد',
@@ -146,6 +149,59 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the height', () {
+    // `_Strip` hands its `PageView` one fixed number, and that number is
+    // `kSponsoredCardHeight` plus two points of rounding slack. A card that
+    // grows past it overflows the pager — an ad with a yellow-and-black bar
+    // across the top of the home screen — and a card that shrinks under it
+    // floats above the dots. The whole layout is designed backwards from this
+    // figure, so it is worth pinning here rather than rediscovering it on the
+    // emulator.
+    Future<double> heightOf(WidgetTester tester, SponsoredAd ad) async {
+      // The design size itself, at DPR 1, so `.h` and `.r` resolve one to one
+      // and the number this returns is the number in the source.
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 380,
+              child: SponsoredAdCard(ad: ad, onTap: () {}),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      return tester.getSize(find.byType(SponsoredAdCard)).height;
+    }
+
+    testWidgets('every card is the same height, whatever is in it',
+        (WidgetTester tester) async {
+      // The things that vary between one ad and the next: a photo, a price, a
+      // city, a title of any length, a body of any length. None of them may
+      // move the card, which is what lets the pager use one number.
+      expect(await heightOf(tester, _ad()), kSponsoredCardHeight);
+      expect(
+        await heightOf(tester, _ad(images: <String>['https://x/a.jpg'])),
+        kSponsoredCardHeight,
+      );
+      expect(
+        await heightOf(tester, _ad(price: '', location: '', details: '')),
+        kSponsoredCardHeight,
+      );
+      expect(
+        await heightOf(
+          tester,
+          _ad(title: 'مقاول ' * 40, details: 'تفاصيل ' * 80),
+        ),
+        kSponsoredCardHeight,
+      );
     });
   });
 

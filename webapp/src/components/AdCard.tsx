@@ -10,10 +10,22 @@ import { safeImageUrl } from "@/lib/safe";
  *
  * Redesigned from the thumbnail row it started as: a paid slot at the top of
  * the homepage was rendering smaller than an ordinary contractor card, which
- * inverts what the placement is sold on. The photo now leads at full card
- * width, the ممول tag sits on the photo — labelled advertising is both an ad
- * standard and the thing that makes the slot worth buying — and the publisher,
- * time, price and trades read in one scan under the title.
+ * inverts what the placement is sold on. The photo leads at full card width and
+ * the ممول tag sits on it — labelled advertising is both an ad standard and the
+ * thing that makes the slot worth buying.
+ *
+ * ## Height
+ *
+ * Cut by about 30%, in step with `sponsored_card.dart`, and by the same means:
+ * the chrome went, not the picture. The publisher and the kind moved down onto
+ * the photo over a gradient scrim, which is where the ممول tag already was, and
+ * the two-line `details` extract went with them — the full text is one click
+ * away on the ad's own page and this card's only job is to earn that click.
+ * What is left under the photo is the headline and the ask.
+ *
+ * It still stands comfortably taller than a `ContractorCard`, which is the
+ * invariant this card exists to hold: an ad that renders smaller than the free
+ * listing beside it is not the slot anybody paid for.
  *
  * Ads without a photo keep the same shape on a brand-tinted ground, so a mixed
  * row still aligns.
@@ -42,12 +54,12 @@ export function AdCard({
               alt=""
               width={640}
               height={256}
-              className="h-36 w-full bg-tint object-cover transition-transform duration-medium group-hover/ad:scale-[1.02]"
+              className="h-32 w-full bg-tint object-cover transition-transform duration-medium group-hover/ad:scale-[1.02]"
             />
           ) : (
             <div
               aria-hidden="true"
-              className="grid h-36 w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/60"
+              className="grid h-32 w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/60"
             >
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 11l18-5v12L3 14v-3z" />
@@ -59,6 +71,19 @@ export function AdCard({
           <span className="absolute start-2.5 top-2.5 rounded-pill bg-black/55 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
             ممول
           </span>
+
+          {/* Who is speaking, on the photo rather than under it. The scrim is
+              what makes white text safe over somebody else's photograph — and
+              over the tinted empty state, which is pale for the same reason. */}
+          <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/75 via-black/35 to-transparent px-2.5 pb-2 pt-6">
+            <p className="truncate text-xs font-semibold text-white">
+              {ad.publisherName || "أحد المستخدمين"}
+            </p>
+            <p className="truncate text-[11px] text-white/85">
+              {AD_KIND_LABEL[ad.kind]}
+              {posted && <> · {posted}</>}
+            </p>
+          </div>
 
           {showStatus && (
             <span
@@ -77,18 +102,6 @@ export function AdCard({
 
         <div className="flex min-w-0 flex-1 flex-col p-3.5">
           <h3 className="line-clamp-1 font-semibold">{ad.title}</h3>
-
-          <p className="mt-1 text-xs text-ink-faint">
-            {AD_KIND_LABEL[ad.kind]}
-            {posted && <> · {posted}</>}
-            {ad.publisherName && <> · {ad.publisherName}</>}
-          </p>
-
-          {ad.details && (
-            <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-ink-muted">
-              {ad.details}
-            </p>
-          )}
 
           <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2.5 text-sm">
             {ad.price && <span className="font-bold text-accent">{ad.price}</span>}
