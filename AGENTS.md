@@ -1,5 +1,22 @@
 # Working agreements for agents in this repo
 
+**Read this file before you touch anything, and treat these three as the
+constraints the feature has to fit inside — not as a review checklist to run at
+the end:**
+
+1. **Cost.** Firestore bills per document. The cheapest correct design wins, and
+   you pick it before writing the query, not after.
+2. **Security.** `firestore.rules` is the only thing guarding the data from the
+   open internet. Every collection a feature touches gets its narrow rule and a
+   denial test, in the same change.
+3. **Performance.** Mid-range Android phones on Saudi mobile networks. Nothing
+   heavy on the critical path.
+
+A feature that works but reads a thousand documents, or leaves a collection
+world-readable, or blocks first paint, is not finished — it is a defect that
+happens to render. Each of the three has its own section below; they are the
+important ones.
+
 ## Where things live
 
 The repo holds two front ends over one backend:
@@ -38,6 +55,79 @@ So when you add or alter a feature:
   write down in the commit message what the other side is still missing, and
   treat it as outstanding work rather than a finished feature.
 
+## Every read is money: design the feature around that first
+
+Firestore bills per document read, write and delete. A feature that fetches a
+collection to count it, or listens to a query to keep a badge current, is not
+merely slow — it charges the maintainer on every app open, forever, for a number
+that could have been one field. Reading a lot of documents is not thoroughness;
+it is a bill for work nobody asked for. Treat the read count as part of the
+design, decided before you write the query, not as something to tune later.
+
+The cheap shape is almost always the same one, and this repo already uses it:
+
+* **Store the answer, don't compute it.** `applicationsCount` and `ratingCount`
+  are fields on the parent document, maintained by `FieldValue.increment` in a
+  `functions/index.js` trigger. One read gets you the number. Never
+  `getDocs()`/`.get()` a collection so you can take its `.length`, and reach for
+  `count()`/`getCountFromServer()` only when a stored counter genuinely cannot
+  work — it is cheaper than reading the docs, but a stored field is cheaper
+  still.
+* **Bound every query.** All 17 `.limit(` calls in `mobile-app/lib` and 25 in
+  `webapp/src` are there on purpose. An unbounded query is a cost bug even when
+  the collection is small today, because collections grow and the query does not
+  get re-reviewed.
+* **Fetch once, not continuously.** There are two `.snapshots()` listeners in
+  the whole Flutter app and one `onSnapshot` in the site. A live listener
+  re-reads on every change and bills for it; use a one-shot read unless the
+  screen genuinely has to update while the user watches it.
+* **Don't fan a list out into per-item reads.** Denormalise the two or three
+  fields a card needs onto the list document instead of reading the referenced
+  document per row. N+1 in Firestore is N+1 invoices.
+* **Ask for the narrow thing.** Prefer a `where` the index can serve over
+  reading a wider set and filtering in Dart or TypeScript, and add the composite
+  index (`firestore.indexes.json`, 17 of them so far) rather than working around
+  its absence client-side.
+
+When there is more than one way to build the feature, the one that costs fewer
+documents wins, and it is worth saying in the commit message what the read cost
+of a new screen is. If the cheap shape needs a schema change or a new trigger,
+that is the right amount of work — do it, rather than shipping the expensive
+query and leaving the bill running.
+
+Cloud Functions are billed too, and `functions/index.js` already carries 6
+`onDocumentWritten` and 5 `onDocumentCreated` triggers. A trigger that writes a
+document which fires another trigger is how a small feature turns into a runaway
+loop, so check what your write wakes up before you add one.
+
+## Security rules are part of the feature, not paperwork
+
+`firestore.rules` is the only thing standing between the data and the open
+internet: both front ends ship to untrusted clients, so a rule gap is a real
+breach, not a lint warning. Every collection a feature touches needs its rule
+written in the same change, and it must be the narrow rule — the specific
+fields, for the specific owner, in the specific state — never a broad `allow`
+that happens to make the screen work.
+
+`rules-tests/` exists for exactly this, and has 16 suites in it. Add cases for
+what your feature allows *and* for what it must refuse, then run them. A rule
+change nobody wrote a denial test for is an untested rule.
+
+Rules cost money as well as safety: each `get()` or `exists()` inside a rule is
+a billed document read on every request it guards. There are 9 in
+`firestore.rules` today, which is a deliberate number — prefer a field on the
+document being written, or a custom auth claim, over a lookup on the hot path.
+
+## Performance is the user's phone, not your laptop
+
+The people using this are on Saudi mobile networks and mid-range Android
+hardware. Keep the work off the critical path: page long lists rather than
+loading them whole, size images through
+`mobile-app/lib/data/images/image_variants.dart` instead of downloading
+full-resolution originals, and do not block first paint on data the first screen
+does not show. The cheap-read rules above are most of the performance story too
+— the fastest screen and the cheapest screen are usually the same screen.
+
 ## Work on `main`, and only on `main`
 
 Commit and push straight to `main`. Do not create feature branches, do not open
@@ -66,12 +156,14 @@ Practical consequences, all of which follow from that:
 
 ## Never launch the app on an arbitrary emulator
 
-Run it **only** on the AVD named `Small_Phone` (720x1280, density 320 —
-`emulator-5558` when it is the only one of its kind attached).
+Run it **only** on the AVD named `Small_Phone`. Despite the name it is a
+Pixel 6 profile — 1080x2400 at density 420 — verified against
+`~/.android/avd/Small_Phone.avd/config.ini`. Do not hard-code a serial: it was
+`emulator-5554` on the last boot and it shifts.
 
 Other emulators on this machine belong to other projects and are in use.
-`Pixel_9_Pro_XL` and `Grably_Merchant` were both running the Grably food-ordering
-app when this rule was written, so installing to them interrupts unrelated work.
+`Customer_Phone` and `Merchant_Phone` are the Grably food-ordering app's, so
+installing to them interrupts unrelated work.
 
 Pick the device explicitly, every time — never let a tool choose for you:
 
@@ -93,9 +185,11 @@ attached device — which is not this one.
 
 The UI is built with `flutter_screenutil` against a 400x800 design, and the image
 system sizes its downloads from the device pixel ratio (see
-`mobile-app/lib/data/images/image_variants.dart`). A 720x1280 @ density 320 phone is 2x,
-so it exercises a different rung of the resolution ladder than a 3x device.
-Check both before claiming an image change works everywhere.
+`mobile-app/lib/data/images/image_variants.dart`). `Small_Phone` at density 420
+is a 2.625x device, so it lands on the ladder's top rung and never exercises the
+1x/2x variants at all. Check a 2x device too before claiming an image change
+works everywhere — and note that the more pixels you ask for, the more bandwidth
+every user pays for, so this is a cost question as much as a layout one.
 
 ## `flutter run` does not survive a backgrounded tool call
 
@@ -116,5 +210,6 @@ adb -s "$dev" shell monkey -p com.mokawlon78.real_state \
 
 Roughly 15s incremental, so batch several screens of edits per cycle rather
 than rebuilding after every widget. Navigate with `adb shell input tap X Y`
-against the previous screenshot's coordinates — the screenshot is 720x1280 and
-so is the tap space, one to one, no scaling.
+against the previous screenshot's coordinates — the screenshot is 1080x2400 and
+so is the tap space, one to one, no scaling. If you are reading the screenshot
+through a tool that downscales it, scale the coordinates back up before tapping.
