@@ -34,13 +34,13 @@ Mokawlon is an Arabic (RTL) two-sided construction marketplace for Saudi Arabia:
 
 LOGIN NEEDS NO OTHER APP (4.2.3(i)). Under the phone field, "طريقة استلام كود التحقق" offers two channels side by side: واتساب and رسالة نصية (SMS). Tap رسالة نصية and the code arrives as an ordinary text message — nothing needs installing to sign in. WhatsApp is preselected because it is what this market uses; it is a choice, not a requirement.
 
-DEMO ACCOUNTS. A reviewer cannot receive a code on our numbers, so both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
+DEMO ACCOUNTS. Both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
 
   Code for both accounts: 410927
   CONTRACTOR: +1 (USA) 2025550111
   CUSTOMER:   +1 (USA) 2025550112
 
-  1. On the first screen tap the country picker and choose الولايات المتحدة ‎+1, type 2025550111, tap تسجيل الدخول. Either channel works — no message is sent to these numbers.
+  1. Tap the country picker, choose الولايات المتحدة ‎+1, type 2025550111, tap تسجيل الدخول. Either channel works — no message is sent to these numbers.
   2. Enter 410927 and tap تأكيد.
 
 Both sign in through the ordinary, fully authenticated path, verified against production. Nothing is read-only or stubbed.
