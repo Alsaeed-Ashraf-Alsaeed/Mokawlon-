@@ -152,6 +152,24 @@ class PhoneSmsAuth {
     );
   }
 
+  /// Whether Firebase now holds a session for the number [send] was called
+  /// with.
+  ///
+  /// Compared by digits: the uid on a phone-auth user is E.164 while
+  /// [_pendingPhone] is whatever shape the UI composed, and a `+` of difference
+  /// must not decide a login. Matching the number matters as much as matching
+  /// "somebody is signed in" — a leftover session from a previous user would
+  /// otherwise satisfy the check and admit the wrong person.
+  bool _signedInAsPending() {
+    final User? user = _auth.currentUser;
+    final String? actual = user?.phoneNumber;
+    if (actual == null || actual.isEmpty) return false;
+    return _digits(actual) == _digits(_pendingPhone ?? '');
+  }
+
+  static String _digits(String value) =>
+      value.replaceAll(RegExp(r'[^0-9]'), '');
+
   /// Checks [code] against the pending send and returns this app's session
   /// token, or `null` with an error code the caller can render.
   ///
@@ -182,8 +200,26 @@ class PhoneSmsAuth {
           return const PhoneSmsVerification(errorCode: 'server');
       }
     } catch (e) {
-      debugPrint('PhoneSmsAuth: verify failed unexpectedly.');
-      return const PhoneSmsVerification(errorCode: 'server');
+      // Not every throw from here means the sign-in failed.
+      //
+      // `firebase_auth`'s Pigeon layer decodes the native result into
+      // `PigeonUserDetails`, and that cast throws a `TypeError` when the native
+      // SDK returns a shape the generated Dart code does not expect — *after*
+      // Firebase has already signed the user in. [Session.signIn] carries the
+      // same workaround for `signInWithCustomToken`, with the field report that
+      // produced it; this is the same defect on `signInWithCredential`, and it
+      // reached a real handset as a correct SMS code that answered
+      // "تعذر إتمام تسجيل الدخول" — the code arrived, the code was right, and
+      // the login failed anyway.
+      //
+      // So the exception is not the evidence. `_auth` is: if a session now
+      // exists for the number this send was for, the verification succeeded and
+      // the exchange below can proceed on it.
+      if (!_signedInAsPending()) {
+        debugPrint('PhoneSmsAuth: verify failed unexpectedly.');
+        return const PhoneSmsVerification(errorCode: 'server');
+      }
+      debugPrint('PhoneSmsAuth: recovered a live session after ${e.runtimeType}.');
     }
 
     // Signed in as the throwaway Phone Auth user. Trade it for the real one.

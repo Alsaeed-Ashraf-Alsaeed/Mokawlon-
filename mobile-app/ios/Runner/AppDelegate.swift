@@ -9,11 +9,43 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     observeForegroundToClearBadge()
+    registerForRemoteNotificationsEarly(application)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+  }
+
+  // MARK: - APNs registration
+
+  /// Asks APNs for a device token at launch, before anyone signs in.
+  ///
+  /// This is what decides whether users meet a reCAPTCHA on the way into the
+  /// app. Firebase Phone Auth — the SMS channel — proves the request came from
+  /// this app by sending a silent push and watching for it. It can only do that
+  /// if `FIRAuth` already holds an APNs token, which arrives through
+  /// `didRegisterForRemoteNotificationsWithDeviceToken` and is handed over
+  /// automatically by Firebase's app-delegate swizzling.
+  ///
+  /// Nothing registered that early. `PushService.bind` is what calls
+  /// `registerForRemoteNotifications`, and it runs from `home_page.dart` — the
+  /// screen you reach *after* signing in. So on every fresh install the token
+  /// did not exist at the one moment Phone Auth needed it, the SDK fell back to
+  /// "verify you are not a robot" in a web view, and uploading the APNs key to
+  /// Firebase changed nothing at all. The key was never the missing piece.
+  ///
+  /// Registering here does **not** prompt anyone. `registerForRemoteNotifications`
+  /// only asks APNs for a token; the permission dialog belongs to
+  /// `UNUserNotificationCenter.requestAuthorization`, which `PushService` still
+  /// owns and still runs at its own moment. A user who later refuses
+  /// notifications keeps a token that silent push can use and sees no alerts —
+  /// which is exactly the arrangement Phone Auth wants.
+  ///
+  /// On the Simulator this is a no-op: simulators cannot receive push, so the
+  /// reCAPTCHA fallback fires there regardless. Judge it on a device.
+  private func registerForRemoteNotificationsEarly(_ application: UIApplication) {
+    application.registerForRemoteNotifications()
   }
 
   // MARK: - Icon badge
