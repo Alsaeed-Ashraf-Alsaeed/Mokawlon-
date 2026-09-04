@@ -138,8 +138,22 @@ const HOUR_MS = 60 * 60 * 1000;
 // through `defineString` for the reason spelled out above `DEFAULT_WEB_ORIGINS`
 // — a param's `.value()` resolves at deploy time and makes the CLI prompt for
 // it on every deploy.
+// A demo number must belong to nobody, and the first pair did not.
+//
+// These were +201555767011 and +201555767012, which are numbers the maintainer
+// actually owns. The consequence is not obvious until it bites: a demo number
+// never receives anything, by design, so the real owner of one can no longer be
+// sent a code on any channel — the account is permanently pinned to the fixed
+// code. It also made the SMS channel impossible to test on the one handset
+// available, and produced an afternoon of debugging a working system.
+//
+// 555-0100 through 555-0199 is the range North American regulators reserve for
+// fiction, in every area code. Those numbers are never assigned to a
+// subscriber, so no real person can be trapped behind the demo path and no
+// message can ever be misrouted to one. The `+1` and area code also read
+// naturally to an App Review team that is mostly in the United States.
 const DEFAULT_DEMO_ACCOUNTS =
-    '+201555767011:410927,+201555767012:410927';
+    '+12025550111:410927,+12025550112:410927';
 
 /// The demo allowlist, keyed the way `normalizePhone` returns numbers.
 ///

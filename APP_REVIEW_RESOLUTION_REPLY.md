@@ -84,8 +84,8 @@ Tap الدخول كزائر (Continue as guest) on the first screen:
 4. THE FULL TRANSACTION, WITH THE DEMO ACCOUNTS
 
   Code for both accounts: 410927
-  CUSTOMER    +20 (Egypt) 1555767012
-  CONTRACTOR  +20 (Egypt) 1555767011
+  CUSTOMER    +1 (USA) 2025550112
+  CONTRACTOR  +1 (USA) 2025550111
 
 Both accept the fixed code on either channel, so no message needs to arrive. As the customer, publish a project request with trades, city, budget and site photographs. As the contractor, open it and send a priced quote with a delivery estimate. Back on the customer account the quote lands in the inbox: compare quotes side by side, accept one, message that contractor in the app, and after the job leave a multi-criteria review that changes their rating in the directory.
 
