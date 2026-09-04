@@ -33,6 +33,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE}/ideas`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE}/terms`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE}/privacy`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE}/support`, changeFrequency: "yearly", priority: 0.3 },
   ];
 
   // A bucket this size fits one sitemap comfortably; the 50k URL limit is far

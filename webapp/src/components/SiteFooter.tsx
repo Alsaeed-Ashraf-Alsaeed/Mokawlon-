@@ -6,6 +6,9 @@ export function SiteFooter() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 text-sm">
         <p className="text-ink-faint">مقاولون — مؤسسة ضحى القمة للمقاولات</p>
         <nav aria-label="روابط" className="flex flex-wrap gap-4">
+          <Link href="/support" className="text-ink-muted hover:text-accent">
+            الدعم
+          </Link>
           <Link href="/terms" className="text-ink-muted hover:text-accent">
             الشروط والأحكام
           </Link>
