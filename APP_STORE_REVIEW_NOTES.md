@@ -65,6 +65,8 @@ MODERATION (Guideline 1.2):
   * Report and block: the ⋮ menu on any profile, chat, listing, request or gallery photo. A block hides that account everywhere — feeds, search, notifications, conversations. Reports are reviewed within 24 hours, as stated inside the report form.
   * Blocked accounts are managed under حسابي → الحسابات المحظورة. The EULA must be accepted before an account is created.
 
+SPONSORED CONTENT: the strip at the top of the home tab is labelled advertising — eight ads in the whole database, sold to contractors. It is one row of one tab: the estimator, the marketplace, the contractor directory, the idea gallery, messaging and the whole customer-to-contractor transaction are all reachable without tapping one. Nothing in the app advertises Mokawlon itself.
+
 THE ONE EXTERNAL LINK (3.1.1 / 3.1.5): the دفع العمولة panel pays Mokawlon's 1% commission on completed physical construction work or goods — a marketplace fee handled outside IAP, as 3.1.5(a) requires. Nothing here sells digital content or unlockable features.
 
 ACCOUNT DELETION (5.1.1(v)): حسابي → حذف الحساب → confirm. No support contact needed; the account and its data are deleted.
