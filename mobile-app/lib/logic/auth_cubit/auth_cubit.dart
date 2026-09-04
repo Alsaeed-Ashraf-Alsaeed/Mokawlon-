@@ -72,10 +72,18 @@ class AuthCubit extends Cubit<AuthStates> {
   /// other app, not that it is the one selected first.
   String channel = 'whatsapp';
 
-  /// True when the pending verification belongs to Firebase rather than to
-  /// `verifyOtp`. Read by the OTP screen to label itself, and by [verifyCode]
-  /// to pick the route.
-  bool get isSmsPending => _sms.hasPending;
+  /// Whether the pending verification for [phone] belongs to Firebase rather
+  /// than to `verifyOtp`. Read by the OTP screen to label itself.
+  ///
+  /// Scoped to a number on purpose. The un-scoped version of this asked only
+  /// "is any Firebase send outstanding", which stayed true after the user
+  /// backed out of one number and typed another — so a demo account, which
+  /// sends nothing at all, was announced on the OTP screen as
+  /// "أرسلنا رمزاً برسالة نصية". Somebody then waits for a text that was never
+  /// sent and concludes SMS is broken. It reads as a broken integration and it
+  /// is only a stale flag.
+  bool isSmsPendingFor(String phone) =>
+      _sms.hasPending && _sms.pendingPhone == phone;
 
 
   Future<bool> checkUserExistanceFromCubit(String phone) async {
@@ -241,6 +249,8 @@ class AuthCubit extends Cubit<AuthStates> {
       final SmsSendResult sent = await _sms.send(phone);
       final String? failure = _smsFailureMessage(sent);
       if (failure != null) return failure;
+    } else {
+      _sms.reset();
     }
 
     // Starts the countdown on the resend button. The code itself stays on the
@@ -301,6 +311,11 @@ class AuthCubit extends Cubit<AuthStates> {
 
     // The server decides the route, not the picker: a demo account asked for
     // SMS comes back [OtpMode.code], because no handset holds those numbers.
+    //
+    // Dropping any earlier Firebase send is part of taking the code route: a
+    // verification left pending against a different number would otherwise
+    // outlive it and mislabel this screen. See [isSmsPendingFor].
+    if (result.mode != OtpMode.firebase) _sms.reset();
     if (result.mode == OtpMode.firebase) {
       final SmsSendResult sent = await _sms.send(phone);
       if (!context.mounted) return;

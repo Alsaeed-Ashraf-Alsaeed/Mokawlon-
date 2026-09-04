@@ -194,7 +194,8 @@ class _OtpPageState extends State<OtpPage> {
                   // sign-in screen offers both, and a screen that always said
                   // "واتساب" would send a user who chose SMS to look in the
                   // wrong app for a message that is not there.
-                  BlocProvider.of<AuthCubit>(context).isSmsPending
+                  BlocProvider.of<AuthCubit>(context)
+                          .isSmsPendingFor(widget.phone)
                       ? 'أرسلنا رمزاً برسالة نصية إلى'
                       : 'أرسلنا رمزاً عبر واتساب إلى',
                   textAlign: TextAlign.center,
