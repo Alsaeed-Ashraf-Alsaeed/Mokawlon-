@@ -37,10 +37,10 @@ LOGIN NEEDS NO OTHER APP (4.2.3(i)). Under the phone field, "طريقة استل
 DEMO ACCOUNTS. Both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
 
   Code for both accounts: 410927
-  CONTRACTOR: +1 (USA) 2025550111
-  CUSTOMER:   +1 (USA) 2025550112
+  CONTRACTOR: +20 (Egypt) 1555767011
+  CUSTOMER:   +20 (Egypt) 1555767012
 
-  1. Tap the country picker, choose الولايات المتحدة ‎+1, type 2025550111, tap تسجيل الدخول. Either channel works — no message is sent to these numbers.
+  1. Tap the country picker, choose مصر ‎+20, type 1555767011, tap تسجيل الدخول. Either channel works — no message is sent to these numbers.
   2. Enter 410927 and tap تأكيد.
 
 Both sign in through the ordinary, fully authenticated path, verified against production. Nothing is read-only or stubbed.

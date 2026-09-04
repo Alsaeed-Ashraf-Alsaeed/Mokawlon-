@@ -138,22 +138,29 @@ const HOUR_MS = 60 * 60 * 1000;
 // through `defineString` for the reason spelled out above `DEFAULT_WEB_ORIGINS`
 // — a param's `.value()` resolves at deploy time and makes the CLI prompt for
 // it on every deploy.
-// A demo number must belong to nobody, and the first pair did not.
+// A demo number needs an account behind it. That is the binding constraint,
+// and it is easy to miss because nothing here enforces it.
 //
-// These were +201555767011 and +201555767012, which are numbers the maintainer
-// actually owns. The consequence is not obvious until it bites: a demo number
-// never receives anything, by design, so the real owner of one can no longer be
-// sent a code on any channel — the account is permanently pinned to the fixed
-// code. It also made the SMS channel impossible to test on the one handset
-// available, and produced an afternoon of debugging a working system.
+// These were briefly +12025550111 and +12025550112 — the range North American
+// regulators reserve for fiction, chosen because the previous pair are numbers
+// the maintainer actually owns, and a demo number never receives anything by
+// design, so its real owner is pinned to the fixed code and can no longer be
+// sent a real one. That reasoning still holds and those numbers are still the
+// better home for this.
 //
-// 555-0100 through 555-0199 is the range North American regulators reserve for
-// fiction, in every area code. Those numbers are never assigned to a
-// subscriber, so no real person can be trapped behind the demo path and no
-// message can ever be misrouted to one. The `+1` and area code also read
-// naturally to an App Review team that is mostly in the United States.
+// What it overlooked is `welcome_screen.dart`: sign-in checks
+// `checkUserExistance` *before* asking for a code, and answers a number with no
+// `users/{phone}` document with a red "لا يوجد حساب على هذا الرقم" and nothing
+// else. A reviewer typing a demo number that has no account never reaches the
+// code screen at all — the same wall, at the same first screen, that this
+// mechanism exists to remove.
+//
+// So the pair points back at the two numbers that do have accounts, with
+// profiles, a portfolio and listings on them. Moving to the fiction range again
+// is a `DEMO_ACCOUNTS=` line and a redeploy — but only *after* accounts exist
+// on those numbers, created by signing up in the app.
 const DEFAULT_DEMO_ACCOUNTS =
-    '+12025550111:410927,+12025550112:410927';
+    '+201555767011:410927,+201555767012:410927';
 
 /// The demo allowlist, keyed the way `normalizePhone` returns numbers.
 ///
