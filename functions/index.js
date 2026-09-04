@@ -458,10 +458,26 @@ exports.requestOtp = onRequest(
       return res.status(400).json({success: false, error: 'invalid_phone'});
     }
 
-    // Which way the code travels. `sms` is the default because WhatsApp cannot
-    // be the only one — see the `mode: 'firebase'` branch below.
-    const channel =
-      req.body && req.body.channel === 'whatsapp' ? 'whatsapp' : 'sms';
+    // Which way the code travels.
+    //
+    // **A caller that names no channel gets WhatsApp**, and that default is
+    // load-bearing rather than a preference. Only a build carrying the channel
+    // picker knows what `mode: 'firebase'` means or how to run
+    // `verifyPhoneNumber` afterwards; every older client — the app already on
+    // the store, and `webapp/src/lib/auth/otp.ts` — posts `{phone}` alone and
+    // can only handle a code this function delivers itself.
+    //
+    // Defaulting to `sms` broke exactly those clients the moment it deployed:
+    // the server answered success, sent nothing, and the user sat on an OTP
+    // screen waiting for a message that was never coming. Nothing failed
+    // visibly, which is why it took a report from outside to notice.
+    //
+    // So the SMS route is opt-in, by an explicit `channel: "sms"`, which only a
+    // client that can complete it ever sends.
+    const requested = req.body && typeof req.body.channel === 'string' ?
+      req.body.channel.trim().toLowerCase() :
+      null;
+    const channel = requested === 'sms' ? 'sms' : 'whatsapp';
 
     const ref = db.collection(COLLECTION).doc(phone);
     const now = Date.now();
