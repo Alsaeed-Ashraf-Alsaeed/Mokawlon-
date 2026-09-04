@@ -149,6 +149,12 @@ class AuthCubit extends Cubit<AuthStates> {
           case 'wrong_code':
             return OtpResult.wrongCode;
           case 'expired':
+            // The Firebase session is spent — see the `session-expired` note in
+            // [PhoneSmsAuth.verify], which is reached by mistyping a digit as
+            // well as by running out of time. Nothing the user types can
+            // succeed now, so the minute they would otherwise wait before
+            // asking for a new code buys nobody anything and strands them.
+            _otp.clearCooldown();
             return OtpResult.expired;
           case 'no_pending_code':
             return OtpResult.noPendingCode;

@@ -195,6 +195,17 @@ class PhoneSmsAuth {
         case 'invalid-verification-code':
           return const PhoneSmsVerification(errorCode: 'wrong_code');
         case 'session-expired':
+          // Firebase answers this after a wrong code, not only after a
+          // timeout: one mistyped digit and the verification behind
+          // `_verificationId` is spent, so the *correct* code typed next
+          // fails too. Reported from a real handset, and it reads as the app
+          // rejecting a code the user can see is right.
+          //
+          // Forgetting it here is what makes the next step obvious. With no
+          // pending send, `hasPending` is false, so nothing keeps retrying
+          // against a session that can never succeed, and [AuthCubit] lifts
+          // the resend cooldown so a fresh code is one tap away.
+          reset();
           return const PhoneSmsVerification(errorCode: 'expired');
         default:
           return const PhoneSmsVerification(errorCode: 'server');

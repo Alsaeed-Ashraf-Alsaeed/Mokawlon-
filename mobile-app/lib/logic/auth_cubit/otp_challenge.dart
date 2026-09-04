@@ -137,6 +137,22 @@ class OtpChallenge {
     _attemptsExhausted = false;
   }
 
+  /// Drops the resend cooldown, because there is no longer anything to wait
+  /// for.
+  ///
+  /// The cooldown exists to stop somebody hammering the send button while a
+  /// perfectly good code is already in their hand. When the verification behind
+  /// it is *dead* — Firebase answered `session-expired`, which it does after a
+  /// wrong code as well as after a timeout — that reasoning inverts: the only
+  /// way forward is a new code, and making the user wait a minute to ask for
+  /// one strands them on a screen where nothing they type can work.
+  ///
+  /// Leaves [_phone] alone so the screen still knows whose code it is asking
+  /// for.
+  void clearCooldown() {
+    _lastSentAt = null;
+  }
+
   /// Arms [code] for [phone], starting the lifetime and the resend cooldown and
   /// clearing any attempts spent against a previous code.
   void arm({required String phone, required String code}) {

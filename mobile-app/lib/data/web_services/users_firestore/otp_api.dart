@@ -56,7 +56,7 @@ class OtpApiResult {
       case 'mint_failed':
         return 'تعذر إتمام تسجيل الدخول، برجاء المحاولة مرة أخرى';
       case 'expired':
-        return 'انتهت صلاحية الكود، برجاء طلب كود جديد';
+        return 'انتهت صلاحية الرمز، اضغط «إعادة إرسال الرمز» للحصول على رمز جديد';
       case 'wrong_code':
         return 'الكود الذي أدخلته خاطئ';
       case 'too_many_attempts':

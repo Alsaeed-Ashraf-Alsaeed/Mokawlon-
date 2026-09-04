@@ -321,7 +321,14 @@ class _OtpPageState extends State<OtpPage> {
             'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
         return;
       case OtpResult.expired:
-        showAlertToast('انتهت صلاحية الكود, برجاء طلب كود جديد', context);
+        // Names the button that fixes it. On the SMS route this is also what a
+        // single mistyped digit produces — Firebase spends the verification on
+        // a wrong code — so the person reading this often has the right code in
+        // front of them and no idea why it was refused.
+        showAlertToast(
+            'انتهت صلاحية الرمز، اضغط «إعادة إرسال الرمز» للحصول على رمز جديد',
+            context);
+        setState(() {});
         return;
       case OtpResult.tooManyAttempts:
         showAlertToast(
