@@ -30,42 +30,46 @@ The long-form rationale that used to live here is in
 `APP_REVIEW_RESOLUTION_REPLY.md` and in git history.
 
 ```
-Mokawlon is an Arabic (RTL) two-sided construction marketplace for Saudi Arabia: customers post building projects, contractors answer with priced quotes, the two chat and see the job through in the app. Browsing needs no account; posting, quoting and messaging need sign-in. None of this exists on a website of ours — the transaction exists only in this app.
+Mokawlon is an Arabic (RTL) two-sided construction marketplace for Saudi Arabia: customers post building projects, contractors answer with priced quotes, and the two chat and see the job through in the app. Browsing needs no account; posting, quoting and messaging need sign-in. None of this exists on a website of ours.
 
-DEMO ACCOUNTS. Sign-in is a WhatsApp one-time code, which a reviewer cannot receive, so both accounts below accept a FIXED, reusable code. No message is sent and none needs to arrive.
+LOGIN NEEDS NO OTHER APP (4.2.3(i)). The code arrives by SMS by default; واتساب is an option beside it on the sign-in screen, never a requirement. Nothing needs installing to sign in.
+
+DEMO ACCOUNTS. A reviewer cannot receive a code on our numbers, so both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
 
   Code for both accounts: 410927
   CONTRACTOR: +20 (Egypt) 1555767011
   CUSTOMER:   +20 (Egypt) 1555767012
 
-  1. On the first screen pick مصر ‎+20 in the country picker, type the number, tap تسجيل الدخول.
+  1. On the first screen pick مصر ‎+20, type the number, leave the channel on رسالة نصية (واتساب works too), tap تسجيل الدخول.
   2. Enter 410927 and tap تأكيد.
 
-Both accounts sign in through the ordinary, fully authenticated path — verified against the production server. Nothing is read-only and nothing is stubbed. (The previously reviewed build let the demo account skip verification, which also skipped the call that mints its server session, so every write was silently refused. That is fixed.)
+Both sign in through the ordinary, fully authenticated path, verified against the production server. Nothing is read-only or stubbed.
 
 WITHOUT ANY ACCOUNT — tap الدخول كزائر (Continue as guest) on the first screen:
   * احسب, centre of the bottom bar: the build-cost estimator. Enter an area (e.g. 200 m²), floors, stage and city; it returns a cost range in riyals and recomputes live as inputs change. On-device arithmetic — works in airplane mode.
-  * الخدمات: the marketplace — hundreds of live listings of materials, equipment and services, with photos, prices, search and city/trade filters.
-  * Open any contractor: portfolio photos of finished work, trades, city, availability, rating, customer reviews.
+  * الخدمات: the marketplace — hundreds of live listings with photos, prices, search and city/trade filters.
+  * Open any contractor: portfolio photos of finished work, trades, city, availability, rating, reviews.
   * معرض الأفكار: tap any photo to reach the contractor behind it; the bookmark saves it into a دفتر أفكار (idea book) a guest can build and keep.
 
-THE CORE LOOP, using the two accounts against each other:
-  * as CUSTOMER, publish a project request — trades, city, budget, site photos;
-  * as CONTRACTOR, open that request and send a priced quote with a delivery estimate;
-  * back on the customer account the quote has arrived with a push notification; compare quotes side by side and accept one;
-  * chat one-to-one with photo attachments; once the job is done, the customer leaves a multi-criteria review that changes the contractor's rating.
-Also behind sign-in: listing materials for sale, publishing portfolio work into the gallery, sending a whole idea book as a project request, and identity verification (توثيق الحساب), approved in-app by a moderator.
+CONTACT HAPPENS IN THE APP (4.2.2). مراسلة on any contractor profile, product or property opens the app's own conversation — messages, photo attachments, unread counts, push. اتصال and واتساب sit beside it as optional alternatives. This works on iPad, where neither a phone app nor WhatsApp is present.
 
-PROPERTY LISTINGS (قسم العقارات): signed-in users can publish property listings (45 types). Every listing is reviewed by a moderator BEFORE it is public. Saudi law requires a REGA advertising-licence number per listing; demo accounts may enter any test value (e.g. 7200012345) — our human moderator checks it, software does not. The moderator account approves/rejects from الإدارة → العقارات; rejection reasons reach the author.
+THE CORE LOOP, with the two accounts used against each other:
+  * as CUSTOMER, publish a project request — trades, city, budget, site photos;
+  * as CONTRACTOR, open it and send a priced quote with a delivery estimate;
+  * back on the customer account the quote arrives with a push notification; compare quotes side by side and accept one;
+  * chat with photos; once the job is done the customer leaves a multi-criteria review that changes the contractor's rating.
+Also behind sign-in: listing materials for sale, publishing portfolio work, sending an idea book as a project request, and identity verification approved in-app by a moderator.
+
+PROPERTY LISTINGS (قسم العقارات): signed-in users publish listings (45 types), each reviewed by a moderator BEFORE it is public. Saudi law requires a REGA licence number per listing; demo accounts may enter any test value (e.g. 7200012345) — a human moderator checks it. Approve/reject from الإدارة → العقارات; rejection reasons reach the author.
 
 MODERATION (Guideline 1.2):
-  * Obscene text is refused at the point of posting in every public field and in chat: "تعذر النشر: النص يحتوي على كلمات غير لائقة".
-  * Report and block: the ⋮ menu on any contractor profile, chat, listing, property listing, project request or gallery photo. A block hides that account everywhere — feeds, gallery, search, notifications, conversations. Reports are reviewed within 24 hours; this commitment is shown inside the report form.
+  * Obscene text is refused at the point of posting in every public field and in chat.
+  * Report and block: the ⋮ menu on any profile, chat, listing, request or gallery photo. A block hides that account everywhere — feeds, search, notifications, conversations. Reports are reviewed within 24 hours, as stated inside the report form.
   * Blocked accounts are managed under حسابي → الحسابات المحظورة. The EULA must be accepted before an account is created.
 
-THE ONE EXTERNAL LINK (3.1.1 / 3.1.5): the دفع العمولة panel pays Mokawlon's 1% commission on completed physical construction work or goods — a marketplace fee handled outside IAP as Guideline 3.1.5(a) requires. Nothing in the app sells digital content or unlockable features.
+THE ONE EXTERNAL LINK (3.1.1 / 3.1.5): the دفع العمولة panel pays Mokawlon's 1% commission on completed physical construction work or goods — a marketplace fee handled outside IAP, as 3.1.5(a) requires. Nothing here sells digital content or unlockable features.
 
-ACCOUNT DELETION (5.1.1(v)): حسابي → حذف الحساب → confirm. No support contact required; the account and its data are deleted.
+ACCOUNT DELETION (5.1.1(v)): حسابي → حذف الحساب → confirm. No support contact needed; the account and its data are deleted.
 ```
 
 ## 2. App Review Information → Contact
@@ -260,6 +264,17 @@ access to the Apple Developer account and the Firebase console.
       runtimes, no shared source. And the test report above is still in the
       collection: `firestore.rules` denies client deletes, so it can only be
       removed from the Firebase console.
+- [ ] **Enable Phone sign-in in Firebase Authentication.** Console →
+      Authentication → Sign-in method → Phone → Enable. Without it every SMS
+      login fails with `operation-not-allowed`, and the app reports it as a
+      send failure. The WhatsApp channel is unaffected, so this breaks only the
+      route Apple rejected the app for not having.
+- [ ] **Confirm an SMS actually arrives on a handset.** The one claim in the
+      reply that cannot be verified from this repository: Phone Auth sends from
+      the device, so no curl proves it. If nothing arrives, check Phone sign-in
+      is enabled (above) and that the APNs key is uploaded — without APNs, iOS
+      falls back to reCAPTCHA in a browser, which now has its URL scheme
+      registered in `Info.plist` and should still complete.
 - [ ] **Publish a support page** carrying developer contact information, and
       set it as the app's Support URL.
 - [ ] Upload a signed archive and confirm the build validates.

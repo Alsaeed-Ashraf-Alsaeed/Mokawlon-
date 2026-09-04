@@ -1,102 +1,96 @@
-# Resolution Center reply — Guideline 4.2.2 (Minimum Functionality)
+# Resolution Center reply — Guidelines 4.2.3(i) and 4.2.2
 
 The reply to paste into **App Store Connect → the rejected submission →
-Resolution Center**, in answer to the 4.2.2 rejection.
+Resolution Center**. This answers the rejection of 4 September 2026
+(submission `cc0138db-e16a-416a-8355-12066fa91ede`, version 1.0 build 25,
+reviewed on an iPad Air 11-inch M3), which raised two issues.
 
-This is a different field from the review notes. `APP_STORE_REVIEW_NOTES.md`
-§1 is what a reviewer reads *while* reviewing the next build; this is the
-message that answers the rejection we just received. Send both: the reply
-below, and the next build carrying the updated notes.
+`APP_STORE_REVIEW_NOTES.md` §1 is the separate field a reviewer reads *while*
+reviewing the next build. Send both: this reply, and a new build carrying the
+updated notes.
+
+The Resolution Center field caps at 4,000 characters and this block is ~3,370,
+so it fits — measure after any edit with
+`awk '/^```$/{f=!f;next} f' APP_REVIEW_RESOLUTION_REPLY.md | wc -m`.
 
 ---
 
+## What was actually changed, and where
+
+Both claims below are code in this build, not intentions.
+
+| Rejection | Fix | Where |
+|---|---|---|
+| 4.2.3(i) — WhatsApp required to log in | SMS via Firebase Phone Auth, default; channel picker on sign-in and both sign-up screens | `phone_sms_auth.dart`, `otp_channel_picker.dart`, `exchangePhoneSession` in `functions/index.js` |
+| 4.2.2 — "only offer services via phone and WhatsApp" | مراسلة (in-app chat) is the primary action on contractor profiles, goods listings and property listings | `each_worker_page.dart`, `full_good_page.dart`, `property_page.dart` |
+
 ## Verify before sending
 
-Every screen this reply names was verified against the tree at commit
-`68c0756`. Two of them had been changed and changed back within the hour, so
-re-confirm them in the build you actually submit:
-
-- [ ] **Guest entry exists and is labelled الدخول كزائر.** Verified in
-      `mobile-app/lib/ui/pages/welcome_screen.dart:176`. If the label changed,
-      change it here too — a reviewer who cannot find the button stops there.
-- [ ] **The centre of the bottom bar shows احسب for a guest and opens the
-      estimator.** Verified in `home_page.dart:278-292` (`publishLabel`,
-      `openPrimaryAction`). This survived the `68c0756` revert — that commit's
-      message claims otherwise and is mistaken — but it is the load-bearing
-      step of the walkthrough, so check it rather than trust either of us.
-- [ ] **A guest can open a contractor profile and a project request.** This is
-      the claim section 1 of the reply rests on, and it is the one thing in
-      here that is new rather than restated. Tap a contractor in الأفضل تقييماً
-      on the home screen, in the directory, and behind a photo in معرض الأفكار;
-      tap a project request in المشاريع المعروضة. All four must open the page,
-      not a toast. Covered by `test/guest_browsing_test.dart`, but this is
-      worth doing by hand on the build you submit.
-
-This reply deliberately makes **no claim about where the sponsored strip sits**
-in the home feed. As of `68c0756` it is back at the top, by the maintainer's
-decision, and nothing below contradicts that. Do not add a sentence saying it
-was moved down.
-
-Also confirm Firebase Storage billing is live, so photographs actually load. An
-app of blank grey tiles reads as an empty app no matter what this reply says.
+- [ ] **The channel picker is visible under the phone field** and SMS is
+      preselected. A reviewer who cannot see a non-WhatsApp option will reject
+      on 4.2.3(i) again no matter what this reply says.
+- [ ] **A real SMS actually arrives.** This is the one claim that cannot be
+      checked from the repository — Phone Auth sends from the device. Test on a
+      handset with a real number before submitting. If it does not arrive, the
+      cause is almost always the APNs key still missing from Firebase, or Phone
+      Auth not enabled under Authentication → Sign-in method.
+- [ ] **مراسلة opens a conversation** from a contractor profile, a product and
+      a property.
+- [ ] Demo sign-in still works on both channels — verified against production
+      on 4 September 2026: a demo number asked for SMS answers `mode: "code"`,
+      never `firebase`, so the fixed code keeps working.
 
 ---
 
 ## The reply
 
-The Resolution Center field caps at 4,000 characters and this block is
-~3,860, so it fits — measure after any edit with
-`awk '/^```$/{f=!f;next} f' APP_REVIEW_RESOLUTION_REPLY.md | wc -m`.
-The longer original is in git history.
-
 ```
-Thank you for the review, and for the detail in the rejection.
+Thank you for the review. Both issues are fixed in this build, and in both cases you were describing something real.
 
-We believe the build you saw genuinely did almost nothing, and that the cause was a defect on our side rather than the design of the app. We have fixed it, and we have also changed the app so it no longer gives the impression it gave you.
+1. GUIDELINE 4.2.3(i) — LOGIN NO LONGER NEEDS WHATSAPP
 
-1. WHY THE APP APPEARED TO HAVE NO FUNCTIONALITY
+You were right: the verification code had exactly one route, and it went through WhatsApp. A user without WhatsApp could not sign in at all.
 
-Sign-in is a phone number plus a one-time code over WhatsApp. A reviewer cannot receive one, so we provide demo accounts with a fixed code. In the build you reviewed, those accounts skipped the verification screen — and that also skipped the call that issues the account's server-side session. You reached the home screen with no authenticated identity behind it, so every action that writes — publishing a project, quoting, messaging — was silently refused by our security rules. Browsing was all that worked, and browsing itself was over-gated: most taps without an account answered with a sign-in prompt and went nowhere.
+The code is now sent by SMS, and SMS is the default. The sign-in and sign-up screens show a channel picker — رسالة نصية (SMS) or واتساب — directly under the phone field. Nothing has to be installed to log in, and WhatsApp is now one option among two rather than a requirement.
 
-That is exactly what an app with no user-facing functionality looks like, and we are sorry it cost you a review cycle. Both demo accounts now sign in through the ordinary, fully authenticated path (verified against the production server), and a visitor without an account can now open every contractor profile, project request and gallery photo. Sign-in is asked for where it earns something — contacting, posting, quoting, messaging — not at the door.
+The SMS is sent through Firebase Phone Auth, so it is delivered by the platform itself with no third-party app involved.
 
-2. WHAT YOU CAN VERIFY WITHOUT ANY ACCOUNT
+2. GUIDELINE 4.2.2 — THE TRANSACTION HAPPENS INSIDE THE APP
 
-Tap الدخول كزائر (Continue as guest) on the first screen.
+We looked at what you would actually have been able to do on the device you reviewed, and we found the problem rather than argued with it.
 
-  * احسب, centre of the bottom bar — the build-cost estimator: enter an area, floors, stage and city; a cost range in riyals recomputes live as inputs change. On-device arithmetic — it works in airplane mode, and no website of ours does it.
-  * الخدمات — live listings of construction materials, equipment and contractor services, with photos, prices, search and city/trade filters.
-  * Any contractor profile — portfolio photos of finished work, trades, city, availability, rating, customer reviews.
-  * معرض الأفكار — tap any photo for the contractor behind it; the bookmark saves it into a دفتر أفكار (idea book) a guest can build and keep.
+Every screen that contacts anyone — a contractor's profile, a product listing, a property listing — pinned exactly two buttons: a tel: link and a WhatsApp link. You reviewed on an iPad Air. An iPad places no calls, and WhatsApp was not installed, so both buttons on all of those screens did nothing whatsoever. The app's own messaging existed but was reachable only after accepting a quote, so you would not have seen it. "Only offer services via phone and WhatsApp" is a fair description of that.
 
-3. THE TRANSACTION, WITH THE TWO DEMO ACCOUNTS
+In this build, مراسلة (Message) is the primary action on every one of those screens and opens the app's own conversation: real-time messages, photo attachments, unread counts and push notifications, all inside the app. Call and WhatsApp remain as small secondary buttons for users who prefer them. Nothing requires leaving the app to reach anybody, and this works on iPad exactly as it does on iPhone.
+
+3. WHAT YOU CAN VERIFY, WITH NO ACCOUNT
+
+Tap الدخول كزائر (Continue as guest) on the first screen:
+
+  * احسب, centre of the bottom bar — the build-cost estimator. Enter an area, floors, construction stage and city; a cost range in Saudi riyals recomputes live as you change any input. This is on-device arithmetic: no server, no web page, and it works in airplane mode.
+  * الخدمات — hundreds of live listings of materials, equipment and services, with photos, prices, search and city/trade filters.
+  * Any contractor profile — portfolio photographs of finished work, trades, city, availability, rating and customer reviews.
+
+4. THE FULL TRANSACTION, WITH THE DEMO ACCOUNTS
 
   Code for both accounts: 410927
   CUSTOMER    +20 (Egypt) 1555767012
   CONTRACTOR  +20 (Egypt) 1555767011
 
-As the customer, publish a project request — trades, city, budget, site photos. As the contractor, find that request and send a priced quote with a delivery estimate. Back on the customer account the quote has arrived with a push notification: compare quotes side by side, accept one, chat one-to-one with photo attachments, and once the job is complete leave a multi-criteria review that changes the contractor's rating. Also behind sign-in: listing materials for sale, publishing portfolio work into the gallery, and identity verification, approved in-app by a moderator.
+Both accept the fixed code on either channel, so no message needs to arrive. As the customer, publish a project request with trades, city, budget and site photographs. As the contractor, open it and send a priced quote with a delivery estimate. Back on the customer account the quote arrives with a push notification: compare quotes side by side, accept one, message that contractor in the app, and after the job leave a multi-criteria review that changes their rating in the directory.
 
-None of this exists on a website of ours. The transaction exists only in this app.
+None of this exists on a website of ours. There is no site where a customer can post a project, no site where a contractor can price one, and no site where the two can message each other.
 
-4. ON "PRIMARILY MARKETING MATERIALS OR ADVERTISEMENTS"
-
-In the build you reviewed, the centre button of the bottom bar — the round, filled control that reads as the app's main action — opened a composer for buying a sponsored placement, and for a visitor it did nothing except ask them to sign in. That button is now the account's own primary action: the cost estimator for a visitor, posting a project request for a customer; only a contractor, the one party that buys placements, still sees the ad composer. Sponsored listings are labelled as sponsored, and are a minor revenue line rather than the product.
-
-Mokawlon serves the Saudi construction market in Arabic, connecting customers who need building work done with the contractors who do it. We would be glad to supply a video walkthrough if that would help. Thank you for your time.
+We would gladly supply a video walkthrough if that would help. Thank you for your time.
 ```
 
 ---
 
-## If it is rejected again on 4.2.2
+## If it is rejected again
 
-Do not resubmit the same reply. The next escalation is a **video walkthrough**
-attached to the Resolution Center thread — screen-recorded on a device, showing
-the guest estimator computing a range and then the customer→contractor quote
-loop across two sign-ins. App Review accepts video, and it settles a
-"we cannot find the functionality" disagreement faster than prose does.
+Do not resend the same reply. Attach a **video walkthrough** to the Resolution
+Center thread — screen-recorded on an iPad, showing an SMS login and then
+مراسلة opening a conversation from a contractor profile. Those are the two
+things this rejection says are missing, and video settles it faster than prose.
 
-If it survives a video, request a call with App Review from the Resolution
-Center. A repeat 4.2.2 on a working two-sided marketplace usually means the
-reviewer is not getting past the first screen, and that is worth ten minutes on
-the phone.
+After a video, request a call with App Review from the Resolution Center.
