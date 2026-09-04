@@ -264,17 +264,20 @@ access to the Apple Developer account and the Firebase console.
       runtimes, no shared source. And the test report above is still in the
       collection: `firestore.rules` denies client deletes, so it can only be
       removed from the Firebase console.
-- [ ] **Enable Phone sign-in in Firebase Authentication.** Console →
-      Authentication → Sign-in method → Phone → Enable. Without it every SMS
-      login fails with `operation-not-allowed`, and the app reports it as a
-      send failure. The WhatsApp channel is unaffected, so this breaks only the
-      route Apple rejected the app for not having.
-- [ ] **Confirm an SMS actually arrives on a handset.** The one claim in the
-      reply that cannot be verified from this repository: Phone Auth sends from
-      the device, so no curl proves it. If nothing arrives, check Phone sign-in
-      is enabled (above) and that the APNs key is uploaded — without APNs, iOS
-      falls back to reCAPTCHA in a browser, which now has its URL scheme
-      registered in `Info.plist` and should still complete.
+- [x] ~~**Enable Phone sign-in in Firebase Authentication.**~~ Confirmed on
+      against the live auth config: phone sign-in is enabled, no SMS region
+      policy, default quota.
+- [x] ~~**Confirm an SMS actually arrives on a handset.**~~ Done, 4 September
+      2026: the code arrives and the login completes. Getting there took three
+      defects that only a real handset could surface, all fixed — a correct
+      code refused because `signInWithCredential` throws a Pigeon `TypeError`
+      *after* signing the user in; a reCAPTCHA no APNs key could remove,
+      because nothing registered with APNs until `PushService.bind` on the home
+      screen, which is after login; and a mistyped digit spending the
+      verification, so the correct code typed next was refused too.
+
+      **Judge the reCAPTCHA on a device only.** A simulator cannot receive
+      push, so the fallback fires there whatever the configuration.
 - [ ] **Publish a support page** carrying developer contact information, and
       set it as the app's Support URL.
 - [ ] Upload a signed archive and confirm the build validates.

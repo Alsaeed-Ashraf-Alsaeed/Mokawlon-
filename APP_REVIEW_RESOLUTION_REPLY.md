@@ -31,11 +31,8 @@ Both claims below are code in this build, not intentions.
       the SMS option carries the whole 4.2.3(i) answer on its own: if it is
       ever hidden behind a menu, moved off this screen, or made less
       discoverable, the app is back exactly where it was rejected.
-- [ ] **A real SMS actually arrives.** This is the one claim that cannot be
-      checked from the repository — Phone Auth sends from the device. Test on a
-      handset with a real number before submitting. If it does not arrive, the
-      cause is almost always the APNs key still missing from Firebase, or Phone
-      Auth not enabled under Authentication → Sign-in method.
+- [x] ~~**A real SMS actually arrives.**~~ Verified end to end on a handset on
+      4 September 2026: the code arrives and the login completes.
 - [ ] **مراسلة opens a conversation** from a contractor profile and from a
       product listing. Do not test it on a property: `properties` is empty in
       production, so that section shows its empty state and proves nothing.
