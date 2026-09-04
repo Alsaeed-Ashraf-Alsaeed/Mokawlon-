@@ -1,0 +1,37 @@
+Thank you for the review. Both issues are fixed in this build, and in both cases you were describing something real.
+
+1. GUIDELINE 4.2.3(i) — LOGIN NO LONGER NEEDS WHATSAPP
+
+You were right: the verification code had exactly one route, and it went through WhatsApp. A user without WhatsApp could not sign in at all.
+
+The code can now be sent by SMS. Directly under the phone field, on the sign-in screen and on both sign-up screens, a section headed "طريقة استلام كود التحقق" shows واتساب selected with the line "أو عبر رسالة نصية" immediately beneath it. Tapping that line switches the code to an ordinary text message, so the app can be signed into with nothing else installed.
+
+The SMS is sent through Firebase Phone Auth, delivered by the platform itself with no third-party app involved. WhatsApp remains preselected because it is what users in this market overwhelmingly use, but it is now one of two visible, equally prominent choices rather than the only route. Both are fully functional in this build.
+
+2. GUIDELINE 4.2.2 — THE TRANSACTION HAPPENS INSIDE THE APP
+
+We looked at what you would actually have been able to do on the device you reviewed, and we found the problem rather than argued with it.
+
+Every screen that contacts anyone — a contractor's profile, a product listing, a property listing — pinned exactly two buttons: a tel: link and a WhatsApp link. You reviewed on an iPad Air. An iPad places no calls, and WhatsApp was not installed, so both buttons on all of those screens did nothing whatsoever. The app's own messaging existed but was reachable only after accepting a quote, so you would not have seen it. "Only offer services via phone and WhatsApp" is a fair description of that.
+
+In this build, مراسلة (Message) is the primary action on every one of those screens and opens the app's own conversation: real-time messages, photo attachments and unread counts, all inside the app. Call and WhatsApp remain as small secondary buttons for users who prefer them. Nothing requires leaving the app to reach anybody, and this works on iPad exactly as it does on iPhone.
+
+3. WHAT YOU CAN VERIFY, WITH NO ACCOUNT
+
+Tap الدخول كزائر (Continue as guest) on the first screen:
+
+  * احسب, centre of the bottom bar — the build-cost estimator. Enter an area, floors, construction stage and city; a cost range in Saudi riyals recomputes live as you change any input. This is on-device arithmetic: no server, no web page, and it works in airplane mode.
+  * الخدمات — hundreds of live listings of materials, equipment and services, with photos, prices, search and city/trade filters.
+  * Any contractor profile — portfolio photographs of finished work, trades, city, availability, rating and customer reviews.
+
+4. THE FULL TRANSACTION, WITH THE DEMO ACCOUNTS
+
+  Code for both accounts: 410927
+  CUSTOMER    +20 (Egypt) 1555767012
+  CONTRACTOR  +20 (Egypt) 1555767011
+
+Both accept the fixed code on either channel, so no message needs to arrive. As the customer, publish a project request with trades, city, budget and site photographs. As the contractor, open it and send a priced quote with a delivery estimate. Back on the customer account the quote lands in the inbox: compare quotes side by side, accept one, message that contractor in the app, and after the job leave a multi-criteria review that changes their rating in the directory.
+
+None of this exists on a website of ours. There is no site where a customer can post a project, no site where a contractor can price one, and no site where the two can message each other.
+
+We would gladly supply a video walkthrough if that would help. Thank you for your time.
