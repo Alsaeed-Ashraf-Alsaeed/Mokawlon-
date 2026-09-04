@@ -42,12 +42,25 @@ def val(v):
     raise TypeError(type(v))
 
 
+
+def _checked(fields, label):
+    """Refuse a document whose values were not wrapped by `val`.
+
+    Three of them were not, and Firestore reported it as
+    `Invalid value at 'document.fields[2].value'` — an index, not a name,
+    against a document with eight fields. Cheap to prevent, tedious to read.
+    """
+    for k, v in fields.items():
+        if not isinstance(v, dict) or not v:
+            raise TypeError(f'{label}: field {k!r} is not a wrapped value')
+    return fields
+
 def ts(iso):
     return {'timestampValue': iso}
 
 
 def write(path, fields, label):
-    body = json.dumps({'fields': fields}).encode()
+    body = json.dumps({'fields': _checked(fields, label)}).encode()
     req = urllib.request.Request(f'{BASE}/{path}', data=body, method='PATCH',
         headers={'Authorization': f'Bearer {TOKEN}', 'Content-Type': 'application/json'})
     try:
@@ -111,11 +124,11 @@ print('3/4  the conversation between them')
 write(f'chats/{THREAD}', {
     'participants': val([CUSTOMER, CONTRACTOR]),
     'participantNames': val({CUSTOMER: CUSTOMER_NAME, CONTRACTOR: CONTRACTOR_NAME}),
-    'lastMessageText': 'تمام، في انتظار زيارتك للموقع.',
+    'lastMessageText': val('تمام، في انتظار زيارتك للموقع.'),
     'lastMessageAt': ts(SENT_2),
-    'lastMessageSender': CUSTOMER,
+    'lastMessageSender': val(CUSTOMER),
     'unread': val({CUSTOMER: 0, CONTRACTOR: 1}),
-    'projectSummary': 'تشطيب فيلا دورين — الرياض',
+    'projectSummary': val('تشطيب فيلا دورين — الرياض'),
 }, 'chats/<thread>')
 
 print('4/4  two messages in it')
