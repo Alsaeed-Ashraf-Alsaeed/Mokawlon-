@@ -2,12 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/property_schema.dart';
+import '../../data/web_services/users_firestore/chat_firestore.dart';
+import '../../logic/chat_cubit/chat_cubit.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../main.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
+import 'chat_room_page.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
@@ -38,6 +44,9 @@ class _PropertyPageState extends State<PropertyPage> {
 
   int _photo = 0;
   List<Property>? _similar;
+
+  /// True while [_message] is opening the thread.
+  bool _openingChat = false;
 
   @override
   void initState() {
@@ -599,47 +608,22 @@ class _PropertyPageState extends State<PropertyPage> {
             Expanded(
               child: SizedBox(
                 height: 44.h,
-                child: OutlinedButton.icon(
-                  onPressed: () => openExternalUri(
-                    context,
-                    Uri.parse('tel:$phone'),
-                    failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
-                  ),
-                  icon: Icon(Icons.call, size: 17.r, color: MyStyles.c2),
-                  label: Text(
-                    'اتصال',
-                    style: TextStyle(
-                      fontSize: 13.r,
-                      color: MyStyles.c2,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: MyStyles.c2),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: SizedBox(
-                height: 44.h,
                 child: ElevatedButton.icon(
-                  onPressed: () => openExternalUri(
-                    context,
-                    whatsAppUri(
-                      phone: phone,
-                      message:
-                          'مرحبا، أتواصل معك بخصوص «${property.title}» عبر منصة مقاولون',
-                    ),
-                    failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
-                  ),
-                  icon: Icon(Icons.chat, size: 17.r, color: Colors.white),
+                  onPressed: _openingChat ? null : () => _message(phone),
+                  icon: _openingChat
+                      ? SizedBox(
+                          width: 17.r,
+                          height: 17.r,
+                          child: const CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : Icon(Icons.forum_outlined,
+                          size: 17.r, color: Colors.white),
                   label: Text(
-                    'واتساب',
+                    'مراسلة',
                     style: TextStyle(
                       fontSize: 13.r,
                       color: Colors.white,
@@ -649,6 +633,7 @@ class _PropertyPageState extends State<PropertyPage> {
                   style: ElevatedButton.styleFrom(
                     elevation: 0,
                     backgroundColor: MyStyles.c2,
+                    disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.6),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12.r),
                     ),
@@ -656,9 +641,110 @@ class _PropertyPageState extends State<PropertyPage> {
                 ),
               ),
             ),
+            SizedBox(width: 10.w),
+            _externalButton(
+              icon: Icons.call,
+              tooltip: 'اتصال',
+              onPressed: () => openExternalUri(
+                context,
+                Uri.parse('tel:$phone'),
+                failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
+              ),
+            ),
+            SizedBox(width: 8.w),
+            _externalButton(
+              icon: Icons.chat,
+              tooltip: 'واتساب',
+              onPressed: () => openExternalUri(
+                context,
+                whatsAppUri(
+                  phone: phone,
+                  message:
+                      'مرحبا، أتواصل معك بخصوص «${property.title}» عبر منصة مقاولون',
+                ),
+                failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  /// One of the two square, secondary buttons that leave the app.
+  Widget _externalButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      width: 44.w,
+      height: 44.h,
+      child: Tooltip(
+        message: tooltip,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            padding: EdgeInsets.zero,
+            side: BorderSide(color: MyStyles.c2),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12.r),
+            ),
+          ),
+          child: Icon(icon, size: 19.r, color: MyStyles.c2),
+        ),
+      ),
+    );
+  }
+
+  /// Opens the in-app conversation with whoever published this property.
+  ///
+  /// See the note on `_contactBar` in `each_worker_page.dart`: a listing whose
+  /// only two actions leave for the phone app or WhatsApp is what App Review
+  /// called "only offer services via phone and WhatsApp", and on the iPad they
+  /// reviewed on neither of them did anything at all.
+  Future<void> _message(String phone) async {
+    if (isGuestUser) {
+      showAlertToast('الرجاء تسجيل الدخول لمراسلة المعلن', context);
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ChatCubit chatCubit = BlocProvider.of<ChatCubit>(context);
+    final UserModel? me = context.read<UsersCubit>().currentUserModel;
+    final String myPhone = me?.phone ?? userPhone ?? '';
+    final String other = property.ownerPhone.trim().isEmpty
+        ? phone
+        : property.ownerPhone.trim();
+    if (myPhone.isEmpty || myPhone == other) return;
+
+    setState(() => _openingChat = true);
+    try {
+      final String chatId = await ChatFirestore().openThread(
+        myPhone: myPhone,
+        myName: me?.name ?? 'مهتم',
+        otherPhone: other,
+        otherName: property.ownerName,
+        projectSummary: property.title,
+      );
+      if (!mounted) return;
+      await navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider<ChatCubit>.value(
+            value: chatCubit,
+            child: ChatRoomPage(
+              chatId: chatId,
+              myPhone: myPhone,
+              otherPhone: other,
+              otherName: property.ownerName,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
+    }
   }
 }

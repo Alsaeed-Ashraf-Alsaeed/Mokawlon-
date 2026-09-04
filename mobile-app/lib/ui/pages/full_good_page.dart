@@ -5,8 +5,11 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
+import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 
 import '../../main.dart';
@@ -405,6 +408,9 @@ class _GoodContactBar extends StatefulWidget {
 class _GoodContactBarState extends State<_GoodContactBar> {
   bool _announced = false;
 
+  /// True while [_message] is opening the thread.
+  bool _opening = false;
+
   GoodModel get good => widget.good;
 
   /// Tells the seller that somebody opened a contact channel about this good.
@@ -441,6 +447,56 @@ class _GoodContactBarState extends State<_GoodContactBar> {
   void _contact(Uri uri, String failureMessage) {
     _announceInterest();
     openExternalUri(context, uri, failureMessage: failureMessage);
+  }
+
+  /// Opens the in-app conversation with the seller.
+  ///
+  /// The listing used to offer `tel:` and WhatsApp and nothing else, so buying
+  /// anything meant leaving for another app — see the note on `_contactBar` in
+  /// `each_worker_page.dart` for what App Review made of that. The same
+  /// deterministic thread id as everywhere else, so a question about a good and
+  /// a later conversation about a project are one thread.
+  Future<void> _message() async {
+    if (isGuestUser) {
+      showAlertToast('الرجاء تسجيل الدخول لمراسلة البائع', context);
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ChatCubit chatCubit = BlocProvider.of<ChatCubit>(context);
+    final UserModel? me = context.read<UsersCubit>().currentUserModel;
+    final String myPhone = me?.phone ?? userPhone ?? '';
+    if (myPhone.isEmpty || myPhone == good.phone) return;
+
+    _announceInterest();
+    setState(() => _opening = true);
+    try {
+      final String chatId = await ChatFirestore().openThread(
+        myPhone: myPhone,
+        myName: me?.name ?? 'مشتري',
+        otherPhone: good.phone,
+        otherName: good.user,
+        projectSummary: good.name,
+      );
+      if (!mounted) return;
+      await navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider<ChatCubit>.value(
+            value: chatCubit,
+            child: ChatRoomPage(
+              chatId: chatId,
+              myPhone: myPhone,
+              otherPhone: good.phone,
+              otherName: good.user,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
   }
 
   /// Replaces the call / WhatsApp pair once the seller marks the listing sold.
@@ -506,45 +562,22 @@ class _GoodContactBarState extends State<_GoodContactBar> {
                 Expanded(
                   child: SizedBox(
                     height: 48.h,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _contact(
-                        Uri.parse('tel:${good.phone}'),
-                        'تعذر فتح تطبيق الهاتف على هذا الجهاز',
-                      ),
-                      icon: Icon(Icons.phone, size: 18.r, color: MyStyles.c2),
-                      label: Text(
-                        'اتصال',
-                        style: TextStyle(
-                          fontSize: 14.r,
-                          color: MyStyles.c2,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: MyStyles.c2),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12.r),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(width: 10.w),
-                Expanded(
-                  child: SizedBox(
-                    height: 48.h,
                     child: ElevatedButton.icon(
-                      onPressed: () => _contact(
-                        whatsAppUri(
-                          phone: good.phone,
-                          message:
-                              'مرحبا، أتواصل معك بخصوص ${good.name} عبر منصة مقاولون',
-                        ),
-                        'تعذر فتح الواتساب على هذا الجهاز',
-                      ),
-                      icon: Icon(Icons.chat, size: 18.r, color: Colors.white),
+                      onPressed: _opening ? null : _message,
+                      icon: _opening
+                          ? SizedBox(
+                              width: 18.r,
+                              height: 18.r,
+                              child: const CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor:
+                                    AlwaysStoppedAnimation<Color>(Colors.white),
+                              ),
+                            )
+                          : Icon(Icons.forum_outlined,
+                              size: 18.r, color: Colors.white),
                       label: Text(
-                        'واتساب',
+                        'مراسلة البائع',
                         style: TextStyle(
                           fontSize: 14.r,
                           color: Colors.white,
@@ -554,6 +587,8 @@ class _GoodContactBarState extends State<_GoodContactBar> {
                       style: ElevatedButton.styleFrom(
                         elevation: 0,
                         backgroundColor: MyStyles.c2,
+                        disabledBackgroundColor:
+                            MyStyles.c2.withValues(alpha: 0.6),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12.r),
                         ),
@@ -561,8 +596,56 @@ class _GoodContactBarState extends State<_GoodContactBar> {
                     ),
                   ),
                 ),
+                SizedBox(width: 10.w),
+                _externalButton(
+                  icon: Icons.phone,
+                  tooltip: 'اتصال',
+                  onPressed: () => _contact(
+                    Uri.parse('tel:${good.phone}'),
+                    'تعذر فتح تطبيق الهاتف على هذا الجهاز',
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                _externalButton(
+                  icon: Icons.chat,
+                  tooltip: 'واتساب',
+                  onPressed: () => _contact(
+                    whatsAppUri(
+                      phone: good.phone,
+                      message:
+                          'مرحبا، أتواصل معك بخصوص ${good.name} عبر منصة مقاولون',
+                    ),
+                    'تعذر فتح الواتساب على هذا الجهاز',
+                  ),
+                ),
               ],
             ),
+    );
+  }
+
+  /// One of the two square, secondary buttons that leave the app.
+  Widget _externalButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      width: 48.w,
+      height: 48.h,
+      child: Tooltip(
+        message: tooltip,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            padding: EdgeInsets.zero,
+            side: BorderSide(color: MyStyles.c2),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12.r),
+            ),
+          ),
+          child: Icon(icon, size: 20.r, color: MyStyles.c2),
+        ),
+      ),
     );
   }
 }

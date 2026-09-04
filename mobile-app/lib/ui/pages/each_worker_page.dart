@@ -6,15 +6,18 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/hire_record.dart';
+import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 import 'package:real_state/ui/widgets/request/response_badge.dart';
 import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
@@ -61,6 +64,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// follows an edit to the profile above it.
   List<IdeaPhoto> ideaPhotos = <IdeaPhoto>[];
   List<CommentModel> comments = [];
+
+  /// True while [_message] is opening the thread, so the button shows the
+  /// round-trip instead of looking ignored on a slow connection.
+  bool _openingChat = false;
 
   /// Every review on this profile, newest first.
   ///
@@ -1133,8 +1140,72 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
+  /// Opens the in-app conversation with this contractor.
+  ///
+  /// The same deterministic thread id `applications_section.dart` uses, so a
+  /// question asked from the profile and a quote accepted later land in one
+  /// conversation rather than two.
+  Future<void> _message() async {
+    if (isGuestUser) {
+      showAlertToast('الرجاء تسجيل الدخول لمراسلة المقاول', context);
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ChatCubit chatCubit = BlocProvider.of<ChatCubit>(context);
+    final String me = userPhone ?? '';
+    final String other = eachWorker!.phone;
+    if (me.isEmpty || me == other) return;
+
+    setState(() => _openingChat = true);
+    try {
+      final String chatId = await ChatFirestore().openThread(
+        myPhone: me,
+        myName: currentUser?.name ?? 'عميل',
+        otherPhone: other,
+        otherName: eachWorker!.name,
+      );
+      if (!mounted) return;
+      await navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider<ChatCubit>.value(
+            value: chatCubit,
+            child: ChatRoomPage(
+              chatId: chatId,
+              myPhone: me,
+              otherPhone: other,
+              otherName: eachWorker!.name,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
+    }
+  }
+
   /// Contact stays pinned so it is reachable from anywhere on a long profile.
-  /// Guests are sent to sign in rather than shown a dead pair of buttons.
+  ///
+  /// ## Why مراسلة leads, and اتصال and واتساب do not
+  ///
+  /// This bar used to be exactly two buttons: `tel:` and `whatsapp://`. That
+  /// was the whole of contacting a contractor, which made the app a directory
+  /// that hands the conversation to another app — and App Review said so, in
+  /// those words: "only offer services via phone and WhatsApp" (Guideline
+  /// 4.2.2, 4 September 2026).
+  ///
+  /// They reviewed on an iPad Air. An iPad places no calls, so `tel:` did
+  /// nothing; WhatsApp was not installed, so `whatsapp://` did nothing either.
+  /// Both buttons on the only screen that contacts anybody were dead, and the
+  /// app's real conversation — [ChatRoomPage], with photo attachments, unread
+  /// counts and push — was reachable only after accepting a quote.
+  ///
+  /// So the in-app conversation is the primary action here, and it works on
+  /// every device with no other app installed. The external two remain,
+  /// smaller, because a contractor on a scaffold does answer a phone faster
+  /// than a chat — but they are now the alternative rather than the product.
   Widget _contactBar() {
     return Container(
       padding: EdgeInsets.fromLTRB(
@@ -1158,58 +1229,22 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           Expanded(
             child: SizedBox(
               height: 48.h,
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  if (isGuestUser) {
-                    showAlertToast(
-                        'الرجاء تسجيل الدخول للتواصل مع المقاول', context);
-                    return;
-                  }
-                  openExternal(
-                    Uri.parse('tel:${eachWorker!.phone}'),
-                    'تعذر فتح تطبيق الهاتف',
-                  );
-                },
-                icon: Icon(Icons.phone, size: 18.r, color: AppTheme.accent),
-                label: Text(
-                  'اتصال',
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    color: AppTheme.accent,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: AppTheme.accent),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.r),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(width: 10.w),
-          Expanded(
-            child: SizedBox(
-              height: 48.h,
               child: ElevatedButton.icon(
-                onPressed: () {
-                  if (isGuestUser) {
-                    showAlertToast(
-                        'الرجاء تسجيل الدخول للتواصل مع المقاول', context);
-                    return;
-                  }
-                  openExternal(
-                    whatsAppUri(
-                      phone: eachWorker!.phone,
-                      message: 'مرحبا، أتواصل معك عبر منصة مقاولون',
-                    ),
-                    'تعذر فتح واتساب',
-                  );
-                },
-                icon: Icon(Icons.chat, size: 18.r, color: Colors.white),
+                onPressed: _openingChat ? null : _message,
+                icon: _openingChat
+                    ? SizedBox(
+                        width: 18.r,
+                        height: 18.r,
+                        child: const CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      )
+                    : Icon(Icons.forum_outlined,
+                        size: 18.r, color: Colors.white),
                 label: Text(
-                  'واتساب',
+                  'مراسلة',
                   style: TextStyle(
                     fontSize: 14.r,
                     color: Colors.white,
@@ -1219,6 +1254,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                 style: ElevatedButton.styleFrom(
                   elevation: 0,
                   backgroundColor: AppTheme.accent,
+                  disabledBackgroundColor: AppTheme.accent.withValues(alpha: 0.6),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12.r),
                   ),
@@ -1226,12 +1262,67 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
               ),
             ),
           ),
+          SizedBox(width: 10.w),
+          _externalContactButton(
+            icon: Icons.phone,
+            tooltip: 'اتصال',
+            onPressed: () => openExternal(
+              Uri.parse('tel:${eachWorker!.phone}'),
+              'تعذر فتح تطبيق الهاتف على هذا الجهاز',
+            ),
+          ),
+          SizedBox(width: 8.w),
+          _externalContactButton(
+            icon: Icons.chat,
+            tooltip: 'واتساب',
+            onPressed: () => openExternal(
+              whatsAppUri(
+                phone: eachWorker!.phone,
+                message: 'مرحبا، أتواصل معك عبر منصة مقاولون',
+              ),
+              'تعذر فتح واتساب على هذا الجهاز',
+            ),
+          ),
         ],
       ),
     );
   }
 
-
+  /// One of the two square, secondary buttons that leave the app.
+  ///
+  /// Guests are asked to sign in here rather than being shown a dead control:
+  /// a phone number is the thing the account earns, and handing it to anyone
+  /// who scrolls past is what the sign-in on this specific action protects.
+  Widget _externalContactButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      width: 48.w,
+      height: 48.h,
+      child: Tooltip(
+        message: tooltip,
+        child: OutlinedButton(
+          onPressed: () {
+            if (isGuestUser) {
+              showAlertToast('الرجاء تسجيل الدخول للتواصل مع المقاول', context);
+              return;
+            }
+            onPressed();
+          },
+          style: OutlinedButton.styleFrom(
+            padding: EdgeInsets.zero,
+            side: BorderSide(color: AppTheme.accent),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12.r),
+            ),
+          ),
+          child: Icon(icon, size: 20.r, color: AppTheme.accent),
+        ),
+      ),
+    );
+  }
 
   Row buildCommissionRow({
     required text,
