@@ -328,14 +328,26 @@ class _OtpPageState extends State<OtpPage> {
         showAlertToast(
             'انتهت صلاحية الرمز، اضغط «إعادة إرسال الرمز» للحصول على رمز جديد',
             context);
-        setState(() {});
+        // Re-read the cooldown rather than only repainting.
+        //
+        // [AuthCubit] has just cleared it, but `_resendIn` is this screen's own
+        // number, counted down by `_ticker` since the send. Repainting alone
+        // leaves it at whatever it had reached, `_resend` returns early on it,
+        // and the toast above tells the user to press a button that ignores
+        // them for the rest of the minute — the exact trap the cleared cooldown
+        // was meant to remove.
+        _startCooldown();
         return;
       case OtpResult.tooManyAttempts:
         showAlertToast(
             'تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد', context);
         return;
       case OtpResult.noPendingCode:
-        showAlertToast('لا يوجد كود فعال, برجاء طلب كود جديد', context);
+        showAlertToast('لا يوجد رمز فعال، اضغط «إعادة إرسال الرمز»', context);
+        // Reached on the SMS route once a dead session has been forgotten, so
+        // the same resync applies: nothing is pending, and a new code is the
+        // only way on.
+        _startCooldown();
         return;
     }
 
