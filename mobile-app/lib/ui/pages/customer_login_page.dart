@@ -29,8 +29,14 @@ class CustomerLoginPage extends StatefulWidget {
 
 class _CustomerLoginPageState extends State<CustomerLoginPage> {
 
-  /// How the verification code should arrive: `sms` (default) or `whatsapp`.
-  String _channel = 'sms';
+  /// How the code should arrive: `whatsapp` (the default) or `sms`.
+  ///
+  /// WhatsApp is preselected because it is what this market uses and what the
+  /// cheaper gateway sends. What matters for Apple's Guideline 4.2.3(i) is not
+  /// which option starts selected but that a working one needs nothing
+  /// installed: رسالة نصية sits beside it, one tap away, on every screen that
+  /// asks for a number. See [OtpChannelPicker].
+  String _channel = 'whatsapp';
   final TextEditingController nameController = TextEditingController();
   final TextEditingController locationController = TextEditingController();
   final TextEditingController phoneController = TextEditingController();

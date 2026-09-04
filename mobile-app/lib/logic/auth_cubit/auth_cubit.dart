@@ -61,10 +61,16 @@ class AuthCubit extends Cubit<AuthStates> {
   /// thrown away rather than used.
   final PhoneSmsAuth _sms;
 
-  /// Which way the user asked for the code. `sms` is the default because
-  /// WhatsApp cannot be the only route — Apple's Guideline 4.2.3(i) forbids
-  /// requiring another app to log in.
-  String channel = 'sms';
+  /// Which way the user asked for the code.
+  ///
+  /// `whatsapp` matches what the screens preselect, so a resend that somehow
+  /// arrives before a screen has set this goes the same way the original send
+  /// did. Every screen assigns it explicitly before requesting a code.
+  ///
+  /// The route that satisfies Guideline 4.2.3(i) is `sms`, and it is always
+  /// one tap away — the requirement is that a login exists which needs no
+  /// other app, not that it is the one selected first.
+  String channel = 'whatsapp';
 
   /// True when the pending verification belongs to Firebase rather than to
   /// `verifyOtp`. Read by the OTP screen to label itself, and by [verifyCode]

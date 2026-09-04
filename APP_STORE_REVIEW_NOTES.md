@@ -32,7 +32,7 @@ The long-form rationale that used to live here is in
 ```
 Mokawlon is an Arabic (RTL) two-sided construction marketplace for Saudi Arabia: customers post building projects, contractors answer with priced quotes, and the two chat and see the job through in the app. Browsing needs no account; posting, quoting and messaging need sign-in. None of this exists on a website of ours.
 
-LOGIN NEEDS NO OTHER APP (4.2.3(i)). The code arrives by SMS by default; واتساب is an option beside it on the sign-in screen, never a requirement. Nothing needs installing to sign in.
+LOGIN NEEDS NO OTHER APP (4.2.3(i)). Under the phone field, "طريقة استلام كود التحقق" offers two channels side by side: واتساب and رسالة نصية (SMS). Tap رسالة نصية and the code arrives as an ordinary text message — nothing needs installing to sign in. WhatsApp is preselected because it is what this market uses; it is a choice, not a requirement.
 
 DEMO ACCOUNTS. A reviewer cannot receive a code on our numbers, so both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
 
@@ -43,7 +43,7 @@ DEMO ACCOUNTS. A reviewer cannot receive a code on our numbers, so both accounts
   1. On the first screen pick مصر ‎+20, type the number, leave the channel on رسالة نصية (واتساب works too), tap تسجيل الدخول.
   2. Enter 410927 and tap تأكيد.
 
-Both sign in through the ordinary, fully authenticated path, verified against the production server. Nothing is read-only or stubbed.
+Both sign in through the ordinary, fully authenticated path, verified against production. Nothing is read-only or stubbed.
 
 WITHOUT ANY ACCOUNT — tap الدخول كزائر (Continue as guest) on the first screen:
   * احسب, centre of the bottom bar: the build-cost estimator. Enter an area (e.g. 200 m²), floors, stage and city; it returns a cost range in riyals and recomputes live as inputs change. On-device arithmetic — works in airplane mode.
@@ -51,7 +51,7 @@ WITHOUT ANY ACCOUNT — tap الدخول كزائر (Continue as guest) on the f
   * Open any contractor: portfolio photos of finished work, trades, city, availability, rating, reviews.
   * معرض الأفكار: tap any photo to reach the contractor behind it; the bookmark saves it into a دفتر أفكار (idea book) a guest can build and keep.
 
-CONTACT HAPPENS IN THE APP (4.2.2). مراسلة on any contractor profile, product or property opens the app's own conversation — messages, photo attachments, unread counts, push. اتصال and واتساب sit beside it as optional alternatives. This works on iPad, where neither a phone app nor WhatsApp is present.
+CONTACT HAPPENS IN THE APP (4.2.2). مراسلة on any contractor profile or product opens the app's own conversation — messages, photo attachments, unread counts. اتصال and واتساب sit beside it as optional alternatives. This works on iPad, where neither a phone app nor WhatsApp is present.
 
 THE CORE LOOP, with the two accounts used against each other:
   * as CUSTOMER, publish a project request — trades, city, budget, site photos;
@@ -65,7 +65,7 @@ MODERATION (Guideline 1.2):
   * Report and block: the ⋮ menu on any profile, chat, listing, request or gallery photo. A block hides that account everywhere — feeds, search, notifications, conversations. Reports are reviewed within 24 hours, as stated inside the report form.
   * Blocked accounts are managed under حسابي → الحسابات المحظورة. The EULA must be accepted before an account is created.
 
-SPONSORED CONTENT: the strip at the top of the home tab is labelled advertising — eight ads in the whole database, sold to contractors. It is one row of one tab: the estimator, the marketplace, the contractor directory, the idea gallery, messaging and the whole customer-to-contractor transaction are all reachable without tapping one. Nothing in the app advertises Mokawlon itself.
+SPONSORED CONTENT: the labelled strip at the top of the home tab is eight ads in the whole database, sold to contractors. It is one row of one tab — the estimator, marketplace, directory, gallery, messaging and the whole transaction are reachable without tapping one.
 
 THE ONE EXTERNAL LINK (3.1.1 / 3.1.5): the دفع العمولة panel pays Mokawlon's 1% commission on completed physical construction work or goods — a marketplace fee handled outside IAP, as 3.1.5(a) requires. Nothing here sells digital content or unlockable features.
 

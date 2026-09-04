@@ -13,10 +13,17 @@ import '../../styles/my_style.dart';
 /// had exactly one route, and it went through somebody else's app. A login that
 /// cannot be completed without installing a second app is not a login.
 ///
-/// So SMS leads and is the default, and it needs nothing installed — Firebase
-/// Phone Auth sends it. WhatsApp stays because it is what this market actually
-/// uses and it costs nothing to send, but it is now a choice rather than the
-/// only door.
+/// واتساب is preselected — it is what this market uses, and the gateway behind
+/// it is cheaper per message than Firebase Phone Auth. What answers the
+/// rejection is that رسالة نصية sits beside it, always visible and one tap
+/// away, and needs nothing installed. The guideline requires that a login
+/// exists which depends on no other app; it does not require that one to be
+/// selected first.
+///
+/// Both options are therefore equally prominent by design. Do not collapse
+/// this into a link, a menu item, or anything a reviewer has to go looking
+/// for: the moment SMS stops being visible on the screen that asks for a
+/// number, the app is back where it was rejected.
 class OtpChannelPicker extends StatelessWidget {
   const OtpChannelPicker({
     Key? key,
@@ -51,17 +58,17 @@ class OtpChannelPicker extends StatelessWidget {
           children: <Widget>[
             Expanded(
               child: _option(
-                value: 'sms',
-                label: 'رسالة نصية',
-                icon: Icons.sms_outlined,
+                value: 'whatsapp',
+                label: 'واتساب',
+                icon: Icons.chat_bubble_outline,
               ),
             ),
             SizedBox(width: 10.w),
             Expanded(
               child: _option(
-                value: 'whatsapp',
-                label: 'واتساب',
-                icon: Icons.chat_bubble_outline,
+                value: 'sms',
+                label: 'رسالة نصية',
+                icon: Icons.sms_outlined,
               ),
             ),
           ],

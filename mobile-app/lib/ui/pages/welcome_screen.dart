@@ -37,11 +37,14 @@ class _WelcomePageState extends State<WelcomePage> {
 
   bool wasLoggingIn = false;
 
-  /// How the code should arrive: `sms` (the default) or `whatsapp`.
+  /// How the code should arrive: `whatsapp` (the default) or `sms`.
   ///
-  /// SMS leads because Apple's Guideline 4.2.3(i) forbids requiring another
-  /// app to log in — see [OtpChannelPicker].
-  String _channel = 'sms';
+  /// WhatsApp is preselected because it is what this market uses and what the
+  /// cheaper gateway sends. What matters for Apple's Guideline 4.2.3(i) is not
+  /// which option starts selected but that a working one needs nothing
+  /// installed: رسالة نصية sits beside it, one tap away, on every screen that
+  /// asks for a number. See [OtpChannelPicker].
+  String _channel = 'whatsapp';
   String? _phoneError;
 
   @override

@@ -26,9 +26,11 @@ Both claims below are code in this build, not intentions.
 
 ## Verify before sending
 
-- [ ] **The channel picker is visible under the phone field** and SMS is
-      preselected. A reviewer who cannot see a non-WhatsApp option will reject
-      on 4.2.3(i) again no matter what this reply says.
+- [ ] **The channel picker is visible under the phone field**, with رسالة نصية
+      shown beside واتساب at equal weight. واتساب is preselected by choice, so
+      the SMS option carries the whole 4.2.3(i) answer on its own: if it is
+      ever hidden behind a menu, moved off this screen, or made less
+      discoverable, the app is back exactly where it was rejected.
 - [ ] **A real SMS actually arrives.** This is the one claim that cannot be
       checked from the repository — Phone Auth sends from the device. Test on a
       handset with a real number before submitting. If it does not arrive, the
@@ -59,9 +61,9 @@ Thank you for the review. Both issues are fixed in this build, and in both cases
 
 You were right: the verification code had exactly one route, and it went through WhatsApp. A user without WhatsApp could not sign in at all.
 
-The code is now sent by SMS, and SMS is the default. The sign-in and sign-up screens show a channel picker — رسالة نصية (SMS) or واتساب — directly under the phone field. Nothing has to be installed to log in, and WhatsApp is now one option among two rather than a requirement.
+The code can now be sent by SMS. Directly under the phone field, on the sign-in screen and on both sign-up screens, a picker headed "طريقة استلام كود التحقق" offers two channels side by side: واتساب and رسالة نصية (SMS). Choosing رسالة نصية delivers the code as an ordinary text message, so the app can be signed into with nothing else installed.
 
-The SMS is sent through Firebase Phone Auth, so it is delivered by the platform itself with no third-party app involved.
+The SMS is sent through Firebase Phone Auth, delivered by the platform itself with no third-party app involved. WhatsApp remains preselected because it is what users in this market overwhelmingly use, but it is now one of two visible, equally prominent choices rather than the only route. Both are fully functional in this build.
 
 2. GUIDELINE 4.2.2 — THE TRANSACTION HAPPENS INSIDE THE APP
 

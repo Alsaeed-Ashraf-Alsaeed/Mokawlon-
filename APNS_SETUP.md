@@ -47,6 +47,24 @@ Without this, the `aps-environment` entitlement still signs without complaint
 and APNs simply never issues a token. This is the single most common reason
 "push doesn't work" on a build that looks correctly configured.
 
+## Why this also decides whether users see a reCAPTCHA
+
+Push is not the only thing the APNs key buys. Firebase Phone Auth — the SMS
+channel added for Apple's Guideline 4.2.3(i) — proves the request came from
+this app by sending a **silent push** and watching for it to arrive. With the
+key uploaded, that happens invisibly and the user goes straight from tapping
+تسجيل الدخول to typing the code.
+
+Without it, there is no silent push to wait for, so the SDK falls back to a
+reCAPTCHA challenge in a web view: "verify you are not a robot", which is
+exactly what it sounds like and what users complain about. The login still
+completes — nothing is broken, and Apple does not object to it — but it is an
+extra screen standing between a user and their account.
+
+**On the iOS Simulator the reCAPTCHA is unavoidable.** A simulator cannot
+receive push at all, so the fallback fires every time no matter how the project
+is configured. Judge this on a real device or not at all.
+
 ## 2. Create an APNs Authentication Key (`.p8`)
 
 Use a **key**, not a certificate. A key never expires, one key covers every app
