@@ -190,7 +190,13 @@ class _OtpPageState extends State<OtpPage> {
                 ),
                 SizedBox(height: 8.h),
                 Text(
-                  'أرسلنا رمزاً عبر واتساب إلى',
+                  // Names the route the code actually took. The picker on the
+                  // sign-in screen offers both, and a screen that always said
+                  // "واتساب" would send a user who chose SMS to look in the
+                  // wrong app for a message that is not there.
+                  BlocProvider.of<AuthCubit>(context).isSmsPending
+                      ? 'أرسلنا رمزاً برسالة نصية إلى'
+                      : 'أرسلنا رمزاً عبر واتساب إلى',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14.r, color: Colors.black54),
                 ),

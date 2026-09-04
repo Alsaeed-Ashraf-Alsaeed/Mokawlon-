@@ -11,6 +11,7 @@ import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/country_code_picker.dart';
+import '../widgets/otp_channel_picker.dart';
 import 'home_page.dart';
 
 /// Sign-in screen.
@@ -35,6 +36,12 @@ class _WelcomePageState extends State<WelcomePage> {
   Country selectedCountry = Countries.saudiArabia;
 
   bool wasLoggingIn = false;
+
+  /// How the code should arrive: `sms` (the default) or `whatsapp`.
+  ///
+  /// SMS leads because Apple's Guideline 4.2.3(i) forbids requiring another
+  /// app to log in — see [OtpChannelPicker].
+  String _channel = 'sms';
   String? _phoneError;
 
   @override
@@ -165,7 +172,14 @@ class _WelcomePageState extends State<WelcomePage> {
                             ),
                           ),
                   ),
-                  SizedBox(height: 24.h),
+                  SizedBox(height: 18.h),
+                  OtpChannelPicker(
+                    channel: _channel,
+                    enabled: !wasLoggingIn,
+                    onChanged: (String value) =>
+                        setState(() => _channel = value),
+                  ),
+                  SizedBox(height: 22.h),
                   _primaryButton(),
                   SizedBox(height: 12.h),
                   SizedBox(
@@ -416,6 +430,9 @@ class _WelcomePageState extends State<WelcomePage> {
 
     final String phone = selectedCountry.composePhone(phoneController.text);
     final AuthCubit cubit = BlocProvider.of<AuthCubit>(context);
+    // Set before the request, since `verifyPhoneNumber2` reads it to decide
+    // which route the server is asked for.
+    cubit.channel = _channel;
 
     FocusScope.of(context).unfocus();
     setState(() => wasLoggingIn = true);

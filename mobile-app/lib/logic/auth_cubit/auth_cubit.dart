@@ -4,6 +4,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/otp_api.dart';
+import 'package:real_state/data/web_services/users_firestore/phone_sms_auth.dart';
 import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/logic/auth_cubit/auth_states.dart';
 import 'package:real_state/logic/auth_cubit/otp_challenge.dart';
@@ -38,8 +39,10 @@ class AuthCubit extends Cubit<AuthStates> {
   AuthCubit({
     NotificationsFirestore? notificationsFirestore,
     OtpChallenge? otpChallenge,
+    PhoneSmsAuth? phoneSmsAuth,
   })  : _notifications = notificationsFirestore ?? NotificationsFirestore(),
         _otp = otpChallenge ?? OtpChallenge(),
+        _sms = phoneSmsAuth ?? PhoneSmsAuth(),
         super(AuthInitialStates());
 
   UsersFirestore usersFirestore = UsersFirestore();
@@ -52,6 +55,21 @@ class AuthCubit extends Cubit<AuthStates> {
   /// Expiry, single use, the attempt cap and the resend cooldown, all in one
   /// testable place. See [OtpChallenge].
   final OtpChallenge _otp;
+
+  /// The SMS channel. Only in play when the server answers a request with
+  /// [OtpMode.firebase]; see [PhoneSmsAuth] for why the session it creates is
+  /// thrown away rather than used.
+  final PhoneSmsAuth _sms;
+
+  /// Which way the user asked for the code. `sms` is the default because
+  /// WhatsApp cannot be the only route — Apple's Guideline 4.2.3(i) forbids
+  /// requiring another app to log in.
+  String channel = 'sms';
+
+  /// True when the pending verification belongs to Firebase rather than to
+  /// `verifyOtp`. Read by the OTP screen to label itself, and by [verifyCode]
+  /// to pick the route.
+  bool get isSmsPending => _sms.hasPending;
 
 
   Future<bool> checkUserExistanceFromCubit(String phone) async {
@@ -107,6 +125,34 @@ class AuthCubit extends Cubit<AuthStates> {
   /// the screen already knows it, and the server is the only thing holding a
   /// pending code — there is no local challenge left to disagree with.
   Future<OtpResult> verifyCode(String input, {required String phone}) async {
+    // The SMS route checks the code with Firebase, then trades the result for
+    // the same `+digits` session `verifyOtp` mints. Everything after the
+    // exchange is identical, deliberately: one sign-in path, two doors.
+    if (_sms.hasPending && _sms.pendingPhone == phone) {
+      final PhoneSmsVerification sms = await _sms.verify(input);
+      if (!sms.ok) {
+        switch (sms.errorCode) {
+          case 'wrong_code':
+            return OtpResult.wrongCode;
+          case 'expired':
+            return OtpResult.expired;
+          case 'no_pending_code':
+            return OtpResult.noPendingCode;
+          case 'network':
+            return OtpResult.networkError;
+          default:
+            return OtpResult.serverError;
+        }
+      }
+      final bool smsSignedIn =
+          await Session.signIn(sms.sessionToken, expectedUid: phone);
+      if (!smsSignedIn) {
+        debugPrint('AuthCubit: SMS-verified $phone but no Firebase session.');
+        return OtpResult.networkError;
+      }
+      return OtpResult.success;
+    }
+
     final OtpApiResult result = await OtpApi.verifyOtp(phone, input);
     if (result.success) {
       // The code was right, so this is the one moment the app can prove who it
@@ -181,13 +227,39 @@ class AuthCubit extends Cubit<AuthStates> {
     final int wait = secondsUntilResend();
     if (wait > 0) return 'برجاء الانتظار $wait ثانية قبل طلب كود جديد';
 
-    final OtpApiResult result = await OtpApi.requestOtp(phone);
+    final OtpApiResult result =
+        await OtpApi.requestOtp(phone, channel: channel);
     if (!result.success) return result.message;
+
+    if (result.mode == OtpMode.firebase) {
+      final SmsSendResult sent = await _sms.send(phone);
+      final String? failure = _smsFailureMessage(sent);
+      if (failure != null) return failure;
+    }
 
     // Starts the countdown on the resend button. The code itself stays on the
     // server — see [OtpChallenge.noteSent].
     _otp.noteSent(phone: phone);
     return null;
+  }
+
+  /// Arabic for a Firebase send that did not happen, or `null` when it did.
+  ///
+  /// [SmsSendResult.autoResolved] is a success with nothing left to type —
+  /// Android read the message itself. The OTP screen still opens, and the first
+  /// [verifyCode] on it completes against the session Firebase already made.
+  String? _smsFailureMessage(SmsSendResult result) {
+    switch (result) {
+      case SmsSendResult.sent:
+      case SmsSendResult.autoResolved:
+        return null;
+      case SmsSendResult.invalidNumber:
+        return 'رقم الهاتف غير صحيح';
+      case SmsSendResult.quota:
+        return 'تم تجاوز عدد الرسائل المسموح بها، برجاء المحاولة لاحقا';
+      case SmsSendResult.failed:
+        return 'تعذر إرسال الرسالة النصية، برجاء المحاولة أو اختيار واتساب';
+    }
   }
 
 
@@ -204,7 +276,8 @@ class AuthCubit extends Cubit<AuthStates> {
       return;
     }
 
-    final OtpApiResult result = await OtpApi.requestOtp(phone);
+    final OtpApiResult result =
+        await OtpApi.requestOtp(phone, channel: channel);
 
     // The call takes seconds and every caller can be popped while it is in
     // flight — constructor_login_page even races it against a 7s timeout.
@@ -220,13 +293,27 @@ class AuthCubit extends Cubit<AuthStates> {
       return;
     }
 
+    // The server decides the route, not the picker: a demo account asked for
+    // SMS comes back [OtpMode.code], because no handset holds those numbers.
+    if (result.mode == OtpMode.firebase) {
+      final SmsSendResult sent = await _sms.send(phone);
+      if (!context.mounted) return;
+      final String? failure = _smsFailureMessage(sent);
+      if (failure != null) {
+        showAlertToast(failure, context);
+        return;
+      }
+    }
+
     // Only once the server confirms the send: starting the cooldown on a code
     // that was never delivered leaves the user waiting on a message that is
     // not coming, with a live cooldown blocking the retry.
     _otp.noteSent(phone: phone);
 
     showDoneToast(
-        'جاري إرسالة كود التحقق علي رقم الهاتف برجاء إدخال الكود في الأسفل فور وصوله',
+        channel == 'whatsapp'
+            ? 'جاري إرسال كود التحقق عبر واتساب، برجاء إدخاله في الأسفل فور وصوله'
+            : 'جاري إرسال كود التحقق برسالة نصية، برجاء إدخاله في الأسفل فور وصوله',
         context);
 
     Navigator.of(context).push(

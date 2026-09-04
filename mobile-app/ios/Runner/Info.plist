@@ -27,7 +27,28 @@
 		<string>$(FLUTTER_BUILD_NAME)</string>
 		<key>CFBundleSignature</key>
 		<string>????</string>
-		<key>CFBundleVersion</key>
+		<!-- Firebase Phone Auth's reCAPTCHA fallback returns to the app through
+	     this scheme. It is used when APNs silent-push verification is not
+	     available - a simulator, a device that refused notifications, or an
+	     APNs key not yet uploaded to Firebase. Without the scheme registered
+	     the browser opens, the user solves the challenge, and nothing comes
+	     back: the login hangs with no error.
+
+	     The value is GOOGLE_APP_ID from GoogleService-Info.plist with every
+	     ':' turned into '-', prefixed with "app-". This project has no OAuth
+	     client, so there is no REVERSED_CLIENT_ID to use instead. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>app-1-381966654879-ios-4fe3261742c0a8b3beb1aa</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
 		<key>ITSAppUsesNonExemptEncryption</key>
 		<false/>

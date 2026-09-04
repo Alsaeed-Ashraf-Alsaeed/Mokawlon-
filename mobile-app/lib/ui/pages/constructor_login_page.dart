@@ -12,6 +12,7 @@ import '../../styles/my_style.dart';
 import '../widgets/auth/auth_widgets.dart';
 import '../widgets/city_picker.dart';
 import '../widgets/request/trade_picker.dart';
+import 'package:real_state/ui/widgets/otp_channel_picker.dart';
 
 /// Contractor ("مقدم خدمة") registration — personal or company account.
 ///
@@ -26,6 +27,9 @@ class ConstructorLoginPage extends StatefulWidget {
 }
 
 class ConstructorLoginPageState extends State<ConstructorLoginPage> {
+
+  /// How the verification code should arrive: `sms` (default) or `whatsapp`.
+  String _channel = 'sms';
   final TextEditingController nameController = TextEditingController();
   final TextEditingController locationController = TextEditingController();
   final TextEditingController phoneController = TextEditingController();
@@ -185,6 +189,12 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
           ],
           SizedBox(height: 22.h),
           _buildServices(),
+          SizedBox(height: 18.h),
+          OtpChannelPicker(
+            channel: _channel,
+            enabled: !wasSignig,
+            onChanged: (String value) => setState(() => _channel = value),
+          ),
           SizedBox(height: 20.h),
           AuthTermsRow(
             value: acceptConditions,
@@ -436,6 +446,9 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
     );
 
     final AuthCubit cubit = BlocProvider.of<AuthCubit>(context);
+    // Sign-up sends the code the same two ways sign-in does; see
+    // [OtpChannelPicker] for why SMS is the default.
+    cubit.channel = _channel;
     setState(() => wasSignig = true);
     try {
       final bool exists =

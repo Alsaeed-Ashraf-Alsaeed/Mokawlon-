@@ -437,6 +437,11 @@ exports.requestOtp = onRequest(
       return res.status(400).json({success: false, error: 'invalid_phone'});
     }
 
+    // Which way the code travels. `sms` is the default because WhatsApp cannot
+    // be the only one — see the `mode: 'firebase'` branch below.
+    const channel =
+      req.body && req.body.channel === 'whatsapp' ? 'whatsapp' : 'sms';
+
     const ref = db.collection(COLLECTION).doc(phone);
     const now = Date.now();
     const today = dayStamp();
@@ -460,10 +465,38 @@ exports.requestOtp = onRequest(
         verified: false,
         demo: true,
       }, {merge: true});
+      // `mode: 'code'` even when the caller asked for SMS. A demo number is not
+      // a number we can send to — nobody holds the handset — and routing it to
+      // Firebase would make App Review's fixed code useless, which is the exact
+      // failure that cost the 2 September 2026 submission.
       return res.json({
         success: true,
+        mode: 'code',
         expiresInSeconds: DEMO_CODE_TTL_MS / 1000,
       });
+    }
+
+    // Everyone else asking for SMS is verified by Firebase on the device.
+    //
+    // ## Why the SMS does not leave from here
+    //
+    // Firebase Phone Auth has no server-side send API: the SMS is sent by the
+    // client SDK, which also carries the anti-abuse the send needs (an APNs
+    // silent push on iOS, Play Integrity on Android, reCAPTCHA when neither is
+    // available). There is nothing for this function to deliver.
+    //
+    // What it still decides is *whether the number is ordinary*, which the
+    // client cannot know: a demo number has already returned above. So this
+    // answers with the route rather than a code, and the app runs
+    // `verifyPhoneNumber` and comes back to `exchangePhoneSession` with the
+    // result.
+    //
+    // No cooldown, daily cap or IP quota is charged here. All three exist to
+    // protect a paid WhatsApp sender that this branch never touches, and
+    // Firebase enforces its own per-number and per-device limits on the send it
+    // actually makes.
+    if (channel === 'sms') {
+      return res.json({success: true, mode: 'firebase'});
     }
 
     const snap = await ref.get();
@@ -517,7 +550,113 @@ exports.requestOtp = onRequest(
       verified: false,
     }, {merge: true});
 
-    return res.json({success: true, expiresInSeconds: CODE_TTL_MS / 1000});
+    return res.json({
+      success: true,
+      mode: 'code',
+      expiresInSeconds: CODE_TTL_MS / 1000,
+    });
+  },
+);
+
+/// Turns a Firebase phone-auth session into this app's phone-keyed session.
+///
+/// ## Why this exists at all
+///
+/// Apple rejected the app under Guideline 4.2.3(i) on 4 September 2026: the
+/// code was delivered over WhatsApp and nothing else, so signing in meant
+/// installing another app first. Firebase Phone Auth is the SMS channel that
+/// answers that, and it needs no new vendor — the project already pays for it.
+///
+/// The problem it creates is identity. Phone Auth signs the user in as a uid of
+/// its own invention, a random string, while every account document in this
+/// project is `users/+9665…`, `firestore.rules` compares `request.auth.uid`
+/// against that id in fifteen places, and a chat thread id is the two
+/// participants' digits sorted and joined. A Phone Auth uid satisfies none of
+/// it: the rules would refuse every write, and `ChatThreadModel.idFor` would
+/// build ids that collide.
+///
+/// So Phone Auth is used as a *channel*, never as the identity. The client
+/// proves the number to Firebase, sends the resulting ID token here, and this
+/// hands back the same custom token `verifyOtp` mints — uid `+digits`, the one
+/// shape the whole system already agrees on. Nothing downstream can tell the
+/// two routes apart, which is the point.
+///
+/// ## What makes it safe
+///
+/// The ID token is verified by the Admin SDK against this project's own keys, so
+/// it cannot be forged or replayed from another project. Two further checks
+/// matter as much:
+///
+///   * `sign_in_provider` must be `phone`. Without it, any Firebase session at
+///     all — an anonymous one, say — would be a way to ask for a session keyed
+///     to whatever number happened to sit on the token.
+///   * `phone_number` must be present and must survive `normalizePhone`. That
+///     claim is written by Firebase after it verified the SMS, never by the
+///     caller, which is precisely why it can be trusted to name the uid.
+///
+/// The temporary Phone Auth user is deleted afterwards, best effort. Leaving it
+/// would accumulate one throwaway account per login, and each of them is a live
+/// credential for a number.
+exports.exchangePhoneSession = onRequest(
+  {cors: webOrigins()},
+  async (req, res) => {
+    if (req.method !== 'POST') {
+      return res.status(405).json({success: false, error: 'method_not_allowed'});
+    }
+
+    const idToken = req.body && typeof req.body.idToken === 'string' ?
+      req.body.idToken.trim() :
+      null;
+    if (!idToken) {
+      return res.status(400).json({success: false, error: 'invalid_request'});
+    }
+
+    let decoded = null;
+    try {
+      decoded = await admin.auth().verifyIdToken(idToken);
+    } catch (err) {
+      console.error('exchangePhoneSession: bad id token', {detail: err.message});
+      return res.status(401).json({success: false, error: 'invalid_token'});
+    }
+
+    const provider = decoded.firebase && decoded.firebase.sign_in_provider;
+    if (provider !== 'phone') {
+      console.error('exchangePhoneSession: wrong provider', {provider});
+      return res.status(403).json({success: false, error: 'not_phone_auth'});
+    }
+
+    const phone = normalizePhone(decoded.phone_number);
+    if (!phone) {
+      return res.status(400).json({success: false, error: 'invalid_phone'});
+    }
+
+    const uid = `+${phone}`;
+    let token = null;
+    try {
+      token = await admin.auth().createCustomToken(uid, {phone: uid});
+    } catch (err) {
+      // Unlike `verifyOtp`, which can fall back to the unauthenticated path,
+      // there is nothing to fall back to here: the session is the only thing
+      // this endpoint produces. Say so rather than answering success with no
+      // token, which the app would read as a login that worked.
+      console.error('exchangePhoneSession: mint failed', {phone, detail: err.message});
+      return res.status(500).json({success: false, error: 'mint_failed'});
+    }
+
+    // Best effort, and after the mint: a throwaway account left behind is
+    // untidy, but failing the login over it would be worse.
+    if (decoded.uid && decoded.uid !== uid) {
+      try {
+        await admin.auth().deleteUser(decoded.uid);
+      } catch (err) {
+        console.warn('exchangePhoneSession: temp user not deleted', {
+          uid: decoded.uid,
+          detail: err.message,
+        });
+      }
+    }
+
+    return res.json({success: true, token});
   },
 );
 

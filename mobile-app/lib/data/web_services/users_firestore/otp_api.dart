@@ -2,6 +2,17 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+/// How the server wants this number verified.
+enum OtpMode {
+  /// The server sent a code itself — WhatsApp, or a demo account's fixed code.
+  /// The app collects it and calls `verifyOtp`.
+  code,
+
+  /// Firebase Phone Auth sends the SMS from the device. The app runs
+  /// `verifyPhoneNumber`, then trades the result at `exchangePhoneSession`.
+  firebase,
+}
+
 /// Result of a server-side OTP call.
 ///
 /// Renamed from `OtpResult` to leave that name to `AuthCubit`'s enum, which is
@@ -9,6 +20,11 @@ import 'package:http/http.dart' as http;
 class OtpApiResult {
   final bool success;
   final String? errorCode;
+
+  /// Which route [OtpApi.requestOtp] chose. `null` on any other call, and on a
+  /// server old enough not to send one — which is read as [OtpMode.code], the
+  /// behaviour every build before the SMS channel had.
+  final OtpMode? mode;
 
   /// Firebase custom token minted by `verifyOtp` for the number just proven.
   ///
@@ -18,7 +34,7 @@ class OtpApiResult {
   /// resulting session itself, in the platform's own secure storage.
   final String? sessionToken;
 
-  OtpApiResult(this.success, [this.errorCode, this.sessionToken]);
+  OtpApiResult(this.success, [this.errorCode, this.sessionToken, this.mode]);
 
   /// Arabic copy for the toasts the login and OTP pages already show.
   String get message {
@@ -31,6 +47,14 @@ class OtpApiResult {
         return 'لقد تجاوزت الحد المسموح لطلب الكود اليوم';
       case 'send_failed':
         return 'تعذر إرسال الكود عبر واتساب، برجاء المحاولة لاحقا';
+      case 'sms_failed':
+        return 'تعذر إرسال الرسالة النصية، برجاء المحاولة أو اختيار واتساب';
+      case 'sms_quota':
+        return 'تم تجاوز عدد الرسائل المسموح بها، برجاء المحاولة لاحقا';
+      case 'invalid_token':
+      case 'not_phone_auth':
+      case 'mint_failed':
+        return 'تعذر إتمام تسجيل الدخول، برجاء المحاولة مرة أخرى';
       case 'expired':
         return 'انتهت صلاحية الكود، برجاء طلب كود جديد';
       case 'wrong_code':
@@ -69,7 +93,12 @@ class OtpApi {
         // `token` is absent on requestOtp and may be null on verifyOtp when
         // minting failed; both are read the same way and mean "no session".
         final Object? token = payload['token'];
-        return OtpApiResult(true, null, token is String && token.isNotEmpty ? token : null);
+        return OtpApiResult(
+          true,
+          null,
+          token is String && token.isNotEmpty ? token : null,
+          payload['mode'] == 'firebase' ? OtpMode.firebase : OtpMode.code,
+        );
       }
       return OtpApiResult(false, payload['error'] as String?);
     } catch (_) {
@@ -77,9 +106,24 @@ class OtpApi {
     }
   }
 
-  static Future<OtpApiResult> requestOtp(String phone) =>
-      _post('requestOtp', {'phone': phone});
+  /// Asks the server to start verification of [phone].
+  ///
+  /// [channel] is `sms` or `whatsapp`. The answer's [OtpApiResult.mode] says
+  /// what the app must do next, and it does not always follow the request: a
+  /// demo account asked for SMS still comes back [OtpMode.code], because there
+  /// is no handset behind those numbers to receive one.
+  static Future<OtpApiResult> requestOtp(String phone,
+          {String channel = 'sms'}) =>
+      _post('requestOtp', {'phone': phone, 'channel': channel});
 
   static Future<OtpApiResult> verifyOtp(String phone, String code) =>
       _post('verifyOtp', {'phone': phone, 'code': code});
+
+  /// Trades a Firebase phone-auth ID token for this app's phone-keyed session.
+  ///
+  /// See `exchangePhoneSession` in `functions/index.js` for why the Phone Auth
+  /// session cannot be used directly: its uid is a random string, and every
+  /// document, rule and chat id in this project is keyed by `+digits`.
+  static Future<OtpApiResult> exchangePhoneSession(String idToken) =>
+      _post('exchangePhoneSession', {'idToken': idToken});
 }
