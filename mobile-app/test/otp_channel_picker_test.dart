@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/ui/widgets/otp_channel_picker.dart';
@@ -35,7 +36,7 @@ void main() {
       )));
       await tester.pumpAndSettle();
 
-      expect(find.text('رسالة نصية'), findsOneWidget,
+      expect(find.textContaining('رسالة نصية'), findsOneWidget,
           reason: 'the login that needs no other app must be visible');
       expect(find.text('واتساب'), findsOneWidget);
     }
@@ -50,7 +51,7 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('رسالة نصية'));
+    await tester.tap(find.textContaining('رسالة نصية'));
     await tester.pumpAndSettle();
 
     expect(picked, 'sms',
@@ -83,7 +84,7 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    expect(find.text('رسالة نصية'), findsOneWidget);
+    expect(find.textContaining('رسالة نصية'), findsOneWidget);
     expect(find.text('واتساب'), findsOneWidget);
   });
 
@@ -97,9 +98,39 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('رسالة نصية'), warnIfMissed: false);
+    await tester.tap(find.textContaining('رسالة نصية'), warnIfMissed: false);
     await tester.pumpAndSettle();
 
     expect(picked, isNull);
+  });
+
+  testWidgets('the SMS escape hatch is text, and goes bold when chosen',
+      (WidgetTester tester) async {
+    // It is one small line rather than a tile of equal weight, by design. What
+    // must not drift is that it stays *readable text on this screen* — an icon,
+    // or a control that never shows it is armed, puts the app back in front of
+    // Guideline 4.2.3(i).
+    await tester.pumpWidget(_host(OtpChannelPicker(
+      channel: 'whatsapp',
+      onChanged: (_) {},
+    )));
+    await tester.pumpAndSettle();
+    final Text idle = tester.widget<Text>(find.textContaining('رسالة نصية'));
+    expect(idle.data, contains('رسالة نصية'));
+
+    await tester.pumpWidget(_host(OtpChannelPicker(
+      channel: 'sms',
+      onChanged: (_) {},
+    )));
+    await tester.pumpAndSettle();
+
+    // Read the weight actually painted, rather than a widget's declared style:
+    // the line inherits from an AnimatedDefaultTextStyle, so the Text itself
+    // carries none and asserting on it would pass while the screen showed
+    // something else.
+    final RenderParagraph painted =
+        tester.renderObject<RenderParagraph>(find.textContaining('رسالة نصية'));
+    expect(painted.text.style?.fontWeight, FontWeight.bold,
+        reason: 'the chosen channel has to look chosen');
   });
 }

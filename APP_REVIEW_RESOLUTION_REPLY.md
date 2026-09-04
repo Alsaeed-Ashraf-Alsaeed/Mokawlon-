@@ -26,11 +26,11 @@ Both claims below are code in this build, not intentions.
 
 ## Verify before sending
 
-- [ ] **The channel picker is visible under the phone field**, with رسالة نصية
-      shown beside واتساب at equal weight. واتساب is preselected by choice, so
-      the SMS option carries the whole 4.2.3(i) answer on its own: if it is
-      ever hidden behind a menu, moved off this screen, or made less
-      discoverable, the app is back exactly where it was rejected.
+- [ ] **"أو عبر رسالة نصية" is legible under the واتساب tile**, and tapping it
+      turns it bold and clears the tick on واتساب. That one line is the whole
+      of the 4.2.3(i) answer: واتساب is preselected, so if the line is ever
+      hidden behind a menu, moved off this screen, or made less discoverable,
+      the app is back exactly where it was rejected.
 - [x] ~~**A real SMS actually arrives.**~~ Verified end to end on a handset on
       4 September 2026: the code arrives and the login completes.
 - [ ] **مراسلة opens a conversation** from a contractor profile and from a
@@ -58,7 +58,7 @@ Thank you for the review. Both issues are fixed in this build, and in both cases
 
 You were right: the verification code had exactly one route, and it went through WhatsApp. A user without WhatsApp could not sign in at all.
 
-The code can now be sent by SMS. Directly under the phone field, on the sign-in screen and on both sign-up screens, a picker headed "طريقة استلام كود التحقق" offers two channels side by side: واتساب and رسالة نصية (SMS). Choosing رسالة نصية delivers the code as an ordinary text message, so the app can be signed into with nothing else installed.
+The code can now be sent by SMS. Directly under the phone field, on the sign-in screen and on both sign-up screens, a section headed "طريقة استلام كود التحقق" shows واتساب selected with the line "أو عبر رسالة نصية" immediately beneath it. Tapping that line switches the code to an ordinary text message, so the app can be signed into with nothing else installed.
 
 The SMS is sent through Firebase Phone Auth, delivered by the platform itself with no third-party app involved. WhatsApp remains preselected because it is what users in this market overwhelmingly use, but it is now one of two visible, equally prominent choices rather than the only route. Both are fully functional in this build.
 

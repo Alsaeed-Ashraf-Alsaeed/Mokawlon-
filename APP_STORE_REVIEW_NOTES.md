@@ -32,7 +32,7 @@ The long-form rationale that used to live here is in
 ```
 Mokawlon is an Arabic (RTL) two-sided construction marketplace for Saudi Arabia: customers post building projects, contractors answer with priced quotes, and the two chat and see the job through in the app. Browsing needs no account; posting, quoting and messaging need sign-in. None of this exists on a website of ours.
 
-LOGIN NEEDS NO OTHER APP (4.2.3(i)). Under the phone field, "طريقة استلام كود التحقق" offers two channels side by side: واتساب and رسالة نصية (SMS). Tap رسالة نصية and the code arrives as an ordinary text message — nothing needs installing to sign in. WhatsApp is preselected because it is what this market uses; it is a choice, not a requirement.
+LOGIN NEEDS NO OTHER APP (4.2.3(i)). Under the phone field, "طريقة استلام كود التحقق" shows واتساب selected, and directly beneath it the line "أو عبر رسالة نصية". Tap that line and the code arrives as an ordinary text message — nothing needs installing to sign in. WhatsApp leads because it is what this market uses; it is a choice, not a requirement.
 
 DEMO ACCOUNTS. Both accounts below accept a FIXED, reusable code on either channel. No message is sent and none needs to arrive.
 

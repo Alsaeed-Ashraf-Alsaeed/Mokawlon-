@@ -4,7 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 
-/// Chooses how the verification code arrives.
+/// Chooses how the verification code arrives: واتساب, or a text message.
 ///
 /// ## Why the app has two of these at all
 ///
@@ -13,17 +13,24 @@ import '../../styles/my_style.dart';
 /// had exactly one route, and it went through somebody else's app. A login that
 /// cannot be completed without installing a second app is not a login.
 ///
-/// واتساب is preselected — it is what this market uses, and the gateway behind
-/// it is cheaper per message than Firebase Phone Auth. What answers the
-/// rejection is that رسالة نصية sits beside it, always visible and one tap
-/// away, and needs nothing installed. The guideline requires that a login
-/// exists which depends on no other app; it does not require that one to be
-/// selected first.
+/// ## Why WhatsApp leads and SMS is a line of text
 ///
-/// Both options are therefore equally prominent by design. Do not collapse
-/// this into a link, a menu item, or anything a reviewer has to go looking
-/// for: the moment SMS stops being visible on the screen that asks for a
-/// number, the app is back where it was rejected.
+/// WhatsApp is what this market uses and its gateway costs less per message, so
+/// it is the tile, preselected. SMS is the escape hatch, and it is written as
+/// one tappable line underneath rather than a second tile of equal weight.
+///
+/// The line is the whole of the app's answer to that rejection, which makes it
+/// load-bearing in a way its size does not suggest. Two properties have to
+/// hold, and both are pinned by `otp_channel_picker_test.dart`:
+///
+///   * it is **on this screen**, not behind a menu, an overflow, a "more
+///     options" disclosure or a second step. The moment a reviewer has to go
+///     looking for it, the app is back where it was rejected;
+///   * it is **legible** — real text saying رسالة نصية, not an icon, and not
+///     grey-on-white at eight points.
+///
+/// Selecting it flips the styling both ways: the line goes bold and green, and
+/// the WhatsApp tile drops its tick, so which one is armed is never ambiguous.
 class OtpChannelPicker extends StatelessWidget {
   const OtpChannelPicker({
     Key? key,
@@ -36,6 +43,8 @@ class OtpChannelPicker extends StatelessWidget {
   final String channel;
   final ValueChanged<String> onChanged;
   final bool enabled;
+
+  bool get _smsSelected => channel == 'sms';
 
   @override
   Widget build(BuildContext context) {
@@ -54,44 +63,25 @@ class OtpChannelPicker extends StatelessWidget {
             ),
           ),
         ),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: _option(
-                value: 'whatsapp',
-                label: 'واتساب',
-                icon: Icons.chat_bubble_outline,
-              ),
-            ),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: _option(
-                value: 'sms',
-                label: 'رسالة نصية',
-                icon: Icons.sms_outlined,
-              ),
-            ),
-          ],
-        ),
+        _whatsAppTile(),
+        SizedBox(height: 6.h),
+        _smsLine(),
       ],
     );
   }
 
-  Widget _option({
-    required String value,
-    required String label,
-    required IconData icon,
-  }) {
-    final bool selected = channel == value;
+  Widget _whatsAppTile() {
+    final bool selected = !_smsSelected;
     return Semantics(
       selected: selected,
       button: true,
       child: InkWell(
-        onTap: enabled ? () => onChanged(value) : null,
+        onTap: enabled ? () => onChanged('whatsapp') : null,
         borderRadius: BorderRadius.circular(12.r),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          height: 48.h,
+          height: 50.h,
+          padding: EdgeInsets.symmetric(horizontal: 14.w),
           decoration: BoxDecoration(
             color: selected
                 ? MyStyles.c2.withValues(alpha: 0.10)
@@ -103,23 +93,61 @@ class OtpChannelPicker extends StatelessWidget {
             borderRadius: BorderRadius.circular(12.r),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
               Icon(
-                icon,
-                size: 18.r,
+                selected
+                    ? Icons.check_circle
+                    : Icons.radio_button_unchecked,
+                size: 20.r,
                 color: selected ? MyStyles.c2 : AppTheme.textSecondary,
               ),
-              SizedBox(width: 8.w),
+              const Spacer(),
               Text(
-                label,
+                'واتساب',
                 style: TextStyle(
-                  fontSize: 14.r,
+                  fontSize: 15.r,
                   color: selected ? MyStyles.c2 : AppTheme.textSecondary,
                   fontWeight: selected ? FontWeight.bold : FontWeight.w500,
                 ),
               ),
+              SizedBox(width: 8.w),
+              Icon(
+                Icons.chat_bubble_outline,
+                size: 18.r,
+                color: selected ? MyStyles.c2 : AppTheme.textSecondary,
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The one line that answers Guideline 4.2.3(i). See the class doc.
+  ///
+  /// A full-width tap target rather than the width of the glyphs: it is small
+  /// on purpose, and a small control that is also hard to hit is just a wall
+  /// with an explanation next to it.
+  Widget _smsLine() {
+    return Semantics(
+      selected: _smsSelected,
+      button: true,
+      child: InkWell(
+        onTap: enabled ? () => onChanged('sms') : null,
+        borderRadius: BorderRadius.circular(8.r),
+        child: Container(
+          height: 38.h,
+          alignment: Alignment.center,
+          child: AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 150),
+            style: TextStyle(
+              fontSize: 13.r,
+              color: _smsSelected ? MyStyles.c2 : AppTheme.textSecondary,
+              fontWeight: _smsSelected ? FontWeight.bold : FontWeight.w500,
+              decoration:
+                  _smsSelected ? TextDecoration.none : TextDecoration.underline,
+            ),
+            child: const Text('أو عبر رسالة نصية'),
           ),
         ),
       ),
