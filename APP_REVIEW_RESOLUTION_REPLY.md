@@ -34,11 +34,19 @@ Both claims below are code in this build, not intentions.
       handset with a real number before submitting. If it does not arrive, the
       cause is almost always the APNs key still missing from Firebase, or Phone
       Auth not enabled under Authentication → Sign-in method.
-- [ ] **مراسلة opens a conversation** from a contractor profile, a product and
-      a property.
+- [ ] **مراسلة opens a conversation** from a contractor profile and from a
+      product listing. Do not test it on a property: `properties` is empty in
+      production, so that section shows its empty state and proves nothing.
 - [ ] Demo sign-in still works on both channels — verified against production
       on 4 September 2026: a demo number asked for SMS answers `mode: "code"`,
       never `firebase`, so the fixed code keeps working.
+- [ ] **Put something in the demo customer account.** It holds no projects, no
+      quotes and no conversations, so a reviewer signing into it meets one
+      empty screen after another — which is what "limited functionality" looks
+      like from the outside, whatever this reply says. Ten minutes in the app
+      posting a request, quoting it from the contractor account and exchanging
+      two chat messages removes the whole risk. Nothing in the code can
+      substitute for it.
 
 ---
 
@@ -61,7 +69,7 @@ We looked at what you would actually have been able to do on the device you revi
 
 Every screen that contacts anyone — a contractor's profile, a product listing, a property listing — pinned exactly two buttons: a tel: link and a WhatsApp link. You reviewed on an iPad Air. An iPad places no calls, and WhatsApp was not installed, so both buttons on all of those screens did nothing whatsoever. The app's own messaging existed but was reachable only after accepting a quote, so you would not have seen it. "Only offer services via phone and WhatsApp" is a fair description of that.
 
-In this build, مراسلة (Message) is the primary action on every one of those screens and opens the app's own conversation: real-time messages, photo attachments, unread counts and push notifications, all inside the app. Call and WhatsApp remain as small secondary buttons for users who prefer them. Nothing requires leaving the app to reach anybody, and this works on iPad exactly as it does on iPhone.
+In this build, مراسلة (Message) is the primary action on every one of those screens and opens the app's own conversation: real-time messages, photo attachments and unread counts, all inside the app. Call and WhatsApp remain as small secondary buttons for users who prefer them. Nothing requires leaving the app to reach anybody, and this works on iPad exactly as it does on iPhone.
 
 3. WHAT YOU CAN VERIFY, WITH NO ACCOUNT
 
@@ -77,7 +85,7 @@ Tap الدخول كزائر (Continue as guest) on the first screen:
   CUSTOMER    +20 (Egypt) 1555767012
   CONTRACTOR  +20 (Egypt) 1555767011
 
-Both accept the fixed code on either channel, so no message needs to arrive. As the customer, publish a project request with trades, city, budget and site photographs. As the contractor, open it and send a priced quote with a delivery estimate. Back on the customer account the quote arrives with a push notification: compare quotes side by side, accept one, message that contractor in the app, and after the job leave a multi-criteria review that changes their rating in the directory.
+Both accept the fixed code on either channel, so no message needs to arrive. As the customer, publish a project request with trades, city, budget and site photographs. As the contractor, open it and send a priced quote with a delivery estimate. Back on the customer account the quote lands in the inbox: compare quotes side by side, accept one, message that contractor in the app, and after the job leave a multi-criteria review that changes their rating in the directory.
 
 None of this exists on a website of ours. There is no site where a customer can post a project, no site where a contractor can price one, and no site where the two can message each other.
 

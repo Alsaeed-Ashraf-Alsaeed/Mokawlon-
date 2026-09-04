@@ -56,11 +56,9 @@ CONTACT HAPPENS IN THE APP (4.2.2). مراسلة on any contractor profile, prod
 THE CORE LOOP, with the two accounts used against each other:
   * as CUSTOMER, publish a project request — trades, city, budget, site photos;
   * as CONTRACTOR, open it and send a priced quote with a delivery estimate;
-  * back on the customer account the quote arrives with a push notification; compare quotes side by side and accept one;
+  * back on the customer account the quote lands in the inbox; compare quotes side by side and accept one;
   * chat with photos; once the job is done the customer leaves a multi-criteria review that changes the contractor's rating.
 Also behind sign-in: listing materials for sale, publishing portfolio work, sending an idea book as a project request, and identity verification approved in-app by a moderator.
-
-PROPERTY LISTINGS (قسم العقارات): signed-in users publish listings (45 types), each reviewed by a moderator BEFORE it is public. Saudi law requires a REGA licence number per listing; demo accounts may enter any test value (e.g. 7200012345) — a human moderator checks it. Approve/reject from الإدارة → العقارات; rejection reasons reach the author.
 
 MODERATION (Guideline 1.2):
   * Obscene text is refused at the point of posting in every public field and in chat.
