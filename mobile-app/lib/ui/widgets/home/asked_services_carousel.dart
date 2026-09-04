@@ -17,14 +17,23 @@ class AskedServicesCarousel extends StatelessWidget {
   /// Optional call to action shown when nothing has been published yet.
   final VoidCallback? onCreateRequest;
 
-  // Sized to the card's own content — header, three lines of description,
-  // a chip row, the footer — rather than to the tallest one that could exist.
-  // The footer is pinned to the bottom of the card now, so a short request no
-  // longer floats its divider halfway up an oversized box.
-  /// Sized to the compact card's own content — header row, three lines of
-  /// description, footer — with the slack taken out. Was 176.h, which left a
-  /// visible band of nothing under the footer rule on a small phone.
-  static double get _cardHeight => 150.h;
+  /// Tall enough for the card that has everything on it.
+  ///
+  /// The carousel gives every card the same height, so this has to clear the
+  /// *fullest* one: header row, three lines of description, the chip row, the
+  /// divider and the footer. 150.h cleared only the cards without a chip row,
+  /// and the difference is not hypothetical — a request carrying a budget or
+  /// photographs grows that row, and the home screen answered with
+  /// "BOTTOM OVERFLOWED BY 28 PIXELS" across the card.
+  ///
+  /// It stayed hidden because the requests already in the database predate
+  /// budgets and site photos, so none of them grew the row. The first request
+  /// posted with both — through the ordinary flow, nothing unusual about it —
+  /// broke the home screen for everybody.
+  ///
+  /// Nothing is wasted on a short card: the description is `Expanded`, so it
+  /// takes the slack, and the footer stays pinned to the bottom.
+  static double get _cardHeight => 190.h;
 
   @override
   Widget build(BuildContext context) {
