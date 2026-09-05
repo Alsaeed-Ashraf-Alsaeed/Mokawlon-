@@ -28,17 +28,13 @@ const MODERATOR = '+966559020008';
 const CONTRACTOR = '+966500000001';
 const REPORTER = '+966500000002';
 
-// One rules file per PROCESS: two `initializeTestEnvironment`s in one process
-// trip "Firestore has already been started" inside the compat SDK, so the npm
-// script runs this file twice with ADMIN_RULES set to each variant.
-const VARIANT = process.env.ADMIN_RULES === 'next' ? 'next' : 'deployed';
-// `firestore.rules` is the strict ruleset (what `.next` became when it was
-// promoted); `firestore.rules.previous` is the permissive one it replaced, kept
-// as the rollback artifact. Testing both keeps the triage screen honest for as
-// long as a rollback is still on the table.
-const RULES_FILE = VARIANT === 'next'
-  ? '../firestore.rules'
-  : '../firestore.rules.previous';
+// One ruleset: `firestore.rules`, the deployed one. This file used to run
+// twice, once against `firestore.rules.previous` — the permissive ruleset that
+// predated sign-in, kept as a rollback artifact. That artifact is gone: the
+// version gate retired every build that could run under it, and a tracked
+// copy of a permissive ruleset was one deploy typo from being live.
+const VARIANT = 'deployed';
+const RULES_FILE = '../firestore.rules';
 
 const report = {
   reporterPhone: REPORTER,

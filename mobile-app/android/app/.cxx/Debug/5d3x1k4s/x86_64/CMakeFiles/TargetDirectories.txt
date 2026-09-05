@@ -1,2 +1,0 @@
-/Users/elsaidbedir/StudioProjects/Mokawlon-/android/app/.cxx/Debug/5d3x1k4s/x86_64/CMakeFiles/edit_cache.dir
-/Users/elsaidbedir/StudioProjects/Mokawlon-/android/app/.cxx/Debug/5d3x1k4s/x86_64/CMakeFiles/rebuild_cache.dir

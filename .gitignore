@@ -2,8 +2,14 @@
 *.class
 *.log
 *.pyc
+__pycache__/
 *.swp
 .DS_Store
+
+# Not part of this project: a copy of the Homebrew installer that was checked
+# in by accident, and the Android NDK/CMake build output that Gradle regenerates.
+/install.sh
+/mobile-app/android/app/.cxx/
 .atom/
 .build/
 .buildlog/

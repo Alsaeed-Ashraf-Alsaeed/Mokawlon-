@@ -39,13 +39,21 @@ project, which notifies up to 25 real contractors. It uses the Admin SDK
 trigger's logic, not the rules, which have their own suites.
 
 
-`rules.test.js` covers the shape and access rules; `counters-and-paths.test.js`
-covers the counter transform and the collections the first suite does not reach.
+`npm test` (what `test:emulator` wraps) runs every suite that loads the
+deployed `firestore.rules`: `auth-rules`, `chat-privacy`, `reviews`,
+`properties`, `sponsored-ads`, `sponsored-ads-live` and `city-vocabulary`.
+`npm run test:all` chains that with the storage, admin-triage, functions and
+pure-logic scripts — one command for the whole set.
 
-They run **serially** (`--test-concurrency=1`). Both talk to one emulator
+They run **serially** (`--test-concurrency=1`). They talk to one emulator
 project and each clears it between tests, so running them in parallel lets one
 wipe the other's fixtures mid-assertion — which showed up as a different test
 "failing" on every run.
+
+The three suites that tested the retired permissive ruleset
+(`firestore.rules.previous`) were deleted with it: a tracked copy of a ruleset
+with no session checks was one deploy typo from being live, and nothing that
+could run under it is still installed.
 
 ## What is covered
 
