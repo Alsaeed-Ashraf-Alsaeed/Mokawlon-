@@ -20,6 +20,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
 import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
+import { cachedListing } from "./cached";
 
 const KNOWN_TRADES = new Set(TRADES.map((t) => t.label));
 
@@ -49,16 +50,64 @@ const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
  */
 const TTL_MS = 3_600_000;
 
+/**
+ * Hard ceiling on the sweep. `select()` trims the payload, not the bill —
+ * Firestore charges one read per document matched — and this was the only
+ * unbounded query in the data layer. 5,000 is twice today's directory.
+ */
+const MAX_SCAN = 5000;
+
 let cached: { at: number; value: GeoIndex } | null = null;
+
+/**
+ * Two cache layers, and both are needed.
+ *
+ * The module-level `cached` above is per Node process: on Vercel that is per
+ * lambda instance, thrown away on scale-to-zero, and never shared — so every
+ * cold instance rendering any of ~1,600 ISR pages paid the full sweep. The
+ * `unstable_cache` layer is the one shared across instances, keyed on nothing
+ * because the index takes no input. The in-process copy stays as the fast
+ * path in front of it.
+ *
+ * An empty index is returned but never cached by either layer: it means the
+ * query came back with nothing — a transient failure, or credentials that were
+ * not ready — and pinning that for an hour would 404 every city page until the
+ * window passed. The thrown sentinel is what keeps `unstable_cache` from
+ * storing it; the caller turns it back into an empty result.
+ */
+class EmptyIndex extends Error {}
+
+const sharedGeoIndex = cachedListing<Record<string, never>, GeoIndex>(
+  "geoIndex",
+  async () => {
+    const value = await buildGeoIndex();
+    if (value.cities.length === 0) throw new EmptyIndex();
+    return value;
+  },
+  TTL_MS / 1000,
+);
 
 export async function geoIndex(): Promise<GeoIndex> {
   if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
   if (!configured()) return { cities: [], pairs: [] };
 
+  let value: GeoIndex;
+  try {
+    value = await sharedGeoIndex();
+  } catch (err) {
+    if (err instanceof EmptyIndex) return { cities: [], pairs: [] };
+    throw err;
+  }
+  cached = { at: Date.now(), value };
+  return value;
+}
+
+async function buildGeoIndex(): Promise<GeoIndex> {
   const snap = await adminDb()
     .collection("users")
     .where("wasCustomer", "==", false)
     .select("services", "location")
+    .limit(MAX_SCAN)
     .get();
 
   const cityCount = new Map<string, number>();
@@ -107,11 +156,6 @@ export async function geoIndex(): Promise<GeoIndex> {
       .sort((a, b) => b.count - a.count),
   };
 
-  // An empty result is never cached. It means the query came back with nothing
-  // — a transient Firestore failure, or credentials that were not ready — and
-  // pinning that for an hour would 404 every city page on this instance until
-  // it recycled, for a fault that has already passed.
-  if (value.cities.length > 0) cached = { at: Date.now(), value };
   return value;
 }
 

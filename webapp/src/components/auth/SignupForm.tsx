@@ -93,13 +93,13 @@ export function SignupForm() {
     setBusy(true);
     setError(null);
     try {
-      // Checked before sending a code, so an existing user is told to sign in
-      // rather than being walked through a signup that cannot complete.
-      const existing = await getDoc(doc(db, "users", phone));
-      if (existing.exists()) {
-        setError("هذا الرقم مستخدم مسبقاً");
-        return;
-      }
+      // NOT checked here, deliberately. The existence check used to run before
+      // the code was sent, which made this form a public oracle: type any
+      // number, signed out, and learn whether that person has an account —
+      // including customers, who appear in no directory. It runs after the
+      // code is verified instead (`finish`), where only the number's owner
+      // can ask. The cost is one WhatsApp code sent to somebody who already
+      // has an account; `requestOtp` meters that per number and per address.
       const result = await requestOtp(phone);
       if (!result.success) {
         setError(result.message);
@@ -131,6 +131,14 @@ export function SignupForm() {
       // isOwner(phone)` means an unauthenticated create is refused.
       if (!(await signIn(result.token, phone))) {
         setError("تعذر إنشاء الجلسة، برجاء المحاولة مرة أخرى");
+        return;
+      }
+
+      // The number is proven: now it is the owner asking, and the answer is
+      // theirs to have. An existing account is signed in, not overwritten.
+      const existing = await getDoc(doc(db, "users", phone));
+      if (existing.exists()) {
+        router.replace("/me/profile");
         return;
       }
 

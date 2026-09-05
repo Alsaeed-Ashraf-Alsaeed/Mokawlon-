@@ -6,7 +6,6 @@ import { allOpenRequestDates } from "@/lib/data/requests";
 import { allApprovedPropertyKeys } from "@/lib/data/properties";
 import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
-import { galleryPhotos } from "@/lib/data/ideas";
 import { TRADES } from "@/lib/generated/services";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
@@ -122,19 +121,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  // The idea photos. They were indexable and reachable from /ideas but absent
-  // here, so the only route in was a crawl of the gallery — and the gallery
-  // shows a bounded window, so anything past it was unreachable.
-  let ideas: MetadataRoute.Sitemap = [];
-  try {
-    ideas = (await galleryPhotos(400, 900)).map((photo) => ({
-      url: `${SITE}/ideas/${photo.id}`,
-      changeFrequency: "monthly" as const,
-      priority: 0.6,
-    }));
-  } catch (err) {
-    console.error("sitemap: idea photos failed", err);
-  }
+  // The idea photos are deliberately NOT listed. A photo has no document of
+  // its own — `/ideas/{id}` finds it by sweeping 900 contractor documents —
+  // and listing 400 of them here invited a crawler to trigger that sweep 400
+  // times an hour. They stay reachable from `/ideas` and from each
+  // contractor's profile; a sitemap entry returns when there is a photo index
+  // to serve them from.
 
   return [
     ...staticRoutes,
@@ -144,6 +136,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...requests,
     ...goods,
     ...trades,
-    ...ideas,
   ];
 }

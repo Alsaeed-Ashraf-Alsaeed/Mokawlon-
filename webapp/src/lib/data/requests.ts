@@ -242,10 +242,14 @@ export async function getRequestByDate(
  */
 export async function allOpenRequestDates(max = 2000): Promise<string[]> {
   if (!configured()) return [];
+  // Projected to the three fields `requestIsOpen` reads. The full document
+  // carries `serviceDetails` (up to 4,000 chars) and two image lists, and
+  // this runs over 2,000 of them every hour for a list of URLs.
   const snap = await adminDb()
     .collectionGroup("askedServices")
     .orderBy("date", "desc")
     .limit(max)
+    .select("date", "isOpen", "status")
     .get();
   return snap.docs
     .map((d) =>

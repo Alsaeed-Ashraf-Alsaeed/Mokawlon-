@@ -1,43 +1,32 @@
 "use client";
 
-import { useEffect } from "react";
-import { doc, increment, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { useSession } from "@/lib/auth/useSession";
+import dynamic from "next/dynamic";
+import { useUidCookie } from "@/lib/auth/uidCookie";
 
 /**
- * Counts this open of a listing, the way the app counts one — signed-in
- * viewers only (the rule is `counterMovesForward('views')` for a session,
- * and an Admin write would count every crawler), deduped per tab, and the
- * owner's own opens do not count.
+ * The gate in front of `BumpPropertyViewsLive`.
+ *
+ * The counter only moves for a signed-in viewer, and the Live half imports
+ * `firebase/firestore` + `firebase/auth` to move it. Importing that statically
+ * put the 668 KB Firebase SDK on the critical path of every listing page —
+ * the most crawled, most shared pages on the site — for visitors who are
+ * signed out and for whom it early-returned anyway. The cookie says whether
+ * there is a session worth loading the SDK for; the Live half still confirms
+ * it with Firebase Auth before writing.
  */
-export function BumpPropertyViews({
-  propertyId,
-  ownerPhone,
-}: {
+const Live = dynamic(
+  () => import("./BumpPropertyViewsLive").then((m) => m.BumpPropertyViewsLive),
+  { ssr: false },
+);
+
+export function BumpPropertyViews(props: {
   propertyId: string;
   ownerPhone: string;
 }) {
-  const { phone } = useSession();
-
-  useEffect(() => {
-    if (!phone || !propertyId) return;
-    if (phone.replace(/\D/g, "") === ownerPhone.replace(/\D/g, "")) return;
-    const key = `propertyViewed:${propertyId}`;
-    try {
-      if (sessionStorage.getItem(key)) return;
-      sessionStorage.setItem(key, "1");
-    } catch {
-      // Private windows throw; double-counting one visit is the lesser wrong.
-    }
-    setDoc(
-      doc(db, "properties", propertyId),
-      { views: increment(1) },
-      { merge: true },
-    ).catch(() => {
-      // A lost view is not worth an error surface.
-    });
-  }, [phone, propertyId, ownerPhone]);
-
-  return null;
+  const uid = useUidCookie();
+  if (!uid) return null;
+  // The owner's own opens do not count — decided here so the SDK is not even
+  // fetched for them.
+  if (uid.replace(/\D/g, "") === props.ownerPhone.replace(/\D/g, "")) return null;
+  return <Live {...props} />;
 }

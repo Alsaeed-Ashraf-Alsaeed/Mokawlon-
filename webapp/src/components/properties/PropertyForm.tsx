@@ -165,7 +165,11 @@ export function PropertyForm({
         return "رقم ترخيص الإعلان العقاري مطلوب نظامًا — أصدره مجانًا من منصة الهيئة العامة للعقار ثم أدخله هنا";
       }
       if (!adLicenseExpiry) return "حدد تاريخ انتهاء ترخيص الإعلان";
-      if (new Date(adLicenseExpiry).getTime() <= Date.now()) {
+      // Noon-anchored, as the write below is. A bare `YYYY-MM-DD` parses as
+      // UTC midnight, which for a Riyadh user (UTC+3) is 3 a.m. their time —
+      // so a licence expiring today was refused as expired for the first
+      // three hours of that day.
+      if (new Date(`${adLicenseExpiry}T12:00:00`).getTime() <= Date.now()) {
         return "ترخيص الإعلان منتهي الصلاحية — أصدر ترخيصًا جديدًا";
       }
     }
@@ -183,6 +187,10 @@ export function PropertyForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // `disabled={busy}` on the button is set by a state update that has not
+    // landed when a fast double-tap's second event fires; two submits here
+    // create two listings under two ids, both in the review queue.
+    if (busy) return;
     const problem = validate();
     if (problem) {
       setError(problem);

@@ -12,10 +12,29 @@ const nextConfig: NextConfig = {
     // Cloud Storage bucket. Both hosts are needed: the v0 REST endpoint is what
     // `getDownloadURL` returns, and the `.firebasestorage.app` host is what
     // newer buckets serve from.
+    //
+    // Each pattern names OUR bucket in its path. `storage.googleapis.com`
+    // fronts every public GCS bucket on the internet, so a host-only pattern
+    // made `/_next/image?url=…` an open image-optimisation proxy: anyone could
+    // point it at any bucket's 50 MB object and bill this project's optimizer
+    // quota for the resize. `safeImageUrl` guards what the pages render; this
+    // guards the endpoint itself.
     remotePatterns: [
-      { protocol: "https", hostname: "firebasestorage.googleapis.com" },
-      { protocol: "https", hostname: "*.firebasestorage.app" },
-      { protocol: "https", hostname: "storage.googleapis.com" },
+      {
+        protocol: "https",
+        hostname: "firebasestorage.googleapis.com",
+        pathname: "/v0/b/mokawlon-2c4da.appspot.com/o/**",
+      },
+      {
+        protocol: "https",
+        hostname: "mokawlon-2c4da.firebasestorage.app",
+        pathname: "/**",
+      },
+      {
+        protocol: "https",
+        hostname: "storage.googleapis.com",
+        pathname: "/mokawlon-2c4da.appspot.com/**",
+      },
     ],
   },
 
@@ -30,7 +49,14 @@ const nextConfig: NextConfig = {
      * anything added later that forgets to.
      *
      * `'unsafe-inline'` on style-src is unavoidable while React ships inline
-     * styles. It is deliberately NOT granted to script-src.
+     * styles. It is ALSO on script-src, below, because Next's bootstrap and
+     * the JSON-LD blocks are inline and this file has no per-request nonce —
+     * so, honestly: as a script-injection backstop this policy does nothing
+     * today. What it still does is pin `img-src`, `connect-src`, `frame-src`
+     * and `object-src`, which is where the attacker-controlled URLs go. A
+     * nonce-based `script-src` needs `proxy.ts` to mint one per request and
+     * every inline `<script>` to carry it; that is the next step, not this
+     * comment's job to pretend is done.
      */
     const csp = [
       "default-src 'self'",

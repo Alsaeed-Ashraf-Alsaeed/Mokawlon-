@@ -6,12 +6,13 @@ rules_version = '2';
 //
 // The bucket is split into two kinds of object with genuinely different
 // exposure: public photos under `images/`, and verification papers under
-// `verificationDocs/`. Uploads are accepted from any caller — the site's
-// request-a-quote form attaches photos before the visitor has a session —
-// and are bounded by size and content type instead. Deletes are refused to
-// every client: nothing in either front end deletes a storage object, and an
-// open delete would let anyone, signed out, empty every profile photo and
-// every listing in the product in one scripted pass.
+// `verificationDocs/`. Uploads need a session — every uploader in both front
+// ends is signed in, and the one that was not (the site's request-a-quote
+// form) now stages its photos locally and uploads after the code is verified
+// — and are bounded by size and content type. Deletes are refused to every
+// client: nothing in either front end deletes a storage object, and an open
+// delete would let anyone, signed out, empty every profile photo and every
+// listing in the product in one scripted pass.
 //
 // Deploy with:
 //   firebase deploy --only storage --project mokawlon-2c4da
@@ -26,15 +27,17 @@ service firebase.storage {
     // shots. Public read is the point of them — they are rendered to browsers
     // and guests who have no identity at all.
     //
-    // Writes are bounded by size and content type, so a junk upload is cheap
-    // to absorb. `write` used to be granted with `request.resource == null`
-    // as an alternative — which is the DELETE case, and made every object
-    // here deletable by anyone. Create and update carry the shape check;
-    // delete is denied outright, and nothing on a client ever needed it.
+    // Writes need a session and are bounded by size and content type, so a
+    // junk upload has a name on it and is cheap to absorb. `write` used to be
+    // granted with `request.resource == null` as an alternative — which is the
+    // DELETE case, and made every object here deletable by anyone. Create and
+    // update carry the shape check; delete is denied outright, and nothing on
+    // a client ever needed it.
     match /images/{objectId} {
       allow read: if true;
 
-      allow create, update: if request.resource.size < 8 * 1024 * 1024
+      allow create, update: if request.auth != null
+                            && request.resource.size < 8 * 1024 * 1024
                             && request.resource.contentType.matches('image/.*');
 
       allow delete: if false;
@@ -64,10 +67,12 @@ service firebase.storage {
       allow read: if request.auth != null
                   && request.auth.uid in ['+966559020008', '+966539783865'];
 
-      // Same split as `images/`: a contractor may upload their certificate,
-      // nobody may delete one from a client. `deleteAccount` removes them
-      // through the Admin SDK when the account goes.
-      allow create, update: if request.resource.size < 8 * 1024 * 1024
+      // Same split as `images/`, one step tighter: only the contractor whose
+      // phone names the folder may upload into it. Nobody may delete one from
+      // a client; `deleteAccount` removes them through the Admin SDK.
+      allow create, update: if request.auth != null
+                            && request.auth.uid == contractorPhone
+                            && request.resource.size < 8 * 1024 * 1024
                             && request.resource.contentType.matches('image/.*');
 
       allow delete: if false;

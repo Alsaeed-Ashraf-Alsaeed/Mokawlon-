@@ -31,7 +31,10 @@ const PNG = new Uint8Array([
 const IMAGE = { contentType: 'image/png' };
 
 let testEnv;
+/** A guest's view of the bucket. */
 let storage;
+/** The bucket as `PHONE`, signed in — what every uploader in the product is. */
+let mine;
 
 before(async () => {
   testEnv = await initializeTestEnvironment({
@@ -44,6 +47,7 @@ before(async () => {
     },
   });
   storage = testEnv.unauthenticatedContext().storage();
+  mine = testEnv.authenticatedContext(PHONE).storage();
 });
 
 after(async () => { if (testEnv) await testEnv.cleanup(); });
@@ -55,9 +59,16 @@ async function seed(objectPath) {
 }
 
 describe('public images', () => {
-  test('a profile or goods photo can be uploaded', async () => {
+  test('a signed-in user can upload a profile or goods photo', async () => {
     await assertSucceeds(
-      uploadBytes(ref(storage, 'images/abc.png'), PNG, IMAGE));
+      uploadBytes(ref(mine, 'images/abc.png'), PNG, IMAGE));
+  });
+
+  test('a guest cannot upload', async () => {
+    // The quote form stages its photos and uploads after the code is
+    // verified, so nothing legitimate writes here without a session.
+    await assertFails(
+      uploadBytes(ref(storage, 'images/anon.png'), PNG, IMAGE));
   });
 
   test('and read by anyone, including a guest', async () => {
@@ -74,13 +85,13 @@ describe('public images', () => {
 
   test('a non-image upload is refused', async () => {
     await assertFails(uploadBytes(
-      ref(storage, 'images/evil.html'), PNG, { contentType: 'text/html' }));
+      ref(mine, 'images/evil.html'), PNG, { contentType: 'text/html' }));
   });
 
   test('an oversized upload is refused', async () => {
     const big = new Uint8Array(9 * 1024 * 1024);
     await assertFails(
-      uploadBytes(ref(storage, 'images/big.png'), big, IMAGE));
+      uploadBytes(ref(mine, 'images/big.png'), big, IMAGE));
   });
 
   test('THE ONE THAT MATTERS: nobody can delete a photo from a client', async () => {
@@ -97,7 +108,13 @@ describe('verification documents', () => {
   const docPath = `verificationDocs/${PHONE}/cr.png`;
 
   test('a contractor can upload their certificate', async () => {
-    await assertSucceeds(uploadBytes(ref(storage, docPath), PNG, IMAGE));
+    await assertSucceeds(uploadBytes(ref(mine, docPath), PNG, IMAGE));
+  });
+
+  test('nobody else can upload into a contractor\'s folder', async () => {
+    await assertFails(uploadBytes(ref(storage, docPath), PNG, IMAGE));
+    const other = testEnv.authenticatedContext('+966500000002').storage();
+    await assertFails(uploadBytes(ref(other, docPath), PNG, IMAGE));
   });
 
   test('THE ONE THAT MATTERS: nobody can read one back', async () => {
@@ -122,7 +139,7 @@ describe('verification documents', () => {
 
   test('a non-image is refused here too', async () => {
     await assertFails(uploadBytes(
-      ref(storage, docPath), PNG, { contentType: 'application/pdf' }));
+      ref(mine, docPath), PNG, { contentType: 'application/pdf' }));
   });
 
   test('a certificate cannot be deleted from a client either', async () => {
@@ -136,12 +153,12 @@ describe('verification documents', () => {
 describe('everything else', () => {
   test('an undeclared prefix fails closed', async () => {
     await assertFails(
-      uploadBytes(ref(storage, 'secrets/x.png'), PNG, IMAGE));
+      uploadBytes(ref(mine, 'secrets/x.png'), PNG, IMAGE));
     await seed('secrets/x.png');
     await assertFails(getBytes(ref(storage, 'secrets/x.png')));
   });
 
   test('the bucket root is not writable', async () => {
-    await assertFails(uploadBytes(ref(storage, 'x.png'), PNG, IMAGE));
+    await assertFails(uploadBytes(ref(mine, 'x.png'), PNG, IMAGE));
   });
 });

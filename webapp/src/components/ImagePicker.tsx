@@ -23,6 +23,7 @@ export function ImagePicker({
   label = "إضافة صورة",
   hint,
   disabled = false,
+  upload = uploadPublicImage,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
@@ -30,6 +31,13 @@ export function ImagePicker({
   label?: string;
   hint?: string;
   disabled?: boolean;
+  /**
+   * What happens to a picked file. Defaults to uploading it at once, which is
+   * right for every form behind a session. A form that runs BEFORE sign-in
+   * (`QuoteRequestForm`) passes a stager that returns a local preview URL and
+   * uploads later, once the bucket will accept the write.
+   */
+  upload?: (file: File) => Promise<{ url: string }>;
 }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +53,7 @@ export function ImagePicker({
     setError(null);
     try {
       const picked = Array.from(files).slice(0, room);
-      const urls = await Promise.all(picked.map((f) => uploadPublicImage(f)));
+      const urls = await Promise.all(picked.map((f) => upload(f)));
       // Read from `value` rather than a stale closure copy: two pickers
       // resolving out of order would otherwise drop the earlier one's result.
       onChange([...value, ...urls.map((u) => u.url)]);

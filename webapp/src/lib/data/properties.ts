@@ -22,6 +22,7 @@ import "server-only";
  * serve every query below; adding a filter means adding an index first.
  */
 import { adminDb } from "@/lib/firebase/admin";
+import { isModerator } from "@/lib/auth/moderators";
 import {
   isLive,
   propertyFromJson,
@@ -122,12 +123,23 @@ export async function listProperties(
 
   const snap = await query.get();
   const rows = snap.docs.map(fromDoc);
-  const live = rows.filter((p) => isLive(p)).slice(0, limit);
+  const liveRows = rows.filter((p) => isLive(p));
+  const live = liveRows.slice(0, limit);
   const exhausted = snap.docs.length < limit * 2;
-  const nextCursor = exhausted
+
+  // The cursor is the LAST ROW SHOWN when the page filled, not the last row
+  // scanned. Scanning `limit * 2` and showing `limit` means the two can
+  // differ by up to a page — and cursoring on the scanned one skipped every
+  // live listing in between, permanently, on every board that had more live
+  // rows than it showed. Only when the page did not fill is the last scanned
+  // document the right place to resume from, because everything after the
+  // last shown row was already examined and found not live.
+  const filled = liveRows.length > limit;
+  const nextCursor = exhausted && !filled
     ? null
-    : asString(snap.docs.at(-1)?.get("date")) || null;
-  return { properties: live, nextCursor, exhausted };
+    : (filled ? live.at(-1)?.date : asString(snap.docs.at(-1)?.get("date"))) ||
+      null;
+  return { properties: live, nextCursor, exhausted: exhausted && !filled };
 }
 
 /** The cached public board — the read is the cost, the render is cheap. */
@@ -153,13 +165,17 @@ export async function myProperties(phone: string): Promise<Property[]> {
   return snap.docs.map(fromDoc);
 }
 
-/** The admin queue. Server-gated by the CALLER (`assertModerator` via the
- *  admin pages) — the Admin SDK bypasses rules, so `isModerator()` there
- *  protects nothing here. */
+/** The admin queue. Gated HERE on the viewer, as `reports` and
+ *  `verificationQueue` in `moderation.ts` are — the Admin SDK bypasses rules,
+ *  so `isModerator()` in the rules protects nothing on this path, and a gate
+ *  that lives only in the page is one new caller away from leaking the
+ *  pending queue. */
 export async function propertiesByStatus(
+  viewer: string | null,
   status: PropertyStatus | "all",
   limit = QUEUE_LIMIT,
 ): Promise<Property[]> {
+  if (!isModerator(viewer)) throw new Error("not_a_moderator");
   if (!configured()) return [];
   let q: FirebaseFirestore.Query = col();
   if (status !== "all") q = q.where("status", "==", status);

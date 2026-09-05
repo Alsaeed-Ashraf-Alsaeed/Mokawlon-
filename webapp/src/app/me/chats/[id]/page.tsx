@@ -51,6 +51,7 @@ export default async function ChatRoomPage({ params }: Params) {
         other={other}
         otherName={displayName(thread, other) || other}
         initial={initial}
+        initialUnread={thread.unread[phone] ?? 0}
       />
     </MeShell>
   );

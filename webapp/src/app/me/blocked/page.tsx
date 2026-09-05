@@ -10,10 +10,15 @@ export default async function BlockedPage() {
   const phone = await currentPhone();
   if (!phone) redirect("/login?next=%2Fme%2Fblocked");
 
+  // The same ceiling `blockedSet` (`lib/data/blocked.ts`) applies, for the
+  // same reason: a list one account grows without limit must not make that
+  // account's own page render expensive. Raw ids, not `blockedSet`'s digit
+  // fold — `BlockedList` deletes by document id.
   const snap = await adminDb()
     .collection("users")
     .doc(phone)
     .collection("blocked")
+    .limit(500)
     .select()
     .get();
 

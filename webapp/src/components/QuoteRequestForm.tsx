@@ -37,7 +37,7 @@
  * WhatsApp — which is where the contractors' replies will arrive too.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BusyLabel } from "@/components/Busy";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import {
@@ -59,6 +59,7 @@ import { PLACES } from "@/lib/cities";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
 import { MAX_REQUEST_IMAGES, riyadhStamp } from "@/lib/models/askedService";
 import { ImagePicker } from "@/components/ImagePicker";
+import { uploadPublicImage } from "@/lib/uploadImage";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -105,7 +106,26 @@ export function QuoteRequestForm({
   );
   const [details, setDetails] = useState("");
   const [isUrgent, setIsUrgent] = useState(false);
+  /** Local preview URLs (`blob:`), one per staged file, in display order. */
   const [images, setImages] = useState<string[]>([]);
+  /**
+   * The picked files, keyed by their preview URL, uploaded in `publish` and
+   * not before. The details step runs BEFORE sign-in, and `storage.rules`
+   * accepts writes from a session only — so an upload here would fail, and
+   * the form that used to upload here was the one unauthenticated,
+   * unmetered write path in the product. The visitor still sees their photos
+   * immediately; the bucket sees them once the number is proven.
+   */
+  const staged = useRef(new Map<string, File>());
+  const stageImage = async (file: File) => {
+    const url = URL.createObjectURL(file);
+    staged.current.set(url, file);
+    return { url };
+  };
+  /** Once signed in, the name the account already carries — so a duplicate
+   *  sending the visitor back to the details step republishes without a
+   *  second WhatsApp code. */
+  const [authedName, setAuthedName] = useState<string | null>(null);
 
   const [country, setCountry] = useState<Country>(SAUDI);
   const [subscriber, setSubscriber] = useState("");
@@ -147,8 +167,26 @@ export function QuoteRequestForm({
     setStep("details");
   };
 
-  const goPhone = () => {
+  const goPhone = async () => {
     setError(null);
+    // Already proven on this pass — the duplicate guard sent the visitor back
+    // to edit, not to a second code. `authedName` is the name on file, or ""
+    // for an account still waiting on the name step.
+    if (authedName !== null) {
+      if (!authedName) {
+        setStep("name");
+        return;
+      }
+      setBusy(true);
+      try {
+        await publish(authedName, accountExists);
+      } catch {
+        setError("تعذر نشر الطلب، برجاء المحاولة مرة أخرى");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     setStep("phone");
   };
 
@@ -200,6 +238,7 @@ export function QuoteRequestForm({
       const existingName =
         snap.exists() ? String(snap.data()?.name ?? "").trim() : "";
       setAccountExists(snap.exists());
+      setAuthedName(existingName);
 
       if (existingName) {
         await publish(existingName, snap.exists());
@@ -280,6 +319,17 @@ export function QuoteRequestForm({
       });
     }
 
+    // The staged photos go up now, with the session the bucket requires. In
+    // display order, one at a time — six 8 MB uploads in parallel on a mobile
+    // link is how a form times out.
+    const uploaded: string[] = [];
+    for (const local of images.slice(0, MAX_REQUEST_IMAGES)) {
+      const file = staged.current.get(local);
+      if (!file) continue;
+      const { url } = await uploadPublicImage(file);
+      uploaded.push(url);
+    }
+
     const stamp = riyadhStamp();
     // Field for field with `AskedService.toJson`. `isOpen` and `status` say the
     // same thing in two vocabularies and are written together, because every
@@ -299,7 +349,7 @@ export function QuoteRequestForm({
       services: services.slice(0, MAX_TRADES),
       budgetMin,
       budgetMax,
-      images: images.slice(0, MAX_REQUEST_IMAGES),
+      images: uploaded,
       inspirationImages: [] as string[],
       isUrgent,
       locationUrl: "",
@@ -454,6 +504,7 @@ export function QuoteRequestForm({
                 max={MAX_REQUEST_IMAGES}
                 label="إضافة صور للموقع"
                 hint="صور المكان تساعد المقاول على تسعير أدق"
+                upload={stageImage}
               />
             </div>
             <label className="mt-3 flex items-center gap-2.5 text-sm">

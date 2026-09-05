@@ -202,16 +202,23 @@ export interface SavedSets {
   properties: string[];
 }
 
+/** Ids read per shortlist. The page shows at most 30 of any one of them. */
+const SAVED_LIMIT = 50;
+
 export async function mySaved(phone: string): Promise<SavedSets> {
   if (!configured()) {
     return { contractors: [], goods: [], requests: [], properties: [] };
   }
   const base = adminDb().collection("users").doc(phone);
+  // Bounded. These are shortlists, and the page fans the first few out into
+  // per-item reads — an unbounded query here was one hostile account away
+  // from making its own `/me/saved` cost hundreds of reads a visit. The same
+  // ceiling `blockedSet` puts on the block list, for the same reason.
   const [c, g, r, p] = await Promise.all([
-    base.collection("saved").select().get(),
-    base.collection("savedGoods").select().get(),
-    base.collection("savedRequests").select().get(),
-    base.collection("savedProperties").select().get(),
+    base.collection("saved").limit(SAVED_LIMIT).select().get(),
+    base.collection("savedGoods").limit(SAVED_LIMIT).select().get(),
+    base.collection("savedRequests").limit(SAVED_LIMIT).select().get(),
+    base.collection("savedProperties").limit(SAVED_LIMIT).select().get(),
   ]);
   return {
     contractors: c.docs.map((d) => d.id),

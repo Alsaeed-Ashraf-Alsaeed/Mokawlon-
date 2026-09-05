@@ -24,7 +24,7 @@ export default async function AdminPropertiesPage() {
   if (!phone) redirect("/login?next=%2Fadmin%2Fproperties");
   if (!isModerator(phone)) return <NotAllowed />;
 
-  const pending = await propertiesByStatus("pending");
+  const pending = await propertiesByStatus(phone, "pending");
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">

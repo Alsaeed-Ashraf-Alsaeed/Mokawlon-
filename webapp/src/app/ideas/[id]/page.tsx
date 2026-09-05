@@ -4,7 +4,8 @@ import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
 import { galleryPhotos, contractorPhotos } from "@/lib/data/ideas";
-import { photoUrlFromId } from "@/lib/models/idea";
+import { cachedListing } from "@/lib/data/cached";
+import { photoUrlFromId, type IdeaPhoto } from "@/lib/models/idea";
 import { IdeaTile } from "@/components/IdeaTile";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
@@ -20,16 +21,24 @@ type Params = { params: Promise<{ id: string }> };
  * that window is reachable from its contractor's profile instead of getting a
  * page that would need an unbounded search to render.
  *
- * **Memoised, and it is not optional here.** The sweep is a 900-document query,
- * and `generateMetadata` and the page component both call it — so uncached, one
- * render of one idea page cost roughly 1,800 billed reads. React's cache is
- * per-request, so this halves it without making two visitors share a result.
- * The sweep itself is still the expensive part; the way out of that is an index
- * of photos rather than a scan of their owners.
+ * **Cached twice, and neither is optional.** The sweep is a 900-document
+ * query, and `generateMetadata` and the page component both call it — React's
+ * per-request `cache` halves that. But the page-level `revalidate` caches the
+ * *page*, not the sweep, so every one of the ~400 idea pages paid its own
+ * 900 reads on regeneration — 360,000 reads an hour under a crawl. The
+ * `unstable_cache` layer below is shared across all of them: one sweep per
+ * hour, whichever page triggers it. The way out of the sweep altogether is an
+ * index of photos rather than a scan of their owners.
  */
+const sharedGallery = cachedListing<{ limit: number; scan: number }, IdeaPhoto[]>(
+  "galleryPhotos",
+  (o) => galleryPhotos(o.limit, o.scan),
+  3600,
+);
+
 const findPhoto = cache(async (id: string) => {
   const url = photoUrlFromId(id);
-  const photos = await galleryPhotos(400, 900);
+  const photos = await sharedGallery({ limit: 400, scan: 900 });
   return photos.find((p) => p.imageUrl === url) ?? null;
 });
 

@@ -14,6 +14,61 @@ const DOC_LABEL: Record<string, string> = {
 };
 
 /**
+ * One row's scanned document, fetched once for the life of the row.
+ *
+ * Per row rather than one effect over the whole list: keyed on the list, a
+ * single decision replaced the array, revoked every object URL still on
+ * screen, and re-downloaded every remaining certificate — 99 full-size scans
+ * again for the 100th approval. Keyed on this row's path, a decision unmounts
+ * exactly the row it decided and touches nothing else.
+ *
+ * An object URL over bytes fetched with the session — no download token is
+ * minted, so nothing here outlives the tab. Revoked on unmount: an object URL
+ * pins its blob in memory until it is released.
+ */
+function DocumentLink({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(!path);
+
+  useEffect(() => {
+    if (!path) return;
+    let alive = true;
+    let made = "";
+    getBlob(ref(storage, path))
+      .then((blob) => {
+        if (!alive) return;
+        made = URL.createObjectURL(blob);
+        setUrl(made);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [path]);
+
+  if (url) {
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-3 inline-block text-sm text-accent"
+      >
+        عرض صورة الوثيقة
+      </a>
+    );
+  }
+  return (
+    <p className="mt-3 text-sm text-ink-faint">
+      {failed ? "لا يمكن تحميل صورة الوثيقة" : "جاري تحميل صورة الوثيقة…"}
+    </p>
+  );
+}
+
+/**
  * Verification decisions.
  *
  * The document image is fetched **as bytes, through the Storage SDK with the
@@ -43,37 +98,6 @@ export function VerificationQueue({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [urls, setUrls] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    let alive = true;
-    // Revoked on unmount. An object URL pins its blob in memory until it is
-    // released, and a moderation queue holds a screenful of scanned documents.
-    const made: string[] = [];
-
-    (async () => {
-      const entries = await Promise.all(
-        rows
-          .filter((r) => r.documentPath)
-          .map(async (r) => {
-            try {
-              const blob = await getBlob(ref(storage, r.documentPath));
-              const url = URL.createObjectURL(blob);
-              made.push(url);
-              return [r.contractorPhone, url] as const;
-            } catch {
-              return [r.contractorPhone, ""] as const;
-            }
-          }),
-      );
-      if (alive) setUrls(Object.fromEntries(entries.filter(([, u]) => u)));
-    })();
-
-    return () => {
-      alive = false;
-      for (const url of made) URL.revokeObjectURL(url);
-    };
-  }, [rows]);
 
   async function decide(phone: string, status: "verified" | "rejected") {
     setBusy(phone);
@@ -127,20 +151,7 @@ export function VerificationQueue({
               {r.documentNumber}
             </p>
 
-            {/* An object URL over bytes fetched with the session — no download
-                token is minted, so nothing here outlives the tab. */}
-            {urls[r.contractorPhone] ? (
-              <a
-                href={urls[r.contractorPhone]}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-3 inline-block text-sm text-accent"
-              >
-                عرض صورة الوثيقة
-              </a>
-            ) : (
-              <p className="mt-3 text-sm text-ink-faint">لا يمكن تحميل صورة الوثيقة</p>
-            )}
+            <DocumentLink path={r.documentPath} />
 
             <label className="mt-3 block">
               <span className="sr-only">ملاحظة القرار</span>

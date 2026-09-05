@@ -23,6 +23,10 @@ import { safeImageUrl } from "@/lib/safe";
  *  notification body is built from the same string on the server side. */
 const IMAGE_PREVIEW = "📷 صورة";
 
+/** Messages per open. KEEP IN SYNC with the server's `limit(50)` in
+ *  `me/chats/[id]/page.tsx`. */
+const MESSAGE_WINDOW = 50;
+
 /**
  * Pinned to Riyadh, never to the runtime's own zone.
  *
@@ -65,12 +69,16 @@ export function ChatRoom({
   other,
   otherName,
   initial,
+  initialUnread,
 }: {
   chatId: string;
   me: string;
   other: string;
   otherName: string;
   initial: ChatMessage[];
+  /** My unread count as the server read it with the thread. Lets the open
+   *  skip the "clear my counter" write when there is nothing to clear. */
+  initialUnread: number;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
   const [text, setText] = useState("");
@@ -79,10 +87,13 @@ export function ChatRoom({
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // The same window the server rendered (`me/chats/[id]/page.tsx`). It was
+    // 100 here against 50 there, so every open re-billed a hundred reads and
+    // the conversation jumped as the second fifty arrived.
     const q = query(
       collection(db, "chats", chatId, "messages"),
       orderBy("sentAt", "desc"),
-      limit(100),
+      limit(MESSAGE_WINDOW),
     );
     return onSnapshot(
       q,
@@ -97,20 +108,26 @@ export function ChatRoom({
     );
   }, [chatId]);
 
-  // Clearing my own unread counter, on open, unconditionally — the same as
-  // `ChatFirestore.markRead`. It is one merge write per opened conversation,
-  // and reading the counter first to decide would cost a read to save a write.
+  // Clearing my own unread counter on open — but only when it is not already
+  // zero. The page already read the thread to authorise the open, so the
+  // count is known for free; re-opening a conversation with nothing unread
+  // used to be a billed write every time.
   useEffect(() => {
+    if (initialUnread <= 0) return;
     setDoc(doc(db, "chats", chatId), { unread: { [me]: 0 } }, { merge: true }).catch(
       () => {},
     );
-  }, [chatId, me]);
+  }, [chatId, me, initialUnread]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
 
   async function send(imageUrl?: string) {
+    // The button is disabled while busy; Enter in the textarea is not, so two
+    // presses before `setText("")` landed posted the same message twice and
+    // bumped the other side's unread count twice with it.
+    if (busy) return;
     const body = text.trim();
     if (!body && !imageUrl) return;
 

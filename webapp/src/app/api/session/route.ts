@@ -85,7 +85,15 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  // Same-origin only. `SameSite=Lax` already keeps the cookie off a cross-site
+  // request, and a `DELETE` needs a CORS preflight, so this is belt on top of
+  // braces — but it is a state-changing endpoint, and the check is one header.
+  // `Sec-Fetch-Site` is absent on very old browsers; absent is allowed.
+  const site = request.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") {
+    return NextResponse.json({ error: "cross_site" }, { status: 403 });
+  }
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
   jar.delete(UID_COOKIE);
