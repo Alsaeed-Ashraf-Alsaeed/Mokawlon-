@@ -103,6 +103,25 @@ const MAX_SENDS_PER_IP_PER_DAY = 40;
 const MAX_SENDS_PER_IP_PER_HOUR = 12;
 const HOUR_MS = 60 * 60 * 1000;
 
+// `verifyOtp`'s own address ceilings, kept apart from the send ones so a user
+// who mistypes a code twice does not burn the quota that lets them ask for a
+// new one. Generous for a person, hopeless for a script: a six-digit code has
+// a million values.
+const VERIFY_IP_COLLECTION = 'otp_verify_ip_limits';
+const MAX_VERIFIES_PER_IP_PER_DAY = 120;
+const MAX_VERIFIES_PER_IP_PER_HOUR = 30;
+
+// Guesses at a demo account's fixed code, per number, per day. See
+// `countDemoAttempt`.
+const MAX_DEMO_ATTEMPTS_PER_DAY = 30;
+
+// Every function in this file, HTTP and trigger alike. Declared once, up here,
+// because the HTTP exports are evaluated at module load in source order and a
+// constant defined below them would be a temporal-dead-zone error. Written out
+// rather than left to the platform default, for the reason above
+// `TRIGGER_REGION`.
+const FUNCTIONS_REGION = 'us-central1';
+
 // --------------------------------------------------------------- demo accounts
 //
 // Store-review accounts, and the reason this lives on the server.
@@ -159,8 +178,14 @@ const HOUR_MS = 60 * 60 * 1000;
 // profiles, a portfolio and listings on them. Moving to the fiction range again
 // is a `DEMO_ACCOUNTS=` line and a redeploy — but only *after* accounts exist
 // on those numbers, created by signing up in the app.
-const DEFAULT_DEMO_ACCOUNTS =
-    '+201555767011:410927,+201555767012:410927';
+//
+// The pair lives in `functions/.env` (gitignored), NOT here. This default is
+// empty on purpose: the previous default carried two real numbers and their
+// fixed code in a public-facing source file, which made the repository itself
+// a permanent login to two listed contractor accounts. Empty means "no demo
+// sign-in" — fail closed — and a deploy without the `.env` line turns the
+// feature off rather than on.
+const DEFAULT_DEMO_ACCOUNTS = '';
 
 /// The demo allowlist, keyed the way `normalizePhone` returns numbers.
 ///
@@ -395,11 +420,20 @@ function callerIp(req) {
 /// Counts this send against the caller's address and reports whether it is over
 /// either limit. Never throws: a throttle that fails closed would take login
 /// down for everyone the moment Firestore hiccuped.
-async function checkIpQuota(ip, now) {
+///
+/// `verifyOtp` meters through the same function with its own collection and
+/// ceilings (`VERIFY_IP_*`): a code is six digits, and an endpoint that mints
+/// sessions must not accept guesses at line rate from one address whatever the
+/// per-number counter says.
+async function checkIpQuota(ip, now, {
+  collection = IP_COLLECTION,
+  perDay = MAX_SENDS_PER_IP_PER_DAY,
+  perHour = MAX_SENDS_PER_IP_PER_HOUR,
+} = {}) {
   if (!ip || ip === 'unknown') return {allowed: true};
   // A raw IPv6 address contains ':' and '/', neither legal in a document id.
   const docId = Buffer.from(ip).toString('base64url').slice(0, 200);
-  const ref = db.collection(IP_COLLECTION).doc(docId);
+  const ref = db.collection(collection).doc(docId);
 
   try {
     return await db.runTransaction(async (tx) => {
@@ -414,10 +448,10 @@ async function checkIpQuota(ip, now) {
       const sentThisHour = prev && windowStart === prev.windowStart ?
         prev.sentThisHour || 0 : 0;
 
-      if (sentToday >= MAX_SENDS_PER_IP_PER_DAY) {
+      if (sentToday >= perDay) {
         return {allowed: false, error: 'ip_daily_limit'};
       }
-      if (sentThisHour >= MAX_SENDS_PER_IP_PER_HOUR) {
+      if (sentThisHour >= perHour) {
         return {allowed: false, error: 'ip_hourly_limit'};
       }
 
@@ -437,8 +471,36 @@ async function checkIpQuota(ip, now) {
   }
 }
 
+/// Meters guesses at a demo account's fixed code.
+///
+/// The demo path deliberately skips the `otp_requests` record (see
+/// `verifyOtp`), which also skipped its `attempts` counter — so a demo number
+/// could be guessed at without limit, and a hit minted a session for a real,
+/// listed account. This keeps one daily counter per demo number on the same
+/// record. Fails open like `checkIpQuota`, for the same reason.
+async function countDemoAttempt(phone) {
+  const ref = db.collection(COLLECTION).doc(phone);
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const prev = snap.exists ? snap.data() : {};
+      const today = dayStamp();
+      const attempts = prev.demoDay === today ? prev.demoAttempts || 0 : 0;
+      if (attempts >= MAX_DEMO_ATTEMPTS_PER_DAY) {
+        return {allowed: false};
+      }
+      tx.set(ref, {demoDay: today, demoAttempts: attempts + 1}, {merge: true});
+      return {allowed: true};
+    });
+  } catch (err) {
+    console.error('demo attempt count failed, allowing', {phone, detail: err.message});
+    return {allowed: true};
+  }
+}
+
 exports.requestOtp = onRequest(
   {
+    region: FUNCTIONS_REGION,
     secrets: [
       WHATSAPP_TOKEN,
       WHATSAPP_PHONE_NUMBER_ID,
@@ -635,7 +697,7 @@ exports.requestOtp = onRequest(
 /// would accumulate one throwaway account per login, and each of them is a live
 /// credential for a number.
 exports.exchangePhoneSession = onRequest(
-  {cors: webOrigins()},
+  {region: FUNCTIONS_REGION, cors: webOrigins()},
   async (req, res) => {
     if (req.method !== 'POST') {
       return res.status(405).json({success: false, error: 'method_not_allowed'});
@@ -698,7 +760,7 @@ exports.exchangePhoneSession = onRequest(
 );
 
 exports.verifyOtp = onRequest(
-  {secrets: [OTP_PEPPER], cors: webOrigins()},
+  {region: FUNCTIONS_REGION, secrets: [OTP_PEPPER], cors: webOrigins()},
   async (req, res) => {
     if (req.method !== 'POST') {
       return res.status(405).json({success: false, error: 'method_not_allowed'});
@@ -708,6 +770,19 @@ exports.verifyOtp = onRequest(
     const code = req.body && typeof req.body.code === 'string' ? req.body.code.trim() : null;
     if (!phone || !code) {
       return res.status(400).json({success: false, error: 'invalid_request'});
+    }
+
+    // Per-address ceiling on guesses, before anything is compared. The
+    // per-number `attempts` counter below caps guesses at one code; this caps
+    // one machine guessing across many numbers, or at a demo number whose
+    // path never touches that counter.
+    const quota = await checkIpQuota(callerIp(req), Date.now(), {
+      collection: VERIFY_IP_COLLECTION,
+      perDay: MAX_VERIFIES_PER_IP_PER_DAY,
+      perHour: MAX_VERIFIES_PER_IP_PER_HOUR,
+    });
+    if (!quota.allowed) {
+      return res.status(429).json({success: false, error: quota.error});
     }
 
     // A demo account's fixed code is accepted on its own evidence, without
@@ -726,6 +801,14 @@ exports.verifyOtp = onRequest(
     // worth much, but this is the endpoint that mints sessions, and it should
     // have exactly one comparison discipline rather than two.
     const demoCode = demoCodeFor(phone);
+    if (demoCode !== null) {
+      // Every guess at a demo number counts, right or wrong: the branch below
+      // is the only one that never increments `attempts`.
+      const demoQuota = await countDemoAttempt(phone);
+      if (!demoQuota.allowed) {
+        return res.status(429).json({success: false, error: 'too_many_attempts'});
+      }
+    }
     const isDemo = demoCode !== null && constantTimeEquals(demoCode, code);
 
     if (!isDemo) {
@@ -841,7 +924,15 @@ exports.verifyOtp = onRequest(
 /// That happens to be the v2 default today, so this is written out rather than
 /// left implicit: if the default ever moves, a silently mismatched region fails
 /// at deploy time with an error that does not mention the database at all.
-const TRIGGER_REGION = 'us-central1';
+const TRIGGER_REGION = FUNCTIONS_REGION;
+
+/// The most devices one account is pushed to, and therefore the most token
+/// documents one push reads. The rule lets an owner register any number of
+/// tokens (one per install, keyed by the token itself), and an account that
+/// registered thousands would turn every message sent to it into thousands of
+/// billed reads plus a stack of multicasts. Newest first, so a user's current
+/// devices are the ones that win.
+const MAX_PUSH_TOKENS_PER_USER = 20;
 
 /// FCM rejects a multicast of more than 500 tokens.
 const FCM_MULTICAST_LIMIT = 500;
@@ -901,8 +992,14 @@ function chunk(items, size) {
 async function tokensFor(phone) {
   if (!phone) return [];
 
+  // `updatedAt` is a server timestamp `PushTokensFirestore.register` writes
+  // on every registration, so ordering on it is "most recently seen device
+  // first". Bounded — see `MAX_PUSH_TOKENS_PER_USER`.
   const snapshot = await db.collection('users').doc(phone)
-    .collection('fcmTokens').get();
+    .collection('fcmTokens')
+    .orderBy('updatedAt', 'desc')
+    .limit(MAX_PUSH_TOKENS_PER_USER)
+    .get();
 
   const rows = [];
   snapshot.forEach((doc) => {
@@ -1034,6 +1131,10 @@ exports.onNotificationCreated = onDocumentCreated(
   {
     document: 'users/{phone}/notifications/{notificationId}',
     region: TRIGGER_REGION,
+    // A ceiling on the one trigger any signed-in account can fire by writing
+    // a document. The rule now signs those writes, but a ceiling is what
+    // turns a bug or a burst into a queue instead of a bill.
+    maxInstances: 10,
   },
   async (event) => {
     const snapshot = event.data;
@@ -1214,6 +1315,9 @@ exports.onVerificationRequestCreated = onDocumentWritten(
     // Bound so `wathq.isConfigured()` can read it. Absent until somebody sets
     // it, at which point registry checking turns itself on.
     secrets: [wathq.WATHQ_API_KEY],
+    // An OCR pass and an 8-second registry call, serially. Written out so the
+    // budget is a decision rather than whatever the platform default is.
+    timeoutSeconds: 120,
   },
   async (event) => {
     const after = event.data && event.data.after;
@@ -1335,6 +1439,13 @@ exports.onVerificationRequestCreated = onDocumentWritten(
     await after.ref.set({
       status: decided,
       decidedAt: new Date().toISOString(),
+      // Cleared, not left. A moderator's earlier verdict on a PREVIOUS
+      // submission left its `decidedBy` on the document; the contractor's
+      // re-submission does not touch it; and this mirror write then moved
+      // `status` — which `onVerificationRequestDecided` read as that
+      // moderator deciding again: a second badge write, a second inbox row,
+      // and an audit trail naming a person who never looked at it.
+      decidedBy: FieldValue.delete(),
       note,
       documentScanned: scan ? scan.ok : false,
       documentMatches: scan ? scan.matched : null,
@@ -1346,7 +1457,18 @@ exports.onVerificationRequestCreated = onDocumentWritten(
 
     // Tells the contractor. Goes through the inbox, so `onNotificationCreated`
     // handles the push — one fan-out point for everything.
-    await db.collection('users').doc(phone).collection('notifications').add({
+    //
+    // Deterministic id, as the other three notification-writing triggers use:
+    // an Eventarc redelivery of the create event arrives with no `before`, so
+    // the `submittedAt` guard above cannot catch it, and this whole handler
+    // re-runs — a second Vision call, a second Wathq lookup, and (before this)
+    // a second inbox row and push. `create()` refuses the replay.
+    const submissionKey = typeof request.submittedAt === 'string' &&
+        request.submittedAt ? request.submittedAt : decided;
+    const submissionRef = db.collection('users').doc(phone)
+      .collection('notifications')
+      .doc(`verifSubmission|${phone}|${submissionKey}`.replace(/\//g, '_'));
+    await submissionRef.create({
       type: 'system',
       title: decided === 'verified'
         ? 'تم توثيق حسابك'
@@ -1363,6 +1485,8 @@ exports.onVerificationRequestCreated = onDocumentWritten(
       createdAt: FieldValue.serverTimestamp(),
       targetType: 'worker',
       targetId: phone,
+    }).catch((err) => {
+      if (err.code !== 6) throw err; // ALREADY_EXISTS is the absorbed replay
     });
 
     console.log('onVerificationRequestCreated', {
@@ -1918,7 +2042,7 @@ exports.onContentReportCreated = onDocumentCreated(
 // That split is the whole point. Until now the rater's client computed the
 // average and wrote it onto the contractor's profile, which means every
 // account in the directory could set the number the directory is sorted by.
-// `firestore.rules.next` refuses all four to every client SDK; the Admin SDK
+// `firestore.rules` refuses all four to every client SDK; the Admin SDK
 // bypasses rules, so this file is the only writer left. See the aggregates
 // section of `REVIEWS_MIGRATION.md`.
 // ===========================================================================
@@ -1987,7 +2111,7 @@ const REVIEW_CRITERIA_PAGE = 200;
 
 /// The 1–5 scale a review is written on — the star rating and every criterion
 /// alike. The same bounds as `rate >= 1 && rate <= 5` in
-/// `firestore.rules.next`, and the same numbers as `RATE_MIN` / `RATE_MAX` in
+/// `firestore.rules`, and the same numbers as `RATE_MIN` / `RATE_MAX` in
 /// `tools/migrate_reviews.js`.
 const RATE_MIN = 1;
 const RATE_MAX = 5;
@@ -2144,6 +2268,9 @@ exports.onReviewWritten = onDocumentWritten(
   {
     document: 'users/{phone}/reviews/{reviewId}',
     region: TRIGGER_REGION,
+    // The handler recomputes from scratch and every write is a merge, so a
+    // redelivery is harmless and a thrown transient error is worth retrying.
+    retry: true,
   },
   async (event) => {
     const beforeSnap = event.data && event.data.before;
@@ -2157,7 +2284,7 @@ exports.onReviewWritten = onDocumentWritten(
 
     // The contractor's right of reply must not cost an aggregation. An update
     // is the only write that can reach an existing review, and
-    // `firestore.rules.next` confines it to `reply` and `replyDate` — nothing
+    // `firestore.rules` confines it to `reply` and `replyDate` — nothing
     // the aggregates read. `rate` is what those rules will not let an update
     // touch, so an unchanged `rate` is proof that this write moved no number.
     if (before && after && before.get('rate') === after.get('rate')) return;
@@ -2278,7 +2405,7 @@ exports.onReviewWritten = onDocumentWritten(
       commulativeRating: count > 0 ? finiteAverage : 0,
       ratingCount: count,
       // Guarded by `serverOwnedOnUpdate('ratingUpdatedAt')` in
-      // `firestore.rules.next`, alongside the other four. It has to be: it is
+      // `firestore.rules`, alongside the other four. It has to be: it is
       // worthless on its own, but it is what a reconciliation run compares
       // against to decide whether an aggregate is stale, so an account able to
       // author it could make a stale rating look freshly computed.
@@ -2307,9 +2434,13 @@ exports.onReviewWritten = onDocumentWritten(
         tx.set(userRef, aggregates, {merge: true});
       });
     } catch (err) {
-      console.error('onReviewWritten: aggregate write failed',
+      // Rethrown, not swallowed: the trigger is declared `retry: true`, and a
+      // recompute is idempotent from scratch, so a transient write failure
+      // costs a retry rather than a rating that is stale until the next
+      // review happens to arrive.
+      console.error('onReviewWritten: aggregate write failed, will retry',
         {phone, reviewId, detail: err.message});
-      return;
+      throw err;
     }
 
     console.log('onReviewWritten', {
@@ -2382,7 +2513,7 @@ exports.onReviewWritten = onDocumentWritten(
 /// An offer accepted (or un-accepted) -> the hire index that entitles a review.
 ///
 /// `users/{customerPhone}/hires/{contractorPhone}` is what
-/// `firestore.rules.next` reads to decide whether a review may exist at all,
+/// `firestore.rules` reads to decide whether a review may exist at all,
 /// and it is `allow write: if false` to every client — a customer owns that
 /// subtree, so a client-written hire is a customer forging unlimited
 /// entitlements to review anyone by inventing project dates. An approval is a
@@ -2398,6 +2529,9 @@ exports.onApplicationApproved = onDocumentWritten(
   {
     document: 'users/{phone}/askedServices/{serviceDate}/applications/{contractorPhone}',
     region: TRIGGER_REGION,
+    // Both branches are transactions keyed by (customer, contractor) that
+    // converge on the same document whatever the delivery count.
+    retry: true,
   },
   async (event) => {
     const beforeSnap = event.data && event.data.before;
@@ -2475,9 +2609,13 @@ exports.onApplicationApproved = onDocumentWritten(
             {merge: true});
         });
       } catch (err) {
-        console.error('onApplicationApproved: hire write failed',
+        // Rethrown so the platform retries (`retry: true` on the trigger).
+        // A hire record that never lands is a customer who can never review
+        // the contractor they hired, with no repair path — and the write is a
+        // merge keyed by (customer, contractor), so a retry is harmless.
+        console.error('onApplicationApproved: hire write failed, will retry',
           {customerPhone, contractorPhone, serviceDate, detail: err.message});
-        return;
+        throw err;
       }
 
       console.log('onApplicationApproved: hired',
@@ -2539,7 +2677,7 @@ exports.onApplicationApproved = onDocumentWritten(
 
 /// Removes one review. Moderators only.
 ///
-/// `firestore.rules.next` is `allow delete: if false` on every review, for
+/// `firestore.rules` is `allow delete: if false` on every review, for
 /// everybody, including the account the review is about — that refusal is the
 /// entire reason a review here is worth more than the array element it
 /// replaced, which the reviewed party could quietly rewrite. But
@@ -2558,7 +2696,7 @@ exports.deleteReview = onCall(
       throw new HttpsError('unauthenticated', 'sign-in required');
     }
     // The same two numbers as `Moderators.phones` in `lib/data.dart` and
-    // `isModerator()` in `firestore.rules.next`. THREE lists now, and they must
+    // `isModerator()` in `firestore.rules`. THREE lists now, and they must
     // be kept in sync: the app decides whether to draw the control, the rules
     // decide whether a client delete lands, and this decides whether the one
     // delete a client can never do is honoured.
@@ -2576,7 +2714,7 @@ exports.deleteReview = onCall(
     // Both go into a path by concatenation, and a '/' in either would address
     // some other document entirely — a moderator's delete pointed at an
     // arbitrary path by whoever composed the id. `projectDateOk()` in
-    // `firestore.rules.next` refuses the same character on the way in.
+    // `firestore.rules` refuses the same character on the way in.
     if (subjectPhone.includes('/') || reviewId.includes('/')) {
       throw new HttpsError('invalid-argument', 'ids may not contain a slash');
     }
@@ -2599,7 +2737,7 @@ exports.deleteReview = onCall(
 ///
 /// Mirrors `UsersFirestore._userSubcollections`, plus the two that client-side
 /// walk never had: `hires`, which it could not write and cannot delete, and
-/// `reviews`, which `firestore.rules.next` refuses to every client including
+/// `reviews`, which `firestore.rules` refuses to every client including
 /// the account's own owner. `askedServices` is absent on purpose — it is
 /// handled first, two levels down, by `purgeAskedServices`.
 const ACCOUNT_SUBCOLLECTIONS = [
@@ -2622,13 +2760,15 @@ const ASKED_SERVICE_SUBCOLLECTIONS = ['applications', 'plan'];
 
 /// Documents deleted per commit, and how long one invocation will keep going.
 ///
-/// The budget is well inside the 60-second default so the function returns an
-/// answer rather than being killed mid-walk: an unfinished purge reports
-/// `done: false` and the client calls again, which is safe because every step
-/// deletes what it has already read and the account document — the only thing
-/// that makes the subtree findable — goes last.
+/// The budget sits inside the function's declared `timeoutSeconds` (120, on
+/// `deleteAccount`) so the function returns an answer rather than being killed
+/// mid-walk: an unfinished purge reports `done: false` and the client calls
+/// again, which is safe because every step deletes what it has already read
+/// and the account document — the only thing that makes the subtree findable
+/// — goes last. THE TWO NUMBERS MOVE TOGETHER.
 const PURGE_PAGE = 300;
-const PURGE_TIME_BUDGET_MS = 45 * 1000;
+const PURGE_TIME_BUDGET_MS = 100 * 1000;
+const DELETE_ACCOUNT_TIMEOUT_S = 120;
 
 /// Deletes everything `query` matches, in pages, until the deadline.
 ///
@@ -2684,12 +2824,36 @@ async function purgeAskedServices(userRef, deadline, counters) {
   }
 }
 
+/// Deletes every thread `phone` is in, messages first.
+///
+/// Needs the single-field index `participants` ARRAY_CONTAINS on `chats`,
+/// which Firestore creates automatically for a top-level collection.
+async function purgeThreads(phone, deadline, counters) {
+  for (;;) {
+    if (Date.now() > deadline) return false;
+
+    const page = await db.collection('chats')
+      .where('participants', 'array-contains', phone)
+      .select().limit(20).get();
+    if (page.empty) return true;
+
+    for (const thread of page.docs) {
+      const done = await purgeQuery(
+        thread.ref.collection('messages'), deadline, counters);
+      if (!done) return false;
+      await thread.ref.delete();
+      counters.deleted++;
+      if (Date.now() > deadline) return false;
+    }
+  }
+}
+
 /// Deletes the caller's own account and everything under it.
 ///
 /// ## Why this cannot stay on the client
 ///
 /// `UsersFirestore.deleteUser` walks the subcollections from the app, and that
-/// walk stops working the moment `firestore.rules.next` lands: `reviews` is
+/// walk stops working the moment `firestore.rules` lands: `reviews` is
 /// `allow delete: if false` for every client, the account's owner included,
 /// which is exactly what makes a review worth trusting. It also never covered
 /// `hires` (no client may write or delete those) and it cannot reach the
@@ -2707,7 +2871,7 @@ async function purgeAskedServices(userRef, deadline, counters) {
 /// interrupted purge is always resumable and never leaves a live account whose
 /// data has been half removed.
 exports.deleteAccount = onCall(
-  {region: TRIGGER_REGION},
+  {region: TRIGGER_REGION, timeoutSeconds: DELETE_ACCOUNT_TIMEOUT_S},
   async (request) => {
     // The uid and nothing else. There is no "delete somebody else's account"
     // parameter to get wrong, and no argument a caller could point at another
@@ -2797,12 +2961,46 @@ exports.deleteAccount = onCall(
       // The account's property listings. Top-level, keyed by `ownerPhone`,
       // so the per-user subcollection loop above never sees them — without
       // this sweep a deleted account leaves its name, photo and phone on
-      // public listings forever. (`sponsoredAds` predates this function and
-      // has the same gap; when it gets fixed it belongs exactly here.)
+      // public listings forever.
       if (done) {
         done = await purgeQuery(
           db.collection('properties').where('ownerPhone', '==', phone),
           deadline, counters);
+      }
+
+      // Same shape, same reason: the home-screen ad strip is the one surface
+      // shown to people who did not go looking, and it carried a deleted
+      // account's name, photo and contact number until this sweep existed.
+      if (done) {
+        done = await purgeQuery(
+          db.collection('sponsoredAds').where('publisherPhone', '==', phone),
+          deadline, counters);
+      }
+
+      // Conversations. A thread carries this account's name in
+      // `participantNames` and every message it sent; the other party keeps
+      // nothing of it, which is what "delete my account" has to mean. Messages
+      // first, thread after, for the reason `purgeAskedServices` gives.
+      if (done) {
+        done = await purgeThreads(phone, deadline, counters);
+      }
+
+      // The verification submission — a commercial registration number keyed
+      // by this phone — and the scanned certificate behind it in Storage.
+      // Neither is under `users/{phone}`, so neither was reached by anything
+      // above. The document is one delete; the objects are a prefix.
+      if (done) {
+        await db.collection('verificationRequests').doc(phone).delete();
+        counters.deleted++;
+        try {
+          await admin.storage().bucket()
+            .deleteFiles({prefix: `verificationDocs/${phone}/`});
+        } catch (err) {
+          // Best effort: an orphaned certificate is a leak worth a log line,
+          // not a reason to leave the account alive.
+          console.warn('deleteAccount: verification docs not deleted',
+            {phone, detail: err.message});
+        }
       }
     } catch (err) {
       // Not a throw. See above: the subtree is already gone by now, and the
@@ -2826,7 +3024,7 @@ exports.deleteAccount = onCall(
     }
 
     // The Auth record last, and it matters. A session outlives the document it
-    // names, and `firestore.rules.next` grants `create` on `users/{phone}` to
+    // names, and `firestore.rules` grants `create` on `users/{phone}` to
     // whoever holds a uid equal to that phone — so a live token from the
     // deleted account can re-create it. `user-not-found` is normal: a custom
     // token only materialises an Auth record once it has been signed in with.

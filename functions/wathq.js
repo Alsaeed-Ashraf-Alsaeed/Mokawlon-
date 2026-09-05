@@ -354,9 +354,13 @@ async function lookupCommercialRegistration(crNumber, appName, config) {
     return {outcome: Outcome.UNAVAILABLE, detail: 'unparseable response'};
   }
 
-  // Logged once per lookup, structurally and without values, so the mapping
-  // below can be corrected against reality.
-  console.log('wathq response shape', JSON.stringify(describeShape(body)));
+  // Logged structurally and without values, so the mapping below can be
+  // corrected against reality — but only when asked for. It was unconditional,
+  // which meant one log line per lookup forever after the first response had
+  // answered the question it was written for. `WATHQ_DEBUG=1` in `.env`.
+  if (process.env.WATHQ_DEBUG) {
+    console.log('wathq response shape', JSON.stringify(describeShape(body)));
+  }
 
   const registryName = pick(body, settings.namePaths);
   const status = pick(body, settings.statusPaths);
