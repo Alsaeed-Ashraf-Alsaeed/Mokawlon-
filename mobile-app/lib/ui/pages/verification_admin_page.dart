@@ -115,6 +115,12 @@ class _VerificationAdminPageState extends State<VerificationAdminPage> {
 
   Future<String?> _askForReason() {
     final TextEditingController controller = TextEditingController();
+    // Disposed when the dialog closes, whichever way. It used to leak one
+    // controller per decision for the life of the process.
+    return _showReasonDialog(controller).whenComplete(controller.dispose);
+  }
+
+  Future<String?> _showReasonDialog(TextEditingController controller) {
     return showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => Directionality(

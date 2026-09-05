@@ -359,9 +359,14 @@ class UsersFirestore {
       buildQuery: () {
         Query query = dB.collectionGroup('goods');
         if (wasLargeEquipment != null) {
-          // Preserves the original behaviour: a non-null value always filtered
-          // on `true`, and callers pass `null` for "no filter".
-          query = query.where('wasLargeEquipment', isEqualTo: true);
+          // `null` is "no filter"; a value filters on that value. This used to
+          // filter on `true` for any non-null argument, so `false` — "small
+          // equipment only", to any reader of the signature — quietly returned
+          // the large listings instead. `UsersCubit.paginateAllGoods` folds
+          // its toggle's `false` to `null` before it gets here, which is why
+          // nothing showed; the method is public and the contract should hold
+          // on its own.
+          query = query.where('wasLargeEquipment', isEqualTo: wasLargeEquipment);
         }
         query = _whereLocation(query, location);
         return query.orderBy('date', descending: true);

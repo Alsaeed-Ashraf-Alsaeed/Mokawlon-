@@ -41,6 +41,16 @@ class AppVersionGate {
   /// completes fails open, which is this class's rule throughout.
   static AppVersionStatus current = AppVersionStatus.ok;
 
+  /// The launch check in flight, for the one place that has to wait for it.
+  ///
+  /// `main` starts [check] without awaiting it — the 5-second timeout used to
+  /// hold the native launch image — and assigns the verdict to [current] when
+  /// it lands. `SplashPage._leave` awaits this before routing, so an
+  /// unsupported build still meets the wall before any live screen. Null in
+  /// tests and on any path that never ran the check; readers fall back to
+  /// [current].
+  static Future<AppVersionStatus>? pending;
+
   static const String _collection = 'config';
   static const String _document = 'appVersion';
 

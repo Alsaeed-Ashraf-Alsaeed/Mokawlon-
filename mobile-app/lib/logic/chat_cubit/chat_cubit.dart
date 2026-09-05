@@ -38,6 +38,20 @@ class ChatCubit extends Cubit<ChatStates> {
   bool _loadingThreads = false;
   Completer<void>? _threadsLoad;
 
+  /// When the first page of threads was last read from the server.
+  ///
+  /// The same five-minute window `UsersCubit`, `NotificationsCubit`,
+  /// `SponsoredCubit` and `PropertiesCubit` give their first pages. This was
+  /// the one list in the app without one: every entry to the chats tab, and
+  /// the walk back from every room, re-read twenty thread documents to learn
+  /// what one local patch already knew (see [patchThreadAfterRoom]).
+  DateTime? _threadsLoadedAt;
+  static const Duration threadsTtl = Duration(minutes: 5);
+
+  bool get _threadsFresh =>
+      _threadsLoadedAt != null &&
+      DateTime.now().difference(_threadsLoadedAt!) < threadsTtl;
+
   // ---- open conversation ----
   StreamSubscription<List<ChatMessageModel>>? _messageSub;
   final List<ChatMessageModel> _older = <ChatMessageModel>[];
@@ -59,7 +73,19 @@ class ChatCubit extends Cubit<ChatStates> {
   // Conversation list
   // =========================================================================
 
-  Future<void> loadThreads(String myPhone, {bool reset = false}) async {
+  /// [reset] restarts from page one. Inside [threadsTtl] of the last first
+  /// page that is served from memory; [force] — pull-to-refresh — goes to the
+  /// network regardless.
+  Future<void> loadThreads(
+    String myPhone, {
+    bool reset = false,
+    bool force = false,
+  }) async {
+    if (reset && !force && _threads.isNotEmpty && _threadsFresh) {
+      _myPhone = myPhone;
+      _emitThreads();
+      return;
+    }
     if (_loadingThreads) {
       // Scroll spam is free to drop — the running load already covers it. An
       // explicit refresh is not: returning here made pull-to-refresh, and the
@@ -90,6 +116,7 @@ class ChatCubit extends Cubit<ChatStates> {
         myPhone: myPhone,
         cursor: _threadCursor,
       );
+      if (_threadCursor == null) _threadsLoadedAt = DateTime.now();
       _threads.addAll(page.items);
       _threadCursor = page.cursor;
       _threadsCompleted = !page.hasMore;
@@ -313,11 +340,52 @@ class ChatCubit extends Cubit<ChatStates> {
   }
 
   Future<void> markRead({required String chatId, required String myPhone}) async {
+    // One write, and only when it would change: the thread list already
+    // holds my unread count for this room, and re-opening a conversation with
+    // nothing unread was a billed write every time.
+    for (final ChatThreadModel t in _threads) {
+      if (t.id == chatId && t.unreadFor(myPhone) == 0) return;
+    }
     try {
       await _firestore.markRead(chatId: chatId, myPhone: myPhone);
     } catch (_) {
       // Cosmetic only — never surface a failure to clear a badge.
     }
+  }
+
+  /// Brings the list row for [chatId] up to date from what the room already
+  /// knows, instead of re-reading the whole first page on the walk back.
+  ///
+  /// Two things change while a room is open: my unread count (cleared by
+  /// [markRead]) and the preview (the newest message, which the room's live
+  /// window holds). Both are patched in place here; nothing is read.
+  void patchThreadAfterRoom({required String chatId, required String myPhone}) {
+    final int index = _threads.indexWhere((ChatThreadModel t) => t.id == chatId);
+    if (index < 0) return;
+    final ChatThreadModel thread = _threads[index];
+
+    final ChatMessageModel? newest = _openChatId == chatId && _recent.isNotEmpty
+        ? _recent.last
+        : null;
+
+    _threads[index] = ChatThreadModel(
+      id: thread.id,
+      participants: thread.participants,
+      participantNames: thread.participantNames,
+      lastMessageText: newest == null
+          ? thread.lastMessageText
+          : (newest.text.isNotEmpty
+              ? newest.text
+              : ChatFirestore.imagePreviewText),
+      lastMessageAt: newest?.sentAt ?? thread.lastMessageAt,
+      lastMessageSender: newest?.senderPhone ?? thread.lastMessageSender,
+      unread: <String, int>{...thread.unread, myPhone: 0},
+      projectSummary: thread.projectSummary,
+    );
+    // Newest conversation first, as the server orders the page.
+    _threads.sort((ChatThreadModel a, ChatThreadModel b) =>
+        b.lastMessageAt.compareTo(a.lastMessageAt));
+    _emitThreads();
   }
 
   void _emitRoom({

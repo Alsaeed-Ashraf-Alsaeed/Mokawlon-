@@ -30,10 +30,31 @@ class BlockedUsers extends ChangeNotifier {
 
   static const String _prefsKey = 'blockedPhones';
 
+  /// How long a server sync is trusted before it is repeated. The list is a
+  /// union that never removes, so a launch inside the window buys nothing —
+  /// and every launch used to pay the query anyway.
+  static const Duration syncInterval = Duration(hours: 24);
+
   final Set<String> _blocked = <String>{};
   final ModerationFirestore _remote = ModerationFirestore();
 
   SharedPreferences? _prefs;
+
+  /// Whose list is in memory: a phone, or `''` for this device's guest list.
+  ///
+  /// Keyed per account. One unscoped key meant the next person to sign in on
+  /// the same handset inherited the previous account's blocks — people
+  /// silently missing from their feeds, with no screen to explain it.
+  String _owner = '';
+  String get _key => _owner.isEmpty ? _prefsKey : '$_prefsKey|$_owner';
+  String get _syncedAtKey => '$_key|syncedAt';
+
+  bool get _syncedRecently {
+    final int? at = _prefs?.getInt(_syncedAtKey);
+    return at != null &&
+        DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(at)) <
+            syncInterval;
+  }
 
   /// Blocked phones, for the "المحظورون" management screen.
   List<String> get all => List<String>.unmodifiable(_blocked);
@@ -46,16 +67,26 @@ class BlockedUsers extends ChangeNotifier {
   /// repeating the same null check at every feed.
   bool contains(String? phone) => phone != null && _blocked.contains(phone);
 
-  /// Loads the list from disk. Call once, before the first frame.
+  /// Loads [owner]'s list from disk — `''` for the guest list. Call before
+  /// the first frame, and again whenever the signed-in account changes.
+  ///
+  /// An account that never had a scoped list inherits the device's unscoped
+  /// one once (the list this build's predecessor kept for everyone), and
+  /// re-saves it under its own key from then on.
   ///
   /// Never throws: a device that cannot read its own preferences must still
   /// launch, and the cost is a block list that looks empty until next launch.
-  Future<void> load() async {
+  Future<void> load({String owner = ''}) async {
     try {
+      _owner = owner;
       _prefs = await SharedPreferences.getInstance();
+      final List<String> stored = _prefs?.getStringList(_key) ??
+          (_owner.isEmpty ? null : _prefs?.getStringList(_prefsKey)) ??
+          const <String>[];
       _blocked
         ..clear()
-        ..addAll(_prefs?.getStringList(_prefsKey) ?? const <String>[]);
+        ..addAll(stored);
+      notifyListeners();
     } catch (e, s) {
       debugPrint('BlockedUsers.load failed: $e');
       debugPrintStack(stackTrace: s);
@@ -66,10 +97,16 @@ class BlockedUsers extends ChangeNotifier {
   ///
   /// A union, not a replace: a block made offline on this device has not
   /// reached Firestore yet, and must not be undone by a sync that predates it.
-  Future<void> syncFromServer(String ownerPhone) async {
+  ///
+  /// Skipped inside [syncInterval] of the last one unless [force] — a sign-in
+  /// on a new device forces it; a cold start does not.
+  Future<void> syncFromServer(String ownerPhone, {bool force = false}) async {
     if (ownerPhone.isEmpty) return;
+    if (!force && _syncedRecently) return;
     try {
       final List<String> remote = await _remote.fetchBlocked(ownerPhone);
+      await _prefs?.setInt(
+          _syncedAtKey, DateTime.now().millisecondsSinceEpoch);
       if (remote.isEmpty) return;
       final int before = _blocked.length;
       _blocked.addAll(remote);
@@ -131,7 +168,7 @@ class BlockedUsers extends ChangeNotifier {
   Future<void> _persist() async {
     try {
       _prefs ??= await SharedPreferences.getInstance();
-      await _prefs?.setStringList(_prefsKey, _blocked.toList());
+      await _prefs?.setStringList(_key, _blocked.toList());
     } catch (e, s) {
       debugPrint('BlockedUsers._persist failed: $e');
       debugPrintStack(stackTrace: s);

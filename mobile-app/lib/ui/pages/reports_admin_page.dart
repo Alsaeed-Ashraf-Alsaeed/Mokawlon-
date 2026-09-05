@@ -138,6 +138,12 @@ class _ReportsAdminPageState extends State<ReportsAdminPage> {
 
   Future<String?> _askForNote() {
     final TextEditingController controller = TextEditingController();
+    // Disposed when the dialog closes, whichever way — see
+    // `verification_admin_page.dart`.
+    return _showNoteDialog(controller).whenComplete(controller.dispose);
+  }
+
+  Future<String?> _showNoteDialog(TextEditingController controller) {
     return showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => Directionality(

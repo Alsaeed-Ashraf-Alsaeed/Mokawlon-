@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/company_model.dart';
 import '../../data/models/notification_model.dart';
@@ -259,12 +260,23 @@ class PushService {
       if (token == null || token.isEmpty) return;
       if (token == _token) return;
 
+      // Compared against the token this install last filed, persisted —
+      // `_token` alone is null on every cold start, so the document was
+      // rewritten once per launch whether or not anything had changed.
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String filedKey = _filedTokenKey(_phone);
+      if (prefs.getString(filedKey) == token) {
+        _token = token;
+        return;
+      }
+
       await _tokens.register(
         phone: _phone,
         token: token,
         platform: _platformName(),
       );
       _token = token;
+      await prefs.setString(filedKey, token);
     } catch (e, s) {
       _log('_syncToken', e, s);
     }
@@ -281,8 +293,13 @@ class PushService {
     _phone = '';
     _token = null;
 
-    if (phone.isEmpty || token == null) return;
+    if (phone.isEmpty) return;
     try {
+      // Forgotten before the delete, so a failed delete is retried by the next
+      // sign-in's register rather than skipped as "already filed".
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_filedTokenKey(phone));
+      if (token == null) return;
       await _tokens.unregister(phone: phone, token: token);
     } catch (e, s) {
       // Best effort: a user signing out must never be blocked by this, and the
@@ -290,6 +307,9 @@ class PushService {
       _log('unbind', e, s);
     }
   }
+
+  /// Where the last token filed for [phone] from this install is remembered.
+  static String _filedTokenKey(String phone) => 'pushToken|$phone';
 
   /// A push that arrived while the app was open and on screen.
   ///
@@ -342,6 +362,16 @@ class PushService {
   /// document does, so there is one deep-link encoding across both channels
   /// rather than two that can disagree.
   void _handleTap(RemoteMessage message) {
+    // An unsupported build goes nowhere, notification or not. Checked HERE,
+    // not only in [_handleForeground]: this is what the background and launch
+    // taps reach directly (`onMessageOpenedApp`, [routeLaunchTap]) — the two
+    // cases the wall exists for — and it used to push a live screen straight
+    // over `UpdateRequiredPage`. See [AppVersionGate.current].
+    if (AppVersionGate.current.mustUpdate) {
+      debugPrint('PushService: tap ignored, build is below the served minimum.');
+      return;
+    }
+
     final Map<String, dynamic> data = message.data;
     final String targetType = (data['targetType'] ?? '').toString();
     final String targetId = (data['targetId'] ?? '').toString();

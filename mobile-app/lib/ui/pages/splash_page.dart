@@ -4,10 +4,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/web_services/users_firestore/app_version_gate.dart';
 import '../../logic/push/push_service.dart';
 import '../../main.dart';
 import '../../styles/motion.dart';
 import 'home_page.dart';
+import 'update_required_page.dart';
 import 'welcome_screen.dart';
 
 /// The app's splash screen — the first Flutter route on every launch.
@@ -211,13 +213,30 @@ class _SplashPageState extends State<SplashPage>
     _timeline.forward();
   }
 
-  void _leave() {
+  Future<void> _leave() async {
     if (_leaving || !mounted) return;
     // Something else navigated on top of us — a notification tap routed
     // through `PushService.navigatorKey`, say. `pushReplacement` replaces
     // whatever is on top, so firing here would throw that screen away.
     if (ModalRoute.of(context)?.isCurrent != true) return;
     _leaving = true;
+
+    // The version verdict, which `main` starts but no longer waits for — this
+    // is the first place it is needed. Normally long resolved by the end of
+    // the dwell; on a slow link this holds the splash for the remainder of
+    // the check's own 5-second timeout rather than holding the launch image
+    // for all of it. Fails open, like the check.
+    final AppVersionStatus status = await (AppVersionGate.pending ??
+        Future<AppVersionStatus>.value(AppVersionGate.current));
+    if (!mounted) return;
+    if (status.mustUpdate) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => UpdateRequiredPage(status: status),
+        ),
+      );
+      return;
+    }
 
     // Cross-fade rather than the app's shared-axis slide: nothing about a
     // splash "came from" a direction, and a slide would undo the continuity

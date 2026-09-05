@@ -68,15 +68,27 @@ class _HomePageState extends State<HomePage>
     usersCubit = BlocProvider.of<UsersCubit>(context);
     loadCurrentUserData();
     usersCubit.paginateAllGoods();
-    usersCubit.paginateAllAskedServices();
-    usersCubit.paginateAllWorkersByRatings(true);
-    // The idea gallery's first page. Cheapest feed in the app per item shown —
-    // one contractor document yields as many photos as they have published.
-    //
-    // Asked for a floor rather than "whatever the first page happens to hold":
-    // the carousel is a row, and one tile in it looks like a broken section
-    // rather than a small one. See [UsersCubit.homeIdeasMinPhotos].
-    usersCubit.paginateIdeas(minPhotos: UsersCubit.homeIdeasMinPhotos);
+    // `false`, not `true`: `true` is the pull-to-refresh form and forces a
+    // reset, which meant every entry to the home tab re-read the top-rated
+    // carousel and defeated the five-minute freshness window every other feed
+    // here gets.
+    usersCubit.paginateAllWorkersByRatings(false);
+    // The two feeds whose sections sit below the fold — up to four rounds of
+    // fifteen requests and five rounds of fifteen contractors for the ideas
+    // strip — start after the first frame, so the goods and top-rated rows
+    // above them paint before their queries are in flight.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      usersCubit.paginateAllAskedServices();
+      // The idea gallery's first page. Cheapest feed in the app per item
+      // shown — one contractor document yields as many photos as they have
+      // published.
+      //
+      // Asked for a floor rather than "whatever the first page happens to
+      // hold": the carousel is a row, and one tile in it looks like a broken
+      // section rather than a small one. See [UsersCubit.homeIdeasMinPhotos].
+      usersCubit.paginateIdeas(minPhotos: UsersCubit.homeIdeasMinPhotos);
+    });
     // Bound for everybody, guests included: a guest sees the sponsored strip
     // and can open an ad, they simply cannot publish one. Passing `''` is the
     // supported guest form — see [SponsoredCubit.phone].

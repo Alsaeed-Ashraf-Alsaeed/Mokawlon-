@@ -33,7 +33,24 @@ class SavedIdStore extends ChangeNotifier {
   final String _prefsKey;
   final FavouritesFirestore _remote;
 
+  /// See [BlockedUsers.syncInterval] — same union, same reason.
+  static const Duration syncInterval = Duration(hours: 24);
+
   final Set<String> _saved = <String>{};
+
+  /// Whose shortlist is in memory: a phone, or `''` for the device's guest
+  /// list. Keyed per account, as [BlockedUsers] is — one unscoped key meant a
+  /// shared handset's second user started with the first one's shortlist.
+  String _owner = '';
+  String get _key => _owner.isEmpty ? _prefsKey : '$_prefsKey|$_owner';
+  String get _syncedAtKey => '$_key|syncedAt';
+
+  bool get _syncedRecently {
+    final int? at = _prefs?.getInt(_syncedAtKey);
+    return at != null &&
+        DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(at)) <
+            syncInterval;
+  }
 
   SharedPreferences? _prefs;
 
@@ -51,12 +68,19 @@ class SavedIdStore extends ChangeNotifier {
   /// Loads from disk. Never throws: a device that cannot read its own
   /// preferences must still launch, and the cost is an empty shortlist until
   /// next time.
-  Future<void> load() async {
+  Future<void> load({String owner = ''}) async {
     try {
+      _owner = owner;
       _prefs = await SharedPreferences.getInstance();
+      // An account with no scoped list yet inherits the device's unscoped
+      // one once — see [BlockedUsers.load].
+      final List<String> stored = _prefs?.getStringList(_key) ??
+          (_owner.isEmpty ? null : _prefs?.getStringList(_prefsKey)) ??
+          const <String>[];
       _saved
         ..clear()
-        ..addAll(_prefs?.getStringList(_prefsKey) ?? const <String>[]);
+        ..addAll(stored);
+      notifyListeners();
     } catch (e, s) {
       debugPrint('SavedIdStore.load failed: $e');
       debugPrintStack(stackTrace: s);
@@ -69,10 +93,13 @@ class SavedIdStore extends ChangeNotifier {
   /// and must not be undone by a sync that predates it. The cost of that choice
   /// is that an unsave made on another device does not propagate here — the
   /// right trade for a shortlist, where losing an entry is the worse failure.
-  Future<void> syncFromServer(String ownerPhone) async {
+  Future<void> syncFromServer(String ownerPhone, {bool force = false}) async {
     if (ownerPhone.isEmpty) return;
+    if (!force && _syncedRecently) return;
     try {
       final List<String> remote = await _remote.fetchSaved(ownerPhone);
+      await _prefs?.setInt(
+          _syncedAtKey, DateTime.now().millisecondsSinceEpoch);
       if (remote.isEmpty) return;
       final int before = _saved.length;
       _saved.addAll(remote);
@@ -142,7 +169,7 @@ class SavedIdStore extends ChangeNotifier {
   Future<void> _persist() async {
     try {
       _prefs ??= await SharedPreferences.getInstance();
-      await _prefs?.setStringList(_prefsKey, _saved.toList());
+      await _prefs?.setStringList(_key, _saved.toList());
     } catch (e, s) {
       debugPrint('SavedIdStore._persist failed: $e');
       debugPrintStack(stackTrace: s);

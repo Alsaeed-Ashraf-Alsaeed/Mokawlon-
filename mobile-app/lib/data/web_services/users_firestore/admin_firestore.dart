@@ -44,7 +44,12 @@ class AdminFirestore {
     if (startAfter != null) query = query.startAfterDocument(startAfter);
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
-    _reportCursor = snapshot.docs.isEmpty ? null : snapshot.docs.last;
+    // An empty page keeps the cursor it was asked from. Nulling it there sent
+    // the next "load more" back to page one and re-listed every report
+    // already on screen. A fresh first page (no [startAfter]) still resets.
+    _reportCursor = snapshot.docs.isNotEmpty
+        ? snapshot.docs.last
+        : (startAfter == null ? null : _reportCursor);
     return snapshot.docs
         .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
             ContentReport.fromJson(doc.data(), id: doc.id))

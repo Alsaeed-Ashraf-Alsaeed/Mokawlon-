@@ -907,6 +907,11 @@ class _ProfilePageState extends State<ProfilePage> {
     userPhone = null;
     isGuestUser = false;
 
+    // Back to this device's guest lists. The stores are keyed per account, so
+    // the next person to sign in here starts from their own — not from this
+    // account's blocks, shortlists and books.
+    await loadDeviceStores(owner: '');
+
     if (!mounted) return;
     restartApp(context);
   }
@@ -957,6 +962,7 @@ class _ProfilePageState extends State<ProfilePage> {
     // home page backed by a document that no longer exists.
     userPhone = null;
     isGuestUser = false;
+    await loadDeviceStores(owner: '');
 
     if (!mounted) return;
     restartApp(context);

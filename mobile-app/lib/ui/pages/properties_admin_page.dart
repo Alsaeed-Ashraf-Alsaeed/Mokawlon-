@@ -99,30 +99,35 @@ class _PropertiesAdminPageState extends State<PropertiesAdminPage> {
                                 ),
                               ],
                             )
-                          : ListView(
+                          // `.builder` — see `my_properties_page.dart`.
+                          : ListView.builder(
                               controller: _scroll,
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding:
                                   EdgeInsets.only(top: 4.h, bottom: 30.h),
-                              children: <Widget>[
-                                for (final Property property
-                                    in admin.properties)
-                                  PropertyListTile(
-                                    property: property,
-                                    onTap: () =>
-                                        openPropertyPage(context, property),
-                                    trailing: _reviewFooter(property),
-                                  ),
-                                ListEndFooter(
-                                  loading: admin.loadingMore,
-                                  completed: admin.completed,
-                                  error: admin.error,
-                                  endLabel: 'نهاية القائمة',
-                                  onLoadMore: () =>
-                                      cubit.loadAdmin(more: true),
-                                  onRetry: () => cubit.loadAdmin(more: true),
-                                ),
-                              ],
+                              itemCount: admin.properties.length + 1,
+                              itemBuilder: (BuildContext ctx, int index) {
+                                if (index == admin.properties.length) {
+                                  return ListEndFooter(
+                                    loading: admin.loadingMore,
+                                    completed: admin.completed,
+                                    error: admin.error,
+                                    endLabel: 'نهاية القائمة',
+                                    onLoadMore: () =>
+                                        cubit.loadAdmin(more: true),
+                                    onRetry: () =>
+                                        cubit.loadAdmin(more: true),
+                                  );
+                                }
+                                final Property property =
+                                    admin.properties[index];
+                                return PropertyListTile(
+                                  property: property,
+                                  onTap: () =>
+                                      openPropertyPage(context, property),
+                                  trailing: _reviewFooter(property),
+                                );
+                              },
                             ),
                 ),
               ),

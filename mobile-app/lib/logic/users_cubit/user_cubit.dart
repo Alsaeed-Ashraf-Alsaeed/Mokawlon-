@@ -173,6 +173,18 @@ class UsersCubit extends Cubit<UserStates> {
 
   bool _completedFor(String key) => _completedByKey[key] ?? false;
 
+  /// Every emit in this cubit goes through here.
+  ///
+  /// The cubit is app-scoped and closed by `Phoenix.rebirth` on sign-out and
+  /// account deletion — while its paginations are still awaiting the network.
+  /// An `emit` after `close` throws `StateError` out of an async continuation
+  /// nobody is catching. Every sibling cubit already guards this way
+  /// (`NotificationsCubit._safeEmit`, `ChatCubit._safeEmit`); this one had
+  /// fifty-eight unguarded emits.
+  void _safeEmit(UserStates next) {
+    if (!isClosed) emit(next);
+  }
+
   /// Turns an exception into a short, stable identifier for the UI.
   ///
   /// Firebase failures surface their code (`permission-denied`, `unavailable`,
@@ -195,7 +207,7 @@ class UsersCubit extends Cubit<UserStates> {
       this.phone = phone;
       currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
 
-      emit(UserDataStates(
+      _safeEmit(UserDataStates(
         userModel: currentUserModel!,
       ));
       return currentUserModel!;
@@ -234,7 +246,7 @@ class UsersCubit extends Cubit<UserStates> {
     // result is a result, and re-querying it on every visit to the page billed
     // a read to re-learn that the collection is still empty.
     if (wantsFirstPage && !filterChanged && reset != true && _isFresh(key)) {
-      emit(UserGoodsStates(goods: goods, completed: _completedFor(key)));
+      _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(key)));
       return;
     }
 
@@ -258,24 +270,24 @@ class UsersCubit extends Cubit<UserStates> {
                 !BlockedUsers.instance.contains(good.phone) &&
                 _goodsSeen.admit(good)));
         _markLoaded(key, completed: page.exhausted);
-        emit(UserGoodsStates(goods: goods, completed: page.exhausted));
+        _safeEmit(UserGoodsStates(goods: goods, completed: page.exhausted));
       } catch (e, s) {
         _logError('paginateAllGoods', e, s);
         // Do not cache a failure: the next attempt must hit the network again.
         _loadedAt.remove(key);
-        emit(UserGoodsStates(
+        _safeEmit(UserGoodsStates(
             goods: goods, completed: true, error: _describeError(e)));
       }
     });
   }
 
   void emitWorkerGoodsStates() {
-    emit(UserGoodsStates(goods: goods, completed: false));
+    _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
   }
 
   void emitWorkersByRatingStates() {
-    emit(WorkersByRatingStates(
-        workersByRating: workersByRating, completed: false));
+    _safeEmit(WorkersByRatingStates(
+        workersByRating: workersByRating, completed: _completedFor(_ratingsKey)));
   }
 
   /// Re-emits the requests already in memory, without touching Firestore.
@@ -288,7 +300,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// already have" for free; the page falls back to a real fetch when the list
   /// is genuinely empty.
   void emitAskedServicesStates() {
-    emit(CustomersAskedServices(
+    _safeEmit(CustomersAskedServices(
       askedServices,
       _completedFor(_currentAskedServicesKey),
       filter: askedServicesFilter,
@@ -318,10 +330,10 @@ class UsersCubit extends Cubit<UserStates> {
     askedServices.removeWhere((AskedService s) => contains(s.customerPhone));
     ideas.removeWhere((IdeaPhoto i) => contains(i.contractorPhone));
 
-    emit(WorkersStates(workers, _completedFor(_workersKey ?? '')));
-    emit(WorkersByRatingStates(
+    _safeEmit(WorkersStates(workers, _completedFor(_workersKey ?? '')));
+    _safeEmit(WorkersByRatingStates(
         workersByRating: workersByRating, completed: _completedFor(_ratingsKey)));
-    emit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
+    _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
     emitAskedServicesStates();
     emitIdeasStates();
   }
@@ -342,14 +354,14 @@ class UsersCubit extends Cubit<UserStates> {
     // See [paginateAllGoods] for why `reset != true` and the absent
     // `isNotEmpty` check both matter.
     if (wantsFirstPage && !filterChanged && reset != true && _isFresh(key)) {
-      emit(WorkersStates(workers, _completedFor(key)));
+      _safeEmit(WorkersStates(workers, _completedFor(key)));
       return;
     }
 
     if (wantsFirstPage) workers = [];
     _workersKey = key;
 
-    emit(WorkersLoadingStates());
+    _safeEmit(WorkersLoadingStates());
 
     await _runGuarded('workers', () async {
       try {
@@ -364,11 +376,11 @@ class UsersCubit extends Cubit<UserStates> {
             .where((UserModel worker) =>
                 !BlockedUsers.instance.contains(worker.phone)));
         _markLoaded(key, completed: page.exhausted);
-        emit(WorkersStates(workers, page.exhausted));
+        _safeEmit(WorkersStates(workers, page.exhausted));
       } catch (e, s) {
         _logError('paginateAllWorkersByServiceAndLocation', e, s);
         _loadedAt.remove(key);
-        emit(WorkersStates(workers, true, _describeError(e)));
+        _safeEmit(WorkersStates(workers, true, _describeError(e)));
       }
     });
   }
@@ -384,7 +396,7 @@ class UsersCubit extends Cubit<UserStates> {
     // `paginateAllWorkersByRatings(true)` by the home pull-to-refresh, so
     // without `reset != true` the top-rated carousel never refreshed at all.
     if (wantsFirstPage && reset != true && _isFresh(key)) {
-      emit(WorkersByRatingStates(
+      _safeEmit(WorkersByRatingStates(
           workersByRating: workersByRating, completed: _completedFor(key)));
       return;
     }
@@ -401,12 +413,12 @@ class UsersCubit extends Cubit<UserStates> {
             .where((UserModel worker) =>
                 !BlockedUsers.instance.contains(worker.phone)));
         _markLoaded(key, completed: page.exhausted);
-        emit(WorkersByRatingStates(
+        _safeEmit(WorkersByRatingStates(
             workersByRating: workersByRating, completed: page.exhausted));
       } catch (e, s) {
         _logError('paginateAllWorkersByRatings', e, s);
         _loadedAt.remove(key);
-        emit(WorkersByRatingStates(
+        _safeEmit(WorkersByRatingStates(
             workersByRating: workersByRating,
             completed: true,
             error: _describeError(e)));
@@ -501,7 +513,7 @@ class UsersCubit extends Cubit<UserStates> {
     // Same filter, recently loaded: serve what is already in memory. See
     // [paginateAllGoods] for why `!reset` has to be part of this.
     if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
-      emit(IdeasStates(ideas, _completedFor(key),
+      _safeEmit(IdeasStates(ideas, _completedFor(key),
           trade: wantedTrade, city: wantedCity));
       return;
     }
@@ -571,13 +583,13 @@ class UsersCubit extends Cubit<UserStates> {
         }
 
         _markLoaded(key, completed: completed);
-        emit(IdeasStates(ideas, completed,
+        _safeEmit(IdeasStates(ideas, completed,
             trade: wantedTrade, city: wantedCity));
       } catch (e, s) {
         _logError('paginateIdeas', e, s);
         // Do not cache a failure: the retry row must hit the network again.
         _loadedAt.remove(key);
-        emit(IdeasStates(ideas, true,
+        _safeEmit(IdeasStates(ideas, true,
             error: _describeError(e), trade: wantedTrade, city: wantedCity));
       }
     });
@@ -589,7 +601,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// already in memory needs a state on the wire, and calling the paginator to
   /// get one would fetch the *next* page and bill for it.
   void emitIdeasStates() {
-    emit(IdeasStates(
+    _safeEmit(IdeasStates(
       ideas,
       _completedFor('$_ideasKey|${_ideasFilterKey(ideasTrade, ideasCity)}'),
       trade: ideasTrade,
@@ -693,7 +705,7 @@ class UsersCubit extends Cubit<UserStates> {
     // Same filter, recently loaded: serve what is already in memory.
     if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
       askedServicesFilter = wanted;
-      emit(CustomersAskedServices(askedServices, _completedFor(key),
+      _safeEmit(CustomersAskedServices(askedServices, _completedFor(key),
           filter: wanted));
       return;
     }
@@ -747,12 +759,12 @@ class UsersCubit extends Cubit<UserStates> {
         }
 
         _markLoaded(key, completed: completed);
-        emit(CustomersAskedServices(askedServices, completed, filter: wanted));
+        _safeEmit(CustomersAskedServices(askedServices, completed, filter: wanted));
       } catch (e, s) {
         _logError('paginateAllAskedServices', e, s);
         // Do not cache a failure: the retry row must hit the network again.
         _loadedAt.remove(key);
-        emit(CustomersAskedServices(askedServices, true,
+        _safeEmit(CustomersAskedServices(askedServices, true,
             error: _describeError(e), filter: wanted));
       }
     });
@@ -788,7 +800,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     if (isGuestUser || me == null || me.isEmpty) {
       myAskedServicesFilter = wanted;
-      emit(MyAskedServices(const <AskedService>[], true, filter: wanted));
+      _safeEmit(MyAskedServices(const <AskedService>[], true, filter: wanted));
       return;
     }
 
@@ -801,7 +813,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
       myAskedServicesFilter = wanted;
-      emit(MyAskedServices(myAskedServices, _completedFor(key), filter: wanted));
+      _safeEmit(MyAskedServices(myAskedServices, _completedFor(key), filter: wanted));
       return;
     }
 
@@ -835,11 +847,11 @@ class UsersCubit extends Cubit<UserStates> {
         }
 
         _markLoaded(key, completed: completed);
-        emit(MyAskedServices(myAskedServices, completed, filter: wanted));
+        _safeEmit(MyAskedServices(myAskedServices, completed, filter: wanted));
       } catch (e, s) {
         _logError('paginateMyAskedServices', e, s);
         _loadedAt.remove(key);
-        emit(MyAskedServices(myAskedServices, true,
+        _safeEmit(MyAskedServices(myAskedServices, true,
             error: _describeError(e), filter: wanted));
       }
     });
@@ -847,7 +859,7 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Re-emits "طلباتي" from the current in-memory list.
   void _emitMyAskedServices() {
-    emit(MyAskedServices(
+    _safeEmit(MyAskedServices(
       myAskedServices,
       _completedFor(
         '$_myAskedServicesKey|${currentUserModel?.phone ?? phone}'
@@ -875,7 +887,7 @@ class UsersCubit extends Cubit<UserStates> {
   }) async {
     final String key = _currentAskedServicesKey;
 
-    emit(CustomersAskedServices(askedServices, _completedFor(key),
+    _safeEmit(CustomersAskedServices(askedServices, _completedFor(key),
         filter: askedServicesFilter, statusUpdatingDate: askedService.date));
 
     try {
@@ -899,7 +911,7 @@ class UsersCubit extends Cubit<UserStates> {
         }
       }
 
-      emit(CustomersAskedServices(askedServices, _completedFor(key),
+      _safeEmit(CustomersAskedServices(askedServices, _completedFor(key),
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
@@ -920,7 +932,7 @@ class UsersCubit extends Cubit<UserStates> {
       return true;
     } catch (e, s) {
       _logError('setAskedServiceOpenFromCubit', e, s);
-      emit(CustomersAskedServices(askedServices, _completedFor(key),
+      _safeEmit(CustomersAskedServices(askedServices, _completedFor(key),
           filter: askedServicesFilter, statusError: _describeError(e)));
       return false;
     }
@@ -947,7 +959,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (contractorPhone.isEmpty) return false;
     if (contractorPhone == askedService.customerPhone) return false;
 
-    final String key = 'invited|${askedService.date}|$contractorPhone';
+    final String key = 'invited|$phone|${askedService.date}|$contractorPhone';
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(key) == true) return false;
 
@@ -973,7 +985,7 @@ class UsersCubit extends Cubit<UserStates> {
     required String contractorPhone,
   }) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('invited|$serviceDate|$contractorPhone') == true;
+    return prefs.getBool('invited|$phone|$serviceDate|$contractorPhone') == true;
   }
 
   /// A one-line version of a project's details, for a card in "عروضي".
@@ -1088,7 +1100,7 @@ class UsersCubit extends Cubit<UserStates> {
           loaded.applicationsCount = askedService.applicationsCount;
         }
       }
-      emit(CustomersAskedServices(
+      _safeEmit(CustomersAskedServices(
           askedServices, _completedFor(_currentAskedServicesKey),
           filter: askedServicesFilter));
     }
@@ -1209,7 +1221,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
       myOffersFilter = wanted;
-      emit(MyOffers(myOffers, _completedFor(key), filter: wanted));
+      _safeEmit(MyOffers(myOffers, _completedFor(key), filter: wanted));
       return;
     }
 
@@ -1221,7 +1233,7 @@ class UsersCubit extends Cubit<UserStates> {
       // A guest has no offers, and asking for them would throw in the data
       // layer. Terminal, so the footer settles instead of spinning.
       _markLoaded(key, completed: true);
-      emit(MyOffers(myOffers, true, filter: wanted));
+      _safeEmit(MyOffers(myOffers, true, filter: wanted));
       return;
     }
 
@@ -1264,11 +1276,11 @@ class UsersCubit extends Cubit<UserStates> {
         }
 
         _markLoaded(key, completed: completed);
-        emit(MyOffers(myOffers, completed, filter: wanted));
+        _safeEmit(MyOffers(myOffers, completed, filter: wanted));
       } catch (e, s) {
         _logError('paginateMyOffers', e, s);
         _loadedAt.remove(key);
-        emit(MyOffers(myOffers, true,
+        _safeEmit(MyOffers(myOffers, true,
             error: _describeError(e), filter: wanted));
       }
     });
@@ -1313,7 +1325,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     // Mutated only after the server write landed.
     application.status = ServiceApplicationStatus.withdrawn;
-    emit(MyOffers(myOffers, _completedFor('$_myOffersKey|${myOffersFilter.name}'),
+    _safeEmit(MyOffers(myOffers, _completedFor('$_myOffersKey|${myOffersFilter.name}'),
         filter: myOffersFilter));
 
     // The customer may have been about to accept this price. Best-effort, and
@@ -1344,7 +1356,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (askedService.customerPhone == phone) return;
 
     final String key =
-        'viewed|${askedService.customerPhone}|${askedService.date}';
+        'viewed|$phone|${askedService.customerPhone}|${askedService.date}';
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       if (prefs.getBool(key) == true) return;
@@ -1553,7 +1565,7 @@ class UsersCubit extends Cubit<UserStates> {
         loaded.completedAt = askedService.completedAt;
       }
     }
-    emit(CustomersAskedServices(
+    _safeEmit(CustomersAskedServices(
         askedServices,
         _completedFor(_currentAskedServicesKey),
         filter: askedServicesFilter));
@@ -1721,7 +1733,7 @@ class UsersCubit extends Cubit<UserStates> {
     // — showing a toast through a defunct element throws. The state emit below
     // is the part that must always happen; the toast is courtesy.
     if (context.mounted) showDoneToast('تم تعديل الأسم', context);
-    emit(UserDataStates(
+    _safeEmit(UserDataStates(
       userModel: currentUserModel!,
     ));
   }
@@ -1744,7 +1756,7 @@ class UsersCubit extends Cubit<UserStates> {
     currentUserModel!.location = location.trim();
     // See [updateNameFromCubit] for why this is `context.mounted`.
     if (context.mounted) showDoneToast('تم تعديل المدينة', context);
-    emit(UserDataStates(
+    _safeEmit(UserDataStates(
       userModel: currentUserModel!,
     ));
   }
@@ -1765,7 +1777,7 @@ class UsersCubit extends Cubit<UserStates> {
       currentUserModel!.imageUrl = url;
     }
 
-    emit(UserDataStates(
+    _safeEmit(UserDataStates(
       userModel: currentUserModel!,
     ));
   }
@@ -1774,7 +1786,7 @@ class UsersCubit extends Cubit<UserStates> {
     await usersFirestore.addNewService(service: service, phone: _currentPhone);
     currentUserModel!.services.add(service);
 
-    emit(UserDataStates(
+    _safeEmit(UserDataStates(
       userModel: currentUserModel!,
     ));
     showToast('تم إضافه خدمه جديده',
@@ -1796,7 +1808,7 @@ class UsersCubit extends Cubit<UserStates> {
       (a, b) => b.date.compareTo(a.date),
     );
     if (context.mounted) showDoneToast('تم إضافة منتج جديد', context);
-    emit(UserGoodsStates(goods: goods, completed: false));
+    _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
   }
 
   Future removeUserService(String service) async {
@@ -1812,7 +1824,7 @@ class UsersCubit extends Cubit<UserStates> {
     await usersFirestore.updateUserHourRate(rate: rate, phone: _currentPhone);
     currentUserModel!.hourlyRate = rate;
     if (context.mounted) showDoneToast('تم تعديل سعر ساعه العمل', context);
-    emit(UserDataStates(
+    _safeEmit(UserDataStates(
       userModel: currentUserModel!,
     ));
   }
@@ -1821,7 +1833,7 @@ class UsersCubit extends Cubit<UserStates> {
     await usersFirestore.updateAboutMe(aboutMe);
     currentUserModel!.aboutMe = aboutMe;
     if (context.mounted) showDoneToast('تم إضافه نبذه', context);
-    emit(UserDataStates(
+    _safeEmit(UserDataStates(
       userModel: currentUserModel!,
     ));
   }
@@ -1901,7 +1913,7 @@ class UsersCubit extends Cubit<UserStates> {
   Future<void> paginateMyGoods({bool reset = false}) async {
     final String me = phone;
     if (me.isEmpty) {
-      emit(MyGoods(myGoods, true));
+      _safeEmit(MyGoods(myGoods, true));
       return;
     }
 
@@ -1910,7 +1922,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     final bool wantsFirstPage = reset || myGoods.isEmpty;
     if (wantsFirstPage && !reset && _isFresh(key)) {
-      emit(MyGoods(myGoods, _completedFor(key)));
+      _safeEmit(MyGoods(myGoods, _completedFor(key)));
       return;
     }
     if (wantsFirstPage) myGoods = <GoodModel>[];
@@ -1926,11 +1938,11 @@ class UsersCubit extends Cubit<UserStates> {
             .toList());
 
         _markLoaded(key, completed: page.exhausted);
-        emit(MyGoods(myGoods, page.exhausted));
+        _safeEmit(MyGoods(myGoods, page.exhausted));
       } catch (e, s) {
         _logError('paginateMyGoods', e, s);
         _loadedAt.remove(key);
-        emit(MyGoods(myGoods, true, error: _describeError(e)));
+        _safeEmit(MyGoods(myGoods, true, error: _describeError(e)));
       }
     });
   }
@@ -1965,7 +1977,7 @@ class UsersCubit extends Cubit<UserStates> {
         loaded.isAvailable = isAvailable;
       }
     }
-    emit(MyGoods(myGoods, _completedFor(_myGoodsKey)));
+    _safeEmit(MyGoods(myGoods, _completedFor(_myGoodsKey)));
     emitWorkerGoodsStates();
     return true;
   }
@@ -2023,7 +2035,7 @@ class UsersCubit extends Cubit<UserStates> {
     // never sent back to Firestore — `UserModel.toJson` omits it.
     me.verificationStatus = VerificationStatus.pending;
     me.verificationNote = 'تم استلام طلبك وهو قيد المراجعة';
-    emit(UserDataStates(userModel: me));
+    _safeEmit(UserDataStates(userModel: me));
     return null;
   }
 
@@ -2052,7 +2064,7 @@ class UsersCubit extends Cubit<UserStates> {
     for (final UserModel loaded in <UserModel>[...workers, ...workersByRating]) {
       if (loaded.phone == me.phone) loaded.isAvailable = isAvailable;
     }
-    emit(UserDataStates(userModel: me));
+    _safeEmit(UserDataStates(userModel: me));
     return true;
   }
 
@@ -2066,7 +2078,7 @@ class UsersCubit extends Cubit<UserStates> {
         name: name, date: date, imageUrl: imageUrl, comment: comment);
     await usersFirestore.addProject(projectModel);
     currentUserModel!.projects.add(projectModel.toJson());
-    emit(UserDataStates(
+    _safeEmit(UserDataStates(
       userModel: currentUserModel!,
     ));
   }
@@ -2116,7 +2128,7 @@ class UsersCubit extends Cubit<UserStates> {
     myAskedServices.sort((b, a) => a.date.compareTo(b.date));
     if (context.mounted) showDoneToast('تم نشر الطلب', context);
 
-    emit(CustomersAskedServices(askedServices, false,
+    _safeEmit(CustomersAskedServices(askedServices, _completedFor(_currentAskedServicesKey),
         filter: askedServicesFilter));
     _emitMyAskedServices();
   }
@@ -2150,7 +2162,10 @@ class UsersCubit extends Cubit<UserStates> {
         ...askedServices,
         ...myAskedServices,
       ]) {
-        if (s.date == askedServiceDate) {
+        // Both fields, as every sibling loop in this file compares:
+        // `askedServices` is the global feed, and a date alone is not a key
+        // across customers.
+        if (s.date == askedServiceDate && s.customerPhone == me.phone) {
           s.serviceDetails = newDeatils;
           // Reassigned through the same cap the constructor applies, so an
           // edit cannot put a longer list in front of the UI than a create
@@ -2160,7 +2175,7 @@ class UsersCubit extends Cubit<UserStates> {
           }
         }
       }
-      emit(CustomersAskedServices(askedServices, false,
+      _safeEmit(CustomersAskedServices(askedServices, _completedFor(_currentAskedServicesKey),
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
@@ -2191,7 +2206,7 @@ class UsersCubit extends Cubit<UserStates> {
       await usersFirestore.removeGood(goodModel);
       goods.removeWhere(
           (g) => g.phone == goodModel.phone && g.date == goodModel.date);
-      emit(UserGoodsStates(goods: goods, completed: false));
+      _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
       return true;
     } catch (e, s) {
       _logError('deleteGood', e, s);
@@ -2293,7 +2308,7 @@ class UsersCubit extends Cubit<UserStates> {
       myAskedServices.removeWhere((s) =>
           s.customerPhone == askedService.customerPhone &&
           s.date == askedService.date);
-      emit(CustomersAskedServices(askedServices, false,
+      _safeEmit(CustomersAskedServices(askedServices, _completedFor(_currentAskedServicesKey),
           filter: askedServicesFilter));
       _emitMyAskedServices();
 

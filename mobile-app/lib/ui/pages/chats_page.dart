@@ -76,8 +76,10 @@ class _ChatsPageState extends State<ChatsPage> {
       ),
     );
     if (!mounted) return;
-    // Unread counts and previews change while inside a room.
-    await _cubit.loadThreads(widget.myPhone, reset: true);
+    // Unread counts and previews change while inside a room — and the room
+    // knows both, so the row is patched from it rather than re-reading the
+    // first page of threads on every walk back (twenty billed reads a time).
+    _cubit.patchThreadAfterRoom(chatId: thread.id, myPhone: widget.myPhone);
   }
 
   @override
@@ -155,7 +157,7 @@ class _ChatsPageState extends State<ChatsPage> {
   Widget _list(ChatThreadsState state) {
     return RefreshIndicator(
       color: AppTheme.accent,
-      onRefresh: () => _cubit.loadThreads(widget.myPhone, reset: true),
+      onRefresh: () => _cubit.loadThreads(widget.myPhone, reset: true, force: true),
       child: ListView.builder(
         controller: _scroll,
         padding: EdgeInsets.symmetric(vertical: 8.h),
@@ -391,7 +393,7 @@ class _ChatsPageState extends State<ChatsPage> {
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
                 onPressed: () =>
-                    _cubit.loadThreads(widget.myPhone, reset: true),
+                    _cubit.loadThreads(widget.myPhone, reset: true, force: true),
                 child: Text('إعادة المحاولة', style: MyStyles.textsmall),
               ),
             ],

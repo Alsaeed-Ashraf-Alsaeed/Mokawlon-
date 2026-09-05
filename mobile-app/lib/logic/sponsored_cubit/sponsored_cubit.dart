@@ -69,6 +69,11 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   List<SponsoredAd> mine = <SponsoredAd>[];
   List<SponsoredAd> adminAds = <SponsoredAd>[];
 
+  /// Whether the admin queue has been fetched for the current filter. See
+  /// `PropertiesCubit._adminFetched`: keyed on `adminAds.isNotEmpty`, an
+  /// empty queue re-queried on every open of the panel.
+  bool _adminFetched = false;
+
   SponsoredAdFilter adminFilter = SponsoredAdFilter.pending;
 
   DocumentSnapshot<Map<String, dynamic>>? _mineCursor;
@@ -322,11 +327,9 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       adminAds = <SponsoredAd>[];
       _adminCursor = null;
       adminCompleted = false;
+      _adminFetched = false;
     }
-    if (!reset &&
-        !filterChanged &&
-        (adminCompleted || !more) &&
-        adminAds.isNotEmpty) {
+    if (!reset && !filterChanged && (adminCompleted || !more) && _adminFetched) {
       if (!isClosed) {
         emit(SponsoredAdminState(
           ads: adminAds,
@@ -336,7 +339,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       }
       return;
     }
-    if (adminCompleted && adminAds.isNotEmpty) return;
+    if (adminCompleted && _adminFetched) return;
 
     _loadingAdmin = true;
     if (!isClosed && adminAds.isNotEmpty) {

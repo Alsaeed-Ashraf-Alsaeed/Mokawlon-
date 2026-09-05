@@ -140,6 +140,12 @@ class NotificationPrefs extends ChangeNotifier {
   final Set<NotificationChannel> _muted = <NotificationChannel>{};
   SharedPreferences? _prefs;
 
+  /// Whose mutes are in memory. Keyed per account, as [BlockedUsers] is: a
+  /// channel one person switched off must not stay off for the next person
+  /// to sign in on the same handset.
+  String _owner = '';
+  String get _key => _owner.isEmpty ? _prefsKey : '$_prefsKey|$_owner';
+
   bool isMuted(NotificationChannel channel) =>
       channel.canMute && _muted.contains(channel);
 
@@ -153,11 +159,13 @@ class NotificationPrefs extends ChangeNotifier {
   /// Never throws: a device that cannot read its own preferences must still
   /// launch, and the cost is that everything stays on — which is the safe
   /// direction to fail in.
-  Future<void> load() async {
+  Future<void> load({String owner = ''}) async {
     try {
+      _owner = owner;
       _prefs = await SharedPreferences.getInstance();
-      final List<String> stored =
-          _prefs?.getStringList(_prefsKey) ?? const <String>[];
+      final List<String> stored = _prefs?.getStringList(_key) ??
+          (_owner.isEmpty ? null : _prefs?.getStringList(_prefsKey)) ??
+          const <String>[];
       _muted
         ..clear()
         ..addAll(
@@ -168,6 +176,7 @@ class NotificationPrefs extends ChangeNotifier {
               // an old install.
               .where((NotificationChannel c) => c.canMute),
         );
+      notifyListeners();
     } catch (e, s) {
       debugPrint('NotificationPrefs.load failed: $e');
       debugPrintStack(stackTrace: s);
@@ -194,7 +203,7 @@ class NotificationPrefs extends ChangeNotifier {
     try {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs?.setStringList(
-        _prefsKey,
+        _key,
         _muted.map((NotificationChannel c) => c.name).toList(),
       );
     } catch (e, s) {

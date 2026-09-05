@@ -67,41 +67,27 @@ void main() async {
   // Assigned to the gate's own static as well, so [PushService] — which routes
   // notification taps from outside the widget tree — can consult the same
   // verdict instead of pushing a screen over the update wall.
-  appVersionStatus = AppVersionGate.current = await AppVersionGate.check();
+  //
+  // NOT awaited. The check has a 5-second timeout, and awaiting it here held
+  // the native launch image for the whole of it on a slow link — before the
+  // splash, before anything. [SplashPage._leave] awaits the same future
+  // before it routes anywhere, which is the first place the verdict is
+  // actually needed; the route table's own check covers every rebirth after.
+  AppVersionGate.pending = AppVersionGate.check().then((AppVersionStatus s) {
+    appVersionStatus = AppVersionGate.current = s;
+    return s;
+  });
 
   await setUserPhone();
 
-  // Before the first feed is built: every list filters blocked authors out as
-  // it maps documents to models, and that check has to be synchronous. Loading
-  // it late would render a blocked user's card and then remove it.
-  await BlockedUsers.instance.load();
-  // Same reason, one step weaker: cards decide whether to draw a filled heart
-  // synchronously as they scroll, so the shortlist has to be in memory before
-  // the first list is built. Cheap — one SharedPreferences read.
-  await SavedContractors.instance.load();
-  await SavedGoods.instance.load();
-  await SavedRequests.instance.load();
-  await SavedProperties.instance.load();
-  // The inbox filters on these as it maps documents to models, so they have to
-  // be in memory before the first list is built — same constraint as the block
-  // list, same one-read cost.
-  await NotificationPrefs.instance.load();
+  await loadDeviceStores(owner: userPhone ?? '');
   // Only read when the offer sheet opens, but loading it here keeps every
   // device-local store on one code path and costs one more preferences read.
   await BidDefaults.instance.load();
-  // Same constraint as the shortlist, one step stronger: every tile in معرض
-  // الأفكار decides whether to draw a filled bookmark while the grid is
-  // scrolling past, and that check has to be synchronous. One preferences read.
-  await Ideabooks.instance.load();
   if (userPhone != null) {
     // Not awaited: this only adds blocks made on the user's *other* devices,
     // and a slow network must not hold up the first frame.
-    unawaited(BlockedUsers.instance.syncFromServer(userPhone!));
-    unawaited(SavedContractors.instance.syncFromServer(userPhone!));
-    unawaited(SavedGoods.instance.syncFromServer(userPhone!));
-    unawaited(SavedRequests.instance.syncFromServer(userPhone!));
-    unawaited(SavedProperties.instance.syncFromServer(userPhone!));
-    unawaited(Ideabooks.instance.syncFromServer(userPhone!));
+    unawaited(syncDeviceStores(userPhone!));
   }
 
   // Before the first frame, and before sign-in: a push that *launched* the app
@@ -127,16 +113,26 @@ void main() async {
   // wired by the time `initialize` reaches that call, so the only thing given
   // up in the timeout case is routing a notification that *launched* the app —
   // which is strictly better than not launching.
-  try {
-    await PushService.instance
+  //
+  // Started here, so `getInitialMessage` is asked for before the first frame,
+  // but NOT awaited: nothing before `runApp` needs its result. [SplashPage]
+  // calls [PushService.routeLaunchTap] after its own dwell, by which time the
+  // parked message — if there is one — has long been read; and in the timeout
+  // case the launch tap is dropped exactly as it was before, minus the five
+  // seconds of launch image.
+  unawaited(
+    PushService.instance
         .initialize()
-        .timeout(const Duration(seconds: 5));
-  } on TimeoutException {
-    debugPrint('Push initialisation timed out; starting without it.');
-  } catch (e, s) {
-    debugPrint('Push initialisation failed: $e');
-    debugPrintStack(stackTrace: s);
-  }
+        .timeout(const Duration(seconds: 5))
+        .catchError((Object e, StackTrace s) {
+      if (e is TimeoutException) {
+        debugPrint('Push initialisation timed out; running without it.');
+      } else {
+        debugPrint('Push initialisation failed: $e');
+        debugPrintStack(stackTrace: s);
+      }
+    }),
+  );
 
   // DevicePreview was wrapping the app with `enabled: false` — it did nothing
   // at runtime but shipped a debug tool inside every release build.
@@ -296,6 +292,45 @@ String? userPhone;
 
 /// Whether this build is still served, decided once at startup.
 AppVersionStatus appVersionStatus = AppVersionStatus.ok;
+
+/// Loads every device-local store for [owner] — a phone, or `''` for the
+/// guest lists.
+///
+/// Called before the first frame, and again whenever the account changes:
+/// sign-in (`otp_page.dart`) and sign-out (`profile_page.dart`), neither of
+/// which re-runs `main`. The stores are keyed per account, so this is what
+/// stops the next person to sign in on the same handset inheriting the
+/// previous one's block list, shortlists, ideabooks and muted channels.
+///
+/// Before the first feed is built, because every list filters blocked
+/// authors out as it maps documents to models, cards decide whether to draw a
+/// filled heart or bookmark while they scroll, and the inbox filters on the
+/// mutes — all synchronous checks. One SharedPreferences read each.
+Future<void> loadDeviceStores({required String owner}) async {
+  await BlockedUsers.instance.load(owner: owner);
+  await SavedContractors.instance.load(owner: owner);
+  await SavedGoods.instance.load(owner: owner);
+  await SavedRequests.instance.load(owner: owner);
+  await SavedProperties.instance.load(owner: owner);
+  await NotificationPrefs.instance.load(owner: owner);
+  await Ideabooks.instance.load(owner: owner);
+}
+
+/// Merges [phone]'s server copies into the loaded stores.
+///
+/// Each store skips the query inside its own sync interval unless [force]
+/// — a sign-in forces it, a launch does not. Every one is a union that never
+/// removes, so a launch inside the window bought six queries for nothing.
+Future<void> syncDeviceStores(String phone, {bool force = false}) async {
+  await Future.wait(<Future<void>>[
+    BlockedUsers.instance.syncFromServer(phone, force: force),
+    SavedContractors.instance.syncFromServer(phone, force: force),
+    SavedGoods.instance.syncFromServer(phone, force: force),
+    SavedRequests.instance.syncFromServer(phone, force: force),
+    SavedProperties.instance.syncFromServer(phone, force: force),
+    Ideabooks.instance.syncFromServer(phone, force: force),
+  ]);
+}
 
 Future setUserPhone() async {
   SharedPreferences pref1 = await SharedPreferences.getInstance();

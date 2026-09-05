@@ -90,6 +90,12 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// Same trap, same fix, as `SponsoredCubit._mineFetched`.
   bool _mineFetched = false;
 
+  /// Whether the admin queue has been fetched for the current filter. The
+  /// serve-from-memory guard used to key on `adminProperties.isNotEmpty`, so
+  /// a legitimately empty queue — the normal steady state — re-queried on
+  /// every open of the tab.
+  bool _adminFetched = false;
+
   DateTime? _stripLoadedAt;
   DateTime? _boardLoadedAt;
 
@@ -386,11 +392,9 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       adminProperties = <Property>[];
       _adminCursor = null;
       adminCompleted = false;
+      _adminFetched = false;
     }
-    if (!reset &&
-        !filterChanged &&
-        (adminCompleted || !more) &&
-        adminProperties.isNotEmpty) {
+    if (!reset && !filterChanged && (adminCompleted || !more) && _adminFetched) {
       if (!isClosed) {
         emit(PropertiesAdminState(
           properties: adminProperties,
@@ -400,7 +404,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       }
       return;
     }
-    if (adminCompleted && adminProperties.isNotEmpty) return;
+    if (adminCompleted && _adminFetched) return;
 
     _loadingAdmin = true;
     if (!isClosed && adminProperties.isNotEmpty) {
@@ -419,6 +423,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       adminProperties.addAll(page.properties);
       _adminCursor = page.cursor ?? _adminCursor;
       adminCompleted = page.exhausted;
+      _adminFetched = true;
       if (!isClosed) {
         emit(PropertiesAdminState(
           properties: adminProperties,

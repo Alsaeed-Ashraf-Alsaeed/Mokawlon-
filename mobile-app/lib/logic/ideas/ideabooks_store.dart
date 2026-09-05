@@ -30,7 +30,25 @@ class IdeabooksStore extends ChangeNotifier {
 
   static const String _prefsKey = 'ideabooks';
 
+  /// See [BlockedUsers.syncInterval]. The merge here keeps the newer edit, so
+  /// a sync inside the window can still matter — but not every launch.
+  static const Duration syncInterval = Duration(hours: 24);
+
   final IdeabooksFirestore _remote;
+
+  /// Whose shelf is in memory: a phone, or `''` for the device's guest shelf.
+  /// Keyed per account, as [BlockedUsers] is: a book is a plan for somebody's
+  /// own home, and the next person to sign in on the handset must not open it.
+  String _owner = '';
+  String get _key => _owner.isEmpty ? _prefsKey : '$_prefsKey|$_owner';
+  String get _syncedAtKey => '$_key|syncedAt';
+
+  bool get _syncedRecently {
+    final int? at = _prefs?.getInt(_syncedAtKey);
+    return at != null &&
+        DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(at)) <
+            syncInterval;
+  }
 
   final List<Ideabook> _books = <Ideabook>[];
 
@@ -74,11 +92,15 @@ class IdeabooksStore extends ChangeNotifier {
   /// Loads from disk. Never throws: a device that cannot read its own
   /// preferences must still launch, and the cost is an empty shelf until next
   /// time.
-  Future<void> load() async {
+  Future<void> load({String owner = ''}) async {
     try {
+      _owner = owner;
       _prefs = await SharedPreferences.getInstance();
-      final List<String> raw =
-          _prefs?.getStringList(_prefsKey) ?? const <String>[];
+      // An account with no scoped shelf yet inherits the device's unscoped
+      // one once — see [BlockedUsers.load].
+      final List<String> raw = _prefs?.getStringList(_key) ??
+          (_owner.isEmpty ? null : _prefs?.getStringList(_prefsKey)) ??
+          const <String>[];
       _books.clear();
       for (final String encoded in raw) {
         final Ideabook? book = Ideabook.decode(encoded);
@@ -102,10 +124,13 @@ class IdeabooksStore extends ChangeNotifier {
   ///
   /// A book present only locally is kept — it has not been mirrored yet, and
   /// discarding it would lose work.
-  Future<void> syncFromServer(String ownerPhone) async {
+  Future<void> syncFromServer(String ownerPhone, {bool force = false}) async {
     if (ownerPhone.isEmpty) return;
+    if (!force && _syncedRecently) return;
     try {
       final List<Ideabook> remote = await _remote.fetchAll(ownerPhone);
+      await _prefs?.setInt(
+          _syncedAtKey, DateTime.now().millisecondsSinceEpoch);
       if (remote.isEmpty) return;
 
       bool changed = false;
@@ -296,7 +321,7 @@ class IdeabooksStore extends ChangeNotifier {
     try {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs?.setStringList(
-        _prefsKey,
+        _key,
         _books.map((Ideabook book) => book.encode()).toList(),
       );
     } catch (e, s) {

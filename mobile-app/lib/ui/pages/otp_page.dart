@@ -6,7 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
-import 'package:real_state/logic/ideas/ideabooks_store.dart';
+import 'package:real_state/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../shared.dart';
@@ -385,7 +385,13 @@ class _OtpPageState extends State<OtpPage> {
     // and `SavedGoods` — have exactly this gap and are deliberately left alone
     // here: this change is scoped to the feature that introduced the need, and
     // they lose only a set of ids rather than a book's contents.
-    unawaited(Ideabooks.instance.syncFromServer(widget.phone));
+    // Every store, not only the books, now that they are keyed per account:
+    // switch to this account's lists (awaited — one preferences read each,
+    // and the home feeds filter on them synchronously), then pull the server
+    // copies down (not awaited, forced past the sync interval — this is a
+    // new sign-in on this device).
+    await loadDeviceStores(owner: widget.phone);
+    unawaited(syncDeviceStores(widget.phone, force: true));
 
     if (!mounted) return;
     _goHome(navigator);

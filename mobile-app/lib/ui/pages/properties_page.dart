@@ -68,18 +68,35 @@ class _PropertiesPageState extends State<PropertiesPage> {
   @override
   void initState() {
     super.initState();
+    context.read<PropertiesCubit>().loadBoard();
+    _scroll.addListener(_onScroll);
+  }
+
+  /// Named and synchronous, like `goodes_page.dart`'s: an anonymous listener
+  /// can never be removed, and this one fired `loadBoard(more: true)` on every
+  /// scroll event past the threshold with nothing but the in-flight flag to
+  /// stop it — with a local filter narrowing the page, the user sat at the
+  /// bottom of a short list and bought page after page.
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
-    cubit.loadBoard();
-    _scroll.addListener(() {
-      if (_scroll.position.pixels >
-          _scroll.position.maxScrollExtent - 400.h) {
-        cubit.loadBoard(more: true);
-      }
-    });
+    final PropertiesStates state = cubit.state;
+    if (state is PropertiesBoardState &&
+        (state.loadingMore || state.completed || state.error != null)) {
+      return;
+    }
+    final ScrollPosition position = _scroll.position;
+    // One viewport of lookahead, not a fixed 400.h.
+    if (position.pixels <
+        position.maxScrollExtent - position.viewportDimension) {
+      return;
+    }
+    cubit.loadBoard(more: true);
   }
 
   @override
   void dispose() {
+    _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _search.dispose();
     super.dispose();
@@ -114,47 +131,72 @@ class _PropertiesPageState extends State<PropertiesPage> {
           final List<Property> rows = (board?.properties ?? const <Property>[])
               .where(_filters.matches)
               .toList();
+          // Slivers: the header widgets are a fixed handful, and the rows are
+          // built lazily by `SliverList.builder` — `ListView(children:)`
+          // constructed every loaded tile, each with a `RemoteImage`, on
+          // every rebuild, which after four pages was sixty image
+          // subscriptions alive at once on a mid-range phone.
           return RefreshIndicator(
             onRefresh: () => cubit.loadBoard(reset: true),
-            child: ListView(
+            child: CustomScrollView(
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.only(top: 8.h, bottom: 90.h),
-              children: <Widget>[
-                _offerTabs(cubit),
-                SizedBox(height: 8.h),
-                _filterRow(cubit),
-                SizedBox(height: 8.h),
-                _searchBox(),
-                SizedBox(height: 10.h),
+              slivers: <Widget>[
+                SliverPadding(
+                  padding: EdgeInsets.only(top: 8.h),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _offerTabs(cubit),
+                        SizedBox(height: 8.h),
+                        _filterRow(cubit),
+                        SizedBox(height: 8.h),
+                        _searchBox(),
+                        SizedBox(height: 10.h),
+                      ],
+                    ),
+                  ),
+                ),
                 if (board == null || board.loading)
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: 60.h),
-                    child: const Center(child: CircularProgressIndicator()),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 60.h),
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
                   )
                 else if (rows.isEmpty)
-                  PropertiesEmptyState(
-                    message: board.hasError
-                        ? 'تعذر تحميل العقارات، تحقق من الاتصال وحاول مرة أخرى'
-                        : (_filters.anyActive || _filters.query.isNotEmpty
-                            ? 'لا توجد نتائج مطابقة — جرّب تعديل الفلاتر'
-                            : 'لا توجد عقارات في هذا القسم بعد — كن أول من يضيف'),
-                  )
-                else ...<Widget>[
-                  for (final Property property in rows)
-                    PropertyListTile(
-                      property: property,
-                      onTap: () => openPropertyPage(context, property),
+                  SliverToBoxAdapter(
+                    child: PropertiesEmptyState(
+                      message: board.hasError
+                          ? 'تعذر تحميل العقارات، تحقق من الاتصال وحاول مرة أخرى'
+                          : (_filters.anyActive || _filters.query.isNotEmpty
+                              ? 'لا توجد نتائج مطابقة — جرّب تعديل الفلاتر'
+                              : 'لا توجد عقارات في هذا القسم بعد — كن أول من يضيف'),
                     ),
-                  ListEndFooter(
-                    loading: board.loadingMore,
-                    completed: board.completed,
-                    error: board.error,
-                    endLabel: 'لا توجد عقارات أخرى',
-                    onLoadMore: () => cubit.loadBoard(more: true),
-                    onRetry: () => cubit.loadBoard(more: true),
+                  )
+                else
+                  SliverList.builder(
+                    itemCount: rows.length + 1,
+                    itemBuilder: (BuildContext ctx, int index) {
+                      if (index == rows.length) {
+                        return ListEndFooter(
+                          loading: board.loadingMore,
+                          completed: board.completed,
+                          error: board.error,
+                          endLabel: 'لا توجد عقارات أخرى',
+                          onLoadMore: () => cubit.loadBoard(more: true),
+                          onRetry: () => cubit.loadBoard(more: true),
+                        );
+                      }
+                      final Property property = rows[index];
+                      return PropertyListTile(
+                        property: property,
+                        onTap: () => openPropertyPage(context, property),
+                      );
+                    },
                   ),
-                ],
+                SliverPadding(padding: EdgeInsets.only(bottom: 90.h)),
               ],
             ),
           );

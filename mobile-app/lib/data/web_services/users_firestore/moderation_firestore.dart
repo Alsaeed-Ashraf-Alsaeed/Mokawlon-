@@ -75,10 +75,14 @@ class ModerationFirestore {
   }
 
   /// The phones [ownerPhone] has blocked, for seeding the local list at sign-in.
+  ///
+  /// Bounded, like every other sync in the app (`favourites_firestore.dart`
+  /// caps at 200, `ideabooks_firestore.dart` at `kMaxIdeabooks`). This was
+  /// the one unbounded query in the client, and it ran on every cold start.
   Future<List<String>> fetchBlocked(String ownerPhone) async {
     if (ownerPhone.isEmpty) return <String>[];
     final QuerySnapshot<Map<String, dynamic>> snapshot =
-        await _blocked(ownerPhone).get();
+        await _blocked(ownerPhone).limit(200).get();
     return snapshot.docs.map((doc) => doc.id).toList();
   }
 }

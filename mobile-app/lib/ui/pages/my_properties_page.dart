@@ -100,27 +100,32 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                           ),
                         ],
                       )
-                    : ListView(
+                    // `.builder`, not `children:` — the latter constructs
+                    // every loaded tile (each holding a `RemoteImage`) on
+                    // every rebuild; the pattern is `my_sponsored_ads_page`.
+                    : ListView.builder(
                         controller: _scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: EdgeInsets.only(top: 12.h, bottom: 90.h),
-                        children: <Widget>[
-                          for (final Property property in mine.properties)
-                            PropertyListTile(
-                              property: property,
-                              onTap: () =>
-                                  openPropertyPage(context, property),
-                              trailing: _tileFooter(property),
-                            ),
-                          ListEndFooter(
-                            loading: mine.loadingMore,
-                            completed: mine.completed,
-                            error: mine.error,
-                            endLabel: 'لا توجد إعلانات أخرى',
-                            onLoadMore: () => cubit.loadMine(more: true),
-                            onRetry: () => cubit.loadMine(more: true),
-                          ),
-                        ],
+                        itemCount: mine.properties.length + 1,
+                        itemBuilder: (BuildContext ctx, int index) {
+                          if (index == mine.properties.length) {
+                            return ListEndFooter(
+                              loading: mine.loadingMore,
+                              completed: mine.completed,
+                              error: mine.error,
+                              endLabel: 'لا توجد إعلانات أخرى',
+                              onLoadMore: () => cubit.loadMine(more: true),
+                              onRetry: () => cubit.loadMine(more: true),
+                            );
+                          }
+                          final Property property = mine.properties[index];
+                          return PropertyListTile(
+                            property: property,
+                            onTap: () => openPropertyPage(context, property),
+                            trailing: _tileFooter(property),
+                          );
+                        },
                       ),
           );
         },
