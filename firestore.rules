@@ -4,27 +4,23 @@ rules_version = '2';
 //
 // READ THIS BEFORE DEPLOYING.
 //
-// THIS IS THE STRICT RULESET. It is NOT what is deployed today.
+// THIS IS THE DEPLOYED RULESET. `firebase.json` points at this file, and it is
+// what every client — the Flutter app and the website — is held to.
 //
-// `firestore.rules` — the deployed file — is the permissive one, written for a
-// database with no Firebase Auth behind it. This file is what replaces it once
-// every installed build mints a Firebase session, and the difference is the
-// whole point: `verifyOtp` now issues a custom token whose uid IS the phone
-// number, in exactly the shape this database keys documents by, and only after
-// a WhatsApp code matched a peppered hash held server-side. So a uid here is a
-// number somebody proved they can receive messages on, and "only the owner may
-// write this" is finally expressible.
+// It assumes a Firebase session: `verifyOtp` issues a custom token whose uid
+// IS the phone number, in exactly the shape this database keys documents by,
+// and only after a WhatsApp code matched a peppered hash held server-side. So
+// a uid here is a number somebody proved they can receive messages on, and
+// "only the owner may write this" is expressible. The permissive ruleset that
+// predated sign-in was retired once the version gate (`config/appVersion`)
+// had removed every build that wrote without one; the runbook for that
+// migration lives in `REVIEWS_MIGRATION.md`.
 //
-// Reads stay open. Browsing contractors, projects and goods without an account
-// is the product, and the app ships a guest mode for it. What changes is that
-// every *write* must now come from the account it belongs to.
-//
-// DO NOT DEPLOY THIS UNTIL the version gate (`config/appVersion`) has retired
-// every build that writes cross-document. Rules apply to all clients the
-// instant they land; an app update arrives over days. Deploying this early
-// breaks precisely the users who have not updated — silently, with screens
-// that come back empty rather than erroring. The ordered runbook lives in
-// `REVIEWS_MIGRATION.md`.
+// Reads are open where browsing is the product — contractors, projects,
+// goods, ads, properties. They are NOT open on the per-user subcollections
+// that describe a person rather than a listing: notifications, block lists,
+// shortlists and ideabooks are the owner's alone. Every *write* must come
+// from the account it belongs to.
 //
 // Deploy with:
 //   firebase deploy --only firestore:rules --project mokawlon-2c4da
@@ -188,11 +184,9 @@ service cloud.firestore {
 
     // A field only the server may ever write.
     //
-    // This is the strongest guarantee this file can make. Without Firebase Auth
-    // nothing here can tell one caller from another, so "only the owner may
-    // edit this" is unexpressible — but "**nobody** using a client SDK may edit
-    // this" is, and it is enough to make a trust badge mean something. The
-    // Admin SDK bypasses rules entirely, so a Cloud Function or a human in the
+    // Stronger than ownership: "**nobody** using a client SDK may edit this",
+    // which is what makes a trust badge or a rating mean something. The Admin
+    // SDK bypasses rules entirely, so a Cloud Function or a human in the
     // console remains able to set it.
     //
     // On create the field must be absent or hold `initial`; on update it must
@@ -230,12 +224,49 @@ service cloud.firestore {
     // Counters the client bumps with FieldValue.increment. A write may only
     // move them forward, and only by one, so nobody can set a project to a
     // million views or rewind a rival's applicant count.
+    //
+    // A document written before the counter existed has no stored value to
+    // move from. That case used to pass unconditionally, which let anyone set
+    // `views` or `applicationsCount` to any integer on any older request in
+    // one write. Now the first value must be 0 or 1 — what `increment(1)`
+    // resolves to on an absent field, and what a model that never saw the
+    // field serialises.
     function counterMovesForward(field) {
       return !(field in request.resource.data)
-          || !(field in resource.data)
-          || (request.resource.data[field] is int
+          || (!(field in resource.data)
+              && request.resource.data[field] is int
+              && request.resource.data[field] >= 0
+              && request.resource.data[field] <= 1)
+          || (field in resource.data
+              && request.resource.data[field] is int
               && request.resource.data[field] >= resource.data[field]
               && request.resource.data[field] <= resource.data[field] + 1);
+    }
+
+    // The directory's sort key. Set once, on signup, and frozen: both front
+    // ends `orderBy('date', 'desc')` over `users`, so an account that could
+    // rewrite its own `date` could hold the top of every browse list forever.
+    // Accounts that predate the field may write it once.
+    function dateFrozen() {
+      return !('date' in resource.data)
+          || ('date' in request.resource.data
+              && request.resource.data.date == resource.data.date);
+    }
+
+    // The fields `UserModel.toJson` writes that are neither reputation nor
+    // verification. Bounded rather than typed-per-element (rules cannot
+    // iterate a list); what matters is that `services` — the fan-out key in
+    // `onAskedServiceCreated` — cannot be padded to match every trade, and
+    // that `wasCustomer` — the equality filter under the whole contractor
+    // directory — is a real boolean, since a string 'false' silently drops
+    // the account from every query.
+    function userListsBounded() {
+      return isString('date', 40)
+          && isBool('wasCustomer')
+          && isBoundedList('services', 20)
+          && isBoundedList('jobsDone', 2000)
+          && isBoundedList('goods', 500)
+          && isBoundedList('projects', 200);
     }
 
     // ------------------------------------------------------------- reviews
@@ -381,6 +412,7 @@ service cloud.firestore {
                     && locationOk()
                     && isString('imageUrl', 800)
                     && isString('aboutMe', 2000)
+                    && userListsBounded()
                     && respondsStatsBounded();
 
       // Two branches, ORed: Firestore allows a write if ANY `allow` statement
@@ -420,6 +452,8 @@ service cloud.firestore {
                         && locationOk()
                         && isString('imageUrl', 800)
                         && isString('aboutMe', 2000)
+                        && userListsBounded()
+                        && dateFrozen()
                         && respondsStatsBounded())
                     // `recordCompletedJob` writes the CONTRACTOR's document
                     // from the CUSTOMER's session when a payment plan
@@ -563,8 +597,11 @@ service cloud.firestore {
       // One user's shortlist, keyed by the saved contractor's phone so saving
       // twice is idempotent. Nothing but a timestamp goes in it — the phone is
       // the id — so the shape check is simply that it stays small.
+      // Private: a shortlist says who somebody is considering hiring. Every
+      // reader is the owner (`favourites_firestore.dart`, `me.ts` via the
+      // Admin SDK), so nothing is lost by closing it.
       match /saved/{contractorPhone} {
-        allow read: if true;
+        allow read: if isOwner(phone);
         allow create, update: if isOwner(phone)
                               && sizeOk() && looksLikePhone(contractorPhone);
         allow delete: if isOwner(phone);
@@ -575,7 +612,7 @@ service cloud.firestore {
       // subcollection — so this one cannot use `looksLikePhone` on the id.
       // Nothing but a timestamp goes in it either way.
       match /savedGoods/{itemId} {
-        allow read: if true;
+        allow read: if isOwner(phone);
         allow create, update: if isOwner(phone) && sizeOk();
         allow delete: if isOwner(phone);
       }
@@ -584,7 +621,7 @@ service cloud.firestore {
       // later. Keyed by 'customerPhone|date' for the same reason the listings
       // one is, and it carries nothing but a timestamp for the same reason.
       match /savedRequests/{itemId} {
-        allow read: if true;
+        allow read: if isOwner(phone);
         allow create, update: if isOwner(phone) && sizeOk();
         allow delete: if isOwner(phone);
       }
@@ -593,7 +630,7 @@ service cloud.firestore {
       // by the listing's own document id (top-level collection, so the bare id
       // is unique) and carries nothing but a timestamp, like the other two.
       match /savedProperties/{propertyId} {
-        allow read: if true;
+        allow read: if isOwner(phone);
         allow create, update: if isOwner(phone) && sizeOk();
         allow delete: if isOwner(phone);
       }
@@ -611,13 +648,11 @@ service cloud.firestore {
       // on every open — clear of Firestore's 1 MB ceiling. `sizeOk` bounds the
       // number of top-level fields, which does nothing about a long array.
       //
-      // Readable by anyone, like the rest of this database: without Firebase
-      // Auth no rule here can tell one caller from another, and that limit is
-      // documented at the top of this file. Nothing personal beyond the photos
-      // themselves is stored, and those are already public under
-      // `storage.rules`.
+      // The owner's alone. A book is a record of what somebody is planning
+      // for their own home; the photos in it are public, the selection is not.
+      // `ideabooks_firestore.dart` only ever reads the signed-in user's books.
       match /ideabooks/{bookId} {
-        allow read: if true;
+        allow read: if isOwner(phone);
 
         allow create, update: if isOwner(phone) && sizeOk()
                               && isString('title', 60)
@@ -681,6 +716,7 @@ service cloud.firestore {
         // counters and nothing else.
         allow update: if signedIn() && sizeOk()
                       && isString('serviceDetails', 4000)
+                      && isString('customerName', 120)
                       && isBool('isUrgent')
                       // Checked on create since it was written, but not here,
                       // so the owner could rewrite the one field the whole
@@ -795,11 +831,11 @@ service cloud.firestore {
         // record, and its whole protection is that both parties read the same
         // document, so neither can change it without the other seeing.
         //
-        // Without Firebase Auth these rules cannot tell the customer from the
-        // contractor from a stranger, so they do what the rest of this file
-        // does: bound the shape, and stop anyone turning it into a dumping
-        // ground. `stages` is capped at 30 entries so a caller cannot push an
-        // unbounded list into a document the client renders as a list of cards.
+        // Two parties may write it: the customer, whose phone is in the path,
+        // and the contractor, whose phone is in the document — so the pair is
+        // checked without a `get()`. `stages` is capped at 30 entries so a
+        // caller cannot push an unbounded list into a document the client
+        // renders as a list of cards.
         //
         // Each stage may also carry a short `note` saying what happened on the
         // last move. Rules cannot reach inside a list to bound it, so the cap
@@ -809,19 +845,33 @@ service cloud.firestore {
         match /plan/{planId} {
           allow read: if true;
 
-          // Written by both sides of a project, and the contractor is not
-          // named anywhere in this path — so the pair cannot be checked without
-          // a `get()` on the parent, a billed read on every plan write.
-          // Requiring a session is the floor: it ends anonymous edits.
-          allow create, update: if signedIn()
-                                && sizeOk()
-                                && planId == 'agreement'
-                                && request.resource.data.stages is list
-                                && request.resource.data.stages.size() <= 30
-                                && isString('contractorPhone', 20)
-                                && isString('contractorName', 120);
+          // The customer drafts it (`savePlan`) naming the contractor; the
+          // contractor accepts and moves stages on it. On create the
+          // contractor is whoever the new document names; on update, whoever
+          // the stored one names — so the customer cannot be replaced by
+          // editing `contractorPhone`, and a stranger who is neither party
+          // can no longer rewrite or delete an agreement they found by
+          // deriving its path from a public request.
+          allow create: if sizeOk()
+                        && planId == 'agreement'
+                        && (isOwner(phone)
+                            || isOwner(request.resource.data.contractorPhone))
+                        && request.resource.data.stages is list
+                        && request.resource.data.stages.size() <= 30
+                        && isString('contractorPhone', 20)
+                        && isString('contractorName', 120);
 
-          allow delete: if signedIn();
+          allow update: if sizeOk()
+                        && planId == 'agreement'
+                        && (isOwner(phone)
+                            || isOwner(resource.data.contractorPhone))
+                        && request.resource.data.stages is list
+                        && request.resource.data.stages.size() <= 30
+                        && isString('contractorPhone', 20)
+                        && isString('contractorName', 120);
+
+          allow delete: if isOwner(phone)
+                        || isOwner(resource.data.contractorPhone);
         }
       }
 
@@ -836,7 +886,11 @@ service cloud.firestore {
                               && locationOk()
                               && isString('imagesUrl', 800)
                               // Whether the listing is still for sale.
-                              && isBool('isAvailable');
+                              && isBool('isAvailable')
+                              // The marketplace's server-side equality
+                              // filter; a string here is a listing no query
+                              // can find.
+                              && isBool('wasLargeEquipment');
 
         // The seller, or a moderator acting on a report — `goodes_page.dart`
         // draws the delete control for both. See `isModerator`.
@@ -845,16 +899,30 @@ service cloud.firestore {
 
       // --------------------------------------------------- notifications
       //
-      // Read is left open because the app has no way to prove who is asking.
-      // This is the most uncomfortable rule in the file: anyone who knows a
-      // phone number can read that user's notifications. Firebase Auth is what
-      // fixes it.
+      // An inbox is the one place every private event in the product lands —
+      // who applied, who wrote, what was quoted. Read is the owner's alone;
+      // `notifications_firestore.dart` and `me.ts` only ever read the
+      // signed-in user's own.
       match /notifications/{notificationId} {
-        allow read: if true;
+        allow read: if isOwner(phone);
         // Delivered *by other people* — an application, a chat message — so
-        // this cannot be `isOwner(phone)`. Requiring a session still ends
-        // anonymous inbox stuffing, which is what it was open to.
+        // this cannot be `isOwner(phone)` alone. What it can be is *signed*:
+        // every event `NotificationEvents` composes carries the acting user's
+        // phone in `actorPhone`, and the rule pins that to the session. A
+        // stranger can no longer write into every inbox in the directory
+        // under somebody else's name and have `onNotificationCreated` push it
+        // to their devices as if it came from the app.
+        //
+        // Three writers: the owner (the welcome notice writes to itself), the
+        // actor named in the row, and a moderator whose decision notices
+        // (`sponsoredAdApproved`, `sponsoredAdRejected`) carry no actor.
+        // Server-side producers — `matchingProject`, `newMessage`,
+        // `newRating`, `propertyUpdate`, `system` — use the Admin SDK and
+        // never meet this rule.
         allow create: if signedIn()
+                      && (isOwner(phone)
+                          || request.resource.data.actorPhone == request.auth.uid
+                          || isModerator())
                       && sizeOk()
                       && isString('title', 200)
                       && isString('body', 1000)
@@ -915,12 +983,11 @@ service cloud.firestore {
       }
 
       // The owner's Guideline 1.2 block list, mirrored so it follows them to a
-      // new device. Read is open like the rest of `users/{phone}` — it holds
-      // nothing but phone numbers this user has hidden from their own feed, and
-      // the client needs to read its own list back at sign-in. Without Auth
-      // there is no way to scope that read to the owner alone.
+      // new device. Who somebody has hidden is theirs to know: the client
+      // reads its own list back at sign-in (`moderation_firestore.dart`), and
+      // `hasBlocked` in the functions reads it through the Admin SDK.
       match /blocked/{blockedPhone} {
-        allow read: if true;
+        allow read: if isOwner(phone);
 
         allow create, update: if isOwner(phone)
                               && sizeOk() && looksLikePhone(blockedPhone);
@@ -1018,12 +1085,16 @@ service cloud.firestore {
                                    .affectedKeys().hasOnly(['isActive'])
                                  || request.resource.data.status == 'pending'))
 
-                         // An admin's decision, and nothing else.
+                         // An admin's decision, and nothing else — signed
+                         // with their own uid, so one moderator cannot file a
+                         // takedown under the other's name.
                          || (isModerator()
                              && request.resource.data.diff(resource.data)
                                   .affectedKeys()
                                   .hasOnly(['status', 'reviewNote',
-                                            'reviewedAt', 'reviewedBy']))
+                                            'reviewedAt', 'reviewedBy'])
+                             && request.resource.data.reviewedBy
+                                  == request.auth.uid)
                        );
 
       // The author's own delete, and an admin's takedown. The same pair that
@@ -1258,7 +1329,10 @@ service cloud.firestore {
                                   ['pending', 'approved', 'rejected'])
                              && isString('reviewNote', 300)
                              && isString('reviewedAt', 40)
-                             && isString('reviewedBy', 20))
+                             // Signed by the deciding moderator;
+                             // `onPropertyDecided` trusts this field.
+                             && request.resource.data.reviewedBy
+                                  == request.auth.uid)
                        );
 
       allow delete: if isOwner(resource.data.ownerPhone) || isModerator();
@@ -1292,20 +1366,50 @@ service cloud.firestore {
       // collection stays invisible — these are business identity papers.
       allow read: if isModerator();
 
-      allow create, update: if isOwner(contractorPhone) && sizeOk()
-                            && looksLikePhone(contractorPhone)
-                            && request.resource.data.contractorPhone
-                                 == contractorPhone
-                            && isString('contractorName', 120)
-                            && isString('documentNumber', 40)
-                            // A storage path, not a download URL — see
-                            // VerificationRequest.documentPath.
-                            && isString('documentPath', 400)
-                            && request.resource.data.document in
-                                 ['commercialRegistration',
-                                  'freelanceCertificate']
-                            // A client may only ever ask. The trigger decides.
-                            && request.resource.data.status == 'pending';
+      // The contractor's submission, and only the submission. The trigger
+      // mirrors what it found (`documentMatches`, `registryOutcome`,
+      // `registryName`, `documentScanNote`, ...) onto this same document and
+      // the triage screen renders those as evidence — so a contractor who
+      // could write them would be writing the corroboration a moderator
+      // approves on, and the trigger's `submittedAt` guard would not re-scan.
+      // Create pins the whole key set; update pins what may change.
+      allow create: if isOwner(contractorPhone) && sizeOk()
+                    && looksLikePhone(contractorPhone)
+                    && request.resource.data.contractorPhone
+                         == contractorPhone
+                    && request.resource.data.keys().hasOnly(
+                         ['contractorPhone', 'contractorName', 'document',
+                          'documentNumber', 'documentPath', 'submittedAt',
+                          'status'])
+                    && isString('contractorName', 120)
+                    && isString('documentNumber', 40)
+                    && isString('submittedAt', 40)
+                    // A storage path, not a download URL — see
+                    // VerificationRequest.documentPath.
+                    && isString('documentPath', 400)
+                    && request.resource.data.document in
+                         ['commercialRegistration',
+                          'freelanceCertificate']
+                    // A client may only ever ask. The trigger decides.
+                    && request.resource.data.status == 'pending';
+
+      allow update: if isOwner(contractorPhone) && sizeOk()
+                    && looksLikePhone(contractorPhone)
+                    && request.resource.data.contractorPhone
+                         == contractorPhone
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(
+                         ['contractorPhone', 'contractorName', 'document',
+                          'documentNumber', 'documentPath', 'submittedAt',
+                          'status'])
+                    && isString('contractorName', 120)
+                    && isString('documentNumber', 40)
+                    && isString('submittedAt', 40)
+                    && isString('documentPath', 400)
+                    && request.resource.data.document in
+                         ['commercialRegistration',
+                          'freelanceCertificate']
+                    && request.resource.data.status == 'pending';
 
       // A moderator's verdict from the triage screen. Only the decision
       // fields may move — the submission stays the contractor's own words —
@@ -1332,10 +1436,13 @@ service cloud.firestore {
       // everyone else, including the person they reported.
       allow read: if isModerator();
 
+      // A report is filed under the reporter's own session. Without this
+      // line anyone signed in could file one attributed to any other user —
+      // into a queue the framed party can neither read nor delete.
       allow create: if signedIn()
                     && sizeOk()
                     && looksLikePhone(request.resource.data.reportedPhone)
-                    && isString('reporterPhone', 20)
+                    && request.resource.data.reporterPhone == request.auth.uid
                     && isString('kind', 40)
                     && isString('reason', 40)
                     && isString('details', 500)
@@ -1363,8 +1470,9 @@ service cloud.firestore {
     // ------------------------------------------------------------------ chats
     //
     // A thread id is the two participants' phone numbers sorted and joined, so
-    // it is guessable by anyone who knows both numbers. Again: no auth, no way
-    // to do better than shape validation here.
+    // it is guessable by anyone who knows both numbers. The participants list
+    // is what gates every read and write below, which is why it is pinned on
+    // create and frozen on update.
     match /chats/{chatId} {
       // ## Why this is the one collection whose reads are NOT open
       //
@@ -1400,13 +1508,31 @@ service cloud.firestore {
       allow list: if signedIn()
                   && request.auth.uid in resource.data.participants;
 
-      allow create, update: if signedIn()
-                            && request.auth.uid in request.resource.data.participants
-                            && sizeOk()
-                            && request.resource.data.participants is list
-                            && request.resource.data.participants.size() == 2
-                            // The project label the thread was opened about.
-                            && isString('projectSummary', 200);
+      allow create: if signedIn()
+                    && request.auth.uid in request.resource.data.participants
+                    && sizeOk()
+                    && request.resource.data.participants is list
+                    && request.resource.data.participants.size() == 2
+                    // The project label the thread was opened about.
+                    && isString('projectSummary', 200);
+
+      // The caller must already be IN the thread, and may not change who is.
+      // Checked against the STORED list, and as a set (`hasAll`/`hasOnly`)
+      // rather than by equality, because the two front ends write the pair in
+      // whichever order the sender happens to be. Without the first clause a
+      // signed-in stranger could `set(..., merge)` themselves into any thread
+      // whose id they derived from two public phone numbers — evicting one
+      // party and reading the whole conversation. Both were possible.
+      allow update: if signedIn()
+                    && request.auth.uid in resource.data.participants
+                    && sizeOk()
+                    && request.resource.data.participants is list
+                    && request.resource.data.participants.size() == 2
+                    && request.resource.data.participants
+                         .hasAll(resource.data.participants)
+                    && request.resource.data.participants
+                         .hasOnly(resource.data.participants)
+                    && isString('projectSummary', 200);
 
       allow delete: if false;
 

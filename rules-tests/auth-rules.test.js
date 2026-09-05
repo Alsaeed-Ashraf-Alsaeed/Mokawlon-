@@ -96,9 +96,13 @@ const notification = (over = {}) => ({
   targetId: null, targetType: null, actorPhone: null, ...over,
 });
 
-test('a notification may be delivered by anyone signed in, but only the owner clears it', async () => {
+test('a notification is delivered under the actor\'s own session, and only the owner clears it', async () => {
+  // Signed: `actorPhone` must be the caller. Every event `NotificationEvents`
+  // composes carries it, so this costs the app nothing and closes the hole
+  // where any account could write into every inbox in the directory.
   await assertSucceeds(
-    asOther().doc(`users/${OWNER}/notifications/n1`).set(notification()));
+    asOther().doc(`users/${OWNER}/notifications/n1`)
+      .set(notification({actorPhone: OTHER})));
   await assertFails(
     anon().doc(`users/${OWNER}/notifications/n2`).set(notification()));
   await env.withSecurityRulesDisabled(async (c) => {
@@ -106,6 +110,115 @@ test('a notification may be delivered by anyone signed in, but only the owner cl
   });
   await assertFails(asOther().doc(`users/${OWNER}/notifications/n3`).delete());
   await assertSucceeds(asOwner().doc(`users/${OWNER}/notifications/n3`).delete());
+});
+
+test('THE ONE THAT MATTERS: a stranger cannot write into an inbox under no name or somebody else\'s', async () => {
+  const inbox = (id) => asOther().doc(`users/${OWNER}/notifications/${id}`);
+  // No actor at all — the shape a forged "system" push would take.
+  await assertFails(inbox('x1').set(notification()));
+  // Attributed to a third party.
+  await assertFails(inbox('x2').set(notification({actorPhone: '+966500000003'})));
+  // Attributed to the recipient themselves.
+  await assertFails(inbox('x3').set(notification({actorPhone: OWNER})));
+});
+
+test('the owner may write their own inbox (the welcome notice), with no actor', async () => {
+  await assertSucceeds(
+    asOwner().doc(`users/${OWNER}/notifications/welcome`)
+      .set(notification({type: 'system'})));
+});
+
+test('an inbox is readable by its owner alone', async () => {
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(`users/${OWNER}/notifications/n1`).set(notification());
+  });
+  await assertSucceeds(asOwner().doc(`users/${OWNER}/notifications/n1`).get());
+  await assertFails(asOther().doc(`users/${OWNER}/notifications/n1`).get());
+  await assertFails(anon().doc(`users/${OWNER}/notifications/n1`).get());
+  await assertFails(asOther().collection(`users/${OWNER}/notifications`).get());
+});
+
+test('shortlists, block list and ideabooks are readable by their owner alone', async () => {
+  await env.withSecurityRulesDisabled(async (c) => {
+    const d = c.firestore();
+    await d.doc(`users/${OWNER}/saved/${OTHER}`).set({savedAt: 'x'});
+    await d.doc(`users/${OWNER}/savedGoods/a|b`).set({savedAt: 'x'});
+    await d.doc(`users/${OWNER}/savedRequests/a|b`).set({savedAt: 'x'});
+    await d.doc(`users/${OWNER}/savedProperties/p1`).set({savedAt: 'x'});
+    await d.doc(`users/${OWNER}/blocked/${OTHER}`).set({blockedAt: 'x'});
+    await d.doc(`users/${OWNER}/ideabooks/b1`).set({title: 't', items: []});
+  });
+  for (const sub of ['saved', 'savedGoods', 'savedRequests', 'savedProperties',
+    'blocked', 'ideabooks']) {
+    await assertSucceeds(asOwner().collection(`users/${OWNER}/${sub}`).get());
+    await assertFails(asOther().collection(`users/${OWNER}/${sub}`).get());
+    await assertFails(anon().collection(`users/${OWNER}/${sub}`).get());
+  }
+});
+
+test('a counter that does not exist yet cannot be born large', async () => {
+  // `counterMovesForward` used to pass unconditionally when the stored
+  // document lacked the field — every request written before the counters
+  // existed — so one write could set a rival's applicant count to anything.
+  const svc = `users/${OWNER}/askedServices/2026-01-01`;
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(svc).set({serviceDetails: 'x', customerName: 'n'});
+  });
+  await assertFails(asOther().doc(svc).update({applicationsCount: 999999}));
+  await assertFails(asOther().doc(svc).update({views: 50}));
+  // What `increment(1)` resolves to on an absent field.
+  await assertSucceeds(asOther().doc(svc).update({views: 1}));
+  await assertSucceeds(asOther().doc(svc).update({views: 2}));
+  await assertFails(asOther().doc(svc).update({views: 4}));
+});
+
+test('a payment plan is the customer\'s and the named contractor\'s, nobody else\'s', async () => {
+  const plan = `users/${OWNER}/askedServices/2026-01-01/plan/agreement`;
+  const third = env.authenticatedContext('+966500000003').firestore();
+  const body = {contractorPhone: OTHER, contractorName: 'n', stages: []};
+  // A stranger cannot draft one into somebody else's project.
+  await assertFails(third.doc(plan).set(body));
+  // The customer drafts it; the named contractor may edit it.
+  await assertSucceeds(asOwner().doc(plan).set(body));
+  await assertSucceeds(asOther().doc(plan).set({stages: [{id: 's1'}]}, {merge: true}));
+  // Neither a stranger nor the contractor can hand the plan to a third party.
+  await assertFails(third.doc(plan).set({...body, contractorPhone: '+966500000003'}));
+  await assertFails(third.doc(plan).delete());
+  // The contractor named on the STORED plan is who counts, not the one on the
+  // incoming write.
+  await assertFails(third.doc(plan).set(
+    {contractorPhone: '+966500000003', stages: []}, {merge: true}));
+});
+
+test('an account cannot rewrite its sort key, pad its trades, or stringify its role', async () => {
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(`users/${OWNER}`)
+      .set({...account, date: '2026-01-01', wasCustomer: false, services: ['a']});
+  });
+  await assertFails(asOwner().doc(`users/${OWNER}`).update({date: 'zzzzzzzz'}));
+  await assertFails(asOwner().doc(`users/${OWNER}`)
+    .update({services: Array.from({length: 21}, (_, i) => `t${i}`)}));
+  await assertFails(asOwner().doc(`users/${OWNER}`).update({wasCustomer: 'false'}));
+  await assertSucceeds(asOwner().doc(`users/${OWNER}`)
+    .update({services: ['a', 'b'], wasCustomer: false, date: '2026-01-01'}));
+  // A legacy account that never had a `date` may write one, once.
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(`users/${OTHER}`).set({...account, phone: OTHER});
+  });
+  await assertSucceeds(asOther().doc(`users/${OTHER}`).update({date: '2026-02-02'}));
+  await assertFails(asOther().doc(`users/${OTHER}`).update({date: '2026-03-03'}));
+});
+
+test('a report is filed under the reporter\'s own session', async () => {
+  const report = {
+    reportedPhone: OWNER, kind: 'user', reason: 'spam', details: '',
+    contentId: OWNER, contentSummary: '', status: 'pending',
+  };
+  await assertSucceeds(asOther().collection('reports')
+    .add({...report, reporterPhone: OTHER}));
+  await assertFails(asOther().collection('reports')
+    .add({...report, reporterPhone: '+966500000003'}));
+  await assertFails(asOther().collection('reports').add(report));
 });
 
 test('a signed-in stranger still cannot forge the shape of a notification', async () => {
@@ -160,8 +273,31 @@ test('verification requests belong to the contractor they name', async () => {
     documentNumber: '1234567890',
     documentPath: 'verificationDocs/x.webp',
     document: 'commercialRegistration',
+    submittedAt: '2026-09-01 10:00:00.000000',
     status: 'pending',
   };
   await assertFails(asOther().doc(`verificationRequests/${OWNER}`).set(request));
   await assertSucceeds(asOwner().doc(`verificationRequests/${OWNER}`).set(request));
+});
+
+test('a contractor cannot author the evidence the trigger mirrors onto their request', async () => {
+  // `documentMatches`, `registryOutcome` and friends are what the triage
+  // screen shows a moderator as corroboration. The trigger writes them; the
+  // contractor may not, on create or by a later edit that leaves `submittedAt`
+  // alone (which is exactly the edit the trigger's re-scan guard ignores).
+  const request = {
+    contractorPhone: OWNER, contractorName: 'n', documentNumber: '1234567890',
+    documentPath: 'verificationDocs/x.webp', document: 'commercialRegistration',
+    submittedAt: '2026-09-01 10:00:00.000000', status: 'pending',
+  };
+  await assertFails(asOwner().doc(`verificationRequests/${OWNER}`)
+    .set({...request, documentMatches: true, registryOutcome: 'confirmed'}));
+  await assertSucceeds(asOwner().doc(`verificationRequests/${OWNER}`).set(request));
+  await assertFails(asOwner().doc(`verificationRequests/${OWNER}`)
+    .update({documentMatches: true, registryName: 'شركة حقيقية'}));
+  await assertFails(asOwner().doc(`verificationRequests/${OWNER}`)
+    .update({decidedBy: OWNER}));
+  // Re-submitting the submission itself is still theirs.
+  await assertSucceeds(asOwner().doc(`verificationRequests/${OWNER}`)
+    .update({documentNumber: '0987654321', submittedAt: '2026-09-02 10:00:00.000000'}));
 });

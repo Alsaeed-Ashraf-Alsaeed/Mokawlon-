@@ -4,15 +4,14 @@ rules_version = '2';
 //
 // READ THIS BEFORE DEPLOYING.
 //
-// Same constraint as `firestore.rules`: this app has no Firebase Auth, so
-// `request.auth` is always null and no rule here can express "only the owner
-// may write this". What these rules do is separate the bucket into two kinds of
-// object with genuinely different exposure, which the app previously did not
-// do at all — everything went to one flat `images/` prefix.
-//
-// Until now there was no `storage.rules` in the repository, meaning the bucket
-// runs whatever is in the console. Since the app uploads successfully without
-// authenticating, that is almost certainly a fully open bucket.
+// The bucket is split into two kinds of object with genuinely different
+// exposure: public photos under `images/`, and verification papers under
+// `verificationDocs/`. Uploads are accepted from any caller — the site's
+// request-a-quote form attaches photos before the visitor has a session —
+// and are bounded by size and content type instead. Deletes are refused to
+// every client: nothing in either front end deletes a storage object, and an
+// open delete would let anyone, signed out, empty every profile photo and
+// every listing in the product in one scripted pass.
 //
 // Deploy with:
 //   firebase deploy --only storage --project mokawlon-2c4da
@@ -27,15 +26,18 @@ service firebase.storage {
     // shots. Public read is the point of them — they are rendered to browsers
     // and guests who have no identity at all.
     //
-    // Writes are bounded by size and content type. Without Auth anyone can
-    // upload, so the only available protection is making a junk upload cheap to
-    // absorb rather than impossible.
+    // Writes are bounded by size and content type, so a junk upload is cheap
+    // to absorb. `write` used to be granted with `request.resource == null`
+    // as an alternative — which is the DELETE case, and made every object
+    // here deletable by anyone. Create and update carry the shape check;
+    // delete is denied outright, and nothing on a client ever needed it.
     match /images/{objectId} {
       allow read: if true;
 
-      allow write: if request.resource == null
-                   || (request.resource.size < 8 * 1024 * 1024
-                       && request.resource.contentType.matches('image/.*'));
+      allow create, update: if request.resource.size < 8 * 1024 * 1024
+                            && request.resource.contentType.matches('image/.*');
+
+      allow delete: if false;
     }
 
     // Verification documents: commercial registrations and freelance
@@ -62,9 +64,13 @@ service firebase.storage {
       allow read: if request.auth != null
                   && request.auth.uid in ['+966559020008', '+966539783865'];
 
-      allow write: if request.resource == null
-                   || (request.resource.size < 8 * 1024 * 1024
-                       && request.resource.contentType.matches('image/.*'));
+      // Same split as `images/`: a contractor may upload their certificate,
+      // nobody may delete one from a client. `deleteAccount` removes them
+      // through the Admin SDK when the account goes.
+      allow create, update: if request.resource.size < 8 * 1024 * 1024
+                            && request.resource.contentType.matches('image/.*');
+
+      allow delete: if false;
     }
 
     // Anything not matched above is denied, so a future prefix added by a typo

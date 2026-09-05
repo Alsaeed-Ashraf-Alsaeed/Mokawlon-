@@ -167,4 +167,37 @@ describe('a signed-in non-participant', () => {
       senderPhone: EVE, text: 'intrusion', imageUrl: '',
     }));
   });
+
+  test('THE ONE THAT MATTERS: cannot write themselves into the thread', async () => {
+    // The update rule used to check only the INCOMING participants list, so a
+    // merge write naming yourself and one victim passed every clause, evicted
+    // the other party, and unlocked every read above. Both orderings, and a
+    // three-way list, and a plain overwrite.
+    await assertFails(setDoc(doc(eveDb, `chats/${THREAD}`),
+      { participants: [EVE, ALICE] }, { merge: true }));
+    await assertFails(setDoc(doc(eveDb, `chats/${THREAD}`),
+      { participants: [ALICE, EVE] }, { merge: true }));
+    await assertFails(setDoc(doc(eveDb, `chats/${THREAD}`),
+      { participants: [ALICE, BOB, EVE] }, { merge: true }));
+    await assertFails(setDoc(doc(eveDb, `chats/${THREAD}`),
+      { participants: [EVE, ALICE], projectSummary: '' }));
+    // Still locked out afterwards.
+    await assertFails(getDocs(collection(eveDb, `chats/${THREAD}/messages`)));
+  });
+});
+
+describe('the thread document', () => {
+  test('a participant may update it without changing who is in it', async () => {
+    // `send` in both front ends merges `participants` back in on every
+    // message, in whichever order the sender is — both orders must pass.
+    await assertSucceeds(setDoc(doc(aliceDb, `chats/${THREAD}`),
+      { participants: [ALICE, BOB], lastMessageText: 'x' }, { merge: true }));
+    await assertSucceeds(setDoc(doc(aliceDb, `chats/${THREAD}`),
+      { participants: [BOB, ALICE], lastMessageText: 'y' }, { merge: true }));
+  });
+
+  test('a participant cannot swap the other party out', async () => {
+    await assertFails(setDoc(doc(aliceDb, `chats/${THREAD}`),
+      { participants: [ALICE, EVE] }, { merge: true }));
+  });
 });

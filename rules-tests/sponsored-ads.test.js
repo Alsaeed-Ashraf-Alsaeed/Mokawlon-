@@ -162,6 +162,16 @@ test('an admin may approve', async () => {
   }));
 });
 
+test('an admin signs the decision with their own uid', async () => {
+  await seed('a1', newAd());
+  await assertFails(as(ADMIN).doc('sponsoredAds/a1').update({
+    status: 'approved', reviewNote: '', reviewedAt: 'x', reviewedBy: STRANGER,
+  }));
+  await assertFails(as(ADMIN).doc('sponsoredAds/a1').update({
+    status: 'approved', reviewNote: '', reviewedAt: 'x',
+  }));
+});
+
 test('an admin may refuse with a reason', async () => {
   await seed('a1', newAd());
   await assertSucceeds(as(ADMIN).doc('sponsoredAds/a1').update({

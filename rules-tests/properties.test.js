@@ -338,6 +338,18 @@ test('a stranger cannot decide', async () => {
   }));
 });
 
+test('an admin signs the decision with their own uid', async () => {
+  // `onPropertyDecided` trusts `reviewedBy`; a decision filed under the other
+  // moderator's name would be an audit trail that lies.
+  await seed('p1', newProperty());
+  await assertFails(as(ADMIN).doc('properties/p1').update({
+    status: 'approved', reviewNote: '', reviewedAt: 'x', reviewedBy: STRANGER,
+  }));
+  await assertFails(as(ADMIN).doc('properties/p1').update({
+    status: 'approved', reviewNote: '', reviewedAt: 'x',
+  }));
+});
+
 // -------------------------------------------------------------- view counter
 
 test('any signed-in reader may count a view, by exactly one', async () => {

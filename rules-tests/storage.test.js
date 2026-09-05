@@ -82,6 +82,15 @@ describe('public images', () => {
     await assertFails(
       uploadBytes(ref(storage, 'images/big.png'), big, IMAGE));
   });
+
+  test('THE ONE THAT MATTERS: nobody can delete a photo from a client', async () => {
+    // `allow write: if request.resource == null || ...` — the null branch IS
+    // the delete case, and it let anyone, signed out, empty the bucket.
+    await seed('images/abc.png');
+    await assertFails(deleteObject(ref(storage, 'images/abc.png')));
+    const signedIn = testEnv.authenticatedContext(PHONE).storage();
+    await assertFails(deleteObject(ref(signedIn, 'images/abc.png')));
+  });
 });
 
 describe('verification documents', () => {
@@ -114,6 +123,13 @@ describe('verification documents', () => {
   test('a non-image is refused here too', async () => {
     await assertFails(uploadBytes(
       ref(storage, docPath), PNG, { contentType: 'application/pdf' }));
+  });
+
+  test('a certificate cannot be deleted from a client either', async () => {
+    await seed(docPath);
+    await assertFails(deleteObject(ref(storage, docPath)));
+    const signedIn = testEnv.authenticatedContext(PHONE).storage();
+    await assertFails(deleteObject(ref(signedIn, docPath)));
   });
 });
 
