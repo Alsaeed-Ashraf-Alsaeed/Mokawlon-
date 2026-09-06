@@ -507,12 +507,26 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       isActive: existing?.isActive ?? true,
     );
 
-    final bool ok = _isEditing
-        ? await cubit.resubmit(property)
-        : await cubit.publish(property) != null;
+    late final bool ok;
+    try {
+      ok = _isEditing
+          ? await cubit.resubmit(property)
+          : await cubit.publish(property) != null;
+    } finally {
+      // Always, even if the call throws.
+      //
+      // `_busy` disables every control on the form — the step buttons, the
+      // chips, the spec fields, the photo picker. Leaving it set turns a
+      // failed submit into a screen where nothing responds to anything, and
+      // the only way out is to kill the app and lose the whole draft. The
+      // cubit swallows its own errors today, so this guards the code above it:
+      // building the Property dereferences `_typeKey!` and `_offer!`, and a
+      // step-validation gap upstream would surface here as a dead form rather
+      // than as the crash it is.
+      if (mounted) setState(() => _busy = false);
+    }
 
     if (!mounted) return;
-    setState(() => _busy = false);
 
     if (!ok) {
       setState(
@@ -891,12 +905,20 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           field: field,
           value: _specs[field.key],
           enabled: !_busy,
+          // setState, not a bare mutation: [SpecFieldInput] is controlled —
+          // it draws its chips and its switch from `widget.value` and keeps no
+          // copy of its own. Writing into the map without rebuilding stored
+          // the answer and changed nothing on screen, so every one of these
+          // fields looked broken: tap مكيف, nothing highlights; flick the
+          // switch, it snaps back. The value was being kept the whole time.
           onChanged: (dynamic value) {
-            if (value == null) {
-              _specs.remove(field.key);
-            } else {
-              _specs[field.key] = value;
-            }
+            setState(() {
+              if (value == null) {
+                _specs.remove(field.key);
+              } else {
+                _specs[field.key] = value;
+              }
+            });
           },
         ),
         SizedBox(height: 14.h),
