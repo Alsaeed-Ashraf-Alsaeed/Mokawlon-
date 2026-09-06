@@ -17,6 +17,7 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import '../../data.dart';
 import '../../shared.dart';
 import 'full_good_page.dart';
+import '../../data/posted_since.dart';
 
 class GoodsPage extends StatefulWidget {
   const GoodsPage({
@@ -109,6 +110,9 @@ class _GoodsPageState extends State<GoodsPage> {
     _loadMore();
   }
 
+  /// The "posted within" window this board is narrowed to.
+  PostedSince _since = kAnyTime;
+
   Future<void> _loadMore({bool reset = false}) async {
     if (wasPaginating) return;
     wasPaginating = true;
@@ -116,6 +120,7 @@ class _GoodsPageState extends State<GoodsPage> {
       await usersCubit.paginateAllGoods(
         wasLargeEquipment: wasLargeEquipments,
         location: dropDownValue,
+        since: _since,
         reset: reset,
       );
     } finally {
@@ -253,6 +258,7 @@ class _GoodsPageState extends State<GoodsPage> {
                     ],
                   ),
                   _searchField(),
+                  _sinceBar(),
                   _sortBar(),
                   if (_sorted.isEmpty)
                     AppEmptyState(
@@ -565,6 +571,51 @@ class _GoodsPageState extends State<GoodsPage> {
             borderRadius: BorderRadius.circular(10.r),
             borderSide: BorderSide(color: AppTheme.border),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// The "posted within" windows. Unlike [_sortBar], which reorders what is
+  /// already in hand, this narrows the SERVER query — a range on `date`, the
+  /// field the board already orders by, so it needs no new index. Mirrors
+  /// `SinceSelect` on the site; see `data/posted_since.dart`.
+  Widget _sinceBar() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14.w, 2.h, 14.w, 2.h),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final PostedSince option in kPostedSinceOptions)
+              Padding(
+                padding: EdgeInsets.only(left: 8.w),
+                child: ChoiceChip(
+                  label: Text(
+                    option.label,
+                    style: TextStyle(
+                      fontSize: 11.r,
+                      color: option == _since ? Colors.white : AppTheme.accent,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  selected: option == _since,
+                  showCheckmark: false,
+                  backgroundColor: AppTheme.tint,
+                  selectedColor: AppTheme.accent,
+                  side: BorderSide.none,
+                  onSelected: wasPaginating
+                      ? null
+                      : (_) {
+                          if (option == _since) return;
+                          setState(() => _since = option);
+                          // A new window is a new query: the cubit drops the
+                          // list and the cursor together, so this must reset.
+                          _loadMore(reset: true);
+                        },
+                ),
+              ),
+          ],
         ),
       ),
     );

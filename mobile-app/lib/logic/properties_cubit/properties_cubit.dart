@@ -12,6 +12,7 @@ import 'package:real_state/data/web_services/users_firestore/properties_firestor
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../data/posted_since.dart';
 
 /// Owns قسم العقارات: the home strip, the public board, the author's own
 /// list, and the admin review queue.
@@ -74,6 +75,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   /// A `kPropertyTypes` key, a `PropertyGroup.name`, or `''` for everything.
   String boardTypeFilter = '';
+
+  /// The "posted within" window the board is narrowed to. A range on `date`,
+  /// already the ordered field, so it rides the existing composite indexes —
+  /// see `data/posted_since.dart`.
+  PostedSince boardSince = kAnyTime;
 
   PropertyFilter adminFilter = PropertyFilter.pending;
 
@@ -227,6 +233,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       offerGroup: boardOfferGroup,
       city: boardCity,
       typeFilter: boardTypeFilter,
+      since: boardSince,
       completed: boardCompleted,
       loading: loading,
       loadingMore: loadingMore,
@@ -244,6 +251,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     PropertyOfferGroup? offerGroup,
     String? city,
     String? typeFilter,
+    PostedSince? since,
     bool reset = false,
     bool more = false,
   }) async {
@@ -260,10 +268,12 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     // returns — see the `finally` below.
     final bool filterChanged = (offerGroup != null && offerGroup != boardOfferGroup) ||
         (city != null && city != boardCity) ||
-        (typeFilter != null && typeFilter != boardTypeFilter);
+        (typeFilter != null && typeFilter != boardTypeFilter) ||
+        (since != null && since != boardSince);
     if (offerGroup != null) boardOfferGroup = offerGroup;
     if (city != null) boardCity = city == 'الكل' ? '' : city;
     if (typeFilter != null) boardTypeFilter = typeFilter;
+    if (since != null) boardSince = since;
 
     if (_loadingBoard) {
       if (filterChanged) {
@@ -301,6 +311,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         offerGroup: boardOfferGroup,
         place: boardCity,
         propertyTypes: _boardTypeKeys,
+        postedAfter: boardSince.cutoff,
         startAfter: more ? _boardCursor : null,
       );
       if (!more) board = <Property>[];

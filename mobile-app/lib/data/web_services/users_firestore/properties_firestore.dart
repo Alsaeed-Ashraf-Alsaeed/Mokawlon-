@@ -108,10 +108,15 @@ class PropertiesFirestore {
   /// Liveness (`isLive`) is NOT filtered here: expiry and the licence clock
   /// cannot share a range slot with the `date` ordering, so callers over-fetch
   /// and drop, exactly as the sponsored strip does.
+  ///
+  /// [postedAfter] is a `YYYY-MM-DD` cutoff from `PostedSince.cutoff`. It is a
+  /// range on `date`, which is already the ordered field, so it rides the same
+  /// composite indexes and needs no new one — see `data/posted_since.dart`.
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,
     String place = '',
     List<String> propertyTypes = const <String>[],
+    String? postedAfter,
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
     int? limit,
   }) {
@@ -128,6 +133,9 @@ class PropertiesFirestore {
       query = query.where('propertyType', isEqualTo: propertyTypes.first);
     } else if (propertyTypes.isNotEmpty) {
       query = query.where('propertyType', whereIn: propertyTypes.take(30));
+    }
+    if (postedAfter != null && postedAfter.isNotEmpty) {
+      query = query.where('date', isGreaterThanOrEqualTo: postedAfter);
     }
     return _run(
       query.orderBy('date', descending: true),

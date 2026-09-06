@@ -352,9 +352,15 @@ class UsersFirestore {
   }
 
   Future<QueryPage> paginateAllGoods(
-      {bool? wasLargeEquipment, String? location, bool? reset}) async {
+      {bool? wasLargeEquipment,
+      String? location,
+      String? postedAfter,
+      bool? reset}) async {
     return _paginate(
-      cursorKey: 'goods|$wasLargeEquipment|$location',
+      // The window is part of the cursor key: two windows are two queries, and
+      // a cursor carried between them starts the new walk partway down a list
+      // it never read.
+      cursorKey: 'goods|$wasLargeEquipment|$location|$postedAfter',
       reset: reset == true,
       buildQuery: () {
         Query query = dB.collectionGroup('goods');
@@ -369,6 +375,12 @@ class UsersFirestore {
           query = query.where('wasLargeEquipment', isEqualTo: wasLargeEquipment);
         }
         query = _whereLocation(query, location);
+        // A range on `date`, already the ordered field, so it rides the
+        // collection-group `date DESC` override rather than needing a new
+        // index. See `data/posted_since.dart`.
+        if (postedAfter != null && postedAfter.isNotEmpty) {
+          query = query.where('date', isGreaterThanOrEqualTo: postedAfter);
+        }
         return query.orderBy('date', descending: true);
       },
     );
@@ -684,17 +696,29 @@ class UsersFirestore {
   /// Returns `null` only on a genuine end-of-data. An empty **non-null** list
   /// means "a page came back but nothing in it matched the filter" — the caller
   /// must keep paging rather than treating it as the end.
+  ///
+  /// [postedAfter] is a `YYYY-MM-DD` cutoff from `PostedSince.cutoff`, and
+  /// unlike the `isOpen` post-filter above it narrows the SERVER query — a
+  /// range on `date`, the field this already orders by, so it needs no index
+  /// the collection-group `date DESC` override does not already provide. See
+  /// `data/posted_since.dart`.
   Future<QueryPage> paginateAskedServices({
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,
+    String? postedAfter,
   }) async {
     // The underlying query is identical for every filter, so all filters share
     // one cursor: switching filters resets it rather than forking it.
     final QueryPage page = await _paginate(
       cursorKey: 'askedServices',
       reset: reset,
-      buildQuery: () =>
-          dB.collectionGroup('askedServices').orderBy('date', descending: true),
+      buildQuery: () {
+        Query query = dB.collectionGroup('askedServices');
+        if (postedAfter != null && postedAfter.isNotEmpty) {
+          query = query.where('date', isGreaterThanOrEqualTo: postedAfter);
+        }
+        return query.orderBy('date', descending: true);
+      },
     );
 
     if (filter == AskedServiceFilter.all) return page;

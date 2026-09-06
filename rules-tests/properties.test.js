@@ -322,7 +322,13 @@ test('an admin may approve for a chosen run by setting expiresAt', async () => {
 });
 
 test('an admin may extend or cut a run on its own, touching nothing else', async () => {
-  await seed('p1', newProperty({status: 'approved'}));
+  // Seeded as a decided listing, which is the only kind that has a run to
+  // extend: the admin branch signs every write with `reviewedBy`, and an
+  // approved document without one does not exist in production.
+  await seed('p1', newProperty({
+    status: 'approved', reviewNote: '', reviewedBy: ADMIN,
+    reviewedAt: '2026-09-01 10:00:00.000000',
+  }));
   await assertSucceeds(as(ADMIN).doc('properties/p1')
     .update({expiresAt: '2026-12-31 10:00:00.000000'}));
 });

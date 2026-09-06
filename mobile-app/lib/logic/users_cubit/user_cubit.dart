@@ -36,6 +36,7 @@ import '../../data/models/rate__model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../main.dart';
+import '../../data/posted_since.dart';
 
 class UsersCubit extends Cubit<UserStates> {
   UsersCubit({NotificationsFirestore? notificationsFirestore})
@@ -215,8 +216,14 @@ class UsersCubit extends Cubit<UserStates> {
     return null;
   }
 
+  /// The "posted within" window the marketplace is narrowed to.
+  PostedSince goodsSince = kAnyTime;
+
   Future paginateAllGoods(
-      {bool? wasLargeEquipment, bool? reset, String? location}) async {
+      {bool? wasLargeEquipment,
+      bool? reset,
+      String? location,
+      PostedSince? since}) async {
 // this as the swich can return a false while the conditions in the pagintae methode is
 // based on the if the variable is null or not ;
     final bool? equipmentFilter =
@@ -227,7 +234,10 @@ class UsersCubit extends Cubit<UserStates> {
     // a public method. Done before the key so 'الكل' and "no filter" are one
     // cache entry, not two.
     final String? wantedCity = AllCities.placeOrNull(location);
-    final String key = 'goods|$equipmentFilter|$wantedCity';
+    final PostedSince wantedSince = since ?? goodsSince;
+    goodsSince = wantedSince;
+    final String key =
+        'goods|$equipmentFilter|$wantedCity|${wantedSince.days}';
 
     await _awaitInFlight('goods');
 
@@ -261,6 +271,7 @@ class UsersCubit extends Cubit<UserStates> {
         final QueryPage page = await usersFirestore.paginateAllGoods(
           wasLargeEquipment: equipmentFilter,
           location: wantedCity,
+          postedAfter: wantedSince.cutoff,
           reset: wantsFirstPage,
         );
 
@@ -666,6 +677,10 @@ class UsersCubit extends Cubit<UserStates> {
   /// way, so filtering them here costs nothing extra.
   List<String> askedServicesTrades = <String>[];
 
+  /// The "posted within" window the projects board is narrowed to. A range on
+  /// `date`, already the ordered field — see `data/posted_since.dart`.
+  PostedSince askedServicesSince = kAnyTime;
+
   /// Which slice of the feed a set of trades identifies, for the cache key.
   /// Sorted, so selecting the same trades in a different order is the same
   /// slice and does not re-bill a full re-read.
@@ -684,22 +699,25 @@ class UsersCubit extends Cubit<UserStates> {
   /// and re-armed the page's load-more affordance against an exhausted cursor.
   String get _currentAskedServicesKey =>
       '$_askedServicesKey|${askedServicesFilter.name}'
-      '|${_tradesKey(askedServicesTrades)}';
+      '|${_tradesKey(askedServicesTrades)}|${askedServicesSince.days}';
 
   Future paginateAllAskedServices({
     AskedServiceFilter? filter,
     List<String>? trades,
+    PostedSince? since,
     bool reset = false,
   }) async {
     final AskedServiceFilter wanted = filter ?? askedServicesFilter;
     final List<String> wantedTrades = trades ?? askedServicesTrades;
-    final String key =
-        '$_askedServicesKey|${wanted.name}|${_tradesKey(wantedTrades)}';
+    final PostedSince wantedSince = since ?? askedServicesSince;
+    final String key = '$_askedServicesKey|${wanted.name}'
+        '|${_tradesKey(wantedTrades)}|${wantedSince.days}';
 
     await _awaitInFlight(_askedServicesKey);
 
     final bool filterChanged = wanted != askedServicesFilter ||
-        _tradesKey(wantedTrades) != _tradesKey(askedServicesTrades);
+        _tradesKey(wantedTrades) != _tradesKey(askedServicesTrades) ||
+        wantedSince != askedServicesSince;
     final bool wantsFirstPage = reset || filterChanged || askedServices.isEmpty;
 
     // Same filter, recently loaded: serve what is already in memory.
@@ -716,6 +734,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (wantsFirstPage) askedServices = [];
     askedServicesFilter = wanted;
     askedServicesTrades = wantedTrades;
+    askedServicesSince = wantedSince;
 
     await _runGuarded(_askedServicesKey, () async {
       try {
@@ -727,7 +746,10 @@ class UsersCubit extends Cubit<UserStates> {
             round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
           final QueryPage page = await usersFirestore
-              .paginateAskedServices(reset: isFirstRound, filter: wanted);
+              .paginateAskedServices(
+                  reset: isFirstRound,
+                  filter: wanted,
+                  postedAfter: wantedSince.cutoff);
           isFirstRound = false;
 
           // Counted after filtering, not before: the loop keeps fetching until

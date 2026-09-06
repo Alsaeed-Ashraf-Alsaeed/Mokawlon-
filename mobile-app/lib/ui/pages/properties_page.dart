@@ -14,6 +14,7 @@ import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import 'property_form_page.dart';
+import '../../data/posted_since.dart';
 
 /// Client-side narrowing over the fetched pages: price, area and rooms
 /// ranges, plus free text. These are NOT part of the Firestore query — a
@@ -152,6 +153,8 @@ class _PropertiesPageState extends State<PropertiesPage> {
                         SizedBox(height: 8.h),
                         _filterRow(cubit),
                         SizedBox(height: 8.h),
+                        _sinceChips(cubit),
+                        SizedBox(height: 8.h),
                         _searchBox(),
                         SizedBox(height: 10.h),
                       ],
@@ -263,6 +266,46 @@ class _PropertiesPageState extends State<PropertiesPage> {
             _filters.anyActive ? 'فلاتر ✓' : 'فلاتر',
             _openLocalFilters,
           ),
+        ],
+      ),
+    );
+  }
+
+  /// The "posted within" window, as its own strip rather than a fourth chip in
+  /// the row above — three chips already fill a 400px design, and this is the
+  /// one filter whose options are short enough to read at a glance.
+  ///
+  /// Unlike the local filters below, this narrows the SERVER query: it is a
+  /// range on `date`, the field the board already orders by, so it rides the
+  /// existing composite indexes and costs no new one. See
+  /// `data/posted_since.dart`, and `webapp/src/lib/since.ts` — the site's half
+  /// of the same filter, whose windows and labels these are.
+  Widget _sinceChips(PropertiesCubit cubit) {
+    return SizedBox(
+      height: 34.h,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: 16.w),
+        children: <Widget>[
+          for (final PostedSince option in kPostedSinceOptions)
+            Padding(
+              padding: EdgeInsets.only(left: 8.w),
+              child: ChoiceChip(
+                label: Text(option.label, style: TextStyle(fontSize: 11.r)),
+                selected: cubit.boardSince == option,
+                selectedColor: AppTheme.tint,
+                labelStyle: TextStyle(
+                  fontSize: 11.r,
+                  fontWeight: cubit.boardSince == option
+                      ? FontWeight.bold
+                      : FontWeight.normal,
+                  color: cubit.boardSince == option
+                      ? AppTheme.accent
+                      : AppTheme.textSecondary,
+                ),
+                onSelected: (_) => cubit.loadBoard(since: option),
+              ),
+            ),
         ],
       ),
     );

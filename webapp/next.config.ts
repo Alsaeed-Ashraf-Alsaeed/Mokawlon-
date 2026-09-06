@@ -66,12 +66,24 @@ const nextConfig: NextConfig = {
       // custom-token so nothing *uses* it, but the blocked load logged a CSP
       // error on every audit run — allowed rather than silenced, since the
       // script is Google's own and the frame it feeds is already permitted.
-      `script-src 'self' 'unsafe-inline' https://apis.google.com${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+      // api.mapbox.com on script-src is for exactly one file: the RTL text
+      // plugin Mapbox GL pulls into its worker so Arabic labels shape correctly.
+      `script-src 'self' 'unsafe-inline' https://apis.google.com https://api.mapbox.com${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app",
       "font-src 'self' data:",
       // Firestore listeners, Cloud Functions, Firebase Auth, Storage uploads.
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com",
+      // api.mapbox.com: tiles, styles, the Search Box API. events.mapbox.com:
+      // the GL library's usage telemetry, which it POSTs on its own and which a
+      // blocked call logs as an error on every map page.
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com",
+      // Mapbox GL runs its tile parsing in a Web Worker built from a blob URL.
+      // Without `worker-src blob:` the map constructs, logs one CSP violation,
+      // and paints nothing — the failure mode is a beige rectangle, not an
+      // error the page can show. `child-src` is the fallback older engines
+      // consult for the same thing.
+      "worker-src 'self' blob:",
+      "child-src 'self' blob:",
       "frame-src 'self' https://*.firebaseapp.com",
       "object-src 'none'",
       "base-uri 'self'",

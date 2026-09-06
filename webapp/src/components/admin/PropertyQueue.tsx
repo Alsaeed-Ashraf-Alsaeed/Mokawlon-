@@ -4,6 +4,12 @@ import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import Image from "next/image";
 import { doc, updateDoc } from "firebase/firestore";
+import { PROPERTY_DURATION_DAYS } from "@/lib/generated/propertySchema";
+
+/** The runs a moderator can choose from. The composer's default sits in the
+ *  middle; a week is for a listing the moderator wants to see re-reviewed
+ *  soon, half a year for a long-let the author will not be back to renew. */
+const RUN_OPTIONS = [7, 14, 30, PROPERTY_DURATION_DAYS, 90, 180] as const;
 import { db } from "@/lib/firebase/client";
 import {
   ADVERTISER_ROLE_LABEL,
@@ -41,19 +47,40 @@ export function PropertyQueue({
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
+  /**
+   * The run each approval carries, in days, keyed by listing. The default is
+   * the composer's own `PROPERTY_DURATION_DAYS`, so approving without touching
+   * the control changes nothing about how long a listing used to live; the
+   * moderator only has to think about it when they want something else.
+   */
+  const [runDays, setRunDays] = useState<Record<string, number>>({});
+
   async function decide(id: string, status: "approved" | "rejected") {
     setBusy(id);
     setError(null);
     try {
-      // Exactly the four keys the rules permit — a fifth fails the hasOnly.
+      // Exactly the keys the rules permit for a decision — anything else
+      // fails the hasOnly. `expiresAt` rides along on an approval only: it is
+      // the run the moderator chose, counted from the decision rather than
+      // from the day the author submitted, so a listing that waited a week in
+      // the queue is not a week shorter for it.
+      const days = runDays[id] ?? PROPERTY_DURATION_DAYS;
+      const now = new Date();
       await updateDoc(doc(db, "properties", id), {
         status,
         reviewNote:
           status === "rejected"
             ? (notes[id] ?? "").slice(0, PROPERTY_LIMITS.reviewNote)
             : "",
-        reviewedAt: riyadhStamp(),
+        reviewedAt: riyadhStamp(now),
         reviewedBy: me,
+        ...(status === "approved"
+          ? {
+              expiresAt: riyadhStamp(
+                new Date(now.getTime() + days * 24 * 60 * 60 * 1000),
+              ),
+            }
+          : {}),
       });
       setRows((r) => r.filter((x) => x.id !== id));
     } catch {
@@ -175,7 +202,24 @@ export function PropertyQueue({
                 />
               </label>
 
-              <div className="mt-3 flex gap-2">
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-2 text-sm text-ink-muted">
+                  <span>مدة النشر</span>
+                  <select
+                    value={runDays[p.id] ?? PROPERTY_DURATION_DAYS}
+                    disabled={busy === p.id}
+                    onChange={(e) =>
+                      setRunDays((r) => ({ ...r, [p.id]: Number(e.target.value) }))
+                    }
+                    className="rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-60"
+                  >
+                    {RUN_OPTIONS.map((d) => (
+                      <option key={d} value={d}>
+                        {d} يوماً
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <button
                   type="button"
                   disabled={busy === p.id}

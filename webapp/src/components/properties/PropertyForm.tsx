@@ -38,10 +38,11 @@ import {
   type AdvertiserRole,
   type Property,
 } from "@/lib/models/property";
-import { PLACES, placeTagsFor, regionOf } from "@/lib/cities";
+import { PLACES, canonicalCity, isPlace, placeTagsFor, regionOf } from "@/lib/cities";
 import { ImagePicker } from "@/components/ImagePicker";
 import { riyadhStamp } from "@/lib/models/askedService";
 import { keepDigits } from "@/lib/digits";
+import { LocationPicker } from "@/components/map/LocationPicker";
 
 type SpecValue = string | number | boolean | string[];
 
@@ -67,6 +68,8 @@ export function PropertyForm({
   const [city, setCity] = useState(existing?.city ?? "");
   const [district, setDistrict] = useState(existing?.district ?? "");
   const [locationUrl, setLocationUrl] = useState(existing?.locationUrl ?? "");
+  const [lat, setLat] = useState<number | null>(existing?.lat ?? null);
+  const [lng, setLng] = useState<number | null>(existing?.lng ?? null);
   const [specs, setSpecs] = useState<Record<string, SpecValue>>(
     () => (existing?.specs as Record<string, SpecValue>) ?? {},
   );
@@ -226,6 +229,9 @@ export function PropertyForm({
         placeTags: placeTagsFor(city),
         district: district.trim(),
         locationUrl: locationUrl.trim(),
+        // The pin. `null` never reaches Firestore — the rules only check the
+        // range when the field exists, and a listing without a pin is allowed.
+        ...(lat !== null && lng !== null ? { lat, lng } : {}),
         nationalAddress: "",
         area: area.trim() ? Number(area.trim()) : 0,
         price: price.trim() ? Number(price.trim()) : 0,
@@ -435,6 +441,28 @@ export function PropertyForm({
             onChange={(e) => setLocationUrl(e.target.value)}
           />
         </div>
+
+        <LocationPicker
+          lat={lat}
+          lng={lng}
+          disabled={busy}
+          onChange={(picked) => {
+            setLat(picked.lat);
+            setLng(picked.lng);
+            // A picked suggestion fills the two text fields it knows about —
+            // and only when they are empty, so a district the author already
+            // typed is not overwritten by Mapbox's idea of it. The city is
+            // accepted only if it is one the product knows: a Mapbox place
+            // name that is not in PLACES would be invisible to every filter.
+            if (picked.place) {
+              const known = canonicalCity(picked.place);
+              if (!city && isPlace(known)) setCity(known);
+            }
+            if (picked.neighborhood && !district) {
+              setDistrict(picked.neighborhood.slice(0, PROPERTY_LIMITS.district));
+            }
+          }}
+        />
       </section>
 
       {/* 3 — المواصفات */}

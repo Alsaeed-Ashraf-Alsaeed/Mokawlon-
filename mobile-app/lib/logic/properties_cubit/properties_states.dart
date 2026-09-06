@@ -1,5 +1,6 @@
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
+import '../../data/posted_since.dart';
 
 /// States emitted by `PropertiesCubit`.
 ///
@@ -40,6 +41,7 @@ class PropertiesBoardState extends PropertiesStates {
     required this.completed,
     this.city = '',
     this.typeFilter = '',
+    this.since = kAnyTime,
     this.loadingMore = false,
     this.loading = false,
     this.error,
@@ -55,6 +57,10 @@ class PropertiesBoardState extends PropertiesStates {
 
   /// A `kPropertyTypes` key, a `PropertyGroup.name`, or `''` for everything.
   final String typeFilter;
+
+  /// The "posted within" window, carried for the same reason the others are:
+  /// the chip row repaints from the state, not from a local field.
+  final PostedSince since;
 
   final bool completed;
   final bool loadingMore;

@@ -14,6 +14,7 @@ import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/my_style.dart';
 import 'full_asked_service_page.dart';
+import '../../data/posted_since.dart';
 
 /// The full list of published projects.
 ///
@@ -62,6 +63,11 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
 
   AskedServiceFilter _filter = AskedServiceFilter.open;
 
+  /// The "posted within" window. Narrows the server query, unlike the
+  /// open/closed chips above it, which are still a post-filter until the
+  /// `isOpen` backfill lands — see `paginateAskedServices`.
+  PostedSince _since = kAnyTime;
+
   late UsersCubit usersCubit;
 
   void _onScroll() {
@@ -87,11 +93,71 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
     wasPaginating = true;
     if (mounted) setState(() {});
     try {
-      await usersCubit.paginateAllAskedServices(filter: _filter, reset: reset);
+      await usersCubit.paginateAllAskedServices(
+          filter: _filter, since: _since, reset: reset);
     } finally {
       wasPaginating = false;
       if (mounted) setState(() {});
     }
+  }
+
+  Future<void> _changeSince(PostedSince since) async {
+    if (since == _since) return;
+    setState(() {
+      _since = since;
+      _completed = false;
+      _hasError = false;
+    });
+    // Same reasoning as `_changeFilter`: a new window is a new query, so the
+    // list and the cursor are dropped together.
+    await _loadMore(reset: true);
+    if (!mounted) return;
+    if (scrollController.hasClients) {
+      scrollController.jumpTo(scrollController.position.minScrollExtent);
+    }
+  }
+
+  /// The windows, as a scrolling strip under the open/closed chips. Mirrors
+  /// `SinceSelect` on the site; the labels are shared through
+  /// `data/posted_since.dart`.
+  Widget _buildSinceSelector() {
+    return SizedBox(
+      height: 32.h,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsetsDirectional.symmetric(horizontal: 12.w),
+        children: kPostedSinceOptions.map((PostedSince option) {
+          final bool selected = option == _since;
+          return Padding(
+            padding: EdgeInsetsDirectional.only(end: 6.w),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20.r),
+              onTap: wasPaginating ? null : () => _changeSince(option),
+              child: Container(
+                alignment: Alignment.center,
+                padding: EdgeInsetsDirectional.symmetric(horizontal: 12.w),
+                decoration: BoxDecoration(
+                  color: selected ? MyStyles.c2.withValues(alpha: 0.12)
+                                  : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20.r),
+                  border: Border.all(
+                    color: selected ? MyStyles.c2 : MyStyles.c2.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Text(
+                  option.label,
+                  style: MyStyles.textsmall.copyWith(
+                    fontSize: 11.r,
+                    color: MyStyles.c2,
+                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
   }
 
   Future<void> _changeFilter(AskedServiceFilter filter) async {
@@ -176,6 +242,8 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
               children: [
                 SizedBox(height: 10.h),
                 _buildFilterSelector(),
+                SizedBox(height: 8.h),
+                _buildSinceSelector(),
                 SizedBox(height: 8.h),
                 Expanded(
                   // The empty-state art replaces the list only when the list is
