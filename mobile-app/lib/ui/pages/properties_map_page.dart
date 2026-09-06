@@ -10,6 +10,7 @@ import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/home/remote_image.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 
@@ -43,6 +44,11 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
   bool _loading = true;
   bool _failed = false;
   PropertyOfferGroup? _offer;
+  /// The bounds of the last camera position, so the sheet can say what is on
+  /// screen rather than what exists. Null until the map reports one.
+  LatLngBounds? _viewport;
+  String _query = '';
+  final TextEditingController _search = TextEditingController();
 
   @override
   void initState() {
@@ -74,9 +80,23 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     }
   }
 
+  /// Everything the offer tabs allow — what the map draws.
   List<Property> get _shown => _offer == null
       ? _pins
       : _pins.where((Property p) => p.offerGroup == _offer).toList();
+
+  /// What the sheet lists: the drawn listings inside the current camera,
+  /// narrowed by the search box. The map answers "what is here"; the sheet
+  /// answers "what exactly", and both have to mean the same viewport.
+  List<Property> get _inView {
+    final LatLngBounds? b = _viewport;
+    final String q = _query.trim();
+    return _shown.where((Property p) {
+      if (b != null && !b.contains(LatLng(p.lat!, p.lng!))) return false;
+      if (q.isNotEmpty && !p.matchesQuery(q)) return false;
+      return true;
+    }).toList();
+  }
 
   void _fitAll() {
     final List<Property> shown = _shown;
@@ -94,25 +114,91 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     );
   }
 
+  /// One listing as a card on the map.
+  ///
+  /// A dot says a listing exists and nothing else, so every dot costs a tap to
+  /// find out whether it was worth tapping. Photo, title and price answer that
+  /// before the tap — which is what makes a property map worth opening instead
+  /// of the list. Clustering keeps the count bounded: only listings far enough
+  /// apart to stand alone are ever drawn as cards.
   Marker _marker(Property p) {
     return Marker(
       key: ValueKey<String>(p.id),
       point: LatLng(p.lat!, p.lng!),
-      width: 36,
-      height: 36,
-      anchorPos: AnchorPos.align(AnchorAlign.center),
+      width: 186,
+      height: 58,
+      anchorPos: AnchorPos.align(AnchorAlign.top),
       builder: (_) => GestureDetector(
         onTap: () => _showSheet(<Property>[p]),
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppTheme.accent,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 3),
-            boxShadow: const <BoxShadow>[
-              BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2)),
-            ],
-          ),
-          child: const Icon(Icons.home_rounded, size: 16, color: Colors.white),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              padding: EdgeInsets.fromLTRB(10.w, 5.h, 5.w, 5.h),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: AppTheme.border),
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 3)),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          p.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10.5.r, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          '${p.offerType.label} · ${propertyPriceLabel(p)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 9.5.r, color: AppTheme.accent),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: 6.w),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: RemoteImage(
+                      url: p.coverImage ?? '',
+                      width: 30.r,
+                      height: 30.r,
+                      fallbackIcon: Icons.home_rounded,
+                      backgroundColor: AppTheme.tint,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // The tail, so the card reads as belonging to the point under it.
+            Transform.translate(
+              offset: Offset(0, -1.h),
+              child: Transform.rotate(
+                angle: 0.785398,
+                child: Container(
+                  width: 9.r,
+                  height: 9.r,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      right: BorderSide(color: AppTheme.border),
+                      bottom: BorderSide(color: AppTheme.border),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -187,8 +273,15 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
   }
 
   @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final List<Property> shown = _shown;
+    final List<Property> inView = _inView;
     final Map<String, Property> byId = <String, Property>{
       for (final Property p in shown) p.id: p,
     };
@@ -216,6 +309,15 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
               minZoom: 4,
               maxZoom: 18,
               onMapReady: _fitAll,
+              onPositionChanged: (MapPosition pos, bool _) {
+                // setState on every frame of a pan would rebuild the marker
+                // list sixty times a second; the bounds only matter once the
+                // camera settles, and flutter_map reports the final position
+                // too, so comparing is enough to skip the intermediate ones.
+                if (pos.bounds != null && pos.bounds != _viewport) {
+                  setState(() => _viewport = pos.bounds);
+                }
+              },
             ),
             children: <Widget>[
               TileLayer(
@@ -263,41 +365,47 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
               ),
             ],
           ),
+          // Top bar: the offer tabs, the search box, and the two map
+          // controls — the same furniture the website's map carries.
           Positioned(
-            top: 12.h,
-            left: 12.w,
-            right: 12.w,
-            child: Row(
+            top: 10.h,
+            left: 10.w,
+            right: 10.w,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                _offerChip(null, 'الكل'),
-                SizedBox(width: 6.w),
-                _offerChip(PropertyOfferGroup.sale, 'للبيع'),
-                SizedBox(width: 6.w),
-                _offerChip(PropertyOfferGroup.rent, 'للإيجار'),
-                const Spacer(),
-                if (!_loading && !_failed)
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .95),
-                      borderRadius: BorderRadius.circular(999),
-                      boxShadow: const <BoxShadow>[
-                        BoxShadow(color: Colors.black12, blurRadius: 6),
-                      ],
-                    ),
-                    child: Text(
-                      shown.isEmpty ? 'لا توجد إعلانات بعد' : '${shown.length} إعلان',
-                      style: TextStyle(
-                          fontSize: 12.r,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.accent),
-                    ),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      _offerChip(null, 'الكل'),
+                      SizedBox(width: 6.w),
+                      _offerChip(PropertyOfferGroup.sale, 'للبيع'),
+                      SizedBox(width: 6.w),
+                      _offerChip(PropertyOfferGroup.rent, 'للإيجار'),
+                      SizedBox(width: 6.w),
+                      // The board owns the filters; this is the way back to
+                      // them rather than a second copy that could disagree.
+                      _pillButton(
+                        icon: Icons.tune_rounded,
+                        label: 'الفلاتر والقائمة',
+                        onTap: () => Navigator.of(context).maybePop(),
+                      ),
+                    ],
                   ),
+                ),
+                SizedBox(height: 8.h),
+                Row(
+                  children: <Widget>[
+                    Expanded(child: _searchField()),
+                    SizedBox(width: 6.w),
+                    _iconButton(Icons.center_focus_strong_rounded, 'إظهار كل الإعلانات', _locateMe),
+                  ],
+                ),
               ],
             ),
           ),
-          if (_loading)
-            const Center(child: CircularProgressIndicator()),
+          if (_loading) const Center(child: CircularProgressIndicator()),
           if (_failed)
             Center(
               child: Container(
@@ -315,10 +423,191 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
                 ),
               ),
             ),
+          // The in-view sheet. Draggable rather than fixed: on a phone the map
+          // and the list compete for the same screen, and letting the reader
+          // decide the split is the only arrangement that serves both.
+          if (!_loading && !_failed)
+            DraggableScrollableSheet(
+              initialChildSize: 0.28,
+              minChildSize: 0.12,
+              maxChildSize: 0.8,
+              builder: (BuildContext _, ScrollController controller) {
+                return Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+                    boxShadow: const <BoxShadow>[
+                      BoxShadow(color: Colors.black26, blurRadius: 16, offset: Offset(0, -4)),
+                    ],
+                  ),
+                  child: ListView.builder(
+                    controller: controller,
+                    padding: EdgeInsets.only(bottom: 16.h),
+                    itemCount: inView.length + 1,
+                    itemBuilder: (BuildContext ctx, int i) {
+                      if (i == 0) {
+                        return Column(
+                          children: <Widget>[
+                            SizedBox(height: 8.h),
+                            Container(
+                              width: 40.w,
+                              height: 4.h,
+                              decoration: BoxDecoration(
+                                color: AppTheme.border,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 6.h),
+                              child: Row(
+                                children: <Widget>[
+                                  Text(
+                                    'عقارات في نطاق الخريطة',
+                                    style: TextStyle(
+                                        fontSize: 14.r, fontWeight: FontWeight.bold),
+                                  ),
+                                  SizedBox(width: 8.w),
+                                  Container(
+                                    padding: EdgeInsets.symmetric(
+                                        horizontal: 8.w, vertical: 2.h),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.tint,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${inView.length}',
+                                      style: TextStyle(
+                                        fontSize: 11.r,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppTheme.accent,
+                                      ),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (shown.isNotEmpty)
+                                    Text(
+                                      'من ${shown.length} إعلاناً',
+                                      style: TextStyle(
+                                          fontSize: 11.r, color: AppTheme.textFaint),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (inView.isEmpty)
+                              Padding(
+                                padding: EdgeInsets.symmetric(vertical: 28.h),
+                                child: Text(
+                                  shown.isEmpty
+                                      ? 'لا توجد إعلانات منشورة بعد'
+                                      : 'لا توجد إعلانات في هذا النطاق — حرّك الخريطة',
+                                  style: TextStyle(
+                                      fontSize: 12.5.r, color: AppTheme.textFaint),
+                                ),
+                              ),
+                          ],
+                        );
+                      }
+                      final Property p = inView[i - 1];
+                      return PropertyListTile(
+                        property: p,
+                        onTap: () => openPropertyPage(context, p),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );
   }
+
+  Widget _searchField() {
+    return Container(
+      height: 42.h,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppTheme.border),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
+        ],
+      ),
+      child: TextField(
+        controller: _search,
+        onChanged: (String v) => setState(() => _query = v),
+        style: TextStyle(fontSize: 12.5.r),
+        decoration: InputDecoration(
+          isDense: true,
+          border: InputBorder.none,
+          hintText: 'ابحث في المعروض على الخريطة…',
+          hintStyle: TextStyle(fontSize: 12.5.r, color: AppTheme.textFaint),
+          prefixIcon: Icon(Icons.search, size: 18.r, color: AppTheme.textFaint),
+          contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 11.h),
+        ),
+      ),
+    );
+  }
+
+  Widget _iconButton(IconData icon, String tooltip, VoidCallback onTap) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 42.h,
+          height: 42.h,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: AppTheme.border),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
+            ],
+          ),
+          child: Icon(icon, size: 19.r, color: AppTheme.accent),
+        ),
+      ),
+    );
+  }
+
+  Widget _pillButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 15.r, color: AppTheme.accent),
+            SizedBox(width: 5.w),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 12.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Recentres on the listings. The app ships no location permission and
+  /// asking for one to centre a browse map would be a new consent prompt for
+  /// a convenience — so this fits the pins, which is what the reader wants
+  /// from the button nine times in ten.
+  void _locateMe() => _fitAll();
 
   Widget _offerChip(PropertyOfferGroup? group, String label) {
     final bool selected = _offer == group;

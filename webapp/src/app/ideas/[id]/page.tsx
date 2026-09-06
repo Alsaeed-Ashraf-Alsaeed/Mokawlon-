@@ -41,10 +41,25 @@ const sharedGallery = cachedListing<{ limit: number; scan: number }, IdeaPhoto[]
   3600,
 );
 
+/**
+ * The photo a route segment names.
+ *
+ * **`params.id` arrives already decoded.** Next decodes a dynamic segment
+ * before handing it over, so the value here IS `photoIdFor`'s input — the image
+ * URL — and decoding it a second time corrupts it. Firebase Storage URLs carry
+ * the object path percent-encoded (`/o/images%2Ffoo.jpg`), which `photoIdFor`
+ * escapes again to `%252F`; one decode restores `%2F`, and a second turns it
+ * into a literal `/`. That URL matches no photo, so EVERY idea page 404'd —
+ * the whole gallery's detail view — while the sibling routes were fine,
+ * because a date or a phone has no `%` left to mangle.
+ *
+ * Both spellings are accepted rather than asserting which one arrives: a link
+ * built by hand, or a client that did not encode, should still resolve.
+ */
 const findPhoto = cache(async (id: string) => {
-  const url = photoUrlFromId(id);
+  const candidates = new Set([id, photoUrlFromId(id)]);
   const photos = await sharedGallery({ limit: 400, scan: 900 });
-  return photos.find((p) => p.imageUrl === url) ?? null;
+  return photos.find((p) => candidates.has(p.imageUrl)) ?? null;
 });
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {

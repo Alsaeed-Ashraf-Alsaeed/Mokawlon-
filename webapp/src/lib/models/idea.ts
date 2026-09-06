@@ -42,6 +42,15 @@ export interface IdeaPhoto {
 export const photoIdFor = (imageUrl: string): string =>
   encodeURIComponent(imageUrl.trim());
 
+/**
+ * The inverse of {@link photoIdFor} — for an id that is still encoded.
+ *
+ * Do NOT reach for this on a Next route param: `params.id` has already been
+ * decoded once by the router, so this decodes it a second time and mangles any
+ * percent-escape the URL genuinely contains. That is what 404'd every
+ * `/ideas/[id]` page, since Firebase Storage URLs embed `%2F` in the object
+ * path. See the note on `findPhoto`.
+ */
 export const photoUrlFromId = (id: string): string => decodeSegment(id);
 
 export interface ProjectEntry {

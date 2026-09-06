@@ -79,8 +79,11 @@ const nextConfig: NextConfig = {
       // Firestore listeners, Cloud Functions, Firebase Auth, Storage uploads.
       // api.mapbox.com: tiles, styles, the Search Box API. events.mapbox.com:
       // the GL library's usage telemetry, which it POSTs on its own and which a
-      // blocked call logs as an error on every map page.
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com",
+      // blocked call logs as an error on every map page. *.tiles.mapbox.com:
+      // the Standard style's 3D landmark meshes, served as .glb from a/b
+      // subdomains — blocked, the map still draws but logs a failed fetch per
+      // tile on every pan.
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com",
       // Mapbox GL runs its tile parsing in a Web Worker built from a blob URL.
       // Without `worker-src blob:` the map constructs, logs one CSP violation,
       // and paints nothing — the failure mode is a beige rectangle, not an

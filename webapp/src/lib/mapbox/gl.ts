@@ -43,8 +43,25 @@ export function loadMapboxGL(): Promise<MapboxGL> {
   return loading;
 }
 
-/** The style every map on the site uses, so two maps never disagree. */
-export const MAP_STYLE = "mapbox://styles/mapbox/streets-v12";
+/**
+ * The style every map on the site uses, so two maps never disagree.
+ *
+ * Mapbox Standard rather than Streets: it ships 3D buildings, landmarks and a
+ * lighting model in the style itself, so a pitched camera shows a real city
+ * rather than flat polygons — no `fill-extrusion` layer of our own to
+ * maintain, and the buildings stay correct as Mapbox updates the data.
+ * Custom layers on top of it go in a slot (see `SLOT`), which is how v3
+ * styles let an app insert its own work without fighting the basemap's order.
+ */
+export const MAP_STYLE = "mapbox://styles/mapbox/standard";
+
+/** Where our own layers sit in the Standard style: above everything the
+ *  basemap draws, so a cluster is never hidden behind a building. */
+export const SLOT = "top";
+
+/** The pitch a map opens at. Enough to read the buildings as buildings;
+ *  beyond ~60° the horizon eats the screen and panning gets disorienting. */
+export const PITCH_3D = 55;
 
 /** Riyadh, where a map opens before it has a pin. */
 export const DEFAULT_CENTER: [number, number] = [46.6753, 24.7136];
