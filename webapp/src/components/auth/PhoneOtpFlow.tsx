@@ -161,7 +161,7 @@ export function PhoneOtpFlow({
                   onChange={(e) =>
                     setCountry(COUNTRIES.find((c) => c.iso === e.target.value) ?? SAUDI)
                   }
-                  className="rounded-xl border border-line bg-surface px-2 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+                  className="w-[7.5rem] min-w-0 shrink-0 rounded-xl border border-line bg-surface px-2 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent sm:w-[8rem]"
                 >
                   <optgroup label="الأكثر استخداماً">
                     {preferred.map((c) => (

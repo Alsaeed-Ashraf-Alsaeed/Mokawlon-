@@ -237,10 +237,27 @@ enum PropertyOfferType {
   }
 }
 
-PropertyOfferType propertyOfferTypeFrom(dynamic value) {
+PropertyOfferType propertyOfferTypeFrom(dynamic value, {dynamic group}) {
   final String raw = (value is String ? value : '').trim();
   for (final PropertyOfferType type in PropertyOfferType.values) {
     if (type.name == raw) return type;
+  }
+  // An unrecognised offer type used to become `sale` outright, which is the
+  // one wrong answer that reads as a correct one: a listing filtered into the
+  // للإيجار tab rendered a للبيع chip, because the group is derived from the
+  // type. Documents written by a newer build, by a seed, or by a migration
+  // that has not landed here yet all take this path.
+  //
+  // The stored `offerGroup` is a second, independent record of the same fact,
+  // and it is the field every board query filters on — so when the type is
+  // unknown, honour the group and say less rather than say the opposite.
+  final String rawGroup = (group is String ? group : '').trim();
+  for (final PropertyOfferGroup g in PropertyOfferGroup.values) {
+    if (g.name != rawGroup) continue;
+    return PropertyOfferType.values.firstWhere(
+      (PropertyOfferType t) => t.group == g,
+      orElse: () => PropertyOfferType.sale,
+    );
   }
   return PropertyOfferType.sale;
 }

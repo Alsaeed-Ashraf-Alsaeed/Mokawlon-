@@ -12,7 +12,7 @@
  */
 import { asBool, asNum, asNullableNum, asString, asStringList } from "./parse";
 import { parseStamp } from "./askedService";
-import { offerInfo, typeSpec } from "@/lib/generated/propertySchema";
+import { OFFER_GROUP_LABEL, offerInfo, typeSpec } from "@/lib/generated/propertySchema";
 
 export type PropertyStatus = "pending" | "approved" | "rejected";
 export type PropertyDealStatus = "available" | "reserved" | "closed";
@@ -171,8 +171,20 @@ export function typeLabel(p: Property): string {
   return typeSpec(p.propertyType)?.label ?? "عقار";
 }
 
+/**
+ * The offer chip's wording.
+ *
+ * An `offerType` this build's catalogue does not know used to fall through to
+ * "للبيع" — the one wrong answer that reads as a right one, because a listing
+ * the rent filter had just selected then wore a for-sale chip. `offerGroup` is
+ * stored independently and is the field every board query filters on, so it is
+ * the honest fallback: it says less than the type would, but never the
+ * opposite.
+ */
 export function offerLabel(p: Property): string {
-  return offerInfo(p.offerType)?.label ?? "للبيع";
+  return (
+    offerInfo(p.offerType)?.label ?? OFFER_GROUP_LABEL[p.offerGroup] ?? "للبيع"
+  );
 }
 
 export function priceLabel(p: Property): string {

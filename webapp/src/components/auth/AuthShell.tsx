@@ -31,9 +31,16 @@ export function AuthShell({
   points: { t: string; d: string }[];
 }) {
   return (
-    <div className="grid min-h-[calc(100dvh-var(--header-h))] lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
+    /* The viewport-height floor is `lg:` only.
+     *
+     * It exists so the brand panel fills the split on a desktop. Applied at
+     * every width it also centred the form inside a full phone screen, and a
+     * short card — the phone step is one field and a button — then sat in the
+     * middle of its own blank screen with the site footer stranded below it.
+     * On a phone the column is just its content and its padding. */
+    <div className="grid grid-cols-[minmax(0,1fr)] lg:min-h-[calc(100dvh-var(--header-h))] lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
       {/* The form */}
-      <div className="flex items-center justify-center px-5 py-14 sm:px-8 lg:px-12">
+      <div className="flex min-w-0 items-center justify-center px-5 py-11 sm:px-8 lg:px-12 lg:py-14">
         <div className="w-full max-w-md">
           <h1 className="text-balance text-h1 font-extrabold">{title}</h1>
           <p className="mt-4 text-lede leading-relaxed text-ink-muted">{lede}</p>

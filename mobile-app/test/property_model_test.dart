@@ -67,6 +67,41 @@ void main() {
       expect(p.isLive, isTrue);
     });
 
+    test('an unknown offerType falls back to the stored group, not to sale', () {
+      // The seeded listings were written with `offerType: 'rent'`, which is
+      // not a member of the catalogue — the rent types are yearlyRent /
+      // monthlyRent / dailyRent / investment / keyMoney. Because `offerGroup`
+      // is derived from the type, the old `sale` fallback put those listings
+      // in the للبيع tab wearing a للبيع chip, while the query that fetched
+      // them had filtered on `offerGroup == rent`.
+      final Property rent = Property.fromJson(
+        raw(overrides: <String, dynamic>{'offerType': 'rent', 'offerGroup': 'rent'}),
+        id: 'p',
+      );
+      expect(rent.offerGroup, PropertyOfferGroup.rent);
+      expect(rent.offerType.group, PropertyOfferGroup.rent);
+
+      final Property wanted = Property.fromJson(
+        raw(overrides: <String, dynamic>{'offerType': 'wat', 'offerGroup': 'wanted'}),
+        id: 'p',
+      );
+      expect(wanted.offerGroup, PropertyOfferGroup.wanted);
+
+      // A type the catalogue knows still wins over the stored group.
+      final Property known = Property.fromJson(
+        raw(overrides: <String, dynamic>{'offerType': 'monthlyRent', 'offerGroup': 'sale'}),
+        id: 'p',
+      );
+      expect(known.offerType, PropertyOfferType.monthlyRent);
+
+      // Neither field usable: still a total function.
+      final Property junk = Property.fromJson(
+        raw(overrides: <String, dynamic>{'offerType': 'x', 'offerGroup': 'y'}),
+        id: 'p',
+      );
+      expect(junk.offerType, PropertyOfferType.sale);
+    });
+
     test('the id comes from the snapshot, never from the data', () {
       final Property p =
           Property.fromJson(raw(overrides: {'id': 'wrong'}), id: 'real');

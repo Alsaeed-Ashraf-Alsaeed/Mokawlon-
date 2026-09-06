@@ -3,8 +3,6 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { Suspense } from "react";
 import { listPropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
-import { FilterSelect } from "@/components/FilterSelect";
-import { SinceSelect } from "@/components/SinceSelect";
 import { PropertyFilters } from "@/components/properties/PropertyFilters";
 import type { PropertySort } from "@/lib/data/properties";
 import { sinceDate } from "@/lib/since";
@@ -14,7 +12,6 @@ import { Toolbar } from "@/components/layout/Toolbar";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { LoadMore } from "@/components/layout/LoadMore";
 import { CtaBand } from "@/components/layout/CtaBand";
-import { PLACES } from "@/lib/cities";
 import {
   OFFER_GROUP_LABEL,
   PROPERTY_GROUPS,
@@ -197,59 +194,45 @@ export default async function PropertiesPage({
         </nav>
 
         <Suspense>
-          <Toolbar
-            count={
-              <>
-                {properties.length > 0 && (
-                  <span className="font-semibold text-ink-muted tabular-nums">
-                    {properties.length}
-                  </span>
-                )}{" "}
-                {properties.length > 0 ? "إعلان معروض" : ""}
-                {filtered && (
+          <Toolbar>
+            {/* City, type and posted-since used to sit here as three loose
+                selects, with the rest of the filters in a second row below. On
+                a phone that stacked into five full-width rows before a single
+                listing — the filters were the page. They all live in
+                `PropertyFilters` now: one line on a desktop, and behind a
+                counted «الفلاتر» button on a phone.
+
+                The map link and the count ride its toggle row rather than
+                `Toolbar`'s own `count` slot, which would have floated them
+                against the middle of the open panel. The bar also carries its
+                own «مسح الكل», so the count no longer repeats it. */}
+            <PropertyFilters
+              basePath="/properties"
+              typeOptions={typeOptions}
+              trailing={
+                <>
                   <Link
-                    href={qs({ city: undefined, type: undefined, since: undefined, sort: undefined, pmin: undefined, pmax: undefined, amin: undefined, amax: undefined, rooms: undefined, baths: undefined, after: undefined })}
+                    href="/properties/map"
                     spinner={false}
-                    className="ms-4 font-semibold text-accent hover:underline"
+                    className="btn btn-quiet shrink-0 px-4 py-2 text-sm"
                   >
-                    مسح الفلاتر
+                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5z" />
+                      <path d="M9 4v13M15 6.5v13" />
+                    </svg>
+                    الخريطة
                   </Link>
-                )}
-              </>
-            }
-          >
-            <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-3xl sm:flex-row">
-              <FilterSelect
-                param="city"
-                options={PLACES}
-                allLabel="كل المدن"
-                label="المدينة"
-                basePath="/properties"
-              />
-              <FilterSelect
-                param="type"
-                options={typeOptions}
-                allLabel="كل الأنواع"
-                label="نوع العقار"
-                basePath="/properties"
-              />
-              <SinceSelect basePath="/properties" />
-            </div>
-            <Link
-              href="/properties/map"
-              spinner={false}
-              className="btn btn-quiet ms-auto px-4 py-2 text-sm"
-            >
-              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5z" />
-                <path d="M9 4v13M15 6.5v13" />
-              </svg>
-              الخريطة
-            </Link>
-            <div className="w-full border-t border-line/60 pt-3">
-              <PropertyFilters basePath="/properties" />
-            </div>
+                  {properties.length > 0 && (
+                    <span className="hidden text-sm text-ink-faint sm:inline">
+                      <span className="font-semibold text-ink-muted tabular-nums">
+                        {properties.length}
+                      </span>{" "}
+                      إعلان معروض
+                    </span>
+                  )}
+                </>
+              }
+            />
           </Toolbar>
         </Suspense>
 

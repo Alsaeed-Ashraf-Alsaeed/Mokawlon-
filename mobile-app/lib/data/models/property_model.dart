@@ -451,7 +451,7 @@ class Property {
       advertiserRole: _roleFrom(e['advertiserRole']),
       // The raw key survives even when this build's catalogue lacks it.
       propertyType: asString(e['propertyType'], fallback: 'apartment'),
-      offerType: propertyOfferTypeFrom(e['offerType']),
+      offerType: propertyOfferTypeFrom(e['offerType'], group: e['offerGroup']),
       region: asString(e['region']),
       city: asString(e['city']),
       district: asString(e['district']),

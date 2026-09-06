@@ -6,6 +6,7 @@ import {
   isLive,
   mapsHref,
   metaLine,
+  offerLabel,
   priceLabel,
   propertyFromJson,
   typeLabel,
@@ -89,6 +90,31 @@ describe("propertyFromJson", () => {
     const p = propertyFromJson(raw({ propertyType: "spaceStation" }), "p1");
     expect(p.propertyType).toBe("spaceStation");
     expect(typeLabel(p)).toBe("عقار");
+  });
+
+  it("labels an unknown offerType from the stored group, never as للبيع", () => {
+    // The seeded listings were written with `offerType: "rent"`, which is not
+    // a member of the catalogue — the rent types are yearlyRent/monthlyRent/
+    // dailyRent/investment/keyMoney. The old fallback was the literal "للبيع",
+    // so a listing the للإيجار filter had just selected wore a for-sale chip.
+    const r = propertyFromJson(
+      raw({ offerType: "rent", offerGroup: "rent" }),
+      "p",
+    );
+    expect(offerLabel(r)).toBe("للإيجار");
+
+    const w = propertyFromJson(
+      raw({ offerType: "wat", offerGroup: "wanted" }),
+      "p",
+    );
+    expect(offerLabel(w)).toBe("مطلوب");
+
+    // A known type still wins over the group.
+    const y = propertyFromJson(
+      raw({ offerType: "yearlyRent", offerGroup: "rent" }),
+      "p",
+    );
+    expect(offerLabel(y)).toBe("إيجار سنوي");
   });
 
   it("renders price zero as على السوم", () => {
