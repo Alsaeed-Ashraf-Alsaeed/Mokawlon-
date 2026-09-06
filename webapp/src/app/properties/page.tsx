@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { listPropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
 import { FilterSelect } from "@/components/FilterSelect";
+import { SinceSelect } from "@/components/SinceSelect";
+import { sinceDate } from "@/lib/since";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
@@ -44,6 +46,7 @@ type Search = Promise<{
   offer?: string;
   city?: string;
   type?: string;
+  since?: string;
   after?: string;
 }>;
 
@@ -72,7 +75,8 @@ export default async function PropertiesPage({
 }: {
   searchParams: Search;
 }) {
-  const { offer, city, type, after } = await searchParams;
+  const { offer, city, type, since, after } = await searchParams;
+  const postedAfter = sinceDate(since);
   const offerGroup: OfferGroup = OFFER_TABS.includes(offer as OfferGroup)
     ? (offer as OfferGroup)
     : "sale";
@@ -81,6 +85,7 @@ export default async function PropertiesPage({
     offerGroup,
     place: city ?? undefined,
     type: typeParamToKey(type),
+    postedAfter,
     cursor: after ?? null,
   });
 
@@ -89,6 +94,7 @@ export default async function PropertiesPage({
     if (offer) p.set("offer", offer);
     if (city) p.set("city", city);
     if (type) p.set("type", type);
+    if (postedAfter) p.set("since", since as string);
     for (const [k, v] of Object.entries(extra)) {
       if (v === undefined) p.delete(k);
       else p.set(k, v);
@@ -102,7 +108,7 @@ export default async function PropertiesPage({
     ...PROPERTY_TYPES.map((t) => t.label),
   ];
 
-  const filtered = Boolean(city || type);
+  const filtered = Boolean(city || type || postedAfter);
 
   return (
     <main>
@@ -165,7 +171,7 @@ export default async function PropertiesPage({
                 {properties.length > 0 ? "إعلان معروض" : ""}
                 {filtered && (
                   <Link
-                    href={qs({ city: undefined, type: undefined, after: undefined })}
+                    href={qs({ city: undefined, type: undefined, since: undefined, after: undefined })}
                     spinner={false}
                     className="ms-4 font-semibold text-accent hover:underline"
                   >
@@ -176,7 +182,7 @@ export default async function PropertiesPage({
             }
           >
             <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-xl sm:flex-row">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-3xl sm:flex-row">
               <FilterSelect
                 param="city"
                 options={PLACES}
@@ -191,6 +197,7 @@ export default async function PropertiesPage({
                 label="نوع العقار"
                 basePath="/properties"
               />
+              <SinceSelect basePath="/properties" />
             </div>
           </Toolbar>
         </Suspense>
@@ -215,7 +222,7 @@ export default async function PropertiesPage({
                 <div className="flex flex-wrap justify-center gap-3">
                   {filtered && (
                     <Link
-                      href={qs({ city: undefined, type: undefined, after: undefined })}
+                      href={qs({ city: undefined, type: undefined, since: undefined, after: undefined })}
                       className="btn btn-outline"
                     >
                       مسح الفلاتر

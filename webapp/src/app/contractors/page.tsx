@@ -32,7 +32,39 @@ import { CtaBand } from "@/components/layout/CtaBand";
  * filters rather than by the URL.
  */
 
-type Search = Promise<{ service?: string; city?: string; sort?: string; after?: string }>;
+type Search = Promise<{
+  service?: string;
+  city?: string;
+  sort?: string;
+  rating?: string;
+  joined?: string;
+  verified?: string;
+  after?: string;
+}>;
+
+/**
+ * The `joined=` window in days, as the `date` string the query compares
+ * against.
+ *
+ * `date` is a stringified `DateTime.now()` — "2026-09-04 09:15:22.418000" — so
+ * a `YYYY-MM-DD` prefix compares correctly against it: every stamp from that
+ * day sorts after the bare date. Nothing here parses the stored value, which is
+ * the point; it is compared as the string it is.
+ */
+function joinedAfterFrom(days: string | undefined): string | null {
+  const n = Number(days);
+  if (!Number.isFinite(n) || n <= 0 || n > 3650) return null;
+  const since = new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+  return since.toISOString().slice(0, 10);
+}
+
+/** A rating floor, as the query will use it. Anything outside the offered
+ *  range is treated as absent rather than clamped, so a hand-edited URL cannot
+ *  produce a filter the control could never have set. */
+function minRatingFrom(raw: string | undefined): number | null {
+  const n = Number(raw);
+  return n === 3 || n === 4 || n === 4.5 ? n : null;
+}
 
 export async function generateMetadata({
   searchParams,
@@ -60,7 +92,7 @@ export default async function ContractorsPage({
 }: {
   searchParams: Search;
 }) {
-  const { service, city, sort, after } = await searchParams;
+  const { service, city, sort, rating, joined, verified, after } = await searchParams;
 
   // The rating sort is offered only when something is actually rated.
   // `ratingScore` is written by the `onReviewWritten` trigger alone, so before
@@ -69,12 +101,19 @@ export default async function ContractorsPage({
   // dead-ends on its own sort tab is the same bug one page over. A stale link
   // to `?sort=rating` degrades to newest rather than to an empty page.
   const rated = await anyRated();
-  const byRating = rated && sort === "rating";
+  const minRating = rated ? minRatingFrom(rating) : null;
+  // A rating floor implies the rating order — see `ListOptions.minRating`.
+  const byRating = rated && (sort === "rating" || minRating !== null);
+  const verifiedOnly = verified === "1";
+  const joinedAfter = byRating ? null : joinedAfterFrom(joined);
 
   const { workers, nextCursor } = await listContractorsCached({
     service: service ?? null,
     location: city ?? null,
     byRating,
+    verifiedOnly,
+    minRating,
+    joinedAfter,
     cursor: after ?? null,
   });
 
@@ -82,9 +121,13 @@ export default async function ContractorsPage({
     const p = new URLSearchParams();
     if (service) p.set("service", service);
     if (city) p.set("city", city);
+    if (verifiedOnly) p.set("verified", "1");
+    if (minRating !== null) p.set("rating", String(minRating));
+    else if (joinedAfter) p.set("joined", joined as string);
     // Carried only while it is actually in effect, so a stale `?sort=rating`
-    // does not travel with a cursor that is a date.
-    if (byRating) p.set("sort", "rating");
+    // does not travel with a cursor that is a date. Redundant once a rating
+    // floor is set, which forces the order on its own.
+    if (byRating && minRating === null) p.set("sort", "rating");
     for (const [k, v] of Object.entries(extra)) {
       if (v === undefined) p.delete(k);
       else p.set(k, v);
@@ -93,10 +136,15 @@ export default async function ContractorsPage({
     return s ? `/contractors?${s}` : "/contractors";
   };
 
-  const filtered = Boolean(service || city);
-  const heading = filtered
-    ? `مقاولون${service ? ` — ${service}` : ""}${city ? ` في ${city}` : ""}`
-    : "دليل المقاولين";
+  const filtered = Boolean(service || city || verifiedOnly || minRating !== null || joinedAfter);
+  // Only the facets that *name* something change the heading. A rating floor,
+  // a joined-since window or the verified toggle narrow the list without giving
+  // it a new name, and "مقاولون" alone read as a heading that had lost its
+  // noun.
+  const heading =
+    service || city
+      ? `مقاولون${service ? ` — ${service}` : ""}${city ? ` في ${city}` : ""}`
+      : "دليل المقاولين";
 
   return (
     <main>
@@ -144,7 +192,11 @@ export default async function ContractorsPage({
               <ContractorFilters
                 service={service}
                 city={city}
-                sort={byRating ? "rating" : undefined}
+                sort={byRating && minRating === null ? "rating" : undefined}
+                rating={minRating !== null ? String(minRating) : undefined}
+                joined={joinedAfter ? joined : undefined}
+                verified={verifiedOnly ? "1" : undefined}
+                ratingOffered={rated}
               />
             </div>
           </Toolbar>

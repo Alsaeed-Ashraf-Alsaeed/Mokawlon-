@@ -6,6 +6,8 @@ import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES, TRADES } from "@/lib/generated/services";
 import { PLACES } from "@/lib/cities";
 import { FilterSelect } from "@/components/FilterSelect";
+import { SinceSelect } from "@/components/SinceSelect";
+import { sinceDate } from "@/lib/since";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
@@ -35,6 +37,7 @@ type Search = Promise<{
   service?: string;
   city?: string;
   status?: string;
+  since?: string;
   after?: string;
 }>;
 
@@ -50,13 +53,15 @@ export default async function RequestsPage({
 }: {
   searchParams: Search;
 }) {
-  const { service, city, status, after } = await searchParams;
+  const { service, city, status, since, after } = await searchParams;
+  const postedAfter = sinceDate(since);
   const showAll = status === "all";
 
   const { requests, nextCursor } = await listRequestsCached({
     service: service ?? null,
     location: city ?? null,
     status: showAll ? "any" : "open",
+    postedAfter,
     cursor: after ?? null,
   });
 
@@ -65,6 +70,7 @@ export default async function RequestsPage({
     if (service) p.set("service", service);
     if (city) p.set("city", city);
     if (status) p.set("status", status);
+    if (postedAfter) p.set("since", since as string);
     for (const [k, v] of Object.entries(extra)) {
       if (v === undefined) p.delete(k);
       else p.set(k, v);
@@ -73,7 +79,7 @@ export default async function RequestsPage({
     return s ? `/requests?${s}` : "/requests";
   };
 
-  const filtered = Boolean(service || city);
+  const filtered = Boolean(service || city || postedAfter);
 
   return (
     <main>
@@ -104,7 +110,7 @@ export default async function RequestsPage({
             }
           >
             <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-xl sm:flex-row">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-3xl sm:flex-row">
               <FilterSelect
                 param="service"
                 options={TRADES.map((t) => t.label)}
@@ -119,6 +125,7 @@ export default async function RequestsPage({
                 label="المدينة"
                 basePath="/requests"
               />
+              <SinceSelect basePath="/requests" />
             </div>
           </Toolbar>
         </Suspense>

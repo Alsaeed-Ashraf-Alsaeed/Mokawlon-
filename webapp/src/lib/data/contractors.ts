@@ -57,6 +57,31 @@ export interface ListOptions {
   /** Rating order deliberately ignores `service` and `location`, matching the
    *  app: the composite index for a filtered rating sort does not exist. */
   byRating?: boolean;
+  /** Only accounts the server has marked `verified`. Backed by its own family
+   *  of composite indexes — see the note on {@link listContractors}. */
+  verifiedOnly?: boolean;
+  /**
+   * Floor on the star rating, e.g. 4 for "4 stars and up".
+   *
+   * A range filter's field must be the first `orderBy`, so this is only
+   * expressible under the rating order — and it therefore *forces* it. That is
+   * not a limitation to work around: "rated 4+, newest first" would have to
+   * scan every rated document to order it by date, which is the expensive shape
+   * this file exists to avoid. The caller gets the order the filter implies.
+   *
+   * Costs no new index: the range rides the same `ratingScore DESC` composites
+   * the rating sort already uses.
+   */
+  minRating?: number | null;
+  /**
+   * Only accounts whose `date` sorts at or after this string.
+   *
+   * `date` is a stringified `DateTime.now()`, so a prefix comparison is a real
+   * date comparison — and since `date` is already the ordered field under the
+   * default sort, this range is free on the existing indexes too. Ignored under
+   * the rating order, where `ratingScore` owns the first `orderBy`.
+   */
+  joinedAfter?: string | null;
   /** The `date` (or name) of the last document on the previous page. */
   cursor?: string | null;
   limit?: number;
@@ -76,14 +101,30 @@ export interface ListOptions {
  *   accounts drop out for free — no isNull clause, no extra index.
  *
  * Every one of these query shapes is backed by a composite index in
- * `firestore.indexes.json`. A missing index fails **silently and totally**: the
- * query returns nothing and the page renders empty rather than erroring. If a
- * listing is unexpectedly blank, suspect the index before the data.
+ * `firestore.indexes.json`. A missing index does not fail quietly: the Admin
+ * SDK throws `9 FAILED_PRECONDITION: The query requires an index`, the route
+ * hits its error boundary, and the server log names the exact index — seen
+ * first-hand when the verified filter shipped before its indexes had finished
+ * building. If a listing is unexpectedly blank *without* that error, suspect
+ * the data; with it, deploy `firestore.indexes.json` and wait for the build.
  */
 export async function listContractors(
   opts: ListOptions = {},
 ): Promise<ContractorPage> {
-  const { service, location, byRating = false, cursor, limit = PAGE_SIZE } = opts;
+  const {
+    service,
+    location,
+    verifiedOnly = false,
+    minRating = null,
+    joinedAfter = null,
+    cursor,
+    limit = PAGE_SIZE,
+  } = opts;
+
+  // A rating floor is only expressible under the rating order — see the note on
+  // `minRating`. Deciding that here rather than at the call site means the two
+  // can never disagree and produce a query Firestore refuses.
+  const byRating = opts.byRating === true || minRating !== null;
 
   if (!configured()) {
     warnUnconfigured("listContractors");
@@ -101,7 +142,19 @@ export async function listContractors(
   // out of a rating order: orderBy excludes documents missing the field.
   if (service) q = q.where("services", "array-contains", service);
   q = withCityFilter(q, location);
-  q = byRating ? q.orderBy("ratingScore", "desc") : q.orderBy("date", "desc");
+  // Equality first, then the range, then the order — the shape every composite
+  // index in `firestore.indexes.json` is written to serve. A verified filter
+  // needs its own family of those indexes; a missing one returns nothing at all
+  // rather than erroring, so they ship together or not at all.
+  if (verifiedOnly) q = q.where("verificationStatus", "==", "verified");
+
+  if (byRating) {
+    if (minRating !== null) q = q.where("ratingScore", ">=", minRating);
+    q = q.orderBy("ratingScore", "desc");
+  } else {
+    if (joinedAfter) q = q.where("date", ">=", joinedAfter);
+    q = q.orderBy("date", "desc");
+  }
 
   q = q.limit(limit);
 

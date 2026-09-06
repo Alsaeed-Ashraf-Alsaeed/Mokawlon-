@@ -72,6 +72,12 @@ export interface RequestsPage {
 }
 
 export interface RequestsOptions {
+  /** Only requests posted at or after this `date` string — see `lib/since.ts`.
+   *  Unlike every other filter in this file this one IS a `where`: a range on
+   *  the field the query already orders by needs no composite index, and the
+   *  collection-group single-field index on `date` that the ordering already
+   *  depends on serves it. */
+  postedAfter?: string | null;
   /** One trade. A request with an **empty** `services` list is uncategorised
    *  and stays visible under every trade — see {@link matchesService}. */
   service?: string | null;
@@ -118,18 +124,18 @@ function matches(r: AskedServiceModel, opts: RequestsOptions): boolean {
 export async function listRequests(
   opts: RequestsOptions = {},
 ): Promise<RequestsPage> {
-  const { cursor, limit = PAGE_SIZE } = opts;
+  const { postedAfter = null, cursor, limit = PAGE_SIZE } = opts;
 
   if (!configured()) {
     warnUnconfigured("listRequests");
     return { requests: [], nextCursor: null, exhausted: true };
   }
 
-  const base = adminDb()
-    .collectionGroup("askedServices")
-    // `date` is a string here too, so lexicographic descending is newest-first.
-    // Not a Timestamp; do not convert it.
-    .orderBy("date", "desc");
+  let base: FirebaseFirestore.Query = adminDb().collectionGroup("askedServices");
+  if (postedAfter) base = base.where("date", ">=", postedAfter);
+  // `date` is a string here too, so lexicographic descending is newest-first.
+  // Not a Timestamp; do not convert it.
+  base = base.orderBy("date", "desc");
 
   const requests: AskedServiceModel[] = [];
   let at: string | null = cursor ?? null;

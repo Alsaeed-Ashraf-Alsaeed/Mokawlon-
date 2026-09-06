@@ -76,6 +76,9 @@ export interface PropertiesOptions {
   place?: string;
   /** A catalogue type key, or a `PropertyGroup` key for a whole group. */
   type?: string;
+  /** Only listings posted at or after this `date` string — see `lib/since.ts`.
+   *  A range on the field already ordered by, so it needs no new index. */
+  postedAfter?: string | null;
   cursor?: string | null;
   limit?: number;
 }
@@ -102,7 +105,14 @@ function typeKeys(type: string | undefined): string[] {
 export async function listProperties(
   opts: PropertiesOptions = {},
 ): Promise<PropertiesPage> {
-  const { offerGroup = "sale", place, type, cursor, limit = PAGE_SIZE } = opts;
+  const {
+    offerGroup = "sale",
+    place,
+    type,
+    postedAfter = null,
+    cursor,
+    limit = PAGE_SIZE,
+  } = opts;
   if (!configured()) {
     return { properties: [], nextCursor: null, exhausted: true };
   }
@@ -117,6 +127,8 @@ export async function listProperties(
   const keys = typeKeys(type);
   if (keys.length === 1) q = q.where("propertyType", "==", keys[0]);
   else if (keys.length > 1) q = q.where("propertyType", "in", keys.slice(0, 30));
+
+  if (postedAfter) q = q.where("date", ">=", postedAfter);
 
   let query = q.orderBy("date", "desc").limit(limit * 2);
   if (cursor) query = query.startAfter(cursor);

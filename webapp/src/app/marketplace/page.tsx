@@ -5,6 +5,8 @@ import { listGoodsCached } from "@/lib/data/goods";
 import { GoodCard } from "@/components/GoodCard";
 import { PLACES } from "@/lib/cities";
 import { FilterSelect } from "@/components/FilterSelect";
+import { SinceSelect } from "@/components/SinceSelect";
+import { sinceDate } from "@/lib/since";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
@@ -20,7 +22,7 @@ import { CtaBand } from "@/components/layout/CtaBand";
  * used to imply is real, and sits in `listGoodsCached`.
  */
 
-type Search = Promise<{ city?: string; heavy?: string; after?: string }>;
+type Search = Promise<{ city?: string; heavy?: string; since?: string; after?: string }>;
 
 export const metadata: Metadata = {
   title: "سوق المواد والمعدات",
@@ -30,12 +32,14 @@ export const metadata: Metadata = {
 };
 
 export default async function MarketplacePage({ searchParams }: { searchParams: Search }) {
-  const { city, heavy, after } = await searchParams;
+  const { city, heavy, since, after } = await searchParams;
+  const postedAfter = sinceDate(since);
   const largeEquipment = heavy === "1" ? true : null;
 
   const { goods, nextCursor } = await listGoodsCached({
     location: city ?? null,
     largeEquipment,
+    postedAfter,
     cursor: after ?? null,
   });
 
@@ -43,6 +47,7 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
     const p = new URLSearchParams();
     if (city) p.set("city", city);
     if (heavy) p.set("heavy", heavy);
+    if (postedAfter) p.set("since", since as string);
     for (const [k, v] of Object.entries(extra)) {
       if (v === undefined) p.delete(k);
       else p.set(k, v);
@@ -75,7 +80,7 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
             }
           >
             <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
-            <div className="min-w-0 flex-1 sm:max-w-xs">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-xl sm:flex-row">
               <FilterSelect
                 param="city"
                 options={PLACES}
@@ -83,6 +88,7 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
                 label="المدينة"
                 basePath="/marketplace"
               />
+              <SinceSelect basePath="/marketplace" />
             </div>
           </Toolbar>
         </Suspense>

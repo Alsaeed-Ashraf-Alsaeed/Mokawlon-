@@ -39,13 +39,21 @@ export interface GoodsOptions {
   /** Only heavy equipment, when true. Omitted entirely when null. */
   largeEquipment?: boolean | null;
   location?: string | null;
+  /** Only listings posted at or after this `date` string — see `lib/since.ts`. */
+  postedAfter?: string | null;
   /** The `date` of the last document on the previous page. */
   cursor?: string | null;
   limit?: number;
 }
 
 export async function listGoods(opts: GoodsOptions = {}): Promise<GoodsPage> {
-  const { largeEquipment = null, location = null, cursor, limit = PAGE_SIZE } = opts;
+  const {
+    largeEquipment = null,
+    location = null,
+    postedAfter = null,
+    cursor,
+    limit = PAGE_SIZE,
+  } = opts;
 
   if (!configured()) {
     console.warn("[mokawlon] listGoods skipped: FIREBASE_SERVICE_ACCOUNT is not set.");
@@ -54,6 +62,8 @@ export async function listGoods(opts: GoodsOptions = {}): Promise<GoodsPage> {
 
   let q = adminDb().collectionGroup("goods") as FirebaseFirestore.Query;
   if (largeEquipment !== null) q = q.where("wasLargeEquipment", "==", largeEquipment);
+  // A range on `date`, which is the ordered field — no new index. See lib/since.
+  if (postedAfter) q = q.where("date", ">=", postedAfter);
   // Alias-folded rather than a bare `==` on the raw `?city=` parameter: 52 of
   // the listings this reads are still filed under a variant spelling, so a
   // filter on جدة was missing every good stored as جده.
