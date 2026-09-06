@@ -53,8 +53,18 @@ export function LocationPicker({
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<GLMap | null>(null);
   const marker = useRef<GLMarker | null>(null);
+  // The latest `onChange`, held in a ref so the map's own listeners — which are
+  // registered once, when the map is built — always call the current one
+  // without the map having to be torn down and rebuilt on every render.
+  //
+  // Updated in an effect, never during render. Writing a ref while rendering is
+  // a React rules violation (`react-hooks/refs`) and not merely a lint
+  // preference: a render can be thrown away before it commits, so the ref can
+  // end up holding a callback from a render that never happened.
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
 
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState("");

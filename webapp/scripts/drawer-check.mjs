@@ -30,7 +30,7 @@ if (await link.count()) {
   await link.first().click();
   await p.waitForTimeout(150);
   await p.screenshot({ path: "audit/drawer-2-tapped.png" });
-  await p.waitForURL("**/contractors", { timeout: 20000 }).catch(e=>console.log("nav timeout"));
+  await p.waitForURL("**/contractors", { timeout: 20000 }).catch(() => console.log("nav timeout"));
   await p.waitForTimeout(900);
   await p.screenshot({ path: "audit/drawer-3-after.png" });
   console.log("url now:", p.url());
