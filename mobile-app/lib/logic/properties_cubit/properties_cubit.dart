@@ -101,8 +101,15 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   bool _loadingStrip = false;
   bool _loadingBoard = false;
+
+  /// A filter was chosen while a board fetch was in flight; rerun when it
+  /// lands. See [loadBoard].
+  bool _boardRefilterPending = false;
   bool _loadingMine = false;
   bool _loadingAdmin = false;
+
+  /// A queue filter chosen while an admin fetch was in flight. See [loadBoard].
+  bool _adminRefilterPending = false;
   Completer<void>? _mineLoad;
 
   bool _watchingBlocks = false;
@@ -240,14 +247,33 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     bool reset = false,
     bool more = false,
   }) async {
-    if (_loadingBoard) return;
-
+    // Record the filter BEFORE the in-flight guard, never after.
+    //
+    // The guard used to be the first line, so a filter tapped while a page was
+    // still loading returned before the field was even assigned: the chip did
+    // not take, the list did not change, and nothing said why. On a slow
+    // connection that is the whole first second of the tab, and it reads as a
+    // filter row that does not work.
+    //
+    // Now the choice always sticks, the chips repaint from it immediately, and
+    // if a fetch is in flight the reload is remembered and run when that fetch
+    // returns — see the `finally` below.
     final bool filterChanged = (offerGroup != null && offerGroup != boardOfferGroup) ||
         (city != null && city != boardCity) ||
         (typeFilter != null && typeFilter != boardTypeFilter);
     if (offerGroup != null) boardOfferGroup = offerGroup;
     if (city != null) boardCity = city == 'الكل' ? '' : city;
     if (typeFilter != null) boardTypeFilter = typeFilter;
+
+    if (_loadingBoard) {
+      if (filterChanged) {
+        _boardRefilterPending = true;
+        // Repaint so the chip the user just pressed shows as chosen while the
+        // old page finishes; the list under it is replaced a moment later.
+        _emitBoard(loading: true);
+      }
+      return;
+    }
 
     if (reset || filterChanged) {
       board = <Property>[];
@@ -290,6 +316,13 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       _emitBoard(error: _describeError(e));
     } finally {
       _loadingBoard = false;
+      // A filter chosen while that fetch was running. Restart the walk against
+      // it rather than leaving the user looking at results for a filter they
+      // have already changed.
+      if (_boardRefilterPending) {
+        _boardRefilterPending = false;
+        unawaited(loadBoard(reset: true));
+      }
     }
   }
 
@@ -374,7 +407,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     bool reset = false,
     bool more = false,
   }) async {
-    if (_loadingAdmin) return;
     if (!isAdmin) {
       if (!isClosed) {
         emit(PropertiesAdminState(
@@ -386,8 +418,16 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       return;
     }
 
+    // Assigned before the in-flight guard, for the reason spelled out in
+    // [loadBoard]: a queue filter tapped while a page is loading must not be
+    // silently discarded.
     final bool filterChanged = filter != null && filter != adminFilter;
     if (filter != null) adminFilter = filter;
+
+    if (_loadingAdmin) {
+      if (filterChanged) _adminRefilterPending = true;
+      return;
+    }
     if (reset || filterChanged) {
       adminProperties = <Property>[];
       _adminCursor = null;
@@ -443,6 +483,10 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       }
     } finally {
       _loadingAdmin = false;
+      if (_adminRefilterPending) {
+        _adminRefilterPending = false;
+        unawaited(loadAdmin(reset: true));
+      }
     }
   }
 
