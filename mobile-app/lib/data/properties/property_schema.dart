@@ -1216,3 +1216,14 @@ List<PropertyTypeSpec> typesInGroup(PropertyGroup group) {
       .where((PropertyTypeSpec t) => t.group == group)
       .toList();
 }
+
+/// How the board is ordered. `newest` is the date order every index was
+/// built for; the two price orders need the `…+price` composites in
+/// `firestore.indexes.json`, and a missing one fails the query outright.
+enum PropertySort { newest, priceAsc, priceDesc }
+
+const Map<PropertySort, String> kPropertySortLabel = <PropertySort, String>{
+  PropertySort.newest: 'الأحدث',
+  PropertySort.priceAsc: 'السعر: من الأقل',
+  PropertySort.priceDesc: 'السعر: من الأعلى',
+};

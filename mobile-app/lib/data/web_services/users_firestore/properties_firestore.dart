@@ -112,11 +112,21 @@ class PropertiesFirestore {
   /// [postedAfter] is a `YYYY-MM-DD` cutoff from `PostedSince.cutoff`. It is a
   /// range on `date`, which is already the ordered field, so it rides the same
   /// composite indexes and needs no new one — see `data/posted_since.dart`.
+  ///
+  /// [sort] picks the ordered field. Under a price order the price range —
+  /// [priceMin]/[priceMax] — is a range on that same field and rides the
+  /// `…+price` composites; [postedAfter] is then ignored, because Firestore
+  /// allows one range field per query and the ordered one owns it. Under the
+  /// default date order the price range is applied AFTER the fetch by the
+  /// caller, over the page the cursor walked, exactly as area and rooms are.
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,
     String place = '',
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
+    PropertySort sort = PropertySort.newest,
+    num? priceMin,
+    num? priceMax,
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
     int? limit,
   }) {
@@ -134,11 +144,23 @@ class PropertiesFirestore {
     } else if (propertyTypes.isNotEmpty) {
       query = query.where('propertyType', whereIn: propertyTypes.take(30));
     }
-    if (postedAfter != null && postedAfter.isNotEmpty) {
-      query = query.where('date', isGreaterThanOrEqualTo: postedAfter);
+    if (sort == PropertySort.newest) {
+      if (postedAfter != null && postedAfter.isNotEmpty) {
+        query = query.where('date', isGreaterThanOrEqualTo: postedAfter);
+      }
+      query = query.orderBy('date', descending: true);
+    } else {
+      // «على السوم» listings store price 0; a price order would rank them
+      // first, so a floor of 1 keeps them out unless the caller asked for
+      // everything from zero explicitly.
+      query = query.where('price', isGreaterThanOrEqualTo: priceMin ?? 1);
+      if (priceMax != null) {
+        query = query.where('price', isLessThanOrEqualTo: priceMax);
+      }
+      query = query.orderBy('price', descending: sort == PropertySort.priceDesc);
     }
     return _run(
-      query.orderBy('date', descending: true),
+      query,
       startAfter: startAfter,
       limit: limit ?? pageSize,
     );
@@ -301,6 +323,27 @@ class PropertiesFirestore {
     } catch (_) {
       // Deleted between tap and write, or denied — neither worth surfacing.
     }
+  }
+
+  /// Every approved listing that has a pin, newest first, for the map.
+  ///
+  /// One bounded read of [limit] documents rather than a paged walk: a map
+  /// wants all its pins at once or the clusters lie about how many are there.
+  /// Liveness and the pin are filtered after the fetch, as everywhere else —
+  /// neither can share a range slot with the `date` ordering. The cap is the
+  /// cost ceiling; when the section outgrows it the map moves to a viewport
+  /// query, which is a different index and a different day.
+  Future<List<Property>> fetchPins({int limit = 500}) async {
+    final QuerySnapshot<Map<String, dynamic>> snapshot = await _properties
+        .where('status', isEqualTo: PropertyStatus.approved.name)
+        .orderBy('date', descending: true)
+        .limit(limit)
+        .get();
+    return snapshot.docs
+        .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+            Property.fromJson(doc.data(), id: doc.id))
+        .where((Property p) => p.isLive && p.lat != null && p.lng != null)
+        .toList();
   }
 
   /// Runs [query] one page at a time. A page shorter than [limit] proves the

@@ -81,6 +81,30 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// see `data/posted_since.dart`.
   PostedSince boardSince = kAnyTime;
 
+  /// The board's order and price window. Under a price order the window is a
+  /// server range on the ordered field; under the date order it is applied to
+  /// each fetched page by the board, like area and rooms. See `fetchBoard`.
+  PropertySort boardSort = PropertySort.newest;
+  num? boardPriceMin;
+  num? boardPriceMax;
+
+  /// The map's pins, held for [cacheTtl] so opening the map twice in a minute
+  /// is one read of the collection, not two.
+  List<Property>? _pins;
+  DateTime? _pinsLoadedAt;
+
+  /// Every live, pinned listing for the map. One bounded read; see
+  /// `PropertiesFirestore.fetchPins` for the ceiling and why.
+  Future<List<Property>> loadPins({bool reset = false}) async {
+    final bool fresh = _pinsLoadedAt != null &&
+        DateTime.now().difference(_pinsLoadedAt!) < cacheTtl;
+    if (!reset && fresh && _pins != null) return _pins!;
+    final List<Property> pins = await _properties.fetchPins();
+    _pins = pins;
+    _pinsLoadedAt = DateTime.now();
+    return pins;
+  }
+
   PropertyFilter adminFilter = PropertyFilter.pending;
 
   DocumentSnapshot<Map<String, dynamic>>? _boardCursor;
@@ -252,6 +276,10 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     String? city,
     String? typeFilter,
     PostedSince? since,
+    PropertySort? sort,
+    num? priceMin,
+    num? priceMax,
+    bool clearPrice = false,
     bool reset = false,
     bool more = false,
   }) async {
@@ -269,11 +297,22 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     final bool filterChanged = (offerGroup != null && offerGroup != boardOfferGroup) ||
         (city != null && city != boardCity) ||
         (typeFilter != null && typeFilter != boardTypeFilter) ||
-        (since != null && since != boardSince);
+        (since != null && since != boardSince) ||
+        (sort != null && sort != boardSort) ||
+        (priceMin != null && priceMin != boardPriceMin) ||
+        (priceMax != null && priceMax != boardPriceMax) ||
+        (clearPrice && (boardPriceMin != null || boardPriceMax != null));
     if (offerGroup != null) boardOfferGroup = offerGroup;
     if (city != null) boardCity = city == 'الكل' ? '' : city;
     if (typeFilter != null) boardTypeFilter = typeFilter;
     if (since != null) boardSince = since;
+    if (sort != null) boardSort = sort;
+    if (clearPrice) {
+      boardPriceMin = null;
+      boardPriceMax = null;
+    }
+    if (priceMin != null) boardPriceMin = priceMin;
+    if (priceMax != null) boardPriceMax = priceMax;
 
     if (_loadingBoard) {
       if (filterChanged) {
@@ -312,6 +351,9 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         place: boardCity,
         propertyTypes: _boardTypeKeys,
         postedAfter: boardSince.cutoff,
+        sort: boardSort,
+        priceMin: boardSort == PropertySort.newest ? null : boardPriceMin,
+        priceMax: boardSort == PropertySort.newest ? null : boardPriceMax,
         startAfter: more ? _boardCursor : null,
       );
       if (!more) board = <Property>[];

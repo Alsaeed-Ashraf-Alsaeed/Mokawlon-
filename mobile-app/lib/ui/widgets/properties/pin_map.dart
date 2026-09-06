@@ -46,7 +46,7 @@ class _PinMapState extends State<PinMap> {
 
   LatLng get _center => _hasPin
       ? LatLng(widget.lat!, widget.lng!)
-      : const LatLng(MapsConfig.defaultLat, MapsConfig.defaultLng);
+      : LatLng(MapsConfig.defaultLat, MapsConfig.defaultLng);
 
   @override
   void didUpdateWidget(PinMap old) {

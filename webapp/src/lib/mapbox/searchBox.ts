@@ -46,17 +46,32 @@ type Ctx = { name?: string } | undefined;
 type SuggestRow = {
   mapbox_id: string;
   name: string;
+  feature_type?: string;
   place_formatted?: string;
   context?: { place?: Ctx; locality?: Ctx; neighborhood?: Ctx; district?: Ctx };
 };
 
+/**
+ * Saudi districts come back from Mapbox under `locality` at least as often
+ * as under `neighborhood` — النرجس is a locality of الرياض in its data — and
+ * when the suggestion IS the district, its own name is the district. All
+ * three are tried, in that order.
+ */
 function rowToSuggestion(r: SuggestRow): PlaceSuggestion {
+  const ctx = r.context ?? {};
+  const isDistrictLike = r.feature_type === "neighborhood" || r.feature_type === "locality";
   return {
     id: r.mapbox_id,
     name: r.name,
     placeFormatted: r.place_formatted ?? "",
-    place: r.context?.place?.name ?? r.context?.locality?.name ?? "",
-    neighborhood: r.context?.neighborhood?.name ?? "",
+    place: ctx.place?.name ?? "",
+    // A locality's `name` arrives as its whole formatted address —
+    // "النرجس، الرياض، منطقة الرياض، السعودية" — and only the first segment is
+    // the district.
+    neighborhood:
+      ctx.neighborhood?.name ??
+      ctx.locality?.name ??
+      (isDistrictLike ? r.name.split(/[،,]/)[0].trim() : ""),
   };
 }
 
@@ -69,7 +84,7 @@ export async function suggestPlaces(
   if (!MAPBOX_TOKEN || q.length < 2) return [];
   const url =
     `${BASE}/suggest?q=${encodeURIComponent(q)}&language=ar&country=sa` +
-    `&bbox=${bbox}&limit=6&types=place,locality,neighborhood,street,address,poi` +
+    `&bbox=${bbox}&limit=6&types=place,locality,neighborhood,street,address` +
     `&session_token=${encodeURIComponent(sessionToken)}` +
     `&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
   const res = await fetch(url, { signal });
@@ -85,7 +100,7 @@ export async function retrievePlace(
   if (!MAPBOX_TOKEN) return null;
   const url =
     `${BASE}/retrieve/${encodeURIComponent(suggestion.id)}` +
-    `?session_token=${encodeURIComponent(sessionToken)}` +
+    `?session_token=${encodeURIComponent(sessionToken)}&language=ar` +
     `&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
   const res = await fetch(url);
   if (!res.ok) return null;
@@ -104,5 +119,11 @@ export async function retrievePlace(
     return null;
   }
   const props = f.properties ? rowToSuggestion(f.properties) : suggestion;
-  return { ...suggestion, ...props, id: suggestion.id, lat, lng };
+  return {
+    ...suggestion,
+    place: suggestion.place || props.place,
+    neighborhood: suggestion.neighborhood || props.neighborhood,
+    lat,
+    lng,
+  };
 }

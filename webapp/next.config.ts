@@ -68,7 +68,11 @@ const nextConfig: NextConfig = {
       // script is Google's own and the frame it feeds is already permitted.
       // api.mapbox.com on script-src is for exactly one file: the RTL text
       // plugin Mapbox GL pulls into its worker so Arabic labels shape correctly.
-      `script-src 'self' 'unsafe-inline' https://apis.google.com https://api.mapbox.com${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+      // 'wasm-unsafe-eval': Mapbox GL v3 compiles a WebAssembly module for its
+      // rendering core on every style, not only the 3D ones its docs mention;
+      // without it the map constructs, logs a CSP violation, and never paints.
+      // It permits wasm alone — plain eval stays blocked.
+      `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://api.mapbox.com${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app",
       "font-src 'self' data:",

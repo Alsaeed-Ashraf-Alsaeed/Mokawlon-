@@ -62,6 +62,11 @@ export function LocationPicker({
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const session = useRef(newSessionToken());
+  // The name of the row just picked. Setting the input to it re-runs the
+  // search effect, which without this reopened the list over the map the
+  // moment a place was chosen — the exact moment the author wants to see the
+  // pin. Typing anything clears it and searching resumes.
+  const chosen = useRef<string | null>(null);
 
   const configured = mapsConfigured();
 
@@ -124,7 +129,7 @@ export function LocationPicker({
   useEffect(() => {
     if (!configured) return;
     const q = query.trim();
-    if (q.length < 2) {
+    if (q.length < 2 || q === chosen.current) {
       setRows([]);
       return;
     }
@@ -148,6 +153,7 @@ export function LocationPicker({
 
   async function pick(s: PlaceSuggestion) {
     setRows([]);
+    chosen.current = s.name;
     setQuery(s.name);
     const place = await retrievePlace(s, session.current);
     // One retrieve closes the billing session; the next search opens a new one.
@@ -195,7 +201,10 @@ export function LocationPicker({
           disabled={disabled}
           autoComplete="off"
           placeholder="اكتب اسم الحي أو الشارع أو معلماً قريباً…"
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            chosen.current = null;
+            setQuery(e.target.value);
+          }}
           className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 pe-10 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
         />
         <span className="pointer-events-none absolute inset-y-0 end-3.5 flex items-center text-ink-faint">
