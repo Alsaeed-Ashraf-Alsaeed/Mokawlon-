@@ -42,6 +42,10 @@ import type { PropertyPin } from "@/lib/data/propertyPins";
 
 const SOURCE = "properties";
 
+/** Below this zoom the map opens flat. A pitched camera shows the horizon, and
+ *  at national zoom that is sky rather than country. */
+const TILT_FROM_ZOOM = 9;
+
 function cardElement(p: PropertyPin, onOpen: () => void): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
@@ -117,8 +121,58 @@ export function PropertiesMap({
   const [status, setStatus] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [inView, setInView] = useState<PropertyPin[]>([]);
   const [total, setTotal] = useState(0);
-  const [listOpen, setListOpen] = useState(true);
-  const [is3d, setIs3d] = useState(true);
+  /**
+   * The bottom sheet's position, in pixels pushed DOWN from fully open.
+   *
+   * It was a boolean — open, or peeking with only its header showing — which on
+   * a phone meant the list either covered the map or told you nothing. A sheet
+   * over a map wants the in-between: enough list to read, enough map to see
+   * where the listings are. So it is a drag with three rests, the shape every
+   * native map app uses.
+   */
+  const sheet = useRef<HTMLDivElement>(null);
+  const [sheetY, setSheetY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  /** [full, half, peek] in px from the top of the sheet's travel. Measured
+   *  after mount, because they depend on the sheet's rendered height. */
+  const [snaps, setSnaps] = useState<[number, number, number]>([0, 0, 0]);
+
+  useEffect(() => {
+    const el = sheet.current;
+    if (!el) return;
+    const measure = () => {
+      const h = el.offsetHeight;
+      // The header stays reachable at every rest, so the deepest position
+      // leaves exactly its height on screen.
+      const header = el.querySelector("[data-sheet-grip]") as HTMLElement | null;
+      const peek = Math.max(0, h - (header?.offsetHeight ?? 56));
+      const next: [number, number, number] = [0, Math.round(h * 0.46), peek];
+      setSnaps(next);
+      // Open at the middle rest: the map is the point of this page, and a sheet
+      // that starts covering it buries what the reader came for.
+      setSheetY((y) => (y === 0 && next[1] > 0 ? next[1] : Math.min(y, peek)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const drag = useRef<{ startY: number; startSheet: number } | null>(null);
+
+  const settle = useCallback(
+    (y: number) => {
+      // Nearest rest wins; a flick past the midpoint therefore changes rest
+      // without needing a velocity model.
+      let best = snaps[0];
+      for (const s of snaps) if (Math.abs(s - y) < Math.abs(best - y)) best = s;
+      setSheetY(best);
+    },
+    [snaps],
+  );
+
+  // Set from the camera once the listings have been fitted — see the fit.
+  const [is3d, setIs3d] = useState(false);
   const [satellite, setSatellite] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -175,8 +229,14 @@ export function PropertiesMap({
           container: container.current,
           style: MAP_STYLE,
           center: DEFAULT_CENTER,
-          zoom: 5,
-          pitch: PITCH_3D,
+          zoom: 5.4,
+          // Flat until the fit below knows how close it landed — see there.
+          pitch: 0,
+          // The floor that makes "the whole Earth" unreachable. 4 frames the
+          // Kingdom end to end, which is as far out as a Saudi-only board has
+          // any reason to go, and it also bounds what the cluster layer has to
+          // aggregate.
+          minZoom: 4,
           language: "ar",
           attributionControl: false,
         });
@@ -246,7 +306,33 @@ export function PropertiesMap({
           if (features.length > 0) {
             const b = new gl.LngLatBounds();
             for (const f of features) b.extend([f.properties.lng, f.properties.lat]);
-            m.fitBounds(b, { padding: 90, maxZoom: 14, duration: 0, pitch: PITCH_3D });
+            // Fitted FLAT, then tilted back — never fitted while pitched.
+            //
+            // A pitched camera sees all the way to the horizon, so asking
+            // Mapbox to fit a bounds into one makes it solve for a viewport
+            // that is effectively unbounded upward: it answers by zooming out,
+            // and on a phone — where the sheet already covers half the screen
+            // and 90px of padding eats most of what is left — it zoomed out to
+            // the globe. The board opened on the Earth from space with fifteen
+            // listings in الرياض somewhere on it.
+            //
+            // Padding scales with the viewport for the same reason: 90px is a
+            // reasonable inset on a desktop map and most of a phone's.
+            const pad = Math.max(24, Math.min(90, Math.round(
+              Math.min(m.getCanvas().clientWidth, m.getCanvas().clientHeight) * 0.12,
+            )));
+            m.setPitch(0);
+            m.fitBounds(b, { padding: pad, maxZoom: 14, duration: 0 });
+
+            // Tilt only when the camera is close enough for it to mean
+            // something. A 55° pitch puts the horizon — and then outer space —
+            // on screen, so at country zoom it spent the top half of a phone
+            // on sky and Ukraine while the Kingdom sat in a strip at the
+            // bottom. 3D is for a district; a national view wants the frame.
+            const tilted = m.getZoom() >= TILT_FROM_ZOOM;
+            m.setPitch(tilted ? PITCH_3D : 0);
+            // Kept honest: the 3D button reports what the camera is doing.
+            setIs3d(tilted);
           }
 
           const src = m.getSource(SOURCE) as GeoJSONSource;
@@ -365,17 +451,54 @@ export function PropertiesMap({
         </div>
       </div>
 
-      {/* The in-view list, as a sheet over the map. */}
+      {/* The in-view list, as a draggable sheet over the map. */}
       <div
-        className={`absolute inset-x-0 bottom-0 z-10 rounded-t-panel border-t border-line bg-surface/97 shadow-float backdrop-blur-md transition-transform duration-medium ${
-          listOpen ? "translate-y-0" : "translate-y-[calc(100%-3.25rem)]"
-        }`}
+        ref={sheet}
+        style={{
+          transform: `translateY(${sheetY}px)`,
+          // Follow the finger exactly while dragging; ease only when settling.
+          transition: dragging ? "none" : undefined,
+        }}
+        className="absolute inset-x-0 bottom-0 z-10 flex h-[72svh] flex-col rounded-t-panel border-t border-line bg-surface/97 shadow-float backdrop-blur-md transition-transform duration-medium"
       >
+        {/* The grip. `touch-none` is what stops the browser claiming the
+            gesture as a page scroll before the handler ever sees it, and it is
+            on the grip alone so the list below still scrolls normally. */}
+        <div
+          data-sheet-grip=""
+          className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { startY: e.clientY, startSheet: sheetY };
+            setDragging(true);
+          }}
+          onPointerMove={(e) => {
+            if (!drag.current) return;
+            const raw = drag.current.startSheet + (e.clientY - drag.current.startY);
+            // Clamped to the travel, so the sheet cannot be thrown off screen
+            // or dragged up past its own top.
+            setSheetY(Math.max(snaps[0], Math.min(snaps[2], raw)));
+          }}
+          onPointerUp={(e) => {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+            if (!drag.current) return;
+            drag.current = null;
+            setDragging(false);
+            settle(sheetY);
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+            setDragging(false);
+            settle(sheetY);
+          }}
+        >
+          <div className="mx-auto mt-2.5 h-1.5 w-11 rounded-full bg-line" />
         <button
           type="button"
-          onClick={() => setListOpen((o) => !o)}
-          className="flex w-full items-center gap-3 px-5 py-3.5 text-start"
-          aria-expanded={listOpen}
+          onClick={() => setSheetY((y) => (y === snaps[0] ? snaps[2] : snaps[0]))}
+          className="flex w-full items-center gap-3 px-5 py-3 text-start"
+          aria-expanded={sheetY < snaps[2]}
+          aria-label="قائمة العقارات في نطاق الخريطة"
         >
           <span className="text-sm font-bold">
             عقارات في نطاق الخريطة
@@ -396,13 +519,14 @@ export function PropertiesMap({
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={`ms-auto text-ink-faint transition-transform duration-medium ${listOpen ? "" : "rotate-180"}`}
+            className={`ms-auto text-ink-faint transition-transform duration-medium ${sheetY < snaps[2] ? "" : "rotate-180"}`}
           >
             <path d="M6 15l6-6 6 6" />
           </svg>
         </button>
+        </div>
 
-        <ul className="max-h-[38vh] overflow-y-auto px-3 pb-3">
+        <ul className="flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
           {shown.length === 0 && (
             <li className="px-2 py-8 text-center text-sm text-ink-faint">
               {total === 0 ? "لا توجد إعلانات منشورة بعد" : "لا توجد إعلانات في هذا النطاق — حرّك الخريطة"}
