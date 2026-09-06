@@ -1,13 +1,28 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { listRequestsCached } from "@/lib/data/requests";
 import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES, TRADES } from "@/lib/generated/services";
 import { PLACES } from "@/lib/cities";
 import { FilterSelect } from "@/components/FilterSelect";
-import { Suspense } from "react";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { Toolbar } from "@/components/layout/Toolbar";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { LoadMore } from "@/components/layout/LoadMore";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 /**
+ * The project-requests board.
+ *
+ * Two audiences on one page, which is why the layout is a split rather than a
+ * grid: a contractor is here to scan jobs, and a homeowner has arrived by
+ * accident and should be told, once, that they can post one. The old page put
+ * that second message in a pale card at the very bottom, below the pagination,
+ * where only the contractors ever reached it. It is now a sticky aside beside
+ * the list on a wide viewport, and the first thing under the list on a phone.
+ *
  * Requests turn over faster than anything else on the site — a job posted this
  * morning is the whole point of the page — so `listRequestsCached` holds the
  * shortest window of the three listings.
@@ -58,111 +73,181 @@ export default async function RequestsPage({
     return s ? `/requests?${s}` : "/requests";
   };
 
+  const filtered = Boolean(service || city);
+
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-16 pt-6">
-      <h1 className="text-xl font-bold">طلبات المشاريع</h1>
-      <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-        مشاريع نشرها عملاء ويبحثون عن مقاول لتنفيذها. اختر تخصصك وقدّم عرضك من
-        داخل التطبيق.
-      </p>
-
-      {/* `useSearchParams` in a client child needs the boundary, or the whole
-          route opts out of static prerendering — same reason as AccountMenu. */}
-      <Suspense>
-        <div className="mt-4 flex max-w-2xl flex-col gap-2 sm:flex-row">
-          <FilterSelect
-            param="service"
-            options={TRADES.map((t) => t.label)}
-            allLabel="كل التخصصات"
-            label="التخصص"
-            basePath="/requests"
-          />
-          <FilterSelect
-            param="city"
-            options={PLACES}
-            allLabel="كل المدن"
-            label="المدينة"
-            basePath="/requests"
-          />
-        </div>
-      </Suspense>
-
-      <nav className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="تصفية">
-        <Chip href={qs({ status: undefined, after: undefined })} active={!showAll}>
-          المفتوحة
-        </Chip>
-        <Chip href={qs({ status: "all", after: undefined })} active={showAll}>
-          الكل
-        </Chip>
-      </nav>
-
-      <nav
-        className="mt-2 flex flex-wrap gap-2 text-sm"
-        aria-label="تصفية حسب التخصص"
-      >
-        <Chip
-          href={qs({ service: undefined, after: undefined })}
-          active={!service}
-        >
-          كل التخصصات
-        </Chip>
-        {TOP_TRADES.map((t) => (
-          <Chip
-            key={t}
-            href={qs({ service: t, after: undefined })}
-            active={service === t}
-          >
-            {t}
-          </Chip>
-        ))}
-      </nav>
-
-      {requests.length === 0 ? (
-        <div className="mt-12 text-center">
-          <p className="text-ink-faint">لا توجد طلبات مطابقة</p>
-          <Link
-            href="/request-quote"
-            className="mt-4 inline-block rounded-card bg-accent px-6 py-3 font-semibold text-white"
-          >
+    <main>
+      <PageHero
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "طلبات المشاريع" }]}
+        eyebrow="لوحة الطلبات"
+        title="مشاريع تبحث عن مقاول"
+        lede="طلبات نشرها عملاء ويبحثون عمّن ينفّذها. اختر تخصصك ومدينتك، وقدّم عرضك من داخل التطبيق."
+        action={
+          <Link href="/request-quote" className="btn btn-primary">
             انشر طلبك
           </Link>
-        </div>
-      ) : (
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {/* Keyed by date alone, not by owner. React keys are serialised into
-              the streaming payload embedded in the HTML, so `phone:date` here
-              would publish the very numbers `requestSlugFor` keeps out of the
-              URL — on the one page that lists all of them at once. The date is
-              already the unique id. */}
-          {requests.map((r, i) => (
-            <RequestCard key={r.date} request={r} index={i} />
-          ))}
-        </ul>
-      )}
+        }
+      />
 
-      {nextCursor && (
-        <div className="mt-6 text-center">
-          <Link
-            href={qs({ after: nextCursor })}
-            className="inline-block rounded-card border border-accent px-6 py-2.5 font-semibold text-accent"
+      <Container width="wide">
+        <Suspense>
+          <Toolbar
+            count={
+              <div className="flex items-center gap-1.5">
+                <Chip href={qs({ status: undefined, after: undefined })} active={!showAll}>
+                  المفتوحة
+                </Chip>
+                <Chip href={qs({ status: "all", after: undefined })} active={showAll}>
+                  الكل
+                </Chip>
+              </div>
+            }
           >
-            عرض المزيد
-          </Link>
-        </div>
-      )}
+            <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-xl sm:flex-row">
+              <FilterSelect
+                param="service"
+                options={TRADES.map((t) => t.label)}
+                allLabel="كل التخصصات"
+                label="التخصص"
+                basePath="/requests"
+              />
+              <FilterSelect
+                param="city"
+                options={PLACES}
+                allLabel="كل المدن"
+                label="المدينة"
+                basePath="/requests"
+              />
+            </div>
+          </Toolbar>
+        </Suspense>
 
-      <section className="card mt-10 bg-tint/40 p-5 text-center">
-        <h2 className="font-bold">لديك مشروع؟</h2>
-        <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-ink-muted">
-          انشر طلبك مرة واحدة، ويصلك عروض من مقاولين في مدينتك.
-        </p>
-        <Link
-          href="/request-quote"
-          className="mt-4 inline-block rounded-card bg-accent px-6 py-2.5 font-semibold text-white"
+        {/* The trade shortcuts. A quiet strip under the toolbar rather than a
+            third stacked `<nav>` of chips: they are shortcuts into the select
+            above, not a separate filter, and they read that way here. */}
+        <nav
+          className="flex flex-wrap gap-1.5 border-b border-line/60 py-4"
+          aria-label="تصفية سريعة حسب التخصص"
         >
-          اطلب عروض أسعار
-        </Link>
-      </section>
+          <Chip href={qs({ service: undefined, after: undefined })} active={!service} quiet>
+            كل التخصصات
+          </Chip>
+          {TOP_TRADES.map((t) => (
+            <Chip
+              key={t}
+              href={qs({ service: t, after: undefined })}
+              active={service === t}
+              quiet
+            >
+              {t}
+            </Chip>
+          ))}
+        </nav>
+
+        <div className="grid gap-10 pb-[var(--section-y)] pt-9 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div>
+            {requests.length === 0 ? (
+              <EmptyState
+                icon={
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8 4h8a2 2 0 0 1 2 2v14l-6-3-6 3V6a2 2 0 0 1 2-2z" />
+                  </svg>
+                }
+                title="لا توجد طلبات مطابقة"
+                hint={
+                  filtered
+                    ? "جرّب تخصصاً آخر أو مدينة أوسع، أو اعرض الطلبات المغلقة أيضاً."
+                    : "لا توجد طلبات مفتوحة الآن. انشر طلبك ويصلك عروض من مقاولين في مدينتك."
+                }
+                action={
+                  <div className="flex flex-wrap justify-center gap-3">
+                    {filtered && (
+                      <Link href="/requests" className="btn btn-outline">
+                        مسح الفلاتر
+                      </Link>
+                    )}
+                    <Link href="/request-quote" className="btn btn-primary">
+                      انشر طلبك
+                    </Link>
+                  </div>
+                }
+              />
+            ) : (
+              <ul className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                {/* Keyed by date alone, not by owner. React keys are serialised
+                    into the streaming payload embedded in the HTML, so
+                    `phone:date` here would publish the very numbers
+                    `requestSlugFor` keeps out of the URL — on the one page that
+                    lists all of them at once. The date is already the unique
+                    id. */}
+                {requests.map((r, i) => (
+                  <RequestCard key={r.date} request={r} index={i} />
+                ))}
+              </ul>
+            )}
+
+            {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
+          </div>
+
+          <aside className="lg:sticky lg:top-[calc(var(--header-h)+5.5rem)] lg:self-start">
+            <div className="panel overflow-hidden">
+              <div className="band-deep p-6">
+                <p className="eyebrow mb-3 text-tint">صاحب مشروع؟</p>
+                <h2 className="text-h3 font-bold text-white">
+                  اشرح مشروعك مرة واحدة
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-white/70">
+                  يصلك عروض أسعار من مقاولين في مدينتك متخصصين في نوع العمل
+                  المطلوب — مجاناً ودون وسيط.
+                </p>
+                <Link
+                  href="/request-quote"
+                  className="btn mt-6 w-full bg-white text-accent-strong hover:bg-tint"
+                >
+                  اطلب عروض أسعار
+                </Link>
+              </div>
+
+              <div className="p-6">
+                <h3 className="text-sm font-bold">كيف تعمل الطلبات؟</h3>
+                <ol className="mt-4 space-y-4 text-sm leading-relaxed text-ink-muted">
+                  {[
+                    "صاحب المشروع ينشر الطلب بتخصصه ومدينته وميزانيته.",
+                    "المقاولون المطابقون يشاهدونه ويقدّمون عروضهم.",
+                    "صاحب المشروع يقارن العروض ويختار من يناسبه.",
+                  ].map((t, i) => (
+                    <li key={t} className="flex gap-3">
+                      <span
+                        aria-hidden="true"
+                        className="grid size-6 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent"
+                      >
+                        {i + 1}
+                      </span>
+                      {t}
+                    </li>
+                  ))}
+                </ol>
+                <Link
+                  href="/contractors"
+                  spinner={false}
+                  className="link-rule mt-6 inline-flex text-sm font-semibold text-accent"
+                >
+                  تصفح المقاولين بدل ذلك
+                </Link>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </Container>
+
+      <CtaBand
+        eyebrow="للمقاولين"
+        title="وسّع دائرة عملائك"
+        body="سجّل حسابك كمقاول، وتظهر لك الطلبات في تخصصك ومدينتك أولاً بأول."
+        primary={{ href: "/join", label: "سجّل كمقاول" }}
+        secondary={{ href: "/trades", label: "تصفح التخصصات" }}
+      />
     </main>
   );
 }
@@ -170,18 +255,25 @@ export default async function RequestsPage({
 function Chip({
   href,
   active,
+  quiet = false,
   children,
 }: {
   href: string;
   active: boolean;
+  quiet?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <Link
       href={href}
+      spinner={false}
       aria-current={active ? "true" : undefined}
-      className={`rounded-pill px-3 py-1.5 transition-colors duration-fast ${
-        active ? "bg-accent text-white" : "bg-tint text-accent"
+      className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${
+        active
+          ? "bg-accent text-white"
+          : quiet
+            ? "border border-line bg-surface text-ink-muted hover:border-accent/50 hover:text-accent"
+            : "text-ink-muted hover:bg-accent-soft hover:text-accent"
       }`}
     >
       {children}

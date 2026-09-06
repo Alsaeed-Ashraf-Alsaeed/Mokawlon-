@@ -4,6 +4,9 @@ import { jsonLdScript } from "@/lib/safe";
 import { REGION_LABEL, REGION_ORDER, STAGE_LABEL, STAGE_ORDER, STAGE_RATE, REGION_MULTIPLIER } from "@/lib/buildCost";
 import { ogImages } from "@/lib/og";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 /**
  * حاسبة تكلفة البناء — a fully static page.
@@ -70,67 +73,126 @@ export default function CostEstimatorPage() {
   };
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+    <main>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(faq) }}
       />
 
-      <h1 className="text-2xl font-bold">حاسبة تكلفة البناء</h1>
-      <p className="mt-2 leading-relaxed text-ink-muted">
-        اعرف التكلفة التقريبية لمشروعك قبل أن تطلب عروض الأسعار. أدخل مساحة
-        الدور وعدد الأدوار واختر مرحلة التنفيذ والمدينة.
-      </p>
+      <PageHero
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "حاسبة التكلفة" }]}
+        eyebrow="أداة مجانية"
+        title="كم تكلفة بناء منزلك؟"
+        lede="اعرف التكلفة التقريبية لمشروعك قبل أن تطلب عروض الأسعار. أدخل مساحة الدور وعدد الأدوار، واختر مرحلة التنفيذ والمدينة."
+      />
 
-      <CostEstimator />
+      <Container className="pb-[var(--section-y)] pt-11">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0 space-y-12">
+            <CostEstimator />
 
-      {/* Crawlable content: the rates themselves, outside the interactive form. */}
-      <section className="mt-10">
-        <h2 className="text-lg font-bold">متوسط أسعار المتر المربع</h2>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-line text-ink-muted">
-                <th className="py-2 text-start font-medium">مرحلة التنفيذ</th>
-                <th className="py-2 text-start font-medium">ريال / م²</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.stage} className="border-b border-line/60">
-                  <td className="py-2.5">{r.stage}</td>
-                  <td className="py-2.5 tabular-nums text-ink-muted">
-                    {r.low} – {r.high}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            {/* Crawlable content: the rates themselves, outside the
+                interactive form. This is what the page actually ranks on — a
+                calculator is a widget, a rate table is a document. */}
+            <section className="in-view">
+              <h2 className="text-h2 font-bold">متوسط أسعار المتر المربع</h2>
+              <div className="mt-5 overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="border-b-2 border-line text-sm text-ink-muted">
+                      <th className="py-3 text-start font-bold">مرحلة التنفيذ</th>
+                      <th className="py-3 text-start font-bold">ريال / م²</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r) => (
+                      <tr key={r.stage} className="border-b border-line/60">
+                        <td className="py-4 font-medium">{r.stage}</td>
+                        <td className="py-4 font-bold tabular-nums text-accent">
+                          {r.low} – {r.high}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-4 text-sm text-ink-faint">
+                الأسعار قبل تطبيق معامل المدينة، ومحسوبة على المساحة الإجمالية
+                لجميع الأدوار.
+              </p>
+            </section>
+
+            <section className="in-view">
+              <h2 className="text-h2 font-bold">التكلفة حسب المدينة</h2>
+              <p className="mt-3 leading-relaxed text-ink-muted">
+                الأسعار تختلف بين المدن الكبرى — لكل مدينة صفحة بنطاقاتها
+                الخاصة.
+              </p>
+              <ul className="mt-5 flex flex-wrap gap-2.5">
+                {(["riyadh", "jeddah", "dammam", "makkah", "madinah"] as const).map((r) => (
+                  <li key={r}>
+                    <Link
+                      href={`/cost-estimator/${r}`}
+                      spinner={false}
+                      className="lift inline-flex items-center gap-2 rounded-full border border-card-edge bg-card px-4 py-2.5 text-sm font-medium shadow-soft"
+                    >
+                      تكلفة البناء في {REGION_LABEL[r]}
+                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
+                        <path d="M15 6l-6 6 6 6" />
+                      </svg>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            <div className="panel overflow-hidden">
+              <div className="band-deep p-6">
+                <p className="eyebrow mb-3 text-tint">الخطوة التالية</p>
+                <h2 className="text-h3 font-bold text-white">
+                  التقدير ليس عرض سعر
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-white/70">
+                  الأرقام هنا متوسطات استرشادية. للحصول على رقم حقيقي لمشروعك،
+                  اشرحه مرة واحدة ويصلك عروض من مقاولين في مدينتك.
+                </p>
+                <Link
+                  href="/request-quote"
+                  className="btn mt-6 w-full bg-white text-accent-strong hover:bg-tint"
+                >
+                  اطلب عروض أسعار
+                </Link>
+              </div>
+              <div className="p-6">
+                <h3 className="text-sm font-bold">ما الذي يغيّر التكلفة؟</h3>
+                <ul className="mt-4 space-y-3 text-sm leading-relaxed text-ink-muted">
+                  {[
+                    "مواصفات التشطيب — الفرق بين اقتصادي وفاخر يتجاوز الضعف.",
+                    "طبيعة الأرض وأعمال الحفر والردم.",
+                    "أسعار الحديد والأسمنت وقت التنفيذ.",
+                    "المدينة، ومدى توفر العمالة فيها.",
+                  ].map((t) => (
+                    <li key={t} className="flex gap-2.5">
+                      <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
+                      {t}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </aside>
         </div>
-        <p className="mt-3 text-xs text-ink-faint">
-          الأسعار قبل تطبيق معامل المدينة، ومحسوبة على المساحة الإجمالية لجميع الأدوار.
-        </p>
-      </section>
+      </Container>
 
-      <section className="mt-10">
-        <h2 className="text-lg font-bold">التكلفة حسب المدينة</h2>
-        <p className="mt-1.5 text-sm text-ink-muted">
-          الأسعار تختلف بين المدن الكبرى — لكل مدينة صفحة بنطاقاتها.
-        </p>
-        <ul className="mt-3 flex flex-wrap gap-2 text-sm">
-          {(["riyadh", "jeddah", "dammam", "makkah", "madinah"] as const).map((r) => (
-            <li key={r}>
-              <Link
-                href={`/cost-estimator/${r}`}
-                className="inline-block rounded-pill bg-tint px-3 py-1.5 text-accent"
-              >
-                تكلفة البناء في {REGION_LABEL[r]}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-
+      <CtaBand
+        eyebrow="جاهز تبدأ؟"
+        title="خذ رقماً حقيقياً من مقاولين حقيقيين"
+        body="اشرح مشروعك مرة واحدة، ويصلك عروض أسعار من مقاولين في مدينتك متخصصين في نوع العمل المطلوب."
+        primary={{ href: "/request-quote", label: "اطلب عروض أسعار" }}
+        secondary={{ href: "/contractors", label: "تصفح المقاولين" }}
+      />
     </main>
   );
 }

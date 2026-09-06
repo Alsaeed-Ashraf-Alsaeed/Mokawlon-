@@ -60,7 +60,7 @@ export function FilterSelect({
         value={current}
         disabled={pending}
         onChange={(e) => apply(e.target.value)}
-        className="w-full rounded-card border border-line bg-surface px-3 py-2.5 text-sm text-ink transition-colors duration-fast focus:border-accent focus:outline-none disabled:opacity-60"
+        className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink transition-colors duration-fast hover:border-accent/50 focus:border-accent focus:outline-none disabled:opacity-60"
       >
         <option value="">{allLabel}</option>
         {options.map((o) => (

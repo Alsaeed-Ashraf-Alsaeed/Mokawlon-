@@ -22,6 +22,10 @@ import { ShareButton } from "@/components/ShareButton";
 import { ContractorCard } from "@/components/ContractorCard";
 import { listContractorsCached } from "@/lib/data/contractors";
 import { ogImages } from "@/lib/og";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { Container } from "@/components/layout/Container";
+import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { Section as SiteSection } from "@/components/layout/Section";
 
 /**
  * A contractor's public profile — the page this whole rebuild exists for.
@@ -149,229 +153,314 @@ export default async function ContractorPage({ params }: Params) {
   }
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-6">
+    <main>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
 
-      <header className="card rise-in flex gap-4 p-4">
-        <Image
-          src={safeImageUrl(worker.imageUrl)}
-          alt={worker.name ? `صورة ${worker.name}` : "صورة المقاول"}
-          width={96}
-          height={96}
-          className="size-24 shrink-0 rounded-2xl bg-tint object-cover"
-          priority
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate text-xl font-bold">
-              {worker.name || worker.phone}
-            </h1>
-            {isVerified(worker.verificationStatus) && <VerifiedBadge />}
+      {/* ---------------------------------------------------------------
+          PROFILE HEADER
+
+          The page used to open with a white `card` holding a 96px photo and
+          the name — the Flutter screen's header widget, ported. On the web
+          that is a business's *page*, and a business page opens with a
+          masthead: the portrait large, the name at heading scale, and the
+          facts that decide whether to call (city, rating, response time,
+          verification) all readable before a single scroll.
+      --------------------------------------------------------------- */}
+      <section className="relative isolate overflow-hidden border-b border-line/60 bg-ground">
+        <div aria-hidden="true" className="aurora opacity-70" />
+        <div aria-hidden="true" className="grid-lines absolute inset-0 -z-10 opacity-60" />
+
+        <Container className="relative pb-10 pt-8">
+          <Breadcrumbs
+            items={[
+              { label: "الرئيسية", href: "/" },
+              { label: "المقاولون", href: "/contractors" },
+              ...(worker.location
+                ? [
+                    {
+                      label: worker.location,
+                      href: `/contractors/${encodeURIComponent(worker.location)}`,
+                    },
+                  ]
+                : []),
+              { label: worker.name || "مقاول" },
+            ]}
+          />
+
+          <div className="mt-7 flex flex-col gap-7 sm:flex-row sm:items-start">
+            <Image
+              src={safeImageUrl(worker.imageUrl)}
+              alt={worker.name ? `صورة ${worker.name}` : "صورة المقاول"}
+              width={160}
+              height={160}
+              className="size-28 shrink-0 rounded-3xl bg-tint object-cover shadow-lift sm:size-36"
+              priority
+            />
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-h1 font-extrabold">
+                  {worker.name || worker.phone}
+                </h1>
+                {isVerified(worker.verificationStatus) && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
+                    <VerifiedBadge />
+                    موثّق
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-muted">
+                {worker.location && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
+                      <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
+                      <circle cx="12" cy="10" r="2.4" />
+                    </svg>
+                    {worker.location}
+                  </span>
+                )}
+                {rating ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Stars value={rating.value} count={rating.count} size={17} />
+                    <span className="font-bold text-ink">{rating.value.toFixed(1)}</span>
+                  </span>
+                ) : (
+                  <span className="text-ink-faint">لا توجد تقييمات بعد</span>
+                )}
+                {response && (
+                  <span className={respondsFast(worker) ? "font-semibold text-accent" : undefined}>
+                    يرد {response}
+                  </span>
+                )}
+                {joined && <span className="text-ink-faint">انضم {joined}</span>}
+              </div>
+
+              {worker.services.length > 0 && (
+                <ul className="mt-5 flex flex-wrap gap-2">
+                  {worker.services.slice(0, 6).map((s) => (
+                    <li key={s}>
+                      <Link
+                        href={`/trades/${encodeURIComponent(s)}`}
+                        spinner={false}
+                        className="inline-block rounded-full border border-card-edge bg-card px-3.5 py-1.5 text-sm font-medium text-accent shadow-soft transition-colors duration-fast hover:border-accent/40 hover:bg-accent-soft"
+                      >
+                        {s}
+                      </Link>
+                    </li>
+                  ))}
+                  {worker.services.length > 6 && (
+                    <li className="inline-flex items-center px-2 text-sm text-ink-faint">
+                      +{worker.services.length - 6}
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
+          </div>
+        </Container>
+      </section>
+
+      {/* ---------------------------------------------------------------
+          BODY — content beside a sticky contact rail.
+
+          The stack of `card` sections this replaces put the phone number
+          three screens above the reviews that decide whether to use it. On a
+          desktop the rail keeps both on screen at once, which is the whole
+          reason a profile page is two columns.
+      --------------------------------------------------------------- */}
+      <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="min-w-0 space-y-8">
+          {worker.aboutMe && (
+            <Section title="نبذة">
+              <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
+                {worker.aboutMe}
+              </p>
+            </Section>
+          )}
+
+          {worker.services.length > 0 && (
+            <Section title="الخدمات">
+              <ul className="flex flex-wrap gap-2">
+                {worker.services.map((s) => (
+                  <li
+                    key={s}
+                    className="rounded-full bg-accent-soft px-3.5 py-1.5 text-sm font-medium text-accent"
+                  >
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {portfolio.length > 0 && (
+            <Section title={`الأعمال السابقة (${portfolio.length})`}>
+              {/* A grid, not the phone's horizontal shelf. A shelf exists
+                  because a phone has one column and no hover; on a desktop it
+                  hides most of the portfolio behind a scroll gesture nobody
+                  performs with a mouse. Three up, with the images at a fixed
+                  ratio so mixed portrait and landscape photos still align. */}
+              <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                {portfolio.map((w, i) => (
+                  <li
+                    key={`${w.imageUrl}-${i}`}
+                    className="panel lift overflow-hidden"
+                  >
+                    {w.imageUrl && (
+                      /* Storage URLs live outside next/image's remotePatterns —
+                         same trade-off as the chat photos. */
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={safeImageUrl(w.imageUrl)}
+                        alt={w.name || "عمل سابق"}
+                        loading="lazy"
+                        className="aspect-[4/3] w-full bg-tint object-cover"
+                      />
+                    )}
+                    <div className="p-4">
+                      {w.name && (
+                        <p className="truncate text-sm font-bold">{w.name}</p>
+                      )}
+                      {w.comment && (
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                          {w.comment}
+                        </p>
+                      )}
+                      {agoLabel(parseStamp(w.date)) && (
+                        <p className="mt-2 text-xs text-ink-faint">
+                          {agoLabel(parseStamp(w.date))}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          <Section title={`التقييمات${rating ? ` (${rating.count})` : ""}`}>
+            <Reviews reviews={reviews} />
+          </Section>
+        </div>
+
+        {/* The contact rail. */}
+        <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+          <div className="panel p-6 shadow-lift">
+            <dl className="grid grid-cols-3 divide-x divide-x-reverse divide-line/60 text-center">
+              <div className="px-1">
+                <dd className="text-xl font-extrabold text-accent">
+                  {rating ? rating.value.toFixed(1) : "جديد"}
+                </dd>
+                <dt className="mt-1 text-xs text-ink-faint">التقييم</dt>
+              </div>
+              <div className="px-1">
+                <dd className="text-xl font-extrabold text-accent">
+                  {worker.jobsDone.length}
+                </dd>
+                <dt className="mt-1 text-xs text-ink-faint">أعمال منجزة</dt>
+              </div>
+              <div className="px-1">
+                <dd className="truncate text-xl font-extrabold text-accent">
+                  {worker.hourlyRate.trim() || "—"}
+                </dd>
+                <dt className="mt-1 text-xs text-ink-faint">التسعيرة</dt>
+              </div>
+            </dl>
+
+            {/* The primary action. A `tel:` link is the one thing a browser
+                does better than the app — it works for a visitor who has
+                never installed it. */}
+            <div className="mt-6 space-y-2.5">
+              <a href={`tel:${worker.phone}`} className="btn btn-primary w-full">
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6.3 3.5h3l1.5 4-2 1.4a12.5 12.5 0 0 0 6.3 6.3l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 4.3 5.7a2 2 0 0 1 2-2.2z" />
+                </svg>
+                اتصال
+              </a>
+              <a
+                href={`https://wa.me/${worker.phone.replace(/\D/g, "")}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline w-full"
+              >
+                واتساب
+              </a>
+              <StartChatButton
+                otherPhone={worker.phone}
+                otherName={worker.name || worker.phone}
+                className="btn btn-quiet w-full"
+              >
+                مراسلة داخل المنصة
+              </StartChatButton>
+              <ShareButton
+                title={worker.name || "مقاول"}
+                className="btn btn-quiet w-full"
+              />
+            </div>
+
+            <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">
+              {isVerified(worker.verificationStatus)
+                ? "حساب موثّق — تم التحقق من هويته."
+                : `حالة التوثيق: ${VERIFICATION_LABEL[worker.verificationStatus]}`}
+            </p>
           </div>
 
-          {(worker.location || joined) && (
-            <p className="mt-1 text-sm text-ink-muted">
-              {worker.location}
-              {worker.location && joined && " · "}
-              {joined && <span className="text-ink-faint">انضم {joined}</span>}
+          <div className="panel mt-5 bg-accent-soft/60 p-6">
+            <h2 className="text-sm font-bold">تبي تقارن قبل ما تقرر؟</h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+              انشر مشروعك ويصلك عروض أسعار من عدة مقاولين في مدينتك.
             </p>
-          )}
-
-          {rating ? (
-            <div className="mt-2">
-              <Stars value={rating.value} count={rating.count} size={18} />
-            </div>
-          ) : (
-            <p className="mt-2 text-sm text-ink-faint">
-              لا توجد تقييمات بعد
-            </p>
-          )}
-
-          {response && (
-            <p
-              className={`mt-2 text-sm ${
-                respondsFast(worker)
-                  ? "text-accent"
-                  : "text-ink-faint"
-              }`}
+            <Link
+              href={`/request-quote?service=${encodeURIComponent(trade ?? "")}&city=${encodeURIComponent(worker.location ?? "")}`}
+              className="btn btn-primary mt-5 w-full"
             >
-              يرد {response}
-            </p>
-          )}
-        </div>
-      </header>
-
-      {/* The app's stat strip: rating, delivered jobs, and the asking rate.
-          `jobsDone` counts completed hires recorded by the hire flow, which is
-          a fact about the account rather than a claim typed into it. */}
-      <dl
-        className="card rise-in mt-3 grid grid-cols-3 divide-x divide-x-reverse divide-line/60 p-0 text-center"
-        style={{ "--i": 1 } as React.CSSProperties}
-      >
-        <div className="px-2 py-3">
-          <dt className="text-xs text-ink-faint">التقييم</dt>
-          <dd className="mt-1 font-bold text-accent">
-            {rating ? rating.value.toFixed(1) : "جديد"}
-          </dd>
-        </div>
-        <div className="px-2 py-3">
-          <dt className="text-xs text-ink-faint">أعمال منجزة</dt>
-          <dd className="mt-1 font-bold text-accent">{worker.jobsDone.length}</dd>
-        </div>
-        <div className="px-2 py-3">
-          <dt className="text-xs text-ink-faint">التسعيرة</dt>
-          <dd className="mt-1 truncate font-bold text-accent">
-            {worker.hourlyRate.trim() || "—"}
-          </dd>
-        </div>
-      </dl>
-
-      {/* The primary action. A tel: link is the one thing a browser does better
-          than the app — it works for a visitor who has never installed it. */}
-      <div
-        className="rise-in mt-4 flex gap-2"
-        style={{ "--i": 1 } as React.CSSProperties}
-      >
-        <a
-          href={`tel:${worker.phone}`}
-          className="flex-1 rounded-card bg-accent px-4 py-3 text-center font-semibold text-white transition-opacity duration-fast hover:opacity-90"
-        >
-          اتصال
-        </a>
-        <a
-          href={`https://wa.me/${worker.phone.replace(/\D/g, "")}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex-1 rounded-card border border-accent px-4 py-3 text-center font-semibold text-accent transition-colors duration-fast hover:bg-tint"
-        >
-          واتساب
-        </a>
-        <ShareButton
-          title={worker.name || "مقاول"}
-          className="rounded-card border border-line px-4 py-3 font-semibold text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent"
-        />
-      </div>
-
-      {/* The site could read and reply to conversations but never start one,
-          while /me/chats told the user to do exactly that. */}
-      <div className="mt-2">
-        <StartChatButton
-          otherPhone={worker.phone}
-          otherName={worker.name || worker.phone}
-          className="w-full rounded-card border border-line px-4 py-3 text-center font-semibold text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent"
-        >
-          مراسلة داخل المنصة
-        </StartChatButton>
-      </div>
-
-      {worker.services.length > 0 && (
-        <Section title="الخدمات" index={2}>
-          <ul className="flex flex-wrap gap-2">
-            {worker.services.map((s) => (
-              <li
-                key={s}
-                className="rounded-pill bg-tint px-3 py-1 text-sm text-accent"
-              >
-                {s}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {worker.aboutMe && (
-        <Section title="نبذة" index={3}>
-          <p className="whitespace-pre-line leading-relaxed text-ink-muted">
-            {worker.aboutMe}
-          </p>
-        </Section>
-      )}
-
-      {portfolio.length > 0 && (
-        <Section title={`الأعمال السابقة (${portfolio.length})`} index={4}>
-          {/* A horizontal shelf like the app's, not a grid: rows of mixed
-              portrait/landscape photos make a grid ragged, and the shelf keeps
-              the page length independent of how prolific the contractor is. */}
-          <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">
-            {portfolio.map((w, i) => (
-              <li
-                key={`${w.imageUrl}-${i}`}
-                className="w-40 shrink-0 snap-start overflow-hidden rounded-card border border-line/70 bg-surface"
-              >
-                {w.imageUrl && (
-                  /* Storage URLs live outside next/image's remotePatterns —
-                     same trade-off as the chat photos. */
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={safeImageUrl(w.imageUrl)}
-                    alt={w.name || "عمل سابق"}
-                    loading="lazy"
-                    className="h-28 w-full bg-tint object-cover"
-                  />
-                )}
-                <div className="p-2.5">
-                  {w.name && (
-                    <p className="truncate text-sm font-semibold">{w.name}</p>
-                  )}
-                  {w.comment && (
-                    <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                      {w.comment}
-                    </p>
-                  )}
-                  {agoLabel(parseStamp(w.date)) && (
-                    <p className="mt-1 text-xs text-ink-faint">
-                      {agoLabel(parseStamp(w.date))}
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      <Section title={`التقييمات${rating ? ` (${rating.count})` : ""}`} index={5}>
-        <Reviews reviews={reviews} />
-      </Section>
+              اطلب عروض أسعار
+            </Link>
+          </div>
+        </aside>
+      </Container>
 
       {similar.length > 0 && (
-        <Section title="مقاولون مشابهون" index={6}>
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <SiteSection
+          tone="ground"
+          eyebrow="بدائل قريبة"
+          title="مقاولون مشابهون"
+          subtitle={
+            trade
+              ? `مقاولون آخرون في ${trade}${worker.location ? ` — ${worker.location}` : ""}.`
+              : undefined
+          }
+          href="/contractors"
+        >
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {similar.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}
           </ul>
-        </Section>
-      )}
-
-      {!isVerified(worker.verificationStatus) && (
-        <p className="mt-6 text-center text-xs text-ink-faint">
-          حالة التوثيق: {VERIFICATION_LABEL[worker.verificationStatus]}
-        </p>
+        </SiteSection>
       )}
     </main>
   );
 }
 
+/** One block of the profile body. A heading and a rule rather than a card:
+ *  four stacked white cards on a white page is the phone's arrangement, and it
+ *  gave every section the same weight as every other. */
 function Section({
   title,
-  index,
   children,
 }: {
   title: string;
-  index: number;
   children: React.ReactNode;
 }) {
   return (
-    <section
-      className="card rise-in mt-4 p-4"
-      style={{ "--i": index } as React.CSSProperties}
-    >
-      <h2 className="mb-3 font-semibold">{title}</h2>
-      {children}
+    <section className="in-view">
+      <h2 className="text-h3 font-bold">{title}</h2>
+      <div className="mt-4 border-t border-line/60 pt-5">{children}</div>
     </section>
   );
 }

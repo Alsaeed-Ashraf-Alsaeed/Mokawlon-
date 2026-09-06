@@ -9,6 +9,10 @@ import { TradeIcon } from "@/components/TradeIcon";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList } from "@/lib/seo";
 import { abs } from "@/lib/site";
+import { PageHero } from "@/components/layout/PageHero";
+import { Section } from "@/components/layout/Section";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 export const revalidate = 3600;
 
@@ -66,7 +70,7 @@ export default async function TradePage({ params }: Params) {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-16 pt-8">
+    <main>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       {workers.length > 0 && (
         <script
@@ -77,50 +81,102 @@ export default async function TradePage({ params }: Params) {
         />
       )}
 
-      <nav aria-label="مسار" className="text-sm text-ink-faint">
-        <Link href="/trades" className="hover:text-accent">التخصصات</Link>
-        <span className="mx-1.5">/</span>
-        <span className="text-ink-muted">{trade}</span>
-      </nav>
-
-      <div className="mt-2 flex items-center gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-tint text-accent">
-          <TradeIcon icon={meta.icon} size={24} />
-        </span>
-        <h1 className="text-2xl font-bold">{trade}</h1>
-      </div>
+      <PageHero
+        crumbs={[
+          { label: "الرئيسية", href: "/" },
+          { label: "التخصصات", href: "/trades" },
+          { label: trade },
+        ]}
+        eyebrow="تخصص"
+        title={trade}
+        lede={`مقاولون متخصصون في ${trade} في السعودية — اطّلع على أعمالهم وتقييماتهم، أو انشر طلبك ويصلك عروض أسعار.`}
+        aside={
+          <span
+            aria-hidden="true"
+            className="hidden size-20 place-items-center rounded-3xl bg-card text-accent shadow-lift lg:grid"
+          >
+            <TradeIcon icon={meta.icon} size={38} />
+          </span>
+        }
+        action={
+          <Link
+            href={`/request-quote?service=${encodeURIComponent(trade)}`}
+            className="btn btn-primary"
+          >
+            اطلب عرض سعر لـ{trade}
+          </Link>
+        }
+      />
 
       {cities.length > 0 && (
-        <section className="mt-7">
-          <h2 className="text-lg font-bold">حسب المدينة</h2>
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {cities.map((c) => (
-              <li key={c.city}>
+        <Section
+          eyebrow="حسب المدينة"
+          title={`${trade} في مدن السعودية`}
+          subtitle="لكل مدينة صفحتها بمقاوليها المسجّلين تحت هذا التخصص."
+          tight
+        >
+          <ul className="flex flex-wrap gap-2.5">
+            {cities.map((c, i) => (
+              <li key={c.city} className="in-view" style={{ animationDelay: `${(i % 8) * 30}ms` }}>
                 <Link
                   href={`/contractors/${encodeURIComponent(c.city)}/${encodeURIComponent(trade)}`}
-                  className="inline-flex items-center gap-1.5 rounded-pill bg-tint px-3 py-1.5 text-sm text-accent transition-transform duration-fast hover:-translate-y-0.5"
+                  spinner={false}
+                  className="lift inline-flex items-center gap-2.5 rounded-full border border-card-edge bg-card px-4 py-2.5 text-sm font-medium shadow-soft"
                 >
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
+                    <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
+                    <circle cx="12" cy="10" r="2.4" />
+                  </svg>
                   {c.city}
-                  <span className="text-xs text-accent/70 tabular-nums">{c.count}</span>
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-bold tabular-nums text-accent">
+                    {c.count}
+                  </span>
                 </Link>
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-lg font-bold">مقاولون في هذا التخصص</h2>
+      <Section
+        tone="ground"
+        eyebrow="الدليل"
+        title="مقاولون في هذا التخصص"
+        href={`/contractors?service=${encodeURIComponent(trade)}`}
+        hrefLabel="عرض الكل"
+      >
         {workers.length === 0 ? (
-          <p className="mt-6 text-center text-ink-faint">لا توجد نتائج حالياً</p>
+          <EmptyState
+            title="لا يوجد مقاولون مسجّلون تحت هذا التخصص بعد"
+            hint="انشر طلبك، ونوصله إلى المقاولين الأقرب لتخصصك في مدينتك."
+            action={
+              <Link
+                href={`/request-quote?service=${encodeURIComponent(trade)}`}
+                className="btn btn-primary"
+              >
+                اطلب عروض أسعار
+              </Link>
+            }
+          />
         ) : (
-          <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}
           </ul>
         )}
-      </section>
+      </Section>
+
+      <CtaBand
+        eyebrow={trade}
+        title={`تبي مقاول ${trade}؟`}
+        body="اشرح مشروعك مرة واحدة، ويصلك عروض أسعار من مقاولين في مدينتك متخصصين في نفس العمل."
+        primary={{
+          href: `/request-quote?service=${encodeURIComponent(trade)}`,
+          label: "اطلب عروض أسعار",
+        }}
+        secondary={{ href: "/trades", label: "تخصصات أخرى" }}
+      />
     </main>
   );
 }

@@ -200,7 +200,7 @@ export function SignupForm() {
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
           placeholder="------"
           aria-label="كود التحقق"
-          className="w-full rounded-card border border-line px-3 py-2.5 text-center text-2xl tracking-[0.4em] tabular-nums outline-none focus:border-accent"
+          className="w-full rounded-xl border border-line bg-surface px-3 py-3.5 text-center text-2xl font-bold tracking-[0.4em] tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
         />
         {notice && <p className="text-sm text-accent">{notice}</p>}
         {error && (
@@ -211,7 +211,7 @@ export function SignupForm() {
         <button
           type="submit"
           disabled={busy}
-          className="rounded-card bg-accent px-4 py-3 font-semibold text-white disabled:opacity-60"
+          className="btn btn-primary disabled:opacity-60"
         >
           <BusyLabel busy={busy} busyText="جارٍ الإنشاء…">إنشاء الحساب</BusyLabel>
         </button>
@@ -244,7 +244,7 @@ export function SignupForm() {
               type="button"
               onClick={() => setKind(k)}
               aria-pressed={kind === k}
-              className={`flex-1 rounded-card border px-4 py-3 text-sm font-medium transition-colors duration-fast ${
+              className={`flex-1 rounded-2xl border px-4 py-3.5 text-sm font-semibold transition-colors duration-fast ${
                 kind === k ? "border-accent bg-tint text-accent" : "border-line text-ink-muted"
               }`}
             >
@@ -274,7 +274,7 @@ export function SignupForm() {
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={120}
-          className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+          className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
         />
       </label>
 
@@ -287,7 +287,7 @@ export function SignupForm() {
             inputMode="numeric"
             dir="ltr"
             maxLength={40}
-            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
         </label>
       )}
@@ -297,7 +297,7 @@ export function SignupForm() {
         <select
           value={city}
           onChange={(e) => setCity(e.target.value)}
-          className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
+          className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
         >
           <option value="">اختر المدينة</option>
           {PLACES.map((c) => (
@@ -315,7 +315,7 @@ export function SignupForm() {
             aria-label="رمز الدولة"
             value={country.iso}
             onChange={(e) => setCountry(COUNTRIES.find((c) => c.iso === e.target.value) ?? SAUDI)}
-            className="rounded-card border border-line bg-surface px-2 py-2.5 text-sm outline-none focus:border-accent"
+            className="rounded-xl border border-line bg-surface px-2 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           >
             <optgroup label="الأكثر استخداماً">
               {preferred.map((c) => (
@@ -339,7 +339,7 @@ export function SignupForm() {
             value={subscriber}
             onChange={(e) => setSubscriber(e.target.value.replace(/\D/g, ""))}
             placeholder="05XXXXXXXX"
-            className="min-w-0 flex-1 rounded-card border border-line px-3 py-2.5 text-lg tabular-nums outline-none focus:border-accent"
+            className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-3 text-lg tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
         </div>
         {subscriber && !validatePhone(subscriber, country) && (
@@ -408,7 +408,7 @@ export function SignupForm() {
       <button
         type="submit"
         disabled={busy}
-        className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+        className="btn btn-primary disabled:opacity-60"
       >
         <BusyLabel busy={busy} busyText="جارٍ الإنشاء…">إنشاء حساب</BusyLabel>
       </button>

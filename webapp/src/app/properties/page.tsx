@@ -4,6 +4,12 @@ import { Suspense } from "react";
 import { listPropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
 import { FilterSelect } from "@/components/FilterSelect";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { Toolbar } from "@/components/layout/Toolbar";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { LoadMore } from "@/components/layout/LoadMore";
+import { CtaBand } from "@/components/layout/CtaBand";
 import { PLACES } from "@/lib/cities";
 import {
   OFFER_GROUP_LABEL,
@@ -16,6 +22,18 @@ import type { OfferGroup } from "@/lib/models/property";
  * The public property board — offer-first like every Saudi property surface:
  * للبيع / للإيجار / مطلوب / أخرى are the primary tabs and always part of the
  * query, which is also what keeps the composite-index count at six.
+ *
+ * ## The layout
+ *
+ * It used to be the app's screen: a 20px `<h1>`, then three separate rows of
+ * loose controls — offer chips, two selects, and nothing tying them together —
+ * then a grid, all inside `max-w-6xl`. Now it is a page: a header band that
+ * says what the board is and carries the one action it wants (`أضف عقارك`), the
+ * offer tabs as a real segmented control inside that band because they are a
+ * property of the *page* rather than a filter on it, and everything that
+ * genuinely is a filter in one sticky toolbar with the result count opposite —
+ * so the number moves when a filter does, which is the only feedback a filter
+ * owes you.
  *
  * No `export const revalidate`: this route reads `searchParams` and is
  * dynamic; the Firestore read is cached in `listPropertiesCached` instead —
@@ -32,7 +50,7 @@ type Search = Promise<{
 export const metadata: Metadata = {
   title: "عقارات للبيع والإيجار",
   description:
-    "شقق وفلل وأراضٍ ومحلات واستراحات وكل أنواع العقارات في السعودية — للبيع والإيجار، بإعلانات مرخصة وتمت مراجعتها.",
+    "شقق وفلل وأراضٍ ومحلات واستراحات وكل أنواع العقارات في السعودية — للبيع والإيجار، بإعلانات مرخّصة وتمت مراجعتها.",
   alternates: { canonical: "/properties" },
 };
 
@@ -84,122 +102,150 @@ export default async function PropertiesPage({
     ...PROPERTY_TYPES.map((t) => t.label),
   ];
 
+  const filtered = Boolean(city || type);
+
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-16 pt-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold">العقارات</h1>
-          <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-            إعلانات عقارية مرخصة من ملاك ووسطاء، تتم مراجعتها قبل النشر — من
-            الغرفة إلى المجمع التجاري.
-          </p>
-        </div>
-        <Link
-          href="/me/properties/new"
-          className="rounded-card bg-accent px-5 py-2.5 text-sm font-semibold text-white"
-        >
-          أضف عقارك
-        </Link>
-      </div>
-
-      <nav className="mt-4 flex flex-wrap gap-2 text-sm" aria-label="نوع العرض">
-        {OFFER_TABS.map((tab) => (
-          <Chip
-            key={tab}
-            href={qs({ offer: tab === "sale" ? undefined : tab, after: undefined })}
-            active={offerGroup === tab}
-          >
-            {OFFER_GROUP_LABEL[tab]}
-          </Chip>
-        ))}
-      </nav>
-
-      <Suspense>
-        <div className="mt-4 flex max-w-2xl flex-col gap-2 sm:flex-row">
-          <FilterSelect
-            param="city"
-            options={PLACES}
-            allLabel="كل المدن"
-            label="المدينة"
-            basePath="/properties"
-          />
-          <FilterSelect
-            param="type"
-            options={typeOptions}
-            allLabel="كل الأنواع"
-            label="نوع العقار"
-            basePath="/properties"
-          />
-        </div>
-      </Suspense>
-
-      {properties.length === 0 ? (
-        <div className="mt-12 text-center">
-          <p className="text-ink-faint">
-            لا توجد عقارات مطابقة — جرّب توسيع الفلاتر
-          </p>
-          <Link
-            href="/me/properties/new"
-            className="mt-4 inline-block rounded-card bg-accent px-6 py-3 font-semibold text-white"
-          >
-            أضف أول إعلان
+    <main>
+      <PageHero
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "العقارات" }]}
+        eyebrow="لوحة العقارات"
+        title={`${OFFER_GROUP_LABEL[offerGroup]} في السعودية`}
+        lede="إعلانات عقارية مرخّصة من ملاك ووسطاء، تتم مراجعتها قبل النشر — من الغرفة إلى المجمع التجاري."
+        action={
+          <Link href="/me/properties/new" className="btn btn-primary">
+            أضف عقارك
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
           </Link>
-        </div>
-      ) : (
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {properties.map((p, i) => (
-            <PropertyCard key={p.id} property={p} index={i} />
-          ))}
-        </ul>
-      )}
+        }
+      />
 
-      {nextCursor && (
-        <div className="mt-6 text-center">
-          <Link
-            href={qs({ after: nextCursor })}
-            className="inline-block rounded-card border border-accent px-6 py-2.5 font-semibold text-accent"
-          >
-            عرض المزيد
-          </Link>
-        </div>
-      )}
-
-      <section className="card mt-10 bg-tint/40 p-5 text-center">
-        <h2 className="font-bold">عندك عقار تبي تعرضه؟</h2>
-        <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-ink-muted">
-          انشر إعلانك برقم ترخيص الهيئة العامة للعقار، وتتم مراجعته قبل ظهوره
-          للجميع في التطبيق والموقع.
-        </p>
-        <Link
-          href="/me/properties/new"
-          className="mt-4 inline-block rounded-card bg-accent px-6 py-2.5 font-semibold text-white"
+      {/* The offer segment. It sits immediately under the band rather than in
+          it, on its own rule, because it changes the page rather than filtering
+          it — the heading above says which tab you are on. */}
+      <Container width="wide">
+        <nav
+          aria-label="نوع العرض"
+          className="flex gap-1.5 overflow-x-auto border-b border-line/70 pb-px pt-6"
         >
-          أضف عقارك
-        </Link>
-      </section>
+          {OFFER_TABS.map((tab) => {
+            const active = offerGroup === tab;
+            return (
+              <Link
+                key={tab}
+                href={qs({ offer: tab === "sale" ? undefined : tab, after: undefined })}
+                spinner={false}
+                aria-current={active ? "page" : undefined}
+                className={`relative shrink-0 px-5 py-3 text-[15px] font-semibold transition-colors duration-fast ${
+                  active ? "text-accent" : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {OFFER_GROUP_LABEL[tab]}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-3 -bottom-px h-[3px] rounded-t-full bg-accent"
+                  />
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <Suspense>
+          <Toolbar
+            count={
+              <>
+                {properties.length > 0 && (
+                  <span className="font-semibold text-ink-muted tabular-nums">
+                    {properties.length}
+                  </span>
+                )}{" "}
+                {properties.length > 0 ? "إعلان معروض" : ""}
+                {filtered && (
+                  <Link
+                    href={qs({ city: undefined, type: undefined, after: undefined })}
+                    spinner={false}
+                    className="ms-4 font-semibold text-accent hover:underline"
+                  >
+                    مسح الفلاتر
+                  </Link>
+                )}
+              </>
+            }
+          >
+            <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-xl sm:flex-row">
+              <FilterSelect
+                param="city"
+                options={PLACES}
+                allLabel="كل المدن"
+                label="المدينة"
+                basePath="/properties"
+              />
+              <FilterSelect
+                param="type"
+                options={typeOptions}
+                allLabel="كل الأنواع"
+                label="نوع العقار"
+                basePath="/properties"
+              />
+            </div>
+          </Toolbar>
+        </Suspense>
+
+        <div className="pb-[var(--section-y)] pt-9">
+          {properties.length === 0 ? (
+            <EmptyState
+              icon={
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 21h18" />
+                  <path d="M5 21V7l7-4 7 4v14" />
+                  <path d="M9 21v-6h6v6" />
+                </svg>
+              }
+              title="لا توجد عقارات مطابقة"
+              hint={
+                filtered
+                  ? "جرّب توسيع الفلاتر — مدينة أخرى، أو نوعاً أعم."
+                  : "لا توجد إعلانات منشورة تحت هذا العرض بعد. كن أول من ينشر."
+              }
+              action={
+                <div className="flex flex-wrap justify-center gap-3">
+                  {filtered && (
+                    <Link
+                      href={qs({ city: undefined, type: undefined, after: undefined })}
+                      className="btn btn-outline"
+                    >
+                      مسح الفلاتر
+                    </Link>
+                  )}
+                  <Link href="/me/properties/new" className="btn btn-primary">
+                    أضف عقارك
+                  </Link>
+                </div>
+              }
+            />
+          ) : (
+            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {properties.map((p, i) => (
+                <PropertyCard key={p.id} property={p} index={i} />
+              ))}
+            </ul>
+          )}
+
+          {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
+        </div>
+      </Container>
+
+      <CtaBand
+        eyebrow="للملاك والوسطاء"
+        title="عندك عقار تبي تعرضه؟"
+        body="انشر إعلانك برقم ترخيص الهيئة العامة للعقار، وتتم مراجعته قبل ظهوره للجميع في التطبيق والموقع."
+        primary={{ href: "/me/properties/new", label: "أضف عقارك" }}
+        secondary={{ href: "/support", label: "تحتاج مساعدة؟" }}
+      />
     </main>
-  );
-}
-
-function Chip({
-  href,
-  active,
-  children,
-}: {
-  href: string;
-  active?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      className={`rounded-pill border px-3 py-1.5 transition-colors ${
-        active
-          ? "border-accent bg-accent text-white"
-          : "border-edge bg-card text-ink-muted hover:border-accent/50"
-      }`}
-    >
-      {children}
-    </Link>
   );
 }

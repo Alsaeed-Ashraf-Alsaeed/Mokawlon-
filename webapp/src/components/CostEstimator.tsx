@@ -52,9 +52,9 @@ export function CostEstimator() {
       : null;
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
-      <section className="card p-4">
-        <label htmlFor="area" className="block font-semibold">
+    <div className="flex flex-col gap-5">
+      <section className="panel p-6">
+        <label htmlFor="area" className="block font-bold">
           مساحة الدور (م²)
         </label>
         <input
@@ -66,7 +66,7 @@ export function CostEstimator() {
           placeholder="مثال: 200"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "area-error" : undefined}
-          className="mt-2 w-full rounded-card border border-line px-3 py-2.5 text-lg tabular-nums outline-none focus:border-accent"
+          className="mt-3 w-full rounded-2xl border border-line bg-surface px-4 py-3 text-xl font-bold tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
         />
         {error && (
           <p id="area-error" role="alert" className="mt-2 text-sm text-red-600">
@@ -74,8 +74,8 @@ export function CostEstimator() {
           </p>
         )}
 
-        <div className="mt-4 flex items-center justify-between">
-          <span className="font-semibold">عدد الأدوار</span>
+        <div className="mt-6 flex items-center justify-between border-t border-line/60 pt-5">
+          <span className="font-bold">عدد الأدوار</span>
           <div className="flex items-center gap-3">
             <Step onClick={() => setFloors((f) => f - 1)} disabled={floors <= 1} label="تقليل">
               −
@@ -92,21 +92,23 @@ export function CostEstimator() {
         </div>
       </section>
 
-      <section className="card p-4">
-        <h2 className="font-semibold">مرحلة التنفيذ</h2>
-        <div className="mt-3 flex flex-col gap-2">
+      <section className="panel p-6">
+        <h2 className="font-bold">مرحلة التنفيذ</h2>
+        <div className="mt-4 flex flex-col gap-2.5">
           {STAGE_ORDER.map((s) => (
             <button
               key={s}
               type="button"
               onClick={() => setStage(s)}
               aria-pressed={stage === s}
-              className={`rounded-card border p-3 text-start transition-colors duration-fast ${
-                stage === s ? "border-accent bg-tint" : "border-line hover:bg-tint/40"
+              className={`rounded-2xl border p-4 text-start transition-colors duration-fast ${
+                stage === s
+                  ? "border-accent bg-accent-soft ring-1 ring-accent/20"
+                  : "border-line hover:border-accent/40 hover:bg-ground"
               }`}
             >
-              <span className="block font-semibold text-ink">{STAGE_LABEL[s]}</span>
-              <span className="mt-0.5 block text-sm text-ink-muted">
+              <span className="block font-bold text-ink">{STAGE_LABEL[s]}</span>
+              <span className="mt-1 block text-sm leading-relaxed text-ink-muted">
                 {STAGE_DESCRIPTION[s]}
               </span>
             </button>
@@ -114,17 +116,19 @@ export function CostEstimator() {
         </div>
       </section>
 
-      <section className="card p-4">
-        <h2 className="font-semibold">المدينة</h2>
-        <div className="mt-3 flex flex-wrap gap-2">
+      <section className="panel p-6">
+        <h2 className="font-bold">المدينة</h2>
+        <div className="mt-4 flex flex-wrap gap-2">
           {REGION_ORDER.map((r) => (
             <button
               key={r}
               type="button"
               onClick={() => setRegion(r)}
               aria-pressed={region === r}
-              className={`rounded-pill px-3 py-1.5 text-sm transition-colors duration-fast ${
-                region === r ? "bg-accent text-white" : "bg-tint text-accent"
+              className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-fast ${
+                region === r
+                  ? "bg-accent text-white"
+                  : "bg-accent-soft text-accent hover:bg-tint"
               }`}
             >
               {REGION_LABEL[r]}
@@ -134,15 +138,15 @@ export function CostEstimator() {
       </section>
 
       {result ? (
-        <section className="card p-4" aria-live="polite">
-          <p className="text-sm text-ink-muted">
+        <section className="panel band-deep p-7" aria-live="polite">
+          <p className="text-sm text-white/60">
             التكلفة التقديرية لمساحة {formatSar(result.totalArea)} م² إجمالية
           </p>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-accent">
+          <p className="mt-2 text-h2 font-extrabold tabular-nums text-white">
             {formatSar(result.low)} – {formatSar(result.high)}
-            <span className="ms-2 text-base font-normal text-ink-muted">ريال</span>
+            <span className="ms-2 text-lg font-normal text-white/60">ريال</span>
           </p>
-          <p className="mt-2 text-sm text-ink-muted tabular-nums">
+          <p className="mt-2 text-sm tabular-nums text-white/60">
             {formatSar(result.perSquareMetreLow)} – {formatSar(result.perSquareMetreHigh)} ريال
             للمتر المربع
           </p>
@@ -152,24 +156,24 @@ export function CostEstimator() {
               no budget of its own and only accepts one from here. */}
           <Link
             href={`/request-quote?min=${Math.round(result.low)}&max=${Math.round(result.high)}`}
-            className="mt-4 block rounded-card bg-accent px-4 py-3 text-center font-semibold text-white transition-opacity duration-fast hover:opacity-90"
+            className="btn mt-6 w-full bg-white text-accent-strong hover:bg-tint"
           >
             اطلب عرض سعر من مقاول
           </Link>
           <Link
             href="/contractors"
-            className="mt-2 block rounded-card border border-accent px-4 py-3 text-center font-semibold text-accent transition-colors duration-fast hover:bg-tint"
+            className="btn mt-2.5 w-full border border-white/25 text-white hover:border-white/60 hover:bg-white/10"
           >
             تصفح المقاولين
           </Link>
         </section>
       ) : (
-        <section className="rounded-card bg-tint p-6 text-center text-accent" aria-live="polite">
+        <section className="rounded-panel border border-dashed border-accent/35 bg-accent-soft p-8 text-center font-medium text-accent" aria-live="polite">
           أدخل مساحة الدور لعرض التكلفة التقديرية
         </section>
       )}
 
-      <p className="text-center text-xs leading-relaxed text-ink-faint">
+      <p className="text-xs leading-relaxed text-ink-faint">
         هذه تقديرات استرشادية مبنية على متوسطات السوق السعودي وليست عرض سعر.
         التكلفة الفعلية تختلف حسب المواصفات والموقع وأسعار المواد وقت التنفيذ.
       </p>
@@ -194,7 +198,7 @@ function Step({
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
-      className="size-9 rounded-full text-lg font-bold transition-colors duration-fast disabled:cursor-not-allowed disabled:bg-black/5 disabled:text-black/25 enabled:bg-tint enabled:text-accent"
+      className="size-10 rounded-full text-lg font-bold transition-colors duration-fast disabled:cursor-not-allowed disabled:bg-black/5 disabled:text-black/25 enabled:bg-accent-soft enabled:text-accent enabled:hover:bg-tint"
     >
       {children}
     </button>

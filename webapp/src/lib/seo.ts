@@ -13,6 +13,7 @@
 import type { UserModel } from "@/lib/models/user";
 import { earnedRating } from "@/lib/models/user";
 import { abs } from "@/lib/site";
+import { STORE_URLS } from "@/lib/appStore";
 
 /** The contractors a landing page lists, as a schema.org ItemList. */
 export function contractorsItemList(workers: UserModel[], listName: string) {
@@ -74,5 +75,8 @@ export function organizationJsonLd() {
     name: "مقاولون",
     url: abs("/"),
     logo: abs("/brand/icon_logo.png"),
+    // The store listings, so a search engine can tie the site and the app
+    // together as one product rather than treating them as unrelated results.
+    ...(STORE_URLS.length ? { sameAs: STORE_URLS } : {}),
   };
 }

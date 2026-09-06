@@ -45,7 +45,7 @@ export function AdCard({
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
         href={`/ads/${encodeURIComponent(ad.id)}`}
-        className="card group/ad flex h-full flex-col overflow-hidden p-0 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
+        className="panel lift group/ad flex h-full flex-col overflow-hidden"
       >
         <div className="relative">
           {ad.images[0] ? (
@@ -54,12 +54,12 @@ export function AdCard({
               alt=""
               width={640}
               height={256}
-              className="h-32 w-full bg-tint object-cover transition-transform duration-medium group-hover/ad:scale-[1.02]"
+              className="aspect-[16/10] w-full bg-tint object-cover transition-transform duration-slow group-hover/ad:scale-[1.04]"
             />
           ) : (
             <div
               aria-hidden="true"
-              className="grid h-32 w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/60"
+              className="grid aspect-[16/10] w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/50"
             >
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 11l18-5v12L3 14v-3z" />
@@ -68,18 +68,18 @@ export function AdCard({
             </div>
           )}
 
-          <span className="absolute start-2.5 top-2.5 rounded-pill bg-black/55 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
+          <span className="absolute start-3 top-3 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
             ممول
           </span>
 
           {/* Who is speaking, on the photo rather than under it. The scrim is
               what makes white text safe over somebody else's photograph — and
               over the tinted empty state, which is pale for the same reason. */}
-          <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/75 via-black/35 to-transparent px-2.5 pb-2 pt-6">
-            <p className="truncate text-xs font-semibold text-white">
+          <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/35 to-transparent px-4 pb-3 pt-9">
+            <p className="truncate text-sm font-semibold text-white">
               {ad.publisherName || "أحد المستخدمين"}
             </p>
-            <p className="truncate text-[11px] text-white/85">
+            <p className="truncate text-xs text-white/85">
               {AD_KIND_LABEL[ad.kind]}
               {posted && <> · {posted}</>}
             </p>
@@ -87,7 +87,7 @@ export function AdCard({
 
           {showStatus && (
             <span
-              className={`absolute end-2.5 top-2.5 rounded-pill px-2 py-0.5 text-xs backdrop-blur-sm ${
+              className={`absolute end-3 top-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-sm ${
                 ad.status === "approved"
                   ? "bg-accent text-white"
                   : ad.status === "rejected"
@@ -100,14 +100,14 @@ export function AdCard({
           )}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col p-3.5">
-          <h3 className="line-clamp-1 font-semibold">{ad.title}</h3>
+        <div className="flex min-w-0 flex-1 flex-col p-5">
+          <h3 className="line-clamp-2 text-[16px] font-bold leading-snug">{ad.title}</h3>
 
-          <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2.5 text-sm">
-            {ad.price && <span className="font-bold text-accent">{ad.price}</span>}
-            {ad.location && <span className="text-ink-faint">{ad.location}</span>}
+          <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line/60 pt-4 text-sm">
+            {ad.price && <span className="text-lg font-extrabold text-accent">{ad.price}</span>}
+            {ad.location && <span className="text-xs text-ink-faint">{ad.location}</span>}
             {ad.services.slice(0, 2).map((t) => (
-              <span key={t} className="rounded-pill bg-tint px-2 py-0.5 text-xs text-accent">
+              <span key={t} className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
                 {t}
               </span>
             ))}

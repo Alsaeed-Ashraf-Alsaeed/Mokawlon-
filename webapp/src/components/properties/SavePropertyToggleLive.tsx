@@ -61,13 +61,26 @@ export function SavePropertyToggleLive({ propertyId }: { propertyId: string }) {
       disabled={busy}
       aria-pressed={saved}
       title={saved ? "إزالة من المفضلة" : "حفظ في المفضلة"}
-      className={`rounded-pill border px-3 py-1.5 text-sm transition-colors ${
+      className={`btn flex-1 border text-sm ${
         saved
-          ? "border-red-300 bg-red-50 text-red-600"
-          : "border-edge bg-card text-ink-muted hover:border-accent/50"
+          ? "border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+          : "border-line bg-card text-ink-muted hover:border-accent/40 hover:text-accent"
       }`}
     >
-      {saved ? "♥ محفوظ" : "♡ حفظ"}
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill={saved ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.6l.8.8.8-.8A4.7 4.7 0 0 1 19.4 13z" />
+      </svg>
+      {saved ? "محفوظ" : "حفظ"}
     </button>
   );
 }

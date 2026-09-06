@@ -24,6 +24,10 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ShareButton } from "@/components/ShareButton";
 import { SavePropertyToggle } from "@/components/properties/SavePropertyToggle";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { Container } from "@/components/layout/Container";
+import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { Section } from "@/components/layout/Section";
 
 export const revalidate = 900;
 
@@ -115,213 +119,330 @@ export default async function PropertyPage({ params }: Params) {
   const contact = (p.contactPhone || p.ownerPhone).trim();
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-8">
+    <main>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
       <BumpPropertyViews propertyId={p.id} ownerPhone={p.ownerPhone} />
 
-      <p className="text-xs text-ink-faint">
-        {typeLabel(p)} · {offerLabel(p)}
-        {posted && <> · {posted}</>}
-      </p>
-      <div className="mt-1 flex items-start justify-between gap-3">
-        <h1 className="text-2xl font-bold">{p.title}</h1>
-        <span className="flex shrink-0 items-center gap-2">
-          <SavePropertyToggle propertyId={p.id} />
-          <ShareButton title={p.title} />
-        </span>
-      </div>
+      <Container width="wide" className="pt-7">
+        <Breadcrumbs
+          items={[
+            { label: "الرئيسية", href: "/" },
+            { label: "العقارات", href: "/properties" },
+            {
+              label: `${offerLabel(p)} في ${p.city}`,
+              href: `/properties?offer=${p.offerGroup}&city=${encodeURIComponent(p.city)}`,
+            },
+            { label: typeLabel(p) },
+          ]}
+        />
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className="text-lg font-bold text-accent">{priceLabel(p)}</span>
-        {p.price > 0 && (
-          <span className="text-xs text-ink-faint">{priceUnitLabel(p)}</span>
-        )}
-        {p.priceNegotiable && (
-          <span className="rounded-pill bg-tint px-2 py-0.5 text-xs text-accent">
-            قابل للتفاوض
-          </span>
-        )}
-        {p.dealStatus === "reserved" && (
-          <span className="rounded-pill bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
-            محجوز
-          </span>
-        )}
-        {metaLine(p) && <span className="text-ink-muted">{metaLine(p)}</span>}
-      </div>
+        {/* ---------------------------------------------------------------
+            GALLERY
 
-      <p className="mt-2 flex flex-wrap items-center gap-x-3 text-sm text-ink-muted">
-        <span>
-          {p.city}
-          {p.district && <> — {p.district}</>}
-        </span>
-        {maps && (
-          <a
-            href={maps}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-accent"
+            A property is decided on its pictures, and the page used to show
+            them *below* the licence block in a plain two-up grid at 600px
+            wide. A mosaic — the first image large, the rest banked beside it —
+            is the shape every property portal converged on because it puts the
+            best photo at the size it deserves without hiding the others behind
+            an interaction.
+        --------------------------------------------------------------- */}
+        {p.images.length > 0 && (
+          <div
+            className={`mt-6 grid gap-2.5 overflow-hidden rounded-panel ${
+              p.images.length === 1
+                ? "grid-cols-1"
+                : "sm:grid-cols-[2fr_1fr] lg:grid-cols-[2.2fr_1fr]"
+            }`}
           >
-            افتح في الخرائط
-          </a>
-        )}
-      </p>
+            <Image
+              src={safeImageUrl(p.images[0])}
+              alt={p.title}
+              width={1200}
+              height={800}
+              priority
+              className={`w-full bg-tint object-cover ${
+                p.images.length === 1
+                  ? "aspect-[16/9] rounded-panel"
+                  : "aspect-[4/3] rounded-3xl sm:aspect-auto sm:h-full sm:max-h-[32rem]"
+              }`}
+            />
 
-      {mapImage && (
-        /* The pin, drawn — see `lib/maps.ts` for why this is a rendered image
-           and not an embedded map. Wrapped in the same "open in maps" link the
-           row above carries, because a picture of a map invites a click. */
-        <a
-          href={maps || undefined}
-          target={maps ? "_blank" : undefined}
-          rel={maps ? "noopener noreferrer" : undefined}
-          className="mt-4 block overflow-hidden rounded-xl border border-line/70"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={mapImage}
-            alt={`موقع ${p.title} على الخريطة`}
-            width={640}
-            height={320}
-            loading="lazy"
-            className="h-auto w-full"
-          />
-        </a>
-      )}
-
-      {p.images.length > 0 && (
-        <ul className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {p.images.map((src, i) => (
-            <li
-              key={src}
-              className="rise-in"
-              style={{ "--i": i } as React.CSSProperties}
-            >
-              <Image
-                src={safeImageUrl(src)}
-                alt=""
-                width={600}
-                height={450}
-                className="aspect-[4/3] w-full rounded-card bg-tint object-cover"
-                priority={i === 0}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {/* The REGA disclosure strip — Art. 5 requires the advertiser named and
-          the licence number shown prominently with its expiry, so it is a
-          bordered block above the description, not a footnote. */}
-      <section className="card mt-5 p-4 text-sm">
-        <dl className="space-y-1.5">
-          <div className="flex gap-2">
-            <dt className="shrink-0 font-semibold text-ink-muted">المعلن:</dt>
-            <dd>
-              {p.ownerName || "أحد المستخدمين"} —{" "}
-              {ADVERTISER_ROLE_LABEL[p.advertiserRole]}
-            </dd>
+            {p.images.length > 1 && (
+              <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-1 sm:content-start">
+                {p.images.slice(1, 4).map((src, i) => (
+                  <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
+                    <Image
+                      src={safeImageUrl(src)}
+                      alt=""
+                      width={600}
+                      height={450}
+                      className="aspect-[4/3] w-full rounded-3xl bg-tint object-cover"
+                    />
+                  </li>
+                ))}
+                {p.images.length > 4 && (
+                  <li className="grid aspect-[4/3] place-items-center rounded-3xl bg-accent-soft text-sm font-bold text-accent">
+                    +{p.images.length - 4} صورة
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
-          {p.offerGroup !== "wanted" && p.adLicenseNumber && (
-            <div className="flex gap-2">
-              <dt className="shrink-0 font-semibold text-ink-muted">
-                رقم ترخيص الإعلان:
-              </dt>
-              <dd>
-                <span dir="ltr">{p.adLicenseNumber}</span>
-                {expiryLabel && <> — ينتهي في {expiryLabel}</>}
-              </dd>
-            </div>
-          )}
-          {p.falLicenseNumber && (
-            <div className="flex gap-2">
-              <dt className="shrink-0 font-semibold text-ink-muted">
-                رخصة فال:
-              </dt>
-              <dd dir="ltr">{p.falLicenseNumber}</dd>
-            </div>
-          )}
-          {p.extraLicenseNumber && (
-            <div className="flex gap-2">
-              <dt className="shrink-0 font-semibold text-ink-muted">
-                ترخيص النشاط:
-              </dt>
-              <dd dir="ltr">{p.extraLicenseNumber}</dd>
-            </div>
-          )}
-        </dl>
-        <p className="mt-2 text-xs text-ink-faint">
-          المحتوى من نشر المعلن وعلى مسؤوليته، وتمت مراجعته قبل النشر.
-        </p>
-      </section>
+        )}
 
-      {p.hasDisputes && (
-        <section className="card mt-4 border-red-200 bg-red-50 p-4 text-sm text-red-900">
-          {p.rightsNotes
-            ? `نزاع أو حقوق على العقار: ${p.rightsNotes}`
-            : "أفصح المعلن عن وجود نزاع أو حقوق مرتبطة بهذا العقار."}
-        </section>
-      )}
-
-      {specs.length > 0 && (
-        <section className="card mt-5 p-4">
-          <h2 className="font-bold">المواصفات</h2>
-          <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-            {specs.map(({ field, value }) => (
-              <div
-                key={field.key}
-                className="flex items-baseline justify-between gap-3 border-b border-edge/60 pb-1.5"
-              >
-                <dt className="text-ink-muted">{field.label}</dt>
-                <dd className="font-semibold">{value}</dd>
-              </div>
+        {/* The images beyond the mosaic. Still rendered — a listing's fifth
+            photo is often the floor plan — just below the fold rather than
+            competing with the first four. */}
+        {p.images.length > 4 && (
+          <ul className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {p.images.slice(4).map((src, i) => (
+              <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
+                <Image
+                  src={safeImageUrl(src)}
+                  alt=""
+                  width={600}
+                  height={450}
+                  className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"
+                />
+              </li>
             ))}
-          </dl>
-        </section>
-      )}
+          </ul>
+        )}
 
-      {p.description && (
-        <section className="card mt-5 p-4">
-          <h2 className="font-bold">الوصف</h2>
-          <p className="mt-2 whitespace-pre-line leading-relaxed text-ink-muted">
-            {p.description}
-          </p>
-        </section>
-      )}
+        {/* ---------------------------------------------------------------
+            BODY — the listing beside a sticky price-and-contact rail.
+        --------------------------------------------------------------- */}
+        <div className="grid gap-10 pb-[var(--section-y-tight)] pt-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="min-w-0 space-y-9">
+            <header>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
+                  {offerLabel(p)}
+                </span>
+                <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
+                  {typeLabel(p)}
+                </span>
+                {p.priceNegotiable && (
+                  <span className="rounded-full border border-line px-3 py-1 text-xs text-ink-muted">
+                    قابل للتفاوض
+                  </span>
+                )}
+                {p.dealStatus === "reserved" && (
+                  <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                    محجوز
+                  </span>
+                )}
+                {posted && <span className="text-xs text-ink-faint">{posted}</span>}
+              </div>
 
-      <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-        <a
-          href={`tel:${contact}`}
-          className="flex-1 rounded-card border border-accent px-6 py-3 text-center font-semibold text-accent"
-        >
-          اتصال
-        </a>
-        <a
-          href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex-1 rounded-card bg-accent px-6 py-3 text-center font-semibold text-white"
-        >
-          واتساب
-        </a>
-      </div>
+              <h1 className="mt-4 text-balance text-h1 font-extrabold">{p.title}</h1>
 
-      <p className="mt-3 text-center text-xs text-ink-faint">
-        {p.views} مشاهدة
-      </p>
+              <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ink-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
+                    <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
+                    <circle cx="12" cy="10" r="2.4" />
+                  </svg>
+                  {p.city}
+                  {p.district && <> — {p.district}</>}
+                </span>
+                {maps && (
+                  <a
+                    href={maps}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="link-rule font-semibold text-accent"
+                  >
+                    افتح في الخرائط
+                  </a>
+                )}
+              </p>
+
+              {metaLine(p) && (
+                <p className="mt-2 text-ink-muted">{metaLine(p)}</p>
+              )}
+            </header>
+
+            {specs.length > 0 && (
+              <DetailSection title="المواصفات">
+                <dl className="grid grid-cols-1 gap-x-8 gap-y-0 sm:grid-cols-2">
+                  {specs.map(({ field, value }) => (
+                    <div
+                      key={field.key}
+                      className="flex items-baseline justify-between gap-3 border-b border-line/60 py-3"
+                    >
+                      <dt className="text-sm text-ink-muted">{field.label}</dt>
+                      <dd className="font-bold">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </DetailSection>
+            )}
+
+            {p.description && (
+              <DetailSection title="الوصف">
+                <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
+                  {p.description}
+                </p>
+              </DetailSection>
+            )}
+
+            {mapImage && (
+              <DetailSection title="الموقع">
+                {/* The pin, drawn — see `lib/maps.ts` for why this is a
+                    rendered image and not an embedded map. Wrapped in the same
+                    "open in maps" link the header carries, because a picture of
+                    a map invites a click. */}
+                <a
+                  href={maps || undefined}
+                  target={maps ? "_blank" : undefined}
+                  rel={maps ? "noopener noreferrer" : undefined}
+                  className="lift block overflow-hidden rounded-panel border border-card-edge shadow-soft"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={mapImage}
+                    alt={`موقع ${p.title} على الخريطة`}
+                    width={1200}
+                    height={600}
+                    loading="lazy"
+                    className="h-auto w-full"
+                  />
+                </a>
+              </DetailSection>
+            )}
+
+            {/* The REGA disclosure. Art. 5 requires the advertiser named and
+                the licence number shown prominently with its expiry, so it is
+                a bordered block in the body — not a footnote, and not tucked
+                into the rail where it would scroll away. */}
+            <DetailSection title="بيانات المعلن والترخيص">
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <Fact label="المعلن">
+                  {p.ownerName || "أحد المستخدمين"} —{" "}
+                  {ADVERTISER_ROLE_LABEL[p.advertiserRole]}
+                </Fact>
+                {p.offerGroup !== "wanted" && p.adLicenseNumber && (
+                  <Fact label="رقم ترخيص الإعلان">
+                    <span dir="ltr">{p.adLicenseNumber}</span>
+                    {expiryLabel && <> — ينتهي في {expiryLabel}</>}
+                  </Fact>
+                )}
+                {p.falLicenseNumber && (
+                  <Fact label="رخصة فال">
+                    <span dir="ltr">{p.falLicenseNumber}</span>
+                  </Fact>
+                )}
+                {p.extraLicenseNumber && (
+                  <Fact label="ترخيص النشاط">
+                    <span dir="ltr">{p.extraLicenseNumber}</span>
+                  </Fact>
+                )}
+              </dl>
+              <p className="mt-4 text-xs text-ink-faint">
+                المحتوى من نشر المعلن وعلى مسؤوليته، وتمت مراجعته قبل النشر.
+              </p>
+            </DetailSection>
+
+            {p.hasDisputes && (
+              <div className="rounded-panel border border-red-200 bg-red-50 p-5 text-sm leading-relaxed text-red-900">
+                {p.rightsNotes
+                  ? `نزاع أو حقوق على العقار: ${p.rightsNotes}`
+                  : "أفصح المعلن عن وجود نزاع أو حقوق مرتبطة بهذا العقار."}
+              </div>
+            )}
+          </div>
+
+          <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            <div className="panel p-6 shadow-lift">
+              <p className="text-sm text-ink-faint">{offerLabel(p)}</p>
+              <p className="mt-1 flex flex-wrap items-baseline gap-2">
+                <span className="text-3xl font-extrabold text-accent">
+                  {priceLabel(p)}
+                </span>
+                {p.price > 0 && (
+                  <span className="text-sm text-ink-faint">{priceUnitLabel(p)}</span>
+                )}
+              </p>
+
+              <div className="mt-6 space-y-2.5">
+                <a
+                  href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary w-full"
+                >
+                  واتساب المعلن
+                </a>
+                <a href={`tel:${contact}`} className="btn btn-outline w-full">
+                  اتصال
+                </a>
+                <div className="flex gap-2.5">
+                  <SavePropertyToggle propertyId={p.id} />
+                  <ShareButton title={p.title} className="btn btn-quiet flex-1" />
+                </div>
+              </div>
+
+              <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">
+                {p.views} مشاهدة
+              </p>
+            </div>
+
+            <div className="panel mt-5 bg-accent-soft/60 p-6">
+              <h2 className="text-sm font-bold">عندك عقار مثل هذا؟</h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                انشر إعلانك مجاناً — يُراجع خلال 24 ساعة ويظهر في التطبيق والموقع.
+              </p>
+              <Link href="/me/properties/new" className="btn btn-primary mt-5 w-full">
+                أضف عقارك
+              </Link>
+            </div>
+          </aside>
+        </div>
+      </Container>
 
       {similar.length > 0 && (
-        <section className="mt-10">
-          <h2 className="text-lg font-bold">عقارات مشابهة</h2>
-          <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Section
+          tone="ground"
+          eyebrow="قد يعجبك أيضاً"
+          title="عقارات مشابهة"
+          href={`/properties?offer=${p.offerGroup}&city=${encodeURIComponent(p.city)}`}
+        >
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {similar.map((s, i) => (
               <PropertyCard key={s.id} property={s} index={i} />
             ))}
           </ul>
-        </section>
+        </Section>
       )}
     </main>
+  );
+}
+
+/** One block of the listing body: a heading, a rule, and the content. */
+function DetailSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="in-view">
+      <h2 className="text-h3 font-bold">{title}</h2>
+      <div className="mt-4 border-t border-line/60 pt-5">{children}</div>
+    </section>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl bg-ground px-4 py-3">
+      <dt className="text-xs font-semibold text-ink-faint">{label}</dt>
+      <dd className="mt-1 text-sm font-medium">{children}</dd>
+    </div>
   );
 }

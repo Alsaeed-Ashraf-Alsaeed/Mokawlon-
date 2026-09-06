@@ -1,12 +1,28 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { anyRated, listContractorsCached } from "@/lib/data/contractors";
 import { ContractorCard } from "@/components/ContractorCard";
 import { ContractorFilters } from "@/components/ContractorFilters";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { Toolbar } from "@/components/layout/Toolbar";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { LoadMore } from "@/components/layout/LoadMore";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 /**
  * The contractor directory — the page that links every profile together, and so
  * how a crawler reaches them at all.
+ *
+ * ## The layout
+ *
+ * A header band, a sticky filter toolbar with the sort control and the result
+ * count in it, then the grid. What it replaced was `<h1 class="text-xl">`
+ * followed by a filter row, followed by a second row of sort chips, followed by
+ * the grid — four unrelated things stacked with `mt-4` between them, which is
+ * how an app screen is built because an app screen has a title bar doing the
+ * work this band now does.
  *
  * There is deliberately no `export const revalidate` here. This route reads
  * `searchParams`, which forces dynamic rendering, and a dynamic route has
@@ -77,47 +93,112 @@ export default async function ContractorsPage({
     return s ? `/contractors?${s}` : "/contractors";
   };
 
+  const filtered = Boolean(service || city);
+  const heading = filtered
+    ? `مقاولون${service ? ` — ${service}` : ""}${city ? ` في ${city}` : ""}`
+    : "دليل المقاولين";
+
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-16 pt-6">
-      <h1 className="text-xl font-bold">دليل المقاولين</h1>
-
-      <ContractorFilters service={service} city={city} sort={byRating ? "rating" : undefined} />
-
-      {rated && (
-        <nav className="mt-4 flex gap-2 text-sm" aria-label="الترتيب">
-          <SortLink href={qs({ sort: undefined, after: undefined })} active={!byRating}>
-            الأحدث
-          </SortLink>
-          <SortLink href={qs({ sort: "rating", after: undefined })} active={byRating}>
-            الأعلى تقييماً
-          </SortLink>
-        </nav>
-      )}
-
-      {workers.length === 0 ? (
-        <p className="mt-10 text-center text-ink-faint">
-          لا يوجد مقاولون مطابقون
-          {service || city ? " لهذه التصفية، جرّب مدينة أو تخصصاً آخر" : ""}
-          {byRating ? " — الترتيب بالتقييم يعرض من لديهم تقييمات فقط" : ""}
-        </p>
-      ) : (
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {workers.map((w, i) => (
-            <ContractorCard key={w.phone} worker={w} index={i} />
-          ))}
-        </ul>
-      )}
-
-      {nextCursor && (
-        <div className="mt-6 text-center">
-          <Link
-            href={qs({ after: nextCursor })}
-            className="inline-block rounded-card border border-accent px-6 py-2.5 font-semibold text-accent"
-          >
-            عرض المزيد
+    <main>
+      <PageHero
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "المقاولون" }]}
+        eyebrow="الدليل"
+        title={heading}
+        lede="تصفح المقاولين الموثوقين حسب المدينة والتخصص، اطّلع على أعمالهم السابقة وتقييماتهم، وتواصل معهم مباشرة."
+        action={
+          <Link href="/request-quote" className="btn btn-primary">
+            اطلب عروض أسعار
           </Link>
+        }
+      />
+
+      <Container width="wide">
+        <Suspense>
+          <Toolbar
+            count={
+              <div className="flex items-center gap-4">
+                {rated && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-ink-faint">الترتيب:</span>
+                    <SortLink href={qs({ sort: undefined, after: undefined })} active={!byRating}>
+                      الأحدث
+                    </SortLink>
+                    <SortLink href={qs({ sort: "rating", after: undefined })} active={byRating}>
+                      الأعلى تقييماً
+                    </SortLink>
+                  </div>
+                )}
+                {workers.length > 0 && (
+                  <span className="hidden sm:inline">
+                    <span className="font-semibold text-ink-muted tabular-nums">
+                      {workers.length}
+                    </span>{" "}
+                    مقاول
+                  </span>
+                )}
+              </div>
+            }
+          >
+            <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
+            <div className="min-w-0 flex-1 sm:max-w-xl">
+              <ContractorFilters
+                service={service}
+                city={city}
+                sort={byRating ? "rating" : undefined}
+              />
+            </div>
+          </Toolbar>
+        </Suspense>
+
+        <div className="pb-[var(--section-y)] pt-9">
+          {workers.length === 0 ? (
+            <EmptyState
+              icon={
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="8" r="3.6" />
+                  <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+                </svg>
+              }
+              title="لا يوجد مقاولون مطابقون"
+              hint={
+                byRating
+                  ? "الترتيب بالتقييم يعرض من لديهم تقييمات فقط — جرّب «الأحدث»."
+                  : filtered
+                    ? "جرّب مدينة أو تخصصاً آخر، أو انشر طلبك ويصلك من يناسبه."
+                    : "لا توجد نتائج حالياً."
+              }
+              action={
+                <div className="flex flex-wrap justify-center gap-3">
+                  {filtered && (
+                    <Link href="/contractors" className="btn btn-outline">
+                      مسح الفلاتر
+                    </Link>
+                  )}
+                  <Link href="/request-quote" className="btn btn-primary">
+                    انشر طلبك
+                  </Link>
+                </div>
+              }
+            />
+          ) : (
+            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {workers.map((w, i) => (
+                <ContractorCard key={w.phone} worker={w} index={i} />
+              ))}
+            </ul>
+          )}
+
+          {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
         </div>
-      )}
+      </Container>
+
+      <CtaBand
+        eyebrow="بدل ما تدور"
+        title="اشرح مشروعك مرة واحدة"
+        body="يصلك عروض أسعار من مقاولين في مدينتك متخصصين في نوع العمل المطلوب — دون أن تتصل بأحد."
+        primary={{ href: "/request-quote", label: "اطلب عروض أسعار" }}
+        secondary={{ href: "/cost-estimator", label: "احسب التكلفة أولاً" }}
+      />
     </main>
   );
 }
@@ -134,11 +215,12 @@ function SortLink({
   return (
     <Link
       href={href}
+      spinner={false}
       aria-current={active ? "true" : undefined}
-      className={`rounded-pill px-3 py-1.5 transition-colors duration-fast ${
+      className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${
         active
           ? "bg-accent text-white"
-          : "bg-tint text-accent"
+          : "text-ink-muted hover:bg-accent-soft hover:text-accent"
       }`}
     >
       {children}

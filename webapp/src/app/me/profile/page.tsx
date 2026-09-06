@@ -3,6 +3,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { ProfileEditor } from "@/components/me/ProfileEditor";
+import { Empty, MeShell } from "@/components/me/MeShell";
 
 /**
  * Your own profile.
@@ -23,15 +24,16 @@ export default async function ProfilePage() {
 
   if (!snap.exists) {
     return (
-      <main className="mx-auto max-w-2xl px-4 pb-16 pt-10 text-center">
-        <h1 className="text-xl font-bold">لا يوجد حساب على هذا الرقم</h1>
-        <p className="mt-2 text-ink-muted">
-          سجّلت الدخول برقم ليس له حساب بعد.
-        </p>
-        <Link href="/join" className="mt-5 inline-block rounded-card bg-accent px-5 py-2.5 font-semibold text-white">
-          إنشاء حساب
-        </Link>
-      </main>
+      <MeShell title="ملفي">
+        <Empty
+          text="سجّلت الدخول برقم ليس له حساب بعد."
+          cta={
+            <Link href="/join" className="btn btn-primary">
+              إنشاء حساب
+            </Link>
+          }
+        />
+      </MeShell>
     );
   }
 
@@ -41,14 +43,11 @@ export default async function ProfilePage() {
   data.phone = phone;
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-8">
-      <nav aria-label="مسار" className="text-sm text-ink-faint">
-        <Link href="/me" className="hover:text-accent">حسابي</Link>
-        <span className="mx-1.5">/</span>
-        <span className="text-ink-muted">ملفي</span>
-      </nav>
-      <h1 className="mt-2 text-2xl font-bold">ملفي</h1>
+    <MeShell
+      title="ملفي"
+      lede="بياناتك كما تظهر للآخرين على المنصة — الاسم، الصورة، المدينة والتخصصات."
+    >
       <ProfileEditor initial={data} />
-    </main>
+    </MeShell>
   );
 }

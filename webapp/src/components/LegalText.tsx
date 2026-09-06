@@ -7,7 +7,10 @@
  */
 export function LegalText({ text }: { text: string }) {
   return (
-    <div className="mt-6 max-w-[68ch] whitespace-pre-line leading-[1.9] text-ink-muted">
+    // `text-lede` and a 1.9 line height: a legal document is the one thing on
+    // this site somebody actually reads end to end, and the 14px body size the
+    // rest of the product uses is a size for scanning cards, not for prose.
+    <div className="whitespace-pre-line text-lede leading-[1.9] text-ink-muted">
       {text}
     </div>
   );

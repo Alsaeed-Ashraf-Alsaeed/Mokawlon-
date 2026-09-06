@@ -32,31 +32,31 @@ export function RequestCard({
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
         href={`/requests/${requestSlug(request)}`}
-        className="card block h-full p-4 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
+        className="panel lift flex h-full flex-col p-6"
       >
         <div className="flex items-start gap-2">
-          <h3 className="min-w-0 flex-1 font-semibold leading-snug text-ink">
+          <h3 className="min-w-0 flex-1 text-[17px] font-bold leading-snug text-ink">
             {requestTitle(request)}
           </h3>
           {request.isUrgent && (
-            <span className="shrink-0 rounded-pill bg-accent px-2 py-0.5 text-xs font-medium text-white">
+            <span className="shrink-0 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-white">
               عاجل
             </span>
           )}
           {!open && (
-            <span className="shrink-0 rounded-pill bg-black/5 px-2 py-0.5 text-xs text-ink-faint">
+            <span className="shrink-0 rounded-full bg-black/5 px-2.5 py-1 text-xs text-ink-faint">
               {STATUS_LABEL[request.status]}
             </span>
           )}
         </div>
 
         {request.serviceDetails && (
-          <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-ink-muted">
+          <p className="mt-2.5 line-clamp-2 leading-relaxed text-ink-muted">
             {request.serviceDetails}
           </p>
         )}
 
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint">
+        <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 pt-4 text-xs text-ink-faint">
           <span>{locationLabel(request)}</span>
           {posted && <span>· {posted}</span>}
           {budget && <span className="font-medium text-accent">· {budget}</span>}

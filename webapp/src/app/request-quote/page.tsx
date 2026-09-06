@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { Container } from "@/components/layout/Container";
 
 /*
  * There is nothing to revalidate here, which is why there is no `revalidate`
@@ -40,21 +42,96 @@ export default async function RequestQuotePage({
   const { service, city, min, max } = await searchParams;
 
   return (
-    <main className="mx-auto max-w-xl px-4 pb-16 pt-8">
-      <header className="mb-7 text-center">
-        <h1 className="text-2xl font-bold leading-tight">اطلب عروض أسعار</h1>
-        <p className="mx-auto mt-2 max-w-md leading-relaxed text-ink-muted">
-          اشرح مشروعك مرة واحدة، ونوصله إلى مقاولين في مدينتك يعملون في نفس
-          التخصص. أربع خطوات، ودون أي رسوم.
-        </p>
-      </header>
+    <main>
+      {/* A split, not a centred column.
+          The form is four steps long and a centred `max-w-xl` gave a desktop
+          visitor a phone-width column of chips in the middle of a blank page,
+          with the reasons to fill it in nowhere at all. The reassurance rail
+          beside it — free, no middleman, how it works — is what a landing page
+          for a lead form has to carry, and it costs nothing on a phone where it
+          simply stacks underneath. */}
+      <div className="relative isolate overflow-hidden bg-ground">
+        <div aria-hidden="true" className="aurora opacity-60" />
+        <div aria-hidden="true" className="grid-lines absolute inset-0 -z-10 opacity-60" />
 
-      <QuoteRequestForm
-        initialService={service}
-        initialCity={city}
-        budgetMin={budgetParam(min)}
-        budgetMax={budgetParam(max)}
-      />
+        <Container className="relative grid gap-12 pb-[var(--section-y)] pt-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:pt-16">
+          <div className="min-w-0">
+            <p className="eyebrow mb-4">مجاناً ودون وسيط</p>
+            <h1 className="text-balance text-h1 font-extrabold">اطلب عروض أسعار</h1>
+            <p className="mt-4 max-w-xl text-lede text-pretty text-ink-muted">
+              اشرح مشروعك مرة واحدة، ونوصله إلى مقاولين في مدينتك يعملون في نفس
+              التخصص. أربع خطوات، ودون أي رسوم.
+            </p>
+
+            <div className="mt-9">
+              <QuoteRequestForm
+                initialService={service}
+                initialCity={city}
+                budgetMin={budgetParam(min)}
+                budgetMax={budgetParam(max)}
+              />
+            </div>
+          </div>
+
+          <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            <div className="panel p-7">
+              <h2 className="text-h3 font-bold">كيف تصل عروضك؟</h2>
+              <ol className="mt-5 space-y-5">
+                {[
+                  {
+                    t: "تشرح مشروعك",
+                    d: "التخصص، المدينة، والتفاصيل — وصور إن وُجدت.",
+                  },
+                  {
+                    t: "يصل الطلب للمقاولين",
+                    d: "المطابقون لتخصصك ومدينتك يرونه فور نشره.",
+                  },
+                  {
+                    t: "تصلك العروض",
+                    d: "عادةً خلال يوم إلى يومين، وتقارن بينها وتختار.",
+                  },
+                ].map((s, i) => (
+                  <li key={s.t} className="flex gap-4">
+                    <span
+                      aria-hidden="true"
+                      className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-bold text-accent"
+                    >
+                      {i + 1}
+                    </span>
+                    <span>
+                      <span className="block font-bold">{s.t}</span>
+                      <span className="mt-1 block text-sm leading-relaxed text-ink-muted">
+                        {s.d}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
+              <ul className="mt-7 space-y-2.5 border-t border-line/60 pt-6 text-sm">
+                {["مجاني تماماً", "بدون عمولة على الاتفاق", "رقمك لا يُنشر على الموقع"].map(
+                  (t) => (
+                    <li key={t} className="flex items-center gap-2.5 text-ink-muted">
+                      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent">
+                        <path d="m5 12.5 4.5 4.5L19 7" />
+                      </svg>
+                      {t}
+                    </li>
+                  ),
+                )}
+              </ul>
+            </div>
+
+            <p className="mt-5 px-2 text-sm leading-relaxed text-ink-faint">
+              تفضّل تدور بنفسك؟{" "}
+              <Link href="/contractors" spinner={false} className="font-semibold text-accent">
+                تصفح دليل المقاولين
+              </Link>
+              .
+            </p>
+          </aside>
+        </Container>
+      </div>
     </main>
   );
 }

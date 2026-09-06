@@ -3,7 +3,13 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
 import { getContractor } from "@/lib/data/contractors";
-import { Reveal } from "@/components/motion/Reveal";
+import { MeShell } from "@/components/me/MeShell";
+import { MeNavIcon } from "@/components/me/MeNavIcon";
+import {
+  ME_GROUP_LABEL,
+  ME_GROUP_ORDER,
+  ME_SECTIONS,
+} from "@/components/me/sections";
 
 /**
  * The signed-in hub.
@@ -14,22 +20,6 @@ import { Reveal } from "@/components/motion/Reveal";
  * a client-side bounce.
  */
 export const dynamic = "force-dynamic";
-
-const SECTIONS = [
-  { href: "/me/profile", title: "ملفي", body: "بياناتك، تخصصاتك، ومدينتك" },
-  { href: "/me/requests", title: "طلباتي", body: "المشاريع التي نشرتها والعروض عليها" },
-  { href: "/me/offers", title: "عروضي", body: "العروض التي قدّمتها على مشاريع" },
-  { href: "/me/chats", title: "المحادثات", body: "رسائلك مع العملاء والمقاولين" },
-  { href: "/me/goods", title: "إعلاناتي", body: "ما تعرضه في سوق المواد" },
-  { href: "/me/saved", title: "المحفوظات", body: "المقاولون والمشاريع التي حفظتها" },
-  { href: "/me/ads", title: "إعلاناتي الممولة", body: "الإعلانات التي نشرتها وحالتها" },
-  { href: "/me/properties", title: "عقاراتي", body: "إعلاناتك العقارية وحالة مراجعتها" },
-  { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "الصور التي حفظتها لمشروعك" },
-  { href: "/me/verification", title: "توثيق الحساب", body: "أرسل وثائقك للحصول على علامة التوثيق" },
-  { href: "/me/notifications", title: "الإشعارات", body: "كل ما وصلك" },
-  { href: "/me/settings", title: "الإعدادات", body: "الإشعارات وإعدادات عروض الأسعار" },
-  { href: "/me/blocked", title: "الحسابات المحظورة", body: "من حظرتهم، وإلغاء الحظر" },
-];
 
 export default async function MePage() {
   const phone = await currentPhone();
@@ -42,43 +32,70 @@ export default async function MePage() {
   const moderator = isModerator(phone);
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
-      <h1 className="text-2xl font-bold">حسابي</h1>
-      <p className="mt-1 text-sm text-ink-faint" dir="ltr">
+    <MeShell
+      title="لوحة الحساب"
+      lede={
+        me?.name
+          ? `${me.name}${me.location ? ` — ${me.location}` : ""}`
+          : "كل ما يخص حسابك في مكان واحد."
+      }
+      action={
+        <Link href="/me/properties/new" className="btn btn-primary">
+          أضف عقارك
+        </Link>
+      }
+    >
+      <p className="text-sm text-ink-faint" dir="ltr">
         {phone}
       </p>
 
-      {me && (
-        <p className="mt-2 text-ink-muted">
-          {me.name}
-          {me.location ? ` — ${me.location}` : ""}
-        </p>
-      )}
-
-      <ul className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {SECTIONS.map((s, i) => (
-          <li key={s.href}>
-            <Reveal index={i % 6}>
-              <Link
-                href={s.href}
-                className="card block h-full p-4 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <span className="block font-semibold">{s.title}</span>
-                <span className="mt-1 block text-sm text-ink-muted">{s.body}</span>
-              </Link>
-            </Reveal>
-          </li>
+      <div className="mt-8 space-y-10">
+        {ME_GROUP_ORDER.map((group) => (
+          <section key={group}>
+            <h2 className="text-sm font-bold text-ink-faint">
+              {ME_GROUP_LABEL[group]}
+            </h2>
+            <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {ME_SECTIONS.filter((s) => s.group === group).map((s, i) => (
+                <li key={s.href} className="in-view" style={{ animationDelay: `${(i % 6) * 35}ms` }}>
+                  <Link
+                    href={s.href}
+                    spinner={false}
+                    className="panel lift group flex h-full gap-4 p-5"
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent transition-colors duration-medium group-hover:bg-accent group-hover:text-white">
+                      <MeNavIcon icon={s.icon} size={18} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold">{s.title}</span>
+                      <span className="mt-1 block text-sm leading-relaxed text-ink-muted">
+                        {s.body}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
 
       {moderator && (
         <Link
           href="/admin"
-          className="card mt-4 block p-4 text-center font-semibold text-accent transition-shadow duration-fast hover:shadow-md"
+          className="panel lift mt-10 flex items-center justify-between gap-4 p-5"
         >
-          لوحة الإشراف
+          <span>
+            <span className="block font-bold text-accent">لوحة الإشراف</span>
+            <span className="mt-1 block text-sm text-ink-muted">
+              مراجعة الإعلانات والبلاغات وطلبات التوثيق.
+            </span>
+          </span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent">
+            <path d="M15 6l-6 6 6 6" />
+          </svg>
         </Link>
       )}
-    </main>
+    </MeShell>
   );
 }

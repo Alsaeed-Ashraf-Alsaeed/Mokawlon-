@@ -7,6 +7,9 @@ import { getGood } from "@/lib/data/goods";
 import { getContractor } from "@/lib/data/contractors";
 import { numericPrice, parseGoodSlug } from "@/lib/models/good";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { Container } from "@/components/layout/Container";
+import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { CtaBand } from "@/components/layout/CtaBand";
 import { ogImages } from "@/lib/og";
 
 export const revalidate = 3600;
@@ -78,80 +81,122 @@ export default async function GoodPage({ params }: Params) {
   };
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+    <main>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
 
-      <div className="card rise-in overflow-hidden">
-        <Image
-          src={safeImageUrl(good.imagesUrl)}
-          alt={good.name ? `صورة ${good.name}` : "صورة العرض"}
-          width={800}
-          height={600}
-          className="aspect-[4/3] w-full bg-tint object-cover"
-          priority
+      <Container className="pb-[var(--section-y)] pt-7">
+        <Breadcrumbs
+          items={[
+            { label: "الرئيسية", href: "/" },
+            { label: "سوق المواد", href: "/marketplace" },
+            ...(good.location
+              ? [
+                  {
+                    label: good.location,
+                    href: `/marketplace?city=${encodeURIComponent(good.location)}`,
+                  },
+                ]
+              : []),
+            { label: good.name || "عرض" },
+          ]}
         />
-        <div className="p-4">
-          <h1 className="text-xl font-bold">{good.name || "بدون اسم"}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+
+        <div className="mt-7 grid gap-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <Image
+            src={safeImageUrl(good.imagesUrl)}
+            alt={good.name ? `صورة ${good.name}` : "صورة العرض"}
+            width={1200}
+            height={900}
+            className="aspect-[4/3] w-full rounded-panel bg-tint object-cover shadow-lift"
+            priority
+          />
+
+          <div className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            <div className="flex flex-wrap items-center gap-2">
+              {good.wasLargeEquipment && (
+                <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
+                  معدات ثقيلة
+                </span>
+              )}
+              {!good.isAvailable && (
+                <span className="rounded-full bg-black/5 px-3 py-1 text-xs font-semibold text-ink-faint">
+                  غير متاح
+                </span>
+              )}
+              {good.location && (
+                <span className="text-sm text-ink-faint">{good.location}</span>
+              )}
+            </div>
+
+            <h1 className="mt-4 text-balance text-h1 font-extrabold">
+              {good.name || "بدون اسم"}
+            </h1>
+
             {good.price && (
-              <span className={price !== null ? "font-semibold text-accent" : "text-ink-muted"}>
+              <p
+                className={`mt-4 ${
+                  price !== null
+                    ? "text-3xl font-extrabold text-accent"
+                    : "text-lede text-ink-muted"
+                }`}
+              >
                 {good.price}
-              </span>
+              </p>
             )}
-            {good.location && <span className="text-ink-muted">· {good.location}</span>}
-            {good.wasLargeEquipment && (
-              <span className="rounded-pill bg-tint px-2 py-0.5 text-xs text-accent">
-                معدات ثقيلة
-              </span>
+
+            {good.comment && (
+              <div className="mt-7 border-t border-line/60 pt-6">
+                <h2 className="text-h3 font-bold">التفاصيل</h2>
+                <p className="mt-3 whitespace-pre-line leading-relaxed text-ink-muted">
+                  {good.comment}
+                </p>
+              </div>
             )}
-            {!good.isAvailable && (
-              <span className="rounded-pill bg-black/5 px-2 py-0.5 text-xs text-ink-faint">
-                غير متاح
-              </span>
+
+            {good.phone && (
+              <div className="mt-8 space-y-2.5">
+                <a
+                  href={`https://wa.me/${good.phone.replace(/\D/g, "")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary w-full"
+                >
+                  واتساب البائع
+                </a>
+                <a href={`tel:${good.phone}`} className="btn btn-outline w-full">
+                  اتصال بالبائع
+                </a>
+              </div>
             )}
+
+            {seller && (
+              <Link
+                href={`/contractor/${encodeURIComponent(seller.phone)}`}
+                spinner={false}
+                className="link-rule mt-6 inline-flex text-sm font-semibold text-accent"
+              >
+                عرض صفحة {seller.name || "البائع"}
+              </Link>
+            )}
+
+            <p className="mt-8 text-xs leading-relaxed text-ink-faint">
+              العرض من نشر البائع وعلى مسؤوليته. تحقّق من المادة والسعر قبل
+              الدفع، ولا ترسل أي مبلغ قبل المعاينة.
+            </p>
           </div>
         </div>
-      </div>
+      </Container>
 
-      {good.comment && (
-        <section className="card rise-in mt-4 p-4" style={{ "--i": 1 } as React.CSSProperties}>
-          <h2 className="mb-2 font-semibold">التفاصيل</h2>
-          <p className="whitespace-pre-line leading-relaxed text-ink-muted">{good.comment}</p>
-        </section>
-      )}
-
-      {good.phone && (
-        <div className="rise-in mt-4 flex gap-2" style={{ "--i": 2 } as React.CSSProperties}>
-          <a
-            href={`tel:${good.phone}`}
-            className="flex-1 rounded-card bg-accent px-4 py-3 text-center font-semibold text-white transition-opacity duration-fast hover:opacity-90"
-          >
-            اتصال بالبائع
-          </a>
-          <a
-            href={`https://wa.me/${good.phone.replace(/\D/g, "")}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 rounded-card border border-accent px-4 py-3 text-center font-semibold text-accent transition-colors duration-fast hover:bg-tint"
-          >
-            واتساب
-          </a>
-        </div>
-      )}
-
-      {seller && (
-        <p className="mt-4 text-center text-sm">
-          <Link
-            href={`/contractor/${encodeURIComponent(seller.phone)}`}
-            className="text-accent"
-          >
-            عرض صفحة {seller.name || "البائع"}
-          </Link>
-        </p>
-      )}
+      <CtaBand
+        eyebrow="تبيع مواد أو تؤجّر معدات؟"
+        title="اعرضها على من يبحث عنها"
+        body="المقاولون يتصفحون السوق يومياً بحثاً عن مواد ومعدات في مدنهم."
+        primary={{ href: "/join", label: "أنشئ حساباً" }}
+        secondary={{ href: "/marketplace", label: "تصفح السوق" }}
+      />
     </main>
   );
 }

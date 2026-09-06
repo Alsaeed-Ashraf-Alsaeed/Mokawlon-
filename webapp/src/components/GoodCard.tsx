@@ -22,19 +22,21 @@ export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number 
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
         href={`/marketplace/${goodSlug(good)}`}
-        className="card flex h-full gap-3 p-3 transition-shadow duration-fast hover:shadow-md"
+        className="panel lift flex h-full gap-4 p-5"
       >
         <Image
           src={safeImageUrl(good.imagesUrl)}
           alt=""
-          width={72}
-          height={72}
-          className="size-18 shrink-0 rounded-xl bg-tint object-cover"
+          width={96}
+          height={96}
+          className="size-20 shrink-0 rounded-2xl bg-tint object-cover"
         />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-semibold text-ink">{good.name || "بدون اسم"}</h3>
+          <h3 className="truncate text-[17px] font-bold leading-snug text-ink">
+            {good.name || "بدون اسم"}
+          </h3>
           {(good.location || posted) && (
-            <p className="mt-0.5 truncate text-sm text-ink-muted">
+            <p className="mt-1 truncate text-sm text-ink-muted">
               {good.location}
               {good.location && posted && " · "}
               {posted && <span className="text-ink-faint">{posted}</span>}
@@ -42,18 +44,18 @@ export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number 
           )}
           {good.price && (
             <p
-              className={`mt-1 truncate text-sm ${hasFigure ? "font-semibold text-accent" : "text-ink-muted"}`}
+              className={`mt-2 truncate ${hasFigure ? "text-lg font-extrabold text-accent" : "text-sm text-ink-muted"}`}
             >
               {good.price}
             </p>
           )}
           {good.wasLargeEquipment && (
-            <span className="mt-1.5 inline-block rounded-pill bg-tint px-2 py-0.5 text-xs text-accent">
+            <span className="mt-3 inline-block rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
               معدات ثقيلة
             </span>
           )}
           {!good.isAvailable && (
-            <span className="mt-1.5 ms-1.5 inline-block rounded-pill bg-black/5 px-2 py-0.5 text-xs text-ink-faint">
+            <span className="ms-1.5 mt-3 inline-block rounded-full bg-black/5 px-2.5 py-1 text-xs text-ink-faint">
               غير متاح
             </span>
           )}

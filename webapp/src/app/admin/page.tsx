@@ -5,6 +5,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
 import { queueCounts, NotAModerator } from "@/lib/data/moderation";
 import { NotAllowed } from "@/components/admin/AdminShell";
+import { Container } from "@/components/layout/Container";
 
 export const dynamic = "force-dynamic";
 
@@ -37,24 +38,33 @@ export default async function AdminHub() {
   ];
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
-      <h1 className="text-2xl font-bold">لوحة الإشراف</h1>
-      <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {queues.map((q, i) => (
-          <li key={q.href}>
-            <Link
-              href={q.href}
-              className="card rise-in block p-5 text-center transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
-              style={{ "--i": i } as React.CSSProperties}
-            >
-              <span className="block text-3xl font-bold tabular-nums text-accent">
-                {q.count}
-              </span>
-              <span className="mt-1 block text-sm text-ink-muted">{q.title}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <main>
+      <Container className="pb-[var(--section-y)] pt-8">
+        <p className="eyebrow mb-3">للمشرفين</p>
+        <h1 className="border-b border-line/70 pb-6 text-h2 font-extrabold">
+          لوحة الإشراف
+        </h1>
+
+        <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {queues.map((q, i) => (
+            <li key={q.href}>
+              <Link
+                href={q.href}
+                className="panel lift rise-in block p-7"
+                style={{ "--i": i } as React.CSSProperties}
+              >
+                <span className="block text-4xl font-extrabold tabular-nums text-accent">
+                  {q.count}
+                </span>
+                <span className="mt-2 block font-bold">{q.title}</span>
+                <span className="mt-1 block text-sm text-ink-faint">
+                  {q.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Container>
     </main>
   );
 }

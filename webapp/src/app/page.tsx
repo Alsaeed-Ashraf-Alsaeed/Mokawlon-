@@ -13,6 +13,8 @@ import { PropertyGroupIcon } from "@/components/properties/PropertyGroupIcon";
 import { Container } from "@/components/layout/Container";
 import { Section } from "@/components/layout/Section";
 import { CtaBand } from "@/components/layout/CtaBand";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { AppStoreBadges } from "@/components/AppStoreBadges";
 import { CountUp } from "@/components/motion/CountUp";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
 import { PROPERTY_GROUPS } from "@/lib/generated/propertySchema";
@@ -148,29 +150,52 @@ export default async function Home() {
           FEATURED PROPERTIES — the first content section, because the board
           is what the site is for.
       --------------------------------------------------------------- */}
-      {properties.length > 0 && (
-        <Section
-          eyebrow="أحدث الإعلانات"
-          title="عقارات معروضة الآن"
-          subtitle="إعلانات مرخّصة من ملاك ووسطاء، تمت مراجعتها قبل النشر — من الغرفة إلى المجمع التجاري."
-          href="/properties"
-        >
-          <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Rendered whether or not there is anything to render. The old
+          homepage dropped this whole section when the query came back empty,
+          which is defensible for a shelf of somebody else's ads and wrong for
+          the section the site is now organised around: a visitor who arrives
+          before the first listing is approved should be invited to post one,
+          not shown a page with no properties on it at all. */}
+      <Section
+        eyebrow="أحدث الإعلانات"
+        title="عقارات معروضة الآن"
+        subtitle="إعلانات مرخّصة من ملاك ووسطاء، تمت مراجعتها قبل النشر — من الغرفة إلى المجمع التجاري."
+        href={properties.length > 0 ? "/properties" : undefined}
+      >
+        {properties.length > 0 ? (
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {properties.map((p, i) => (
               <PropertyCard key={p.id} property={p} index={i} />
             ))}
           </ul>
+        ) : (
+          <EmptyState
+            icon={
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 21h18" />
+                <path d="M5 21V7l7-4 7 4v14" />
+                <path d="M9 21v-6h6v6" />
+              </svg>
+            }
+            title="لا توجد إعلانات منشورة بعد"
+            hint="كن أول من يعرض عقاره على المنصة — الإعلان مجاني، ويظهر في التطبيق والموقع بعد المراجعة."
+            action={
+              <Link href="/me/properties/new" className="btn btn-primary">
+                أضف أول إعلان
+              </Link>
+            }
+          />
+        )}
 
-          <div className="mt-10 flex flex-wrap gap-2.5">
-            <QuickLink href="/properties?offer=sale">عقارات للبيع</QuickLink>
-            <QuickLink href="/properties?offer=rent">عقارات للإيجار</QuickLink>
-            <QuickLink href="/properties?offer=wanted">مطلوب عقار</QuickLink>
-            <QuickLink href="/me/properties/new" accent>
-              أضف عقارك
-            </QuickLink>
-          </div>
-        </Section>
-      )}
+        <div className="mt-10 flex flex-wrap gap-2.5">
+          <QuickLink href="/properties?offer=sale">عقارات للبيع</QuickLink>
+          <QuickLink href="/properties?offer=rent">عقارات للإيجار</QuickLink>
+          <QuickLink href="/properties?offer=wanted">مطلوب عقار</QuickLink>
+          <QuickLink href="/me/properties/new" accent>
+            أضف عقارك
+          </QuickLink>
+        </div>
+      </Section>
 
       {/* ---------------------------------------------------------------
           BROWSE BY PROPERTY TYPE
@@ -286,7 +311,7 @@ export default async function Home() {
           title="عروض من معلنين على المنصة"
           tight
         >
-          <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {ads.map((a, i) => (
               <AdCard key={a.id} ad={a} index={i} />
             ))}
@@ -305,7 +330,7 @@ export default async function Home() {
           subtitle="اطّلع على الأعمال السابقة والتقييمات، وتواصل مباشرة — دون وسيط ودون رسوم."
           href={showingRated ? "/contractors?sort=rating" : "/contractors"}
         >
-          <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {workers.map((w, i) => (
               <ContractorCard key={w.phone} worker={w} index={i} />
             ))}
@@ -406,6 +431,56 @@ export default async function Home() {
             </li>
           ))}
         </ul>
+      </Section>
+
+      {/* ---------------------------------------------------------------
+          THE APP
+
+          The site and the app are one product — a listing posted on either
+          shows on both — and until now the website never said the app existed.
+          Placed second-to-last on purpose: somebody who has read this far is
+          interested, and "keep this in your pocket" is the right ask at the
+          end of a browse rather than an interruption at the top.
+      --------------------------------------------------------------- */}
+      <Section tone="ground" tight>
+        <div className="panel in-view grid items-center gap-10 overflow-hidden p-8 sm:p-12 lg:grid-cols-[1.25fr_0.75fr]">
+          <div>
+            <p className="eyebrow mb-4">تطبيق مقاولون</p>
+            <h2 className="text-balance text-h2 font-bold">
+              نفس المنصة، في جيبك
+            </h2>
+            <p className="mt-4 max-w-xl text-lede text-pretty text-ink-muted">
+              أضف عقارك وتابع المهتمين، استقبل عروض الأسعار، وراسل المقاولين
+              مباشرة — إعلاناتك ومحادثاتك واحدة في التطبيق والموقع.
+            </p>
+            <AppStoreBadges className="mt-8" />
+          </div>
+
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+            {[
+              { t: "إشعارات فورية", d: "يصلك تنبيه لحظة ما يهتم أحد بإعلانك." },
+              { t: "محادثات داخل المنصة", d: "بدون مشاركة رقمك حتى تختار أنت." },
+              { t: "إدارة إعلاناتك", d: "عدّل، أوقف، أو جدّد الترخيص من جوالك." },
+            ].map((f) => (
+              <li key={f.t} className="flex gap-3.5">
+                <span
+                  aria-hidden="true"
+                  className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m5 12.5 4.5 4.5L19 7" />
+                  </svg>
+                </span>
+                <span>
+                  <span className="block font-bold">{f.t}</span>
+                  <span className="mt-1 block text-sm leading-relaxed text-ink-muted">
+                    {f.d}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </Section>
 
       <CtaBand

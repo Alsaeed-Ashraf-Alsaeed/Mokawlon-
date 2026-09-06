@@ -60,11 +60,15 @@ export function ContractorFilters({
     startTransition(() => router.push(qs ? `/contractors?${qs}` : "/contractors"));
   }
 
+  // No wrapper panel any more. These live inside the board's `Toolbar` now,
+  // which supplies the surface, the border and the sticky behaviour; a second
+  // bordered, tinted box nested inside it read as a control panel floating on
+  // the page rather than as the page's own filter bar.
   const box =
-    "w-full rounded-card border border-line bg-surface px-3 py-2.5 text-sm text-ink transition-colors duration-fast focus:border-accent focus:outline-none disabled:opacity-60";
+    "w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink transition-colors duration-fast hover:border-accent/50 focus:border-accent focus:outline-none disabled:opacity-60";
 
   return (
-    <div className="mt-4 rounded-card border border-line/70 bg-tint/40 p-3">
+    <div className="min-w-0">
       <div className="flex flex-col gap-2 sm:flex-row">
         <label className="flex-1">
           <span className="sr-only">التخصص</span>
@@ -104,18 +108,20 @@ export function ContractorFilters({
         </label>
       </div>
 
-      {(service || city) && (
+      {(service || city || pending) && (
         <div className="mt-2 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => apply({})}
-            disabled={pending}
-            className="text-sm font-semibold text-accent transition-opacity duration-fast hover:opacity-80 disabled:opacity-60"
-          >
-            مسح التصفية
-          </button>
+          {(service || city) && (
+            <button
+              type="button"
+              onClick={() => apply({})}
+              disabled={pending}
+              className="text-[13px] font-semibold text-accent transition-opacity duration-fast hover:opacity-80 disabled:opacity-60"
+            >
+              مسح التصفية
+            </button>
+          )}
           {pending && (
-            <span className="flex items-center gap-1.5 text-sm text-ink-faint">
+            <span className="flex items-center gap-1.5 text-[13px] text-ink-faint">
               <Spinner className="size-3" />
               جارٍ التحديث…
             </span>

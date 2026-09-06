@@ -7,6 +7,11 @@ import { ContractorCard } from "@/components/ContractorCard";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList, faqJsonLd } from "@/lib/seo";
 import { abs } from "@/lib/site";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { Section } from "@/components/layout/Section";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 export const revalidate = 3600;
 
@@ -99,7 +104,7 @@ export default async function CityTradePage({ params }: Params) {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-16 pt-8">
+    <main>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       {workers.length > 0 && (
         <script
@@ -111,95 +116,141 @@ export default async function CityTradePage({ params }: Params) {
       )}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd(faqs)) }} />
 
-      <nav aria-label="مسار" className="text-sm text-ink-faint">
-        <Link href="/contractors" className="hover:text-accent">المقاولون</Link>
-        <span className="mx-1.5">/</span>
-        <Link href={`/contractors/${encodeURIComponent(city)}`} className="hover:text-accent">{city}</Link>
-        <span className="mx-1.5">/</span>
-        <span className="text-ink-muted">{trade}</span>
-      </nav>
+      <PageHero
+        crumbs={[
+          { label: "الرئيسية", href: "/" },
+          { label: "المقاولون", href: "/contractors" },
+          { label: city, href: `/contractors/${encodeURIComponent(city)}` },
+          { label: trade },
+        ]}
+        eyebrow={`${trade} · ${city}`}
+        title={`${trade} في ${city}`}
+        lede={`قارن التقييمات والأعمال السابقة والأسعار بين المقاولين المتخصصين في ${trade} داخل ${city}، واطلب عرض سعر مجاناً.`}
+        meta={
+          <span className="inline-flex items-center gap-2 rounded-full bg-card px-3.5 py-1.5 font-semibold text-accent shadow-soft">
+            <span className="tabular-nums">{info.count.toLocaleString("en-US")}</span>
+            مقاول متخصص
+          </span>
+        }
+        action={
+          <Link
+            href={`/request-quote?service=${encodeURIComponent(trade)}&city=${encodeURIComponent(city)}`}
+            className="btn btn-primary"
+          >
+            اطلب عروض أسعار
+          </Link>
+        }
+      />
 
-      <h1 className="mt-2 text-2xl font-bold">
-        {trade} في {city}
-      </h1>
-      <p className="mt-2 text-ink-muted">
-        {info.count.toLocaleString("en-US")} مقاول متخصص في {trade} داخل {city}.
-      </p>
+      <Container width="wide" className="pb-[var(--section-y-tight)] pt-11">
+        {workers.length === 0 ? (
+          <EmptyState
+            title="لا توجد نتائج حالياً"
+            hint={`لا يوجد مقاولون معروضون في ${trade} داخل ${city} الآن — انشر طلبك ويصلك من يناسبه.`}
+            action={
+              <Link
+                href={`/request-quote?service=${encodeURIComponent(trade)}&city=${encodeURIComponent(city)}`}
+                className="btn btn-primary"
+              >
+                انشر طلبك
+              </Link>
+            }
+          />
+        ) : (
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {workers.map((w, i) => (
+              <ContractorCard key={w.phone} worker={w} index={i} />
+            ))}
+          </ul>
+        )}
+      </Container>
 
-      {workers.length === 0 ? (
-        <p className="mt-10 text-center text-ink-faint">لا توجد نتائج حالياً</p>
-      ) : (
-        <ul className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {workers.map((w, i) => (
-            <ContractorCard key={w.phone} worker={w} index={i} />
-          ))}
-        </ul>
-      )}
-
-      <section className="mt-10">
-        <h2 className="text-lg font-bold">أسئلة شائعة</h2>
-        <dl className="mt-3 flex flex-col gap-4">
+      <Section tone="ground" eyebrow="قبل ما تختار" title="أسئلة شائعة" tight width="prose">
+        <dl className="divide-y divide-line/70 border-y border-line/70">
           {faqs.map((f) => (
-            <div key={f.q} className="rounded-card border border-line/70 p-4">
-              <dt className="font-semibold">{f.q}</dt>
-              <dd className="mt-1.5 text-sm leading-relaxed text-ink-muted">{f.a}</dd>
+            <div key={f.q} className="py-6">
+              <dt className="text-[17px] font-bold">{f.q}</dt>
+              <dd className="mt-2.5 leading-relaxed text-ink-muted">{f.a}</dd>
             </div>
           ))}
         </dl>
-      </section>
+      </Section>
 
-      {otherCities.length > 0 && (
-        <section className="mt-10">
-          <h2 className="text-lg font-bold">{trade} في مدن أخرى</h2>
-          <ul className="mt-3 flex flex-wrap gap-2 text-sm">
-            {otherCities.map((x) => (
-              <li key={x.city}>
-                <Link
-                  href={`/contractors/${encodeURIComponent(x.city)}/${encodeURIComponent(trade)}`}
-                  className="inline-flex items-center gap-1.5 rounded-pill bg-tint px-3 py-1.5 text-accent"
-                >
-                  {x.city}
-                  <span className="text-xs text-accent/70 tabular-nums">{x.count}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {(otherCities.length > 0 || otherTrades.length > 0) && (
+        <Section eyebrow="روابط ذات صلة" title="تصفح أوسع" tight>
+          <div className="grid gap-10 md:grid-cols-2">
+            {otherCities.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold text-ink-faint">{trade} في مدن أخرى</h3>
+                <ul className="mt-4 flex flex-wrap gap-2">
+                  {otherCities.map((x) => (
+                    <li key={x.city}>
+                      <Link
+                        href={`/contractors/${encodeURIComponent(x.city)}/${encodeURIComponent(trade)}`}
+                        spinner={false}
+                        className="lift inline-flex items-center gap-2 rounded-full border border-card-edge bg-card px-3.5 py-2 text-sm shadow-soft"
+                      >
+                        {x.city}
+                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-bold tabular-nums text-accent">
+                          {x.count}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {otherTrades.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold text-ink-faint">تخصصات أخرى في {city}</h3>
+                <ul className="mt-4 flex flex-wrap gap-2">
+                  {otherTrades.map((x) => (
+                    <li key={x.trade}>
+                      <Link
+                        href={`/contractors/${encodeURIComponent(city)}/${encodeURIComponent(x.trade)}`}
+                        spinner={false}
+                        className="lift inline-flex items-center gap-2 rounded-full border border-card-edge bg-card px-3.5 py-2 text-sm shadow-soft"
+                      >
+                        {x.trade}
+                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-bold tabular-nums text-accent">
+                          {x.count}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-10 flex flex-wrap gap-3 border-t border-line/70 pt-8">
+            <Link
+              href={`/contractors/${encodeURIComponent(city)}`}
+              className="btn btn-outline"
+            >
+              كل المقاولين في {city}
+            </Link>
+            <Link
+              href={`/contractors?service=${encodeURIComponent(trade)}`}
+              className="btn btn-outline"
+            >
+              {trade} في كل المدن
+            </Link>
+          </div>
+        </Section>
       )}
 
-      {otherTrades.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-lg font-bold">تخصصات أخرى في {city}</h2>
-          <ul className="mt-3 flex flex-wrap gap-2 text-sm">
-            {otherTrades.map((x) => (
-              <li key={x.trade}>
-                <Link
-                  href={`/contractors/${encodeURIComponent(city)}/${encodeURIComponent(x.trade)}`}
-                  className="inline-flex items-center gap-1.5 rounded-pill bg-tint px-3 py-1.5 text-accent"
-                >
-                  {x.trade}
-                  <span className="text-xs text-accent/70 tabular-nums">{x.count}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <div className="mt-8 flex flex-wrap gap-2 text-sm">
-        <Link
-          href={`/contractors/${encodeURIComponent(city)}`}
-          className="rounded-pill bg-tint px-3 py-1.5 text-accent"
-        >
-          كل المقاولين في {city}
-        </Link>
-        <Link
-          href={`/contractors?service=${encodeURIComponent(trade)}`}
-          className="rounded-pill bg-tint px-3 py-1.5 text-accent"
-        >
-          {trade} في كل المدن
-        </Link>
-      </div>
+      <CtaBand
+        eyebrow={`${trade} · ${city}`}
+        title="خلّ المقاولين يجونك"
+        body={`اشرح مشروعك مرة واحدة، ويصلك عروض أسعار من ${trade} في ${city} دون أن تتصل بأحد.`}
+        primary={{
+          href: `/request-quote?service=${encodeURIComponent(trade)}&city=${encodeURIComponent(city)}`,
+          label: "اطلب عروض أسعار",
+        }}
+        secondary={{ href: "/cost-estimator", label: "احسب التكلفة أولاً" }}
+      />
     </main>
   );
 }

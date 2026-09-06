@@ -1,10 +1,16 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { listGoodsCached } from "@/lib/data/goods";
 import { GoodCard } from "@/components/GoodCard";
 import { PLACES } from "@/lib/cities";
 import { FilterSelect } from "@/components/FilterSelect";
-import { Suspense } from "react";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { Toolbar } from "@/components/layout/Toolbar";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { LoadMore } from "@/components/layout/LoadMore";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 /**
  * The materials marketplace — the page that links every listing together.
@@ -46,50 +52,79 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
   };
 
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-16 pt-6">
-      <h1 className="text-xl font-bold">سوق المواد والمعدات</h1>
+    <main>
+      <PageHero
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "سوق المواد" }]}
+        eyebrow="السوق"
+        title="مواد بناء ومعدات، من موردين في مدينتك"
+        lede="حديد وبلوك وخرسانة وسقالات ومعدات ثقيلة — معروضة للبيع والإيجار بأسعار أصحابها وأرقامهم مباشرة، دون وسيط."
+      />
 
-      <Suspense>
-        <div className="mt-4 max-w-xs">
-          <FilterSelect
-            param="city"
-            options={PLACES}
-            allLabel="كل المدن"
-            label="المدينة"
-            basePath="/marketplace"
-          />
-        </div>
-      </Suspense>
-
-      <nav className="mt-3 flex gap-2 text-sm" aria-label="تصفية">
-        <Filter href={qs({ heavy: undefined, after: undefined })} active={!largeEquipment}>
-          الكل
-        </Filter>
-        <Filter href={qs({ heavy: "1", after: undefined })} active={largeEquipment === true}>
-          معدات ثقيلة
-        </Filter>
-      </nav>
-
-      {goods.length === 0 ? (
-        <p className="mt-10 text-center text-ink-faint">لا توجد عروض مطابقة</p>
-      ) : (
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {goods.map((g, i) => (
-            <GoodCard key={`${g.sellerPhone}:${g.date}`} good={g} index={i} />
-          ))}
-        </ul>
-      )}
-
-      {nextCursor && (
-        <div className="mt-6 text-center">
-          <Link
-            href={qs({ after: nextCursor })}
-            className="inline-block rounded-card border border-accent px-6 py-2.5 font-semibold text-accent"
+      <Container width="wide">
+        <Suspense>
+          <Toolbar
+            count={
+              <div className="flex items-center gap-1.5">
+                <Filter href={qs({ heavy: undefined, after: undefined })} active={!largeEquipment}>
+                  الكل
+                </Filter>
+                <Filter href={qs({ heavy: "1", after: undefined })} active={largeEquipment === true}>
+                  معدات ثقيلة
+                </Filter>
+              </div>
+            }
           >
-            عرض المزيد
-          </Link>
+            <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
+            <div className="min-w-0 flex-1 sm:max-w-xs">
+              <FilterSelect
+                param="city"
+                options={PLACES}
+                allLabel="كل المدن"
+                label="المدينة"
+                basePath="/marketplace"
+              />
+            </div>
+          </Toolbar>
+        </Suspense>
+
+        <div className="pb-[var(--section-y)] pt-9">
+          {goods.length === 0 ? (
+            <EmptyState
+              icon={
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M2.5 7.5h11v9h-11z" />
+                  <path d="M13.5 10.5h4l3 3v3h-7z" />
+                  <circle cx="6.5" cy="18.5" r="1.8" />
+                  <circle cx="17" cy="18.5" r="1.8" />
+                </svg>
+              }
+              title="لا توجد عروض مطابقة"
+              hint="جرّب مدينة أخرى، أو اعرض كل الأصناف بدل المعدات الثقيلة وحدها."
+              action={
+                <Link href="/marketplace" className="btn btn-outline">
+                  عرض كل السوق
+                </Link>
+              }
+            />
+          ) : (
+            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {goods.map((g, i) => (
+                <GoodCard key={`${g.sellerPhone}:${g.date}`} good={g} index={i} />
+              ))}
+            </ul>
+          )}
+
+          {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
         </div>
-      )}
+      </Container>
+
+      <CtaBand
+        eyebrow="عندك مواد أو معدات؟"
+        title="اعرضها على من يبحث عنها"
+        body="الموردون والمقاولون يتصفحون السوق يومياً بحثاً عن مواد ومعدات في مدنهم."
+        primary={{ href: "/join", label: "أنشئ حساباً" }}
+        secondary={{ href: "/contractors", label: "تصفح المقاولين" }}
+      />
     </main>
   );
 }
@@ -98,9 +133,10 @@ function Filter({ href, active, children }: { href: string; active: boolean; chi
   return (
     <Link
       href={href}
+      spinner={false}
       aria-current={active ? "true" : undefined}
-      className={`rounded-pill px-3 py-1.5 transition-colors duration-fast ${
-        active ? "bg-accent text-white" : "bg-tint text-accent"
+      className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${
+        active ? "bg-accent text-white" : "text-ink-muted hover:bg-accent-soft hover:text-accent"
       }`}
     >
       {children}

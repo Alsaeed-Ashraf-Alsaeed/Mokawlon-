@@ -7,6 +7,9 @@ import { galleryPhotos, contractorPhotos } from "@/lib/data/ideas";
 import { cachedListing } from "@/lib/data/cached";
 import { photoUrlFromId, type IdeaPhoto } from "@/lib/models/idea";
 import { IdeaTile } from "@/components/IdeaTile";
+import { Container } from "@/components/layout/Container";
+import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { Section } from "@/components/layout/Section";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
@@ -76,73 +79,111 @@ export default async function IdeaPhotoPage({ params }: Params) {
   };
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
+    <main>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }} />
 
-      <nav aria-label="مسار" className="text-sm text-ink-faint">
-        <Link href="/ideas" className="hover:text-accent">أفكار</Link>
-      </nav>
-
-      <Image
-        src={safeImageUrl(photo.imageUrl)}
-        alt={photo.title || "صورة عمل"}
-        width={1000}
-        height={750}
-        className="mt-3 w-full rounded-card bg-tint object-cover"
-        priority
-      />
-
-      {photo.title && <h1 className="mt-4 text-xl font-bold">{photo.title}</h1>}
-      {photo.note && (
-        <p className="mt-2 whitespace-pre-line leading-relaxed text-ink-muted">{photo.note}</p>
-      )}
-
-      <Link
-        href={`/contractor/${encodeURIComponent(photo.contractorPhone)}`}
-        className="card mt-5 flex items-center gap-3 p-3 transition-shadow duration-fast hover:shadow-md"
-      >
-        <Image
-          src={safeImageUrl(photo.contractorImageUrl)}
-          alt=""
-          width={48}
-          height={48}
-          className="size-12 shrink-0 rounded-xl bg-tint object-cover"
+      <Container className="pt-7">
+        <Breadcrumbs
+          items={[
+            { label: "الرئيسية", href: "/" },
+            { label: "أفكار وأعمال", href: "/ideas" },
+            { label: photo.title || photo.contractorName || "صورة عمل" },
+          ]}
         />
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 truncate font-semibold">
-            {photo.contractorName || photo.contractorPhone}
-            {photo.contractorVerified && <VerifiedBadge />}
-          </p>
-          {photo.contractorLocation && (
-            <p className="truncate text-sm text-ink-muted">{photo.contractorLocation}</p>
-          )}
-        </div>
-      </Link>
 
-      {photo.trades.length > 0 && (
-        <ul className="mt-4 flex flex-wrap gap-2">
-          {photo.trades.map((t) => (
-            <li key={t}>
-              <Link
-                href={`/trades/${encodeURIComponent(t)}`}
-                className="inline-block rounded-pill bg-tint px-3 py-1 text-sm text-accent"
-              >
-                {t}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+        {/* The photograph is the page. It leads at the full measure, and
+            everything about it — who made it, in which trade, where — sits
+            beside it on a wide viewport rather than stacked underneath, which
+            is where the phone had to put it. */}
+        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+          <Image
+            src={safeImageUrl(photo.imageUrl)}
+            alt={photo.title || "صورة عمل"}
+            width={1400}
+            height={1050}
+            className="w-full rounded-panel bg-tint object-cover shadow-lift"
+            priority
+          />
+
+          <div className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            {photo.title && (
+              <h1 className="text-balance text-h2 font-extrabold">{photo.title}</h1>
+            )}
+            {photo.note && (
+              <p className="mt-4 whitespace-pre-line leading-relaxed text-ink-muted">
+                {photo.note}
+              </p>
+            )}
+
+            <Link
+              href={`/contractor/${encodeURIComponent(photo.contractorPhone)}`}
+              spinner={false}
+              className="panel lift mt-7 flex items-center gap-4 p-4"
+            >
+              <Image
+                src={safeImageUrl(photo.contractorImageUrl)}
+                alt=""
+                width={64}
+                height={64}
+                className="size-14 shrink-0 rounded-2xl bg-tint object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-ink-faint">نفّذها</p>
+                <p className="mt-0.5 flex items-center gap-1.5 truncate font-bold">
+                  {photo.contractorName || photo.contractorPhone}
+                  {photo.contractorVerified && <VerifiedBadge />}
+                </p>
+                {photo.contractorLocation && (
+                  <p className="truncate text-sm text-ink-muted">
+                    {photo.contractorLocation}
+                  </p>
+                )}
+              </div>
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </Link>
+
+            {photo.trades.length > 0 && (
+              <ul className="mt-5 flex flex-wrap gap-2">
+                {photo.trades.map((t) => (
+                  <li key={t}>
+                    <Link
+                      href={`/trades/${encodeURIComponent(t)}`}
+                      spinner={false}
+                      className="lift inline-block rounded-full border border-card-edge bg-card px-3.5 py-1.5 text-sm font-medium text-accent shadow-soft"
+                    >
+                      {t}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <Link
+              href={`/request-quote${photo.trades[0] ? `?service=${encodeURIComponent(photo.trades[0])}` : ""}`}
+              className="btn btn-primary mt-7 w-full"
+            >
+              اطلب عملاً مشابهاً
+            </Link>
+          </div>
+        </div>
+      </Container>
 
       {more.length > 0 && (
-        <section className="mt-10">
-          <h2 className="text-lg font-bold">أعمال أخرى لنفس المقاول</h2>
-          <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Section
+          tone="ground"
+          eyebrow="من نفس المقاول"
+          title="أعمال أخرى"
+          href={`/contractor/${encodeURIComponent(photo.contractorPhone)}`}
+          hrefLabel="زيارة الملف"
+        >
+          <ul className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
             {more.map((p, i) => (
               <IdeaTile key={p.id} photo={p} index={i} />
             ))}
           </ul>
-        </section>
+        </Section>
       )}
     </main>
   );

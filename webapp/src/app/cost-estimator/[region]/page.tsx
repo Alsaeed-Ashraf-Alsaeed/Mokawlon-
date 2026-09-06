@@ -15,6 +15,9 @@ import {
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { faqJsonLd } from "@/lib/seo";
 import { abs } from "@/lib/site";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 /**
  * "How much does building cost in {city}" — the most-searched question in this
@@ -128,98 +131,125 @@ export default async function RegionCostPage({ params }: Params) {
   const city = DIRECTORY_CITY[region];
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
+    <main>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd(faqs)) }} />
 
-      <nav aria-label="مسار" className="text-sm text-ink-faint">
-        <Link href="/cost-estimator" className="hover:text-accent">حاسبة التكلفة</Link>
-        <span className="mx-1.5">/</span>
-        <span className="text-ink-muted">{label}</span>
-      </nav>
-
-      <h1 className="mt-2 text-2xl font-bold">
-        تكلفة البناء في {label} {year}
-      </h1>
-      <p className="mt-3 leading-relaxed text-ink-muted">
-        نطاقات استرشادية لسعر متر البناء في {label}، من العظم حتى تسليم المفتاح.
-        الأرقام ليست عروض أسعار — التكلفة الفعلية تتغير مع المواصفات والموقع
-        والموسم.
-      </p>
-
-      <div className="mt-6 overflow-x-auto">
-        <table className="w-full min-w-[28rem] border-collapse text-sm">
-          <caption className="sr-only">أسعار متر البناء في {label}</caption>
-          <thead>
-            <tr className="border-b border-line text-start text-ink-faint">
-              <th scope="col" className="py-2.5 pe-3 text-start font-medium">المرحلة</th>
-              <th scope="col" className="py-2.5 pe-3 text-start font-medium">من (ريال/م²)</th>
-              <th scope="col" className="py-2.5 text-start font-medium">إلى (ريال/م²)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {STAGE_ORDER.map((stage) => {
-              const band = perMetre(stage);
-              return (
-                <tr key={stage} className="border-b border-line/60">
-                  <th scope="row" className="py-3 pe-3 text-start font-medium">
-                    {STAGE_LABEL[stage]}
-                    <span className="block text-xs font-normal text-ink-faint">
-                      {STAGE_DESCRIPTION[stage]}
-                    </span>
-                  </th>
-                  <td className="py-3 pe-3 tabular-nums">{formatSar(band.low)}</td>
-                  <td className="py-3 tabular-nums text-accent">{formatSar(band.high)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="card mt-8 bg-tint/40 p-5">
-        <h2 className="font-bold">احسب مشروعك بالتحديد</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-          نفس هذه النطاقات، مطبقة على مساحتك وعدد أدوارك ومستوى التشطيب الذي
-          تريده.
-        </p>
-        <Link
-          href="/cost-estimator"
-          className="mt-4 inline-block rounded-card bg-accent px-5 py-2.5 font-semibold text-white transition-opacity duration-fast hover:opacity-90"
-        >
-          افتح الحاسبة
-        </Link>
-      </div>
-
-      <section className="mt-10">
-        <h2 className="text-lg font-bold">أسئلة شائعة</h2>
-        <dl className="mt-3 flex flex-col gap-4">
-          {faqs.map((f) => (
-            <div key={f.q} className="rounded-card border border-line/70 p-4">
-              <dt className="font-semibold">{f.q}</dt>
-              <dd className="mt-1.5 text-sm leading-relaxed text-ink-muted">{f.a}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <div className="mt-10 flex flex-wrap gap-2 text-sm">
-        <Link
-          href={`/contractors/${encodeURIComponent(city)}`}
-          className="rounded-pill bg-tint px-3 py-1.5 text-accent"
-        >
-          مقاولون في {city}
-        </Link>
-        {REGIONS.filter((r) => r !== region).map((r) => (
-          <Link
-            key={r}
-            href={`/cost-estimator/${r}`}
-            className="rounded-pill bg-tint px-3 py-1.5 text-accent"
-          >
-            تكلفة البناء في {REGION_LABEL[r]}
+      <PageHero
+        crumbs={[
+          { label: "الرئيسية", href: "/" },
+          { label: "حاسبة التكلفة", href: "/cost-estimator" },
+          { label },
+        ]}
+        eyebrow={`${label} · ${year}`}
+        title={`تكلفة البناء في ${label}`}
+        lede={`نطاقات استرشادية لسعر متر البناء في ${label}، من العظم حتى تسليم المفتاح. الأرقام ليست عروض أسعار — التكلفة الفعلية تتغير مع المواصفات والموقع والموسم.`}
+        action={
+          <Link href="/cost-estimator" className="btn btn-primary">
+            افتح الحاسبة
           </Link>
-        ))}
-      </div>
+        }
+      />
+
+      <Container className="pb-[var(--section-y-tight)] pt-11">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0">
+            <h2 className="text-h2 font-bold">أسعار المتر حسب المرحلة</h2>
+            <div className="mt-5 overflow-x-auto">
+              <table className="w-full min-w-[30rem] border-collapse">
+                <caption className="sr-only">أسعار متر البناء في {label}</caption>
+                <thead>
+                  <tr className="border-b-2 border-line text-sm text-ink-muted">
+                    <th scope="col" className="py-3 pe-3 text-start font-bold">المرحلة</th>
+                    <th scope="col" className="py-3 pe-3 text-start font-bold">من (ريال/م²)</th>
+                    <th scope="col" className="py-3 text-start font-bold">إلى (ريال/م²)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {STAGE_ORDER.map((stage) => {
+                    const band = perMetre(stage);
+                    return (
+                      <tr key={stage} className="border-b border-line/60">
+                        <th scope="row" className="py-4 pe-3 text-start font-bold">
+                          {STAGE_LABEL[stage]}
+                          <span className="mt-1 block text-xs font-normal leading-relaxed text-ink-faint">
+                            {STAGE_DESCRIPTION[stage]}
+                          </span>
+                        </th>
+                        <td className="py-4 pe-3 font-semibold tabular-nums">
+                          {formatSar(band.low)}
+                        </td>
+                        <td className="py-4 font-bold tabular-nums text-accent">
+                          {formatSar(band.high)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <section className="in-view mt-14">
+              <h2 className="text-h2 font-bold">أسئلة شائعة</h2>
+              <dl className="mt-5 divide-y divide-line/70 border-y border-line/70">
+                {faqs.map((f) => (
+                  <div key={f.q} className="py-6">
+                    <dt className="text-[17px] font-bold">{f.q}</dt>
+                    <dd className="mt-2.5 leading-relaxed text-ink-muted">{f.a}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          </div>
+
+          <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            <div className="panel p-6">
+              <h2 className="text-h3 font-bold">احسب مشروعك بالتحديد</h2>
+              <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+                نفس هذه النطاقات، مطبقة على مساحتك وعدد أدوارك ومستوى التشطيب
+                الذي تريده.
+              </p>
+              <Link href="/cost-estimator" className="btn btn-primary mt-6 w-full">
+                افتح الحاسبة
+              </Link>
+              <Link
+                href={`/contractors/${encodeURIComponent(city)}`}
+                className="btn btn-outline mt-2.5 w-full"
+              >
+                مقاولون في {city}
+              </Link>
+            </div>
+
+            <div className="panel mt-5 p-6">
+              <h3 className="text-sm font-bold text-ink-faint">مدن أخرى</h3>
+              <ul className="mt-4 space-y-2">
+                {REGIONS.filter((r) => r !== region).map((r) => (
+                  <li key={r}>
+                    <Link
+                      href={`/cost-estimator/${r}`}
+                      spinner={false}
+                      className="link-rule text-sm font-medium text-accent"
+                    >
+                      تكلفة البناء في {REGION_LABEL[r]}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </aside>
+        </div>
+      </Container>
+
+      <CtaBand
+        eyebrow={label}
+        title={`ابدأ مشروعك في ${label}`}
+        body="اشرح مشروعك مرة واحدة، ويصلك عروض أسعار حقيقية من مقاولين في مدينتك بدل التقديرات."
+        primary={{ href: "/request-quote", label: "اطلب عروض أسعار" }}
+        secondary={{
+          href: `/contractors/${encodeURIComponent(city)}`,
+          label: `مقاولون في ${city}`,
+        }}
+      />
     </main>
   );
 }

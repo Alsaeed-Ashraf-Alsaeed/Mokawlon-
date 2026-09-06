@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { AppStoreBadges } from "@/components/AppStoreBadges";
 
 /// The page App Store Connect's "Support URL" points at.
 ///
@@ -22,91 +25,174 @@ export const metadata: Metadata = {
 const SUPPORT_PHONE = "+966559020008";
 const SUPPORT_PHONE_DISPLAY = "‎+966 55 902 0008";
 
+/** One support topic. A card with an icon plate, not a bordered rectangle:
+ *  this page is what App Store Connect's "Support URL" points at, and a
+ *  reviewer landing on a column of grey boxes learns nothing about whether the
+ *  support is real. */
 function Row({
   title,
+  icon,
   children,
 }: {
   title: string;
+  icon: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-neutral-200 p-4">
-      <h2 className="text-base font-bold text-neutral-900">{title}</h2>
-      <div className="mt-2 text-sm leading-7 text-neutral-700">{children}</div>
+    <section className="panel lift in-view p-7">
+      <span
+        aria-hidden="true"
+        className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent"
+      >
+        {icon}
+      </span>
+      <h2 className="mt-5 text-h3 font-bold">{title}</h2>
+      <div className="mt-3 leading-relaxed text-ink-muted">{children}</div>
     </section>
   );
 }
 
 export default function SupportPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-16 pt-8" dir="rtl">
-      <h1 className="text-2xl font-bold">الدعم والمساعدة</h1>
-      <p className="mt-2 text-sm leading-7 text-neutral-600">
-        فريق مقاولون متاح للرد على استفساراتك وشكاواك. نرد عادةً خلال يوم عمل
-        واحد، والبلاغات عن المحتوى تُراجَع خلال 24 ساعة.
-      </p>
+    <main>
+      <PageHero
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "الدعم" }]}
+        eyebrow="نحن هنا"
+        title="الدعم والمساعدة"
+        lede="فريق مقاولون متاح للرد على استفساراتك وشكاواك. نرد عادةً خلال يوم عمل واحد، والبلاغات عن المحتوى تُراجَع خلال 24 ساعة."
+        action={
+          <a
+            href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
+            rel="noreferrer"
+            className="btn btn-primary"
+          >
+            راسلنا على واتساب
+          </a>
+        }
+      />
 
-      <div className="mt-6 grid gap-4">
-        <Row title="التواصل المباشر">
-          <p>
-            الهاتف وواتساب:{" "}
-            <a className="font-bold underline" href={`tel:${SUPPORT_PHONE}`}>
+      <Container className="pb-[var(--section-y)] pt-11">
+        {/* The contact block leads, on the dark ground, because it is the only
+            thing on this page somebody in trouble is looking for. */}
+        <div className="panel band-deep grid gap-8 p-8 sm:p-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+          <div>
+            <p className="eyebrow mb-3 text-tint">التواصل المباشر</p>
+            <a
+              href={`tel:${SUPPORT_PHONE}`}
+              dir="ltr"
+              className="block text-h2 font-extrabold text-white transition-colors hover:text-tint"
+            >
               {SUPPORT_PHONE_DISPLAY}
             </a>
-          </p>
-          <p className="mt-1">
+            <p className="mt-3 text-white/60">
+              هاتف وواتساب · الأحد إلى الخميس، 9 صباحاً – 6 مساءً بتوقيت
+              السعودية.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 lg:justify-end">
             <a
-              className="underline"
               href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
               rel="noreferrer"
+              className="btn bg-white text-accent-strong hover:bg-tint"
             >
-              مراسلتنا على واتساب
+              واتساب
             </a>
-          </p>
-          <p className="mt-1 text-neutral-500">
-            أوقات العمل: الأحد إلى الخميس، 9 صباحاً – 6 مساءً بتوقيت السعودية.
-          </p>
-        </Row>
+            <a
+              href={`tel:${SUPPORT_PHONE}`}
+              className="btn border border-white/25 text-white hover:border-white/60 hover:bg-white/10"
+            >
+              اتصال
+            </a>
+          </div>
+        </div>
 
-        <Row title="الإبلاغ عن محتوى أو حساب">
-          <p>
-            داخل التطبيق، اضغط زر (⋮) أعلى أي ملف مقاول أو محادثة أو إعلان أو
-            طلب مشروع أو صورة في معرض الأفكار، ثم اختر «الإبلاغ عن…». تُراجَع
-            البلاغات خلال 24 ساعة، ويُحذف المحتوى المخالف ويُوقف الحساب
-            المسؤول عنه. يمكنك أيضاً حظر أي حساب من القائمة نفسها.
-          </p>
-        </Row>
+        <div className="mt-8 grid gap-6 md:grid-cols-2">
+          <Row
+            title="الإبلاغ عن محتوى أو حساب"
+            icon={
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 8.5v5" />
+                <path d="M12 17h.01" />
+                <path d="M10.3 3.9 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+              </svg>
+            }
+          >
+            <p>
+              داخل التطبيق، اضغط زر (⋮) أعلى أي ملف مقاول أو محادثة أو إعلان أو
+              طلب مشروع أو صورة في معرض الأفكار، ثم اختر «الإبلاغ عن…».
+              تُراجَع البلاغات خلال 24 ساعة، ويُحذف المحتوى المخالف ويُوقف
+              الحساب المسؤول عنه. يمكنك أيضاً حظر أي حساب من القائمة نفسها.
+            </p>
+          </Row>
 
-        <Row title="حذف الحساب">
-          <p>
-            من التطبيق: حسابي ← «حذف الحساب» ← تأكيد. يُحذف الحساب وجميع بياناته
-            نهائياً دون الحاجة إلى مراسلتنا. إن تعذّر ذلك، اتصل بنا على الرقم
-            أعلاه.
-          </p>
-        </Row>
+          <Row
+            title="حذف الحساب"
+            icon={
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 7h16" />
+                <path d="M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7" />
+                <path d="M6.5 7l.9 12.1A2 2 0 0 0 9.4 21h5.2a2 2 0 0 0 2-1.9L17.5 7" />
+              </svg>
+            }
+          >
+            <p>
+              من التطبيق: حسابي ← «حذف الحساب» ← تأكيد. يُحذف الحساب وجميع
+              بياناته نهائياً دون الحاجة إلى مراسلتنا. إن تعذّر ذلك، اتصل بنا
+              على الرقم أعلاه.
+            </p>
+          </Row>
 
-        <Row title="مشكلة في تسجيل الدخول">
-          <p>
-            يصل رمز التحقق عبر واتساب افتراضياً. إن لم يكن لديك واتساب، اضغط
-            «أو عبر رسالة نصية» أسفل الاختيار ليصلك الرمز في رسالة نصية عادية.
-            الرمز صالح لفترة قصيرة — إن انتهت صلاحيته اضغط «إعادة إرسال الرمز».
-          </p>
-        </Row>
+          <Row
+            title="مشكلة في تسجيل الدخول"
+            icon={
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="4" y="10" width="16" height="11" rx="2.5" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+              </svg>
+            }
+          >
+            <p>
+              يصل رمز التحقق عبر واتساب افتراضياً. إن لم يكن لديك واتساب، اضغط
+              «أو عبر رسالة نصية» أسفل الاختيار ليصلك الرمز في رسالة نصية
+              عادية. الرمز صالح لفترة قصيرة — إن انتهت صلاحيته اضغط «إعادة
+              إرسال الرمز».
+            </p>
+          </Row>
 
-        <Row title="روابط">
-          <p className="flex flex-wrap gap-4">
-            <Link className="underline" href="/privacy">
-              سياسة الخصوصية
-            </Link>
-            <Link className="underline" href="/terms">
-              الشروط والأحكام
-            </Link>
-            <Link className="underline" href="/">
-              الصفحة الرئيسية
-            </Link>
-          </p>
-        </Row>
-      </div>
+          <Row
+            title="مستندات ومساعدة"
+            icon={
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M7 3.5h7l4.5 4.5v12.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V5a1.5 1.5 0 0 1 1.5-1.5z" />
+                <path d="M14 3.5V8h4.5" />
+              </svg>
+            }
+          >
+            <ul className="space-y-2">
+              <li>
+                <Link href="/privacy" spinner={false} className="link-rule font-semibold text-accent">
+                  سياسة الخصوصية
+                </Link>
+              </li>
+              <li>
+                <Link href="/terms" spinner={false} className="link-rule font-semibold text-accent">
+                  الشروط والأحكام
+                </Link>
+              </li>
+              <li>
+                <Link href="/" spinner={false} className="link-rule font-semibold text-accent">
+                  الصفحة الرئيسية
+                </Link>
+              </li>
+            </ul>
+          </Row>
+        </div>
+
+        <div className="mt-12">
+          <p className="text-sm font-bold text-ink-faint">حمّل التطبيق</p>
+          <AppStoreBadges className="mt-4" />
+        </div>
+      </Container>
     </main>
   );
 }

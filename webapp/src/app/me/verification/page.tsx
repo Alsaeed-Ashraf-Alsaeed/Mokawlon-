@@ -16,10 +16,10 @@ export default async function VerificationPage() {
   const v = (snap.data() ?? {}) as Record<string, unknown>;
 
   return (
-    <MeShell title="توثيق الحساب">
-      <p className="mt-2 leading-relaxed text-ink-muted">
-        وثّق حسابك بالسجل التجاري أو وثيقة العمل الحر لتظهر علامة التوثيق على ملفك.
-      </p>
+    <MeShell
+      title="توثيق الحساب"
+      lede="وثّق حسابك بالسجل التجاري أو وثيقة العمل الحر لتظهر علامة التوثيق على ملفك."
+    >
       <VerificationForm
         phone={phone}
         name={asString(v.name)}

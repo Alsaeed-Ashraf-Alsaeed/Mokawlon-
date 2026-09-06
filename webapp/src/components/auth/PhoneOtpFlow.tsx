@@ -160,7 +160,7 @@ export function PhoneOtpFlow({
                   onChange={(e) =>
                     setCountry(COUNTRIES.find((c) => c.iso === e.target.value) ?? SAUDI)
                   }
-                  className="rounded-card border border-line bg-surface px-2 py-2.5 text-sm outline-none focus:border-accent"
+                  className="rounded-xl border border-line bg-surface px-2 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
                 >
                   <optgroup label="الأكثر استخداماً">
                     {preferred.map((c) => (
@@ -185,7 +185,7 @@ export function PhoneOtpFlow({
                   value={subscriber}
                   onChange={(e) => setSubscriber(e.target.value.replace(/\D/g, ""))}
                   placeholder="05XXXXXXXX"
-                  className="min-w-0 flex-1 rounded-card border border-line px-3 py-2.5 text-lg tabular-nums outline-none focus:border-accent"
+                  className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-3 text-lg tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
                 />
               </div>
               {/* Shown because the trunk zero is stripped and a dial code is
@@ -210,7 +210,7 @@ export function PhoneOtpFlow({
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 placeholder="------"
-                className="mt-2 w-full rounded-card border border-line px-3 py-2.5 text-center text-2xl tracking-[0.4em] tabular-nums outline-none focus:border-accent"
+                className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3.5 text-center text-2xl font-bold tracking-[0.4em] tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
               <button
                 type="button"
@@ -239,7 +239,7 @@ export function PhoneOtpFlow({
       <button
         type="submit"
         disabled={busy}
-        className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+        className="btn btn-primary disabled:opacity-60"
       >
         <BusyLabel busy={busy}>{stage === "phone" ? "إرسال الكود" : submitLabel}</BusyLabel>
       </button>

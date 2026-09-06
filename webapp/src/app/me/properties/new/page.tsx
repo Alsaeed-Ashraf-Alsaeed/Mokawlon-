@@ -41,12 +41,11 @@ export default async function NewPropertyPage({
   }
 
   return (
-    <MeShell title={editable ? "تعديل الإعلان العقاري" : "إضافة عقار"}>
-      <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-        يُراجع كل إعلان قبل نشره، ويشترط النظام رقم ترخيص إعلان من الهيئة
-        العامة للعقار لكل إعلان (عدا إعلانات «مطلوب»).
-      </p>
-      <div className="mt-4">
+    <MeShell
+      title={editable ? "تعديل الإعلان العقاري" : "إضافة عقار"}
+      lede="يُراجع كل إعلان قبل نشره، ويشترط النظام رقم ترخيص إعلان من الهيئة العامة للعقار لكل إعلان (عدا إعلانات «مطلوب»)."
+    >
+      <div>
         <PropertyForm
           phone={phone}
           ownerName={name}

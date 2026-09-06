@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import { galleryPhotos } from "@/lib/data/ideas";
 import { IdeaTile } from "@/components/IdeaTile";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 /** Revalidated, never dynamic: building this sweeps hundreds of contractor
  *  documents, because `projects` is an array inside a user and cannot be
@@ -14,25 +19,74 @@ export const metadata: Metadata = {
   alternates: { canonical: "/ideas" },
 };
 
+/**
+ * The gallery.
+ *
+ * A gallery is the one page on the site where the content should run wider
+ * than the text measure, and it was the narrowest: `max-w-4xl`, four columns
+ * at most, which put 200px squares on a desktop. At `wide` with five columns
+ * the tiles are large enough to actually judge a finish by, which is the only
+ * reason anyone opens this page.
+ */
 export default async function IdeasPage() {
   const photos = await galleryPhotos();
 
   return (
-    <main className="mx-auto max-w-4xl px-4 pb-16 pt-8">
-      <h1 className="text-2xl font-bold">أفكار وأعمال سابقة</h1>
-      <p className="mt-2 leading-relaxed text-ink-muted">
-        صور مشاريع نفّذها مقاولون على المنصة. اضغط على أي صورة للوصول إلى منفّذها.
-      </p>
+    <main>
+      <PageHero
+        width="wide"
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "أفكار وأعمال" }]}
+        eyebrow="المعرض"
+        title="أفكار وأعمال سابقة"
+        lede="صور مشاريع نفّذها مقاولون على المنصة — تشطيبات وواجهات وديكورات ومشاريع بناء. اضغط أي صورة للوصول إلى منفّذها."
+        meta={
+          photos.length > 0 ? (
+            <span className="inline-flex items-center gap-2 rounded-full bg-card px-3.5 py-1.5 font-semibold text-accent shadow-soft">
+              <span className="tabular-nums">{photos.length}</span> صورة
+            </span>
+          ) : undefined
+        }
+        action={
+          <Link href="/request-quote" className="btn btn-primary">
+            اطلب عملاً مشابهاً
+          </Link>
+        }
+      />
 
-      {photos.length === 0 ? (
-        <p className="mt-10 text-center text-ink-faint">لا توجد صور بعد</p>
-      ) : (
-        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {photos.map((p, i) => (
-            <IdeaTile key={p.id} photo={p} index={i} />
-          ))}
-        </ul>
-      )}
+      <Container width="wide" className="pb-[var(--section-y)] pt-11">
+        {photos.length === 0 ? (
+          <EmptyState
+            icon={
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <circle cx="8.5" cy="9.5" r="1.6" />
+                <path d="m4 17 5-5 4.5 4.5L16.5 14l3.5 3.5" />
+              </svg>
+            }
+            title="لا توجد صور بعد"
+            hint="المعرض يمتلئ بأعمال المقاولين المسجّلين — تصفح الدليل في الأثناء."
+            action={
+              <Link href="/contractors" className="btn btn-primary">
+                تصفح المقاولين
+              </Link>
+            }
+          />
+        ) : (
+          <ul className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {photos.map((p, i) => (
+              <IdeaTile key={p.id} photo={p} index={i} />
+            ))}
+          </ul>
+        )}
+      </Container>
+
+      <CtaBand
+        eyebrow="أعجبك عمل؟"
+        title="نفّذ مثله في مشروعك"
+        body="اشرح ما تريده — وأرفق صورة للتصميم المطلوب — ويصلك عروض أسعار من مقاولين ينفّذون هذا النوع من الأعمال."
+        primary={{ href: "/request-quote", label: "اطلب عروض أسعار" }}
+        secondary={{ href: "/trades", label: "تصفح التخصصات" }}
+      />
     </main>
   );
 }

@@ -14,13 +14,25 @@ import {
 import { safeImageUrl } from "@/lib/safe";
 
 /**
- * One property listing, laid out for scanning — picture, what it is, the two
- * or three facts, the price, and where. The web twin of the app's
- * `PropertyCard`, holding the same invariants: the offer chip on the photo,
- * the type on its other corner, and the REGA licence line at the foot —
- * small but present, because the regulation requires the licence number
- * displayed with the ad, not merely stored ('wanted' posts carry none and
- * the line collapses).
+ * One property listing.
+ *
+ * ## What changed for the web
+ *
+ * The card this replaces was the phone's: a 144px photo, 14px of padding, an
+ * 11px meta line and a 10px licence line. At the phone's one-column width that
+ * is a dense, correct card. Dropped into a three-up grid on a 1440px display it
+ * became a small object with a lot of air around it — the listing that is now
+ * the product's centre of gravity, rendered smaller than the nav above it.
+ *
+ * So: a 4:3 photo rather than a fixed 144px strip, because a property is judged
+ * on its picture and 4:3 is the ratio phone cameras actually produce; a real
+ * price row with the figure at heading scale; and the location moved onto its
+ * own line with a pin, where it is read, instead of squeezed against the price.
+ *
+ * The invariants it still holds, all of them load-bearing: the offer chip on
+ * the photo, the type on its other corner, and the REGA licence number at the
+ * foot — the regulation requires the number displayed *with* the ad, not merely
+ * stored, and 'wanted' posts carry none so the line collapses.
  */
 export function PropertyCard({
   property,
@@ -48,23 +60,23 @@ export function PropertyCard({
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
         href={`/properties/${encodeURIComponent(p.id)}`}
-        className="card group/prop flex h-full flex-col overflow-hidden p-0 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
+        className="panel lift group/prop flex h-full flex-col overflow-hidden"
       >
-        <div className="relative">
+        <div className="relative overflow-hidden">
           {p.images[0] ? (
             <Image
               src={safeImageUrl(p.images[0])}
               alt=""
-              width={640}
-              height={256}
-              className="h-36 w-full bg-tint object-cover transition-transform duration-medium group-hover/prop:scale-[1.02]"
+              width={720}
+              height={540}
+              className="aspect-[4/3] w-full bg-tint object-cover transition-transform duration-slow group-hover/prop:scale-[1.04]"
             />
           ) : (
             <div
               aria-hidden="true"
-              className="grid h-36 w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/60"
+              className="grid aspect-[4/3] w-full place-items-center bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/50"
             >
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 21h18" />
                 <path d="M5 21V7l7-4 7 4v14" />
                 <path d="M9 21v-6h6v6" />
@@ -72,25 +84,33 @@ export function PropertyCard({
             </div>
           )}
 
-          <span className="absolute start-2.5 top-2.5 rounded-pill bg-white/90 px-2 py-0.5 text-xs font-semibold text-accent backdrop-blur-sm">
+          {/* A scrim under the corner chips: white-on-photo and dark-on-photo
+              both fail on somebody else's snapshot of a white wall at noon. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-b from-black/35 to-transparent"
+          />
+
+          <span className="absolute start-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-accent shadow-sm backdrop-blur-sm">
             {offerLabel(p)}
           </span>
-          <span className="absolute bottom-2.5 end-2.5 rounded-pill bg-black/55 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
+          <span className="absolute end-3 top-3 rounded-full bg-black/45 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm">
             {typeLabel(p)}
           </span>
+
           {p.dealStatus === "reserved" && !showStatus && (
-            <span className="absolute end-2.5 top-2.5 rounded-pill bg-amber-600/90 px-2 py-0.5 text-xs text-white backdrop-blur-sm">
+            <span className="absolute bottom-3 end-3 rounded-full bg-amber-500/95 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
               محجوز
             </span>
           )}
           {showStatus && (
             <span
-              className={`absolute end-2.5 top-2.5 rounded-pill px-2 py-0.5 text-xs backdrop-blur-sm ${
+              className={`absolute bottom-3 end-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-sm ${
                 p.status === "approved" && statusLabel === "منشور"
                   ? "bg-accent text-white"
                   : p.status === "rejected"
-                    ? "bg-black/45 text-white"
-                    : "bg-white/85 text-accent"
+                    ? "bg-black/55 text-white"
+                    : "bg-white/90 text-accent"
               }`}
             >
               {statusLabel}
@@ -98,26 +118,32 @@ export function PropertyCard({
           )}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col p-3.5">
-          <h3 className="line-clamp-1 font-semibold">{p.title}</h3>
+        <div className="flex min-w-0 flex-1 flex-col p-5">
+          <h3 className="line-clamp-2 text-[17px] font-bold leading-snug">{p.title}</h3>
+
           {meta && (
-            <p className="mt-1 line-clamp-1 text-xs text-ink-faint">{meta}</p>
+            <p className="mt-2 line-clamp-1 text-sm text-ink-muted">{meta}</p>
           )}
 
-          <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-2.5 text-sm">
-            <span className="font-bold text-accent">{priceLabel(p)}</span>
-            {p.price > 0 && (
-              <span className="text-[11px] text-ink-faint">
-                {priceUnitLabel(p)}
-              </span>
-            )}
-            <span className="ms-auto truncate text-xs text-ink-faint">
+          <p className="mt-3 flex items-center gap-1.5 text-sm text-ink-faint">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+              <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
+              <circle cx="12" cy="10" r="2.4" />
+            </svg>
+            <span className="truncate">
               {p.district ? `${p.city} · ${p.district}` : p.city}
             </span>
+          </p>
+
+          <div className="mt-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 border-t border-line/60 pt-4">
+            <span className="text-xl font-extrabold text-accent">{priceLabel(p)}</span>
+            {p.price > 0 && (
+              <span className="text-xs text-ink-faint">{priceUnitLabel(p)}</span>
+            )}
           </div>
 
           {p.adLicenseNumber && (
-            <p className="mt-1.5 truncate text-[10px] text-ink-faint">
+            <p className="mt-2 truncate text-[11px] text-ink-faint">
               ترخيص الإعلان: <span dir="ltr">{p.adLicenseNumber}</span>
             </p>
           )}

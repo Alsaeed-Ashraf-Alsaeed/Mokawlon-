@@ -16,6 +16,10 @@ import {
 } from "@/lib/models/askedService";
 import { safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
+import { PageHero } from "@/components/layout/PageHero";
+import { Container } from "@/components/layout/Container";
+import { CtaBand } from "@/components/layout/CtaBand";
+import { AppStoreBadges } from "@/components/AppStoreBadges";
 
 export const revalidate = 900;
 
@@ -80,136 +84,184 @@ export default async function RequestPage({ params }: Params) {
   // both a rich-results violation and a lie about what the page is.
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-6">
+    <main>
       <BumpRequestViews customerPhone={request.customerPhone} date={request.date} />
-      <nav className="text-sm text-ink-muted">
-        <Link href="/requests" className="text-accent">
-          طلبات المشاريع
-        </Link>
-      </nav>
 
-      <div className="card rise-in mt-3 p-5">
-        <div className="flex items-start gap-2">
-          <h1 className="min-w-0 flex-1 text-xl font-bold leading-snug">
-            {requestTitle(request)}
-          </h1>
-          {request.isUrgent && (
-            <span className="shrink-0 rounded-pill bg-accent px-2.5 py-1 text-xs font-medium text-white">
-              عاجل
+      <PageHero
+        crumbs={[
+          { label: "الرئيسية", href: "/" },
+          { label: "طلبات المشاريع", href: "/requests" },
+          { label: locationLabel(request) },
+        ]}
+        eyebrow={
+          <>
+            طلب مشروع
+            {request.isUrgent && (
+              <span className="ms-2 rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold tracking-normal text-white">
+                عاجل
+              </span>
+            )}
+          </>
+        }
+        title={requestTitle(request)}
+        meta={
+          <>
+            <span>{locationLabel(request)}</span>
+            {posted && <span>{posted}</span>}
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                open ? "bg-accent text-white" : "bg-black/5 text-ink-muted"
+              }`}
+            >
+              {STATUS_LABEL[request.status]}
             </span>
+          </>
+        }
+        action={
+          open ? (
+            <Link href="/contractors" className="btn btn-primary">
+              تصفح المقاولين
+            </Link>
+          ) : (
+            <Link href="/requests" className="btn btn-outline">
+              الطلبات المفتوحة
+            </Link>
+          )
+        }
+      />
+
+      <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-9">
+          {request.serviceDetails && (
+            <DetailSection title="تفاصيل المشروع">
+              <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
+                {request.serviceDetails}
+              </p>
+            </DetailSection>
+          )}
+
+          {request.services.length > 0 && (
+            <DetailSection title="التخصصات المطلوبة">
+              <ul className="flex flex-wrap gap-2">
+                {request.services.map((s) => (
+                  <li key={s}>
+                    <Link
+                      href={`/contractors?service=${encodeURIComponent(s)}`}
+                      spinner={false}
+                      className="lift inline-block rounded-full border border-card-edge bg-card px-3.5 py-1.5 text-sm font-medium text-accent shadow-soft"
+                    >
+                      {s}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </DetailSection>
+          )}
+
+          <Gallery title="صور الموقع" images={request.images} alt="صورة من موقع المشروع" />
+          <Gallery
+            title="صور للتصميم المطلوب"
+            images={request.inspirationImages}
+            alt="صورة مرجعية للتصميم المطلوب"
+          />
+
+          {request.locationUrl && (
+            <p>
+              <a
+                href={request.locationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link-rule font-semibold text-accent"
+              >
+                موقع المشروع على الخريطة
+              </a>
+            </p>
           )}
         </div>
 
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-          <Fact label="المدينة" value={locationLabel(request)} />
-          {posted && <Fact label="نُشر" value={posted} />}
-          {budget && <Fact label="الميزانية" value={budget} accent />}
-          <Fact label="الحالة" value={STATUS_LABEL[request.status]} />
-          {request.views > 0 && (
-            <Fact label="المشاهدات" value={`${request.views}`} />
-          )}
-          {request.applicationsCount > 0 && (
-            <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
-          )}
-        </dl>
+        <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+          <div className="panel p-6 shadow-lift">
+            <h2 className="text-sm font-bold text-ink-faint">تفاصيل الطلب</h2>
+            <dl className="mt-4 divide-y divide-line/60">
+              <Fact label="المدينة" value={locationLabel(request)} />
+              {posted && <Fact label="نُشر" value={posted} />}
+              {budget && <Fact label="الميزانية" value={budget} accent />}
+              <Fact label="الحالة" value={STATUS_LABEL[request.status]} />
+              {request.views > 0 && <Fact label="المشاهدات" value={`${request.views}`} />}
+              {request.applicationsCount > 0 && (
+                <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
+              )}
+            </dl>
+          </div>
 
-        {request.services.length > 0 && (
-          <ul className="mt-4 flex flex-wrap gap-2">
-            {request.services.map((s) => (
-              <li key={s}>
-                <Link
-                  href={`/contractors?service=${encodeURIComponent(s)}`}
-                  className="inline-block rounded-pill bg-tint px-3 py-1 text-xs text-accent"
-                >
-                  {s}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+          {/*
+            The customer's phone number is deliberately not on this page.
 
-      {request.serviceDetails && (
-        <section
-          className="card rise-in mt-4 p-5"
-          style={{ "--i": 1 } as React.CSSProperties}
-        >
-          <h2 className="mb-2 font-semibold">تفاصيل المشروع</h2>
-          <p className="whitespace-pre-line leading-relaxed text-ink-muted">
-            {request.serviceDetails}
-          </p>
-        </section>
-      )}
+            It is on the document, and the app shows it to contractors who have
+            signed in — but this page is public and indexed, and publishing a
+            private individual's mobile number on it hands every scraper in the
+            world a list of people who just announced they are about to spend
+            money. Offers go through the app, where the contractor is an
+            identified account and the customer can turn the request off.
+          */}
+          <div className="panel mt-5 overflow-hidden">
+            <div className="band-deep p-6">
+              {open ? (
+                <>
+                  <h2 className="text-h3 font-bold text-white">
+                    تنفّذ هذا النوع من الأعمال؟
+                  </h2>
+                  <p className="mt-3 text-sm leading-relaxed text-white/70">
+                    قدّم عرض سعرك من داخل تطبيق مقاولون، ويصل صاحب المشروع
+                    مباشرة دون وسيط.
+                  </p>
+                  <AppStoreBadges tone="light" className="mt-6" />
+                </>
+              ) : (
+                <>
+                  <h2 className="text-h3 font-bold text-white">
+                    هذا الطلب لم يعد يستقبل عروضاً
+                  </h2>
+                  <p className="mt-3 text-sm leading-relaxed text-white/70">
+                    تصفح الطلبات المفتوحة، أو انشر طلبك أنت.
+                  </p>
+                  <Link
+                    href="/requests"
+                    className="btn mt-6 w-full bg-white text-accent-strong hover:bg-tint"
+                  >
+                    الطلبات المفتوحة
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        </aside>
+      </Container>
 
-      <Gallery
-        title="صور الموقع"
-        images={request.images}
-        alt="صورة من موقع المشروع"
-        index={2}
+      <CtaBand
+        eyebrow="عندك مشروع مثل هذا؟"
+        title="انشر طلبك، وخلّ العروض تجيك"
+        body="اشرح مشروعك مرة واحدة، ويصلك عروض أسعار من مقاولين في مدينتك — مجاناً ودون وسيط."
+        primary={{ href: "/request-quote", label: "اطلب عروض أسعار" }}
+        secondary={{ href: "/requests", label: "تصفح الطلبات" }}
       />
-      <Gallery
-        title="صور للتصميم المطلوب"
-        images={request.inspirationImages}
-        alt="صورة مرجعية للتصميم المطلوب"
-        index={3}
-      />
-
-      {request.locationUrl && (
-        <p className="mt-4 text-center text-sm">
-          <a
-            href={request.locationUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-accent"
-          >
-            موقع المشروع على الخريطة
-          </a>
-        </p>
-      )}
-
-      {/*
-        The customer's phone number is deliberately not on this page.
-
-        It is on the document, and the app shows it to contractors who have
-        signed in — but this page is public and indexed, and publishing a
-        private individual's mobile number on it hands every scraper in the
-        world a list of people who just announced they are about to spend money.
-        Offers go through the app, where the contractor is an identified
-        account and the customer can turn the request off.
-      */}
-      <section
-        className="card rise-in mt-6 bg-tint/40 p-5 text-center"
-        style={{ "--i": 4 } as React.CSSProperties}
-      >
-        {open ? (
-          <>
-            <h2 className="font-bold">هل تنفّذ هذا النوع من الأعمال؟</h2>
-            <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-ink-muted">
-              قدّم عرض سعرك من داخل تطبيق مقاولون، ويصل صاحب المشروع مباشرة.
-            </p>
-            <Link
-              href="/contractors"
-              className="mt-4 inline-block rounded-card bg-accent px-6 py-2.5 font-semibold text-white"
-            >
-              تصفح المقاولين
-            </Link>
-          </>
-        ) : (
-          <>
-            <h2 className="font-bold">هذا الطلب لم يعد يستقبل عروضاً</h2>
-            <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-ink-muted">
-              يمكنك تصفح الطلبات المفتوحة، أو نشر طلبك أنت.
-            </p>
-            <Link
-              href="/requests"
-              className="mt-4 inline-block rounded-card bg-accent px-6 py-2.5 font-semibold text-white"
-            >
-              الطلبات المفتوحة
-            </Link>
-          </>
-        )}
-      </section>
     </main>
+  );
+}
+
+/** One block of the request body: a heading, a rule, and the content. */
+function DetailSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="in-view">
+      <h2 className="text-h3 font-bold">{title}</h2>
+      <div className="mt-4 border-t border-line/60 pt-5">{children}</div>
+    </section>
   );
 }
 
@@ -223,11 +275,9 @@ function Fact({
   accent?: boolean;
 }) {
   return (
-    <div>
-      <dt className="text-xs text-ink-faint">{label}</dt>
-      <dd className={`mt-0.5 font-medium ${accent ? "text-accent" : "text-ink"}`}>
-        {value}
-      </dd>
+    <div className="flex items-baseline justify-between gap-3 py-2.5">
+      <dt className="text-sm text-ink-muted">{label}</dt>
+      <dd className={`font-bold ${accent ? "text-accent" : "text-ink"}`}>{value}</dd>
     </div>
   );
 }
@@ -236,33 +286,27 @@ function Gallery({
   title,
   images,
   alt,
-  index,
 }: {
   title: string;
   images: string[];
   alt: string;
-  index: number;
 }) {
   if (images.length === 0) return null;
   return (
-    <section
-      className="rise-in mt-4"
-      style={{ "--i": index } as React.CSSProperties}
-    >
-      <h2 className="mb-2 font-semibold">{title}</h2>
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+    <DetailSection title={title}>
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {images.map((src, i) => (
-          <li key={`${src}:${i}`}>
+          <li key={`${src}:${i}`} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
             <Image
               src={safeImageUrl(src)}
               alt={alt}
-              width={400}
-              height={300}
-              className="aspect-[4/3] w-full rounded-xl bg-tint object-cover"
+              width={600}
+              height={450}
+              className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"
             />
           </li>
         ))}
       </ul>
-    </section>
+    </DetailSection>
   );
 }

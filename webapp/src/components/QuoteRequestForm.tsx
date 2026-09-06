@@ -362,14 +362,14 @@ export function QuoteRequestForm({
 
   if (step === "done") {
     return (
-      <div className="card rise-in p-6 text-center">
+      <div className="panel rise-in p-10 text-center shadow-lift">
         <div
           aria-hidden="true"
-          className="mx-auto grid size-14 place-items-center rounded-full bg-tint text-3xl text-accent"
+          className="mx-auto grid size-16 place-items-center rounded-full bg-accent text-3xl text-white shadow-[0_10px_28px_rgba(48,101,67,0.32)]"
         >
           ✓
         </div>
-        <h2 className="mt-4 text-lg font-bold">تم نشر طلبك</h2>
+        <h2 className="mt-6 text-h2 font-bold">تم نشر طلبك</h2>
         <p className="mx-auto mt-2 max-w-sm leading-relaxed text-ink-muted">
           وصل طلبك إلى مقاولين في {city} يعملون في {services[0]}. ستصلك عروضهم
           على رقمك، وعادةً خلال يوم إلى يومين.
@@ -377,13 +377,13 @@ export function QuoteRequestForm({
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link
             href="/requests"
-            className="rounded-card bg-accent px-6 py-2.5 font-semibold text-white"
+            className="btn btn-primary"
           >
             تصفح الطلبات
           </Link>
           <Link
             href="/contractors"
-            className="rounded-card border border-accent px-6 py-2.5 font-semibold text-accent"
+            className="btn btn-outline"
           >
             تصفح المقاولين
           </Link>
@@ -404,14 +404,14 @@ export function QuoteRequestForm({
           <li
             key={s}
             aria-current={i === dotIndex ? "step" : undefined}
-            className={`h-1.5 w-10 rounded-pill transition-colors duration-medium ${
+            className={`h-1.5 w-12 rounded-full transition-colors duration-medium ${
               i <= dotIndex ? "bg-accent" : "bg-line"
             }`}
           />
         ))}
       </ol>
 
-      <div className="card p-5">
+      <div className="panel p-7 shadow-lift sm:p-9">
         {step === "trade" && (
           <Screen
             title="ما نوع العمل المطلوب؟"
@@ -427,7 +427,7 @@ export function QuoteRequestForm({
                         type="button"
                         aria-pressed={on}
                         onClick={() => toggleTrade(label)}
-                        className={`rounded-pill px-3.5 py-2 text-sm transition-colors duration-fast ${
+                        className={`rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
                           on
                             ? "bg-accent text-white"
                             : "bg-tint text-accent hover:opacity-90"
@@ -465,10 +465,10 @@ export function QuoteRequestForm({
                       setError(null);
                       setCity(place);
                     }}
-                    className={`rounded-pill px-3.5 py-2 text-sm transition-colors duration-fast ${
+                    className={`rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
                       city === place
                         ? "bg-accent text-white"
-                        : "bg-tint text-accent hover:opacity-90"
+                        : "bg-accent-soft text-accent hover:bg-tint"
                     }`}
                   >
                     {place}
@@ -495,7 +495,7 @@ export function QuoteRequestForm({
               rows={5}
               placeholder="مثال: ترميم حمام ٤ أمتار، تغيير السيراميك والخلاطات، الشقة في الدور الثالث."
               aria-label="تفاصيل المطلوب"
-              className="w-full resize-y rounded-card border border-line bg-surface p-3 leading-relaxed outline-none transition-colors duration-fast focus:border-accent"
+              className="w-full resize-y rounded-2xl border border-line bg-surface p-4 leading-relaxed outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
             <div className="mt-3">
               <ImagePicker
@@ -539,7 +539,7 @@ export function QuoteRequestForm({
                   )
                 }
                 aria-label="الدولة"
-                className="rounded-card border border-line bg-surface px-2 py-3 outline-none focus:border-accent"
+                className="rounded-2xl border border-line bg-surface px-2 py-3.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               >
                 {PREFERRED_COUNTRIES.map((c) => (
                   <option key={c.iso} value={c.iso}>
@@ -559,7 +559,7 @@ export function QuoteRequestForm({
                 placeholder="5XXXXXXXX"
                 aria-label="رقم الجوال"
                 dir="ltr"
-                className="min-w-0 flex-1 rounded-card border border-line bg-surface p-3 text-start outline-none transition-colors duration-fast focus:border-accent"
+                className="min-w-0 flex-1 rounded-2xl border border-line bg-surface p-3.5 text-start outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
             </div>
             <Actions
@@ -587,7 +587,7 @@ export function QuoteRequestForm({
               placeholder="••••"
               aria-label="كود التأكيد"
               dir="ltr"
-              className="w-full rounded-card border border-line bg-surface p-3 text-center text-lg tracking-[0.4em] outline-none transition-colors duration-fast focus:border-accent"
+              className="w-full rounded-2xl border border-line bg-surface p-4 text-center text-xl font-bold tracking-[0.4em] outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
             <button
               type="button"
@@ -617,7 +617,7 @@ export function QuoteRequestForm({
               autoComplete="name"
               placeholder="الاسم"
               aria-label="الاسم"
-              className="w-full rounded-card border border-line bg-surface p-3 outline-none transition-colors duration-fast focus:border-accent"
+              className="w-full rounded-2xl border border-line bg-surface p-3.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
             <Actions onNext={confirmName} label="نشر الطلب" busy={busy} />
           </Screen>
@@ -674,7 +674,7 @@ function Actions({
         type="button"
         onClick={onNext}
         disabled={busy}
-        className="flex-1 rounded-card bg-accent px-6 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-95 disabled:opacity-60"
+        className="btn btn-primary flex-1 disabled:opacity-60"
       >
         <BusyLabel busy={Boolean(busy)}>{label}</BusyLabel>
       </button>
@@ -683,7 +683,7 @@ function Actions({
           type="button"
           onClick={onBack}
           disabled={busy}
-          className="rounded-card px-4 py-3 text-ink-muted transition-colors duration-fast hover:text-ink disabled:opacity-50"
+          className="rounded-full px-5 py-3 font-medium text-ink-muted transition-colors duration-fast hover:text-ink disabled:opacity-50"
         >
           رجوع
         </button>

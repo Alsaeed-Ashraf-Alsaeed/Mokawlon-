@@ -7,10 +7,12 @@ import { canonicalCity } from "@/lib/generated/cityAliases";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { TRADES } from "@/lib/generated/services";
-import { Reveal } from "@/components/motion/Reveal";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList } from "@/lib/seo";
 import { abs } from "@/lib/site";
+import { PageHero } from "@/components/layout/PageHero";
+import { Section } from "@/components/layout/Section";
+import { CtaBand } from "@/components/layout/CtaBand";
 
 export const revalidate = 3600;
 
@@ -70,7 +72,7 @@ export default async function CityPage({ params }: Params) {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-16 pt-8">
+    <main>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       {workers.length > 0 && (
         <script
@@ -81,61 +83,91 @@ export default async function CityPage({ params }: Params) {
         />
       )}
 
-      <nav aria-label="مسار" className="text-sm text-ink-faint">
-        <Link href="/contractors" className="hover:text-accent">المقاولون</Link>
-        <span className="mx-1.5">/</span>
-        <span className="text-ink-muted">{city}</span>
-      </nav>
-
-      <h1 className="mt-2 text-2xl font-bold">مقاولون في {city}</h1>
-      <p className="mt-2 text-ink-muted">
-        {count.toLocaleString("en-US")} مقاول مسجّل في {city}.
-      </p>
-
+      <PageHero
+        crumbs={[
+          { label: "الرئيسية", href: "/" },
+          { label: "المقاولون", href: "/contractors" },
+          { label: city },
+        ]}
+        eyebrow="مدينة"
+        title={`مقاولون في ${city}`}
+        lede={`دليل المقاولين المسجّلين في ${city} — بحسب التخصص، مع التقييمات والأعمال السابقة.`}
+        meta={
+          <span className="inline-flex items-center gap-2 rounded-full bg-card px-3.5 py-1.5 font-semibold text-accent shadow-soft">
+            <span className="tabular-nums">{count.toLocaleString("en-US")}</span>
+            مقاول مسجّل
+          </span>
+        }
+        action={
+          <Link
+            href={`/request-quote?city=${encodeURIComponent(city)}`}
+            className="btn btn-primary"
+          >
+            اطلب عروض أسعار في {city}
+          </Link>
+        }
+      />
 
       {trades.length > 0 && (
-        <section className="mt-7">
-          <h2 className="text-lg font-bold">التخصصات في {city}</h2>
-          <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        <Section
+          eyebrow="حسب التخصص"
+          title={`التخصصات في ${city}`}
+          subtitle="اختر التخصص لعرض المقاولين المسجّلين تحته في هذه المدينة."
+          tight
+        >
+          <ul className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
             {trades.slice(0, 18).map((t, i) => {
               const meta = TRADES.find((x) => x.label === t.trade);
               return (
-                <li key={t.trade}>
-                  <Reveal index={i % 6}>
-                    <Link
-                      href={`/contractors/${encodeURIComponent(city)}/${encodeURIComponent(t.trade)}`}
-                      className="card flex h-full items-center gap-2.5 p-2.5 transition-all duration-fast hover:-translate-y-0.5 hover:shadow-md"
-                    >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-tint text-accent">
-                        <TradeIcon icon={meta?.icon ?? ""} size={18} />
+                <li key={t.trade} className="in-view" style={{ animationDelay: `${(i % 8) * 30}ms` }}>
+                  <Link
+                    href={`/contractors/${encodeURIComponent(city)}/${encodeURIComponent(t.trade)}`}
+                    spinner={false}
+                    className="panel lift group flex h-full items-center gap-3 p-4"
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent transition-colors duration-medium group-hover:bg-accent group-hover:text-white">
+                      <TradeIcon icon={meta?.icon ?? ""} size={19} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold leading-snug">
+                        {t.trade}
                       </span>
-                      <span className="min-w-0 flex-1 text-sm leading-snug">
-                        <span className="block truncate font-medium">{t.trade}</span>
-                        <span className="text-xs text-ink-faint tabular-nums">{t.count}</span>
+                      <span className="mt-0.5 block text-xs tabular-nums text-ink-faint">
+                        {t.count} مقاول
                       </span>
-                    </Link>
-                  </Reveal>
+                    </span>
+                  </Link>
                 </li>
               );
             })}
           </ul>
-        </section>
+        </Section>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-lg font-bold">أحدث المقاولين</h2>
-        <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <Section
+        tone="ground"
+        eyebrow="الدليل"
+        title={`أحدث المقاولين في ${city}`}
+        href={`/contractors?city=${encodeURIComponent(city)}`}
+        hrefLabel={`عرض كل المقاولين في ${city}`}
+      >
+        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {workers.map((w, i) => (
             <ContractorCard key={w.phone} worker={w} index={i} />
           ))}
         </ul>
-        <Link
-          href={`/contractors?city=${encodeURIComponent(city)}`}
-          className="mt-5 inline-block rounded-card border border-accent px-5 py-2.5 font-semibold text-accent transition-colors duration-fast hover:bg-tint"
-        >
-          عرض كل المقاولين في {city}
-        </Link>
-      </section>
+      </Section>
+
+      <CtaBand
+        eyebrow={city}
+        title={`مشروعك في ${city} يبدأ بعرض سعر`}
+        body="اشرح مشروعك مرة واحدة، ويصلك عروض من مقاولين في مدينتك متخصصين في نوع العمل المطلوب."
+        primary={{
+          href: `/request-quote?city=${encodeURIComponent(city)}`,
+          label: "اطلب عروض أسعار",
+        }}
+        secondary={{ href: "/properties", label: "أو تصفح العقارات" }}
+      />
     </main>
   );
 }

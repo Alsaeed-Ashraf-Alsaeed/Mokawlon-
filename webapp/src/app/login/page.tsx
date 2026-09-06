@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
+import { AuthShell } from "@/components/auth/AuthShell";
 import { safeNext } from "@/lib/safe";
 
 /**
@@ -32,22 +33,35 @@ function LoginInner() {
   const next = safeNext(raw);
 
   return (
-    <main className="mx-auto max-w-md px-4 pb-16 pt-10">
-      <h1 className="text-2xl font-bold">تسجيل الدخول</h1>
-      <p className="mt-2 leading-relaxed text-ink-muted">
-        أدخل رقم جوالك وسنرسل لك كود تحقق عبر واتساب.
-      </p>
-
-      <div className="card mt-6 p-5">
+    <main>
+      <AuthShell
+        title="تسجيل الدخول"
+        lede="أدخل رقم جوالك وسنرسل لك كود تحقق عبر واتساب."
+        points={[
+          {
+            t: "إعلاناتك في مكان واحد",
+            d: "عدّل، أوقف، أو جدّد ترخيص أي إعلان عقاري من حسابك.",
+          },
+          {
+            t: "محادثاتك محفوظة",
+            d: "نفس المحادثات على الجوال وعلى المتصفح، دون مشاركة رقمك.",
+          },
+          {
+            t: "عروضك وطلباتك",
+            d: "تابع العروض التي وصلتك أو التي قدّمتها، وقارن بينها.",
+          },
+        ]}
+        footer={
+          <p className="text-sm text-ink-muted">
+            ليس لديك حساب؟{" "}
+            <Link href="/join" spinner={false} className="font-semibold text-accent">
+              إنشاء حساب
+            </Link>
+          </p>
+        }
+      >
         <PhoneOtpFlow onSignedIn={() => router.replace(next)} />
-      </div>
-
-      <p className="mt-6 text-center text-sm text-ink-muted">
-        ليس لديك حساب؟{" "}
-        <Link href="/join" className="text-accent">
-          إنشاء حساب
-        </Link>
-      </p>
+      </AuthShell>
     </main>
   );
 }
@@ -55,7 +69,13 @@ function LoginInner() {
 export default function LoginPage() {
   // useSearchParams needs a Suspense boundary in the App Router.
   return (
-    <Suspense fallback={<main className="p-10 text-center text-ink-faint">...</main>}>
+    <Suspense
+      fallback={
+        <main className="grid min-h-[calc(100dvh-var(--header-h))] place-items-center px-5">
+          <p className="text-ink-faint">جارٍ التحميل…</p>
+        </main>
+      }
+    >
       <LoginInner />
     </Suspense>
   );

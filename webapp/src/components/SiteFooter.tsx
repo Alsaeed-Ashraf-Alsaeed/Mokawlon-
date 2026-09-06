@@ -3,6 +3,7 @@ import { Container } from "@/components/layout/Container";
 import { PLACES } from "@/lib/cities";
 import { TOP_TRADES } from "@/lib/generated/services";
 import Image from "next/image";
+import { AppStoreBadges } from "@/components/AppStoreBadges";
 
 /**
  * The footer.
@@ -122,10 +123,12 @@ export function SiteFooter() {
               </div>
             </dl>
 
+            <AppStoreBadges tone="light" className="mt-7" />
+
             <a
               href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
               rel="noreferrer"
-              className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white transition-colors hover:border-white/50 hover:bg-white/10"
+              className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white transition-colors hover:border-white/50 hover:bg-white/10"
             >
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12.04 2c-5.5 0-9.96 4.46-9.96 9.96 0 1.76.46 3.45 1.32 4.95L2 22l5.22-1.37a9.9 9.9 0 0 0 4.82 1.23h.01c5.5 0 9.96-4.46 9.96-9.96 0-2.66-1.04-5.16-2.92-7.04A9.88 9.88 0 0 0 12.04 2zm0 1.82c2.18 0 4.23.85 5.77 2.39a8.1 8.1 0 0 1 2.39 5.77c0 4.5-3.66 8.15-8.16 8.15a8.15 8.15 0 0 1-4.15-1.14l-.3-.18-3.1.81.83-3.02-.19-.31a8.11 8.11 0 0 1-1.25-4.32c0-4.5 3.66-8.15 8.16-8.15zm-2.4 4.1c-.16 0-.42.06-.64.3-.22.24-.85.83-.85 2.02 0 1.19.87 2.34.99 2.5.12.16 1.7 2.6 4.13 3.64.58.25 1.03.4 1.38.51.58.19 1.11.16 1.53.1.47-.07 1.43-.58 1.63-1.15.2-.57.2-1.05.14-1.15-.06-.1-.22-.16-.46-.28-.24-.12-1.43-.71-1.65-.79-.22-.08-.38-.12-.54.12-.16.24-.62.79-.76.95-.14.16-.28.18-.52.06-.24-.12-1.02-.38-1.94-1.2-.72-.64-1.2-1.43-1.34-1.67-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.53-1.31-.74-1.79-.19-.46-.39-.4-.53-.41h-.5z" />

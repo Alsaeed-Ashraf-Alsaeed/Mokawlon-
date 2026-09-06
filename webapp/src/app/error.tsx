@@ -1,6 +1,7 @@
 "use client";
 
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { Container } from "@/components/layout/Container";
 import { useEffect } from "react";
 
 /**
@@ -25,31 +26,42 @@ export default function Error({
   }, [error]);
 
   return (
-    <main className="mx-auto max-w-md px-4 pb-20 pt-20 text-center">
-      <h1 className="text-xl font-bold">حدث خطأ غير متوقع</h1>
-      <p className="mt-2 leading-relaxed text-ink-muted">
-        تعذر تحميل هذه الصفحة. يمكنك المحاولة مرة أخرى.
-      </p>
-      <div className="mt-7 flex flex-wrap justify-center gap-2">
-        <button
-          type="button"
-          onClick={reset}
-          className="rounded-card bg-accent px-5 py-2.5 font-semibold text-white transition-opacity duration-fast hover:opacity-90"
+    <main className="relative isolate flex min-h-[calc(100dvh-var(--header-h))] items-center overflow-hidden bg-ground">
+      <div aria-hidden="true" className="aurora opacity-50" />
+
+      <Container className="relative py-20 text-center">
+        <span
+          aria-hidden="true"
+          className="mx-auto grid size-16 place-items-center rounded-3xl bg-card text-accent shadow-lift"
         >
-          إعادة المحاولة
-        </button>
-        <Link
-          href="/"
-          className="rounded-card border border-line px-5 py-2.5 font-medium text-ink-muted transition-colors duration-fast hover:text-ink"
-        >
-          الرئيسية
-        </Link>
-      </div>
-      {error.digest && (
-        <p className="mt-6 text-xs text-ink-faint" dir="ltr">
-          {error.digest}
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 8.5v5" />
+            <path d="M12 17h.01" />
+            <circle cx="12" cy="12" r="9" />
+          </svg>
+        </span>
+
+        <h1 className="mt-7 text-balance text-h1 font-extrabold">حدث خطأ غير متوقع</h1>
+        <p className="mx-auto mt-4 max-w-md text-lede text-pretty text-ink-muted">
+          تعذر تحميل هذه الصفحة. يمكنك المحاولة مرة أخرى، أو الرجوع إلى الصفحة
+          الرئيسية.
         </p>
-      )}
+
+        <div className="mt-10 flex flex-wrap justify-center gap-3">
+          <button type="button" onClick={reset} className="btn btn-primary">
+            إعادة المحاولة
+          </button>
+          <Link href="/" className="btn btn-outline">
+            الصفحة الرئيسية
+          </Link>
+        </div>
+
+        {error.digest && (
+          <p className="mt-10 text-xs text-ink-faint" dir="ltr">
+            {error.digest}
+          </p>
+        )}
+      </Container>
     </main>
   );
 }
