@@ -19,28 +19,28 @@ import { safeImageUrl } from "@/lib/safe";
 export function Reviews({ reviews }: { reviews: Review[] }) {
   if (reviews.length === 0) {
     return (
-      <p className="text-sm text-ink-faint">
+      <p className="rounded-2xl border border-dashed border-line px-5 py-8 text-center text-ink-faint">
         لا توجد تقييمات بعد — كن أول من يقيّم بعد إتمام مشروع.
       </p>
     );
   }
 
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className="flex flex-col gap-4">
       {reviews.map((r) => {
         const when = agoLabel(parseStamp(r.date));
         return (
-          <li key={r.id} className="rounded-card border border-line/70 p-3">
-            <div className="flex items-center gap-2.5">
+          <li key={r.id} className="card p-5">
+            <div className="flex items-center gap-3">
               <Image
                 src={safeImageUrl(r.raterImageUrl)}
                 alt=""
                 width={36}
                 height={36}
-                className="size-9 shrink-0 rounded-full bg-tint object-cover"
+                className="size-11 shrink-0 rounded-full bg-tint object-cover"
               />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">
+                <p className="truncate font-bold">
                   {r.raterName || "عميل"}
                 </p>
                 <div className="mt-0.5 flex items-center gap-2">
@@ -51,15 +51,15 @@ export function Reviews({ reviews }: { reviews: Review[] }) {
             </div>
 
             {r.body && (
-              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
+              <p className="mt-3 whitespace-pre-line leading-relaxed text-ink-muted">
                 {r.body}
               </p>
             )}
 
             {r.reply && (
-              <div className="ms-4 mt-2 rounded-card bg-tint/60 p-2.5">
-                <p className="text-xs font-semibold text-accent">رد المقاول</p>
-                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
+              <div className="ms-6 mt-4 rounded-2xl border-s-2 border-accent/30 bg-accent-soft/60 p-4">
+                <p className="text-xs font-bold text-accent">رد المقاول</p>
+                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
                   {r.reply}
                 </p>
               </div>

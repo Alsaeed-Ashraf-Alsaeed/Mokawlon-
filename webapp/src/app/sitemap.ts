@@ -8,7 +8,7 @@ import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
 import { TRADES } from "@/lib/generated/services";
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.com";
 
 /** Rebuilt on the same cadence as the directory it indexes. */
 export const revalidate = 3600;

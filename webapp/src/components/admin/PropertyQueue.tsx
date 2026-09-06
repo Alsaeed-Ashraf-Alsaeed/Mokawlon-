@@ -83,7 +83,7 @@ export function PropertyQueue({
           const licenceProblem =
             p.offerGroup !== "wanted" && isLicenceExpired(p);
           return (
-            <li key={p.id} className="card p-4">
+            <li key={p.id} className="card p-6">
               <p className="text-xs text-ink-faint">
                 {typeLabel(p)} · {offerLabel(p)} · {p.city}
                 {p.district && <> — {p.district}</>}
@@ -152,7 +152,7 @@ export function PropertyQueue({
                   <button
                     key={reason}
                     type="button"
-                    className="rounded-pill border border-edge bg-card px-2.5 py-1 text-[11px] text-ink-muted hover:border-accent/50"
+                    className="rounded-full border border-line bg-card px-3 py-1 text-[11px] text-ink-muted transition-colors duration-fast hover:border-accent/50 hover:text-accent"
                     onClick={() =>
                       setNotes((n) => ({ ...n, [p.id]: reason }))
                     }
@@ -171,7 +171,7 @@ export function PropertyQueue({
                   }
                   maxLength={PROPERTY_LIMITS.reviewNote}
                   placeholder="سبب الرفض (يصل لصاحب الإعلان)"
-                  className="w-full rounded-card border border-line px-3 py-2 text-sm outline-none focus:border-accent"
+                  className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
                 />
               </label>
 
@@ -180,7 +180,7 @@ export function PropertyQueue({
                   type="button"
                   disabled={busy === p.id}
                   onClick={() => decide(p.id, "approved")}
-                  className="rounded-card bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
                 >
                   اعتماد ونشر
                 </button>
@@ -188,7 +188,7 @@ export function PropertyQueue({
                   type="button"
                   disabled={busy === p.id}
                   onClick={() => decide(p.id, "rejected")}
-                  className="rounded-card border border-line px-4 py-2 text-sm font-medium text-ink-muted disabled:opacity-60"
+                  className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60"
                 >
                   رفض
                 </button>

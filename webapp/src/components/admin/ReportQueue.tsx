@@ -56,14 +56,14 @@ export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string 
       )}
       <ul className="mt-6 flex flex-col gap-3">
         {rows.map((r) => (
-          <li key={r.id} className="card p-4">
+          <li key={r.id} className="card p-6">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="rounded-pill bg-tint px-2.5 py-0.5 text-accent">{r.kind}</span>
+              <span className="rounded-full bg-accent-soft px-2.5 py-1 font-medium text-accent">{r.kind}</span>
               <span className="text-ink-muted">{r.reason}</span>
             </div>
 
             {r.contentSummary && (
-              <p className="mt-2 whitespace-pre-line rounded-card bg-black/[0.03] p-3 text-sm leading-relaxed">
+              <p className="mt-2 whitespace-pre-line rounded-2xl bg-ground p-4 text-sm leading-relaxed">
                 {r.contentSummary}
               </p>
             )}
@@ -86,7 +86,7 @@ export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string 
                 onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))}
                 maxLength={300}
                 placeholder="ملاحظة (اختياري)"
-                className="w-full rounded-card border border-line px-3 py-2 text-sm outline-none focus:border-accent"
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
             </label>
 
@@ -95,7 +95,7 @@ export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string 
                 type="button"
                 disabled={busy === r.id}
                 onClick={() => decide(r.id, "resolved")}
-                className="rounded-card bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
               >
                 تم اتخاذ إجراء
               </button>
@@ -103,7 +103,7 @@ export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string 
                 type="button"
                 disabled={busy === r.id}
                 onClick={() => decide(r.id, "dismissed")}
-                className="rounded-card border border-line px-4 py-2 text-sm font-medium text-ink-muted disabled:opacity-60"
+                className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60"
               >
                 رفض البلاغ
               </button>

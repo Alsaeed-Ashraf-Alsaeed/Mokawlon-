@@ -22,13 +22,13 @@ export default async function IdeabooksPage() {
         <Empty
           text="لم تنشئ أي دفتر بعد"
           cta={
-            <Link href="/ideas" className="text-accent">
-              تصفح الأفكار واحفظ ما يعجبك
+            <Link href="/ideas" className="btn btn-primary">
+              تصفح الأفكار
             </Link>
           }
         />
       ) : (
-        <ul className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {books.map((b, i) => {
             const cover = coverUrl(b);
             return (
@@ -36,7 +36,7 @@ export default async function IdeabooksPage() {
                 <Reveal index={i % 6}>
                   <Link
                     href={`/me/ideabooks/${encodeURIComponent(b.id)}`}
-                    className="card block overflow-hidden transition-shadow duration-fast hover:shadow-md"
+                    className="card lift block overflow-hidden"
                   >
                     {cover ? (
                       <Image
@@ -49,8 +49,8 @@ export default async function IdeabooksPage() {
                     ) : (
                       <div className="aspect-[16/9] w-full bg-tint" />
                     )}
-                    <div className="p-3">
-                      <p className="truncate font-semibold">{b.title || "دفتر بدون اسم"}</p>
+                    <div className="p-4">
+                      <p className="truncate font-bold">{b.title || "دفتر بدون اسم"}</p>
                       <p className="mt-0.5 text-sm text-ink-faint tabular-nums">
                         {b.items.length} / {MAX_IDEABOOK_ITEMS}
                       </p>

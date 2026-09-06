@@ -23,17 +23,16 @@ export default async function BlockedPage() {
     .get();
 
   return (
-    <MeShell title="الحسابات المحظورة">
+    <MeShell
+      title="الحسابات المحظورة"
+      lede="لا تصلك رسائل هذه الحسابات ولا تظهر محادثاتها في صندوق الوارد. صفحاتها العامة تبقى متاحة للجميع كما هي."
+    >
       {/* Says what the web actually enforces, and no more. Messages are
           filtered server-side in `myThreads`/`myThread`; the public directory is
           not filtered per reader — see the note in `lib/data/blocked.ts` — so
           promising that their content disappears everywhere would be a promise
           this page cannot keep. The previous copy made exactly that promise
           while nothing enforced any of it. */}
-      <p className="mt-2 text-sm text-ink-muted">
-        لا تصلك رسائل هذه الحسابات ولا تظهر محادثاتها في صندوق الوارد. صفحاتها
-        العامة تبقى متاحة للجميع كما هي.
-      </p>
       <BlockedList phone={phone} initial={snap.docs.map((d) => d.id)} />
     </MeShell>
   );

@@ -187,17 +187,17 @@ export function ChatRoom({
   }
 
   return (
-    <div className="flex h-[calc(100dvh-14rem)] min-h-80 flex-col">
+    <div className="panel flex h-[calc(100dvh-var(--header-h)-15rem)] min-h-[26rem] flex-col overflow-hidden">
       {/* `polite` so an arriving message is announced without interrupting
           whatever the user is doing; `relevant="additions"` so the whole
           conversation is not re-read when the list re-renders. */}
       <ol
-        className="flex-1 overflow-y-auto pb-4"
+        className="flex-1 overflow-y-auto px-5 py-5"
         aria-live="polite"
         aria-relevant="additions"
       >
         {messages.length === 0 && (
-          <li className="py-10 text-center text-ink-faint">
+          <li className="py-16 text-center text-ink-faint">
             ابدأ المحادثة مع {otherName}
           </li>
         )}
@@ -209,11 +209,13 @@ export function ChatRoom({
             // `justify-start` here would mirror the layout against the app.
             <li
               key={m.id}
-              className={`mt-2 flex ${mine ? "justify-end" : "justify-start"}`}
+              className={`mt-3 flex ${mine ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[78%] rounded-card px-3 py-2 ${
-                  mine ? "bg-accent text-white" : "card"
+                className={`max-w-[78%] px-4 py-2.5 ${
+                  mine
+                    ? "rounded-2xl rounded-es-md bg-accent text-white shadow-soft"
+                    : "rounded-2xl rounded-ee-md border border-line bg-surface"
                 }`}
               >
                 {m.imageUrl && (
@@ -222,7 +224,7 @@ export function ChatRoom({
                     alt=""
                     width={320}
                     height={240}
-                    className="mb-1.5 max-h-64 w-full rounded-lg object-cover"
+                    className="mb-2 max-h-64 w-full rounded-xl object-cover"
                   />
                 )}
                 {m.text && (
@@ -246,7 +248,7 @@ export function ChatRoom({
       </ol>
 
       {error && (
-        <p role="alert" className="pb-2 text-sm text-red-600">
+        <p role="alert" className="mx-5 mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
           {error}
         </p>
       )}
@@ -256,13 +258,15 @@ export function ChatRoom({
           e.preventDefault();
           send();
         }}
-        className="flex items-end gap-2 border-t border-line pt-3"
+        className="flex items-end gap-2.5 border-t border-line/70 bg-ground/60 p-4"
       >
         {/* `hidden` would take the input out of the tab order, leaving the only
             way to attach a photo a mouse click on the label. `sr-only` keeps it
             focusable and operable by keyboard while staying invisible. */}
-        <label className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-tint text-accent focus-within:outline focus-within:outline-2 focus-within:outline-accent">
-          <span aria-hidden="true">+</span>
+        <label className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-accent-soft text-accent transition-colors duration-fast hover:bg-tint focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.3 4.3l-7.8 7.9a1.5 1.5 0 0 1-2.2-2.2l7.1-7.1" />
+          </svg>
           <span className="sr-only">إرفاق صورة</span>
           <input
             type="file"
@@ -288,12 +292,12 @@ export function ChatRoom({
           maxLength={4000}
           placeholder="اكتب رسالة"
           aria-label="نص الرسالة"
-          className="max-h-32 min-h-10 flex-1 resize-none rounded-card border border-line px-3 py-2 outline-none focus:border-accent"
+          className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-4 py-2.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
         />
         <button
           type="submit"
           disabled={busy || !text.trim()}
-          className="h-10 shrink-0 rounded-card bg-accent px-4 font-semibold text-white transition-opacity duration-fast disabled:opacity-50"
+          className="btn btn-primary h-11 shrink-0 px-5 disabled:opacity-50"
         >
           إرسال
         </button>

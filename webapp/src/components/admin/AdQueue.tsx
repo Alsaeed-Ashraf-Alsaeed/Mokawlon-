@@ -57,7 +57,7 @@ export function AdQueue({ initial, me }: { initial: SponsoredAd[]; me: string })
       )}
       <ul className="mt-6 flex flex-col gap-3">
         {rows.map((a) => (
-          <li key={a.id} className="card p-4">
+          <li key={a.id} className="card p-6">
             <p className="font-semibold">{a.title}</p>
             <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
               {a.details}
@@ -97,7 +97,7 @@ export function AdQueue({ initial, me }: { initial: SponsoredAd[]; me: string })
                 onChange={(e) => setNotes((n) => ({ ...n, [a.id]: e.target.value }))}
                 maxLength={AD_LIMITS.reviewNote}
                 placeholder="سبب الرفض (يظهر للمعلن)"
-                className="w-full rounded-card border border-line px-3 py-2 text-sm outline-none focus:border-accent"
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
             </label>
 
@@ -106,7 +106,7 @@ export function AdQueue({ initial, me }: { initial: SponsoredAd[]; me: string })
                 type="button"
                 disabled={busy === a.id}
                 onClick={() => decide(a.id, "approved")}
-                className="rounded-card bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
               >
                 اعتماد
               </button>
@@ -114,7 +114,7 @@ export function AdQueue({ initial, me }: { initial: SponsoredAd[]; me: string })
                 type="button"
                 disabled={busy === a.id}
                 onClick={() => decide(a.id, "rejected")}
-                className="rounded-card border border-line px-4 py-2 text-sm font-medium text-ink-muted disabled:opacity-60"
+                className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60"
               >
                 رفض
               </button>

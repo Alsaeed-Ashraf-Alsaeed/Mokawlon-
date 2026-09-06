@@ -66,7 +66,7 @@ export function SettingsPanel() {
 
   return (
     <div className="mt-6 flex flex-col gap-4" aria-busy={!ready}>
-      <section className="card p-4">
+      <section className="card p-6">
         <h2 className="font-semibold">الإشعارات</h2>
         <ul className="mt-3 flex flex-col gap-1">
           {CHANNELS.map((c) => {
@@ -106,7 +106,7 @@ export function SettingsPanel() {
         </ul>
       </section>
 
-      <section className="card p-4">
+      <section className="card p-6">
         <h2 className="font-semibold">إعدادات عروض الأسعار</h2>
         <p className="mt-1 text-sm text-ink-faint">
           تُستخدم كقيم مبدئية عند تقديم عرض جديد.
@@ -119,7 +119,7 @@ export function SettingsPanel() {
             onChange={(e) => saveBids({ ...bids, message: e.target.value })}
             maxLength={MAX_BID_MESSAGE}
             rows={4}
-            className="w-full rounded-card border border-line px-3 py-2.5 leading-relaxed outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent leading-relaxed"
           />
           <span className="mt-1 block text-xs text-ink-faint tabular-nums">
             {bids.message.length} / {MAX_BID_MESSAGE}
@@ -135,7 +135,7 @@ export function SettingsPanel() {
             }
             inputMode="numeric"
             dir="ltr"
-            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
           />
         </label>
 

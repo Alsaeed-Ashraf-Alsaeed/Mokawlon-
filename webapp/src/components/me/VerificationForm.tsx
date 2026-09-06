@@ -94,7 +94,7 @@ export function VerificationForm({
 
   if (sent || status === "pending") {
     return (
-      <div className="card mt-6 p-5 text-center">
+      <div className="card p-8 text-center">
         <p className="font-semibold">{VERIFICATION_LABEL.pending}</p>
         <p className="mt-2 text-sm text-ink-muted">
           استلمنا وثيقتك وسيتم مراجعتها. ستظهر علامة التوثيق على ملفك بعد الاعتماد.
@@ -105,7 +105,7 @@ export function VerificationForm({
 
   if (status === "verified") {
     return (
-      <div className="card mt-6 p-5 text-center">
+      <div className="card p-8 text-center">
         <p className="font-semibold text-accent">{VERIFICATION_LABEL.verified}</p>
         <p className="mt-2 text-sm text-ink-muted">
           حسابك موثق وتظهر العلامة على ملفك العام.
@@ -128,14 +128,14 @@ export function VerificationForm({
       className="mt-6 flex flex-col gap-4"
     >
       {status === "rejected" && (
-        <div className="card border-red-200 p-4">
+        <div className="rounded-2xl border border-red-200 bg-red-50/70 p-5">
           <p className="font-semibold">{VERIFICATION_LABEL.rejected}</p>
           {note && <p className="mt-1 text-sm text-ink-muted">{note}</p>}
           <p className="mt-1 text-sm text-ink-faint">يمكنك التعديل وإعادة الإرسال.</p>
         </div>
       )}
 
-      <section className="card p-4">
+      <section className="card p-6">
         <span className="mb-2 block font-semibold">نوع الوثيقة</span>
         <div className="flex flex-col gap-2">
           {(Object.keys(DOC_LABEL) as DocKind[]).map((k) => (
@@ -161,7 +161,7 @@ export function VerificationForm({
             inputMode="numeric"
             dir="ltr"
             maxLength={40}
-            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
           />
         </label>
 
@@ -171,7 +171,7 @@ export function VerificationForm({
             type="file"
             accept={ACCEPTED}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm file:me-3 file:rounded-card file:border-0 file:bg-tint file:px-4 file:py-2 file:text-accent"
+            className="block w-full text-sm file:me-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-accent-soft file:px-5 file:py-2.5 file:font-semibold file:text-accent hover:file:bg-tint"
           />
           <span className="mt-1 block text-xs text-ink-faint">
             لا تُعرض هذه الصورة لأحد غير فريق المراجعة.
@@ -188,7 +188,7 @@ export function VerificationForm({
       <button
         type="submit"
         disabled={busy || !canSubmit}
-        className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+        className="btn btn-primary disabled:opacity-60"
       >
         {busy ? "..." : "إرسال للمراجعة"}
       </button>

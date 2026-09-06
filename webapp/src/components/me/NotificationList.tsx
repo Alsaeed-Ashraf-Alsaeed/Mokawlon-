@@ -94,9 +94,9 @@ export function NotificationList({
   }
 
   return (
-    <ul className="mt-6 flex flex-col gap-2">
+    <ul className="flex flex-col gap-3">
       {visible.length === 0 && rows.length > 0 && (
-        <li className="py-8 text-center text-sm text-ink-faint">
+        <li className="rounded-2xl border border-dashed border-line py-12 text-center text-ink-faint">
           كل الإشعارات مخفية بإعدادات القنوات الحالية.
         </li>
       )}
@@ -104,11 +104,11 @@ export function NotificationList({
         const to = href(n);
         const body = (
           <div
-            className={`card p-3.5 transition-colors duration-fast ${
+            className={`card p-5 transition-colors duration-fast ${
               n.read ? "" : "border-accent/40 bg-tint/25"
             }`}
           >
-            <div className="flex items-start gap-2">
+            <div className="flex items-start gap-3">
               {!n.read && (
                 // A dot is colour, and colour alone is not a state. The text
                 // is what a screen reader reads and what survives a
@@ -118,12 +118,12 @@ export function NotificationList({
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">{n.title}</p>
-                {n.body && <p className="mt-0.5 text-sm text-ink-muted">{n.body}</p>}
+                <p className="font-bold">{n.title}</p>
+                {n.body && <p className="mt-1 text-sm leading-relaxed text-ink-muted">{n.body}</p>}
                 {n.createdAtMs && (
                   <time
                     dateTime={new Date(n.createdAtMs).toISOString()}
-                    className="mt-1 block text-xs text-ink-faint"
+                    className="mt-2 block text-xs text-ink-faint"
                   >
                     {NOTIFICATION_TIME.format(new Date(n.createdAtMs))}
                   </time>

@@ -34,7 +34,7 @@ export default async function AdminPropertiesPage() {
         التواصل تخص المعلن. الرفض يصل صاحبه بسببه.
       </p>
       {pending.length >= QUEUE_LIMIT && (
-        <p className="mt-3 rounded-card bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-sm leading-relaxed text-amber-900">
           القائمة تعرض أول {QUEUE_LIMIT} إعلان فقط — راجع واعتمد ليظهر الباقي.
         </p>
       )}

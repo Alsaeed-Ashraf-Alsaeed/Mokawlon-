@@ -66,7 +66,7 @@ export function AccountMenu() {
     return (
       <Link
         href={`/login?next=${encodeURIComponent(search ? `${pathname}?${search}` : pathname)}`}
-        className="shrink-0 rounded-pill px-3 py-1.5 text-sm font-medium text-accent transition-colors duration-fast hover:bg-tint"
+        className="shrink-0 rounded-xl px-3.5 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
       >
         دخول
       </Link>
@@ -99,7 +99,7 @@ export function AccountMenu() {
     <div className="flex shrink-0 items-center gap-1">
       <Link
         href="/me"
-        className="rounded-pill px-3 py-1.5 text-sm font-medium text-accent transition-colors duration-fast hover:bg-tint"
+        className="rounded-xl px-3.5 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
       >
         حسابي
       </Link>
@@ -107,7 +107,7 @@ export function AccountMenu() {
         type="button"
         onClick={signOut}
         disabled={busy}
-        className="rounded-pill px-2 py-1.5 text-sm text-ink-faint transition-colors duration-fast hover:text-ink disabled:opacity-50"
+        className="rounded-xl px-2.5 py-2 text-sm text-ink-faint transition-colors duration-fast hover:text-ink disabled:opacity-50"
       >
         خروج
       </button>

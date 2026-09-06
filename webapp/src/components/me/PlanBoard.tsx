@@ -127,7 +127,7 @@ export function PlanBoard({
 
   if (!plan) {
     return (
-      <div className="card mt-6 p-5">
+      <div className="card mt-6 p-6">
         <h2 className="font-semibold">لا توجد خطة دفعات بعد</h2>
         <p className="mt-1 text-sm text-ink-muted">
           أنشئ خطة مقسّمة على خمس مراحل، ووزّع قيمة العقد عليها.
@@ -140,7 +140,7 @@ export function PlanBoard({
             inputMode="numeric"
             dir="ltr"
             placeholder="200000"
-            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
           />
         </label>
         {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
@@ -148,7 +148,7 @@ export function PlanBoard({
           type="button"
           onClick={create}
           disabled={busy}
-          className="mt-4 rounded-card bg-accent px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+          className="btn btn-primary mt-4 disabled:opacity-60"
         >
           {busy ? "..." : "إنشاء الخطة"}
         </button>
@@ -161,7 +161,7 @@ export function PlanBoard({
 
   return (
     <div className="mt-6 flex flex-col gap-3">
-      <section className="card p-4">
+      <section className="card p-6">
         <div className="flex items-baseline justify-between">
           <span className="font-semibold">المدفوع</span>
           <span className="tabular-nums text-ink-muted">
@@ -193,7 +193,7 @@ export function PlanBoard({
           const forward = moveFor(role, s.status);
           const reject = canReject(role, s.status);
           return (
-            <li key={s.id} className="rise-in card p-4" style={{ "--i": i } as React.CSSProperties}>
+            <li key={s.id} className="rise-in card p-6" style={{ "--i": i } as React.CSSProperties}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{s.title}</p>
@@ -215,7 +215,7 @@ export function PlanBoard({
                       type="button"
                       disabled={busy}
                       onClick={() => move(s, forward.next)}
-                      className="rounded-pill bg-accent px-3 py-1.5 text-sm text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+                      className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
                     >
                       {forward.label}
                     </button>

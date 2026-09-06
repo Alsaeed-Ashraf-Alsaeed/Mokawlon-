@@ -42,7 +42,7 @@ export default async function SavedPage() {
         <Empty
           text="لم تحفظ أي شيء بعد"
           cta={
-            <Link href="/contractors" className="text-accent">
+            <Link href="/contractors" className="btn btn-primary">
               تصفح المقاولين
             </Link>
           }
@@ -50,9 +50,9 @@ export default async function SavedPage() {
       ) : (
         <>
           {workers.length > 0 && (
-            <section className="mt-6">
-              <h2 className="text-lg font-bold">المقاولون</h2>
-              <ul className="mt-3 flex flex-col gap-3">
+            <section>
+              <h2 className="text-h3 font-bold">المقاولون</h2>
+              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
                 {workers.map((w, i) => (
                   <ContractorCard key={w.phone} worker={w} index={i} />
                 ))}
@@ -61,9 +61,9 @@ export default async function SavedPage() {
           )}
 
           {properties.length > 0 && (
-            <section className="mt-6">
-              <h2 className="text-lg font-bold">العقارات</h2>
-              <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <section className="mt-12">
+              <h2 className="text-h3 font-bold">العقارات</h2>
+              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
                 {properties.map((p, i) => (
                   <PropertyCard key={p.id} property={p} index={i} />
                 ))}
@@ -75,9 +75,9 @@ export default async function SavedPage() {
               are not addressable on their own the way a contractor's phone is.
               Counts until those lookups are built, rather than dead links. */}
           {(saved.goods.length > 0 || saved.requests.length > 0) && (
-            <section className="mt-8 flex flex-wrap gap-3">
+            <section className="mt-12 flex flex-wrap gap-3">
               {saved.goods.length > 0 && (
-                <Link href="/marketplace" className="card px-4 py-3 text-sm">
+                <Link href="/marketplace" className="card lift px-5 py-3.5 text-sm">
                   <span className="font-semibold tabular-nums text-accent">
                     {saved.goods.length}
                   </span>{" "}
@@ -85,7 +85,7 @@ export default async function SavedPage() {
                 </Link>
               )}
               {saved.requests.length > 0 && (
-                <Link href="/requests" className="card px-4 py-3 text-sm">
+                <Link href="/requests" className="card lift px-5 py-3.5 text-sm">
                   <span className="font-semibold tabular-nums text-accent">
                     {saved.requests.length}
                   </span>{" "}

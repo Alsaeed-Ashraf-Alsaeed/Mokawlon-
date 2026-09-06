@@ -21,7 +21,7 @@ import "./globals.css";
  * which is the opposite of the goal. The stack below is the browser equivalent
  * of "whatever this platform uses for Arabic", which is what the app does.
  */
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.com";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),

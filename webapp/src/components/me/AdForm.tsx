@@ -150,7 +150,7 @@ export function AdForm({
       }}
       className="mt-6 flex flex-col gap-4"
     >
-      <section className="card p-4">
+      <section className="card p-6">
         <span className="mb-2 block font-semibold">نوع الإعلان</span>
         <div className="flex gap-2">
           {(["offering", "seeking"] as AdKind[]).map((k) => (
@@ -174,7 +174,7 @@ export function AdForm({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={AD_LIMITS.title}
-            className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
           <span className="mt-1 block text-xs text-ink-faint tabular-nums">
             {title.length} / {AD_LIMITS.title}
@@ -188,7 +188,7 @@ export function AdForm({
             onChange={(e) => setDetails(e.target.value)}
             maxLength={AD_LIMITS.details}
             rows={6}
-            className="w-full rounded-card border border-line px-3 py-2.5 leading-relaxed outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent leading-relaxed"
           />
           <span className="mt-1 block text-xs text-ink-faint tabular-nums">
             {details.length} / {AD_LIMITS.details}
@@ -202,7 +202,7 @@ export function AdForm({
             onChange={(e) => setPrice(e.target.value)}
             maxLength={AD_LIMITS.price}
             placeholder="مثال: 5000 ريال أو قابل للتفاوض"
-            className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
         </label>
 
@@ -211,7 +211,7 @@ export function AdForm({
           <select
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           >
             <option value="">اختر المدينة</option>
             {PLACES.map((c) => (
@@ -229,12 +229,12 @@ export function AdForm({
             onChange={(e) => setContactPhone(e.target.value)}
             maxLength={AD_LIMITS.contactPhone}
             dir="ltr"
-            className="w-full rounded-card border border-line px-3 py-2.5 tabular-nums outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
           />
         </label>
       </section>
 
-      <section className="card p-4">
+      <section className="card p-6">
         <h2 className="font-semibold">
           التخصصات{" "}
           <span className="text-sm font-normal text-ink-faint">
@@ -267,7 +267,7 @@ export function AdForm({
         </div>
       </section>
 
-      <section className="card p-4">
+      <section className="card p-6">
         <h2 className="font-semibold">
           الصور{" "}
           <span className="text-sm font-normal text-ink-faint">
@@ -300,7 +300,7 @@ export function AdForm({
         )}
 
         {images.length < AD_LIMITS.images && (
-          <label className="mt-3 inline-block cursor-pointer rounded-card border border-accent px-4 py-2 text-sm font-medium text-accent">
+          <label className="btn btn-outline mt-3 cursor-pointer px-4 py-2 text-sm">
             {uploading ? "جاري الرفع..." : "إضافة صورة"}
             <input
               type="file"
@@ -330,7 +330,7 @@ export function AdForm({
       <button
         type="submit"
         disabled={busy || uploading}
-        className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+        className="btn btn-primary disabled:opacity-60"
       >
         <BusyLabel busy={busy} busyText="جارٍ النشر…">نشر الإعلان</BusyLabel>
       </button>

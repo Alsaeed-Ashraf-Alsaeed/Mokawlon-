@@ -25,10 +25,7 @@ export default async function MyRequestsPage() {
     <MeShell
       title="طلباتي"
       action={
-        <Link
-          href="/request-quote"
-          className="shrink-0 rounded-pill bg-accent px-3.5 py-1.5 text-sm font-semibold text-white"
-        >
+        <Link href="/request-quote" className="btn btn-primary px-5 py-2.5 text-sm">
           طلب جديد
         </Link>
       }
@@ -37,24 +34,26 @@ export default async function MyRequestsPage() {
         <Empty
           text="لم تنشر أي مشروع بعد"
           cta={
-            <Link href="/request-quote" className="text-accent">
+            <Link href="/request-quote" className="btn btn-primary">
               انشر مشروعاً واطلب عروض أسعار
             </Link>
           }
         />
       ) : (
-        <ul className="mt-6 flex flex-col gap-3">
+        <ul className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           {rows.map((r, i) => (
             <li key={r.id}>
               <Reveal index={i % 6}>
-                <div className="card p-4">
+                <div className="card flex h-full flex-col p-6">
                   <div className="flex items-start justify-between gap-3">
-                    <p className="line-clamp-2 flex-1 font-medium leading-relaxed">
+                    <p className="line-clamp-2 flex-1 text-[15px] font-bold leading-relaxed">
                       {r.serviceDetails || "بدون وصف"}
                     </p>
                     <span
-                      className={`shrink-0 rounded-pill px-2.5 py-0.5 text-xs ${
-                        r.isOpen ? "bg-tint text-accent" : "bg-black/5 text-ink-faint"
+                      className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
+                        r.isOpen
+                          ? "bg-accent-soft text-accent"
+                          : "bg-black/5 text-ink-faint"
                       }`}
                     >
                       {STATUS_LABEL[r.status] ?? (r.isOpen ? "مفتوح" : "مغلق")}
@@ -66,7 +65,7 @@ export default async function MyRequestsPage() {
                       {r.services.map((s) => (
                         <li
                           key={s}
-                          className="rounded-pill bg-tint px-2 py-0.5 text-xs text-accent"
+                          className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent"
                         >
                           {s}
                         </li>
@@ -74,7 +73,7 @@ export default async function MyRequestsPage() {
                     </ul>
                   )}
 
-                  <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-muted">
+                  <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink-muted">
                     {r.location && (
                       <div className="flex gap-1">
                         <dt className="sr-only">المدينة</dt>
@@ -93,13 +92,18 @@ export default async function MyRequestsPage() {
                     </div>
                   </dl>
 
-                  <div className="mt-3 flex flex-wrap gap-4 text-sm">
-                    <Link href={`/requests/${requestSlugFor(r.id)}`} className="text-accent">
+                  <div className="mt-auto flex flex-wrap gap-5 border-t border-line/60 pt-4 text-sm">
+                    <Link
+                      href={`/requests/${requestSlugFor(r.id)}`}
+                      spinner={false}
+                      className="link-rule font-semibold text-accent"
+                    >
                       عرض التفاصيل والعروض
                     </Link>
                     <Link
                       href={`/me/requests/${encodeURIComponent(r.id)}/plan`}
-                      className="text-accent"
+                      spinner={false}
+                      className="link-rule font-semibold text-accent"
                     >
                       خطة الدفعات
                     </Link>

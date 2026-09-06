@@ -5,6 +5,7 @@ import { myProperties } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyPropertyActions } from "@/components/properties/MyPropertyActions";
+import { Notice } from "@/components/me/Notice";
 import { isLicenceExpired, PROPERTY_STATUS_LABEL } from "@/lib/models/property";
 
 export const dynamic = "force-dynamic";
@@ -35,70 +36,58 @@ export default async function MyPropertiesPage() {
     <MeShell
       title="عقاراتي"
       action={
-        <Link
-          href="/me/properties/new"
-          className="shrink-0 rounded-pill bg-accent px-3.5 py-1.5 text-sm font-semibold text-white"
-        >
+        <Link href="/me/properties/new" className="btn btn-primary px-5 py-2.5 text-sm">
           إضافة عقار
         </Link>
       }
     >
       {rejected.length > 0 && (
-        <section className="mt-6 flex flex-col gap-2">
+        <section className="flex flex-col gap-3">
           {rejected.map((p) => (
-            <div key={p.id} className="card border-red-200 p-4">
-              <p className="text-sm font-semibold">
-                {PROPERTY_STATUS_LABEL.rejected}: {p.title}
-              </p>
-              <p className="mt-1 text-sm text-ink-muted">
-                سبب الرفض: {p.reviewNote}
-              </p>
-              <Link
-                href={`/me/properties/new?edit=${encodeURIComponent(p.id)}`}
-                className="mt-2 inline-block text-sm font-semibold text-accent"
-              >
-                تعديل وإعادة الإرسال
-              </Link>
-            </div>
+            <Notice
+              key={p.id}
+              tone="danger"
+              title={`${PROPERTY_STATUS_LABEL.rejected}: ${p.title}`}
+              body={`سبب الرفض: ${p.reviewNote}`}
+              action={{
+                href: `/me/properties/new?edit=${encodeURIComponent(p.id)}`,
+                label: "تعديل وإعادة الإرسال",
+              }}
+            />
           ))}
         </section>
       )}
 
       {lapsed.length > 0 && (
-        <section className="mt-4 flex flex-col gap-2">
+        <section className="mt-4 flex flex-col gap-3">
           {lapsed.map((p) => (
-            <div key={p.id} className="card border-amber-300 bg-amber-50 p-4">
-              <p className="text-sm font-semibold text-amber-900">
-                انتهت صلاحية ترخيص «{p.title}» فتوقف عرضه
-              </p>
-              <p className="mt-1 text-sm text-amber-800">
-                أصدر ترخيصًا جديدًا من منصة الهيئة العامة للعقار ثم جدّد
-                الإعلان — الترخيص يصدر لكل إعلان على حدة.
-              </p>
-              <Link
-                href={`/me/properties/new?edit=${encodeURIComponent(p.id)}`}
-                className="mt-2 inline-block text-sm font-semibold text-accent"
-              >
-                تجديد بترخيص جديد
-              </Link>
-            </div>
+            <Notice
+              key={p.id}
+              tone="warn"
+              title={`انتهت صلاحية ترخيص «${p.title}» فتوقف عرضه`}
+              body="أصدر ترخيصًا جديدًا من منصة الهيئة العامة للعقار ثم جدّد الإعلان — الترخيص يصدر لكل إعلان على حدة."
+              action={{
+                href: `/me/properties/new?edit=${encodeURIComponent(p.id)}`,
+                label: "تجديد بترخيص جديد",
+              }}
+            />
           ))}
         </section>
       )}
 
       {properties.length === 0 ? (
         <Empty
-          text="لم تنشر أي إعلان عقاري بعد"
+          text="لم تنشر أي إعلان عقاري بعد — يظهر إعلانك بعد مراجعته واعتماده."
           cta={
-            <Link href="/me/properties/new" className="text-accent">
-              أضف عقارك الأول — يظهر بعد مراجعته واعتماده
+            <Link href="/me/properties/new" className="btn btn-primary">
+              أضف عقارك الأول
             </Link>
           }
         />
       ) : (
-        <ul className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {properties.map((p, i) => (
-            <li key={p.id} className="flex flex-col gap-2">
+            <li key={p.id} className="flex flex-col gap-3">
               <ul>
                 <PropertyCard property={p} index={i} showStatus />
               </ul>

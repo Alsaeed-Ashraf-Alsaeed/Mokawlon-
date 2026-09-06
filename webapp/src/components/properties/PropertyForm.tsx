@@ -286,7 +286,7 @@ export function PropertyForm({
   return (
     <form noValidate onSubmit={submit}>
       {error && (
-        <p className="rounded-card border border-red-200 bg-red-50 p-3 text-sm leading-relaxed text-red-800">
+        <p className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm leading-relaxed text-red-800">
           {error}
         </p>
       )}
@@ -356,7 +356,7 @@ export function PropertyForm({
               })}
             </div>
             {isWanted && (
-              <p className="mt-3 rounded-card bg-tint/50 p-3 text-xs leading-relaxed text-accent">
+              <p className="mt-3 rounded-2xl bg-accent-soft p-4 text-xs leading-relaxed text-accent">
                 إعلان «مطلوب» يصف ما تبحث عنه — لا يحتاج صورًا ولا ترخيص إعلان
                 عقاري.
               </p>
@@ -678,7 +678,7 @@ export function PropertyForm({
       <button
         type="submit"
         disabled={busy}
-        className="mt-5 w-full rounded-card bg-accent px-6 py-3 font-semibold text-white disabled:opacity-60"
+        className="btn btn-primary mt-5 w-full disabled:opacity-60"
       >
         {busy
           ? "جارٍ الإرسال…"

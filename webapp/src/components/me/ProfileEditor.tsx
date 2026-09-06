@@ -108,7 +108,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
     >
       {!user.wasCustomer && (
         <Reveal>
-          <section className="card p-4">
+          <section className="card p-6">
             <div className="flex items-baseline justify-between">
               <h2 className="font-semibold">اكتمال الملف</h2>
               <span className="text-lg font-bold tabular-nums text-accent">
@@ -142,13 +142,13 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
         </Reveal>
       )}
 
-      <section className="card p-4">
+      <section className="card p-6">
         <Field label={isCompany ? "اسم المنشأة" : "الاسم"}>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
-            className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
         </Field>
 
@@ -156,7 +156,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
           <select
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            className="w-full rounded-card border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           >
             <option value="">اختر المدينة</option>
             {PLACES.map((c) => (
@@ -174,7 +174,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
               onChange={(e) => setHourlyRate(e.target.value)}
               maxLength={40}
               placeholder="مثال: 150 ريال"
-              className="w-full rounded-card border border-line px-3 py-2.5 outline-none focus:border-accent"
+              className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
           </Field>
         )}
@@ -185,7 +185,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
             onChange={(e) => setAboutMe(e.target.value)}
             maxLength={2000}
             rows={5}
-            className="w-full rounded-card border border-line px-3 py-2.5 leading-relaxed outline-none focus:border-accent"
+            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent leading-relaxed"
           />
           <span className="mt-1 block text-xs text-ink-faint tabular-nums">
             {aboutMe.length} / 2000
@@ -206,7 +206,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
       </section>
 
       {!user.wasCustomer && (
-        <section className="card p-4">
+        <section className="card p-6">
           <h2 className="font-semibold">التخصصات</h2>
           <p className="mt-1 text-sm text-ink-faint">
             بدون تخصصات لن تظهر في نتائج العملاء.
@@ -242,7 +242,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
       <button
         type="submit"
         disabled={busy}
-        className="rounded-card bg-accent px-4 py-3 font-semibold text-white transition-opacity duration-fast hover:opacity-90 disabled:opacity-60"
+        className="btn btn-primary disabled:opacity-60"
       >
         <BusyLabel busy={busy} busyText="جارٍ الحفظ…">حفظ التغييرات</BusyLabel>
       </button>

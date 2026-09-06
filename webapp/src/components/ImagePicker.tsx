@@ -83,7 +83,7 @@ export function ImagePicker({
                 src={url}
                 alt={`صورة ${i + 1}`}
                 loading="lazy"
-                className="size-20 rounded-card border border-line object-cover"
+                className="size-20 rounded-2xl border border-line object-cover"
               />
               <button
                 type="button"

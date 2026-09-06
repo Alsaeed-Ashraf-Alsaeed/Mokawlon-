@@ -647,7 +647,7 @@ class _PropertyPageState extends State<PropertyPage> {
     // The site URL, so the person receiving this lands on the listing rather
     // than on a paragraph — a share with no link is a dead end.
     lines.add('');
-    lines.add('https://mokawlon.vercel.app/properties/${property.id}');
+    lines.add('https://mokawlon.com/properties/${property.id}');
     await openExternalUri(
       context,
       whatsAppShareUri(message: lines.join('\n')),

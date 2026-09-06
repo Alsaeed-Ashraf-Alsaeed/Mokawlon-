@@ -6,6 +6,7 @@ import { displayName, messageFromJson, otherParty } from "@/lib/models/chat";
 import { ChatRoom } from "@/components/chat/ChatRoom";
 import { MeShell } from "@/components/me/MeShell";
 import { decodeSegment } from "@/lib/safe";
+import { AppLink as Link } from "@/components/nav/AppLink";
 
 export const dynamic = "force-dynamic";
 
@@ -41,10 +42,15 @@ export default async function ChatRoomPage({ params }: Params) {
     .reverse();
 
   return (
-    <MeShell title={displayName(thread, other) || other}>
-      {thread.projectSummary && (
-        <p className="mt-1 text-sm text-ink-faint">{thread.projectSummary}</p>
-      )}
+    <MeShell
+      title={displayName(thread, other) || other}
+      lede={thread.projectSummary || undefined}
+      action={
+        <Link href="/me/chats" spinner={false} className="btn btn-quiet px-4 py-2 text-sm">
+          كل المحادثات
+        </Link>
+      }
+    >
       <ChatRoom
         chatId={chatId}
         me={phone}

@@ -20,13 +20,13 @@ export default async function ChatsPage() {
         <Empty
           text="لا توجد محادثات"
           cta={
-            <Link href="/contractors" className="text-accent">
+            <Link href="/contractors" className="btn btn-primary">
               تصفح المقاولين وابدأ محادثة
             </Link>
           }
         />
       ) : (
-        <ul className="mt-6 flex flex-col gap-2">
+        <ul className="flex flex-col gap-3">
           {threads.map((t, i) => {
             const other = otherParty(t, phone);
             const unread = t.unread[phone] ?? 0;
@@ -35,10 +35,10 @@ export default async function ChatsPage() {
                 <Reveal index={i % 6}>
                   <Link
                     href={`/me/chats/${encodeURIComponent(t.id)}`}
-                    className="card flex items-center gap-3 p-3.5 transition-shadow duration-fast hover:shadow-md"
+                    className="card lift flex items-center gap-4 p-5"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">
+                      <p className="truncate text-[15px] font-bold">
                         {displayName(t, other) || other}
                       </p>
                       {t.projectSummary && (

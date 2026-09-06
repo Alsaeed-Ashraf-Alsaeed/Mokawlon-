@@ -130,7 +130,7 @@ export function VerificationQueue({
       )}
       <ul className="mt-6 flex flex-col gap-3">
         {rows.map((r) => (
-          <li key={r.contractorPhone} className="card p-4">
+          <li key={r.contractorPhone} className="card p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-semibold">{r.contractorName}</p>
@@ -142,7 +142,7 @@ export function VerificationQueue({
                   {r.contractorPhone}
                 </Link>
               </div>
-              <span className="shrink-0 rounded-pill bg-tint px-2.5 py-0.5 text-xs text-accent">
+              <span className="shrink-0 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
                 {DOC_LABEL[r.document] ?? r.document}
               </span>
             </div>
@@ -162,7 +162,7 @@ export function VerificationQueue({
                 }
                 maxLength={500}
                 placeholder="سبب الرفض أو ملاحظة (اختياري)"
-                className="w-full rounded-card border border-line px-3 py-2 text-sm outline-none focus:border-accent"
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
             </label>
 
@@ -171,7 +171,7 @@ export function VerificationQueue({
                 type="button"
                 disabled={busy === r.contractorPhone}
                 onClick={() => decide(r.contractorPhone, "verified")}
-                className="rounded-card bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
               >
                 توثيق
               </button>
@@ -179,7 +179,7 @@ export function VerificationQueue({
                 type="button"
                 disabled={busy === r.contractorPhone}
                 onClick={() => decide(r.contractorPhone, "rejected")}
-                className="rounded-card border border-line px-4 py-2 text-sm font-medium text-ink-muted disabled:opacity-60"
+                className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60"
               >
                 رفض
               </button>

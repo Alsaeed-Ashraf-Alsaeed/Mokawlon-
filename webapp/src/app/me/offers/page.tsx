@@ -28,36 +28,36 @@ export default async function MyOffersPage() {
   const offers = await myOffers(phone);
 
   return (
-    <MeShell title="عروضي">
+    <MeShell title="عروضي" lede="العروض التي قدّمتها على مشاريع منشورة، وحالة كل واحد منها.">
       {offers.length === 0 ? (
         <Empty
           text="لم تقدّم أي عرض بعد"
           cta={
-            <Link href="/requests" className="text-accent">
+            <Link href="/requests" className="btn btn-primary">
               تصفح المشاريع المفتوحة
             </Link>
           }
         />
       ) : (
-        <ul className="mt-6 flex flex-col gap-3">
+        <ul className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           {offers.map((o, i) => {
             const status = STATUS[o.status] ?? STATUS.pending;
             return (
               <li key={o.path}>
                 <Reveal index={i % 6}>
-                  <div className="card p-4">
+                  <div className="card flex h-full flex-col p-6">
                     <div className="flex items-start justify-between gap-3">
-                      <p className="line-clamp-2 flex-1 leading-relaxed">
+                      <p className="line-clamp-2 flex-1 text-[15px] leading-relaxed">
                         {o.message || "بدون رسالة"}
                       </p>
                       <span
-                        className={`shrink-0 rounded-pill px-2.5 py-0.5 text-xs ${status.tone}`}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${status.tone}`}
                       >
                         {status.label}
                       </span>
                     </div>
 
-                    <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-muted">
+                    <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink-muted">
                       {o.price !== null && (
                         <div className="flex gap-1">
                           <dt className="sr-only">السعر</dt>
@@ -80,7 +80,8 @@ export default async function MyOffersPage() {
 
                     <Link
                       href={`/requests/${requestSlugFor(o.serviceDate)}`}
-                      className="mt-3 inline-block text-sm text-accent"
+                      spinner={false}
+                      className="link-rule mt-auto inline-flex pt-4 text-sm font-semibold text-accent"
                     >
                       عرض المشروع
                     </Link>

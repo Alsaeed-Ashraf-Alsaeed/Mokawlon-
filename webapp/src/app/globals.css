@@ -46,7 +46,12 @@
   --color-ink-faint: rgba(0, 0, 0, 0.38);
 
   --radius-card: 16px;
-  --radius-pill: 20px;
+
+  /* Was 20px, from the Flutter app — which on a 32px-tall chip is a rounded
+     rectangle, not a pill, and reads as a Material chip rather than as the
+     round tags every web listing uses. A true pill is the one shape the app and
+     the web genuinely disagree on, so this is the one radius that forks. */
+  --radius-pill: 999px;
 
   /* ---- Motion, from lib/styles/motion.dart -------------------------------
      Every animation in the Flutter app routes through AppMotion. Same rule
@@ -83,18 +88,10 @@
      fast one. */
   --page-travel: 40px;
 
-  /* app_theme.dart:43-52. Two stops, not one: the tight contact stop draws the
-     line under the card, the wide one does the lifting. A single soft shadow
-     left cards with no discernible edge on a white page.
-
-     The radii are NOT the Dart numbers. Flutter's `blurRadius` is not CSS's:
-     it converts through a Gaussian sigma, so
-       sigma    = blurRadius * 0.57735 + 0.5
-       cssBlur  = 2 * sigma  ~=  1.1547 * blurRadius + 1
-     Copying 2px and 14px straight across renders every card shadow about 15%
-     too tight, which is exactly the "list reads as one continuous sheet"
-     failure the two-stop shadow exists to prevent. 2 -> 3.3, 14 -> 17.2. */
-  --shadow-card: 0 1px 3.3px rgba(0, 0, 0, 0.05), 0 5px 17.2px rgba(0, 0, 0, 0.07);
+  /* The app's own card shadow lived here — two stops converted out of Flutter's
+     Gaussian blurRadius. It is gone with the design fork: `.card` and `.panel`
+     now share the web layer's `--shadow-soft` ladder, and keeping a second,
+     unused elevation around is how a design system grows two of everything. */
 }
 
 html {
@@ -111,13 +108,17 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* A card, as the Flutter app draws one: white on white, separated by a
-   hairline with the shadow only lifting it off the page. */
+/* The compact surface.
+   Still the Flutter card's 16px radius, because a dense list row wants a
+   tighter corner than the 24px `.panel` used for the big web surfaces — but on
+   the web layer's softer, wider shadow, so a page never mixes two different
+   elevations for the same idea. `.panel` and `.card` are one system at two
+   sizes now, not two systems. */
 .card {
   background: var(--color-card);
   border: 1px solid var(--color-card-edge);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-soft);
 }
 
 /* ---- Entrance animations ------------------------------------------------
@@ -724,4 +725,83 @@ html {
 /* Pause on hover, so a reader can actually read the item they stopped on. */
 .marquee-mask:hover .marquee-track {
   animation-play-state: paused;
+}
+
+/* ---------------------------------------------------------------------------
+   Finishing
+
+   The small things that are invisible when present and cheap-looking when
+   absent. None of these existed: selection was the browser's blue, the
+   scrollbar was the platform's default grey, and disabled controls kept a
+   pointer cursor.
+--------------------------------------------------------------------------- */
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  color: var(--color-ink);
+}
+
+/* A quiet scrollbar. Firefox takes the two-value shorthand; the WebKit
+   pseudo-elements cover Chrome and Safari. Deliberately not hidden — a
+   scrollbar you cannot see is a page you cannot tell is scrollable. */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-accent) 30%, transparent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-accent) 42%, transparent);
+  background-clip: content-box;
+}
+
+/* A control that cannot be used should not invite the pointer. */
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+/* Headings carry the tighter tracking the fluid ramp defines; anything set at
+   a heading size but rendered as a <p> (a card title, a stat figure) still
+   reads as body type without this. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+/* Images arrive over Saudi mobile links. A tinted ground under every one of
+   them means a slow image is a coloured block that matches the design rather
+   than a white hole punched through the card.
+
+   Inside `@layer base`, and that is the whole trick: unlayered CSS outranks
+   every layer, so this rule written at the top level would have beaten
+   `bg-tint`, `bg-white` and every other Tailwind background utility on every
+   `<img>` on the site — silently, since the colours are close enough that
+   nobody would have filed it. In the base layer it loses to `@layer utilities`,
+   which is exactly the precedence a default wants. */
+@layer base {
+  img {
+    background-color: color-mix(in srgb, var(--color-tint) 35%, white);
+  }
 }

@@ -5,6 +5,7 @@ import { myAds } from "@/lib/data/ads";
 import { AdCard } from "@/components/AdCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { AD_STATUS_LABEL } from "@/lib/models/sponsoredAd";
+import { Notice } from "@/components/me/Notice";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +20,7 @@ export default async function MyAdsPage() {
     <MeShell
       title="إعلاناتي الممولة"
       action={
-        <Link
-          href="/me/ads/new"
-          className="shrink-0 rounded-pill bg-accent px-3.5 py-1.5 text-sm font-semibold text-white"
-        >
+        <Link href="/me/ads/new" className="btn btn-primary px-5 py-2.5 text-sm">
           إعلان جديد
         </Link>
       }
@@ -30,14 +28,14 @@ export default async function MyAdsPage() {
       {/* A rejection is only useful if the reason reaches the author. The note
           is the one thing a moderator writes for them specifically. */}
       {rejected.length > 0 && (
-        <section className="mt-6 flex flex-col gap-2">
+        <section className="flex flex-col gap-3">
           {rejected.map((a) => (
-            <div key={a.id} className="card border-red-200 p-4">
-              <p className="text-sm font-semibold">
-                {AD_STATUS_LABEL.rejected}: {a.title}
-              </p>
-              <p className="mt-1 text-sm text-ink-muted">{a.reviewNote}</p>
-            </div>
+            <Notice
+              key={a.id}
+              tone="danger"
+              title={`${AD_STATUS_LABEL.rejected}: ${a.title}`}
+              body={a.reviewNote}
+            />
           ))}
         </section>
       )}
@@ -46,13 +44,13 @@ export default async function MyAdsPage() {
         <Empty
           text="لم تنشر أي إعلان ممول بعد"
           cta={
-            <Link href="/me/ads/new" className="text-accent">
+            <Link href="/me/ads/new" className="btn btn-primary">
               انشر إعلانك الأول
             </Link>
           }
         />
       ) : (
-        <ul className="mt-6 flex flex-col gap-3">
+        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {ads.map((a, i) => (
             <AdCard key={a.id} ad={a} index={i} showStatus />
           ))}

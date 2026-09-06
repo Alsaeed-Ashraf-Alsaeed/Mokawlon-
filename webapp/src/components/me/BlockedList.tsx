@@ -39,19 +39,23 @@ export function BlockedList({
   }
 
   if (rows.length === 0) {
-    return <p className="mt-10 text-center text-ink-faint">لا توجد حسابات محظورة</p>;
+    return (
+      <p className="rounded-2xl border border-dashed border-line px-6 py-12 text-center text-ink-faint">
+        لا توجد حسابات محظورة
+      </p>
+    );
   }
 
   return (
     <>
       {error && (
-        <p role="alert" className="mt-4 text-sm text-red-600">
+        <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </p>
       )}
-      <ul className="mt-6 flex flex-col gap-2">
+      <ul className="flex flex-col gap-3">
         {rows.map((b) => (
-          <li key={b} className="card flex items-center justify-between gap-3 p-3.5">
+          <li key={b} className="card flex items-center justify-between gap-4 p-5">
             <span dir="ltr" className="tabular-nums">
               {b}
             </span>
@@ -59,7 +63,7 @@ export function BlockedList({
               type="button"
               disabled={busy === b}
               onClick={() => unblock(b)}
-              className="shrink-0 rounded-pill border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+              className="btn btn-quiet shrink-0 px-4 py-2 text-sm disabled:opacity-60"
             >
               إلغاء الحظر
             </button>
