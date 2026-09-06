@@ -14,6 +14,7 @@ import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import 'property_form_page.dart';
+import 'properties_map_page.dart';
 import '../../data/posted_since.dart';
 
 /// Client-side narrowing over the fetched pages: price, area and rooms
@@ -107,7 +108,27 @@ class _PropertiesPageState extends State<PropertiesPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'العقارات'),
+      appBar: AppTheme.appBar(
+        context,
+        'العقارات',
+        actions: <Widget>[
+          // The map is a second view of the same board, opened on the offer
+          // tab the reader is already on.
+          IconButton(
+            tooltip: 'خريطة العقارات',
+            icon: const Icon(Icons.map_outlined),
+            onPressed: () {
+              final PropertiesCubit cubit = context.read<PropertiesCubit>();
+              Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => BlocProvider<PropertiesCubit>.value(
+                  value: cubit,
+                  child: PropertiesMapPage(offerGroup: cubit.boardOfferGroup),
+                ),
+              ));
+            },
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'addProperty',
         backgroundColor: AppTheme.accent,
@@ -154,6 +175,8 @@ class _PropertiesPageState extends State<PropertiesPage> {
                         _filterRow(cubit),
                         SizedBox(height: 8.h),
                         _sinceChips(cubit),
+                        SizedBox(height: 8.h),
+                        _sortChips(cubit),
                         SizedBox(height: 8.h),
                         _searchBox(),
                         SizedBox(height: 10.h),
@@ -234,6 +257,43 @@ class _PropertiesPageState extends State<PropertiesPage> {
                       : AppTheme.textSecondary,
                 ),
                 onSelected: (_) => cubit.loadBoard(offerGroup: group),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The order. The two price orders are served by the `…+price` composites;
+  /// under them the sheet's price window becomes a server range (see the
+  /// apply block in `_openLocalFilters`) and the "posted since" chips stand
+  /// down, because Firestore allows one range field and the order owns it.
+  Widget _sortChips(PropertiesCubit cubit) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(horizontal: 16.w),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.swap_vert_rounded, size: 16.r, color: AppTheme.textFaint),
+          SizedBox(width: 6.w),
+          for (final PropertySort sort in PropertySort.values)
+            Padding(
+              padding: EdgeInsetsDirectional.only(end: 6.w),
+              child: ChoiceChip(
+                label: Text(kPropertySortLabel[sort]!,
+                    style: TextStyle(fontSize: 12.r)),
+                selected: cubit.boardSort == sort,
+                selectedColor: AppTheme.tint,
+                labelStyle: TextStyle(
+                  fontSize: 12.r,
+                  fontWeight: cubit.boardSort == sort
+                      ? FontWeight.bold
+                      : FontWeight.normal,
+                  color: cubit.boardSort == sort
+                      ? AppTheme.accent
+                      : AppTheme.textSecondary,
+                ),
+                onSelected: (_) => cubit.loadBoard(sort: sort),
               ),
             ),
         ],
@@ -570,13 +630,22 @@ class _PropertiesPageState extends State<PropertiesPage> {
       ),
     );
     if (applied == true && mounted) {
+      final num? pMin = num.tryParse(priceMin.text.trim());
+      final num? pMax = num.tryParse(priceMax.text.trim());
       setState(() {
-        _filters.priceMin = num.tryParse(priceMin.text.trim());
-        _filters.priceMax = num.tryParse(priceMax.text.trim());
+        _filters.priceMin = pMin;
+        _filters.priceMax = pMax;
         _filters.areaMin = num.tryParse(areaMin.text.trim());
         _filters.areaMax = num.tryParse(areaMax.text.trim());
         _filters.roomsMin = int.tryParse(rooms.text.trim());
       });
+      // Server-side under a price order, ignored under the date order — the
+      // cubit decides; this just hands over what was typed.
+      context.read<PropertiesCubit>().loadBoard(
+            priceMin: pMin,
+            priceMax: pMax,
+            clearPrice: pMin == null && pMax == null,
+          );
     }
     priceMin.dispose();
     priceMax.dispose();

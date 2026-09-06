@@ -31,7 +31,7 @@ import {
   type PropertyStatus,
 } from "@/lib/models/property";
 import { typeSpec, PROPERTY_TYPES } from "@/lib/generated/propertySchema";
-import { asString } from "@/lib/models/parse";
+import { asNum, asString } from "@/lib/models/parse";
 import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
 import { cachedListing } from "./cached";
 
@@ -70,6 +70,8 @@ export async function getProperty(id: string): Promise<Property | null> {
   return fromDoc(doc);
 }
 
+export type PropertySort = "newest" | "priceAsc" | "priceDesc";
+
 export interface PropertiesOptions {
   offerGroup?: OfferGroup;
   /** A city or a region — `placeTags` answers both. */
@@ -77,8 +79,27 @@ export interface PropertiesOptions {
   /** A catalogue type key, or a `PropertyGroup` key for a whole group. */
   type?: string;
   /** Only listings posted at or after this `date` string — see `lib/since.ts`.
-   *  A range on the field already ordered by, so it needs no new index. */
+   *  A range on the field already ordered by, so it needs no new index. It is
+   *  ignored under a price order, where `price` owns the one range slot. */
   postedAfter?: string | null;
+  /**
+   * The order. `newest` is the date order every index was built for. The two
+   * price orders ride the four `…+price` composites in
+   * `firestore.indexes.json`; under them the price window below is a real
+   * `where` on the ordered field, and the cursor is the last price shown.
+   */
+  sort?: PropertySort;
+  /** The price window. Server-side under a price order; under the date order
+   *  it is applied to each fetched page, exactly as liveness is. */
+  priceMin?: number | null;
+  priceMax?: number | null;
+  /** Refinements Firestore cannot index cheaply — a range on `area` or `specs.*`
+   *  would each need their own composite family. Applied to each fetched page
+   *  after the read, as the app does for the same fields. */
+  areaMin?: number | null;
+  areaMax?: number | null;
+  rooms?: number | null;
+  baths?: number | null;
   cursor?: string | null;
   limit?: number;
 }
@@ -110,9 +131,17 @@ export async function listProperties(
     place,
     type,
     postedAfter = null,
+    sort = "newest",
+    priceMin = null,
+    priceMax = null,
+    areaMin = null,
+    areaMax = null,
+    rooms = null,
+    baths = null,
     cursor,
     limit = PAGE_SIZE,
   } = opts;
+  const byPrice = sort !== "newest";
   if (!configured()) {
     return { properties: [], nextCursor: null, exhausted: true };
   }
@@ -128,14 +157,47 @@ export async function listProperties(
   if (keys.length === 1) q = q.where("propertyType", "==", keys[0]);
   else if (keys.length > 1) q = q.where("propertyType", "in", keys.slice(0, 30));
 
-  if (postedAfter) q = q.where("date", ">=", postedAfter);
-
-  let query = q.orderBy("date", "desc").limit(limit * 2);
-  if (cursor) query = query.startAfter(cursor);
+  let query: FirebaseFirestore.Query;
+  if (byPrice) {
+    // «على السوم» listings store price 0 and would lead an ascending order;
+    // a floor of 1 keeps them out unless a window from zero was asked for.
+    q = q.where("price", ">=", priceMin ?? 1);
+    if (priceMax !== null) q = q.where("price", "<=", priceMax);
+    query = q.orderBy("price", sort === "priceDesc" ? "desc" : "asc");
+  } else {
+    if (postedAfter) q = q.where("date", ">=", postedAfter);
+    query = q.orderBy("date", "desc");
+  }
+  query = query.limit(limit * 2);
+  if (cursor) {
+    // The cursor is a value on the ordered field. Under a price order that is
+    // a number, and Firestore orders across types — a string cursor would
+    // land past every number and restart the list. A cursor that does not
+    // parse is dropped rather than passed through.
+    if (byPrice) {
+      const n = Number(cursor);
+      if (Number.isFinite(n)) query = query.startAfter(n);
+    } else {
+      query = query.startAfter(cursor);
+    }
+  }
 
   const snap = await query.get();
   const rows = snap.docs.map(fromDoc);
-  const liveRows = rows.filter((p) => isLive(p));
+  const inWindow = (p: Property): boolean => {
+    if (!byPrice) {
+      if (priceMin !== null && (p.price <= 0 || p.price < priceMin)) return false;
+      if (priceMax !== null && (p.price <= 0 || p.price > priceMax)) return false;
+    }
+    if (areaMin !== null && p.area < areaMin) return false;
+    if (areaMax !== null && (p.area <= 0 || p.area > areaMax)) return false;
+    const n = (k: string): number => asNum(p.specs[k]);
+    const roomCount = Math.max(n("rooms"), n("bedrooms"));
+    if (rooms !== null && roomCount < rooms) return false;
+    if (baths !== null && n("bathrooms") < baths) return false;
+    return true;
+  };
+  const liveRows = rows.filter((p) => isLive(p) && inWindow(p));
   const live = liveRows.slice(0, limit);
   const exhausted = snap.docs.length < limit * 2;
 
@@ -147,9 +209,13 @@ export async function listProperties(
   // document the right place to resume from, because everything after the
   // last shown row was already examined and found not live.
   const filled = liveRows.length > limit;
+  const cursorOf = (p: Property | undefined, d: FirebaseFirestore.DocumentSnapshot | undefined) =>
+    byPrice
+      ? (p ? String(p.price) : d ? String(asNum(d.get("price"))) : "")
+      : (p ? p.date : asString(d?.get("date")));
   const nextCursor = exhausted && !filled
     ? null
-    : (filled ? live.at(-1)?.date : asString(snap.docs.at(-1)?.get("date"))) ||
+    : (filled ? cursorOf(live.at(-1), undefined) : cursorOf(undefined, snap.docs.at(-1))) ||
       null;
   return { properties: live, nextCursor, exhausted: exhausted && !filled };
 }

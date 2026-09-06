@@ -33,6 +33,7 @@ const NAV: NavItem[] = [
     label: "العقارات",
     children: [
       { href: "/properties", label: "كل العقارات", hint: "بيع وإيجار ومطلوب" },
+      { href: "/properties/map", label: "خريطة العقارات", hint: "كل الإعلانات على خريطة واحدة" },
       { href: "/properties?offer=sale", label: "عقارات للبيع", hint: "شقق، فلل، أراضٍ" },
       { href: "/properties?offer=rent", label: "عقارات للإيجار", hint: "سكني وتجاري" },
       { href: "/properties?offer=wanted", label: "مطلوب عقار", hint: "طلبات الباحثين" },

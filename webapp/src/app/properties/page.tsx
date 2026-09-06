@@ -5,6 +5,8 @@ import { listPropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
 import { FilterSelect } from "@/components/FilterSelect";
 import { SinceSelect } from "@/components/SinceSelect";
+import { PropertyFilters } from "@/components/properties/PropertyFilters";
+import type { PropertySort } from "@/lib/data/properties";
 import { sinceDate } from "@/lib/since";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
@@ -47,8 +49,26 @@ type Search = Promise<{
   city?: string;
   type?: string;
   since?: string;
+  sort?: string;
+  pmin?: string;
+  pmax?: string;
+  amin?: string;
+  amax?: string;
+  rooms?: string;
+  baths?: string;
   after?: string;
 }>;
+
+/** A positive integer from the query string, or null — anything a control
+ *  could not have produced is treated as absent, never clamped. */
+function posInt(raw: string | undefined, max: number): number | null {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 && n <= max ? n : null;
+}
+
+function sortFrom(raw: string | undefined): PropertySort {
+  return raw === "priceAsc" || raw === "priceDesc" ? raw : "newest";
+}
 
 export const metadata: Metadata = {
   title: "عقارات للبيع والإيجار",
@@ -75,8 +95,18 @@ export default async function PropertiesPage({
 }: {
   searchParams: Search;
 }) {
-  const { offer, city, type, since, after } = await searchParams;
+  const { offer, city, type, since, sort, pmin, pmax, amin, amax, rooms, baths, after } =
+    await searchParams;
   const postedAfter = sinceDate(since);
+  const order = sortFrom(sort);
+  const ranges = {
+    priceMin: posInt(pmin, 100_000_000_000),
+    priceMax: posInt(pmax, 100_000_000_000),
+    areaMin: posInt(amin, 10_000_000),
+    areaMax: posInt(amax, 10_000_000),
+    rooms: posInt(rooms, 50),
+    baths: posInt(baths, 50),
+  };
   const offerGroup: OfferGroup = OFFER_TABS.includes(offer as OfferGroup)
     ? (offer as OfferGroup)
     : "sale";
@@ -86,6 +116,8 @@ export default async function PropertiesPage({
     place: city ?? undefined,
     type: typeParamToKey(type),
     postedAfter,
+    sort: order,
+    ...ranges,
     cursor: after ?? null,
   });
 
@@ -95,6 +127,10 @@ export default async function PropertiesPage({
     if (city) p.set("city", city);
     if (type) p.set("type", type);
     if (postedAfter) p.set("since", since as string);
+    if (order !== "newest") p.set("sort", order);
+    for (const [k, v] of [["pmin", ranges.priceMin], ["pmax", ranges.priceMax], ["amin", ranges.areaMin], ["amax", ranges.areaMax], ["rooms", ranges.rooms], ["baths", ranges.baths]] as const) {
+      if (v !== null) p.set(k, String(v));
+    }
     for (const [k, v] of Object.entries(extra)) {
       if (v === undefined) p.delete(k);
       else p.set(k, v);
@@ -108,7 +144,8 @@ export default async function PropertiesPage({
     ...PROPERTY_TYPES.map((t) => t.label),
   ];
 
-  const filtered = Boolean(city || type || postedAfter);
+  const refined = Object.values(ranges).some((v) => v !== null) || order !== "newest";
+  const filtered = Boolean(city || type || postedAfter) || refined;
 
   return (
     <main>
@@ -171,7 +208,7 @@ export default async function PropertiesPage({
                 {properties.length > 0 ? "إعلان معروض" : ""}
                 {filtered && (
                   <Link
-                    href={qs({ city: undefined, type: undefined, since: undefined, after: undefined })}
+                    href={qs({ city: undefined, type: undefined, since: undefined, sort: undefined, pmin: undefined, pmax: undefined, amin: undefined, amax: undefined, rooms: undefined, baths: undefined, after: undefined })}
                     spinner={false}
                     className="ms-4 font-semibold text-accent hover:underline"
                   >
@@ -199,6 +236,20 @@ export default async function PropertiesPage({
               />
               <SinceSelect basePath="/properties" />
             </div>
+            <Link
+              href="/properties/map"
+              spinner={false}
+              className="btn btn-quiet ms-auto px-4 py-2 text-sm"
+            >
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5z" />
+                <path d="M9 4v13M15 6.5v13" />
+              </svg>
+              الخريطة
+            </Link>
+            <div className="w-full border-t border-line/60 pt-3">
+              <PropertyFilters basePath="/properties" />
+            </div>
           </Toolbar>
         </Suspense>
 
@@ -222,7 +273,7 @@ export default async function PropertiesPage({
                 <div className="flex flex-wrap justify-center gap-3">
                   {filtered && (
                     <Link
-                      href={qs({ city: undefined, type: undefined, since: undefined, after: undefined })}
+                      href={qs({ city: undefined, type: undefined, since: undefined, sort: undefined, pmin: undefined, pmax: undefined, amin: undefined, amax: undefined, rooms: undefined, baths: undefined, after: undefined })}
                       className="btn btn-outline"
                     >
                       مسح الفلاتر
