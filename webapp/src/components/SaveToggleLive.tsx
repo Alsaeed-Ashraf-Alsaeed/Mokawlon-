@@ -29,12 +29,9 @@ import { deleteDoc, doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { useSession } from "@/lib/auth/useSession";
 import { riyadhStamp } from "@/lib/models/askedService";
+import type { SavedKind } from "@/lib/models/saved";
 
-export type SavedKind =
-  | "saved"
-  | "savedProperties"
-  | "savedGoods"
-  | "savedRequests";
+export type { SavedKind } from "@/lib/models/saved";
 
 const TITLE: Record<SavedKind, { on: string; off: string }> = {
   saved: { on: "إزالة من المقاولين المحفوظين", off: "حفظ هذا المقاول" },

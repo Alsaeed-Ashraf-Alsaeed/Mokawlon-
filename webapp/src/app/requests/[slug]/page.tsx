@@ -20,7 +20,8 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { OfferForm } from "@/components/OfferForm";
-import { SaveToggle, ownedItemId } from "@/components/SaveToggle";
+import { SaveToggle } from "@/components/SaveToggle";
+import { ownedItemId } from "@/lib/models/saved";
 import { ModerationMenu } from "@/components/ModerationMenu";
 
 export const revalidate = 900;

@@ -8,7 +8,7 @@
  */
 import dynamic from "next/dynamic";
 import { useUidCookie } from "@/lib/auth/uidCookie";
-import type { SavedKind } from "./SaveToggleLive";
+import type { SavedKind } from "@/lib/models/saved";
 
 const Live = dynamic(
   () => import("./SaveToggleLive").then((m) => m.SaveToggleLive),
@@ -25,9 +25,3 @@ export function SaveToggle(props: {
   if (!uid) return null;
   return <Live {...props} />;
 }
-
-/** The id `savedGoods` and `savedRequests` key by: unique only within the
- *  seller's or customer's own subcollection, so the owner's phone is half of
- *  it. Built here so the toggle and `/me/saved` cannot disagree. */
-export const ownedItemId = (ownerPhone: string, date: string): string =>
-  `${ownerPhone}|${date}`;
