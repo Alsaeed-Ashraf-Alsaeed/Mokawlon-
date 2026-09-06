@@ -619,6 +619,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     required Property property,
     required PropertyStatus status,
     String note = '',
+    int? runDays,
   }) async {
     if (!isAdmin) {
       if (!isClosed) {
@@ -632,9 +633,14 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         status: status,
         adminPhone: phone,
         note: note,
+        runDays: runDays,
       );
 
       property.status = status;
+      if (status == PropertyStatus.approved && runDays != null) {
+        property.expiresAt =
+            DateTime.now().add(Duration(days: runDays)).toString();
+      }
       property.reviewNote =
           status == PropertyStatus.rejected ? note.trim() : '';
       property.reviewedAt = DateTime.now().toString();

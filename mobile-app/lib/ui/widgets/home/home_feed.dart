@@ -8,7 +8,7 @@ import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/asked_services_page.dart';
 import 'package:real_state/ui/pages/goodes_page.dart';
 import 'package:real_state/ui/pages/idea_gallery_page.dart';
-import 'package:real_state/ui/pages/workers_by_ratings_oage.dart';
+import 'package:real_state/ui/pages/workers_by_rating_page.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/home/goods_carousel.dart';
 import 'package:real_state/ui/widgets/home/ideas_carousel.dart';

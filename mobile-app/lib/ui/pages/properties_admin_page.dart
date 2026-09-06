@@ -260,19 +260,86 @@ class _PropertiesAdminPageState extends State<PropertiesAdminPage> {
     );
   }
 
+  /// The runs a moderator can choose from. The composer's default sits in
+  /// the middle; a week is for a listing the moderator wants back in review
+  /// soon, half a year for a long-let the author will not return to renew.
+  static const List<int> _runOptions = <int>[7, 14, 30, kPropertyDurationDays, 90, 180];
+
   Future<void> _approve(Property property) async {
+    final int? runDays = await _askForRun(context);
+    // `null` is a dismissed sheet; nothing was decided.
+    if (runDays == null || !mounted) return;
+
     setState(() => _busyIds.add(property.id));
     final bool ok = await context.read<PropertiesCubit>().decide(
           property: property,
           status: PropertyStatus.approved,
+          runDays: runDays,
         );
     if (!mounted) return;
     setState(() => _busyIds.remove(property.id));
     if (ok) {
-      showDoneToast('تم اعتماد الإعلان العقاري ونشره', context);
+      showDoneToast('تم اعتماد الإعلان ونشره لمدة $runDays يوماً', context);
     } else {
       showAlertToast('تعذر اعتماد الإعلان', context);
     }
+  }
+
+  /// "Approve for how long?" — a sheet of runs, the default pre-selected.
+  /// The same choice the website's queue offers, so a listing approved from
+  /// either side lives exactly as long.
+  Future<int?> _askForRun(BuildContext context) {
+    return showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+      ),
+      builder: (BuildContext ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 12.h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  'مدة النشر',
+                  textAlign: TextAlign.start,
+                  style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold),
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  'يظهر الإعلان في القسم حتى نهاية المدة، ثم يتوقف تلقائياً.',
+                  textAlign: TextAlign.start,
+                  style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+                ),
+                SizedBox(height: 12.h),
+                Wrap(
+                  spacing: 8.w,
+                  runSpacing: 8.h,
+                  children: _runOptions.map((int days) {
+                    final bool isDefault = days == kPropertyDurationDays;
+                    return ChoiceChip(
+                      label: Text('$days يوماً'),
+                      selected: isDefault,
+                      selectedColor: AppTheme.accent.withValues(alpha: 0.12),
+                      labelStyle: TextStyle(
+                        fontSize: 13.r,
+                        fontWeight: isDefault ? FontWeight.bold : FontWeight.normal,
+                        color: isDefault ? AppTheme.accent : Colors.black87,
+                      ),
+                      onSelected: (_) => Navigator.of(ctx).pop(days),
+                    );
+                  }).toList(),
+                ),
+                SizedBox(height: 8.h),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _reject(Property property) async {

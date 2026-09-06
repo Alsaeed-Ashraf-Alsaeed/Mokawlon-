@@ -58,6 +58,15 @@ class MapsConfig {
 
   static bool get configured => token.isNotEmpty;
 
+  /// Mapbox Static Tiles, as a `flutter_map` url template. 512px tiles at
+  /// `@2x` — the size Mapbox serves by default, and with `zoomOffset: -1` on
+  /// the layer exactly the zoom numbering a 256px slippy map expects, so pins
+  /// land where the coordinates say. Same style, same token as the website's
+  /// maps, so both draw the same streets.
+  static String get tileUrlTemplate =>
+      'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/'
+      '{z}/{x}/{y}@2x?access_token=$token';
+
   /// Retained under its old name so the call sites that gate the search box do
   /// not have to change meaning: "is there an address search on this screen".
   static bool get placesConfigured => configured;

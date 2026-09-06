@@ -230,17 +230,26 @@ class PropertiesFirestore {
   /// Records an admin's decision — only the four review fields, so an
   /// approval cannot disturb the author's copy. [note] is cleared on approval
   /// rather than left behind.
+  /// [runDays] is how long an approval stays live, counted from the decision
+  /// rather than from submission — a listing that waited a week in the queue
+  /// is not a week shorter for it. Written as `expiresAt`, which `isLive`
+  /// already honours on both clients; the rules let a moderator set it only
+  /// alongside a decision or on its own, never with the author's copy.
   Future<void> decide({
     required String id,
     required PropertyStatus status,
     required String adminPhone,
     String note = '',
+    int? runDays,
   }) async {
+    final DateTime now = DateTime.now();
     await _properties.doc(id).update(<String, dynamic>{
       'status': status.name,
       'reviewNote': status == PropertyStatus.rejected ? note.trim() : '',
-      'reviewedAt': DateTime.now().toString(),
+      'reviewedAt': now.toString(),
       'reviewedBy': adminPhone,
+      if (status == PropertyStatus.approved && runDays != null)
+        'expiresAt': now.add(Duration(days: runDays)).toString(),
     });
   }
 

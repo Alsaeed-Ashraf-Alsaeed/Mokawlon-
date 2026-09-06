@@ -11,6 +11,7 @@ import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../city_picker.dart';
 import '../custom_textformfield.dart';
+import 'pin_map.dart';
 
 /// Where a listing is: the answer the location step collects.
 ///
@@ -248,9 +249,29 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           _searchBox(),
           if (_suggestions.isNotEmpty) _suggestionsList(),
         ],
-        if (widget.value.hasPin) ...<Widget>[
-          SizedBox(height: 10.h),
-          _pinRow(),
+        if (MapsConfig.configured) ...<Widget>[
+          SizedBox(height: 12.h),
+          _label(
+            'الموقع على الخريطة',
+            'اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه',
+          ),
+          SizedBox(height: 8.h),
+          PinMap(
+            lat: widget.value.lat,
+            lng: widget.value.lng,
+            enabled: widget.enabled,
+            onPinned: (double lat, double lng) {
+              setState(() {
+                widget.value.lat = lat;
+                widget.value.lng = lng;
+              });
+              _emit();
+            },
+          ),
+          if (widget.value.hasPin) ...<Widget>[
+            SizedBox(height: 8.h),
+            _pinRow(),
+          ],
         ],
         SizedBox(height: 16.h),
         _label(
