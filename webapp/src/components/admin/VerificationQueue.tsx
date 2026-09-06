@@ -128,7 +128,7 @@ export function VerificationQueue({
           {error}
         </p>
       )}
-      <ul className="mt-6 flex flex-col gap-3">
+      <ul className="flex flex-col gap-4">
         {rows.map((r) => (
           <li key={r.contractorPhone} className="card p-6">
             <div className="flex items-start justify-between gap-3">

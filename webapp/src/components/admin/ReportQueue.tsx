@@ -54,7 +54,7 @@ export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string 
           {error}
         </p>
       )}
-      <ul className="mt-6 flex flex-col gap-3">
+      <ul className="flex flex-col gap-4">
         {rows.map((r) => (
           <li key={r.id} className="card p-6">
             <div className="flex flex-wrap items-center gap-2 text-sm">

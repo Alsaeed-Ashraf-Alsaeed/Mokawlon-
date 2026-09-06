@@ -104,14 +104,14 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
         if (busy) return;
         void save();
       }}
-      className="mt-6 flex flex-col gap-4"
+      className="flex flex-col gap-5"
     >
       {!user.wasCustomer && (
         <Reveal>
           <section className="card p-6">
             <div className="flex items-baseline justify-between">
-              <h2 className="font-semibold">اكتمال الملف</h2>
-              <span className="text-lg font-bold tabular-nums text-accent">
+              <h2 className="text-h3 font-bold">اكتمال الملف</h2>
+              <span className="text-2xl font-extrabold tabular-nums text-accent">
                 {completeness.percent}%
               </span>
             </div>
@@ -207,7 +207,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
 
       {!user.wasCustomer && (
         <section className="card p-6">
-          <h2 className="font-semibold">التخصصات</h2>
+          <h2 className="text-h3 font-bold">التخصصات</h2>
           <p className="mt-1 text-sm text-ink-faint">
             بدون تخصصات لن تظهر في نتائج العملاء.
           </p>

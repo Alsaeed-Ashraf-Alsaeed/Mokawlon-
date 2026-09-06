@@ -55,7 +55,7 @@ export function AdQueue({ initial, me }: { initial: SponsoredAd[]; me: string })
           {error}
         </p>
       )}
-      <ul className="mt-6 flex flex-col gap-3">
+      <ul className="flex flex-col gap-4">
         {rows.map((a) => (
           <li key={a.id} className="card p-6">
             <p className="font-semibold">{a.title}</p>

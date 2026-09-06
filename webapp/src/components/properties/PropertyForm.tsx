@@ -272,15 +272,20 @@ export function PropertyForm({
     }
   }
 
+  // `border-edge` was a dead class: no `--color-edge` token exists, Tailwind
+  // generated no rule for it, and `border` alone falls back to `currentColor` —
+  // so every input and chip in the site's most important form was drawing a
+  // near-black 1px border in the text colour instead of the intended hairline.
+  // `--color-line` is the token that exists.
   const input =
-    "w-full rounded-card border border-edge bg-card px-3 py-2.5 text-sm outline-none focus:border-accent";
-  const label = "mb-1.5 block text-sm font-semibold text-ink-muted";
-  const section = "card mt-5 p-4";
+    "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
+  const label = "mb-2 block text-sm font-bold text-ink-muted";
+  const section = "card mt-6 p-7";
   const chip = (active: boolean) =>
-    `rounded-pill border px-3 py-1.5 text-sm transition-colors ${
+    `rounded-full border px-4 py-2 text-sm font-medium transition-colors duration-fast ${
       active
         ? "border-accent bg-accent text-white"
-        : "border-edge bg-card text-ink-muted hover:border-accent/50"
+        : "border-line bg-surface text-ink-muted hover:border-accent/50 hover:text-accent"
     }`;
 
   return (
@@ -293,7 +298,7 @@ export function PropertyForm({
 
       {/* 1 — النوع والعرض */}
       <section className={section}>
-        <h2 className="font-bold">١ · النوع والعرض</h2>
+        <StepHeading n="١">النوع والعرض</StepHeading>
         <p className={`${label} mt-3`}>التصنيف</p>
         <div className="flex flex-wrap gap-2">
           {PROPERTY_GROUPS.map((g) => (
@@ -367,7 +372,7 @@ export function PropertyForm({
 
       {/* 2 — الموقع */}
       <section className={section}>
-        <h2 className="font-bold">٢ · الموقع</h2>
+        <StepHeading n="٢">الموقع</StepHeading>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className={label} htmlFor="prop-city">
@@ -426,7 +431,7 @@ export function PropertyForm({
       {/* 3 — المواصفات */}
       {spec && offer && (
         <section className={section}>
-          <h2 className="font-bold">٣ · مواصفات {spec.label}</h2>
+          <StepHeading n="٣">مواصفات {spec.label}</StepHeading>
           <p className="mt-1 text-xs text-ink-faint">
             الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح إعلانك
           </p>
@@ -446,7 +451,7 @@ export function PropertyForm({
 
       {/* 4 — السعر والصور */}
       <section className={section}>
-        <h2 className="font-bold">٤ · السعر والصور</h2>
+        <StepHeading n="٤">السعر والصور</StepHeading>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className={label} htmlFor="prop-price">
@@ -509,7 +514,7 @@ export function PropertyForm({
 
       {/* 5 — الترخيص والإرسال */}
       <section className={section}>
-        <h2 className="font-bold">٥ · العنوان والترخيص</h2>
+        <StepHeading n="٥">العنوان والترخيص</StepHeading>
         <div className="mt-3">
           <label className={label} htmlFor="prop-title">
             عنوان الإعلان
@@ -695,6 +700,23 @@ export function PropertyForm({
 }
 
 /** One generated question — the web `SpecFieldInput`. */
+/** A numbered section heading. The step number was part of the heading string
+ *  ("١ · الموقع"), which reads as decoration; as its own badge it reads as
+ *  progress through a long form. */
+function StepHeading({ n, children }: { n: string; children: React.ReactNode }) {
+  return (
+    <h2 className="flex items-center gap-3 text-h3 font-bold">
+      <span
+        aria-hidden="true"
+        className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-bold text-accent"
+      >
+        {n}
+      </span>
+      {children}
+    </h2>
+  );
+}
+
 function SpecInput({
   field,
   value,
@@ -707,7 +729,7 @@ function SpecInput({
   onChange: (v: SpecValue | null) => void;
 }) {
   const label = (
-    <span className="mb-1.5 block text-sm font-semibold text-ink-muted">
+    <span className="mb-2 block text-sm font-bold text-ink-muted">
       {field.label}
       {field.required && <span className="text-red-600"> *</span>}
       {field.unit && (
@@ -716,7 +738,7 @@ function SpecInput({
     </span>
   );
   const input =
-    "w-full rounded-card border border-edge bg-card px-3 py-2.5 text-sm outline-none focus:border-accent";
+    "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
 
   if (field.kind === "boolean") {
     return (
@@ -767,7 +789,7 @@ function SpecInput({
                 className={`rounded-pill border px-3 py-1 text-xs transition-colors ${
                   active
                     ? "border-accent bg-accent text-white"
-                    : "border-edge bg-card text-ink-muted"
+                    : "border-line bg-surface text-ink-muted"
                 }`}
                 onClick={() =>
                   onChange(

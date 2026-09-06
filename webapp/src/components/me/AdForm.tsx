@@ -148,7 +148,7 @@ export function AdForm({
         if (busy || uploading) return;
         void publish();
       }}
-      className="mt-6 flex flex-col gap-4"
+      className="flex flex-col gap-5"
     >
       <section className="card p-6">
         <span className="mb-2 block font-semibold">نوع الإعلان</span>
@@ -235,7 +235,7 @@ export function AdForm({
       </section>
 
       <section className="card p-6">
-        <h2 className="font-semibold">
+        <h2 className="text-h3 font-bold">
           التخصصات{" "}
           <span className="text-sm font-normal text-ink-faint">
             (حتى {AD_LIMITS.services})
@@ -268,7 +268,7 @@ export function AdForm({
       </section>
 
       <section className="card p-6">
-        <h2 className="font-semibold">
+        <h2 className="text-h3 font-bold">
           الصور{" "}
           <span className="text-sm font-normal text-ink-faint">
             (حتى {AD_LIMITS.images})

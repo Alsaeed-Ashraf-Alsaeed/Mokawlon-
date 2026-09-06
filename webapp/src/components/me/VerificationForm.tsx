@@ -125,7 +125,7 @@ export function VerificationForm({
         if (busy) return;
         void submit();
       }}
-      className="mt-6 flex flex-col gap-4"
+      className="flex flex-col gap-5"
     >
       {status === "rejected" && (
         <div className="rounded-2xl border border-red-200 bg-red-50/70 p-5">

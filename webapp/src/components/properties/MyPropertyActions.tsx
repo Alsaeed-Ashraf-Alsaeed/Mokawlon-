@@ -53,7 +53,7 @@ export function MyPropertyActions({ property }: { property: Property }) {
   }
 
   const btn =
-    "rounded-pill border border-edge bg-card px-3 py-1 text-xs text-ink-muted transition-colors hover:border-accent/50 disabled:opacity-50";
+    "rounded-full border border-line bg-card px-3.5 py-1.5 text-xs font-medium text-ink-muted transition-colors duration-fast hover:border-accent/50 hover:text-accent disabled:opacity-50";
 
   return (
     <div className="flex flex-wrap items-center gap-2">

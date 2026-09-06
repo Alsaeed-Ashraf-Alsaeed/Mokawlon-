@@ -65,9 +65,9 @@ export function SettingsPanel() {
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-4" aria-busy={!ready}>
+    <div className="flex flex-col gap-5" aria-busy={!ready}>
       <section className="card p-6">
-        <h2 className="font-semibold">الإشعارات</h2>
+        <h2 className="text-h3 font-bold">الإشعارات</h2>
         <ul className="mt-3 flex flex-col gap-1">
           {CHANNELS.map((c) => {
             const on = !muted.has(c);
@@ -107,7 +107,7 @@ export function SettingsPanel() {
       </section>
 
       <section className="card p-6">
-        <h2 className="font-semibold">إعدادات عروض الأسعار</h2>
+        <h2 className="text-h3 font-bold">إعدادات عروض الأسعار</h2>
         <p className="mt-1 text-sm text-ink-faint">
           تُستخدم كقيم مبدئية عند تقديم عرض جديد.
         </p>

@@ -128,7 +128,7 @@ export function PlanBoard({
   if (!plan) {
     return (
       <div className="card mt-6 p-6">
-        <h2 className="font-semibold">لا توجد خطة دفعات بعد</h2>
+        <h2 className="text-h3 font-bold">لا توجد خطة دفعات بعد</h2>
         <p className="mt-1 text-sm text-ink-muted">
           أنشئ خطة مقسّمة على خمس مراحل، ووزّع قيمة العقد عليها.
         </p>
@@ -160,12 +160,12 @@ export function PlanBoard({
   const paid = paidTotal(plan);
 
   return (
-    <div className="mt-6 flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <section className="card p-6">
         <div className="flex items-baseline justify-between">
           <span className="font-semibold">المدفوع</span>
           <span className="tabular-nums text-ink-muted">
-            <span className="text-lg font-bold text-accent">
+            <span className="text-xl font-extrabold text-accent">
               {paid.toLocaleString("en-US")}
             </span>{" "}
             / {sum.toLocaleString("en-US")} ريال

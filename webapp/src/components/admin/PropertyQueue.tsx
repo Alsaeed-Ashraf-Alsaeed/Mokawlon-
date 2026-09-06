@@ -78,7 +78,7 @@ export function PropertyQueue({
           {error}
         </p>
       )}
-      <ul className="mt-6 flex flex-col gap-3">
+      <ul className="flex flex-col gap-4">
         {rows.map((p) => {
           const licenceProblem =
             p.offerGroup !== "wanted" && isLicenceExpired(p);

@@ -93,7 +93,7 @@ export function CostEstimator() {
       </section>
 
       <section className="panel p-6">
-        <h2 className="font-bold">مرحلة التنفيذ</h2>
+        <h2 className="text-h3 font-bold">مرحلة التنفيذ</h2>
         <div className="mt-4 flex flex-col gap-2.5">
           {STAGE_ORDER.map((s) => (
             <button
@@ -117,7 +117,7 @@ export function CostEstimator() {
       </section>
 
       <section className="panel p-6">
-        <h2 className="font-bold">المدينة</h2>
+        <h2 className="text-h3 font-bold">المدينة</h2>
         <div className="mt-4 flex flex-wrap gap-2">
           {REGION_ORDER.map((r) => (
             <button
