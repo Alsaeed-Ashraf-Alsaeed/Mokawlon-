@@ -2576,10 +2576,12 @@ exports.onApplicationApproved = onDocumentWritten(
         serviceDates: FieldValue.arrayUnion(serviceDate),
         hiredAt: new Date().toISOString(),
       };
-      // Written only when they carry something: this merges over a record the
-      // client's `_recordHire` may have written first (both paths run until
-      // build 20 retires the client one), and an empty string here would blank
-      // a summary that was already correct.
+      // Written only when they carry something: this merges over whatever the
+      // record already holds — an earlier approval on another project, or a
+      // row written by `tools/migrate_reviews.js` phase 1 — and an empty string
+      // here would blank a summary that was already correct. No client writes
+      // this collection; `hires` is `allow write: if false` and the Flutter
+      // path that used to try was removed.
       const contractorName = typeof after.contractorName === 'string'
         ? after.contractorName.trim() : '';
       if (contractorName) hire.contractorName = contractorName;

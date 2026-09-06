@@ -22,6 +22,7 @@ import { staticMapUrl } from "@/lib/maps";
 import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
+import { ModerationMenu } from "@/components/ModerationMenu";
 import { ShareButton } from "@/components/ShareButton";
 import { SavePropertyToggle } from "@/components/properties/SavePropertyToggle";
 import { AppLink as Link } from "@/components/nav/AppLink";
@@ -400,6 +401,13 @@ export default async function PropertyPage({ params }: Params) {
                 أضف عقارك
               </Link>
             </div>
+            <ModerationMenu
+              reportedPhone={p.ownerPhone}
+              kind="property"
+              contentId={p.id}
+              contentSummary={p.title.slice(0, 200)}
+            />
+
           </aside>
         </div>
       </Container>

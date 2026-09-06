@@ -1381,9 +1381,6 @@ class UsersCubit extends Cubit<UserStates> {
       customerPhone: askedService.customerPhone,
       serviceDate: askedService.date,
     );
-    // Unawaited: the list is what the caller is waiting for, and the index
-    // catching up must not hold the screen.
-    unawaited(_backfillHires(askedService, applications));
     return applications;
   }
 
@@ -1485,49 +1482,25 @@ class UsersCubit extends Cubit<UserStates> {
     unawaited(_notify(recipient: recipient, event: event));
   }
 
-  /// Writes the hire index entry for one approved offer.
-  ///
-  /// Swallows its own failure. The approval itself has already landed, and
-  /// taking the whole accept flow down over an index would be the wrong trade —
-  /// the entry is rebuilt the next time the owner opens the project, by
-  /// [_backfillHires].
-  Future<void> _recordHire({
-    required AskedService askedService,
-    required ServiceApplication application,
-  }) async {
-    try {
-      await usersFirestore.recordHire(
-        customerPhone: askedService.customerPhone,
-        hire: HireRecord(
-          contractorPhone: application.contractorPhone,
-          serviceDate: askedService.date,
-          contractorName: application.contractorName,
-          projectSummary: _excerpt(askedService.serviceDetails),
-          hiredAt: DateTime.now().toString(),
-        ),
-      );
-    } catch (e, s) {
-      _logError('_recordHire', e, s);
-    }
-  }
-
-  /// Rebuilds hire records for offers approved before this index existed.
-  ///
-  /// Runs only for the owner of the project, only when an approved offer is
-  /// actually there, and costs one write the first time — after which the
-  /// merge is a no-op write of identical data. Without it every customer who
-  /// hired somebody before this shipped would be refused the review they have
-  /// earned, with no way to earn it again short of hiring twice.
-  Future<void> _backfillHires(
-    AskedService askedService,
-    List<ServiceApplication> applications,
-  ) async {
-    if (phone.isEmpty || phone != askedService.customerPhone) return;
-    for (final ServiceApplication application in applications) {
-      if (!application.isApproved) continue;
-      await _recordHire(askedService: askedService, application: application);
-    }
-  }
+  // The hire index is NOT written from here, and must not be.
+  //
+  // `users/{customer}/hires/{contractor}` is what the `reviews` rule reads to
+  // decide whether a review may exist at all, so `firestore.rules` makes it
+  // `allow write: if false` to every client — a customer owns that subtree, and
+  // a client-written hire is a customer forging unlimited entitlements to
+  // review anyone by inventing project dates.
+  //
+  // `onApplicationApproved` writes it instead, from the approval itself, which
+  // is a fact the customer cannot author; it also removes the project again
+  // when an acceptance is withdrawn. Approvals predating that trigger are
+  // repaired by phase 1 of `tools/migrate_reviews.js`, which runs on the Admin
+  // SDK and is the only thing that can write this collection.
+  //
+  // A `_recordHire` and a `_backfillHires` used to live here and call
+  // `usersFirestore.recordHire`. Both were guaranteed `permission-denied` under
+  // the deployed rules and both swallowed the failure, so the backfill could
+  // never do the repair its own comment promised — it just cost one refused
+  // round-trip per approved offer every time a customer opened their project.
 
   /// Whether the signed-in customer has hired [contractorPhone], and for which
   /// project. `null` when they have not.
@@ -1612,10 +1585,6 @@ class UsersCubit extends Cubit<UserStates> {
     }
     askedService.status = AskedServiceStatus.inProgress;
     _mirrorAskedServiceStatus(askedService);
-
-    // Awaited rather than fired and forgotten: a hire nobody recorded is a
-    // review the customer will later be refused for no visible reason.
-    await _recordHire(askedService: askedService, application: application);
 
     await _notify(
       recipient: application.contractorPhone,

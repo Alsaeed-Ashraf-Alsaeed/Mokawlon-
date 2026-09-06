@@ -7,6 +7,8 @@ import { portfolioOf } from "@/lib/models/project";
 import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
 import { Reviews } from "@/components/Reviews";
+import { ReviewForm } from "@/components/ReviewForm";
+import { ModerationMenu } from "@/components/ModerationMenu";
 import { Stars } from "@/components/Stars";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import {
@@ -343,7 +345,12 @@ export default async function ContractorPage({ params }: Params) {
           )}
 
           <Section title={`التقييمات${rating ? ` (${rating.count})` : ""}`}>
-            <Reviews reviews={reviews} />
+            {/* Both of these are client-gated on the uid cookie and draw
+                nothing for a signed-out visitor, so this page stays a shared
+                hourly ISR render and never loads the Firebase SDK for a
+                crawler. See `ReviewForm`. */}
+            <ReviewForm subjectPhone={worker.phone} subjectName={worker.name} />
+            <Reviews reviews={reviews} subjectPhone={worker.phone} />
           </Section>
         </div>
 
@@ -421,6 +428,13 @@ export default async function ContractorPage({ params }: Params) {
               اطلب عروض أسعار
             </Link>
           </div>
+          <ModerationMenu
+            reportedPhone={worker.phone}
+            kind="profile"
+            contentId={worker.phone}
+            contentSummary={worker.name || ""}
+          />
+
         </aside>
       </Container>
 

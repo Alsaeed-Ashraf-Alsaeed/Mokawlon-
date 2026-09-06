@@ -1060,28 +1060,10 @@ class UsersFirestore {
   CollectionReference<Map<String, dynamic>> _hires(String customerPhone) =>
       dB.collection('users').doc(customerPhone).collection('hires');
 
-  /// Records that [customerPhone] hired a contractor, so the profile screen can
-  /// ask "may this person review them?" in one read. See [HireRecord].
-  ///
-  /// Idempotent: the contractor's phone is the document id, and re-hiring for a
-  /// later project overwrites the record rather than adding a second one.
-  Future<void> recordHire({
-    required String customerPhone,
-    required HireRecord hire,
-  }) async {
-    if (customerPhone.isEmpty || hire.contractorPhone.isEmpty) return;
-    final Map<String, dynamic> payload =
-        Map<String, dynamic>.from(hire.toJson());
-    // Accumulated, never replaced. `onApplicationApproved` writes the same
-    // union server-side; a plain `set` from here would drop the projects the
-    // trigger had already recorded and, with them, the customer's right to
-    // review those jobs. See `HireRecord.serviceDates`.
-    payload['serviceDates'] = FieldValue.arrayUnion(<String>[hire.serviceDate]);
-    await _hires(customerPhone).doc(hire.contractorPhone).set(
-          payload,
-          SetOptions(merge: true),
-        );
-  }
+  // `recordHire` is deliberately absent. `hires` is `allow write: if false` to
+  // every client (see the hires section of `firestore.rules`), so the write
+  // this used to make could only ever be refused. `onApplicationApproved` owns
+  // it; `tools/migrate_reviews.js` phase 1 repairs history.
 
   /// The hire this customer has of [contractorPhone], or `null`.
   ///

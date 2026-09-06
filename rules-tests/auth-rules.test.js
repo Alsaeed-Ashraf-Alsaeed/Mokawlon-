@@ -264,6 +264,78 @@ test('a contractor owns their bid; the customer may move its status', async () =
   await assertFails(third.doc(`${svc}/applications/${OTHER}`).set({...bid, status: 'approved'}));
 });
 
+/*
+ * The paths the site's offer form and offers list actually write. The app has
+ * driven these rules for a while; the site started writing them when
+ * `OfferFormLive` and `OffersList` shipped, so the boundaries it relies on are
+ * pinned here rather than trusted.
+ */
+
+test('a contractor cannot file their own bid already approved', async () => {
+  const svc = `users/${OWNER}/askedServices/2026-02-02`;
+  // This is the whole integrity of the review gate: an approved application is
+  // what `onApplicationApproved` turns into a hire record, and a hire record is
+  // what entitles somebody to write a review. Self-approving here would let a
+  // contractor manufacture their own entitlement to be reviewed.
+  await assertFails(asOther().doc(`${svc}/applications/${OTHER}`)
+    .set({contractorPhone: OTHER, message: 'm', contractorName: 'n', status: 'approved'}));
+});
+
+test('a contractor may re-quote after a rejection but not after an acceptance',
+  async () => {
+    const svc = `users/${OWNER}/askedServices/2026-02-03`;
+    const ref = `${svc}/applications/${OTHER}`;
+    const bid = {contractorPhone: OTHER, message: 'm', contractorName: 'n'};
+
+    // Rejected -> pending is the re-quote the site's form offers, and the
+    // reason the update rule is not a flat "the status may not change".
+    await env.withSecurityRulesDisabled(async (c) => {
+      await c.firestore().doc(ref).set({...bid, status: 'rejected'});
+    });
+    await assertSucceeds(asOther().doc(ref).set({...bid, status: 'pending'}, {merge: true}));
+
+    // Approved -> pending is not. The form disables itself in this state; the
+    // rule is what makes that a guarantee rather than a UI courtesy.
+    await env.withSecurityRulesDisabled(async (c) => {
+      await c.firestore().doc(ref).set({...bid, status: 'approved'});
+    });
+    await assertFails(asOther().doc(ref).set({...bid, status: 'pending'}, {merge: true}));
+  });
+
+test('a contractor may withdraw their own pending bid', async () => {
+  const svc = `users/${OWNER}/askedServices/2026-02-04`;
+  const ref = `${svc}/applications/${OTHER}`;
+  const bid = {contractorPhone: OTHER, message: 'm', contractorName: 'n'};
+  await assertSucceeds(asOther().doc(ref).set({...bid, status: 'pending'}));
+  await assertSucceeds(asOther().doc(ref).set({status: 'withdrawn'}, {merge: true}));
+});
+
+test('a bid cannot carry a price outside the rules\' range', async () => {
+  const svc = `users/${OWNER}/askedServices/2026-02-05`;
+  const bid = {contractorPhone: OTHER, message: 'm', contractorName: 'n', status: 'pending'};
+  // The site's form clamps these too, but a price is the one field on this
+  // document other people make decisions with, so the database refuses as well.
+  await assertFails(asOther().doc(`${svc}/applications/${OTHER}`)
+    .set({...bid, price: -1}));
+  await assertFails(asOther().doc(`${svc}/applications/${OTHER}`)
+    .set({...bid, price: 100000001}));
+  await assertFails(asOther().doc(`${svc}/applications/${OTHER}`)
+    .set({...bid, durationDays: 3651}));
+  await assertFails(asOther().doc(`${svc}/applications/${OTHER}`)
+    .set({...bid, materials: 'sometimes'}));
+  await assertSucceeds(asOther().doc(`${svc}/applications/${OTHER}`)
+    .set({...bid, price: 12000, durationDays: 14, validDays: 7, materials: 'included'}));
+});
+
+test('no client may write the hire index, whichever side they are', async () => {
+  // `OffersList` accepts an offer and deliberately does NOT write this; the
+  // Flutter path that used to try was removed because it could only ever be
+  // refused. `onApplicationApproved` owns it.
+  const hire = {contractorPhone: OTHER, serviceDates: ['2026-02-06']};
+  await assertFails(asOwner().doc(`users/${OWNER}/hires/${OTHER}`).set(hire));
+  await assertFails(asOther().doc(`users/${OWNER}/hires/${OTHER}`).set(hire));
+});
+
 test('verification requests belong to the contractor they name', async () => {
   // The shape checks predate this change and still apply; what is new is that
   // the request must come from the contractor it names.

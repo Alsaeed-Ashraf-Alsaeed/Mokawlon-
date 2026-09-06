@@ -42,11 +42,17 @@ enum OtpResult {
 /// clock and the random source are injectable now, which is what lets expiry
 /// and cooldown be tested without sleeping through them.
 ///
-/// TODO(server): this remains client-side *mitigation*, not authentication. The
-/// code still lives on the device being verified, so a patched build can read
-/// it. Real verification belongs on a server that owns both the code and the
-/// send — see `data/web_services/users_firestore/otp_api.dart`, which is
-/// already shaped for that swap.
+/// **This no longer authenticates anything, and must not be made to again.**
+/// The move to server-side OTP is done: `AuthCubit` sends through
+/// `OtpApi.requestOtp` and verifies through `OtpApi.verifyOtp`, which owns the
+/// code, hashes it with a pepper in Secret Manager, enforces expiry, single use
+/// and the attempt cap, and mints the Firebase custom token. Nothing on the
+/// device holds a code to check against — see [noteSent], and [arm], which
+/// survives only for the tests that pin these rules.
+///
+/// What is left here is presentation and bookkeeping: the resend countdown, and
+/// the local mirror of rules the server enforces anyway. Do not route a
+/// verification decision back through it.
 class OtpChallenge {
   OtpChallenge({
     Random? random,

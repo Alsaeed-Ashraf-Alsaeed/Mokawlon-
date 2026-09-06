@@ -1,0 +1,396 @@
+"use client";
+
+/**
+ * A contractor's offer on a published project — the write the site was missing.
+ *
+ * The site could list a contractor's own offers at `/me/offers` and could carry
+ * a whole "عرضي الافتراضي" panel in `/me/settings`, but had nowhere to actually
+ * file one: the public project page said "قدّم عرض سعرك من داخل تطبيق مقاولون"
+ * and left it there. So `/me/offers` was a list of things you could not make,
+ * and the bid defaults were a setting nothing on the site could read.
+ *
+ * ## One offer per contractor, by construction
+ *
+ * The contractor's phone IS the document id, so re-quoting edits the existing
+ * offer instead of queueing a second one. That is also why this loads any
+ * existing offer first and opens as an edit — a contractor who has already bid
+ * should see what they said, not an empty form that will silently overwrite it.
+ *
+ * ## The quote is optional, deliberately
+ *
+ * A general contractor cannot price a villa from a paragraph. Leaving the price
+ * empty files the offer with `price: 0`, which the customer's list renders as
+ * "بعد المعاينة" — never as "0 ريال", and never as the cheapest bid. The one
+ * required field is the message, at ten characters, matching the app's form.
+ */
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+import { useSession } from "@/lib/auth/useSession";
+import { keepDigits } from "@/lib/digits";
+import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
+import {
+  MATERIALS_LABEL,
+  MAX_OFFER_MESSAGE,
+  MAX_QUOTE_DURATION_DAYS,
+  MAX_QUOTE_PRICE,
+  MIN_OFFER_MESSAGE,
+  applicationFromJson,
+  canWithdraw,
+  type Application,
+  type QuoteMaterials,
+} from "@/lib/models/application";
+
+/** The stamp shape every date in this database uses — `DateTime.now()
+ *  .toString()` in Dart, which is ISO with a space and no zone. Written the
+ *  same way here so the two sort against each other. */
+const stamp = (): string =>
+  new Date().toISOString().replace("T", " ").replace("Z", "");
+
+export function OfferFormLive({
+  customerPhone,
+  serviceDate,
+  customerName,
+  projectSummary,
+  projectLocation,
+}: {
+  customerPhone: string;
+  serviceDate: string;
+  customerName: string;
+  projectSummary: string;
+  projectLocation: string;
+}) {
+  const router = useRouter();
+  const { phone, loading } = useSession();
+
+  const [existing, setExisting] = useState<Application | null>(null);
+  const [ready, setReady] = useState(false);
+  const [message, setMessage] = useState("");
+  const [price, setPrice] = useState("");
+  const [durationDays, setDurationDays] = useState("");
+  const [validDays, setValidDays] = useState("");
+  const [materials, setMaterials] = useState<QuoteMaterials>("unspecified");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const ref =
+    phone &&
+    doc(
+      db,
+      "users",
+      customerPhone,
+      "askedServices",
+      serviceDate,
+      "applications",
+      phone,
+    );
+
+  // Load the offer already on file, else pre-fill from the device's bid
+  // defaults. One document read, and only for a signed-in contractor.
+  useEffect(() => {
+    if (!phone) return;
+    let live = true;
+    (async () => {
+      try {
+        const snap = await getDoc(
+          doc(
+            db,
+            "users",
+            customerPhone,
+            "askedServices",
+            serviceDate,
+            "applications",
+            phone,
+          ),
+        );
+        if (!live) return;
+        if (snap.exists()) {
+          const a = applicationFromJson(
+            snap.data() as Record<string, unknown>,
+            phone,
+          );
+          setExisting(a);
+          setMessage(a.message);
+          setPrice(a.price > 0 ? String(a.price) : "");
+          setDurationDays(a.durationDays > 0 ? String(a.durationDays) : "");
+          setValidDays(a.validDays > 0 ? String(a.validDays) : "");
+          setMaterials(a.materials);
+        } else {
+          const d = readBidDefaults();
+          setMessage(d.message);
+          setValidDays(d.validDays > 0 ? String(d.validDays) : "");
+          setMaterials(d.materials);
+        }
+      } catch {
+        // A refused or failed read leaves an empty form, which still works.
+      } finally {
+        if (live) setReady(true);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [phone, customerPhone, serviceDate]);
+
+  if (loading) return null;
+
+  // A customer does not bid on their own project.
+  if (phone && phone === customerPhone) return null;
+
+  // Once the customer has accepted, the contractor may not move the status
+  // back — `firestore.rules` refuses it, because an offer that could be edited
+  // after acceptance is a price the customer agreed to being changed under
+  // them. Walking away is a conversation in the chat the acceptance opened.
+  const locked = existing?.status === "approved";
+
+  const trimmed = message.trim();
+  const priceNum = Number(price || 0);
+  const durationNum = Number(durationDays || 0);
+  const validNum = Number(validDays || 0);
+
+  const problem =
+    trimmed.length < MIN_OFFER_MESSAGE
+      ? `اكتب ${MIN_OFFER_MESSAGE} أحرف على الأقل`
+      : priceNum > MAX_QUOTE_PRICE
+        ? "السعر أكبر من المسموح"
+        : durationNum > MAX_QUOTE_DURATION_DAYS
+          ? "المدة أطول من المسموح"
+          : validNum > MAX_QUOTE_DURATION_DAYS
+            ? "مدة سريان السعر أطول من المسموح"
+            : null;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!phone || !ref || problem || locked) return;
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      // The contractor's own name and photo are denormalised onto the offer so
+      // the customer's list renders ten offers without ten user reads. Read
+      // once, here, rather than stored in the session.
+      let contractorName = "";
+      let contractorImageUrl = "";
+      try {
+        const me = await getDoc(doc(db, "users", phone));
+        contractorName = String(me.get("name") ?? me.get("userName") ?? "");
+        contractorImageUrl = String(me.get("imageUrl") ?? "");
+      } catch {
+        // A profile that will not load still leaves a filable offer; the
+        // customer's card falls back to "مقاول".
+      }
+
+      // A merging `set` carrying `status: 'pending'`, exactly as
+      // `applyToAskedService` does — which is why the update rule tolerates a
+      // contractor moving their own offer back to pending after a rejection.
+      await setDoc(
+        ref,
+        {
+          contractorPhone: phone,
+          contractorName,
+          contractorImageUrl,
+          message: trimmed.slice(0, MAX_OFFER_MESSAGE),
+          date: existing?.date || stamp(),
+          status: "pending",
+          price: priceNum > 0 ? priceNum : 0,
+          durationDays: durationNum > 0 ? Math.trunc(durationNum) : 0,
+          materials,
+          validDays: validNum > 0 ? Math.trunc(validNum) : 0,
+          projectSummary,
+          projectLocation,
+          customerName,
+          // Present so the create rule's `isString`/`isOneOf` checks hold on a
+          // first file; a visit is arranged from the app.
+          visitAt: existing?.visitAt ?? "",
+          visitStatus: existing?.visitStatus ?? "none",
+          visitProposedBy: existing?.visitProposedBy ?? "",
+        },
+        { merge: true },
+      );
+
+      // `applicationsCount` is bumped by the trigger, not from here — a client
+      // increment on somebody else's project document is a write the rules do
+      // not allow, and the count would drift on every re-quote anyway.
+      setDone(existing ? "تم تحديث عرضك" : "تم إرسال عرضك");
+      setExisting({ ...(existing ?? ({} as Application)), message: trimmed } as Application);
+      router.refresh();
+    } catch {
+      setError("تعذر إرسال العرض. تأكد من تسجيل دخولك وحاول مرة أخرى.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function withdraw() {
+    if (!ref || !existing) return;
+    if (!window.confirm("سيتم سحب عرضك من هذا المشروع. متابعة؟")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await setDoc(ref, { status: "withdrawn" }, { merge: true });
+      setExisting({ ...existing, status: "withdrawn" });
+      setDone("تم سحب عرضك");
+      router.refresh();
+    } catch {
+      setError("تعذر سحب العرض");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const field =
+    "w-full rounded-xl border border-line bg-card px-4 py-3 text-[15px] outline-none focus:border-accent";
+  const label = "block text-sm font-medium text-ink-muted";
+
+  if (!ready) {
+    return <p className="text-sm text-white/60">جارٍ التحميل…</p>;
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      {existing && existing.status !== "pending" && (
+        <p className="rounded-xl bg-white/10 px-4 py-3 text-sm text-white/80">
+          {existing.status === "approved"
+            ? "تم قبول عرضك على هذا المشروع. للتعديل أو الاعتذار، راسل صاحب المشروع."
+            : existing.status === "rejected"
+              ? "لم يُقبل عرضك السابق. يمكنك تقديم عرض جديد."
+              : "عرضك مسحوب. يمكنك تقديمه من جديد."}
+        </p>
+      )}
+
+      <div>
+        <label className={label} htmlFor="offer-message">
+          رسالتك لصاحب المشروع
+        </label>
+        <textarea
+          id="offer-message"
+          required
+          rows={4}
+          maxLength={MAX_OFFER_MESSAGE}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="اشرح كيف ستنفذ العمل، وخبرتك في مثله، وما تحتاجه من صاحب المشروع."
+          className={`${field} mt-1.5 resize-y`}
+        />
+        <p className="mt-1 text-xs text-white/50">
+          {trimmed.length} / {MAX_OFFER_MESSAGE}
+        </p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={label} htmlFor="offer-price">
+            السعر (ريال) — اتركه فارغاً إن كنت تريد المعاينة أولاً
+          </label>
+          <input
+            id="offer-price"
+            inputMode="numeric"
+            value={price}
+            onChange={(e) => setPrice(keepDigits(e.target.value))}
+            placeholder="مثال: 12000"
+            className={`${field} mt-1.5 tabular-nums`}
+          />
+        </div>
+        <div>
+          <label className={label} htmlFor="offer-duration">
+            المدة (أيام)
+          </label>
+          <input
+            id="offer-duration"
+            inputMode="numeric"
+            value={durationDays}
+            onChange={(e) => setDurationDays(keepDigits(e.target.value))}
+            placeholder="مثال: 14"
+            className={`${field} mt-1.5 tabular-nums`}
+          />
+        </div>
+        <div>
+          <label className={label} htmlFor="offer-materials">
+            المواد
+          </label>
+          <select
+            id="offer-materials"
+            value={materials}
+            onChange={(e) => setMaterials(e.target.value as QuoteMaterials)}
+            className={`${field} mt-1.5`}
+          >
+            {(Object.keys(MATERIALS_LABEL) as QuoteMaterials[]).map((m) => (
+              <option key={m} value={m}>
+                {MATERIALS_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={label} htmlFor="offer-valid">
+            السعر محفوظ لمدة (أيام) — 0 مفتوح
+          </label>
+          <input
+            id="offer-valid"
+            inputMode="numeric"
+            value={validDays}
+            onChange={(e) => setValidDays(keepDigits(e.target.value))}
+            placeholder="مثال: 7"
+            className={`${field} mt-1.5 tabular-nums`}
+          />
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="text-sm font-medium text-red-200">
+          {error}
+        </p>
+      )}
+      {done && (
+        <p role="status" className="text-sm font-medium text-white">
+          {done}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={busy || locked || Boolean(problem)}
+          className="btn bg-white px-6 text-accent-strong hover:bg-tint disabled:opacity-50"
+        >
+          {busy ? "…" : existing?.status === "pending" ? "تحديث العرض" : "إرسال العرض"}
+        </button>
+
+        {existing && canWithdraw(existing) && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={withdraw}
+            className="rounded-full border border-white/30 px-4 py-2 text-sm text-white/80 hover:border-white/60 disabled:opacity-50"
+          >
+            سحب العرض
+          </button>
+        )}
+
+        {/* Saving the answers back as defaults is what makes the settings panel
+            mean something — it was writing to localStorage nothing read. */}
+        <button
+          type="button"
+          disabled={busy || trimmed.length < MIN_OFFER_MESSAGE}
+          onClick={() => {
+            saveBidDefaults({
+              message: trimmed,
+              validDays: validNum > 0 ? Math.trunc(validNum) : 0,
+              materials,
+            });
+            setDone("حُفظ كعرض افتراضي على هذا الجهاز");
+          }}
+          className="text-sm text-white/60 underline underline-offset-4 hover:text-white disabled:opacity-40"
+        >
+          احفظه كعرضي الافتراضي
+        </button>
+      </div>
+
+      {problem && trimmed.length > 0 && (
+        <p className="text-xs text-white/60">{problem}</p>
+      )}
+    </form>
+  );
+}

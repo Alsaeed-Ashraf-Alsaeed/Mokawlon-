@@ -20,6 +20,8 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { AppStoreBadges } from "@/components/AppStoreBadges";
+import { OfferForm } from "@/components/OfferForm";
+import { ModerationMenu } from "@/components/ModerationMenu";
 
 export const revalidate = 900;
 
@@ -211,11 +213,19 @@ export default async function RequestPage({ params }: Params) {
                   <h2 className="text-h3 font-bold text-white">
                     تنفّذ هذا النوع من الأعمال؟
                   </h2>
-                  <p className="mt-3 text-sm leading-relaxed text-white/70">
-                    قدّم عرض سعرك من داخل تطبيق مقاولون، ويصل صاحب المشروع
-                    مباشرة دون وسيط.
-                  </p>
-                  <AppStoreBadges tone="light" className="mt-6" />
+                  {/* The offer form itself, not a pointer to the app. This
+                      panel used to say "قدّم عرض سعرك من داخل تطبيق مقاولون"
+                      and stop there, which made /me/offers a list of things
+                      the site could not create and left the bid-defaults panel
+                      in /me/settings wired to nothing. */}
+                  <OfferForm
+                    customerPhone={request.customerPhone}
+                    serviceDate={request.date}
+                    customerName={request.customerName}
+                    projectSummary={request.serviceDetails.slice(0, 140)}
+                    projectLocation={request.location}
+                    slug={requestSlugFor(request.date)}
+                  />
                 </>
               ) : (
                 <>
@@ -235,6 +245,13 @@ export default async function RequestPage({ params }: Params) {
               )}
             </div>
           </div>
+          <ModerationMenu
+            reportedPhone={request.customerPhone}
+            kind="askedService"
+            contentId={request.date}
+            contentSummary={request.serviceDetails.slice(0, 200)}
+          />
+
         </aside>
       </Container>
 

@@ -12,6 +12,7 @@ import { ogImages } from "@/lib/og";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { ModerationMenu } from "@/components/ModerationMenu";
 
 export const revalidate = 900;
 
@@ -193,6 +194,15 @@ export default async function AdPage({ params }: Params) {
             <p className="mt-8 text-xs leading-relaxed text-ink-faint">
               إعلان ممول — المحتوى من مسؤولية المعلن.
             </p>
+
+            {ad.publisherPhone && (
+              <ModerationMenu
+                reportedPhone={ad.publisherPhone}
+                kind="sponsoredAd"
+                contentId={ad.id}
+                contentSummary={ad.title.slice(0, 200)}
+              />
+            )}
           </div>
         </div>
       </Container>

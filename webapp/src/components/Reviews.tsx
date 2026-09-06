@@ -4,6 +4,7 @@ import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
 import type { Review } from "@/lib/models/review";
 import { safeImageUrl } from "@/lib/safe";
+import { ReviewReply } from "@/components/ReviewReply";
 
 /**
  * The written reviews on a profile, matching the app's `_reviewsSection`.
@@ -16,7 +17,13 @@ import { safeImageUrl } from "@/lib/safe";
  * right of reply, not a thread — the rules cap it at one — so the layout does
  * not pretend otherwise.
  */
-export function Reviews({ reviews }: { reviews: Review[] }) {
+export function Reviews({
+  reviews,
+  subjectPhone,
+}: {
+  reviews: Review[];
+  subjectPhone: string;
+}) {
   if (reviews.length === 0) {
     return (
       <p className="rounded-2xl border border-dashed border-line px-5 py-8 text-center text-ink-faint">
@@ -56,13 +63,17 @@ export function Reviews({ reviews }: { reviews: Review[] }) {
               </p>
             )}
 
-            {r.reply && (
+            {r.reply ? (
               <div className="ms-6 mt-4 rounded-2xl border-s-2 border-accent/30 bg-accent-soft/60 p-4">
                 <p className="text-xs font-bold text-accent">رد المقاول</p>
                 <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
                   {r.reply}
                 </p>
               </div>
+            ) : (
+              // The right of reply, offered only to the reviewed party — and
+              // only while it is unused, because the rules allow exactly one.
+              <ReviewReply subjectPhone={subjectPhone} reviewId={r.id} />
             )}
           </li>
         );

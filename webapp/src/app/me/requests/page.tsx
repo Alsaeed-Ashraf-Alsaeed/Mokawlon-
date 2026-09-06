@@ -93,12 +93,22 @@ export default async function MyRequestsPage() {
                   </dl>
 
                   <div className="mt-auto flex flex-wrap gap-5 border-t border-line/60 pt-4 text-sm">
+                    {/* The customer's own view of the project, where the
+                        offers actually are. This used to point at the PUBLIC
+                        page, which shows a count and then tells the reader to
+                        open the app. */}
+                    <Link
+                      href={`/me/requests/${encodeURIComponent(r.id)}`}
+                      className="link-rule font-semibold text-accent"
+                    >
+                      العروض ({r.applicationsCount})
+                    </Link>
                     <Link
                       href={`/requests/${requestSlugFor(r.id)}`}
                       spinner={false}
-                      className="link-rule font-semibold text-accent"
+                      className="link-rule text-ink-muted"
                     >
-                      عرض التفاصيل والعروض
+                      الصفحة العامة
                     </Link>
                     <Link
                       href={`/me/requests/${encodeURIComponent(r.id)}/plan`}

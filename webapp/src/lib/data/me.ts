@@ -15,6 +15,7 @@ import "server-only";
  */
 import { adminDb } from "@/lib/firebase/admin";
 import { goodFromJson, type GoodModel } from "@/lib/models/good";
+import { applicationFromJson, type Application } from "@/lib/models/application";
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
 
@@ -140,6 +141,62 @@ export async function myRequests(phone: string): Promise<RequestRow[]> {
     .limit(50)
     .get();
   return snap.docs.map((d) => requestRow(d.id, d.data() as Record<string, unknown>));
+}
+
+/**
+ * One of my projects, by its date, or `null`.
+ *
+ * A direct read by known path — the caller's own phone from the session cookie
+ * plus the date from the URL — so this cannot be pointed at anybody else's
+ * project however the URL is edited.
+ */
+export async function myRequest(
+  phone: string,
+  date: string,
+): Promise<RequestRow | null> {
+  if (!configured() || !phone || !date) return null;
+  const doc = await adminDb()
+    .collection("users")
+    .doc(phone)
+    .collection("askedServices")
+    .doc(date)
+    .get();
+  if (!doc.exists) return null;
+  return requestRow(doc.id, doc.data() as Record<string, unknown>);
+}
+
+/**
+ * The offers on one of my projects, newest first.
+ *
+ * `applications` is `allow read: if true` — the app's own contractor-side
+ * screens depend on that — so this discloses nothing the rules hide. It is
+ * still scoped to the caller's own phone, because the page that renders it also
+ * offers accept and reject, and a list you can act on should never be a list
+ * you reached by editing a URL.
+ *
+ * Bounded at 60. The count on the project document is the number the customer
+ * is shown; this is the list they read, and a project with more offers than
+ * this has a different problem than pagination.
+ */
+export async function requestOffers(
+  phone: string,
+  date: string,
+): Promise<Application[]> {
+  if (!configured() || !phone || !date) return [];
+  const snap = await adminDb()
+    .collection("users")
+    .doc(phone)
+    .collection("askedServices")
+    .doc(date)
+    .collection("applications")
+    .limit(60)
+    .get();
+  return snap.docs
+    .map((d) => applicationFromJson(d.data() as Record<string, unknown>, d.id))
+    // Ordered here rather than by the query: `date` is absent on the oldest
+    // offers, and an `orderBy` would drop those documents entirely instead of
+    // sorting them last.
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 /* -------------------------------------------------------------------- offers */

@@ -3,6 +3,7 @@ import { cache } from "react";
 import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
+import { ModerationMenu } from "@/components/ModerationMenu";
 import { getGood } from "@/lib/data/goods";
 import { getContractor } from "@/lib/data/contractors";
 import { goodPriceLabel, numericPrice, parseGoodSlug } from "@/lib/models/good";
@@ -186,6 +187,13 @@ export default async function GoodPage({ params }: Params) {
               العرض من نشر البائع وعلى مسؤوليته. تحقّق من المادة والسعر قبل
               الدفع، ولا ترسل أي مبلغ قبل المعاينة.
             </p>
+
+            <ModerationMenu
+              reportedPhone={good.sellerPhone}
+              kind="good"
+              contentId={good.date}
+              contentSummary={good.name.slice(0, 200)}
+            />
           </div>
         </div>
       </Container>
