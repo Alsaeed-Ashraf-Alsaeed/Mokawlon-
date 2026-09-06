@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -35,11 +34,28 @@ class PropertyLocation {
   bool get hasPin => lat != null && lng != null;
 }
 
-/// One Places Autocomplete suggestion.
+/// One Mapbox Geocoding result.
+///
+/// Unlike Google's Autocomplete, the geocoder answers with the coordinates
+/// already attached, so choosing a suggestion needs no second billed call and
+/// no session token to make that pair cheap. What was two requests and a
+/// token dance is one request.
 class _PlaceSuggestion {
-  const _PlaceSuggestion({required this.placeId, required this.description});
-  final String placeId;
+  const _PlaceSuggestion({
+    required this.description,
+    required this.lat,
+    required this.lng,
+    required this.district,
+  });
+
+  /// What the row shows: Mapbox's `place_name`, already in Arabic.
   final String description;
+  final double lat;
+  final double lng;
+
+  /// The neighbourhood, when the geocoder named one — used to prefill the
+  /// district field, and empty when it did not.
+  final String district;
 }
 
 /// The location step of the property form.
@@ -76,18 +92,6 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   List<_PlaceSuggestion> _suggestions = <_PlaceSuggestion>[];
   bool _searching = false;
 
-  /// One Autocomplete session per focus-to-selection round, which is how
-  /// Google bills the cheaper session rate rather than per keystroke.
-  String _sessionToken = _newToken();
-
-  static String _newToken() {
-    final Random random = Random();
-    return List<String>.generate(
-      32,
-      (_) => random.nextInt(16).toRadixString(16),
-    ).join();
-  }
-
   @override
   void dispose() {
     _debounce?.cancel();
@@ -116,35 +120,49 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   }
 
   Future<void> _fetchSuggestions(String query) async {
-    if (!MapsConfig.placesConfigured) return;
+    if (!MapsConfig.configured) return;
     setState(() => _searching = true);
     try {
       final Uri uri = Uri.https(
-        'maps.googleapis.com',
-        '/maps/api/place/autocomplete/json',
+        'api.mapbox.com',
+        '/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json',
         <String, String>{
-          'input': query,
-          'components': 'country:sa',
+          'access_token': MapsConfig.token,
+          // Saudi Arabia only, answered in Arabic. `proximity` biases the
+          // ranking towards the city the author already chose, so "الملز"
+          // finds the Riyadh one rather than a lookalike four regions away.
+          'country': 'sa',
           'language': 'ar',
-          'sessiontoken': _sessionToken,
-          'key': MapsConfig.placesKey,
+          'limit': '5',
+          'types': 'address,neighborhood,locality,place,poi',
+          'proximity': '${MapsConfig.defaultLng},${MapsConfig.defaultLat}',
         },
       );
       final http.Response response =
           await http.get(uri).timeout(const Duration(seconds: 8));
       final dynamic body = jsonDecode(response.body);
       final List<_PlaceSuggestion> next = <_PlaceSuggestion>[];
-      if (body is Map && body['predictions'] is List) {
-        for (final dynamic p in body['predictions'] as List) {
-          if (p is Map && p['place_id'] is String && p['description'] is String) {
-            next.add(_PlaceSuggestion(
-              placeId: p['place_id'] as String,
-              description: p['description'] as String,
-            ));
-          }
+      if (body is Map && body['features'] is List) {
+        for (final dynamic feature in body['features'] as List) {
+          if (feature is! Map) continue;
+          final String name = (feature['place_name'] as String? ?? '').trim();
+          // GeoJSON order: [longitude, latitude]. Reading these the other way
+          // round puts every pin in the sea, and the bounds check below would
+          // then silently drop the lot.
+          final dynamic centre = feature['center'];
+          if (name.isEmpty || centre is! List || centre.length < 2) continue;
+          final num? lng = centre[0] as num?;
+          final num? lat = centre[1] as num?;
+          if (!MapsConfig.insideKingdom(lat, lng)) continue;
+          next.add(_PlaceSuggestion(
+            description: name,
+            lat: lat!.toDouble(),
+            lng: lng!.toDouble(),
+            district: _districtOf(feature),
+          ));
         }
       }
-      if (mounted) setState(() => _suggestions = next.take(5).toList());
+      if (mounted) setState(() => _suggestions = next);
     } catch (_) {
       // A failed search is an empty list, never an error banner — the step
       // works without search at all.
@@ -154,75 +172,40 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     }
   }
 
-  Future<void> _pickSuggestion(_PlaceSuggestion suggestion) async {
+  /// The neighbourhood Mapbox attached to a result, or ''.
+  ///
+  /// Read from `context`, which is the hierarchy of places the feature sits
+  /// in — the entry whose id starts with `neighborhood` is the district a
+  /// Saudi address would name. Absent for most rural results, which is why the
+  /// field it prefills stays editable.
+  static String _districtOf(Map<dynamic, dynamic> feature) {
+    final dynamic context = feature['context'];
+    if (context is! List) return '';
+    for (final dynamic entry in context) {
+      if (entry is! Map) continue;
+      final String id = (entry['id'] as String? ?? '');
+      if (id.startsWith('neighborhood')) {
+        return (entry['text'] as String? ?? '').trim();
+      }
+    }
+    return '';
+  }
+
+  /// Applies a chosen suggestion: the pin, and the district when the author
+  /// has not typed one of their own.
+  void _pickSuggestion(_PlaceSuggestion suggestion) {
     FocusScope.of(context).unfocus();
     setState(() {
       _suggestions = <_PlaceSuggestion>[];
       _search.text = suggestion.description;
+      widget.value.lat = suggestion.lat;
+      widget.value.lng = suggestion.lng;
+      if (_district.text.trim().isEmpty && suggestion.district.isNotEmpty) {
+        _district.text = suggestion.district;
+        widget.value.district = suggestion.district;
+      }
     });
-    try {
-      final Uri uri = Uri.https(
-        'maps.googleapis.com',
-        '/maps/api/place/details/json',
-        <String, String>{
-          'place_id': suggestion.placeId,
-          'fields': 'geometry,address_components',
-          'language': 'ar',
-          'sessiontoken': _sessionToken,
-          'key': MapsConfig.placesKey,
-        },
-      );
-      // The Details call closes this billing session; the next search opens
-      // a fresh one.
-      _sessionToken = _newToken();
-      final http.Response response =
-          await http.get(uri).timeout(const Duration(seconds: 8));
-      final dynamic body = jsonDecode(response.body);
-      final dynamic result = body is Map ? body['result'] : null;
-      if (result is! Map) return;
-
-      final dynamic location =
-          ((result['geometry'] as Map?)?['location']) as Map?;
-      final num? lat = location?['lat'] as num?;
-      final num? lng = location?['lng'] as num?;
-      if (lat != null && lng != null) {
-        // Clamp-checked, not clamped: a pin outside the Kingdom is refused
-        // by the rules, so it is dropped here rather than teleported.
-        final bool inside = lat >= MapsConfig.minLat &&
-            lat <= MapsConfig.maxLat &&
-            lng >= MapsConfig.minLng &&
-            lng <= MapsConfig.maxLng;
-        if (inside) {
-          widget.value.lat = lat.toDouble();
-          widget.value.lng = lng.toDouble();
-        }
-      }
-
-      // The district, from the components Google names a neighbourhood or
-      // sublocality — filled only when the author has not typed one.
-      if (_district.text.trim().isEmpty &&
-          result['address_components'] is List) {
-        for (final dynamic component in result['address_components'] as List) {
-          if (component is! Map) continue;
-          final List<dynamic> types =
-              component['types'] is List ? component['types'] as List : const [];
-          if (types.contains('neighborhood') ||
-              types.contains('sublocality') ||
-              types.contains('sublocality_level_1')) {
-            final String name = (component['long_name'] as String? ?? '').trim();
-            if (name.isNotEmpty) {
-              _district.text = name;
-              widget.value.district = name;
-            }
-            break;
-          }
-        }
-      }
-      if (mounted) setState(() {});
-      _emit();
-    } catch (_) {
-      // Losing the details call loses the pin, not the listing.
-    }
+    _emit();
   }
 
   // -------------------------------------------------------------------- build

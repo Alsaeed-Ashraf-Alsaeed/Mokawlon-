@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/models/property_model.dart';
+import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../data/web_services/users_firestore/chat_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
@@ -104,6 +105,7 @@ class _PropertyPageState extends State<PropertyPage> {
                 _priceRow(),
                 SizedBox(height: 10.h),
                 _locationRow(),
+                _mapPreview(),
                 SizedBox(height: 16.h),
                 _disclosureStrip(),
                 if (property.hasDisputes) ...<Widget>[
@@ -303,6 +305,67 @@ class _PropertyPageState extends State<PropertyPage> {
             style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
           ),
       ],
+    );
+  }
+
+  /// The pin, drawn.
+  ///
+  /// A rendered image from Mapbox's Static Images API rather than a map SDK —
+  /// see [MapsConfig] for why this app draws maps instead of embedding one. It
+  /// goes through [RemoteImage] like every other picture here, so it caches,
+  /// fades in and falls back the same way.
+  ///
+  /// Absent entirely when there is no pin or no token, which is the common
+  /// case today: a listing located only by city and district shows the row
+  /// below and nothing else, exactly as it did before.
+  Widget _mapPreview() {
+    if (!MapsConfig.configured) return const SizedBox.shrink();
+    final double? lat = property.lat;
+    final double? lng = property.lng;
+    if (!MapsConfig.insideKingdom(lat, lng)) return const SizedBox.shrink();
+
+    final String url = MapsConfig.staticMapUrl(lat: lat!, lng: lng!);
+    final String mapsUrl = propertyMapsUrl(
+      locationUrl: property.locationUrl,
+      lat: lat,
+      lng: lng,
+    );
+    return Padding(
+      padding: EdgeInsets.only(top: 10.h),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12.r),
+        child: Stack(
+          children: <Widget>[
+            LayoutBuilder(
+              builder: (BuildContext ctx, BoxConstraints constraints) =>
+                  RemoteImage(
+                url: url,
+                width: constraints.maxWidth,
+                height: 150.h,
+                fit: BoxFit.cover,
+                fallbackIcon: Icons.map_outlined,
+              ),
+            ),
+            // The whole image opens the real map, because a picture of a map
+            // invites a tap and answering that with nothing is worse than not
+            // drawing it.
+            Positioned.fill(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: mapsUrl.isEmpty
+                      ? null
+                      : () => openExternalUri(
+                            context,
+                            Uri.parse(mapsUrl),
+                            failureMessage: 'تعذر فتح الخرائط على هذا الجهاز',
+                          ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

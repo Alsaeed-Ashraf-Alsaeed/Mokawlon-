@@ -26,11 +26,11 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.vercel.app";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   title: {
-    default: "مقاولون | اعثر على مقاول موثوق",
+    default: "مقاولون | عقارات للبيع والإيجار ومقاولون موثوقون",
     template: "%s | مقاولون",
   },
   description:
-    "منصة تجمع أصحاب المشاريع بالمقاولين الموثوقين: تصفح المقاولين، اطلب عروض أسعار، وقارن بينها.",
+    "اعرض عقارك أو ابحث عن شقة وفيلا وأرض للبيع والإيجار في السعودية بإعلانات مرخّصة، واطلب عروض أسعار من مقاولين موثوقين في مدينتك.",
   // No `alternates.canonical` and no `openGraph.url` here. Both are inherited
   // by every page that does not set its own, so a root value made 24 pages —
   // all of /me, all of /admin, /login, /join — declare the homepage as their
@@ -83,7 +83,7 @@ export default function RootLayout({
             the tab order, so a keyboard user needs a way past it. */}
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-white"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-[80] focus:m-3 focus:rounded-full focus:bg-accent focus:px-5 focus:py-2.5 focus:font-semibold focus:text-white focus:shadow-float"
         >
           تخطي إلى المحتوى
         </a>
@@ -95,7 +95,11 @@ export default function RootLayout({
             next Tab returns to the header the link exists to escape.
             `scroll-mt` clears the sticky header, which otherwise paints over
             whatever the link jumped to. */}
-        <div id="main" tabIndex={-1} className="flex-1 scroll-mt-16 outline-none">
+        <div
+          id="main"
+          tabIndex={-1}
+          className="flex-1 scroll-mt-[var(--header-h)] outline-none"
+        >
           <PageTransition>{children}</PageTransition>
         </div>
         <SiteFooter />

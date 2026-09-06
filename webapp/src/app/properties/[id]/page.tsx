@@ -18,6 +18,7 @@ import {
 } from "@/lib/models/property";
 import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
+import { staticMapUrl } from "@/lib/maps";
 import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
@@ -87,6 +88,7 @@ export default async function PropertyPage({ params }: Params) {
   const posted = agoLabel(parseStamp(p.date));
   const specs = answeredSpecs(p);
   const maps = mapsHref(p, safeMapsUrl(p.locationUrl));
+  const mapImage = staticMapUrl({ lat: p.lat, lng: p.lng });
   const similar = await similarProperties(p);
   const expiry = parseStamp(p.adLicenseExpiry);
   const expiryLabel = expiry
@@ -166,6 +168,28 @@ export default async function PropertyPage({ params }: Params) {
           </a>
         )}
       </p>
+
+      {mapImage && (
+        /* The pin, drawn — see `lib/maps.ts` for why this is a rendered image
+           and not an embedded map. Wrapped in the same "open in maps" link the
+           row above carries, because a picture of a map invites a click. */
+        <a
+          href={maps || undefined}
+          target={maps ? "_blank" : undefined}
+          rel={maps ? "noopener noreferrer" : undefined}
+          className="mt-4 block overflow-hidden rounded-xl border border-line/70"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={mapImage}
+            alt={`موقع ${p.title} على الخريطة`}
+            width={640}
+            height={320}
+            loading="lazy"
+            className="h-auto w-full"
+          />
+        </a>
+      )}
 
       {p.images.length > 0 && (
         <ul className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">

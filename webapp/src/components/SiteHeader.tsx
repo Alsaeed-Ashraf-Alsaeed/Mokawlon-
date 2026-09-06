@@ -10,80 +10,143 @@ import { AccountMenu } from "@/components/auth/AccountMenu";
 import { AppLink, AppLink as Link } from "@/components/nav/AppLink";
 import { useHydrated } from "@/lib/useHydrated";
 
-const NAV = [
-  { href: "/contractors", label: "المقاولون" },
-  { href: "/properties", label: "العقارات" },
+/**
+ * The nav, grouped.
+ *
+ * It used to be seven flat links — المقاولون, العقارات, طلبات المشاريع, سوق
+ * المواد, أفكار, التخصصات, حاسبة التكلفة — in one row at one weight. Seven
+ * equal items is a list nobody reads: it says the site has seven things and
+ * declines to say which one matters. A website's nav says what the site is
+ * about in three or four words and puts the rest one level down.
+ *
+ * Properties lead, because the property board is the product's centre of
+ * gravity now. Contractors keep a group of their own — the directory, the
+ * trades index and the ideas gallery are three views of the same thing and had
+ * no reason to occupy three separate slots.
+ */
+type NavChild = { href: string; label: string; hint?: string };
+type NavItem = { href: string; label: string; children?: NavChild[] };
+
+const NAV: NavItem[] = [
+  {
+    href: "/properties",
+    label: "العقارات",
+    children: [
+      { href: "/properties", label: "كل العقارات", hint: "بيع وإيجار ومطلوب" },
+      { href: "/properties?offer=sale", label: "عقارات للبيع", hint: "شقق، فلل، أراضٍ" },
+      { href: "/properties?offer=rent", label: "عقارات للإيجار", hint: "سكني وتجاري" },
+      { href: "/properties?offer=wanted", label: "مطلوب عقار", hint: "طلبات الباحثين" },
+      { href: "/me/properties/new", label: "أضف عقارك", hint: "إعلان مرخّص، يُراجع قبل النشر" },
+    ],
+  },
+  {
+    href: "/contractors",
+    label: "المقاولون",
+    children: [
+      { href: "/contractors", label: "دليل المقاولين", hint: "بحسب المدينة والتخصص" },
+      { href: "/trades", label: "التخصصات", hint: "كل التخصصات المسجّلة" },
+      { href: "/ideas", label: "أفكار وأعمال سابقة", hint: "صور مشاريع منفّذة" },
+    ],
+  },
   { href: "/requests", label: "طلبات المشاريع" },
   { href: "/marketplace", label: "سوق المواد" },
-  { href: "/ideas", label: "أفكار" },
-  { href: "/trades", label: "التخصصات" },
   { href: "/cost-estimator", label: "حاسبة التكلفة" },
 ];
 
 /**
- * The one action on this site that starts something, rather than browsing
- * something. It is a button rather than a sixth nav link because it is the
- * conversion the whole directory exists to produce — and because five links
- * plus a sixth in the same weight is a list nobody reads.
+ * The one action that starts something rather than browsing something. It is
+ * the property composer now, not the quote request: listing a property is the
+ * conversion the board exists to produce.
  */
-const CTA = { href: "/request-quote", label: "اطلب عروض أسعار" };
+const CTA = { href: "/me/properties/new", label: "أضف عقارك" };
+const CTA_SECOND = { href: "/request-quote", label: "اطلب عروض أسعار" };
 
-/**
- * `AccountMenu` reads the query string, and a client component that calls
- * `useSearchParams` without a boundary opts its whole page out of static
- * prerendering. The fallback is the same width the menu reserves before it has
- * read its cookie, so the header does not move when it resolves.
- */
 const AccountSlot = () => (
   <Suspense fallback={<span className="w-16" aria-hidden="true" />}>
     <AccountMenu />
   </Suspense>
 );
 
-/** The wordmark. `priority` because it sits in the first viewport of every
- *  page, and a logo that fades in late is the most visible kind of jank. */
-const Wordmark = () => (
+const Wordmark = ({ size = 32 }: { size?: number }) => (
   <>
     <Image
       src="/brand/icon_logo.png"
       alt=""
-      width={28}
-      height={28}
+      width={size}
+      height={size}
       priority
-      className="size-7 rounded-lg object-contain"
+      className="rounded-xl object-contain"
+      style={{ width: size, height: size }}
     />
-    <span>مقاولون</span>
+    <span className="text-[17px] font-extrabold tracking-tight">مقاولون</span>
   </>
+);
+
+const Chevron = ({ open }: { open: boolean }) => (
+  <svg
+    aria-hidden="true"
+    width="13"
+    height="13"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.4"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={`transition-transform duration-fast ${open ? "rotate-180" : ""}`}
+  >
+    <path d="M6 9l6 6 6-6" />
+  </svg>
 );
 
 /**
  * The sticky header.
  *
- * The Flutter app navigates through a bottom tab bar, which is a phone idiom —
- * on a desktop viewport the same control would sit hundreds of pixels from the
- * content it switches. This is the web's equivalent rather than a port of the
- * widget: a top bar on desktop, a drawer on mobile.
+ * Two changes from the bar this replaces, both of them the difference between
+ * chrome and a header:
  *
- * The active-route underline animates between items with a shared `layoutId`,
- * so it slides rather than cutting — one element moving reads as one navigation,
- * where two fading underlines read as two unrelated things.
+ * 1. **Height.** It was `h-14` — 56px, which is Material's `AppBar` height and
+ *    the exact measurement a phone uses because a phone cannot spare more. A
+ *    web header is 68–72px, and the extra 16px is most of what makes the top of
+ *    the page stop looking like a running app.
+ * 2. **It reacts to the scroll.** At rest it is nearly transparent, so the hero
+ *    band runs up under it and the page starts at the top of the viewport
+ *    rather than 56px down. Once the page moves it takes on its ground, its
+ *    hairline and a shadow. Both states are one class swap on a `data-`
+ *    attribute, driven by a passive scroll listener that only ever writes when
+ *    the boolean actually flips.
  */
 export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
   const reduced = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const closeTimer = useRef<number | null>(null);
 
-  // `document.body` does not exist during the server render, so the portal can
-  // only be created once hydrated. The drawer is closed on a first paint
-  // anyway, so nothing is missing from the HTML a crawler sees.
   const mounted = useHydrated();
 
-  const isActive = (href: string) =>
-    pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (href: string) => {
+    const base = href.split("?")[0];
+    return pathname === base || (base !== "/" && pathname.startsWith(`${base}/`));
+  };
 
-  // A drawer covers the page, so the page behind it must not scroll — on iOS
-  // in particular, a fixed overlay over a scrollable body scrolls the body.
+  // Passive, and it writes state only on the transition. A `setScrolled(y > 8)`
+  // on every frame of a scroll re-renders the whole header sixty times a second
+  // for a value that changes twice.
+  useEffect(() => {
+    const onScroll = () => {
+      const next = window.scrollY > 8;
+      setScrolled((prev) => (prev === next ? prev : next));
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // A drawer covers the page, so the page behind it must not scroll.
   useEffect(() => {
     if (!open) return;
     const previous = document.body.style.overflow;
@@ -93,9 +156,6 @@ export function SiteHeader() {
     };
   }, [open]);
 
-  // Escape closes it, and focus moves into the panel when it opens — a drawer
-  // that traps the eye but not the keyboard is a drawer only some people can
-  // use.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -106,87 +166,196 @@ export function SiteHeader() {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  // Any completed navigation closes it. Tapping a link already calls
-  // `setOpen(false)`, but the browser's own back button does not.
-  //
-  // Adjusted during render rather than in an effect: React re-runs this
-  // component before committing, so the drawer never paints open on the new
-  // route. The effect version painted the old drawer over the new page for a
-  // frame — and is the pattern `react-hooks/set-state-in-effect` exists to
-  // catch.
+  // The desktop dropdown closes on Escape and on any click that lands outside
+  // the nav — a menu that can only be dismissed by re-clicking its own trigger
+  // is a menu people leave open by accident.
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(null);
+    };
+    const onDown = (e: MouseEvent) => {
+      if (!navRef.current?.contains(e.target as Node)) setMenu(null);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [menu]);
+
+  useEffect(() => () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  }, []);
+
+  // Any completed navigation closes both. Adjusted during render rather than in
+  // an effect, so neither ever paints over the new route for a frame.
   const [navKey, setNavKey] = useState(pathname);
   if (navKey !== pathname) {
     setNavKey(pathname);
     if (open) setOpen(false);
+    if (menu) setMenu(null);
   }
 
+  // A short grace period on leave: moving the pointer from the trigger down
+  // into the panel crosses a few pixels of gap, and closing on that gap makes
+  // the menu impossible to use.
+  const scheduleClose = () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setMenu(null), 120);
+  };
+  const cancelClose = () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  };
+
   const header = (
-    <header className="sticky top-0 z-50 border-b border-line/70 bg-surface/85 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
-        <Link href="/" className="flex items-center gap-2 font-bold" onClick={() => setOpen(false)}>
+    <header
+      data-scrolled={scrolled ? "" : undefined}
+      className="sticky top-0 z-50 border-b border-transparent bg-surface/70 backdrop-blur-xl transition-[background-color,border-color,box-shadow] duration-medium data-scrolled:border-line/70 data-scrolled:bg-surface/95 data-scrolled:shadow-soft"
+    >
+      <div className="mx-auto flex h-[var(--header-h)] max-w-wide items-center gap-3 px-5 sm:px-8 lg:px-10">
+        <Link
+          href="/"
+          spinner={false}
+          className="flex shrink-0 items-center gap-2.5"
+          onClick={() => setOpen(false)}
+        >
           <Wordmark />
         </Link>
 
-        <nav className="ms-auto hidden items-center gap-1 text-sm md:flex" aria-label="التنقل">
-          {NAV.map((item) => (
-            <AppLink
-              key={item.href}
-              href={item.href}
-              aria-current={isActive(item.href) ? "page" : undefined}
-              className={`relative inline-flex items-center rounded-lg px-3 py-2 transition-colors duration-fast group-has-[[data-pending]]:text-accent ${
-                isActive(item.href) ? "text-accent" : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              {item.label}
-              {isActive(item.href) &&
-                (reduced ? (
-                  <span className="absolute inset-x-3 bottom-1 h-0.5 rounded bg-accent" />
-                ) : (
-                  <motion.span
-                    layoutId="nav-underline"
-                    className="absolute inset-x-3 bottom-1 h-0.5 rounded bg-accent"
-                    transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-                  />
-                ))}
-            </AppLink>
-          ))}
+        <nav
+          ref={navRef}
+          className="ms-6 hidden items-center gap-0.5 text-[15px] lg:flex"
+          aria-label="التنقل"
+        >
+          {NAV.map((item) =>
+            item.children ? (
+              <div
+                key={item.href}
+                className="relative"
+                onMouseEnter={() => {
+                  cancelClose();
+                  setMenu(item.href);
+                }}
+                onMouseLeave={scheduleClose}
+              >
+                <button
+                  type="button"
+                  aria-expanded={menu === item.href}
+                  aria-haspopup="true"
+                  onClick={() => setMenu((m) => (m === item.href ? null : item.href))}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-medium transition-colors duration-fast ${
+                    isActive(item.href) || menu === item.href
+                      ? "text-accent"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {item.label}
+                  <Chevron open={menu === item.href} />
+                  {isActive(item.href) && <ActiveRule reduced={!!reduced} />}
+                </button>
+
+                <AnimatePresence>
+                  {menu === item.href && (
+                    <motion.div
+                      initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                      transition={{ duration: seconds(FAST), ease: EASE.enter }}
+                      className="absolute end-0 top-full z-50 w-[19rem] pt-2"
+                      onMouseEnter={cancelClose}
+                      onMouseLeave={scheduleClose}
+                    >
+                      <ul className="panel overflow-hidden p-2 shadow-float">
+                        {item.children.map((child) => (
+                          <li key={child.href + child.label}>
+                            <AppLink
+                              href={child.href}
+                              spinner={false}
+                              onClick={() => setMenu(null)}
+                              className="block rounded-2xl px-3.5 py-2.5 transition-colors duration-fast hover:bg-accent-soft"
+                            >
+                              <span className="block text-[15px] font-semibold text-ink">
+                                {child.label}
+                              </span>
+                              {child.hint && (
+                                <span className="mt-0.5 block text-[13px] leading-snug text-ink-faint">
+                                  {child.hint}
+                                </span>
+                              )}
+                            </AppLink>
+                          </li>
+                        ))}
+                      </ul>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            ) : (
+              <AppLink
+                key={item.href}
+                href={item.href}
+                spinner={false}
+                aria-current={isActive(item.href) ? "page" : undefined}
+                className={`relative inline-flex items-center rounded-xl px-3.5 py-2 font-medium transition-colors duration-fast group-has-[[data-pending]]:text-accent ${
+                  isActive(item.href) ? "text-accent" : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {item.label}
+                {isActive(item.href) && <ActiveRule reduced={!!reduced} />}
+              </AppLink>
+            ),
+          )}
         </nav>
 
-        <div className="hidden shrink-0 items-center gap-2 md:flex">
+        <div className="ms-auto hidden shrink-0 items-center gap-2 lg:flex">
           <AccountSlot />
           <AppLink
-            href={CTA.href}
-            className="inline-flex items-center rounded-pill bg-accent px-4 py-2 text-sm font-semibold text-white transition-opacity duration-fast hover:opacity-90 group-has-[[data-pending]]:opacity-80"
+            href={CTA_SECOND.href}
+            spinner={false}
+            className="rounded-xl px-3 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:text-accent"
           >
+            {CTA_SECOND.label}
+          </AppLink>
+          <AppLink href={CTA.href} spinner={false} className="btn btn-primary px-5 py-2.5 text-sm">
             {CTA.label}
           </AppLink>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          aria-controls="mobile-nav"
-          aria-label={open ? "إغلاق القائمة" : "فتح القائمة"}
-          className="ms-auto grid size-9 place-items-center rounded-lg text-ink-muted transition-colors duration-fast hover:bg-tint md:hidden"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            {open ? (
-              <>
-                <line x1="6" y1="6" x2="18" y2="18" />
-                <line x1="18" y1="6" x2="6" y2="18" />
-              </>
-            ) : (
-              <>
-                <line x1="3" y1="7" x2="21" y2="7" />
-                <line x1="3" y1="12" x2="21" y2="12" />
-                <line x1="3" y1="17" x2="21" y2="17" />
-              </>
-            )}
-          </svg>
-        </button>
+        <div className="ms-auto flex items-center gap-1 lg:hidden">
+          <AppLink
+            href={CTA.href}
+            spinner={false}
+            className="btn btn-primary hidden px-4 py-2 text-[13px] sm:inline-flex"
+          >
+            {CTA.label}
+          </AppLink>
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            aria-controls="mobile-nav"
+            aria-label={open ? "إغلاق القائمة" : "فتح القائمة"}
+            className="grid size-10 place-items-center rounded-xl text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
+          >
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              {open ? (
+                <>
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </>
+              ) : (
+                <>
+                  <line x1="3" y1="7" x2="21" y2="7" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="3" y1="17" x2="21" y2="17" />
+                </>
+              )}
+            </svg>
+          </button>
+        </div>
       </div>
-
     </header>
   );
 
@@ -194,115 +363,146 @@ export function SiteHeader() {
     <>
       {header}
       {/* The drawer is portalled to <body>, and that is not tidiness — it is the
-          only thing that makes it full height.
-
-          The header sets `backdrop-blur`, and `backdrop-filter` makes an element
-          a *containing block for fixed-position descendants*. Rendered inside
-          the header, the panel's `inset-y-0` resolved against the header's own
-          56px instead of the viewport, so the drawer opened as a 56px sliver
-          with every nav link clipped out of it. `transform`, `filter`,
-          `perspective`, `contain` and `will-change` all do the same thing; the
-          portal is immune to all of them.
-
-          It slides in from the right edge over a scrim, rather than pushing the
-          page down from under the header. The sheet it replaces animated
-          `height: auto`, which cannot be composited — it relayouts every frame
-          on the low-end phones that can least afford it — and with six links
-          plus the account row it shoved the content being read off the screen.
-
-          `x: "100%"` is a physical transform, so it enters from the right in
-          this RTL document too, which is the side the opening control sits
-          on. */}
+          only thing that makes it full height. The header sets `backdrop-blur`,
+          and `backdrop-filter` makes an element a containing block for
+          fixed-position descendants: rendered inside the header, `inset-y-0`
+          resolved against the header's own height and the drawer opened as a
+          sliver with every link clipped out of it. */}
       {mounted &&
         createPortal(
           <AnimatePresence>
-            {/* Two keyed siblings, never a fragment: AnimatePresence tracks
-                exits per direct child, and a conditional fragment gives it one
-                unkeyed child it cannot track — the exit animation never ran and
-                the closed drawer stayed mounted. */}
             {open && (
-                <motion.div
-                  key="scrim"
-                  onClick={() => setOpen(false)}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: seconds(FAST) }}
-                  className="fixed inset-0 z-[70] bg-black/40 md:hidden"
-                  aria-hidden="true"
-                />
+              <motion.div
+                key="scrim"
+                onClick={() => setOpen(false)}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: seconds(FAST) }}
+                className="fixed inset-0 z-70 bg-deep/45 backdrop-blur-[2px] lg:hidden"
+                aria-hidden="true"
+              />
             )}
             {open && (
-                <motion.div
-                  key="panel"
-                  ref={panelRef}
-                  id="mobile-nav"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="القائمة"
-                  tabIndex={-1}
-                  initial={reduced ? { opacity: 0 } : { x: "100%" }}
-                  animate={reduced ? { opacity: 1 } : { x: 0 }}
-                  exit={reduced ? { opacity: 0 } : { x: "100%" }}
-                  transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-                  className="fixed inset-y-0 right-0 z-[71] flex w-[min(19rem,85vw)] flex-col border-s border-line/70 bg-surface shadow-2xl outline-none md:hidden"
-                >
-                  <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line/70 px-4 font-bold">
-                    <Wordmark />
-                    <button
-                      type="button"
-                      onClick={() => setOpen(false)}
-                      aria-label="إغلاق القائمة"
-                      className="ms-auto grid size-9 place-items-center rounded-lg text-ink-muted transition-colors duration-fast hover:bg-tint"
-                    >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                        <line x1="6" y1="6" x2="18" y2="18" />
-                        <line x1="18" y1="6" x2="6" y2="18" />
-                      </svg>
-                    </button>
-                  </div>
+              <motion.div
+                key="panel"
+                ref={panelRef}
+                id="mobile-nav"
+                role="dialog"
+                aria-modal="true"
+                aria-label="القائمة"
+                tabIndex={-1}
+                initial={reduced ? { opacity: 0 } : { x: "100%" }}
+                animate={reduced ? { opacity: 1 } : { x: 0 }}
+                exit={reduced ? { opacity: 0 } : { x: "100%" }}
+                transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
+                className="fixed inset-y-0 right-0 z-71 flex w-[min(22rem,88vw)] flex-col bg-surface shadow-float outline-none lg:hidden"
+              >
+                <div className="flex h-[var(--header-h)] shrink-0 items-center gap-2.5 border-b border-line/70 px-5">
+                  <Wordmark size={30} />
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    aria-label="إغلاق القائمة"
+                    className="ms-auto grid size-10 place-items-center rounded-xl text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                    </svg>
+                  </button>
+                </div>
 
-                  <nav aria-label="التنقل" className="flex-1 overflow-y-auto overscroll-contain px-3 py-3">
-                    <ul className="flex flex-col gap-0.5">
-                      {NAV.map((item, i) => (
-                        <li key={item.href}>
-                          <AppLink
-                            href={item.href}
-                            onClick={() => setOpen(false)}
-                            aria-current={isActive(item.href) ? "page" : undefined}
-                            className={`flex items-center rounded-lg px-3 py-2.5 transition-colors group-has-[[data-pending]]:bg-tint group-has-[[data-pending]]:text-accent ${
-                              isActive(item.href) ? "bg-tint text-accent" : "text-ink-muted"
-                            }`}
-                            style={
-                              reduced
-                                ? undefined
-                                : { animation: `rise-in ${FAST}ms var(--ease-enter) ${i * 30}ms both` }
-                            }
-                          >
-                            {item.label}
-                          </AppLink>
-                        </li>
-                      ))}
-                    </ul>
-                  </nav>
+                <nav aria-label="التنقل" className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+                  <ul className="flex flex-col gap-1">
+                    {NAV.map((item, i) => (
+                      <li
+                        key={item.href}
+                        style={
+                          reduced
+                            ? undefined
+                            : { animation: `rise-in ${MEDIUM}ms var(--ease-enter) ${i * 40}ms both` }
+                        }
+                      >
+                        <AppLink
+                          href={item.href}
+                          spinner={false}
+                          onClick={() => setOpen(false)}
+                          aria-current={isActive(item.href) ? "page" : undefined}
+                          className={`flex items-center rounded-2xl px-4 py-3 text-[15px] font-semibold transition-colors ${
+                            isActive(item.href)
+                              ? "bg-accent-soft text-accent"
+                              : "text-ink hover:bg-ground"
+                          }`}
+                        >
+                          {item.label}
+                        </AppLink>
 
-                  <div className="shrink-0 border-t border-line/70 px-3 py-3">
-                    <div className="px-3 pb-2">
-                      <AccountSlot />
-                    </div>
-                    <AppLink
-                      href={CTA.href}
-                      onClick={() => setOpen(false)}
-                      className="flex items-center justify-center rounded-card bg-accent px-3 py-2.5 text-center font-semibold text-white group-has-[[data-pending]]:opacity-80"
-                    >
-                      {CTA.label}
-                    </AppLink>
+                        {item.children && (
+                          <ul className="mb-1 mt-0.5 flex flex-col border-s-2 border-line/70 ps-3 ms-4">
+                            {item.children.slice(1).map((child) => (
+                              <li key={child.href + child.label}>
+                                <AppLink
+                                  href={child.href}
+                                  spinner={false}
+                                  onClick={() => setOpen(false)}
+                                  className="block rounded-xl px-3 py-2 text-sm text-ink-muted transition-colors hover:text-accent"
+                                >
+                                  {child.label}
+                                </AppLink>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+
+                <div className="shrink-0 space-y-2.5 border-t border-line/70 px-4 py-4">
+                  <div className="pb-1">
+                    <AccountSlot />
                   </div>
-                </motion.div>
+                  <AppLink
+                    href={CTA.href}
+                    spinner={false}
+                    onClick={() => setOpen(false)}
+                    className="btn btn-primary w-full"
+                  >
+                    {CTA.label}
+                  </AppLink>
+                  <AppLink
+                    href={CTA_SECOND.href}
+                    spinner={false}
+                    onClick={() => setOpen(false)}
+                    className="btn btn-outline w-full"
+                  >
+                    {CTA_SECOND.label}
+                  </AppLink>
+                </div>
+              </motion.div>
             )}
           </AnimatePresence>,
           document.body,
         )}
     </>
+  );
+}
+
+/**
+ * The active-route marker. One element with a shared `layoutId`, so it slides
+ * between items rather than cutting — one thing moving reads as one navigation,
+ * where two fading rules read as two unrelated things.
+ */
+function ActiveRule({ reduced }: { reduced: boolean }) {
+  if (reduced) {
+    return <span className="absolute inset-x-3.5 bottom-1 h-[2.5px] rounded-full bg-accent" />;
+  }
+  return (
+    <motion.span
+      layoutId="nav-underline"
+      className="absolute inset-x-3.5 bottom-1 h-[2.5px] rounded-full bg-accent"
+      transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
+    />
   );
 }

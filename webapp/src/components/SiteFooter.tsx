@@ -1,28 +1,231 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { Container } from "@/components/layout/Container";
+import { PLACES } from "@/lib/cities";
+import { TOP_TRADES } from "@/lib/generated/services";
+import Image from "next/image";
+
+/**
+ * The footer.
+ *
+ * What it replaced was one line: a copyright string and five links in a row,
+ * 32px of padding, on white. That is the footer of an app's "about" screen —
+ * on a phone there is nothing below the fold to put in a footer, so it holds
+ * the legal minimum and stops.
+ *
+ * On the web the footer is load-bearing twice over. It is where a visitor who
+ * scrolled to the bottom without finding what they came for gets a second
+ * chance at the whole site, and it is the densest internal-linking surface
+ * there is — every page linking to the main city and trade landing pages is
+ * most of how those pages get crawled at all. The sitemap already lists them;
+ * a link from every page is what gives them weight.
+ *
+ * Four columns, then the city and trade strips, then the legal row on the dark
+ * ground so the page has a visible end.
+ */
+
+const SUPPORT_PHONE = "+966559020008";
+const SUPPORT_PHONE_DISPLAY = "‎+966 55 902 0008";
+
+const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
+  {
+    title: "العقارات",
+    links: [
+      { href: "/properties", label: "كل العقارات" },
+      { href: "/properties?offer=sale", label: "عقارات للبيع" },
+      { href: "/properties?offer=rent", label: "عقارات للإيجار" },
+      { href: "/properties?offer=wanted", label: "مطلوب عقار" },
+      { href: "/me/properties/new", label: "أضف عقارك" },
+    ],
+  },
+  {
+    title: "المقاولون",
+    links: [
+      { href: "/contractors", label: "دليل المقاولين" },
+      { href: "/trades", label: "التخصصات" },
+      { href: "/ideas", label: "أفكار وأعمال سابقة" },
+      { href: "/request-quote", label: "اطلب عروض أسعار" },
+      { href: "/requests", label: "طلبات المشاريع" },
+    ],
+  },
+  {
+    title: "أدوات وخدمات",
+    links: [
+      { href: "/cost-estimator", label: "حاسبة تكلفة البناء" },
+      { href: "/marketplace", label: "سوق المواد والمعدات" },
+      { href: "/cost-estimator/riyadh", label: "تكلفة البناء في الرياض" },
+      { href: "/cost-estimator/jeddah", label: "تكلفة البناء في جدة" },
+    ],
+  },
+  {
+    title: "المنصة",
+    links: [
+      { href: "/support", label: "الدعم والمساعدة" },
+      { href: "/join", label: "إنشاء حساب" },
+      { href: "/login", label: "تسجيل الدخول" },
+      { href: "/terms", label: "الشروط والأحكام" },
+      { href: "/privacy", label: "سياسة الخصوصية" },
+    ],
+  },
+];
+
+/** The cities worth a link from every page. Ordered as `PLACES` is, capped —
+ *  a footer that lists all 200 is a footer nobody reads and a link graph with
+ *  no signal in it. */
+const FOOTER_CITIES = PLACES.slice(0, 12);
 
 export function SiteFooter() {
+  const year = new Date().getFullYear();
+
   return (
-    <footer className="mt-16 border-t border-line/70 py-8">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 text-sm">
-        <p className="text-ink-faint">مقاولون — مؤسسة ضحى القمة للمقاولات</p>
-        <nav aria-label="روابط" className="flex flex-wrap gap-4">
-          <Link href="/support" className="text-ink-muted hover:text-accent">
-            الدعم
-          </Link>
-          <Link href="/terms" className="text-ink-muted hover:text-accent">
-            الشروط والأحكام
-          </Link>
-          <Link href="/privacy" className="text-ink-muted hover:text-accent">
-            سياسة الخصوصية
-          </Link>
-          <Link href="/trades" className="text-ink-muted hover:text-accent">
-            التخصصات
-          </Link>
-          <Link href="/cost-estimator" className="text-ink-muted hover:text-accent">
-            حاسبة التكلفة
-          </Link>
-        </nav>
+    <footer className="band-deep relative isolate mt-auto overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-48 start-[-8%] -z-10 size-[30rem] rounded-full bg-[color-mix(in_srgb,var(--color-tint)_22%,transparent)] blur-[120px]"
+      />
+
+      <Container width="wide" className="pb-10 pt-[var(--section-y-tight)]">
+        <div className="grid gap-12 lg:grid-cols-[1.4fr_2.6fr]">
+          {/* Brand */}
+          <div className="max-w-sm">
+            <div className="flex items-center gap-2.5">
+              <Image
+                src="/brand/icon_logo.png"
+                alt=""
+                width={38}
+                height={38}
+                className="size-9 rounded-xl bg-white/10 object-contain p-1"
+              />
+              <span className="text-lg font-extrabold text-white">مقاولون</span>
+            </div>
+            <p className="mt-4 leading-relaxed text-white/60">
+              منصة سعودية تجمع العقارات المرخّصة والمقاولين الموثوقين في مكان
+              واحد — اعرض عقارك، اعثر على مشتري أو مستأجر، واطلب عروض أسعار من
+              مقاولين في مدينتك.
+            </p>
+
+            <dl className="mt-7 space-y-2.5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <dt className="text-white/45">الدعم:</dt>
+                <dd>
+                  <a
+                    href={`tel:${SUPPORT_PHONE}`}
+                    className="font-semibold text-white transition-colors hover:text-tint"
+                    dir="ltr"
+                  >
+                    {SUPPORT_PHONE_DISPLAY}
+                  </a>
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <dt className="text-white/45">أوقات العمل:</dt>
+                <dd className="text-white/70">الأحد – الخميس، 9 ص – 6 م</dd>
+              </div>
+            </dl>
+
+            <a
+              href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
+              rel="noreferrer"
+              className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white transition-colors hover:border-white/50 hover:bg-white/10"
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12.04 2c-5.5 0-9.96 4.46-9.96 9.96 0 1.76.46 3.45 1.32 4.95L2 22l5.22-1.37a9.9 9.9 0 0 0 4.82 1.23h.01c5.5 0 9.96-4.46 9.96-9.96 0-2.66-1.04-5.16-2.92-7.04A9.88 9.88 0 0 0 12.04 2zm0 1.82c2.18 0 4.23.85 5.77 2.39a8.1 8.1 0 0 1 2.39 5.77c0 4.5-3.66 8.15-8.16 8.15a8.15 8.15 0 0 1-4.15-1.14l-.3-.18-3.1.81.83-3.02-.19-.31a8.11 8.11 0 0 1-1.25-4.32c0-4.5 3.66-8.15 8.16-8.15zm-2.4 4.1c-.16 0-.42.06-.64.3-.22.24-.85.83-.85 2.02 0 1.19.87 2.34.99 2.5.12.16 1.7 2.6 4.13 3.64.58.25 1.03.4 1.38.51.58.19 1.11.16 1.53.1.47-.07 1.43-.58 1.63-1.15.2-.57.2-1.05.14-1.15-.06-.1-.22-.16-.46-.28-.24-.12-1.43-.71-1.65-.79-.22-.08-.38-.12-.54.12-.16.24-.62.79-.76.95-.14.16-.28.18-.52.06-.24-.12-1.02-.38-1.94-1.2-.72-.64-1.2-1.43-1.34-1.67-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.53-1.31-.74-1.79-.19-.46-.39-.4-.53-.41h-.5z" />
+              </svg>
+              راسلنا على واتساب
+            </a>
+          </div>
+
+          {/* Sitemap */}
+          <nav aria-label="خريطة الموقع" className="grid grid-cols-2 gap-x-6 gap-y-9 sm:grid-cols-4">
+            {COLUMNS.map((col) => (
+              <div key={col.title}>
+                <h2 className="text-[13px] font-bold uppercase tracking-wider text-tint">
+                  {col.title}
+                </h2>
+                <ul className="mt-4 space-y-2.5 text-sm">
+                  {col.links.map((l) => (
+                    <li key={l.href + l.label}>
+                      <Link
+                        href={l.href}
+                        spinner={false}
+                        className="text-white/65 transition-colors duration-fast hover:text-white"
+                      >
+                        {l.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        </div>
+
+        {/* The internal-link strips. Two rows of quiet links that give every
+            city and trade landing page an inbound link from every page on the
+            site — the cheapest ranking work there is, and it costs a reader
+            nothing because it sits below everything they came for. */}
+        <div className="mt-14 space-y-6 border-t border-white/10 pt-9">
+          <LinkStrip
+            title="مقاولون حسب المدينة"
+            links={FOOTER_CITIES.map((c) => ({
+              href: `/contractors/${encodeURIComponent(c)}`,
+              label: c,
+            }))}
+          />
+          <LinkStrip
+            title="أشهر التخصصات"
+            links={TOP_TRADES.map((t) => ({
+              href: `/trades/${encodeURIComponent(t)}`,
+              label: t,
+            }))}
+          />
+        </div>
+      </Container>
+
+      <div className="border-t border-white/10">
+        <Container width="wide" className="flex flex-wrap items-center justify-between gap-4 py-6 text-[13px]">
+          <p className="text-white/45">
+            © {year} مقاولون — مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+          </p>
+          <nav aria-label="روابط قانونية" className="flex flex-wrap gap-x-6 gap-y-2">
+            <Link href="/terms" spinner={false} className="text-white/55 transition-colors hover:text-white">
+              الشروط والأحكام
+            </Link>
+            <Link href="/privacy" spinner={false} className="text-white/55 transition-colors hover:text-white">
+              سياسة الخصوصية
+            </Link>
+            <Link href="/support" spinner={false} className="text-white/55 transition-colors hover:text-white">
+              الدعم
+            </Link>
+          </nav>
+        </Container>
       </div>
     </footer>
+  );
+}
+
+function LinkStrip({
+  title,
+  links,
+}: {
+  title: string;
+  links: { href: string; label: string }[];
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-6">
+      <h2 className="shrink-0 text-[13px] font-bold text-white/40">{title}</h2>
+      <ul className="flex flex-wrap gap-x-1 gap-y-1.5">
+        {links.map((l) => (
+          <li key={l.href}>
+            <Link
+              href={l.href}
+              spinner={false}
+              className="inline-block rounded-full px-2.5 py-1 text-[13px] text-white/55 transition-colors duration-fast hover:bg-white/10 hover:text-white"
+            >
+              {l.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
