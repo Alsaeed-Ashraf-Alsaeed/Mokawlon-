@@ -4,6 +4,10 @@ import { currentPhone } from "@/lib/auth/server";
 import { mySaved } from "@/lib/data/me";
 import { getContractor } from "@/lib/data/contractors";
 import { getProperty } from "@/lib/data/properties";
+import { getGood } from "@/lib/data/goods";
+import { getRequestFor } from "@/lib/data/requests";
+import { GoodCard } from "@/components/GoodCard";
+import { RequestCard } from "@/components/RequestCard";
 import { PropertyCard } from "@/components/PropertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
@@ -30,11 +34,34 @@ export default async function SavedPage() {
     await Promise.all(saved.properties.slice(0, 12).map((id) => getProperty(id)))
   ).filter((x): x is NonNullable<typeof x> => Boolean(x));
 
+  // Goods and requests are keyed 'ownerPhone|date', so each id already carries
+  // both halves of its own address — split, then one direct read each. Capped
+  // like the two above; `mySaved` bounds the id lists before this ever runs.
+  const goods = (
+    await Promise.all(
+      saved.goods.slice(0, 12).map((id) => {
+        const cut = id.indexOf("|");
+        if (cut <= 0) return null;
+        return getGood(id.slice(0, cut), id.slice(cut + 1));
+      }),
+    )
+  ).filter((g): g is NonNullable<typeof g> => Boolean(g));
+
+  const requests = (
+    await Promise.all(
+      saved.requests.slice(0, 12).map((id) => {
+        const cut = id.indexOf("|");
+        if (cut <= 0) return null;
+        return getRequestFor(id.slice(0, cut), id.slice(cut + 1));
+      }),
+    )
+  ).filter((r): r is NonNullable<typeof r> => Boolean(r));
+
   const nothing =
     workers.length === 0 &&
     properties.length === 0 &&
-    saved.goods.length === 0 &&
-    saved.requests.length === 0;
+    goods.length === 0 &&
+    requests.length === 0;
 
   return (
     <MeShell title="المحفوظات">
@@ -71,27 +98,29 @@ export default async function SavedPage() {
             </section>
           )}
 
-          {/* Listings and projects are keyed by 'ownerPhone|date', so their ids
-              are not addressable on their own the way a contractor's phone is.
-              Counts until those lookups are built, rather than dead links. */}
-          {(saved.goods.length > 0 || saved.requests.length > 0) && (
-            <section className="mt-12 flex flex-wrap gap-3">
-              {saved.goods.length > 0 && (
-                <Link href="/marketplace" className="card lift px-5 py-3.5 text-sm">
-                  <span className="font-semibold tabular-nums text-accent">
-                    {saved.goods.length}
-                  </span>{" "}
-                  إعلان محفوظ
-                </Link>
-              )}
-              {saved.requests.length > 0 && (
-                <Link href="/requests" className="card lift px-5 py-3.5 text-sm">
-                  <span className="font-semibold tabular-nums text-accent">
-                    {saved.requests.length}
-                  </span>{" "}
-                  مشروع محفوظ
-                </Link>
-              )}
+          {/* Listings and projects are keyed by 'ownerPhone|date' — the owner's
+              phone is half the id precisely so it stays addressable, which is
+              what lets these render as real cards. They used to be counts
+              linking at the whole board, because the lookups did not exist. */}
+          {goods.length > 0 && (
+            <section className="mt-12">
+              <h2 className="text-h3 font-bold">إعلانات السوق</h2>
+              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
+                {goods.map((g, i) => (
+                  <GoodCard key={`${g.sellerPhone}:${g.date}`} good={g} index={i} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {requests.length > 0 && (
+            <section className="mt-12">
+              <h2 className="text-h3 font-bold">المشاريع</h2>
+              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
+                {requests.map((r, i) => (
+                  <RequestCard key={`${r.customerPhone}:${r.date}`} request={r} index={i} />
+                ))}
+              </ul>
             </section>
           )}
         </>

@@ -310,6 +310,38 @@ test('an admin may decide, and only decide', async () => {
   }));
 });
 
+test('an admin may approve for a chosen run by setting expiresAt', async () => {
+  await seed('p1', newProperty());
+  await assertSucceeds(as(ADMIN).doc('properties/p1').update({
+    status: 'approved',
+    reviewNote: '',
+    reviewedAt: '2026-09-01 10:00:00.000000',
+    reviewedBy: ADMIN,
+    expiresAt: '2026-10-01 10:00:00.000000',
+  }));
+});
+
+test('an admin may extend or cut a run on its own, touching nothing else', async () => {
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertSucceeds(as(ADMIN).doc('properties/p1')
+    .update({expiresAt: '2026-12-31 10:00:00.000000'}));
+});
+
+test('a stranger cannot set a run, even a valid one', async () => {
+  await seed('p1', newProperty({status: 'approved'}));
+  await assertFails(as(STRANGER).doc('properties/p1')
+    .update({expiresAt: '2099-01-01 10:00:00.000000'}));
+});
+
+test('an oversized expiresAt is refused from an admin too', async () => {
+  await seed('p1', newProperty());
+  await assertFails(as(ADMIN).doc('properties/p1').update({
+    status: 'approved', reviewNote: '', reviewedBy: ADMIN,
+    reviewedAt: '2026-09-01 10:00:00.000000',
+    expiresAt: 'x'.repeat(41),
+  }));
+});
+
 test('an admin cannot rewrite the author\'s copy', async () => {
   await seed('p1', newProperty());
   await assertFails(as(ADMIN).doc('properties/p1')

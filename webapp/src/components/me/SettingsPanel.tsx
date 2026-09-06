@@ -51,7 +51,10 @@ export function SettingsPanel() {
   const muted: Set<NotificationChannel> = ready ? readMuted() : new Set();
   const bids: BidDefaults = ready
     ? readBidDefaults()
-    : { message: "", validDays: 7, materials: "unspecified" };
+    // Must match `DEFAULT_BIDS`: this is what the server renders and what the
+    // client renders while hydrating, so a different number here is a
+    // hydration mismatch as well as a wrong default.
+    : { message: "", validDays: 0, materials: "unspecified" };
 
   function toggle(channel: NotificationChannel) {
     if (!canMute(channel)) return;

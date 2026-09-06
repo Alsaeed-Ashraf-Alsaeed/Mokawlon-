@@ -4,6 +4,7 @@ import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { SaveToggle, ownedItemId } from "@/components/SaveToggle";
 import { getGood } from "@/lib/data/goods";
 import { getContractor } from "@/lib/data/contractors";
 import { goodPriceLabel, numericPrice, parseGoodSlug } from "@/lib/models/good";
@@ -170,6 +171,15 @@ export default async function GoodPage({ params }: Params) {
                 <a href={`tel:${good.phone}`} className="btn btn-outline w-full">
                   اتصال بالبائع
                 </a>
+                {/* Keyed off the payload `phone`, not the parent id — that is
+                    what `SaveGoodButton` uses, and a shortlist the two front
+                    ends key differently is two shortlists. */}
+                <div className="flex gap-2.5">
+                  <SaveToggle
+                    kind="savedGoods"
+                    itemId={ownedItemId(good.phone, good.date)}
+                  />
+                </div>
               </div>
             )}
 

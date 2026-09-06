@@ -13,6 +13,8 @@ import { Section } from "@/components/layout/Section";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
+import { SaveToIdeabook } from "@/components/SaveToIdeabook";
+import { ModerationMenu } from "@/components/ModerationMenu";
 
 export const revalidate = 3600;
 
@@ -166,6 +168,19 @@ export default async function IdeaPhotoPage({ params }: Params) {
             >
               اطلب عملاً مشابهاً
             </Link>
+
+            {/* Client-gated on the uid cookie, so this page stays a shared
+                hourly render and a crawler never loads the Firebase SDK. */}
+            <div className="mt-2.5">
+              <SaveToIdeabook photo={photo} />
+            </div>
+
+            <ModerationMenu
+              reportedPhone={photo.contractorPhone}
+              kind="ideaPhoto"
+              contentId={photo.id}
+              contentSummary={photo.title || photo.note.slice(0, 200)}
+            />
           </div>
         </div>
       </Container>

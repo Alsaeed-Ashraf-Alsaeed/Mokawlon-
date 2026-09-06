@@ -19,8 +19,8 @@ import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { CtaBand } from "@/components/layout/CtaBand";
-import { AppStoreBadges } from "@/components/AppStoreBadges";
 import { OfferForm } from "@/components/OfferForm";
+import { SaveToggle, ownedItemId } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 
 export const revalidate = 900;
@@ -194,6 +194,12 @@ export default async function RequestPage({ params }: Params) {
                 <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
               )}
             </dl>
+            <div className="mt-5 flex gap-2.5">
+              <SaveToggle
+                kind="savedRequests"
+                itemId={ownedItemId(request.customerPhone, request.date)}
+              />
+            </div>
           </div>
 
           {/*

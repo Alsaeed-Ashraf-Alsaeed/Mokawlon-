@@ -181,6 +181,33 @@ export async function listRequests(
 }
 
 /**
+ * One request, by the pair that actually addresses its document.
+ *
+ * A direct read at `users/{customerPhone}/askedServices/{date}` — one document,
+ * no query, no index. `getRequestByDate` below exists only because the PUBLIC
+ * url deliberately omits the customer's phone; wherever both halves are already
+ * known (the saved-projects shortlist keys by `customerPhone|date`) this is the
+ * cheaper read and the one to use.
+ */
+export async function getRequestFor(
+  customerPhone: string,
+  date: string,
+): Promise<AskedServiceModel | null> {
+  if (!configured() || !customerPhone || !date) return null;
+  const doc = await adminDb()
+    .collection("users")
+    .doc(customerPhone)
+    .collection("askedServices")
+    .doc(date)
+    .get();
+  if (!doc.exists) return null;
+  return askedServiceFromJson(doc.data() as Record<string, unknown>, {
+    id: doc.id,
+    customerPhone,
+  });
+}
+
+/**
  * One request, found by its date alone.
  *
  * This is what the public detail page uses, because the URL deliberately does

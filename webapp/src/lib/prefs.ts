@@ -32,9 +32,22 @@ const BID_KEYS = {
   materials: "bidDefaultMaterials",
 } as const;
 
+/** `kMaxQuoteDurationDays`, the ceiling `BidDefaults._clampDays` and the
+ *  `applications` rule both enforce. */
+export const MAX_BID_VALID_DAYS = 3650;
+
+/**
+ * `validDays: 0` — open-ended — matching `BidDefaults` in the app.
+ *
+ * It read 7 here, which meant the same device-local keys said different things
+ * on the two front ends: an offer form pre-filled on the phone held its price
+ * open-ended and the same account on the site silently held it for a week.
+ * Open-ended is the app's default because plenty of small jobs genuinely are;
+ * the setting exists to give contractors the option, not to impose a deadline.
+ */
 const DEFAULT_BIDS: BidDefaults = {
   message: "",
-  validDays: 7,
+  validDays: 0,
   materials: "unspecified",
 };
 
@@ -44,7 +57,10 @@ export function readBidDefaults(): BidDefaults {
     const days = Number(localStorage.getItem(BID_KEYS.validDays));
     return {
       message: localStorage.getItem(BID_KEYS.message) ?? DEFAULT_BIDS.message,
-      validDays: Number.isFinite(days) && days > 0 ? days : DEFAULT_BIDS.validDays,
+      validDays:
+        Number.isFinite(days) && days > 0
+          ? Math.min(Math.trunc(days), MAX_BID_VALID_DAYS)
+          : DEFAULT_BIDS.validDays,
       materials:
         materials === "included" || materials === "excluded" || materials === "unspecified"
           ? materials
@@ -57,8 +73,17 @@ export function readBidDefaults(): BidDefaults {
 
 export function writeBidDefaults(v: BidDefaults): void {
   try {
-    localStorage.setItem(BID_KEYS.message, v.message.slice(0, MAX_BID_MESSAGE));
-    localStorage.setItem(BID_KEYS.validDays, String(v.validDays));
+    // Trimmed and clamped on the way in, as `BidDefaults.save` does. A stored
+    // value the offer form would then have to reject is a setting that looks
+    // saved and is not.
+    localStorage.setItem(
+      BID_KEYS.message,
+      v.message.trim().slice(0, MAX_BID_MESSAGE),
+    );
+    localStorage.setItem(
+      BID_KEYS.validDays,
+      String(Math.min(Math.max(Math.trunc(v.validDays) || 0, 0), MAX_BID_VALID_DAYS)),
+    );
     localStorage.setItem(BID_KEYS.materials, v.materials);
   } catch {
     /* A refused write is a setting that does not persist, not a broken page. */

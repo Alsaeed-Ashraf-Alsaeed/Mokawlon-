@@ -1,0 +1,143 @@
+"use client";
+
+/**
+ * The web heart, for all four shortlists.
+ *
+ * `SavePropertyToggleLive` covered `savedProperties` and nothing else, so a
+ * visitor could bookmark a listing but not a contractor, a project or a
+ * marketplace item — while `/me/saved` had headings for all four and rendered
+ * two of them as bare counts. This is the same component generalised over the
+ * collection, because the four differ only in where the document goes and how
+ * its id is built:
+ *
+ * | shortlist         | id                    | why                            |
+ * |-------------------|-----------------------|--------------------------------|
+ * | `saved`           | the contractor's phone| a phone is unique on its own   |
+ * | `savedProperties` | the listing id        | top-level collection           |
+ * | `savedGoods`      | `sellerPhone|date`    | unique only within its seller  |
+ * | `savedRequests`   | `customerPhone|date`  | unique only within its customer|
+ *
+ * Every one of them is `allow read/create/update/delete: if isOwner(phone)` and
+ * carries nothing but a timestamp — the id is the content. A shortlist says who
+ * somebody is considering hiring, so none of them is world-readable.
+ *
+ * Signed-out visitors see nothing rather than a heart that scolds them; the
+ * app's device-local guest shortlist has no web equivalent to promise.
+ */
+import { useEffect, useState } from "react";
+import { deleteDoc, doc, getDoc, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+import { useSession } from "@/lib/auth/useSession";
+import { riyadhStamp } from "@/lib/models/askedService";
+
+export type SavedKind =
+  | "saved"
+  | "savedProperties"
+  | "savedGoods"
+  | "savedRequests";
+
+const TITLE: Record<SavedKind, { on: string; off: string }> = {
+  saved: { on: "إزالة من المقاولين المحفوظين", off: "حفظ هذا المقاول" },
+  savedProperties: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
+  savedGoods: { on: "إزالة من الإعلانات المحفوظة", off: "حفظ هذا الإعلان" },
+  savedRequests: { on: "إزالة من المشاريع المحفوظة", off: "حفظ هذا المشروع" },
+};
+
+export function SaveToggleLive({
+  kind,
+  itemId,
+  className = "",
+  compact = false,
+}: {
+  kind: SavedKind;
+  /** Already in the shape that shortlist keys by — see the table above. */
+  itemId: string;
+  className?: string;
+  /** Icon only, for a card corner rather than a detail page's button row. */
+  compact?: boolean;
+}) {
+  const { phone } = useSession();
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!phone || !itemId) return;
+    let cancelled = false;
+    getDoc(doc(db, "users", phone, kind, itemId))
+      .then((snap) => {
+        if (!cancelled) setSaved(snap.exists());
+      })
+      .catch(() => {
+        if (!cancelled) setSaved(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [phone, kind, itemId]);
+
+  // Saving yourself is not a shortlist entry.
+  if (!phone || saved === null || (kind === "saved" && itemId === phone)) {
+    return null;
+  }
+
+  async function toggle() {
+    if (!phone) return;
+    setBusy(true);
+    const ref = doc(db, "users", phone, kind, itemId);
+    try {
+      if (saved) {
+        await deleteDoc(ref);
+        setSaved(false);
+      } else {
+        await setDoc(ref, { savedAt: riyadhStamp() });
+        setSaved(true);
+      }
+    } catch {
+      // A failed save is not worth an error surface on somebody's listing.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const label = saved ? TITLE[kind].on : TITLE[kind].off;
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      disabled={busy}
+      aria-pressed={saved}
+      aria-label={label}
+      title={label}
+      className={
+        className ||
+        (compact
+          ? `grid size-9 place-items-center rounded-full border backdrop-blur transition-colors duration-fast ${
+              saved
+                ? "border-red-200 bg-red-50 text-red-600"
+                : "border-line bg-card/90 text-ink-faint hover:text-accent"
+            }`
+          : `btn flex-1 border text-sm ${
+              saved
+                ? "border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+                : "border-line bg-card text-ink-muted hover:border-accent/40 hover:text-accent"
+            }`)
+      }
+    >
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill={saved ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.6l.8.8.8-.8A4.7 4.7 0 0 1 19.4 13z" />
+      </svg>
+      {!compact && (saved ? "محفوظ" : "حفظ")}
+    </button>
+  );
+}

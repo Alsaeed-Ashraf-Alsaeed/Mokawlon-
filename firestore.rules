@@ -1317,18 +1317,24 @@ service cloud.firestore {
                                  || (request.resource.data.status == 'pending'
                                      && propertyFieldsOk())))
 
-                         // An admin's decision, and nothing else — the four
-                         // fields validated inline, the author's copy locked
-                         // by the hasOnly.
+                         // An admin's decision, and nothing else — the
+                         // review fields validated inline, the author's copy
+                         // locked by the hasOnly. `expiresAt` joins them so
+                         // an approval can carry its own run ("منشور لمدة ٣٠
+                         // يوماً") and a moderator can extend or cut one later
+                         // without touching a word of the listing; `isLive`
+                         // on both clients already honours it.
                          || (isModerator()
                              && request.resource.data.diff(resource.data)
                                   .affectedKeys()
                                   .hasOnly(['status', 'reviewNote',
-                                            'reviewedAt', 'reviewedBy'])
+                                            'reviewedAt', 'reviewedBy',
+                                            'expiresAt'])
                              && isOneOf('status',
                                   ['pending', 'approved', 'rejected'])
                              && isString('reviewNote', 300)
                              && isString('reviewedAt', 40)
+                             && isString('expiresAt', 40)
                              // Signed by the deciding moderator;
                              // `onPropertyDecided` trusts this field.
                              && request.resource.data.reviewedBy

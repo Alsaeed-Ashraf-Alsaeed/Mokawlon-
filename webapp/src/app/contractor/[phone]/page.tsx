@@ -8,6 +8,7 @@ import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
 import { Reviews } from "@/components/Reviews";
 import { ReviewForm } from "@/components/ReviewForm";
+import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { Stars } from "@/components/Stars";
 import { VerifiedBadge } from "@/components/ContractorCard";
@@ -403,10 +404,13 @@ export default async function ContractorPage({ params }: Params) {
               >
                 مراسلة داخل المنصة
               </StartChatButton>
-              <ShareButton
-                title={worker.name || "مقاول"}
-                className="btn btn-quiet w-full"
-              />
+              <div className="flex gap-2.5">
+                <SaveToggle kind="saved" itemId={worker.phone} />
+                <ShareButton
+                  title={worker.name || "مقاول"}
+                  className="btn btn-quiet flex-1"
+                />
+              </div>
             </div>
 
             <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">

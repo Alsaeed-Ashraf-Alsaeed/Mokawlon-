@@ -20,7 +20,10 @@ export default async function IdeabooksPage() {
     <MeShell title="دفاتر الأفكار">
       {books.length === 0 ? (
         <Empty
-          text="لم تنشئ أي دفتر بعد"
+          // A book is created by saving a photo into it, so the empty state
+          // sends you to the gallery — but it now says what to do there, rather
+          // than just "browse" and leaving the connection to be guessed.
+          text="لم تنشئ أي دفتر بعد. افتح أي صورة في معرض الأفكار واحفظها في دفتر جديد."
           cta={
             <Link href="/ideas" className="btn btn-primary">
               تصفح الأفكار
