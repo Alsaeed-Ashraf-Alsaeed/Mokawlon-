@@ -47,7 +47,14 @@ class MapsConfig {
   );
 
   /// Paste a `pk.…` token here to turn the map features on everywhere.
-  static const String _fallbackToken = '';
+  ///
+  /// Public by design — Mapbox issues these to be embedded in clients, and it
+  /// carries no write scope. Its only fence is the URL/bundle restriction set
+  /// on it in the Mapbox dashboard, so restrict it there rather than trusting
+  /// that a shipped binary keeps it secret.
+  static const String _fallbackToken =
+      'pk.eyJ1IjoiZWxzYWlkMTIiLCJhIjoiY21vaGQ3Zm0zMDJkZzJwc2k4dTZybWphdyJ9'
+      '._LXeuiu8TgYpjY4PNtmEfg';
 
   static bool get configured => token.isNotEmpty;
 

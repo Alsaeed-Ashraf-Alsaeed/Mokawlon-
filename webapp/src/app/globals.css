@@ -402,19 +402,32 @@ html {
 
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
+    /* ## The range, and why it is `entry` rather than `cover`
+       `cover 26%` reads better in isolation and has a failure mode this
+       project has already paid for once: a range whose end the element can
+       never reach leaves it parked mid-animation — at partial opacity —
+       permanently. `cover` measures the element against the *whole* scroll
+       distance, so the last block before the footer, or any element on a page
+       barely taller than the viewport, can run out of scroll before the range
+       ends. `entry 0% -> entry 70%` is complete once the element is properly on
+       screen, which is reachable for anything a reader can actually see, and it
+       finishes before the element reaches the middle of the viewport rather
+       than while it is being read.
+
+       The guard above matters as much as the range: with no
+       `animation-timeline` support these rules never apply and every element
+       renders in its final state. Content is never hidden waiting for a feature
+       that may not be there — the exact trap `Reveal.tsx` documents. */
     .in-view {
       animation: enter-up var(--duration-slow) var(--ease-enter) both;
       animation-timeline: view();
-      /* Starts as the element's leading edge clears the bottom of the
-         viewport, finishes a quarter of the way up. A range that ends too high
-         leaves the item animating while it is already being read. */
-      animation-range: entry 0% cover 26%;
+      animation-range: entry 0% entry 70%;
     }
 
     .in-view-scale {
       animation: enter-scale var(--duration-slow) var(--ease-emphasized) both;
       animation-timeline: view();
-      animation-range: entry 0% cover 30%;
+      animation-range: entry 0% entry 75%;
     }
 
     /* A section heading and its body arriving together reads as one block;
@@ -422,7 +435,7 @@ html {
     .in-view-late {
       animation: enter-up var(--duration-slow) var(--ease-enter) both;
       animation-timeline: view();
-      animation-range: entry 6% cover 34%;
+      animation-range: entry 10% entry 85%;
     }
   }
 }

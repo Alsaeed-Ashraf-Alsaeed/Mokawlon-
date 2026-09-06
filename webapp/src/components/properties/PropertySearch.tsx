@@ -69,7 +69,7 @@ export function PropertySearch() {
       action="/properties"
       method="get"
       onSubmit={submit}
-      className="panel w-full max-w-3xl p-2.5 shadow-float"
+      className="panel w-full max-w-4xl p-2.5 text-start shadow-float"
       role="search"
       aria-label="البحث في العقارات"
     >
@@ -98,7 +98,7 @@ export function PropertySearch() {
         ))}
       </div>
 
-      <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row">
+      <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-stretch">
         <Field label="المدينة">
           <select
             name="city"
