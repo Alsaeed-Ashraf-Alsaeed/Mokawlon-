@@ -281,6 +281,14 @@ export function PropertyForm({
     "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
   const label = "mb-2 block text-sm font-bold text-ink-muted";
   const section = "card mt-6 p-7";
+
+  // Section 3 renders only once a property type is chosen, so a fixed set of
+  // labels showed "١ ٢ ٤ ٥" on the composer's first paint — a form that looks
+  // like it has lost a step before you have filled in anything. The numbers are
+  // positions, so they are counted from what is actually on the page.
+  const hasSpecStep = Boolean(spec && offer);
+  const AR = ["١", "٢", "٣", "٤", "٥"];
+  const stepNo = (index: number) => AR[hasSpecStep || index < 2 ? index : index - 1];
   const chip = (active: boolean) =>
     `rounded-full border px-4 py-2 text-sm font-medium transition-colors duration-fast ${
       active
@@ -298,7 +306,7 @@ export function PropertyForm({
 
       {/* 1 — النوع والعرض */}
       <section className={section}>
-        <StepHeading n="١">النوع والعرض</StepHeading>
+        <StepHeading n={stepNo(0)}>النوع والعرض</StepHeading>
         <p className={`${label} mt-3`}>التصنيف</p>
         <div className="flex flex-wrap gap-2">
           {PROPERTY_GROUPS.map((g) => (
@@ -372,7 +380,7 @@ export function PropertyForm({
 
       {/* 2 — الموقع */}
       <section className={section}>
-        <StepHeading n="٢">الموقع</StepHeading>
+        <StepHeading n={stepNo(1)}>الموقع</StepHeading>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className={label} htmlFor="prop-city">
@@ -431,7 +439,7 @@ export function PropertyForm({
       {/* 3 — المواصفات */}
       {spec && offer && (
         <section className={section}>
-          <StepHeading n="٣">مواصفات {spec.label}</StepHeading>
+          <StepHeading n={stepNo(2)}>مواصفات {spec.label}</StepHeading>
           <p className="mt-1 text-xs text-ink-faint">
             الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح إعلانك
           </p>
@@ -451,7 +459,7 @@ export function PropertyForm({
 
       {/* 4 — السعر والصور */}
       <section className={section}>
-        <StepHeading n="٤">السعر والصور</StepHeading>
+        <StepHeading n={stepNo(3)}>السعر والصور</StepHeading>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className={label} htmlFor="prop-price">
@@ -514,7 +522,7 @@ export function PropertyForm({
 
       {/* 5 — الترخيص والإرسال */}
       <section className={section}>
-        <StepHeading n="٥">العنوان والترخيص</StepHeading>
+        <StepHeading n={stepNo(4)}>العنوان والترخيص</StepHeading>
         <div className="mt-3">
           <label className={label} htmlFor="prop-title">
             عنوان الإعلان

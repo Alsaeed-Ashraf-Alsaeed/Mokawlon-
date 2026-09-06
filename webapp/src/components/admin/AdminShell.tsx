@@ -37,14 +37,22 @@ export function NotAllowed() {
 
 export function AdminShell({
   title,
+  lede,
   truncatedAt,
+  unit = "طلباً",
   children,
 }: {
   title: string;
+  /** The reviewing guidance for this queue: what to check before approving. */
+  lede?: React.ReactNode;
   /** Set when the queue came back full: the page size, so the notice can name
    *  it. Passed in rather than imported, so this stays free of the server-only
    *  data module. */
   truncatedAt?: number;
+  /** What the queue counts, for the truncation notice. The property queue
+   *  reviews إعلانات, not طلبات, and a shared shell that says "طلباً" on every
+   *  queue is a shell that made one of them read wrong. */
+  unit?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -56,16 +64,19 @@ export function AdminShell({
             { label: title },
           ]}
         />
-        <h1 className="mt-4 border-b border-line/70 pb-6 text-h2 font-extrabold">
-          {title}
-        </h1>
+        <div className="mt-4 border-b border-line/70 pb-6">
+          <h1 className="text-h2 font-extrabold">{title}</h1>
+          {lede && (
+            <p className="mt-2.5 max-w-2xl leading-relaxed text-ink-muted">{lede}</p>
+          )}
+        </div>
       {/* A queue with a ceiling has to admit to it. The hub's counters come from
           a `count()` aggregation over the whole collection, so without this a
           moderator reads "128" on one screen, counts 100 on the next, and has no
           way to tell a backlog from a bug. */}
         {truncatedAt !== undefined && (
           <p className="mt-6 rounded-2xl border border-accent/20 bg-accent-soft px-4 py-3 text-sm font-medium text-accent">
-            يعرض هذا الجدول {truncatedAt} طلباً فقط، وقد يكون هناك المزيد. راجع
+            يعرض هذا الجدول {truncatedAt} {unit} فقط، وقد يكون هناك المزيد. راجع
             المعروض لتظهر البقية.
           </p>
         )}

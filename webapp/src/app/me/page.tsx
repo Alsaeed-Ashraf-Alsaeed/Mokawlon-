@@ -45,8 +45,11 @@ export default async function MePage() {
         </Link>
       }
     >
-      <p className="text-sm text-ink-faint" dir="ltr">
-        {phone}
+      {/* `dir="ltr"` on the paragraph made the whole block left-aligned inside
+          an RTL page, so the number floated away from the heading above it. The
+          direction belongs on the digits alone. */}
+      <p className="text-sm text-ink-faint">
+        <span dir="ltr">{phone}</span>
       </p>
 
       <div className="mt-8 space-y-10">

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { organizationJsonLd } from "@/lib/seo";
+import { organizationJsonLd, webSiteJsonLd } from "@/lib/seo";
 import { jsonLdScript } from "@/lib/safe";
 import { RouteProgress } from "@/components/nav/RouteProgress";
 import { PageTransition } from "@/components/nav/PageTransition";
@@ -78,6 +78,13 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: jsonLdScript(organizationJsonLd()) }}
+        />
+        <script
+
+          type="application/ld+json"
+
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(webSiteJsonLd()) }}
+
         />
         {/* Skip link: the header is sticky and the nav is the first thing in
             the tab order, so a keyboard user needs a way past it. */}

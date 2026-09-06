@@ -78,5 +78,29 @@ export function organizationJsonLd() {
     // The store listings, so a search engine can tie the site and the app
     // together as one product rather than treating them as unrelated results.
     ...(STORE_URLS.length ? { sameAs: STORE_URLS } : {}),
+    areaServed: { "@type": "Country", name: "SA" },
+    knowsLanguage: "ar",
+  };
+}
+
+/**
+ * The site itself, so Google prints "مقاولون" under a result rather than
+ * guessing a name from the domain.
+ *
+ * Deliberately WITHOUT a `SearchAction`. The sitelinks search box needs a URL
+ * template pointing at a search this site actually performs, and it does not
+ * have one: `/contractors` and `/marketplace` filter by service and city, not
+ * by free text. Markup describing a search that returns nothing is worse than
+ * no markup — it is a promise the site cannot keep. Add it the day a text
+ * search route exists, and point `urlTemplate` at that route's real parameter.
+ */
+export function webSiteJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "مقاولون",
+    alternateName: "Mokawlon",
+    url: abs("/"),
+    inLanguage: "ar",
   };
 }
