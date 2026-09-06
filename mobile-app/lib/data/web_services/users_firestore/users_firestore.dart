@@ -679,41 +679,52 @@ class UsersFirestore {
   /// swallow anything: its `catchError` callback returned `void` where a
   /// `QuerySnapshot` was required, so it would have thrown a type error.)
   ///
-  /// [filter] is applied **client-side, after the fetch**, deliberately.
-  /// `where('isOpen', isEqualTo: true)` does not match documents that lack the
-  /// field, and every `askedServices` document written before this feature
-  /// shipped lacks it — a server-side filter would therefore hide the entire
-  /// production backlog rather than showing it as open. The cost is a few
-  /// discarded reads per page while browsing المفتوحة.
+  /// [filter] is a **server-side** `where` for المفتوحة, and a post-filter for
+  /// المغلقة.
   ///
-  /// Backfill path, if the wasted reads ever matter: run a one-off script that
-  /// walks `collectionGroup('askedServices')` and `set({'isOpen': true},
-  /// SetOptions(merge: true))` on every document missing the field, then move
-  /// the filter into [buildQuery] as `.where('isOpen', isEqualTo: ...)` (which
-  /// also needs a composite `isOpen` + `date` index) and drop the post-filter
-  /// below. Do not do that before the backfill has finished.
+  /// It used to be post-query for both, because `where('isOpen', isEqualTo:
+  /// true)` does not match documents that LACK the field — Firestore does not
+  /// index a missing field, so such a document is not `false`, it is invisible
+  /// — and every request written before the lifecycle shipped lacked it. A
+  /// server-side filter would have hidden the entire production backlog rather
+  /// than showing it as open.
+  ///
+  /// That is fixed at the data, not worked around here:
+  /// `tools/backfill_asked_service_status.js` wrote `isOpen` and `status` onto
+  /// every document missing either, deriving the value from whichever field was
+  /// present so nothing changed on screen. Both front ends have written both on
+  /// create since. **The `where` below is only correct because that backfill
+  /// has run** — do not copy this pattern onto a field that has not had one.
+  ///
+  /// المغلقة stays a post-filter on purpose: it is the rarer view, and giving
+  /// it its own `isOpen == false` slot would need a second cursor to avoid
+  /// sharing one with the open query.
   ///
   /// Returns `null` only on a genuine end-of-data. An empty **non-null** list
   /// means "a page came back but nothing in it matched the filter" — the caller
   /// must keep paging rather than treating it as the end.
   ///
-  /// [postedAfter] is a `YYYY-MM-DD` cutoff from `PostedSince.cutoff`, and
-  /// unlike the `isOpen` post-filter above it narrows the SERVER query — a
-  /// range on `date`, the field this already orders by, so it needs no index
-  /// the collection-group `date DESC` override does not already provide. See
-  /// `data/posted_since.dart`.
+  /// [postedAfter] is a `YYYY-MM-DD` cutoff from `PostedSince.cutoff` — a range
+  /// on `date`, the field this already orders by. See `data/posted_since.dart`.
+  /// Combined with the open filter it is served by the composite
+  /// `isOpen ASC, date DESC` collection-group index.
   Future<QueryPage> paginateAskedServices({
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,
     String? postedAfter,
   }) async {
-    // The underlying query is identical for every filter, so all filters share
-    // one cursor: switching filters resets it rather than forking it.
+    // المفتوحة is the board's default and the view worth an index. The cursor
+    // key carries it because an open-only walk and an unfiltered walk are two
+    // different queries — sharing one cursor would start the second partway
+    // down a list it never read.
+    final bool openOnly = filter == AskedServiceFilter.open;
+
     final QueryPage page = await _paginate(
-      cursorKey: 'askedServices',
+      cursorKey: 'askedServices|${openOnly ? 'open' : 'any'}',
       reset: reset,
       buildQuery: () {
         Query query = dB.collectionGroup('askedServices');
+        if (openOnly) query = query.where('isOpen', isEqualTo: true);
         if (postedAfter != null && postedAfter.isNotEmpty) {
           query = query.where('date', isGreaterThanOrEqualTo: postedAfter);
         }
@@ -721,7 +732,7 @@ class UsersFirestore {
       },
     );
 
-    if (filter == AskedServiceFilter.all) return page;
+    if (filter == AskedServiceFilter.all || openOnly) return page;
 
     return page.withDocs(page.docs.where((DocumentSnapshot doc) {
       final Object? data = doc.data();

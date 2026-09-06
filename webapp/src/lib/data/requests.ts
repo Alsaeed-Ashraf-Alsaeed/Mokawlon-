@@ -45,8 +45,10 @@ export const PAGE_SIZE = 15;
  * How many underlying Firestore pages one call will scan before giving up on
  * filling a page.
  *
- * Because filtering is post-query, a narrow filter — one trade in one small
- * city — can walk a long way through the backlog for a handful of matches. The
+ * The open/closed filter is served by an index now, so the common case fills in
+ * one page. What is still post-query is the trade and the city, and a narrow
+ * pair of those — one trade in one small city — can walk a long way through the
+ * backlog for a handful of matches. The
  * cap is what stops a single page view from reading the whole collection: worst
  * case is `MAX_SCANS * PAGE_SIZE` documents, and the caller still gets a cursor
  * to continue from, so nothing is lost except the illusion that the page was
@@ -105,6 +107,11 @@ const matchesService = (r: AskedServiceModel, service: string): boolean =>
 
 function matches(r: AskedServiceModel, opts: RequestsOptions): boolean {
   const status = opts.status === undefined ? "open" : opts.status;
+  // `open` is served by the query now (see `openIsIndexed`), so re-testing it
+  // here is free but redundant; every OTHER status is still a post-filter,
+  // because `isOpen` is a boolean and cannot distinguish inProgress from
+  // completed. Left in place so this function stays the single answer to
+  // "does this row belong", whichever path fetched it.
   if (status && status !== "any" && r.status !== status) return false;
   if (opts.service && !matchesService(r, opts.service)) return false;
   // Both sides folded: this compares a raw `?city=` parameter against a stored
@@ -132,6 +139,23 @@ export async function listRequests(
   }
 
   let base: FirebaseFirestore.Query = adminDb().collectionGroup("askedServices");
+
+  // The board's default — and its only indexed status filter.
+  //
+  // `where('isOpen', '==', true)` does NOT match a document that lacks the
+  // field: Firestore does not index a missing field, so such a row is not
+  // "false", it is invisible. Every request written before the lifecycle
+  // shipped lacked it, which is why this whole file filtered in memory for so
+  // long. `tools/backfill_asked_service_status.js` put `isOpen` and `status` on
+  // all of them, and both front ends have written both on create since;
+  // `openIsIndexed` is only true because that backfill has run.
+  //
+  // The win is the scan loop below: with an indexed filter a page of open
+  // requests comes back in ONE underlying page instead of walking up to
+  // MAX_SCANS of them and discarding the closed ones.
+  const openIsIndexed = (opts.status === undefined || opts.status === "open");
+  if (openIsIndexed) base = base.where("isOpen", "==", true);
+
   if (postedAfter) base = base.where("date", ">=", postedAfter);
   // `date` is a string here too, so lexicographic descending is newest-first.
   // Not a Timestamp; do not convert it.
