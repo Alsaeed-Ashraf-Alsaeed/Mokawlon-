@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import type { GeoJSONSource, Map as GLMap, MapMouseEvent, Marker as GLMarker } from "mapbox-gl";
 import type { Feature, Point } from "geojson";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { beginNav, endNav } from "@/lib/navProgress";
 import { DEFAULT_CENTER, MAP_STYLE, PITCH_3D, SLOT, loadMapboxGL } from "@/lib/mapbox/gl";
 import { insideKingdom } from "@/lib/maps";
 import type { PropertyPin } from "@/lib/data/propertyPins";
@@ -71,6 +73,42 @@ export function PropertiesMap({
    *  control bar rather than in a masthead above it. */
   tabs?: React.ReactNode;
 }) {
+  const router = useRouter();
+  const [navigating, startNavigation] = useTransition();
+
+  /**
+   * Opening a listing from a pin.
+   *
+   * Held in a ref because the markers are built inside the map effect and their
+   * click listeners are registered once — reading `router` directly there would
+   * put it in the effect's dependencies and rebuild the whole map, pins and
+   * camera included, on any render that changed its identity.
+   *
+   * `router.push` rather than `window.location.href`: assigning to `location`
+   * throws away the running app and re-downloads the document, so tapping a pin
+   * cost a full page load — and the map, its tiles and every pin were rebuilt
+   * from scratch on the way back. The transition also gives the tap a pending
+   * state, which is what feeds the progress bar below.
+   */
+  const openRef = useRef<(id: string) => void>(() => {});
+  // Assigned in an effect, never during render — a render can be discarded
+  // before it commits, and a ref written from one that never happened is the
+  // `react-hooks/refs` error. Same shape as `LocationPicker`'s `onChangeRef`.
+  useEffect(() => {
+    openRef.current = (id: string) => {
+      startNavigation(() => router.push(`/properties/${encodeURIComponent(id)}`));
+    };
+  });
+
+  // The same wire `AppLink`'s PendingBeacon uses, so a pin tap paints the
+  // site's own progress bar instead of the browser's — which a client-side
+  // transition does not show.
+  useEffect(() => {
+    if (!navigating) return;
+    beginNav();
+    return endNav;
+  }, [navigating]);
+
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<GLMap | null>(null);
   const markers = useRef<Record<string, GLMarker>>({});
@@ -155,9 +193,7 @@ export function PropertiesMap({
             let marker = markers.current[p.id];
             if (!marker) {
               marker = markers.current[p.id] = new gl.Marker({
-                element: cardElement(p, () => {
-                  window.location.href = `/properties/${encodeURIComponent(p.id)}`;
-                }),
+                element: cardElement(p, () => openRef.current(p.id)),
                 anchor: "bottom",
                 offset: [0, -10],
               }).setLngLat([p.lng, p.lat]);
