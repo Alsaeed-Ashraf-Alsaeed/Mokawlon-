@@ -1,5 +1,6 @@
-import { test, expect } from "vitest";
+import { describe, it, test, expect } from "vitest";
 import { asBool, asNum, asString, asNonEmptyString, asStringList } from "@/lib/models/parse";
+import { goodFromJson, goodPriceLabel, type GoodModel } from "@/lib/models/good";
 
 /**
  * These pin the parsers to `json_parsing.dart`. A field the app reads as
@@ -95,4 +96,28 @@ test("messages can never be filtered out, whatever is muted", () => {
   expect(allowsType("matchingProject", all)).toBe(false);
   expect(allowsType("applicationUpdate", all)).toBe(false);
   expect(allowsType("applicationUpdate", new Set())).toBe(true);
+});
+
+describe("goodPriceLabel", () => {
+  const g = (price: string): GoodModel =>
+    goodFromJson({ price }, { id: "d", sellerPhone: "+966500000000" });
+
+  it("appends the unit to a bare number, which otherwise renders unitless", () => {
+    expect(goodPriceLabel(g("120"))).toBe("120 ريال");
+    expect(goodPriceLabel(g("٥٠٠٠"))).toBe("٥٠٠٠ ريال");
+    expect(goodPriceLabel(g("5.000.000"))).toBe("5.000.000 ريال");
+  });
+
+  it("leaves the seller's own wording alone", () => {
+    expect(goodPriceLabel(g("٥٠٠٠ ريال"))).toBe("٥٠٠٠ ريال");
+    expect(goodPriceLabel(g("قابل للتفاوض"))).toBe("قابل للتفاوض");
+    expect(goodPriceLabel(g("من ٥٠٠ إلى ١٠٠٠"))).toBe("من ٥٠٠ إلى ١٠٠٠");
+    expect(goodPriceLabel(g("120 SAR"))).toBe("120 SAR");
+  });
+
+  it("does not invent a unit for something that is not a price", () => {
+    expect(goodPriceLabel(g("1.2.3"))).toBe("1.2.3");
+    expect(goodPriceLabel(g("0"))).toBe("0");
+    expect(goodPriceLabel(g("  "))).toBe("");
+  });
 });

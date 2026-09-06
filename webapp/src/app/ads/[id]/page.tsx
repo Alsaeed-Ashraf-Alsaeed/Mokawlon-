@@ -127,7 +127,7 @@ export default async function AdPage({ params }: Params) {
               )}
             </div>
 
-            <h1 className="mt-4 text-balance text-h1 font-extrabold">{ad.title}</h1>
+            <h1 className="mt-4 text-balance text-h2 font-extrabold">{ad.title}</h1>
 
             <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
               {ad.price && (

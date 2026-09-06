@@ -1,6 +1,6 @@
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
-import { goodSlug, numericPrice, type GoodModel } from "@/lib/models/good";
+import { goodPriceLabel, goodSlug, numericPrice, type GoodModel } from "@/lib/models/good";
 import { safeImageUrl } from "@/lib/safe";
 import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
@@ -46,7 +46,7 @@ export function GoodCard({ good, index = 0 }: { good: GoodModel; index?: number 
             <p
               className={`mt-2 truncate ${hasFigure ? "text-lg font-extrabold text-accent" : "text-sm text-ink-muted"}`}
             >
-              {good.price}
+              {goodPriceLabel(good)}
             </p>
           )}
           {good.wasLargeEquipment && (

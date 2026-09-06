@@ -5,7 +5,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound } from "next/navigation";
 import { getGood } from "@/lib/data/goods";
 import { getContractor } from "@/lib/data/contractors";
-import { numericPrice, parseGoodSlug } from "@/lib/models/good";
+import { goodPriceLabel, numericPrice, parseGoodSlug } from "@/lib/models/good";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -131,7 +131,7 @@ export default async function GoodPage({ params }: Params) {
               )}
             </div>
 
-            <h1 className="mt-4 text-balance text-h1 font-extrabold">
+            <h1 className="mt-4 text-balance text-h2 font-extrabold">
               {good.name || "بدون اسم"}
             </h1>
 
@@ -143,7 +143,7 @@ export default async function GoodPage({ params }: Params) {
                     : "text-lede text-ink-muted"
                 }`}
               >
-                {good.price}
+                {goodPriceLabel(good)}
               </p>
             )}
 

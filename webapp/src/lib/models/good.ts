@@ -102,6 +102,30 @@ export function parseLoosePrice(raw: string): number | null {
 export const numericPrice = (g: GoodModel): number | null =>
   parseLoosePrice(g.price);
 
+/**
+ * The price as it should be *shown*.
+ *
+ * `price` is free text and stays that way — sellers write "قابل للتفاوض" or
+ * "من ٥٠٠ إلى ١٠٠٠", and rewriting that into a figure would invent a precision
+ * the listing does not have. But a seller who typed just "120" produced a
+ * listing whose price rendered as a bare "120" at heading size: a number with
+ * no unit, which on a marketplace is worse than no price at all.
+ *
+ * So the unit is appended in exactly one case — when the seller wrote digits
+ * and nothing else. Any letter in the string means they chose their own
+ * wording (including "٥٠٠٠ ريال", which must not become "٥٠٠٠ ريال ريال"), and
+ * their wording wins.
+ *
+ * `\p{L}` needs the `u` flag and covers Arabic and Latin alike; testing for
+ * `[a-zA-Z]` would have let "قابل للتفاوض" through as "digits only".
+ */
+export function goodPriceLabel(g: GoodModel): string {
+  const raw = g.price.trim();
+  if (!raw) return "";
+  if (/\p{L}/u.test(raw)) return raw;
+  return parseLoosePrice(raw) === null ? raw : `${raw} ريال`;
+}
+
 /** A stable URL id from the two values that key a listing document. */
 export const goodSlugFor = (sellerPhone: string, date: string): string =>
   `${encodeURIComponent(sellerPhone)}__${encodeURIComponent(date)}`;
