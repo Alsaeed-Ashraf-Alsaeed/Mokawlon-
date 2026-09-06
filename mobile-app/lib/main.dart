@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/properties/maps_config.dart';
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/ui/pages/update_required_page.dart';
 import 'package:real_state/data/web_services/users_firestore/session.dart';
@@ -32,6 +33,12 @@ import 'package:real_state/ui/pages/splash_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// `show`, not a bare import: the package exports its own `Settings` and
+// `Size`, which collide with Firestore's `Settings` and dart:ui's `Size`.
+// Only the token setter is needed here.
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
+    show MapboxOptions;
+
 import 'firebase_options.dart';
 
 bool isGuestUser = false;
@@ -43,6 +50,15 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  // The Maps SDK reads its token from a process-wide slot rather than from a
+  // widget, so it has to be set before the first [MapWidget] is built — not
+  // inside the map screens, which are reachable from a push tap on the very
+  // first frame. Synchronous and cheap; skipped entirely when no token is
+  // configured, which is the state that keeps the map features off.
+  if (MapsConfig.configured) {
+    MapboxOptions.setAccessToken(MapsConfig.token);
+  }
 
   // Firestore reads are the app's main running cost, so lean on the local
   // cache as hard as possible.

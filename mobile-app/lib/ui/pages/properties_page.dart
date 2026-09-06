@@ -96,6 +96,11 @@ class _PropertiesPageState extends State<PropertiesPage> {
     cubit.loadBoard(more: true);
   }
 
+  /// Which of the board's two views is showing. The list opens by default:
+  /// it is the one that works with no pin, no token and no GPU, and the map is
+  /// one tap away for the reader who wants to browse by place instead.
+  bool _mapView = false;
+
   @override
   void dispose() {
     _scroll.removeListener(_onScroll);
@@ -112,21 +117,14 @@ class _PropertiesPageState extends State<PropertiesPage> {
         context,
         'العقارات',
         actions: <Widget>[
-          // The map is a second view of the same board, opened on the offer
-          // tab the reader is already on.
-          IconButton(
-            tooltip: 'خريطة العقارات',
-            icon: const Icon(Icons.map_outlined),
-            onPressed: () {
-              final PropertiesCubit cubit = context.read<PropertiesCubit>();
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => BlocProvider<PropertiesCubit>.value(
-                  value: cubit,
-                  child: PropertiesMapPage(offerGroup: cubit.boardOfferGroup),
-                ),
-              ));
-            },
-          ),
+          if (_mapView)
+            IconButton(
+              tooltip: 'تحديث',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: () => context.read<PropertiesCubit>().loadPins(
+                    reset: true,
+                  ),
+            ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -143,7 +141,118 @@ class _PropertiesPageState extends State<PropertiesPage> {
           ),
         ),
       ),
-      body: BlocBuilder<PropertiesCubit, PropertiesStates>(
+      body: Column(
+        children: <Widget>[
+          _viewSwitch(),
+          Expanded(child: _mapView ? _mapBody() : _listBody()),
+        ],
+      ),
+    );
+  }
+
+  /// The choice between the two views, stated rather than hidden.
+  ///
+  /// The map used to be an `Icons.map_outlined` in the app bar that pushed a
+  /// page. Nobody found it, and a map of every listing in the Kingdom is not a
+  /// detail view of the board — it is the other half of it. Two labelled
+  /// segments, list first.
+  Widget _viewSwitch() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 2.h),
+      child: Container(
+        padding: EdgeInsets.all(3.r),
+        decoration: BoxDecoration(
+          color: AppTheme.tint.withValues(alpha: .45),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: _viewSegment(
+                icon: Icons.view_list_rounded,
+                label: 'قائمة',
+                selected: !_mapView,
+                onTap: () => setState(() => _mapView = false),
+              ),
+            ),
+            Expanded(
+              child: _viewSegment(
+                icon: Icons.map_rounded,
+                label: 'خريطة',
+                selected: _mapView,
+                onTap: () => setState(() => _mapView = true),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _viewSegment({
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: EdgeInsets.symmetric(vertical: 9.h),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: selected
+                ? const <BoxShadow>[
+                    BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 6,
+                        offset: Offset(0, 2)),
+                  ]
+                : const <BoxShadow>[],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 17.r,
+                color: selected ? AppTheme.accent : AppTheme.textFaint,
+              ),
+              SizedBox(width: 6.w),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.r,
+                  fontWeight: FontWeight.bold,
+                  color: selected ? AppTheme.accent : AppTheme.textFaint,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The map, sharing this route's cubit and opening on the offer tab the
+  /// reader is already on.
+  Widget _mapBody() {
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    return PropertiesMapPage(
+      key: const ValueKey<String>('properties-map-view'),
+      embedded: true,
+      offerGroup: cubit.boardOfferGroup,
+    );
+  }
+
+  Widget _listBody() {
+    return BlocBuilder<PropertiesCubit, PropertiesStates>(
         buildWhen: (PropertiesStates previous, PropertiesStates current) =>
             current is PropertiesBoardState,
         builder: (BuildContext context, PropertiesStates state) {
@@ -227,7 +336,6 @@ class _PropertiesPageState extends State<PropertiesPage> {
             ),
           );
         },
-      ),
     );
   }
 

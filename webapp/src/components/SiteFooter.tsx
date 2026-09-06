@@ -187,7 +187,7 @@ export function SiteFooter() {
       <div className="border-t border-white/10">
         <Container width="wide" className="flex flex-wrap items-center justify-between gap-4 py-6 text-[13px]">
           <p className="text-white/45">
-            © {year} مقاولون — مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+            © {year} مقاولون. جميع الحقوق محفوظة.
           </p>
           <nav aria-label="روابط قانونية" className="flex flex-wrap gap-x-6 gap-y-2">
             <Link href="/terms" spinner={false} className="text-white/55 transition-colors hover:text-white">

@@ -738,7 +738,7 @@ Details worth reproducing exactly:
 * Progress track (`:426-465`): 108×3 px, radius 3, positioned `44 px +
   safe-area-bottom` from the bottom. Track `#33FFFFFF`; fill white with
   `box-shadow: 0 0 6px #66FFFFFF`.
-* Tagline: `منصة تجمع العميل بالمقاول`, 15 px, line-height 1.4, letter-spacing
+* Tagline: `عقاريون & مقاولون`, 15 px, line-height 1.4, letter-spacing
   0.2, colour `#E6FFFFFF`, RTL, centred.
 * Status bar: transparent with **light** icons and a `#0D854D` system
   navigation bar (`:254-263`).

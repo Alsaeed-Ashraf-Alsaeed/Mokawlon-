@@ -40,6 +40,9 @@ Property _property({
   PropertyStatus status = PropertyStatus.pending,
   String reviewNote = '',
   PropertyOfferType offerType = PropertyOfferType.sale,
+  String propertyType = 'apartment',
+  double? lat,
+  double? lng,
   bool isActive = true,
 }) {
   return Property(
@@ -49,8 +52,10 @@ Property _property({
     ownerPhone: _author,
     ownerName: 'السعيد',
     date: '2026-08-31 10:00:00.000000',
-    propertyType: 'apartment',
+    propertyType: propertyType,
     offerType: offerType,
+    lat: lat,
+    lng: lng,
     city: 'الرياض',
     district: 'النرجس',
     area: 180,
@@ -134,7 +139,10 @@ void main() {
   });
 
   group('the five-step form', () {
-    Future<PropertiesCubit> pumpForm(WidgetTester tester) async {
+    Future<PropertiesCubit> pumpForm(
+      WidgetTester tester, {
+      Property? existing,
+    }) async {
       userPhone = _author;
       isGuestUser = false;
       final PropertiesCubit properties = PropertiesCubit();
@@ -149,7 +157,11 @@ void main() {
             BlocProvider<PropertiesCubit>.value(value: properties),
             BlocProvider<UsersCubit>.value(value: users),
           ],
-          child: PropertyFormPage(user: _user(), cubit: users),
+          child: PropertyFormPage(
+            user: _user(),
+            cubit: users,
+            existing: existing,
+          ),
         ),
       );
       await tester.pump();
@@ -167,20 +179,48 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
-        'the specs step lays out the WIDEST catalogue form without overflow',
+    testWidgets('the location step refuses to advance without a map pin',
         (tester) async {
-      // The villa asks the most questions of any type. If this fits at the
-      // design size, every generated form does.
+      // A listing with no pin publishes everywhere except the map — the one
+      // place buyers browse — and nothing used to say so. The city being
+      // valid is no longer enough.
       await pumpForm(tester);
-      await tester.tap(find.text('فيلا'));
+      await tester.tap(find.text('شقة').first);
       await tester.pump();
       await tester.tap(find.text('للبيع').first);
       await tester.pump();
       await tester.tap(find.text('التالي'));
       await tester.pumpAndSettle();
-      // Step 2 (location): the city is prefilled from the account's own —
-      // 'الرياض' in the factory — so the gate passes straight through.
+
+      // Step 1 is the location step: the city is prefilled from the account's
+      // own — 'الرياض' — so the only thing left to refuse on is the pin.
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('حدد موقع العقار على الخريطة'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'the specs step lays out the WIDEST catalogue form without overflow',
+        (tester) async {
+      // The villa asks the most questions of any type. If this fits at the
+      // design size, every generated form does.
+      // Opened on an existing villa, which is the only way past the location
+      // step in a widget test: that step now requires a map pin, and the two
+      // ways to set one — the Mapbox search and [PinMap] — are a network call
+      // and a platform view. The pin comes from the fixture instead. Step 3
+      // is generated from the type either way, which is what this asserts.
+      await pumpForm(
+        tester,
+        existing: _property(
+          propertyType: 'villa',
+          lat: 24.83,
+          lng: 46.65,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('التالي'));
       await tester.pumpAndSettle();
       expect(find.textContaining('مواصفات فيلا'), findsOneWidget);

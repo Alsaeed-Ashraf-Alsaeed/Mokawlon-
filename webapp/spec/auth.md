@@ -1493,7 +1493,7 @@ Details:
   radius `52 → 190`, eased `1 - (1-t)^2.4`, alpha
   `clamp(t < 0.2 ? t/0.2 : (1-t)/0.8, 0, 1) * 0.16`, phases offset by `i/3`
   through the 2400 ms cycle.
-* Tagline: `'منصة تجمع العميل بالمقاول'`, RTL, 15 px, `height: 1.4`,
+* Tagline: `'عقاريون & مقاولون'`, RTL, 15 px, `height: 1.4`,
   `letterSpacing: 0.2`, colour `#E6FFFFFF`.
 * Progress track: 108 × 3 px, radius 3, `bottom: 44 + safeAreaBottom`,
   background `#33FFFFFF`, fill white with `BoxShadow(#66FFFFFF, blur 6)`,

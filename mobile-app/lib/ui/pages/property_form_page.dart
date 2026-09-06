@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
+import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../data/web_services/users_firestore/session.dart';
 import '../../logic/moderation/content_filter.dart';
@@ -352,6 +353,22 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       case 1:
         if (!AllCities.isPlace(_location.city)) {
           return 'اختر المدينة من القائمة';
+        }
+        // The pin, not the city, is what puts a listing on the map.
+        //
+        // It used to be optional, and the write simply omitted lat/lng when it
+        // was missing. A seller who skipped the map got a listing that looked
+        // published everywhere except the one place buyers browse, and nothing
+        // ever told them. «مطلوب» is exempt for the same reason it is exempt
+        // from the photo floor and the ad licence: there is no property yet to
+        // point at. `MapsConfig.configured` guards the guard — [PinMap] draws
+        // nothing without a token, and a required field that is not on the
+        // screen is a form that cannot be submitted at all.
+        if (!_isWanted &&
+            MapsConfig.configured &&
+            !MapsConfig.insideKingdom(_location.lat, _location.lng)) {
+          return 'حدد موقع العقار على الخريطة — بالبحث عن العنوان أو بالضغط '
+              'على الخريطة';
         }
         return null;
       case 2:
@@ -869,6 +886,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       PropertyLocationPicker(
         value: _location,
         enabled: !_busy,
+        pinRequired: !_isWanted,
         onChanged: (_) => setState(() {}),
       ),
     ]);

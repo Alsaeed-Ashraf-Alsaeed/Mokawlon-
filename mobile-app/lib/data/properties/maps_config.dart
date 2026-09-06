@@ -1,35 +1,38 @@
 /// Mapbox configuration for قسم العقارات.
 ///
-/// ## Why Mapbox, and why no map SDK
+/// ## Why the native SDK now
 ///
-/// The section needs two things: an address search that fills the pin, and a
-/// map of that pin on the listing. Both are reachable over plain HTTPS with the
-/// `http` package this app already ships, which is what makes this design worth
-/// preferring to a native SDK:
+/// This used to draw Mapbox **raster tiles** through `flutter_map`, and the
+/// comment here argued that avoiding a native SDK was worth the trade. It was,
+/// until the map had to be tilted: raster tiles are flat by definition, so
+/// there is no pitch, no extruded buildings and no 3D at any camera angle.
+/// The website's map is vector and tilted, and the two were showing the same
+/// listings in two different worlds.
 ///
-///  * **No new dependency, no native configuration.** `google_maps_flutter`
-///    wants a separately restricted key per platform, an `AppDelegate.swift`
-///    call that ABORTS AT LAUNCH if the key is empty, and a manifest entry on
-///    Android. That is a poor trade days before a store submission.
-///  * **It degrades to nothing.** With no token the search box hides and the
-///    map is simply not drawn — no beige grid, no crash, no error state. The
-///    city picker, the district field and the paste-a-maps-link flow carry the
-///    step on their own, exactly as they do today.
-///  * **One token for every platform**, including the website, so the app and
-///    `webapp/` render the same map of the same pin.
+/// `mapbox_maps_flutter` is the native sibling of the GL JS the site runs, so
+/// both now draw the same Standard style, cluster with the same algorithm and
+/// tilt to the same pitch. What the old comment feared has not materialised:
+///
+///  * **No separately restricted key per platform.** One public `pk.…` token,
+///    set once at startup — the same one the website uses.
+///  * **No launch-time abort.** With no token the map simply is not built;
+///    [configured] gates every call site exactly as it did before, and the
+///    city picker, district field and paste-a-link flow still carry the step.
+///  * **No download credentials.** The Android artifacts resolve anonymously
+///    from api.mapbox.com/downloads/v2 — verified before this was adopted —
+///    so there is no MAPBOX_DOWNLOADS_TOKEN to provision on a build machine.
 ///
 /// ## What each rung gives you
 ///
-///  * **No token (as shipped):** city picker, district field, paste-a-link.
-///  * **[token] set:** address search in the publish form — the author types,
-///    picks a suggestion, and the pin plus the district are filled from it —
-///    and a map of the pin on the listing page.
+///  * **No token:** city picker, district field, paste-a-link.
+///  * **[token] set:** address search in the publish form, a tilted map to
+///    place the pin on, and the clustered board map.
 ///
 /// ## Supplying the token
 ///
 /// A Mapbox *public* token (`pk.…`) is designed to ship inside clients, so it
 /// lives here rather than in Secret Manager. It is still worth restricting to
-/// this app's bundle ids and to the two APIs below in the Mapbox dashboard —
+/// this app's bundle ids and to the APIs it needs in the Mapbox dashboard —
 /// the restriction is the only fence a shipped token has.
 ///
 ///     flutter build ipa --dart-define=MAPBOX_TOKEN=pk.your_token
@@ -58,14 +61,20 @@ class MapsConfig {
 
   static bool get configured => token.isNotEmpty;
 
-  /// Mapbox Static Tiles, as a `flutter_map` url template. 512px tiles at
-  /// `@2x` — the size Mapbox serves by default, and with `zoomOffset: -1` on
-  /// the layer exactly the zoom numbering a 256px slippy map expects, so pins
-  /// land where the coordinates say. Same style, same token as the website's
-  /// maps, so both draw the same streets.
-  static String get tileUrlTemplate =>
-      'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/'
-      '{z}/{x}/{y}@2x?access_token=$token';
+  /// The vector style both apps draw. Mapbox Standard: the same style id the
+  /// website sets, which is what makes the two maps recognisably one product.
+  static const String styleUri = 'mapbox://styles/mapbox/standard';
+
+  /// The tilt, in degrees, for the browse map.
+  ///
+  /// Matches the website's `PITCH_3D`. Enough to read building height and the
+  /// lie of a district; past about 60 the far edge of the screen becomes
+  /// horizon rather than map, and a listing pin up there is unreadable.
+  static const double pitch3d = 55;
+
+  /// Zoom bounds. The Kingdom fits at [minZoom]; past [maxZoom] the Standard
+  /// style has no more detail to give and the camera is just magnifying.
+  static const double minZoom = 3.5, maxZoom = 18;
 
   /// Retained under its old name so the call sites that gate the search box do
   /// not have to change meaning: "is there an address search on this screen".

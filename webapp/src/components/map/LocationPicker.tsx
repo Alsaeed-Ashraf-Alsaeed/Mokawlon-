@@ -43,11 +43,14 @@ export function LocationPicker({
   lat,
   lng,
   disabled = false,
+  required = false,
   onChange,
 }: {
   lat: number | null;
   lng: number | null;
   disabled?: boolean;
+  /** Marks the field and explains why an unset pin will block the submit. */
+  required?: boolean;
   onChange: (picked: PickedLocation) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -202,7 +205,18 @@ export function LocationPicker({
     <div className="mt-4">
       <label className="mb-2 block text-sm font-bold text-ink-muted" htmlFor="prop-place-search">
         ابحث عن الموقع أو حدّده على الخريطة
+        {required && <span className="ms-1 text-red-600">*</span>}
       </label>
+
+      {/* Said before the submit refuses, not after. The pin is the only field
+          whose absence is invisible on the listing itself — the ad publishes
+          and simply never appears on the map. */}
+      {required && !hasPin && (
+        <p className="mb-2 text-[13px] text-ink-muted">
+          موقع العقار على الخريطة مطلوب — بدونه لن يظهر إعلانك للباحثين على
+          الخريطة.
+        </p>
+      )}
 
       <div className="relative">
         <input

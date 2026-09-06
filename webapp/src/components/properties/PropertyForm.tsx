@@ -43,6 +43,7 @@ import { ImagePicker } from "@/components/ImagePicker";
 import { riyadhStamp } from "@/lib/models/askedService";
 import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
+import { insideKingdom, mapsConfigured } from "@/lib/maps";
 
 type SpecValue = string | number | boolean | string[];
 
@@ -154,6 +155,19 @@ export function PropertyForm({
       if (!Number.isFinite(n) || n < 0 || n > 10000000) {
         return "أدخل مساحة صحيحة بالمتر المربع";
       }
+    }
+    // The pin, not the city, is what puts a listing on the map.
+    //
+    // It used to be optional, and the write below simply omitted lat/lng when
+    // it was missing. A seller who skipped the map got a listing that looked
+    // published everywhere except the one place buyers browse — and nothing
+    // ever told them. «مطلوب» is exempt for the same reason it is exempt from
+    // the photo floor and the ad licence: there is no property yet to point at.
+    // `mapsConfigured()` guards the guard: `LocationPicker` renders nothing
+    // without a token, and a required field that is not on the screen is an
+    // unsubmittable form with no way out.
+    if (!isWanted && mapsConfigured() && !insideKingdom(lat, lng)) {
+      return "حدد موقع العقار على الخريطة — بالبحث عن العنوان أو بالضغط على الخريطة";
     }
     if (!isWanted && images.length < MIN_PROPERTY_IMAGES) {
       return `أضف ${MIN_PROPERTY_IMAGES} صور على الأقل توضح العقار`;
@@ -445,6 +459,7 @@ export function PropertyForm({
         <LocationPicker
           lat={lat}
           lng={lng}
+          required={!isWanted}
           disabled={busy}
           onChange={(picked) => {
             setLat(picked.lat);

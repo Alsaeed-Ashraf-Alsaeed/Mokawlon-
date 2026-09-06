@@ -537,7 +537,7 @@ with the exact Arabic:
 | Toast, success | Same animation, `Colors.green` (`#4CAF50`), 4 s | e.g. `'تم تحديد الكل كمقروء'` | `shared.dart:109-116` |
 | Notification delete snackbar | Material `SnackBar`, `behavior: floating`, 4 s, action `'تراجع'` | `'تم حذف الإشعار'` | `notifications_page.dart:104-125` |
 | Save-contractor snackbar | Material `SnackBar`, 2 s | `'تمت الإضافة إلى المفضلة'` / `'تمت الإزالة من المفضلة'` | `save_contractor_button.dart:57-65` |
-| Splash tagline | `_tagline` interval | `'منصة تجمع العميل بالمقاول'` — `fontSize: 15, height: 1.4, letterSpacing: 0.2, color: 0xE6FFFFFF` | `splash_page.dart:405-415` |
+| Splash tagline | `_tagline` interval | `'عقاريون & مقاولون'` — `fontSize: 15, height: 1.4, letterSpacing: 0.2, color: 0xE6FFFFFF` | `splash_page.dart:405-415` |
 | Sponsored strip heading | static | `'إعلانات ممولة'` | `sponsored_strip.dart:245` |
 | Section header "see more" pill (animated by `PressableCard` scale 0.94) | 140 ms `easeOutCubic` | `'الكل'` | `section_header.dart:94-125` |
 | Bookmark semantics label (swapped under the `ScaleTransition`) | 140 ms | `'محفوظ في دفتر أفكار'` / `'حفظ في دفتر أفكار'` | `idea_tile.dart:168` |
@@ -728,7 +728,7 @@ Geometry, all in raw logical px (deliberately **not** `flutter_screenutil`-scale
 * `t = _tagline.value`
 * `Align()` (centre) → `Transform.translate(0, 30 + 10 × (1 − t))` → **y 40 px → 30 px**
 * `Opacity(t)` → **0 → 1**
-* Text `'منصة تجمع العميل بالمقاول'`, `textDirection: rtl`, `textAlign: center`,
+* Text `'عقاريون & مقاولون'`, `textDirection: rtl`, `textAlign: center`,
   `fontSize: 15`, `height: 1.4`, `letterSpacing: 0.2`, `color: 0xE6FFFFFF`
   (white at 90 % alpha).
 

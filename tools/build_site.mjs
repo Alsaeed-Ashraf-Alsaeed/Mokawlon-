@@ -40,7 +40,11 @@ const SUPPORT_EMAIL = 'alsaidbedir@gmail.com';
 /// offers under "تواصل معنا", so the page and the app agree.
 const SUPPORT_PHONES = ['+966559020008', '+966539783865'];
 
-const BUSINESS_NAME = 'مؤسسة ضحى القمة للمقاولات';
+// The product is the brand. The operating company's registered name used to
+// appear in the footer and in the support page's "name" row; it says nothing
+// to a visitor looking for مقاولون, and two names on one page read as two
+// businesses. With it gone there is only [APP_NAME] — the footer used to
+// print both sides of a dash and would otherwise now say the same word twice.
 const APP_NAME = 'مقاولون';
 
 // ------------------------------------------------------------- extraction
@@ -127,7 +131,7 @@ function page(title, bodyHtml) {
 <main>
 ${bodyHtml}
 </main>
-<footer>${escape(BUSINESS_NAME)} — ${escape(APP_NAME)}</footer>
+<footer>${escape(APP_NAME)}</footer>
 </body>
 </html>
 `;
@@ -163,7 +167,7 @@ function supportPage() {
 ${phones}${email}
 <div class="row">
   <span class="label">الجهة</span>
-  <span class="value" style="direction:rtl;">${escape(BUSINESS_NAME)}</span>
+  <span class="value" style="direction:rtl;">${escape(APP_NAME)}</span>
 </div>
 
 <h2 style="font-size:18px;margin:28px 0 4px;">الإبلاغ عن محتوى مخالف</h2>

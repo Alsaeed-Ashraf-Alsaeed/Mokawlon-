@@ -421,8 +421,16 @@ class _SplashPageState extends State<SplashPage>
         offset: Offset(0, 30 + 10 * (1 - t)),
         child: Opacity(
           opacity: t,
+          // The two audiences, named. It read «منصة تجمع العميل بالمقاول»,
+          // which described the app as it launched — a contractor directory.
+          // The board is the lead product now, and the first line a new user
+          // reads should name both halves of what is here.
+          //
+          // Written in logical order — the ampersand is a neutral character,
+          // so the RTL bidi run places it between the two words on screen
+          // exactly as it sits in the source.
           child: const Text(
-            'منصة تجمع العميل بالمقاول',
+            'عقاريون & مقاولون',
             textDirection: TextDirection.rtl,
             textAlign: TextAlign.center,
             style: TextStyle(

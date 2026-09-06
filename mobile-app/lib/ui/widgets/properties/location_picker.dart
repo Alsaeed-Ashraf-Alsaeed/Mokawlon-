@@ -72,11 +72,18 @@ class PropertyLocationPicker extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.pinRequired = false,
   });
 
   final PropertyLocation value;
   final ValueChanged<PropertyLocation> onChanged;
   final bool enabled;
+
+  /// Marks the map and explains why an unset pin will block the step. Said
+  /// before the step refuses, because the pin is the only field whose absence
+  /// is invisible on the listing itself — the ad publishes and simply never
+  /// appears on the map.
+  final bool pinRequired;
 
   @override
   State<PropertyLocationPicker> createState() => _PropertyLocationPickerState();
@@ -252,8 +259,10 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
         if (MapsConfig.configured) ...<Widget>[
           SizedBox(height: 12.h),
           _label(
-            'الموقع على الخريطة',
-            'اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه',
+            widget.pinRequired ? 'الموقع على الخريطة *' : 'الموقع على الخريطة',
+            widget.pinRequired && !widget.value.hasPin
+                ? 'مطلوب — بدون تحديد الموقع لن يظهر إعلانك للباحثين على الخريطة'
+                : 'اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه',
           ),
           SizedBox(height: 8.h),
           PinMap(

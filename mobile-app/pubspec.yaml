@@ -76,9 +76,19 @@ dependencies:
   flutter_cache_manager: ^3.3.1
   firebase_auth: ^4.16.0
   package_info_plus: ^9.0.1
-  flutter_map: ^4.0.0
-  flutter_map_marker_cluster: ^1.1.1
-  latlong2: ^0.8.2
+  # The Mapbox Maps SDK, not `flutter_map`.
+  #
+  # `flutter_map` draws raster tiles, and raster tiles are flat by definition —
+  # there is no pitch, no extruded buildings, no 3D, however the camera is
+  # configured. The website's map is vector and tilted; the app's could not be,
+  # so the two were showing the same listings in two different worlds. This is
+  # the native SDK the site's GL JS is the web sibling of, so both now render
+  # the same style, the same clusters and the same tilt.
+  #
+  # The native artifacts download anonymously — no MAPBOX_DOWNLOADS_TOKEN,
+  # verified against api.mapbox.com/downloads/v2 before this was adopted.
+  mapbox_maps_flutter: ^2.30.0
+  latlong2: ^0.9.1
 
 
 dependency_overrides:
