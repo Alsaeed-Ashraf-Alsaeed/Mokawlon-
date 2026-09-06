@@ -60,6 +60,7 @@ import { TRADES, TOP_TRADES } from "@/lib/generated/services";
 import { MAX_REQUEST_IMAGES, riyadhStamp } from "@/lib/models/askedService";
 import { ImagePicker } from "@/components/ImagePicker";
 import { uploadPublicImage } from "@/lib/uploadImage";
+import { keepDigits } from "@/lib/digits";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -551,7 +552,7 @@ export function QuoteRequestForm({
                 value={subscriber}
                 onChange={(e) => {
                   setError(null);
-                  setSubscriber(e.target.value);
+                  setSubscriber(keepDigits(e.target.value));
                 }}
                 type="tel"
                 inputMode="numeric"
@@ -580,7 +581,7 @@ export function QuoteRequestForm({
               value={code}
               onChange={(e) => {
                 setError(null);
-                setCode(e.target.value);
+                setCode(keepDigits(e.target.value));
               }}
               inputMode="numeric"
               autoComplete="one-time-code"

@@ -1,6 +1,7 @@
 import { describe, it, test, expect } from "vitest";
 import { asBool, asNum, asString, asNonEmptyString, asStringList } from "@/lib/models/parse";
 import { goodFromJson, goodPriceLabel, type GoodModel } from "@/lib/models/good";
+import { keepDigits, toLatinDigits } from "@/lib/digits";
 
 /**
  * These pin the parsers to `json_parsing.dart`. A field the app reads as
@@ -119,5 +120,28 @@ describe("goodPriceLabel", () => {
     expect(goodPriceLabel(g("1.2.3"))).toBe("1.2.3");
     expect(goodPriceLabel(g("0"))).toBe("0");
     expect(goodPriceLabel(g("  "))).toBe("");
+  });
+});
+
+describe("keepDigits", () => {
+  it("accepts Arabic-Indic digits, which \\d silently deleted", () => {
+    // The exact failure reported from the live site: a WhatsApp code typed on
+    // an Arabic-numeral keyboard produced an empty field.
+    expect("٦٥٤٣٢١".replace(/\D/g, "")).toBe(""); // the old behaviour
+    expect(keepDigits("٦٥٤٣٢١")).toBe("654321");
+  });
+
+  it("accepts Persian/Urdu digits too", () => {
+    expect(keepDigits("۰۹۸۷۶۵")).toBe("098765");
+  });
+
+  it("still strips everything that is not a digit", () => {
+    expect(keepDigits("+966 55 902-0008")).toBe("966559020008");
+    expect(keepDigits("١٢ab٣٤")).toBe("1234");
+    expect(keepDigits("")).toBe("");
+  });
+
+  it("leaves non-digit characters alone when only folding", () => {
+    expect(toLatinDigits("الكود ٦٥٤٣٢١")).toBe("الكود 654321");
   });
 });

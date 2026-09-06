@@ -41,6 +41,7 @@ import {
 import { PLACES, placeTagsFor, regionOf } from "@/lib/cities";
 import { ImagePicker } from "@/components/ImagePicker";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { keepDigits } from "@/lib/digits";
 
 type SpecValue = string | number | boolean | string[];
 
@@ -477,7 +478,7 @@ export function PropertyForm({
               disabled={busy}
               maxLength={12}
               placeholder="850000"
-              onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => setPrice(keepDigits(e.target.value))}
             />
             <label className="mt-2 flex items-center gap-2 text-sm">
               <input
@@ -502,7 +503,7 @@ export function PropertyForm({
               disabled={busy}
               maxLength={9}
               placeholder="180"
-              onChange={(e) => setArea(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => setArea(keepDigits(e.target.value))}
             />
           </div>
         </div>

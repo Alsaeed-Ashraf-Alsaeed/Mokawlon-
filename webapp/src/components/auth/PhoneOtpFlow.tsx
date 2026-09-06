@@ -8,6 +8,7 @@ import { composePhone, validatePhone, SAUDI } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import { BusyLabel } from "@/components/Busy";
+import { keepDigits } from "@/lib/digits";
 
 /**
  * The two-step WhatsApp OTP: send a code, then exchange it for a session.
@@ -183,7 +184,7 @@ export function PhoneOtpFlow({
                   autoComplete="tel-national"
                   dir="ltr"
                   value={subscriber}
-                  onChange={(e) => setSubscriber(e.target.value.replace(/\D/g, ""))}
+                  onChange={(e) => setSubscriber(keepDigits(e.target.value))}
                   placeholder="05XXXXXXXX"
                   className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-3 text-lg tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
                 />
@@ -208,7 +209,7 @@ export function PhoneOtpFlow({
                 autoComplete="one-time-code"
                 dir="ltr"
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                onChange={(e) => setCode(keepDigits(e.target.value))}
                 placeholder="------"
                 className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3.5 text-center text-2xl font-bold tracking-[0.4em] tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />

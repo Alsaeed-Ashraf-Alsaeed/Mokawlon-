@@ -16,6 +16,7 @@ import {
   type StageStatus,
 } from "@/lib/models/projectPlan";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { keepDigits } from "@/lib/digits";
 
 /**
  * The staged payment plan, shared by the customer and the approved contractor.
@@ -98,7 +99,7 @@ export function PlanBoard({
   }
 
   async function create() {
-    const value = Number(total.replace(/\D/g, ""));
+    const value = Number(keepDigits(total));
     await write({
       contractorPhone: "",
       contractorName: "",
@@ -136,7 +137,7 @@ export function PlanBoard({
           <span className="mb-1.5 block font-medium">قيمة العقد (اختياري)</span>
           <input
             value={total}
-            onChange={(e) => setTotal(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setTotal(keepDigits(e.target.value))}
             inputMode="numeric"
             dir="ltr"
             placeholder="200000"

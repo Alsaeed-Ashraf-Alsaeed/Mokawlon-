@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { keepDigits } from "@/lib/digits";
 import {
   estimate,
   formatSar,
@@ -62,7 +63,7 @@ export function CostEstimator() {
           inputMode="numeric"
           autoComplete="off"
           value={area}
-          onChange={(e) => setArea(e.target.value.replace(/\D/g, ""))}
+          onChange={(e) => setArea(keepDigits(e.target.value))}
           placeholder="مثال: 200"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "area-error" : undefined}

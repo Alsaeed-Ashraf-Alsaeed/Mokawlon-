@@ -13,6 +13,7 @@ import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
 import { riyadhStamp } from "@/lib/models/askedService";
 import { BusyLabel } from "@/components/Busy";
+import { keepDigits } from "@/lib/digits";
 
 type Kind = "customer" | "contractor";
 
@@ -197,7 +198,7 @@ export function SignupForm() {
           autoComplete="one-time-code"
           dir="ltr"
           value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+          onChange={(e) => setCode(keepDigits(e.target.value))}
           placeholder="------"
           aria-label="كود التحقق"
           className="w-full rounded-xl border border-line bg-surface px-3 py-3.5 text-center text-2xl font-bold tracking-[0.4em] tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
@@ -283,7 +284,7 @@ export function SignupForm() {
           <span className="mb-1.5 block font-medium">رقم السجل التجاري</span>
           <input
             value={serial}
-            onChange={(e) => setSerial(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setSerial(keepDigits(e.target.value))}
             inputMode="numeric"
             dir="ltr"
             maxLength={40}
@@ -337,7 +338,7 @@ export function SignupForm() {
             autoComplete="tel-national"
             dir="ltr"
             value={subscriber}
-            onChange={(e) => setSubscriber(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setSubscriber(keepDigits(e.target.value))}
             placeholder="05XXXXXXXX"
             className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-3 text-lg tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />

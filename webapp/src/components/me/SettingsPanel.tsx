@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { keepDigits } from "@/lib/digits";
 import {
   CHANNELS,
   CHANNEL_DESCRIPTION,
@@ -131,7 +132,7 @@ export function SettingsPanel() {
           <input
             value={bids.validDays}
             onChange={(e) =>
-              saveBids({ ...bids, validDays: Number(e.target.value.replace(/\D/g, "")) || 0 })
+              saveBids({ ...bids, validDays: Number(keepDigits(e.target.value)) || 0 })
             }
             inputMode="numeric"
             dir="ltr"

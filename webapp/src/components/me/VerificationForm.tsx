@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase/client";
 import { ACCEPTED, uploadVerificationDoc } from "@/lib/uploadImage";
 import { VERIFICATION_LABEL, type VerificationStatus } from "@/lib/models/user";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { keepDigits } from "@/lib/digits";
 
 type DocKind = "commercialRegistration" | "freelanceCertificate";
 
@@ -157,7 +158,7 @@ export function VerificationForm({
           <span className="mb-1.5 block font-medium">رقم الوثيقة</span>
           <input
             value={number}
-            onChange={(e) => setNumber(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setNumber(keepDigits(e.target.value))}
             inputMode="numeric"
             dir="ltr"
             maxLength={40}
