@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
+import { useSession } from "@/lib/auth/useSession";
 import type { ComplaintRow } from "@/lib/data/moderation";
 import { riyadhStamp } from "@/lib/models/askedService";
 import {
@@ -67,13 +68,26 @@ function openMs(c: ComplaintRow, now: number): number | null {
   return Math.max(0, now - started.getTime() - paused);
 }
 
-export function ComplaintQueue({
-  initial,
-  me,
-}: {
-  initial: ComplaintRow[];
-  me: string;
-}) {
+export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
+  /**
+   * Who the **browser** is signed in as.
+   *
+   * Not the same thing as `me`, and the difference is the whole reason this
+   * hook is here. `me` comes from the HTTP-only session cookie, read on the
+   * server; this write is authorised by the client SDK's own Firebase Auth
+   * session, held in IndexedDB. `firestore.rules` requires
+   * `resolvedBy == request.auth.uid`, so it is the *client* identity that has
+   * to sign the decision.
+   *
+   * The two are normally the same and can diverge: the cookie lasts fourteen
+   * days and the browser session can be cleared, blocked in a private window,
+   * or restored for a different account. When they diverged, every decision
+   * was refused by the rules and surfaced as "تعذر حفظ القرار" with nothing
+   * to act on — the moderator could see the queue, because that read is
+   * server-side, and could change nothing in it.
+   */
+  const { phone: signedInAs, loading: sessionLoading } = useSession();
+
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +102,15 @@ export function ComplaintQueue({
 
   async function decide(c: ComplaintRow, status: ComplaintStatus) {
     const caseNumber = c.caseNumber;
+
+    // Signed with the client identity, so `resolvedBy == request.auth.uid`
+    // holds by construction rather than by coincidence.
+    if (!signedInAs) {
+      setError(
+        "هذا المتصفح غير مسجل الدخول. سجّل الخروج ثم الدخول مرة أخرى بحساب المشرف حتى تتمكن من حفظ القرار.",
+      );
+      return;
+    }
     const note = (notes[caseNumber] ?? "").trim().slice(0, 1000);
     const action = actions[caseNumber] ?? "none";
 
@@ -114,7 +137,7 @@ export function ComplaintQueue({
       await updateDoc(doc(db, "complaints", caseNumber), {
         status,
         lastAction: action,
-        resolvedBy: me,
+        resolvedBy: signedInAs,
         resolvedAt: riyadhStamp(),
         resolutionNote: note,
       });
@@ -142,6 +165,18 @@ export function ComplaintQueue({
 
   return (
     <>
+      {/* Said before anything is attempted, not after it fails. A moderator
+          who can read the queue but whose browser session is gone would
+          otherwise discover it one refused decision at a time. */}
+      {!sessionLoading && !signedInAs && (
+        <p
+          role="alert"
+          className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium leading-relaxed text-amber-800"
+        >
+          يمكنك عرض الشكاوى لكن لا يمكنك حفظ أي قرار: هذا المتصفح غير مسجل
+          الدخول بحساب المشرف. سجّل الخروج ثم الدخول مرة أخرى.
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-4 text-sm font-medium text-red-600">
           {error}

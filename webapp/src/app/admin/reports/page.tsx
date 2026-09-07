@@ -26,7 +26,7 @@ export default async function ReportsPage() {
 
   return (
     <AdminShell title="البلاغات" truncatedAt={rows.length === QUEUE_LIMIT ? QUEUE_LIMIT : undefined}>
-      <ReportQueue initial={rows} me={phone} />
+      <ReportQueue initial={rows} />
     </AdminShell>
   );
 }

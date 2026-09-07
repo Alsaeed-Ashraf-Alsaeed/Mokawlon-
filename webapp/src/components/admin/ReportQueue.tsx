@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
+import { useSession } from "@/lib/auth/useSession";
 import type { ReportRow } from "@/lib/data/moderation";
 import { riyadhStamp } from "@/lib/models/askedService";
 
@@ -19,19 +20,30 @@ import { riyadhStamp } from "@/lib/models/askedService";
  * A report can be reopened but never deleted: a moderation log that can vanish
  * cannot be audited, and the rules say `allow delete: if false`.
  */
-export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string }) {
+export function ReportQueue({ initial }: { initial: ReportRow[] }) {
+  // The browser's own identity, not the cookie's — see the long note on the
+  // same hook in `ComplaintQueue`. `firestore.rules` checks the decision
+  // against `request.auth.uid`, which is this one.
+  const { phone: signedInAs, loading: sessionLoading } = useSession();
+
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   async function decide(id: string, status: "resolved" | "dismissed") {
+    if (!signedInAs) {
+      setError(
+        "هذا المتصفح غير مسجل الدخول. سجّل الخروج ثم الدخول مرة أخرى بحساب المشرف.",
+      );
+      return;
+    }
     setBusy(id);
     setError(null);
     try {
       await updateDoc(doc(db, "reports", id), {
         status,
-        resolvedBy: me,
+        resolvedBy: signedInAs,
         resolvedAt: riyadhStamp(),
         resolutionNote: (notes[id] ?? "").slice(0, 300),
       });
@@ -49,6 +61,15 @@ export function ReportQueue({ initial, me }: { initial: ReportRow[]; me: string 
 
   return (
     <>
+      {!sessionLoading && !signedInAs && (
+        <p
+          role="alert"
+          className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium leading-relaxed text-amber-800"
+        >
+          يمكنك عرض البلاغات لكن لا يمكنك حفظ أي قرار: هذا المتصفح غير مسجل
+          الدخول بحساب المشرف. سجّل الخروج ثم الدخول مرة أخرى.
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-4 text-sm text-red-600">
           {error}

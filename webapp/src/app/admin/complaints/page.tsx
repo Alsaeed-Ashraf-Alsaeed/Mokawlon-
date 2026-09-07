@@ -43,7 +43,7 @@ export default async function ComplaintsAdminPage() {
         </>
       }
     >
-      <ComplaintQueue initial={rows} me={phone} />
+      <ComplaintQueue initial={rows} />
     </AdminShell>
   );
 }
