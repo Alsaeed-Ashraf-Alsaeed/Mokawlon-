@@ -87,3 +87,8 @@ serviceAccountKey*.json
 # Regenerated before filing; the generator is versioned, the 5 MB PDFs are not.
 saip/*.pdf
 saip/*.html
+
+# REGA evidence pack — regenerate with tools/rega_evidence.mjs before sending.
+rega-evidence/*.png
+rega-evidence/*.pdf
+rega-evidence/*.html
