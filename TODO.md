@@ -26,9 +26,9 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 
 ## 🔴 NOW — today
 
-- [ ] **12.** 👤 Check WhatsApp on **0559020008** for the `MK-2026-000001`
-      message. **Tell me if it did not arrive** — notifications fail silently
-      by design, so this is the one thing I cannot see
+- [x] **12.** 👤 ~~Check WhatsApp on **0559020008**~~ ✅ **CONFIRMED WORKING**
+      — the acknowledgement arrived. The WhatsApp channel carrying the case
+      number, the date and the tracking link is proven end to end
 - [ ] **13.** 👤 Open **mokawlon.com/admin/complaints**, log in, and work case
       `MK-2026-000001`: request a clarification, then close it with the reason
       "اختبار تشغيل". Screenshot every step for the REGA file
