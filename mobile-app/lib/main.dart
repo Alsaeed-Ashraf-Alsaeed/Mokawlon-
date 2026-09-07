@@ -58,6 +58,10 @@ void main() async {
   // configured, which is the state that keeps the map features off.
   if (MapsConfig.configured) {
     MapboxOptions.setAccessToken(MapsConfig.token);
+    // Asks the platform whether its GPU can run the map renderer. Awaited
+    // because `MapsConfig.canRenderMaps` must be truthful by the time the
+    // first screen builds — a push tap can open the map on frame one.
+    await MapsConfig.detectGraphics();
   }
 
   // Firestore reads are the app's main running cost, so lean on the local

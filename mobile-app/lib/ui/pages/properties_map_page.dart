@@ -74,17 +74,10 @@ class _Placed {
   final double dy;
 }
 
-/// One cluster, with the screen position its count badge is drawn at.
-class _Badge {
-  const _Badge(this.count, this.dx, this.dy);
-  final int count;
-  final double dx;
-  final double dy;
-}
-
 class _PropertiesMapPageState extends State<PropertiesMapPage> {
   static const String _sourceId = 'properties';
   static const String _clusterLayer = 'property-clusters';
+  static const String _clusterCountLayer = 'property-cluster-count';
   static const String _pointLayer = 'property-points';
 
   /// More cards than this on screen is unreadable overlap, not information.
@@ -92,6 +85,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
   /// the reader is likely to sit at; the cap is for the pathological case of
   /// many listings at one address.
   static const int _maxCards = 14;
+
+  /// The zoom below which a tilt shows distortion rather than shape.
+  static const double _minTilt = 12;
 
   MapboxMap? _map;
   List<Property> _pins = <Property>[];
@@ -104,11 +100,32 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
   /// what exists. Null until the map reports one.
   CoordinateBounds? _viewport;
 
-  /// The cards to draw this frame, recomputed when the camera settles.
+  /// The cards to draw this frame. *Which* listings are in it is decided when
+  /// the camera settles; *where* each one sits is re-projected on every
+  /// camera change, which is what keeps a card over its own pin mid-pan.
   List<_Placed> _cards = <_Placed>[];
 
-  /// The cluster counts to draw this frame, on the same schedule.
-  List<_Badge> _badges = <_Badge>[];
+  /// The camera the map opens on, built once — see the note at its use.
+  static final CameraViewportState _openingViewport = CameraViewportState(
+    center: Point(
+      coordinates: Position(MapsConfig.defaultLng, MapsConfig.defaultLat),
+    ),
+    zoom: 4.6,
+    pitch: 0,
+  );
+
+  /// Whether the reader has asked for the tilted view.
+  ///
+  /// Off, the pitch follows the zoom — see [_pitchFor] — because a tilt at
+  /// country scale shows nothing but a smeared horizon. On, it is held at
+  /// [MapsConfig.pitch3d] at every zoom, because a reader who pressed "3D"
+  /// has said what they want more clearly than the heuristic can guess.
+  bool _tilted = false;
+
+  /// Holds [_reproject] to one in-flight platform call, so the channel sets
+  /// the update rate instead of the finger.
+  bool _projecting = false;
+  bool _projectAgain = false;
 
   /// The zoom at which the whole Kingdom is in frame — the widest the camera
   /// is allowed to go. Measured once the map can measure it.
@@ -253,15 +270,36 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
       ),
     );
 
-    // No SymbolLayer for the count.
+    // The count, drawn natively over that circle.
     //
-    // One was tried and drew nothing: a symbol layer needs glyphs, and on
-    // Mapbox Standard neither the classic 'DIN Offc Pro Medium' stack nor the
-    // style's inherited default produced a visible number over the circle.
-    // The count is a Flutter badge instead — the same mechanism the cards
-    // already use, with no dependency on which fonts a style ships. The native
-    // circle below stays: it is the tap target, and it keeps the badge
-    // anchored to the ground when the camera is tilted.
+    // This was a Flutter badge for one revision, because a first attempt at a
+    // symbol layer drew nothing. That attempt named 'DIN Offc Pro Medium' —
+    // the *classic* styles' font, absent from Standard's glyph set — and a
+    // symbol layer whose font does not resolve renders no text at all. The
+    // stack below is the style spec's own default, which Mapbox's glyph
+    // endpoint serves for every style.
+    //
+    // Native matters beyond tidiness. A Flutter badge is placed in screen
+    // pixels, so it is only correct at the instant it was measured: during a
+    // pan it slid away from the circle it belonged to and snapped back when
+    // the camera settled. Text in the style is drawn by the renderer from the
+    // geometry, in the same frame as that circle, and cannot drift.
+    await map.style.addLayer(
+      SymbolLayer(
+        id: _clusterCountLayer,
+        sourceId: _sourceId,
+        slot: 'top',
+        filter: <Object>['has', 'point_count'],
+        textFieldExpression: <Object>['get', 'point_count_abbreviated'],
+        textFont: <String>['Open Sans Regular', 'Arial Unicode MS Regular'],
+        textSize: 13,
+        textColor: Colors.white.toARGB32(),
+        // The circle beneath is already the reason this point is drawn; the
+        // count must never be dropped for colliding with a label under it.
+        textAllowOverlap: true,
+        textIgnorePlacement: true,
+      ),
+    );
 
     // The unclustered dot. The Flutter card is drawn on top of it; the dot is
     // what anchors the card to the ground when the map is tilted, and what
@@ -283,8 +321,18 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     );
 
     _styleReady = true;
+
+    // Push the data again now that the gate is open.
+    //
+    // The source above was created with whatever `_geojson` held at that
+    // instant, and `_load` runs concurrently: if it finished *during* this
+    // method — after `addSource`, before `_styleReady` — then its own
+    // `_pushSource` was turned away by the flag and the source kept the empty
+    // collection it was born with. The map then drew nothing at all while the
+    // sheet cheerfully listed nine listings, which is exactly the shape of
+    // that bug. Re-pushing is idempotent and costs one style call.
+    await _pushSource();
     await _openOnKingdom();
-    await _placeCards();
   }
 
   Future<void> _onMapCreated(MapboxMap map) async {
@@ -361,28 +409,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     _showSheet(items, fit: items);
   }
 
-  /// Grows with the count, so a big cluster reads as big before the number is
-  /// legible. Mirrors the native circle's `step` expression underneath it.
-  static double _badgeSize(int count) {
-    if (count >= 25) return 54;
-    if (count >= 10) return 44;
-    return 36;
-  }
-
-  /// A GeoJSON feature's point, or null if it is not one.
-  static Point? _pointOf(Map<Object?, Object?> feature) {
-    final Object? geom = feature['geometry'];
-    if (geom is! Map) return null;
-    final Object? coords = geom['coordinates'];
-    if (coords is! List || coords.length < 2) return null;
-    final Object? lng = coords[0];
-    final Object? lat = coords[1];
-    if (lng is! num || lat is! num) return null;
-    return Point(
-      coordinates: Position(lng.toDouble(), lat.toDouble()),
-    );
-  }
-
   /// The listing a GeoJSON feature stands for, by the id in its properties.
   Property? _propertyOf(Map<Object?, Object?> feature) {
     final Object? props = feature['properties'];
@@ -405,11 +431,75 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
   /// Tilt is information about *buildings*, so it arrives with them — flat
   /// until the camera is close enough for height to mean anything, full 3D by
   /// the time a street is legible.
-  static double _pitchFor(double zoom) {
+  double _pitchFor(double zoom) {
+    if (_tilted) return MapsConfig.pitch3d;
     const double flatBelow = 9, fullAt = 14;
     if (zoom <= flatBelow) return 0;
     if (zoom >= fullAt) return MapsConfig.pitch3d;
     return MapsConfig.pitch3d * (zoom - flatBelow) / (fullAt - flatBelow);
+  }
+
+  /// The largest knot of listings that sit within about a city of each other.
+  ///
+  /// Used by [_toggleTilt] to answer "where should 3D take me". Fitting *all*
+  /// listings instead is what produced the view from orbit: the seed data
+  /// spans Riyadh, Jeddah and Dammam, so the only camera containing every pin
+  /// is one that contains the Kingdom, and tilting that is a picture of the
+  /// horizon. One city, filled, is what the reader wanted from the button.
+  ///
+  /// A quarter-degree bucket is roughly 25 km — close enough that two listings
+  /// in it are in the same city, coarse enough that a city is not split across
+  /// four cells. Cheap: one pass over at most `PIN_LIMIT` items, no queries.
+  List<Property> _densestGroup() {
+    final Map<String, List<Property>> cells = <String, List<Property>>{};
+    for (final Property p in _shown) {
+      final String key =
+          '${(p.lat! * 4).floor()}:${(p.lng! * 4).floor()}';
+      (cells[key] ??= <Property>[]).add(p);
+    }
+    List<Property> best = const <Property>[];
+    for (final List<Property> group in cells.values) {
+      if (group.length > best.length) best = group;
+    }
+    return best;
+  }
+
+  /// Flips between the flat and the tilted view.
+  ///
+  /// Turning it on from a country-wide zoom also moves in: pitch alone at that
+  /// scale produces a horizon and no readable ground, so the button would
+  /// appear to do nothing. [_minTilt] is the zoom at which a tilt starts to
+  /// show building shape rather than just distortion.
+  Future<void> _toggleTilt() async {
+    final MapboxMap? map = _map;
+    if (map == null) return;
+    setState(() => _tilted = !_tilted);
+    final CameraState cam = await map.getCameraState();
+
+    // Turning 3D on from a country-wide view has to move as well as tilt, and
+    // *where* it moves matters: the centre of a Kingdom-wide camera is empty
+    // desert, so tilting in place landed the reader at zoom 12 over Dwarah
+    // looking at nothing, with the sheet reading «0». Going to the listings
+    // instead is the only destination that makes the button worth pressing.
+    if (_tilted && cam.zoom < _minTilt) {
+      final List<Property> here = _densestGroup();
+      if (here.isNotEmpty) {
+        await _fitTo(map, here, maxZoom: 16, minZoom: _minTilt);
+        return;
+      }
+    }
+
+    await map.flyTo(
+      // `center` is passed explicitly even though it does not change. A
+      // `CameraOptions` with a null center animates nothing at all — the
+      // button flipped its label and the camera sat exactly where it was.
+      CameraOptions(
+        center: cam.center,
+        zoom: cam.zoom,
+        pitch: _pitchFor(cam.zoom),
+      ),
+      MapAnimationOptions(duration: 700),
+    );
   }
 
   /// The Kingdom, corner to corner. Every pin is inside it — `firestore.rules`
@@ -459,6 +549,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     MapboxMap map,
     List<Property> items, {
     required double maxZoom,
+    double? minZoom,
   }) async {
     if (items.isEmpty) return;
     if (items.length == 1) {
@@ -498,7 +589,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     // an uncapped fit did with the seed data spread across three cities.
     double z = fitted.zoom ?? maxZoom;
     if (z > maxZoom) z = maxZoom;
-    final double? floor = _kingdomZoom;
+    final double? floor = minZoom ?? _kingdomZoom;
     if (floor != null && z < floor) z = floor;
     await map.flyTo(
       CameraOptions(
@@ -510,9 +601,56 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     );
   }
 
-  /// Recomputes the card positions. Called when the camera settles, never per
-  /// frame: this is a platform round trip, and sixty of them a second while a
-  /// finger is down is how a map stops being a map.
+  /// Re-projects the cards already on screen against the current camera.
+  ///
+  /// Runs on every camera change, and is the reason a card stays over its own
+  /// pin through a pan instead of sliding off and snapping back when the
+  /// gesture ends. It is only the projection — one batched
+  /// `pixelsForCoordinates` for at most [_maxCards] points — never the render
+  /// queries in [_placeCards], which are the expensive half and cannot change
+  /// answer until the camera settles.
+  ///
+  /// One call in flight at a time: a second request while one is pending is
+  /// remembered rather than queued, so a fling coalesces into as many updates
+  /// as the channel can actually deliver instead of a backlog behind the
+  /// finger.
+  Future<void> _reproject() async {
+    final MapboxMap? map = _map;
+    if (map == null || !_styleReady || _cards.isEmpty) return;
+    if (_projecting) {
+      _projectAgain = true;
+      return;
+    }
+    _projecting = true;
+    try {
+      final List<Property> shown = <Property>[
+        for (final _Placed c in _cards) c.property,
+      ];
+      final List<ScreenCoordinate?> at =
+          await map.pixelsForCoordinates(<Point>[
+        for (final Property p in shown)
+          Point(coordinates: Position(p.lng!, p.lat!)),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _cards = <_Placed>[
+          for (int i = 0; i < shown.length && i < at.length; i++)
+            if (at[i] != null)
+              _Placed(shown[i], at[i]!.x.toDouble(), at[i]!.y.toDouble()),
+        ];
+      });
+    } finally {
+      _projecting = false;
+      if (_projectAgain) {
+        _projectAgain = false;
+        unawaited(_reproject());
+      }
+    }
+  }
+
+  /// Recomputes *which* listings get a card, and the viewport the sheet
+  /// reports. Called when the camera settles: the render queries behind it are
+  /// the expensive half, and their answer cannot change while it is moving.
   Future<void> _placeCards() async {
     final MapboxMap? map = _map;
     if (map == null || !_styleReady) return;
@@ -543,17 +681,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
       RenderedQueryOptions(layerIds: <String>[_pointLayer], filter: null),
     );
 
-    final List<QueriedRenderedFeature?> grouped =
-        await map.queryRenderedFeatures(
-      RenderedQueryGeometry.fromScreenBox(
-        ScreenBox(
-          min: ScreenCoordinate(x: 0, y: 0),
-          max: ScreenCoordinate(x: screen.width, y: screen.height),
-        ),
-      ),
-      RenderedQueryOptions(layerIds: <String>[_clusterLayer], filter: null),
-    );
-
     final List<Property> visible = <Property>[];
     final Set<String> seen = <String>{};
     for (final QueriedRenderedFeature? f in loose) {
@@ -564,33 +691,12 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
       if (visible.length >= _maxCards) break;
     }
 
-    final List<int> counts = <int>[];
-    final List<Point> clusterAt = <Point>[];
-    final Set<Object> seenClusters = <Object>{};
-    for (final QueriedRenderedFeature? f in grouped) {
-      if (f == null) continue;
-      final Map<Object?, Object?> feature = f.queriedFeature.feature;
-      final Object? props = feature['properties'];
-      if (props is! Map) continue;
-      final Object? id = props['cluster_id'];
-      // The same cluster comes back once per rendered tile it touches.
-      if (id == null || !seenClusters.add(id)) continue;
-      final Object? n = props['point_count'];
-      final Point? at = _pointOf(feature);
-      if (n is! num || at == null) continue;
-      counts.add(n.toInt());
-      clusterAt.add(at);
-    }
-
-    // One platform round trip for both sets: cards first, then clusters.
-    final List<Point> all = <Point>[
-      for (final Property p in visible)
-        Point(coordinates: Position(p.lng!, p.lat!)),
-      ...clusterAt,
-    ];
-    final List<ScreenCoordinate?> at = all.isEmpty
+    final List<ScreenCoordinate?> at = visible.isEmpty
         ? const <ScreenCoordinate?>[]
-        : await map.pixelsForCoordinates(all);
+        : await map.pixelsForCoordinates(<Point>[
+            for (final Property p in visible)
+              Point(coordinates: Position(p.lng!, p.lat!)),
+          ]);
 
     if (!mounted) return;
     setState(() {
@@ -599,15 +705,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
         for (int i = 0; i < visible.length && i < at.length; i++)
           if (at[i] != null)
             _Placed(visible[i], at[i]!.x.toDouble(), at[i]!.y.toDouble()),
-      ];
-      _badges = <_Badge>[
-        for (int i = 0; i < counts.length; i++)
-          if (visible.length + i < at.length && at[visible.length + i] != null)
-            _Badge(
-              counts[i],
-              at[visible.length + i]!.x.toDouble(),
-              at[visible.length + i]!.y.toDouble(),
-            ),
       ];
     });
   }
@@ -689,12 +786,19 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     final List<Property> shown = _shown;
     final List<Property> inView = _inView;
 
-    final Widget body = !MapsConfig.configured
+    final Widget body = !MapsConfig.canRenderMaps
           ? Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 32.w),
                 child: Text(
-                  'الخريطة غير متاحة في هذه النسخة',
+                  // Two different absences, and the reader can act on only
+                  // one of them. A missing token is our problem; an old GPU
+                  // is theirs to know about, and telling them the app is at
+                  // fault would send them to support over a device limit.
+                  MapsConfig.configured
+                      ? 'جهازك لا يدعم عرض الخريطة، ويمكنك تصفح الإعلانات '
+                          'من القائمة'
+                      : 'الخريطة غير متاحة في هذه النسخة',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
                 ),
@@ -710,61 +814,33 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
                   // Idle, not "camera changed": the cards only matter once the
                   // camera settles, and recomputing mid-gesture would put a
                   // platform round trip in the middle of every pan.
+                  // Two schedules, deliberately. Every camera change
+                  // re-projects the cards already on screen, which is what
+                  // holds each one over its own pin through a pan. Only when
+                  // the camera settles is it worth asking the renderer which
+                  // listings are unclustered now.
+                  onCameraChangeListener: (CameraChangedEventData _) =>
+                      _reproject(),
                   onMapIdleListener: (MapIdleEventData _) => _placeCards(),
-                  viewport: CameraViewportState(
-                    center: Point(
-                      coordinates: Position(
-                        MapsConfig.defaultLng,
-                        MapsConfig.defaultLat,
-                      ),
-                    ),
-                    zoom: 4.6,
-                    pitch: 0,
-                  ),
+                  // [_openingViewport], not a fresh instance.
+                  //
+                  // `MapWidget` re-applies `viewport` whenever it is not
+                  // `==` the previous build's, and `CameraViewportState` does
+                  // not override `==` — so a literal constructed here is a new
+                  // object every build and the camera is snapped back to it on
+                  // every `setState`. With `_reproject` calling `setState` on
+                  // each camera change, that is every frame of every gesture:
+                  // the 3D button, the fit button and the cluster sheet's
+                  // «تكبير» all appeared dead, because the camera was pulled
+                  // home before the animation could show. One instance held in
+                  // a field is `==` itself, so the opening camera is applied
+                  // once and imperative moves survive.
+                  viewport: _openingViewport,
                 ),
 
                 // The cards. `IgnorePointer` is deliberately absent — each is
                 // its own tap target, which is what lets a reader open the
                 // listing they can already see rather than aiming at the dot.
-                // The clusters, drawn whole rather than as a number over the
-                // native circle. A bare count sat on top of whatever the
-                // Standard style had already put there — over Riyadh that is
-                // the city label, and the two were illegible together. An
-                // opaque disc covers the ground it stands on. The native
-                // circle underneath is still the tap target, and still what
-                // keeps this anchored when the camera is tilted.
-                for (final _Badge b in _badges)
-                  Positioned(
-                    left: b.dx - _badgeSize(b.count) / 2,
-                    top: b.dy - _badgeSize(b.count) / 2,
-                    child: IgnorePointer(
-                      child: Container(
-                        width: _badgeSize(b.count),
-                        height: _badgeSize(b.count),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: AppTheme.accent,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 3),
-                          boxShadow: const <BoxShadow>[
-                            BoxShadow(
-                                color: Colors.black26,
-                                blurRadius: 8,
-                                offset: Offset(0, 2)),
-                          ],
-                        ),
-                        child: Text(
-                          '${b.count}',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: b.count > 99 ? 12 : 14,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
                 for (final _Placed c in _cards)
                   Positioned(
                     left: c.dx - 93,
@@ -814,6 +890,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
                             'إظهار كل الإعلانات',
                             () => unawaited(_fitAll()),
                           ),
+                          SizedBox(width: 6.w),
+                          _tiltButton(),
                         ],
                       ),
                     ],
@@ -1074,6 +1152,45 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
           prefixIcon: Icon(Icons.search, size: 18.r, color: AppTheme.textFaint),
           contentPadding:
               EdgeInsets.symmetric(horizontal: 12.w, vertical: 11.h),
+        ),
+      ),
+    );
+  }
+
+  /// The tilt switch.
+  ///
+  /// Labelled rather than iconographic: there is no glyph that reads as
+  /// "tilt the camera", and «3D»/«2D» are understood in Arabic unchanged. It
+  /// shows the state you would move *to*, the way a play/pause button does.
+  Widget _tiltButton() {
+    return Tooltip(
+      message: _tilted ? 'العرض المسطح' : 'العرض ثلاثي الأبعاد',
+      child: InkWell(
+        onTap: () => unawaited(_toggleTilt()),
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 42.h,
+          height: 42.h,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _tilted ? AppTheme.accent : Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: _tilted ? AppTheme.accent : AppTheme.border,
+            ),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(
+                  color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
+            ],
+          ),
+          child: Text(
+            _tilted ? '2D' : '3D',
+            style: TextStyle(
+              fontSize: 12.r,
+              fontWeight: FontWeight.bold,
+              color: _tilted ? Colors.white : AppTheme.accent,
+            ),
+          ),
         ),
       ),
     );

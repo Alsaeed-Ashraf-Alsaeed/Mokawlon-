@@ -1,5 +1,31 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="com.mokawlon78.real_state">
+
+    <!--
+      The Mapbox Maps SDK (`com.mapbox.maps:android-core-ndk27`) declares
+
+          <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+
+      and the manifest merger pulls it up into this app. Play treats a required
+      `uses-feature` as a hard device filter, so the moment the SDK was added
+      every device that does not report OpenGL ES 3.0 disappeared from the
+      store listing — for an app whose map is one screen out of a dozen.
+
+      Mokawlon is a marketplace, not a map. Someone on a phone too old for ES 3
+      should still be able to browse listings, search, chat and publish; they
+      just should not be offered the map. So the requirement is relaxed to
+      `false` here, and `MapsConfig.canRenderMaps` decides at runtime whether a
+      map is built at all.
+
+      Both halves are load-bearing. This override alone would re-admit those
+      devices and then crash them the first time a MapWidget was constructed.
+    -->
+    <uses-feature
+        android:glEsVersion="0x00030000"
+        android:required="false"
+        tools:replace="android:required" />
+
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!--

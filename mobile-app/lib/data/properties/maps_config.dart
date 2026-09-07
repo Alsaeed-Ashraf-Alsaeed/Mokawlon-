@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
 /// Mapbox configuration for قسم العقارات.
 ///
 /// ## Why the native SDK now
@@ -61,6 +65,50 @@ class MapsConfig {
 
   static bool get configured => token.isNotEmpty;
 
+  // ------------------------------------------------------- device capability
+
+  /// Must match `MainActivity.DEVICE_CHANNEL`.
+  static const MethodChannel _device = MethodChannel('mokawlon/device');
+
+  /// Whether this device's GPU can run the Maps SDK's renderer.
+  ///
+  /// Starts optimistic and is corrected by [detectGraphics] before the first
+  /// frame. Optimistic is the right default: the check can only fail if our
+  /// own channel is broken, and the overwhelming majority of devices do
+  /// support ES 3.
+  static bool _gpuOk = true;
+
+  /// Whether a map may be built at all.
+  ///
+  /// Two independent reasons it might not be: no token, or a GPU too old for
+  /// the renderer. Every widget that constructs a `MapWidget` checks this.
+  ///
+  /// Deliberately *not* what gates the address search — see [placesConfigured].
+  /// Search is an HTTPS call and works on any device; conflating the two would
+  /// take the search box away from people who can still use it.
+  static bool get canRenderMaps => configured && _gpuOk;
+
+  /// Asks the platform what it can render. Call once, before `runApp`.
+  ///
+  /// The Maps SDK requires OpenGL ES 3.0 and says so with a required
+  /// `uses-feature`, which Play turns into a device filter. `AndroidManifest`
+  /// overrides that to `required="false"` so the store keeps listing the app
+  /// for older hardware; this is the other half of that bargain — the thing
+  /// that stops such a device building a map and crashing on it.
+  ///
+  /// iOS needs no equivalent: the SDK renders with Metal, and every device
+  /// that can run this app's deployment target has it.
+  static Future<void> detectGraphics() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final int? version = await _device.invokeMethod<int>('glEsVersion');
+      // 0x00030000 is ES 3.0 in Android's packed encoding.
+      if (version != null && version > 0) _gpuOk = version >= 0x00030000;
+    } catch (_) {
+      // Fail open, for the reason given on [_gpuOk].
+    }
+  }
+
   /// The vector style both apps draw. Mapbox Standard: the same style id the
   /// website sets, which is what makes the two maps recognisably one product.
   static const String styleUri = 'mapbox://styles/mapbox/standard';
@@ -76,8 +124,12 @@ class MapsConfig {
   /// style has no more detail to give and the camera is just magnifying.
   static const double minZoom = 3.5, maxZoom = 18;
 
-  /// Retained under its old name so the call sites that gate the search box do
-  /// not have to change meaning: "is there an address search on this screen".
+  /// "Is there an address search on this screen".
+  ///
+  /// Token only, and deliberately not [canRenderMaps]: the Search Box API is
+  /// an HTTPS call that any device can make. A phone whose GPU cannot draw the
+  /// map can still type an address and have the pin filled in from it, which
+  /// is the whole location step for that user.
   static bool get placesConfigured => configured;
 
   /// The Kingdom's bounding box — mirrored in `firestore.rules`, which

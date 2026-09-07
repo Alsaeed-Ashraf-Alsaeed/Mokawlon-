@@ -1,16 +1,79 @@
 package com.mokawlon78.real_state
 
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import com.mapbox.common.TelemetryUtils
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createDefaultNotificationChannel()
+        disableMapboxTelemetry()
+    }
+
+    /**
+     * Turns off the Maps SDK's event collection, which is on by default.
+     *
+     * `MapboxCommon`'s privacy manifest declares that the SDK collects precise
+     * location, coarse location, a user id and product interaction. None of
+     * that is true of this app otherwise: it asks for no location permission
+     * at all, the Podfile drops `AdIdSupport` from Analytics so the ad
+     * identifier is absent from the binary, `PrivacyInfo.xcprivacy` sets
+     * `NSPrivacyTracking` to false, and the App Store privacy answers say the
+     * same. Adding the map re-introduced collection underneath all of those
+     * declarations, where nobody would look for it.
+     *
+     * So the SDK is opted out rather than the declarations widened. Turning it
+     * off costs this app nothing — the telemetry is Mapbox's analytics, not a
+     * thing any screen here reads — and keeps the three statements above true
+     * at the binary level, which is where a reviewer checks them.
+     *
+     * `AppDelegate.swift` does the same on iOS through `MGLMapboxMetricsEnabled`.
+     * Called before any map exists: the first `MapWidget` is several screens in,
+     * and the SDK reads this state when its events service starts.
+     */
+    private fun disableMapboxTelemetry() {
+        try {
+            TelemetryUtils.setEventsCollectionState(false) {}
+        } catch (_: Throwable) {
+            // Never let an analytics opt-out be the thing that stops the app
+            // launching. If the SDK moved this API the map still works; the
+            // privacy note above is then stale and wants re-checking.
+        }
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "glEsVersion" -> result.success(glEsVersion())
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /**
+     * The OpenGL ES version this device reports, as the packed integer Android
+     * uses: 0x00030000 is ES 3.0, 0x00020000 is ES 2.0.
+     *
+     * The Mapbox Maps SDK needs ES 3.0 and declares it as a required
+     * `uses-feature`. AndroidManifest.xml overrides that to `required="false"`
+     * so Play keeps listing the app for older hardware — see the comment there
+     * — which makes this the check that stops such a device from ever building
+     * a MapWidget. Read once at startup by `MapsConfig.detectGraphics`.
+     */
+    private fun glEsVersion(): Int {
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        return manager?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
     }
 
     /**
@@ -51,5 +114,8 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val DEFAULT_CHANNEL_ID = "mokawlon_default"
+
+        /** Must match `MapsConfig._deviceChannel`. */
+        const val DEVICE_CHANNEL = "mokawlon/device"
     }
 }

@@ -256,7 +256,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           _searchBox(),
           if (_suggestions.isNotEmpty) _suggestionsList(),
         ],
-        if (MapsConfig.configured) ...<Widget>[
+        if (MapsConfig.canRenderMaps) ...<Widget>[
           SizedBox(height: 12.h),
           _label(
             widget.pinRequired ? 'الموقع على الخريطة *' : 'الموقع على الخريطة',

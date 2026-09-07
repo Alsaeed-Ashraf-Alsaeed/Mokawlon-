@@ -8,9 +8,44 @@ import UserNotifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    disableMapboxTelemetry()
     observeForegroundToClearBadge()
     registerForRemoteNotificationsEarly(application)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  // MARK: - Map telemetry
+
+  /// Turns off the Maps SDK's event collection, which is on by default.
+  ///
+  /// `MapboxMaps` and `MapboxCommon` ship privacy manifests declaring that they
+  /// collect precise location, coarse location, a user id and product
+  /// interaction. None of that is true of this app otherwise: it requests no
+  /// location permission at all — there is no `NSLocationWhenInUseUsageDescription`
+  /// in Info.plist and nothing in `lib/` asks for a position — the Podfile
+  /// deliberately drops `AdIdSupport` from Analytics so the advertising
+  /// identifier is absent from the binary, `PrivacyInfo.xcprivacy` sets
+  /// `NSPrivacyTracking` to false, and the App Store privacy answers agree.
+  /// Adding the map re-introduced collection underneath all of those
+  /// declarations, where nobody reviewing them would think to look.
+  ///
+  /// So the SDK is opted out rather than the declarations widened. The
+  /// telemetry is Mapbox's own analytics — no screen in this app reads it — so
+  /// turning it off costs nothing and keeps those statements true at the
+  /// binary level, which is where App Review checks them.
+  ///
+  /// `MainActivity.kt` does the same on Android via
+  /// `TelemetryUtils.setEventsCollectionState`.
+  ///
+  /// Written straight to `UserDefaults` rather than through an SDK call on
+  /// purpose: `EventsManager` reads this key, and it is the only opt-out the
+  /// iOS SDK exposes. It registers `true` as a *default* and observes the key
+  /// with `.initial`, so an explicit value set here survives that registration
+  /// and is delivered the moment the events service starts. Setting it before
+  /// `super.application` runs means it is in place well before the first
+  /// `MapWidget`, which is several screens into the app.
+  private func disableMapboxTelemetry() {
+    UserDefaults.standard.set(false, forKey: "MGLMapboxMetricsEnabled")
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {

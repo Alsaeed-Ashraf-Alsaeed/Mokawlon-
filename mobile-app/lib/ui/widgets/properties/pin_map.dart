@@ -44,6 +44,13 @@ class PinMap extends StatefulWidget {
 }
 
 class _PinMapState extends State<PinMap> {
+  /// The camera this map opens on — see the note at its use.
+  late final CameraViewportState _opening = CameraViewportState(
+    center: _center,
+    zoom: _hasPin ? 15 : 4.6,
+    pitch: 0,
+  );
+
   MapboxMap? _map;
   PointAnnotationManager? _pins;
   PointAnnotation? _pin;
@@ -191,10 +198,16 @@ class _PinMapState extends State<PinMap> {
 
   @override
   Widget build(BuildContext context) {
-    // Without a token there is no map to draw. The step still works — the city
-    // picker, the district field and the paste-a-link flow carry it — so this
-    // is an absence, not an error state.
-    if (!MapsConfig.configured) return const SizedBox.shrink();
+    // Two reasons there may be no map: no token, or a GPU too old for the
+    // Maps SDK's renderer. Either way the step still works — the city picker,
+    // the district field, the address search and the paste-a-link flow carry
+    // it — so this is an absence, not an error state.
+    //
+    // On the GPU case this is not cosmetic: the manifest deliberately relaxes
+    // the SDK's required `uses-feature` so Play keeps listing the app for
+    // those devices, which makes this check the thing that stops one of them
+    // constructing a MapWidget and crashing.
+    if (!MapsConfig.canRenderMaps) return const SizedBox.shrink();
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(14.r),
@@ -207,11 +220,15 @@ class _PinMapState extends State<PinMap> {
               styleUri: MapsConfig.styleUri,
               onMapCreated: _onMapCreated,
               onStyleLoadedListener: _onStyleLoaded,
-              viewport: CameraViewportState(
-                center: _center,
-                zoom: _hasPin ? 15 : 4.6,
-                pitch: 0,
-              ),
+              // Built once in [initState], never in `build`.
+              //
+              // `MapWidget` re-applies `viewport` whenever it is not `==` the
+              // previous build's, and `CameraViewportState` does not override
+              // `==`. A literal here would therefore be a new object on every
+              // rebuild, snapping the camera back to the opening view each
+              // time the author typed in the field above — and undoing the
+              // `flyTo` in [_syncPin] the moment it landed.
+              viewport: _opening,
             ),
             Positioned(
               bottom: 8.h,

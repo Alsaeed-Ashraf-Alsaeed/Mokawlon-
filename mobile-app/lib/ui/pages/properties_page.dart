@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/property_model.dart';
+import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
@@ -160,6 +161,10 @@ class _PropertiesPageState extends State<PropertiesPage> {
   /// detail view of the board — it is the other half of it. Two labelled
   /// segments, list first.
   Widget _viewSwitch() {
+    // A device whose GPU cannot run the map renderer gets no switch at all,
+    // rather than a switch with a dead half. The board is then simply the
+    // board, which is what it was before the map existed.
+    if (!MapsConfig.canRenderMaps) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 2.h),
       child: Row(
