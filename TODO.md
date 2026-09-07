@@ -143,7 +143,10 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
       moderator could only work the register from a browser. Now first in the
       hub, with open/closed halves, the action picker, and closed cases shown
       as records
-- [ ] **44.** 🤖 Build the app release with the complaints screen
+- [x] **44.** 🤖 ~~Build the app release~~ ✅ **build 30** (1.2.6+30) —
+      `mobile-app/build/app/outputs/bundle/release/app-release.aab`, 96 MB,
+      signed. Carries the complaints register, the moderators' queue, the new
+      terms and the second admin number
 - [ ] **45.** 👤 Submit to Google Play and the App Store
 
 ---
@@ -249,7 +252,7 @@ order; wrong order breaks the live app.
 
 | | Tasks |
 |---|---|
-| ✅ Done | 25 |
+| ✅ Done | 26 |
 | 🔴 Now | 5 |
 | 🟡 Phase 2 | 26 |
 | 🔵 Phase 3 | 25 |
