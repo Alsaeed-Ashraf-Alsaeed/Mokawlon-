@@ -23,35 +23,61 @@ technical route failed with a flat 403 and no "request access" link.
 
 Neither door is open yet, which is exactly consistent with the 403s.
 
-## Which door is yours — check this first
+## Your route: CNTXT — confirmed
 
-Open **console.cloud.google.com/billing** → your billing account → **Payment
-settings**, and look at the billing **address country**.
-
-### If the address is in Saudi Arabia → CNTXT
-
-CNTXT is Google Cloud's **exclusive reseller in the Kingdom**. Sign up at:
+The billing address is in Saudi Arabia, so the KSA rule applies and there is
+only one door. CNTXT is Google Cloud's **exclusive reseller in the Kingdom**;
+Dammam is not sold to KSA-billed customers any other way.
 
 **https://cloud.cntxt.com**
 
-Tell them:
-- You run a Saudi real-estate platform applying for a REGA platform licence
-- المادة الثامنة/١١ of اللائحة التنظيمية للتسويق والإعلانات العقارية requires
-  the platform's servers to be hosted inside the Kingdom
-- You need **Cloud Storage, Cloud Run and Cloud Functions** in `me-central2`
-  (Firestore already works)
-- Existing project `mokawlon-2c4da` — you want to move its billing to them,
-  **not** rebuild it
-- Ask their expected timeline, because you have a licensing deadline
+### What to have ready
 
-### If the address is outside Saudi Arabia → Invoiced Billing
+- **السجل التجاري** of the establishment
+- **الرقم الضريبي (VAT)**, if registered
+- Billing contact and a Saudi billing address
+- The project id: **`mokawlon-2c4da`**
+- Your current billing account: **`01BDE3-9CF393-34D066`**
 
-Stay with Google directly and apply for **Invoiced Billing** (monthly invoice
-instead of a card): console.cloud.google.com/billing → your account →
-**Payment settings** → *Change how you pay* / apply for monthly invoicing.
-Approval usually needs a business entity and a credit check.
+### What to ask them for, in one message
 
-Once you are on Invoiced Billing, Dammam opens without a reseller.
+> السلام عليكم،
+>
+> نشغّل منصة «مقاولون»، منصة سعودية للإعلانات العقارية وخدمات المقاولات، وهي
+> بصدد استكمال متطلبات ترخيص المنصات لدى الهيئة العامة للعقار.
+>
+> تنص المادة الثامنة من اللائحة التنظيمية للتسويق والإعلانات العقارية على أن
+> يكون مقر استضافة خادم المنصة داخل المملكة، ولذلك نحتاج إلى تشغيل خدماتنا في
+> منطقة الدمام (me-central2).
+>
+> لدينا مشروع قائم على Google Cloud هو `mokawlon-2c4da`، ونرغب في **نقل الفوترة
+> إليكم** مع الإبقاء على المشروع نفسه دون إعادة إنشائه.
+>
+> الخدمات المطلوبة في me-central2:
+>   • Cloud Storage
+>   • Cloud Run
+>   • Cloud Functions (2nd gen)
+>   • Firestore — وهي تعمل لدينا بالفعل في المنطقة
+>
+> نرجو إفادتنا بالخطوات والمدة المتوقعة للتفعيل، حيث إن الطلب مرتبط بمتطلب
+> نظامي له مهلة محددة.
+>
+> وتفضلوا بقبول وافر التقدير،
+> [الاسم] — [المؤسسة] — [رقم السجل التجاري]
+
+### The one thing to insist on
+
+**Keep the existing project.** Ask them to move billing for `mokawlon-2c4da`
+to a CNTXT billing account — not to create a fresh project. The reason is in
+the next section, and it is not negotiable: a new project would break every
+identity in the database.
+
+### Expect this to take time
+
+This is a commercial onboarding — a reseller account, a credit check, a billing
+migration — not a switch someone flips. Days to weeks is normal. Which is
+exactly why the REGA question at the bottom of this file matters more than the
+signup does.
 
 ## You do NOT need a new Firebase project
 

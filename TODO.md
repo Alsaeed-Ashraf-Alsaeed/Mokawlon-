@@ -36,7 +36,12 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
       request needed, no CNTXT, no waiting. Phase 3 is **not blocked** —
       the database `mokawlon-ksa` now exists in `me-central2`
 - [ ] **15.** 👤 Start the **معروف (Maroof)** registration — REGA point 7
-- [ ] **15b.** 👤 🚨 **Send the Dammam access request** — the letter is written
+- [ ] **15b.** 👤 🚨 **Sign up with CNTXT** at https://cloud.cntxt.com — billing
+      address confirmed as Saudi Arabia, so this is the only route: Dammam is
+      sold to KSA-billed customers exclusively through them. Ask them to move
+      billing for the **existing** project `mokawlon-2c4da`, never to create a
+      new one. Message ready in `requests/dammam-region-access.md`.
+      *(was: send the access request)* — the letter is written
       and ready at `requests/dammam-region-access.md` (English and Arabic, with
       the project id, billing account and the exact errors). You only have to
       send it, to your Google Cloud account team or to CNTXT.
