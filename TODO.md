@@ -32,8 +32,9 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 - [ ] **13.** 👤 Open **mokawlon.com/admin/complaints**, log in, and work case
       `MK-2026-000001`: request a clarification, then close it with the reason
       "اختبار تشغيل". Screenshot every step for the REGA file
-- [ ] **14.** 🤖 Test whether **Dammam (me-central2)** works — 30 seconds, free,
-      changes nothing. Unblocks or blocks 24 tasks below *(say yes)*
+- [x] **14.** 🤖 ~~Test whether Dammam works~~ ✅ **IT WORKS.** No access
+      request needed, no CNTXT, no waiting. Phase 3 is **not blocked** —
+      the database `mokawlon-ksa` now exists in `me-central2`
 - [ ] **15.** 👤 Start the **معروف (Maroof)** registration — REGA point 7
 - [ ] **16.** 👤 Ask the **Digital Government Authority** about Nafath
       onboarding — REGA point 1
@@ -101,12 +102,14 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 
 ## 🔵 PHASE 3 — move everything into the Kingdom (المادة ٨/١١)
 
-**Blocked until task 14 confirms Dammam works.** Do these in order — wrong
-order breaks the live app.
+**UNBLOCKED — task 14 proved Dammam is open to this project.** Do these in
+order; wrong order breaks the live app.
 
 ### Provision
 
-- [ ] **46.** 🤖 Create the Firestore database in `me-central2`
+- [x] **46.** 🤖 ~~Create the Firestore database in `me-central2`~~ ✅ done —
+      `mokawlon-ksa`, empty, live alongside `(default)`. Costs nothing until
+      it holds data
 - [ ] **47.** 🤖 Create the Storage bucket in `me-central2`
 - [ ] **48.** 🤖 Add the new database to `firebase.json` as a deploy target
 
@@ -195,8 +198,8 @@ order breaks the live app.
 
 | | Tasks |
 |---|---|
-| ✅ Done | 11 |
-| 🔴 Now | 8 |
+| ✅ Done | 14 |
+| 🔴 Now | 5 |
 | 🟡 Phase 2 | 26 |
 | 🔵 Phase 3 | 25 |
 | 🟣 Phase 4 | 5 |
