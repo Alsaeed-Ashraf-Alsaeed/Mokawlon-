@@ -90,7 +90,20 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
 
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+
+  /**
+   * The refusal, and which case it belongs to.
+   *
+   * Held per case rather than as one string for the whole queue, because a
+   * message rendered above the list is a message nobody reads: the buttons sit
+   * at the foot of a tall card, and on a queue of any length the explanation
+   * appears off-screen. A moderator then sees a button that does nothing —
+   * which is exactly how the first real closure on this platform was reported
+   * as broken, when the form was simply refusing an empty action.
+   */
+  const [error, setError] = useState<{ caseNumber: string; message: string } | null>(
+    null,
+  );
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [actions, setActions] = useState<Record<string, ComplaintAction>>({});
 
@@ -106,9 +119,11 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
     // Signed with the client identity, so `resolvedBy == request.auth.uid`
     // holds by construction rather than by coincidence.
     if (!signedInAs) {
-      setError(
-        "هذا المتصفح غير مسجل الدخول. سجّل الخروج ثم الدخول مرة أخرى بحساب المشرف حتى تتمكن من حفظ القرار.",
-      );
+      setError({
+        caseNumber,
+        message:
+          "هذا المتصفح غير مسجل الدخول. سجّل الخروج ثم الدخول مرة أخرى بحساب المشرف حتى تتمكن من حفظ القرار.",
+      });
       return;
     }
     const note = (notes[caseNumber] ?? "").trim().slice(0, 1000);
@@ -117,17 +132,26 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
     // The published procedure forbids closing without a recorded reason:
     // "لا تُغلق أي شكوى دون تسجيل سبب الإغلاق والإجراء المتخذ في السجل".
     if ((status === "resolved" || status === "rejected") && !note) {
-      setError("سبب الإغلاق مطلوب: لا تُغلق شكوى دون تسجيل النتيجة في السجل.");
+      setError({
+        caseNumber,
+        message:
+          "اكتب سبب الإغلاق في خانة «ما يُسجَّل في السجل» أعلاه — لا تُغلق شكوى دون تسجيل النتيجة.",
+      });
       return;
     }
     if (status !== "received" && action === "none") {
-      setError(
-        "اختر الإجراء المتخذ. اللائحة تلزم السجل بتسجيل الإجراءات التي تمت بشأن الشكوى، والحالة وحدها ليست إجراءً.",
-      );
+      setError({
+        caseNumber,
+        message:
+          "اختر «الإجراء المتخذ» من القائمة أعلاه أولاً. اللائحة تلزم السجل بتسجيل الإجراء الذي تم بشأن الشكوى، والحالة وحدها ليست إجراءً.",
+      });
       return;
     }
     if (status === "awaitingComplainant" && !note) {
-      setError("اكتب ما تطلبه من مقدم الشكوى — يصله النص كما هو.");
+      setError({
+        caseNumber,
+        message: "اكتب ما تطلبه من مقدم الشكوى في الخانة أعلاه — يصله النص كما هو.",
+      });
       return;
     }
 
@@ -153,7 +177,10 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
             ),
       );
     } catch {
-      setError("تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف");
+      setError({
+        caseNumber,
+        message: "تعذر حفظ القرار. تأكد من اتصالك ثم حاول مرة أخرى.",
+      });
     } finally {
       setBusy(null);
     }
@@ -175,11 +202,6 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
         >
           يمكنك عرض الشكاوى لكن لا يمكنك حفظ أي قرار: هذا المتصفح غير مسجل
           الدخول بحساب المشرف. سجّل الخروج ثم الدخول مرة أخرى.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="mt-4 text-sm font-medium text-red-600">
-          {error}
         </p>
       )}
       <ul className="flex flex-col gap-4">
@@ -338,6 +360,15 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
                   className="w-full resize-y rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
                 />
               </label>
+
+              {error?.caseNumber === c.caseNumber && (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-sm font-medium leading-relaxed text-red-700"
+                >
+                  {error.message}
+                </p>
+              )}
 
               <div className="mt-3 flex flex-wrap gap-2">
                 {c.status !== "inReview" && (
