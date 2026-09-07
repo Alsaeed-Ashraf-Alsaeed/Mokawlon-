@@ -36,13 +36,24 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
       request needed, no CNTXT, no waiting. Phase 3 is **not blocked** —
       the database `mokawlon-ksa` now exists in `me-central2`
 - [ ] **15.** 👤 Start the **معروف (Maroof)** registration — REGA point 7
-- [ ] **15b.** 👤 🚨 **Request `me-central2` (Dammam) access** from your Google
-      Cloud account team, or CNTXT if billed in KSA. Firestore there worked
-      without asking, but **Cloud Storage returns 403 and Cloud Run returns
-      LOCATION_POLICY_VIOLATED** — so the migration cannot finish without it.
-      Tell them you need Cloud Storage and Cloud Run in `me-central2` for a
-      REGA-licensed real-estate platform (المادة ٨/١١ requires in-Kingdom
-      hosting). This blocks 20 tasks; nothing else does
+- [ ] **15b.** 👤 🚨 **Send the Dammam access request** — the letter is written
+      and ready at `requests/dammam-region-access.md` (English and Arabic, with
+      the project id, billing account and the exact errors). You only have to
+      send it, to your Google Cloud account team or to CNTXT.
+
+      Every technical path was tried and all but one is refused:
+
+      | Service in `me-central2` | Result |
+      |---|---|
+      | Firestore | ✅ open — `mokawlon-ksa` created |
+      | Cloud Storage | ❌ 403 (tried `gcloud storage` **and** `gsutil`) |
+      | Cloud Run | ❌ LOCATION_POLICY_VIOLATED |
+      | Cloud Functions | ❌ 403 (deploy attempted with a probe function) |
+
+      It is **not** an organisation policy — `gcp.resourceLocations` resolves to
+      `allValues: ALLOW` and the project has no organisation parent — so it is
+      Google's region allowlist and cannot be lifted from this side.
+      **This blocks 20 tasks; nothing else does.**
 - [ ] **16.** 👤 Ask the **Digital Government Authority** about Nafath
       onboarding — REGA point 1
 - [ ] **17.** 👤 Decide: is the IP owned by **you personally or the
