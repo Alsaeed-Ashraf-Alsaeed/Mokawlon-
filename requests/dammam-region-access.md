@@ -1,109 +1,89 @@
-# Request: `me-central2` (Dammam) access — ready to send
+# Getting `me-central2` (Dammam) — what it actually takes
 
-**Task 15b.** Send to your Google Cloud account team, or to **CNTXT**
-(Google Cloud's operating partner in Saudi Arabia) if you are billed in KSA:
-`sales@cntxt.com` / cntxt.com — and copy Google Cloud sales.
+**It is not a support ticket.** Google's own policy for the Dammam region:
 
-## What we already established, so you can answer their first question
+> "Access to Google Cloud services from the (me-central2) Dammam region is
+> available only to KSA-based customers that have signed up to purchase cloud
+> services through CNTXT."
+>
+> — and for customers billed outside KSA: *"Access to the Dammam region is
+> limited to customers that are set up for Invoiced Billing."*
 
-| Service in `me-central2` | Result |
+So this is a **billing relationship**, not a permission flag. That is why every
+technical route failed with a flat 403 and no "request access" link.
+
+## Where you are now
+
+| | |
 |---|---|
-| Firestore | ✅ works — database `mokawlon-ksa` already created |
-| Cloud Storage | ❌ `403 Permission denied on 'locations/me-central2'` |
-| Cloud Run | ❌ `LOCATION_POLICY_VIOLATED` |
+| Project | `mokawlon-2c4da` |
+| Billing account | `01BDE3-9CF393-34D066` — "Firebase Payment" |
+| Type | **Direct Google**, no reseller parent |
+| Payment | Credit card (not Invoiced Billing) |
 
-There is **no organization policy** on the project restricting locations
-(`constraints/gcp.resourceLocations` → `allValues: ALLOW`, no organization
-parent), so this is the region allowlist, not our configuration. Say so — it
-saves a round trip.
+Neither door is open yet, which is exactly consistent with the 403s.
 
-**Project ID:** `mokawlon-2c4da`
-**Billing account:** `01BDE3-9CF393-34D066`
+## Which door is yours — check this first
 
----
+Open **console.cloud.google.com/billing** → your billing account → **Payment
+settings**, and look at the billing **address country**.
 
-## English
+### If the address is in Saudi Arabia → CNTXT
 
-> Subject: Request for me-central2 (Dammam) access — project mokawlon-2c4da
->
-> Hello,
->
-> We operate مقاولون (Mokawlon), a Saudi real-estate advertising and
-> contracting platform, currently applying for a platform licence from the Real
-> Estate General Authority (REGA / الهيئة العامة للعقار).
->
-> Article 8(11) of the Regulatory Bylaw on Real Estate Marketing and
-> Advertising requires that a licensed platform's servers be hosted inside the
-> Kingdom. We therefore need to move our infrastructure to me-central2
-> (Dammam).
->
-> We have already created a Firestore database in me-central2 successfully.
-> However, two services we depend on are refused in that region:
->
->   * Cloud Storage — creating a bucket returns
->     "403 Permission denied on 'locations/me-central2'"
->   * Cloud Run — listing services returns LOCATION_POLICY_VIOLATED
->
-> We have confirmed there is no organization policy restricting resource
-> locations on our project (gcp.resourceLocations resolves to allValues: ALLOW,
-> and the project has no organization parent), so we understand this to be the
-> region's access allowlist.
->
-> Could you please enable me-central2 access for:
->
->   Project ID:       mokawlon-2c4da
->   Billing account:  01BDE3-9CF393-34D066
->   Services needed:  Cloud Storage, Cloud Run, Cloud Functions (2nd gen),
->                     Firestore (already working)
->
-> This is a regulatory requirement with a licensing deadline, so any guidance
-> on the expected timeline — and on whether we need to contract through CNTXT
-> as a KSA-based customer — would be very helpful.
->
-> Thank you,
-> [name] — [establishment] — [CR number]
+CNTXT is Google Cloud's **exclusive reseller in the Kingdom**. Sign up at:
 
----
+**https://cloud.cntxt.com**
 
-## عربي
+Tell them:
+- You run a Saudi real-estate platform applying for a REGA platform licence
+- المادة الثامنة/١١ of اللائحة التنظيمية للتسويق والإعلانات العقارية requires
+  the platform's servers to be hosted inside the Kingdom
+- You need **Cloud Storage, Cloud Run and Cloud Functions** in `me-central2`
+  (Firestore already works)
+- Existing project `mokawlon-2c4da` — you want to move its billing to them,
+  **not** rebuild it
+- Ask their expected timeline, because you have a licensing deadline
 
-> الموضوع: طلب تفعيل الوصول إلى منطقة me-central2 (الدمام) — المشروع mokawlon-2c4da
->
-> السلام عليكم ورحمة الله وبركاته،
->
-> نشغّل منصة «مقاولون»، وهي منصة سعودية للإعلانات العقارية وخدمات المقاولات،
-> وهي حالياً بصدد استكمال متطلبات ترخيص المنصات لدى الهيئة العامة للعقار.
->
-> تنص المادة الثامنة من اللائحة التنظيمية للتسويق والإعلانات العقارية على أن
-> يكون مقر استضافة خادم المنصة داخل المملكة، ولذلك نحتاج إلى نقل بنيتنا
-> التقنية إلى منطقة الدمام me-central2.
->
-> وقد تمكنّا فعلياً من إنشاء قاعدة بيانات Firestore في me-central2، إلا أن
-> خدمتين نعتمد عليهما مرفوضتان في هذه المنطقة:
->
->   • Cloud Storage — إنشاء حاوية يعيد الخطأ
->     "403 Permission denied on 'locations/me-central2'"
->   • Cloud Run — يعيد LOCATION_POLICY_VIOLATED
->
-> وقد تحققنا من عدم وجود أي سياسة تنظيمية تقيّد المواقع على مشروعنا، ما يجعلنا
-> نفهم أن الأمر يتعلق بقائمة الوصول الخاصة بالمنطقة.
->
-> نرجو تفعيل الوصول إلى me-central2 للمشروع mokawlon-2c4da وللحساب المالي
-> 01BDE3-9CF393-34D066، لخدمات: Cloud Storage و Cloud Run و Cloud Functions.
->
-> ونظراً لارتباط الطلب بمتطلب نظامي له مهلة محددة، نرجو إفادتنا بالمدة
-> المتوقعة، وبما إذا كان يلزم التعاقد عبر شركة CNTXT بصفتنا عميلاً داخل
-> المملكة.
->
-> وتفضلوا بقبول وافر التقدير،
-> [الاسم] — [المؤسسة] — [رقم السجل التجاري]
+### If the address is outside Saudi Arabia → Invoiced Billing
 
----
+Stay with Google directly and apply for **Invoiced Billing** (monthly invoice
+instead of a card): console.cloud.google.com/billing → your account →
+**Payment settings** → *Change how you pay* / apply for monthly invoicing.
+Approval usually needs a business entity and a credit check.
 
-## While you wait
+Once you are on Invoiced Billing, Dammam opens without a reseller.
 
-Ask REGA (task 19, question 2) whether in-Kingdom hosting is required **at the
-point of licensing** or is a commitment to be met within a stated period. If it
-is the latter, this stops being urgent and the migration becomes scheduled work
-rather than a scramble — and you would be able to say to REGA, truthfully, that
-the request is already lodged with Google.
+## You do NOT need a new Firebase project
+
+Worth being explicit, because it is the natural instinct and it would be a
+costly mistake:
+
+- **It would not help.** The 403 is against *your customer/billing status*, not
+  the project. A brand-new project on the same card hits the identical wall.
+- **It would cost you every user.** Firebase Auth accounts do not move between
+  projects. Every contractor and customer would have to register again, and
+  every uid in this database *is* a phone number — `users/{phone}`,
+  `chats/{a}_{b}`, every review, every complaint. A new project means a new
+  Auth store and a broken database.
+- **It is unnecessary anyway.** A project can be **relinked** to a different
+  billing account without touching a byte of data:
+
+  ```bash
+  gcloud billing projects link mokawlon-2c4da --billing-account=NEW_ACCOUNT_ID
+  ```
+
+  So when CNTXT (or Invoiced Billing) is set up, you relink this project and
+  Dammam becomes available to it. Nothing migrates, nothing is lost.
+
+The Firestore database already created in Dammam — `mokawlon-ksa` — stays
+waiting and costs nothing while empty.
+
+## Meanwhile, ask REGA the question that decides urgency
+
+Question 2 of the reply: is in-Kingdom hosting required **at the point of
+licensing**, or is it a commitment to be met within a stated period?
+
+If it is the latter, none of this is urgent — it becomes scheduled work, and
+you can tell REGA truthfully that the move is underway and the commercial
+arrangement is being set up. That is a far better position than racing a
+reseller onboarding you do not control.
