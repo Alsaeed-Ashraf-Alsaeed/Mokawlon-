@@ -22,16 +22,21 @@ normally expects a licence in hand, so if REGA requires Nafath first, you are
 being asked for something that is difficult to obtain in that order — and they
 are the ones who can unlock it.
 
-### 2. Hosting — at licensing or later?
+### 2. Hosting — deliberately NOT in the letter
 
-**Same wording, same answer, same tension.** البند ١١ sits in the same list
-addressed to المرخص له, and there is no transitional period. So there is no
-textual basis for "you may do it within six months" — but equally none for
-refusing a licence over it before the platform is licensed at all.
+البند ١١ sits in the same list addressed to المرخص له, and there is no
+transitional period, so the same tension applies. **But REGA did not raise it
+in their eight points, and it is not mentioned in the reply.**
 
-Worth stating in the letter that the move is underway, because it is: Firestore
-is already running in Dammam and the commercial arrangement with CNTXT — the
-only route for a KSA-billed customer — is being set up.
+That is a decision about what to volunteer, not a claim: nothing in the letter
+asserts the servers are in the Kingdom, and nothing denies it. Answering the
+eight points asked is a complete answer to the correspondence received. The
+migration is under way regardless, and the position will be true before it is
+ever tested.
+
+The one thing to hold to: if REGA asks directly, answer directly. An omission
+they never raised is ordinary; a false assurance is not, and it would be the
+kind that unravels a licence rather than delays one.
 
 ### 3. FAL number — per advertisement or site-wide?
 
@@ -97,10 +102,6 @@ the owner. That satisfies either reading and cannot be wrong.
 > • **توثيق المنصة لدى المركز السعودي للأعمال** — الإجراءات جارية.
 > • **تسجيل اسم المنصة لدى الهيئة السعودية للملكية الفكرية** — جهزنا المصنفات
 >   البرمجية ووثائقها والدليل التعريفي بالواجهات، والتقديم جارٍ.
-> • **استضافة الخوادم داخل المملكة** — بدأنا فعلياً بتشغيل قاعدة بيانات المنصة
->   في منطقة الدمام (me-central2)، ونستكمل نقل بقية الخدمات، علماً بأن الوصول
->   إلى هذه المنطقة يتم حصرياً عبر الموزع المعتمد في المملكة، وقد بوشرت
->   إجراءات التعاقد معه.
 > • **توثيق حسابات المعلنين عبر النفاذ الوطني** — راجع استفسارنا الأول أدناه.
 >
 > **ثالثاً: استفساراتنا**
@@ -111,12 +112,7 @@ the owner. That satisfies either reading and cannot be wrong.
 > الترخيص، أم يُعد التزاماً على المرخص له بعد صدوره؟ وفي حال اشتراطه مسبقاً،
 > نرجو تكرمكم بتوجيهنا للآلية المناسبة.
 >
-> ٢) **مقر الاستضافة:** كذلك ورد التزام استضافة الخادم داخل المملكة ضمن المادة
-> نفسها. فهل يُشترط استكماله **عند** إصدار الترخيص، أم يُعد التزاماً يُستوفى
-> خلال مدة تحددها الهيئة؟ ونود إفادتكم بأن العمل جارٍ عليه فعلياً كما ورد
-> أعلاه.
->
-> ٣) **رقم رخصة ممارسة النشاط (فال):** تنص المادة الخامسة على تضمين الإعلان
+> ٢) **رقم رخصة ممارسة النشاط (فال):** تنص المادة الخامسة على تضمين الإعلان
 > «رقم رخصة ممارسة النشاط للمرخص له». فهل المقصود رقم رخصة **المنصة** يُعرض على
 > جميع الإعلانات، أم رقم رخصة **المعلن** نفسه متى كان وسيطاً أو وكيلاً؟ ولضمان
 > الاستيفاء أياً كان التوجيه، نعتزم عرض رقم رخصة المنصة على كل إعلان، مع طلب
@@ -129,6 +125,50 @@ the owner. That satisfies either reading and cannot be wrong.
 > [الاسم] — [الصفة]
 > منصة مقاولون
 > [رقم السجل التجاري] — [الجوال] — [البريد]
+
+---
+
+## What to attach to the REGA reply
+
+Keep it to what evidences the eight points. A regulator reading a reply wants
+the claim proved, not a folder.
+
+| # | Attachment | Proves |
+|---|---|---|
+| 1 | Screenshot: the complaints page `/complaints`, showing the form and the published stages with their times | points 2, 3, 6 |
+| 2 | Screenshot: the receipt right after filing — **رقم القيد + تاريخ القيد** on screen | points 4, 5 |
+| 3 | Screenshot: the WhatsApp message carrying the case number and date | points 4, 5 |
+| 4 | Screenshot: `/complaints/track` for `MK-2026-000001` — status, **مدة المعالجة**, and the dated سجل الإجراءات | points 5, 6 |
+| 5 | Screenshot: the moderator queue showing the action picker and the closed record | point 6 |
+| 6 | PDF print of `/complaints/policy` | point 6 |
+
+That is six images and one PDF. Every one of them is a screen you can reproduce
+live if they ask.
+
+**Do not attach** the SAIP source packages or the app bundle — they are not
+what REGA asked for, and volume reads as noise.
+
+---
+
+## Separately: what SAIP needs (a different submission)
+
+Not sent to REGA. Filed at eservices.saip.gov.sa, twice — once per work.
+
+| Document | Status |
+|---|---|
+| ملف الأكواد البرمجية — Work 1 (Flutter) | ✅ `saip/work1-flutter-app.pdf` |
+| ملف الأكواد البرمجية — Work 2 (web + backend) | ✅ `saip/work2-web-and-backend.pdf` |
+| دليل الاستخدام والواجهات | ⚠️ `saip/manual-web.pdf` covers the website; the app's screens still need capturing |
+| وصف المصنف (اللغة، نظام التشغيل، بيئة التشغيل) | ✅ on each PDF cover |
+| إثبات الملكية — السجل التجاري | ⬜ yours |
+| عقد تنازل عن حقوق الملكية الفكرية | ⬜ only if anyone outside the establishment wrote part of the code |
+| الهوية الوطنية أو الإقامة | ⬜ yours |
+| إقرار استخدام الذكاء الاصطناعي | ⬜ **mandatory here** — a large part of this code was written with an AI assistant |
+| نموذج ٥ — نقل الحق المالي | ⬜ only if صاحب الحق is the establishment rather than you |
+| نموذج ١ / نموذج ٣ — خطاب التفويض | ⬜ only if filing in the establishment's name |
+| خطاب سرية | ✖ not needed — the code submitted is complete |
+
+Fees: 300 ريال per work as an individual, 600 as an establishment.
 
 ---
 
