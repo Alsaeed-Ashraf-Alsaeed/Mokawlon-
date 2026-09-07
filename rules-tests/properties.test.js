@@ -434,3 +434,70 @@ test('the moderator list in the rules matches lib/data.dart', () => {
   assert.ok(fromRules.includes(ADMIN));
   assert.ok(dart.includes(ADMIN));
 });
+
+// -------------------------------------------------- the advertiser's own فال
+//
+// المادة الخامسة requires the advertisement to carry "رقم رخصة ممارسة النشاط
+// للمرخص له". Whether that means the platform's licence on every ad or the
+// advertiser's own has been put to the Authority; the rule enforces the
+// reading that is right under either answer — an owner advertising their own
+// property practises no activity and is not asked for one, while anyone
+// advertising *as a business* must state the licence that permits them to.
+
+test('a broker must state their own activity licence', async () => {
+  await assertFails(as(AUTHOR).doc('properties/fal1').set(newProperty({
+    offerGroup: 'sale',
+    offerType: 'sale',
+    advertiserRole: 'broker',
+    adLicenseNumber: '7000000001',
+    adLicenseExpiry: '2030-01-01 12:00:00.000000',
+    falLicenseNumber: '',
+    images: ['a', 'b', 'c'],
+  })));
+});
+
+test('an agent must too', async () => {
+  await assertFails(as(AUTHOR).doc('properties/fal2').set(newProperty({
+    offerGroup: 'sale',
+    offerType: 'sale',
+    advertiserRole: 'agent',
+    adLicenseNumber: '7000000001',
+    adLicenseExpiry: '2030-01-01 12:00:00.000000',
+    falLicenseNumber: '',
+    images: ['a', 'b', 'c'],
+  })));
+});
+
+test('a broker who states it is accepted', async () => {
+  await assertSucceeds(as(AUTHOR).doc('properties/fal3').set(newProperty({
+    offerGroup: 'sale',
+    offerType: 'sale',
+    advertiserRole: 'broker',
+    adLicenseNumber: '7000000001',
+    adLicenseExpiry: '2030-01-01 12:00:00.000000',
+    falLicenseNumber: '1200012345',
+    images: ['a', 'b', 'c'],
+  })));
+});
+
+test('an owner advertising their own property is not asked for one', async () => {
+  await assertSucceeds(as(AUTHOR).doc('properties/fal4').set(newProperty({
+    offerGroup: 'sale',
+    offerType: 'sale',
+    advertiserRole: 'owner',
+    adLicenseNumber: '7000000001',
+    adLicenseExpiry: '2030-01-01 12:00:00.000000',
+    falLicenseNumber: '',
+    images: ['a', 'b', 'c'],
+  })));
+});
+
+test("a 'wanted' post is exempt whatever the role", async () => {
+  // `wantedPost` and not `newProperty`: the latter is a sale, and a sale by a
+  // broker with no licence is exactly what the rule above must refuse. The
+  // first draft of this test used it and failed correctly.
+  await assertSucceeds(as(AUTHOR).doc('properties/fal5').set(wantedPost({
+    advertiserRole: 'broker',
+    falLicenseNumber: '',
+  })));
+});

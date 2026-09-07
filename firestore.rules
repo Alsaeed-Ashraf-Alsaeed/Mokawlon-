@@ -1155,10 +1155,22 @@ service cloud.firestore {
 
     // The REGA advertisement licence: number and expiry, both present and
     // non-empty — except for 'wanted' posts, which carry none.
+    //
+    // And, for a broker or an agent, their own activity licence (فال).
+    // المادة الخامسة requires the advertisement to carry
+    // "رقم رخصة ممارسة النشاط للمرخص له", and the Authority has been asked
+    // whether that means the platform's licence shown on every ad or the
+    // advertiser's own. This enforces the reading that cannot be wrong under
+    // either answer: an owner advertising their own property holds no activity
+    // licence and is not asked for one, while anyone advertising *as a
+    // business* — a broker or an agent — must state the licence that permits
+    // them to. The platform's own number is displayed alongside it, site-wide.
     function propertyLicenceOk() {
       return request.resource.data.offerGroup == 'wanted'
           || (request.resource.data.adLicenseNumber.size() > 0
-              && request.resource.data.adLicenseExpiry.size() > 0);
+              && request.resource.data.adLicenseExpiry.size() > 0
+              && (request.resource.data.advertiserRole == 'owner'
+                  || request.resource.data.falLicenseNumber.size() > 0));
     }
 
     // At least three photos — client validation alone is decoration — with

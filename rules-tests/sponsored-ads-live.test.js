@@ -218,7 +218,15 @@ test('the admin list matches Moderators.phones in lib/data.dart', async () => {
     path.resolve(__dirname, '../mobile-app/lib/data.dart'), 'utf8');
   const rules = fs.readFileSync(
     path.resolve(__dirname, '../firestore.rules'), 'utf8');
-  const inDart = [...dart.matchAll(/'(\+9665\d{8})'/g)].map((m) => m[1]);
+  // Read the `Moderators.phones` list itself rather than scanning the whole
+  // file, and match any international number rather than Saudi ones only.
+  // The two sides of this comparison used different shapes — `+9665…` here
+  // against `+\d+` from the rules — so the first non-Saudi moderator added
+  // was reported as missing from a file it was sitting in.
+  const dartList = dart.match(
+    /class Moderators \{[\s\S]*?phones = <String>\[([\s\S]*?)\]/);
+  assert.ok(dartList, 'Moderators.phones is no longer a literal list');
+  const inDart = [...dartList[1].matchAll(/'(\+\d{8,15})'/g)].map((m) => m[1]);
   const line = rules.match(/request\.auth\.uid in \[([^\]]+)\]/);
   assert.ok(line, 'isModerator() no longer has a literal list');
   for (const phone of [...line[1].matchAll(/'(\+\d+)'/g)].map((m) => m[1])) {
