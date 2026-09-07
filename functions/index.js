@@ -3140,3 +3140,146 @@ exports.withdrawComplaint = complaints.withdrawComplaint;
 exports.attachComplaintEvidence = complaints.attachComplaintEvidence;
 exports.onComplaintCreated = complaints.onComplaintCreated;
 exports.onComplaintDecided = complaints.onComplaintDecided;
+
+// ===========================================================================
+// Expired advertisement licences
+//
+// المادة الثامنة، البند ٦ of the marketing and advertising regulation:
+// "إزالة الإعلان العقاري فور انتهاء تاريخ صلاحية ترخيصه".
+//
+// The platform already refuses to *show* a listing whose licence has lapsed —
+// `isLive()` on the web and `PropertyModel` on the phone both check the expiry
+// at read time. That is a filter, not a removal, and the difference matters
+// here in a way it usually would not: the obligation is on the state of the
+// register, not on the rendering. An advertisement that is still `isActive`
+// with a licence that expired last month is, in the database the Authority may
+// ask to see, a live unlicensed advertisement — however carefully every screen
+// declines to draw it.
+//
+// So this retires them for real, and leaves a dated trace saying it did.
+// ===========================================================================
+
+const {onSchedule} = require('firebase-functions/v2/scheduler');
+
+// `riyadhStamp` lives in `./complaints` — it was defined in this file until the
+// register moved into its own module, and this sweeper is the one other place
+// that needs a Riyadh wall-clock stamp in the same format the rest of the
+// database stores. Imported rather than copied, so the two cannot drift into
+// writing subtly different timestamps.
+const {riyadhStamp} = require('./complaints');
+
+/// How many listings one pass will retire.
+///
+/// A ceiling rather than a full sweep: this runs every hour, so a backlog
+/// drains over a few passes, and a single run can never turn a bad query into
+/// an unbounded write.
+const RETIRE_BATCH = 300;
+
+/// Retires listings whose advertisement licence has expired.
+///
+/// Hourly rather than daily. "فور انتهاء" is the regulation's word, and a
+/// once-a-day sweep means an expired advertisement can sit in the register for
+/// up to twenty-four hours; an hourly one costs almost nothing and bounds that
+/// to sixty minutes.
+///
+/// `isActive` is the flag both clients already treat as "not shown", so
+/// clearing it removes the listing everywhere without inventing a second
+/// notion of retired. `licenceRetiredAt` is written beside it as the evidence
+/// — the Authority's question is *when* it was removed, and "we filter it at
+/// read time" is not an answer to that.
+exports.retireExpiredListings = onSchedule(
+  {
+    schedule: 'every 60 minutes',
+    timeZone: 'Asia/Riyadh',
+    region: FUNCTIONS_REGION,
+    retryCount: 2,
+  },
+  async () => {
+    const stamp = riyadhStamp();
+
+    // Both clients write this field as a Riyadh wall-clock stamp beginning
+    // `YYYY-MM-DD`, which is lexicographically ordered — so a string range is
+    // a date range here. See `riyadhStamp` on the web and `DateTime.toString()`
+    // in `property_form_page.dart`.
+    const snap = await db.collection('properties')
+      .where('status', '==', 'approved')
+      .where('isActive', '==', true)
+      .where('adLicenseExpiry', '<=', stamp)
+      .limit(RETIRE_BATCH)
+      .get();
+
+    if (snap.empty) {
+      console.log('retireExpiredListings', {examined: 0, retired: 0});
+      return;
+    }
+
+    const batch = db.batch();
+    let retired = 0;
+
+    for (const doc of snap.docs) {
+      const p = doc.data() || {};
+
+      // 'wanted' posts carry no licence and never expire — and because their
+      // `adLicenseExpiry` is the empty string, they sort *below* every real
+      // date and would otherwise be swept up by the range above. This line is
+      // the whole reason the query is filtered again in code.
+      if (p.offerGroup === 'wanted') continue;
+
+      // A non-'wanted' listing with no expiry at all is unlicensed, which
+      // `isLicenceExpired` already treats as expired. Legacy rows predate the
+      // rule that made the field required.
+      const expiry = typeof p.adLicenseExpiry === 'string' ?
+        p.adLicenseExpiry.trim() : '';
+      if (expiry && expiry > stamp) continue;
+
+      batch.update(doc.ref, {
+        isActive: false,
+        licenceRetiredAt: stamp,
+        licenceRetiredExpiry: expiry,
+      });
+      retired += 1;
+
+      // Tell the advertiser, in their own inbox, why the listing stopped
+      // appearing. Without this the ad simply vanishes and the owner has no
+      // way to learn that renewing the licence is what brings it back.
+      const owner = typeof p.ownerPhone === 'string' ? p.ownerPhone : '';
+      if (owner) {
+        const inbox = db.collection('users').doc(owner)
+          .collection('notifications')
+          .doc(`licenceExpired|${doc.id}`);
+        batch.set(inbox, {
+          type: 'system',
+          title: 'انتهى ترخيص إعلانك العقاري',
+          body: `تم إيقاف عرض إعلان «${(p.title || 'عقارك').toString().slice(0, 60)}» ` +
+            'لانتهاء تاريخ صلاحية ترخيص الإعلان. جدّد الترخيص من الهيئة العامة ' +
+            'للعقار ثم حدّث رقم الترخيص وتاريخه في الإعلان ليعود للنشر.',
+          read: false,
+          // A Timestamp, never a string — see `onVerificationRequestCreated`:
+          // the inbox orders by `createdAt` descending, and Firestore orders
+          // across types before it orders within one.
+          createdAt: FieldValue.serverTimestamp(),
+          targetType: 'property',
+          targetId: doc.id,
+        }, {merge: true});
+      }
+    }
+
+    if (retired === 0) {
+      console.log('retireExpiredListings',
+        {examined: snap.size, retired: 0, note: 'all wanted or still valid'});
+      return;
+    }
+
+    await batch.commit();
+
+    // Logged every run, including the quiet ones: a sweeper that stops
+    // sweeping looks exactly like a platform with no expired listings, and the
+    // only way to tell them apart afterwards is this line.
+    console.log('retireExpiredListings', {
+      examined: snap.size,
+      retired,
+      truncated: snap.size === RETIRE_BATCH,
+      at: stamp,
+    });
+  },
+);

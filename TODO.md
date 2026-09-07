@@ -62,8 +62,10 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 ### Article 8 items I can do now
 
 - [ ] **24.** 👤 Write the procedure for removing a misleading ad *فوراً* (٨/٤)
-- [ ] **25.** 🤖 Add a scheduled function that retires listings with expired
-      licences — today they are only hidden at read time (٨/٦)
+- [x] **25.** 🤖 ~~Scheduled function to retire listings with expired
+      licences~~ ✅ **live** — `retireExpiredListings`, hourly (Asia/Riyadh).
+      Clears `isActive`, stamps `licenceRetiredAt`, and tells the advertiser in
+      their inbox why the ad stopped showing and that renewing brings it back
 - [ ] **26.** 🤖 Audit every path that can edit a published listing (٨/٩)
 
 ### SAIP — modify before uploading
@@ -198,7 +200,7 @@ order; wrong order breaks the live app.
 
 | | Tasks |
 |---|---|
-| ✅ Done | 14 |
+| ✅ Done | 16 |
 | 🔴 Now | 5 |
 | 🟡 Phase 2 | 26 |
 | 🔵 Phase 3 | 25 |
