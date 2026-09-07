@@ -36,6 +36,13 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
       request needed, no CNTXT, no waiting. Phase 3 is **not blocked** —
       the database `mokawlon-ksa` now exists in `me-central2`
 - [ ] **15.** 👤 Start the **معروف (Maroof)** registration — REGA point 7
+- [ ] **15b.** 👤 🚨 **Request `me-central2` (Dammam) access** from your Google
+      Cloud account team, or CNTXT if billed in KSA. Firestore there worked
+      without asking, but **Cloud Storage returns 403 and Cloud Run returns
+      LOCATION_POLICY_VIOLATED** — so the migration cannot finish without it.
+      Tell them you need Cloud Storage and Cloud Run in `me-central2` for a
+      REGA-licensed real-estate platform (المادة ٨/١١ requires in-Kingdom
+      hosting). This blocks 20 tasks; nothing else does
 - [ ] **16.** 👤 Ask the **Digital Government Authority** about Nafath
       onboarding — REGA point 1
 - [ ] **17.** 👤 Decide: is the IP owned by **you personally or the
@@ -80,14 +87,20 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 ### SAIP — modify before uploading
 
 - [ ] **27.** 🤖 Add copyright + author headers to every source file
-- [ ] **28.** 🤖 Build **Work 1** PDF — the Flutter app (`mobile-app/lib`)
-- [ ] **29.** 🤖 Build **Work 2** PDF — web + backend (`webapp/src`, `functions/`)
-- [ ] **30.** 🤖 Strip what SAIP rejects: HTML/CSS, database code, node_modules,
-      packages, generated files
-- [ ] **31.** 🤖 Write the **خطاب سرية** if submitting partial code
+- [x] **28.** 🤖 ~~Work 1 PDF — the Flutter app~~ ✅ `saip/work1-flutter-app.pdf`
+      — 201 files, 72,372 lines, 1,003 pages
+- [x] **29.** 🤖 ~~Work 2 PDF — web + backend~~ ✅
+      `saip/work2-web-and-backend.pdf` — 234 files, 37,526 lines, 593 pages
+- [x] **30.** 🤖 ~~Strip what SAIP rejects~~ ✅ verified: Work 1 contains only
+      `.dart`, Work 2 only `.js/.ts/.tsx`. No packages, no generated files, no
+      `firestore.rules`, no HTML/CSS, no build output
+- [x] **31.** 🤖 ~~خطاب سرية~~ ✅ **not needed** — the guidance requires it only
+      «في حالة عدم تقديم الأكواد كاملة», and these PDFs are complete. Template
+      is in `saip/README.md` should you file an extract instead
 - [ ] **32.** 👥 Build the **دليل الاستخدام** — screenshots of every screen + how
       it works (I generate, you review)
-- [ ] **33.** 🤖 Write the **وصف المصنف** — languages, OS, environment
+- [x] **33.** 🤖 ~~وصف المصنف~~ ✅ on each PDF's cover: نوع المصنف، المؤلف،
+      صاحب الحق، لغة البرمجة، نظام التشغيل، بيئة التشغيل، عدد الملفات والأسطر
 - [ ] **34.** 👤 🚨 Fill the **إقرار استخدام الذكاء الاصطناعي**. Much of this code
       was written by AI. SAIP asks directly. Declare it — do not tick "no"
 - [ ] **35.** 👤 Gather: CR, national ID, نموذج ١ authorisation letter, نموذج ٣
@@ -126,7 +139,10 @@ order; wrong order breaks the live app.
 - [x] **46.** 🤖 ~~Create the Firestore database in `me-central2`~~ ✅ done —
       `mokawlon-ksa`, empty, live alongside `(default)`. Costs nothing until
       it holds data
-- [ ] **47.** 🤖 Create the Storage bucket in `me-central2`
+- [ ] **47.** 🤖 🚫 **BLOCKED** — Create the Storage bucket in `me-central2`.
+      Attempted: `403 Permission denied on 'locations/me-central2'`. Cloud
+      Storage in Dammam **is** gated even though Firestore was not. Needs
+      task 15b below
 - [ ] **48.** 🤖 Add the new database to `firebase.json` as a deploy target
 
 ### Move the data
@@ -154,8 +170,8 @@ order; wrong order breaks the live app.
 
 ### Move the website off Vercel
 
-- [ ] **62.** 🤖 Deploy the site to **Cloud Run** in `me-central2`
-      *(Firebase App Hosting does not support Dammam)*
+- [ ] **62.** 🤖 🚫 **BLOCKED** — Deploy the site to Cloud Run in
+      `me-central2`. Attempted: `LOCATION_POLICY_VIOLATED`. Gated like Storage
 - [ ] **63.** 👤 Point the domain at Cloud Run, keep Vercel until DNS settles
 - [ ] **64.** 🤖 Re-run the audit sweeps against the new origin
 
@@ -214,7 +230,7 @@ order; wrong order breaks the live app.
 
 | | Tasks |
 |---|---|
-| ✅ Done | 20 |
+| ✅ Done | 23 |
 | 🔴 Now | 5 |
 | 🟡 Phase 2 | 26 |
 | 🔵 Phase 3 | 25 |

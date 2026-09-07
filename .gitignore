@@ -82,3 +82,8 @@ tools/backups/
 *-service-account*.json
 serviceAccountKey*.json
 .vercel
+
+# SAIP filing packages — build output of tools/saip_package.mjs.
+# Regenerated before filing; the generator is versioned, the 5 MB PDFs are not.
+saip/*.pdf
+saip/*.html
