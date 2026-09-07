@@ -31,6 +31,8 @@
 export const MODERATOR_PHONES: readonly string[] = [
   "+966559020008",
   "+966539783865",
+  // The owner's second number — see the note in `functions/index.js`.
+  "+393802027466",
 ];
 
 /** Compared by digits: a uid is `+966…` while a stored phone may not be, and a

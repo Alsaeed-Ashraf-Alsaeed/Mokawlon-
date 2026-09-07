@@ -460,7 +460,7 @@ function createComplaints(deps) {
   const {
     db, FieldValue, storage,
     normalizePhone, callerIp, checkIpQuota, pushToUser, sendText,
-    moderatorPhones, siteUrl,
+    moderatorPhones,
     onRequest, onDocumentCreated, onDocumentWritten,
     region, triggerRegion, cors, secrets,
   } = deps;
@@ -518,7 +518,17 @@ function createComplaints(deps) {
     }
   }
 
-  const trackingUrl = () => `${siteUrl || 'https://mokawlon.com'}/complaints/track`;
+  /// The public origin, read **lazily**.
+  ///
+  /// `deps.siteUrl` is a getter over a `defineString` param, and destructuring
+  /// it alongside the rest of `deps` would invoke it at module load — which is
+  /// deploy time, not runtime. The Firebase CLI says so out loud
+  /// ("params.SITE_URL.value() invoked during function deployment"), and the
+  /// consequence is a value frozen at the last deploy rather than one that
+  /// follows the deployed configuration. Reached through `deps` here so it is
+  /// resolved when a message is actually composed.
+  const trackingUrl = () =>
+    `${deps.siteUrl || 'https://mokawlon.com'}/complaints/track`;
 
   // ------------------------------------------------------------ registration
 

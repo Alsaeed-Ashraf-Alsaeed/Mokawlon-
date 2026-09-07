@@ -782,6 +782,8 @@ class Moderators {
   static const List<String> phones = <String>[
     '+966559020008',
     '+966539783865',
+    // The owner's second number — see the note in `functions/index.js`.
+    '+393802027466',
   ];
 
   static bool contains(String? phone) =>

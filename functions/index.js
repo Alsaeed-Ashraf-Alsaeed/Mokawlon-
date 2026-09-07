@@ -227,7 +227,12 @@ const DEMO_CODE_TTL_MS = 24 * 60 * 60 * 1000;
 /// on a listing. Duplicated rather than shared because the two runtimes have no
 /// common source, and a report notified to nobody is worse than one notified to
 /// a stale number: the number at least bounces visibly in the logs.
-const MODERATOR_PHONES = ['+966559020008', '+966539783865'];
+const MODERATOR_PHONES = ['+966559020008', '+966539783865',
+  // The owner's second number, added so the admin queues are reachable when
+  // the Saudi handset is not to hand. A moderator reads complainants' names,
+  // phones and their accounts of disputes, so this list is a privilege grant
+  // and not a convenience — see the note above `isModerator()` in the rules.
+  '+393802027466'];
 
 /// Arabic labels for the wire values of `ReportReason` and
 /// `ReportedContentKind` in `lib/data/models/content_report_model.dart`.

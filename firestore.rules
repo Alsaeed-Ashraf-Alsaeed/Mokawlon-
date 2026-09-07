@@ -154,7 +154,8 @@ service cloud.firestore {
     // `delete()` on another user's subtree.
     function isModerator() {
       return signedIn()
-          && request.auth.uid in ['+966559020008', '+966539783865'];
+          && request.auth.uid in ['+966559020008', '+966539783865',
+                                  '+393802027466'];
     }
 
     // The "يرد عادةً خلال ..." counters. Both optional — every account written

@@ -65,7 +65,8 @@ service firebase.storage {
       // these are the contractor's business identity papers, and object names
       // are enumerable by anyone who can list a bucket.
       allow read: if request.auth != null
-                  && request.auth.uid in ['+966559020008', '+966539783865'];
+                  && request.auth.uid in ['+966559020008', '+966539783865',
+                                          '+393802027466'];
 
       // Same split as `images/`, one step tighter: only the contractor whose
       // phone names the folder may upload into it. Nobody may delete one from
