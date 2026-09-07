@@ -194,17 +194,37 @@ export interface ComplaintRow {
  * `appealed` (closed, then contested) in one list — those are the four states
  * the commitment is running against.
  */
+/** The states in which a case is still ours to answer. */
+export const OPEN_COMPLAINT_STATUSES = [
+  "received",
+  "inReview",
+  "awaitingComplainant",
+  "appealed",
+];
+
+/** The states in which it is finished — the closed half of the register. */
+export const CLOSED_COMPLAINT_STATUSES = ["resolved", "rejected", "withdrawn"];
+
 export async function complaints(
   viewer: string | null,
-  statuses: string[] = ["received", "inReview", "awaitingComplainant", "appealed"],
+  statuses: string[] = OPEN_COMPLAINT_STATUSES,
+  /**
+   * Oldest first for the open queue, newest first for the closed one.
+   *
+   * The two views are read for opposite reasons. The open queue is work
+   * against a five-business-day commitment, so the case waiting longest must
+   * be the one that survives the page limit. The closed half is a record, and
+   * what a person looks for in a record is what happened most recently.
+   */
+  direction: "asc" | "desc" = "asc",
 ): Promise<ComplaintRow[]> {
   assertModerator(viewer);
   if (!configured()) return [];
   const snap = await adminDb()
     .collection("complaints")
-    // `in` takes up to 30 values; this passes four.
+    // `in` takes up to 30 values; this passes at most seven.
     .where("status", "in", statuses)
-    .orderBy("createdAt", "asc")
+    .orderBy("createdAt", direction)
     .limit(QUEUE_LIMIT)
     .get();
   return snap.docs.map((d) => {

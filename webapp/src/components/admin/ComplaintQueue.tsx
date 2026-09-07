@@ -68,7 +68,18 @@ function openMs(c: ComplaintRow, now: number): number | null {
   return Math.max(0, now - started.getTime() - paused);
 }
 
-export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
+/** The closed half of the register — mirrors `CLOSED_COMPLAINT_STATUSES`. */
+const CLOSED = ["resolved", "rejected", "withdrawn"];
+
+export function ComplaintQueue({
+  initial,
+  view = "open",
+}: {
+  initial: ComplaintRow[];
+  /** Which half is being read. Decides the empty state and whether a row
+   *  offers controls or shows its record. */
+  view?: "open" | "closed" | "all";
+}) {
   /**
    * Who the **browser** is signed in as.
    *
@@ -187,7 +198,15 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
   }
 
   if (rows.length === 0) {
-    return <p className="mt-10 text-center text-ink-faint">لا توجد شكاوى مفتوحة</p>;
+    return (
+      <p className="mt-10 text-center text-ink-faint">
+        {view === "closed"
+          ? "لم تُغلق أي شكوى بعد"
+          : view === "all"
+            ? "لا توجد شكاوى في السجل"
+            : "لا توجد شكاوى مفتوحة"}
+      </p>
+    );
   }
 
   return (
@@ -211,6 +230,7 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
           const due = parse(c.dueAt);
           const overdue = due !== null && now > due.getTime();
           const paused = Boolean(parse(c.slaPausedSince));
+          const isClosed = CLOSED.includes(c.status);
 
           return (
             <li key={c.caseNumber} className="card p-6">
@@ -232,7 +252,11 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
                     تظلم ×{c.appealCount}
                   </span>
                 )}
-                {paused ? (
+                {isClosed ? (
+                  <span className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent">
+                    مدة المعالجة {c.processingLabel || "—"}
+                  </span>
+                ) : paused ? (
                   <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
                     المدة متوقفة — بانتظار مقدم الشكوى
                   </span>
@@ -321,6 +345,44 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
                 </div>
               </dl>
 
+              {/* A closed case is a record, not a work item: it shows what was
+                  decided, when, and how long it took — the two things
+                  المادة ٨/٨ obliges the register to carry — and offers no
+                  controls, because the decision is already signed and the
+                  timeline that recorded it cannot be rewritten. */}
+              {isClosed ? (
+                <div className="mt-4 rounded-2xl border border-line bg-ground p-4">
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                    <span>
+                      <span className="text-ink-faint">أُغلقت </span>
+                      <span className="font-semibold tabular-nums">
+                        {c.closedAt.slice(0, 16) || "—"}
+                      </span>
+                    </span>
+                    <span>
+                      <span className="text-ink-faint">مدة المعالجة </span>
+                      <span className="font-semibold">{c.processingLabel || "—"}</span>
+                    </span>
+                    <span>
+                      <span className="text-ink-faint">الإجراء </span>
+                      <span className="font-semibold">
+                        {COMPLAINT_ACTION_LABEL[asComplaintAction(c.lastAction)]}
+                      </span>
+                    </span>
+                    {c.resolvedBy && (
+                      <span dir="ltr" className="text-xs tabular-nums text-ink-faint">
+                        {c.resolvedBy}
+                      </span>
+                    )}
+                  </div>
+                  {c.resolutionNote && (
+                    <p className="mt-3 whitespace-pre-line border-t border-line/70 pt-3 text-sm leading-relaxed">
+                      {c.resolutionNote}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
               {/* الإجراء المتخذ. Required before anything but re-opening, and
                   stamped onto the timeline stage by `onComplaintDecided`. */}
               <label className="mt-4 block">
@@ -408,6 +470,8 @@ export function ComplaintQueue({ initial }: { initial: ComplaintRow[] }) {
                   إغلاق دون إجراء
                 </button>
               </div>
+                </>
+              )}
             </li>
           );
         })}
