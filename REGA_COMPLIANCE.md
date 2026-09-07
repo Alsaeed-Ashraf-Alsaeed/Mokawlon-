@@ -1,5 +1,12 @@
 # REGA / FAL licence — the eight refusal points
 
+> **Start with [REGA_LAUNCH_CHECKLIST.md](REGA_LAUNCH_CHECKLIST.md).** This
+> file covers the eight points REGA actually listed. The checklist covers the
+> whole of المادة الثامنة — fifteen obligations, of which REGA flagged three —
+> plus the SAIP filing requirements and the one blocker the refusal notice does
+> not mention: the platform's servers must be hosted inside the Kingdom, and
+> today they are in Iowa.
+
 The Real Estate General Authority (الهيئة العامة للعقار) refused the platform
 licence application for منصة مقاولون on eight points, with seven working days
 to complete them. This file tracks each point: what the regulation asks for,
