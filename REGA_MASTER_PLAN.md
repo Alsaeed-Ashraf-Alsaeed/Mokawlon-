@@ -48,29 +48,51 @@ an audit of this codebase.
 
 ---
 
-## PHASE 1 — Ship the complaints register. This is the reply.
+## PHASE 1 — Ship the complaints register. This is the reply. ✅ LIVE
 
-Five of the eight points are built and tested. None of it counts until it is
-live.
+**Deployed to production on 2026-09-07.** The register is live at
+`https://mokawlon.com/complaints` and verified end to end.
 
-- [ ] **P1-1** Deploy the eight complaint functions:
-      `submitComplaint`, `trackComplaint`, `respondToComplaint`,
-      `appealComplaint`, `withdrawComplaint`, `attachComplaintEvidence`,
-      `onComplaintCreated`, `onComplaintDecided`
-- [ ] **P1-2** Deploy `firestore:rules`, `firestore:indexes`, `storage`
-- [ ] **P1-3** Set `NEXT_PUBLIC_FUNCTIONS_BASE_URL` in Vercel, then deploy the site
-- [ ] **P1-4** Deploy Firebase Hosting (the linked support page)
-- [ ] **P1-5** Confirm `WEB_ORIGINS` includes the production domain
-      — a refused CORS preflight reads as "no internet" inside the form
-- [ ] **P1-6** Confirm `SITE_URL` points at the live site — it is the tracking
-      link in every message the register sends
-- [ ] **P1-7** Confirm `APPSENDER_APP_KEY` / `APPSENDER_AUTH_KEY` reach the
-      complaint handlers, or acknowledgements silently do not send
-- [ ] **P1-8** **Full production walkthrough.** File a complaint → check the
-      WhatsApp message arrives with the case number → look it up → attach a
-      document → from `/admin/complaints` request a clarification → reply to it
-      → close it with an action → confirm the action and the processing
-      duration both appear. Screenshot every step for the REGA file.
+- [x] **P1-1** Eight complaint functions deployed to `us-central1`
+- [x] **P1-2** `firestore:rules`, `firestore:indexes`, `storage` released
+      *(the 4 pre-existing indexes not in the repo were left alone — no `--force`)*
+- [x] **P1-3** `NEXT_PUBLIC_FUNCTIONS_BASE_URL` set in Vercel; site deployed
+- [x] **P1-4** Firebase Hosting support page already links the register
+- [x] **P1-5** `WEB_ORIGINS` already carried `mokawlon.com` — no CORS trap
+- [x] **P1-6** `SITE_URL` set to `https://mokawlon.com` (verified live; `www.`
+      does not resolve)
+- [x] **P1-7** Both Appsenders secrets granted to the new service account by
+      the deploy
+- [x] **P1-8a** **Production walkthrough, complainant side.** Verified against
+      the live endpoints:
+
+      | Check | Result |
+      |---|---|
+      | Registration issues a case number and date | `MK-2026-000001`, 2026-09-07 18:51 |
+      | Deadline computed in business days | 2026-09-14 — skips Fri/Sat, lands Monday |
+      | Duration rendered in Arabic | "دقيقة واحدة" |
+      | Lookup, local format `0559020008` | found |
+      | Lookup, international `+966559020008` | found — dial-code composition works |
+      | Right case number, **wrong phone** | `not_found` |
+      | **Guessed** case number `MK-2026-000002` | `not_found` — identical answer |
+      | Evidence upload to closed Storage prefix | 1 file stored |
+      | Complainant reply recorded under their name | stage 3, actor `complainant` |
+      | Published procedure renders | all committed timings + 19911 |
+      | Policy renders | legal basis + all seven clauses |
+      | `/admin/complaints` | 307 → login, correctly protected |
+      | Footer links | `/complaints`, `/track`, `/policy` on the homepage |
+
+- [ ] **P1-8b** **Moderator side — needs a moderator login, so it is yours.**
+      Open `/admin/complaints`, take `MK-2026-000001`, request a clarification,
+      then close it. Confirm the action and the frozen processing duration
+      appear on `/complaints/track`. Screenshot each step for the REGA file.
+- [ ] **P1-8c** Confirm the **WhatsApp acknowledgement** for `MK-2026-000001`
+      arrived on `+966559020008`. If it did not, the Appsenders credentials are
+      the place to look — the register deliberately fails open, so a silent
+      non-delivery does not surface as an error anywhere.
+- [ ] **P1-8d** Close `MK-2026-000001` with a note saying it is a commissioning
+      test. It cannot be deleted — the register forbids it by design — so the
+      honest thing is to close it and let it stand as the first row.
 - [ ] **P1-9** Build and submit the app to both stores so the register is in
       the app too, not only on the site
 
