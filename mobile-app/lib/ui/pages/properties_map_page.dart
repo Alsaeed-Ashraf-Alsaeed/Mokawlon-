@@ -74,10 +74,17 @@ class _Placed {
   final double dy;
 }
 
+/// One cluster, with the screen position its count badge is drawn at.
+class _Badge {
+  const _Badge(this.count, this.dx, this.dy);
+  final int count;
+  final double dx;
+  final double dy;
+}
+
 class _PropertiesMapPageState extends State<PropertiesMapPage> {
   static const String _sourceId = 'properties';
   static const String _clusterLayer = 'property-clusters';
-  static const String _clusterCountLayer = 'property-cluster-count';
   static const String _pointLayer = 'property-points';
 
   /// More cards than this on screen is unreadable overlap, not information.
@@ -99,6 +106,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
 
   /// The cards to draw this frame, recomputed when the camera settles.
   List<_Placed> _cards = <_Placed>[];
+
+  /// The cluster counts to draw this frame, on the same schedule.
+  List<_Badge> _badges = <_Badge>[];
 
   /// The zoom at which the whole Kingdom is in frame — the widest the camera
   /// is allowed to go. Measured once the map can measure it.
@@ -243,27 +253,15 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
       ),
     );
 
-    await map.style.addLayer(
-      SymbolLayer(
-        id: _clusterCountLayer,
-        sourceId: _sourceId,
-        slot: 'top',
-        filter: <Object>['has', 'point_count'],
-        textFieldExpression: <Object>[
-          'to-string',
-          <Object>['get', 'point_count'],
-        ],
-        textSize: 13,
-        textColor: Colors.white.toARGB32(),
-        // No explicit `textFont`. The classic stack ('DIN Offc Pro Medium',
-        // 'Arial Unicode MS Bold') is not in Mapbox Standard's glyph set, so
-        // naming it left the layer with no font and the count simply did not
-        // draw — a cluster circle with nothing in it. Inheriting the style's
-        // own font is both correct and one less thing to keep in step.
-        textAllowOverlap: true,
-        textIgnorePlacement: true,
-      ),
-    );
+    // No SymbolLayer for the count.
+    //
+    // One was tried and drew nothing: a symbol layer needs glyphs, and on
+    // Mapbox Standard neither the classic 'DIN Offc Pro Medium' stack nor the
+    // style's inherited default produced a visible number over the circle.
+    // The count is a Flutter badge instead — the same mechanism the cards
+    // already use, with no dependency on which fonts a style ships. The native
+    // circle below stays: it is the tap target, and it keeps the badge
+    // anchored to the ground when the camera is tilted.
 
     // The unclustered dot. The Flutter card is drawn on top of it; the dot is
     // what anchors the card to the ground when the map is tilted, and what
@@ -361,6 +359,28 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     ];
     if (items.isEmpty || !mounted) return;
     _showSheet(items, fit: items);
+  }
+
+  /// Grows with the count, so a big cluster reads as big before the number is
+  /// legible. Mirrors the native circle's `step` expression underneath it.
+  static double _badgeSize(int count) {
+    if (count >= 25) return 54;
+    if (count >= 10) return 44;
+    return 36;
+  }
+
+  /// A GeoJSON feature's point, or null if it is not one.
+  static Point? _pointOf(Map<Object?, Object?> feature) {
+    final Object? geom = feature['geometry'];
+    if (geom is! Map) return null;
+    final Object? coords = geom['coordinates'];
+    if (coords is! List || coords.length < 2) return null;
+    final Object? lng = coords[0];
+    final Object? lat = coords[1];
+    if (lng is! num || lat is! num) return null;
+    return Point(
+      coordinates: Position(lng.toDouble(), lat.toDouble()),
+    );
   }
 
   /// The listing a GeoJSON feature stands for, by the id in its properties.
@@ -523,6 +543,17 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
       RenderedQueryOptions(layerIds: <String>[_pointLayer], filter: null),
     );
 
+    final List<QueriedRenderedFeature?> grouped =
+        await map.queryRenderedFeatures(
+      RenderedQueryGeometry.fromScreenBox(
+        ScreenBox(
+          min: ScreenCoordinate(x: 0, y: 0),
+          max: ScreenCoordinate(x: screen.width, y: screen.height),
+        ),
+      ),
+      RenderedQueryOptions(layerIds: <String>[_clusterLayer], filter: null),
+    );
+
     final List<Property> visible = <Property>[];
     final Set<String> seen = <String>{};
     for (final QueriedRenderedFeature? f in loose) {
@@ -533,12 +564,33 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
       if (visible.length >= _maxCards) break;
     }
 
-    final List<ScreenCoordinate?> at = visible.isEmpty
+    final List<int> counts = <int>[];
+    final List<Point> clusterAt = <Point>[];
+    final Set<Object> seenClusters = <Object>{};
+    for (final QueriedRenderedFeature? f in grouped) {
+      if (f == null) continue;
+      final Map<Object?, Object?> feature = f.queriedFeature.feature;
+      final Object? props = feature['properties'];
+      if (props is! Map) continue;
+      final Object? id = props['cluster_id'];
+      // The same cluster comes back once per rendered tile it touches.
+      if (id == null || !seenClusters.add(id)) continue;
+      final Object? n = props['point_count'];
+      final Point? at = _pointOf(feature);
+      if (n is! num || at == null) continue;
+      counts.add(n.toInt());
+      clusterAt.add(at);
+    }
+
+    // One platform round trip for both sets: cards first, then clusters.
+    final List<Point> all = <Point>[
+      for (final Property p in visible)
+        Point(coordinates: Position(p.lng!, p.lat!)),
+      ...clusterAt,
+    ];
+    final List<ScreenCoordinate?> at = all.isEmpty
         ? const <ScreenCoordinate?>[]
-        : await map.pixelsForCoordinates(<Point>[
-            for (final Property p in visible)
-              Point(coordinates: Position(p.lng!, p.lat!)),
-          ]);
+        : await map.pixelsForCoordinates(all);
 
     if (!mounted) return;
     setState(() {
@@ -547,6 +599,15 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
         for (int i = 0; i < visible.length && i < at.length; i++)
           if (at[i] != null)
             _Placed(visible[i], at[i]!.x.toDouble(), at[i]!.y.toDouble()),
+      ];
+      _badges = <_Badge>[
+        for (int i = 0; i < counts.length; i++)
+          if (visible.length + i < at.length && at[visible.length + i] != null)
+            _Badge(
+              counts[i],
+              at[visible.length + i]!.x.toDouble(),
+              at[visible.length + i]!.y.toDouble(),
+            ),
       ];
     });
   }
@@ -665,6 +726,45 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
                 // The cards. `IgnorePointer` is deliberately absent — each is
                 // its own tap target, which is what lets a reader open the
                 // listing they can already see rather than aiming at the dot.
+                // The clusters, drawn whole rather than as a number over the
+                // native circle. A bare count sat on top of whatever the
+                // Standard style had already put there — over Riyadh that is
+                // the city label, and the two were illegible together. An
+                // opaque disc covers the ground it stands on. The native
+                // circle underneath is still the tap target, and still what
+                // keeps this anchored when the camera is tilted.
+                for (final _Badge b in _badges)
+                  Positioned(
+                    left: b.dx - _badgeSize(b.count) / 2,
+                    top: b.dy - _badgeSize(b.count) / 2,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: _badgeSize(b.count),
+                        height: _badgeSize(b.count),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppTheme.accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 3),
+                          boxShadow: const <BoxShadow>[
+                            BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 8,
+                                offset: Offset(0, 2)),
+                          ],
+                        ),
+                        child: Text(
+                          '${b.count}',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: b.count > 99 ? 12 : 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
                 for (final _Placed c in _cards)
                   Positioned(
                     left: c.dx - 93,

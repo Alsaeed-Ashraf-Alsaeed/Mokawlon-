@@ -14,7 +14,19 @@ import '../home/remote_image.dart';
 /// same size. Measured in `.w` throughout — height and contents in the same
 /// unit — because the goods card's 138.w-box-with-.h-contents mismatch is a
 /// documented overflow this file must not re-create.
-const double kPropertyCardHeight = 224;
+/// 224 → 192.
+///
+/// The board is a list you scan, and at 224 a 400x800 design fit barely three
+/// cards under the filters — so the answer to "what is for sale here" was
+/// three answers and a scroll. The cover lost 22dp and the body's padding and
+/// gaps lost the rest; nothing was removed, including the REGA licence line,
+/// which is required on every advertisement.
+///
+/// 186 was two pixels too few — the licence row overflowed on both the board
+/// and the home carousel. The height is a fixed box around content whose own
+/// height comes from four text styles and a font, so it is set from what the
+/// device actually renders, not from adding the styles up.
+const double kPropertyCardHeight = 192;
 
 /// "٣ غرف · ٢ دورات مياه · ١٨٠ م²" — the two or three facts a scanner reads
 /// before the price. Pulled from the top-level [Property.area] and the
@@ -184,7 +196,7 @@ class PropertyCard extends StatelessWidget {
 
   Widget _cover() {
     return SizedBox(
-      height: 118.w,
+      height: 96.w,
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
@@ -259,7 +271,7 @@ class PropertyCard extends StatelessWidget {
     return RemoteImage(
       url: url,
       width: double.infinity,
-      height: 118.w,
+      height: 96.w,
       fallbackIcon: Icons.home_work_outlined,
     );
   }
@@ -268,7 +280,7 @@ class PropertyCard extends StatelessWidget {
     final String meta = propertyMetaLine(property);
     final String licence = property.adLicenseNumber.trim();
     return Padding(
-      padding: EdgeInsets.fromLTRB(12.w, 8.w, 12.w, 8.w),
+      padding: EdgeInsets.fromLTRB(11.w, 7.w, 11.w, 7.w),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -278,13 +290,13 @@ class PropertyCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 13.5.r,
-              height: 1.3,
+              fontSize: 13.r,
+              height: 1.25,
               fontWeight: FontWeight.bold,
               color: AppTheme.textPrimary,
             ),
           ),
-          SizedBox(height: 4.w),
+          SizedBox(height: 3.w),
           Text(
             meta.isEmpty ? property.offerType.label : meta,
             textAlign: TextAlign.start,
@@ -330,7 +342,7 @@ class PropertyCard extends StatelessWidget {
             ],
           ),
           if (licence.isNotEmpty) ...<Widget>[
-            SizedBox(height: 5.w),
+            SizedBox(height: 3.w),
             Row(
               children: <Widget>[
                 Icon(Icons.verified_outlined,

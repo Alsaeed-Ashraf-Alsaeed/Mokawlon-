@@ -101,6 +101,13 @@ class _PropertiesPageState extends State<PropertiesPage> {
   /// one tap away for the reader who wants to browse by place instead.
   bool _mapView = false;
 
+  /// Whether the filter panel is open. Closed by default: five stacked rows of
+  /// chips — offer, city/type, since, sort, search — were most of a phone's
+  /// first screen, so the board's own listings started below the fold. The
+  /// offer tabs and the search box stay out; everything else lives behind one
+  /// counted button, the same shape the website's board uses.
+  bool _filtersOpen = false;
+
   @override
   void dispose() {
     _scroll.removeListener(_onScroll);
@@ -111,22 +118,15 @@ class _PropertiesPageState extends State<PropertiesPage> {
 
   @override
   Widget build(BuildContext context) {
+    // No app bar.
+    //
+    // It said «العقارات» over a tab already labelled عقارات in the bottom
+    // bar, and cost a title row plus its padding — most of a phone's first
+    // screen went to chrome, the filters and a repeated word before a single
+    // listing. The view switch sits at the very top instead, under the status
+    // bar, which is the one control on this screen that is not a filter.
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(
-        context,
-        'العقارات',
-        actions: <Widget>[
-          if (_mapView)
-            IconButton(
-              tooltip: 'تحديث',
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: () => context.read<PropertiesCubit>().loadPins(
-                    reset: true,
-                  ),
-            ),
-        ],
-      ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'addProperty',
         backgroundColor: AppTheme.accent,
@@ -141,11 +141,14 @@ class _PropertiesPageState extends State<PropertiesPage> {
           ),
         ),
       ),
-      body: Column(
-        children: <Widget>[
-          _viewSwitch(),
-          Expanded(child: _mapView ? _mapBody() : _listBody()),
-        ],
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: <Widget>[
+            _viewSwitch(),
+            Expanded(child: _mapView ? _mapBody() : _listBody()),
+          ],
+        ),
       ),
     );
   }
@@ -158,8 +161,26 @@ class _PropertiesPageState extends State<PropertiesPage> {
   /// segments, list first.
   Widget _viewSwitch() {
     return Padding(
-      padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 2.h),
-      child: Container(
+      padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 2.h),
+      child: Row(
+        children: <Widget>[
+          Expanded(child: _switchPill()),
+          if (_mapView)
+            IconButton(
+              tooltip: 'تحديث',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.refresh_rounded, size: 20.r),
+              color: AppTheme.accent,
+              onPressed: () =>
+                  context.read<PropertiesCubit>().loadPins(reset: true),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _switchPill() {
+    return Container(
         padding: EdgeInsets.all(3.r),
         decoration: BoxDecoration(
           color: AppTheme.tint.withValues(alpha: .45),
@@ -185,7 +206,6 @@ class _PropertiesPageState extends State<PropertiesPage> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -281,11 +301,15 @@ class _PropertiesPageState extends State<PropertiesPage> {
                       children: <Widget>[
                         _offerTabs(cubit),
                         SizedBox(height: 8.h),
-                        _filterRow(cubit),
-                        SizedBox(height: 8.h),
-                        _sinceChips(cubit),
-                        SizedBox(height: 8.h),
-                        _sortChips(cubit),
+                        _filterBar(cubit),
+                        if (_filtersOpen) ...<Widget>[
+                          SizedBox(height: 8.h),
+                          _filterRow(cubit),
+                          SizedBox(height: 8.h),
+                          _sinceChips(cubit),
+                          SizedBox(height: 8.h),
+                          _sortChips(cubit),
+                        ],
                         SizedBox(height: 8.h),
                         _searchBox(),
                         SizedBox(height: 10.h),
@@ -409,6 +433,84 @@ class _PropertiesPageState extends State<PropertiesPage> {
     );
   }
 
+  /// The one always-visible filter control: a toggle carrying the count of
+  /// what is narrowing the board, so a closed panel can never hide a filter
+  /// silently.
+  Widget _filterBar(PropertiesCubit cubit) {
+    int active = 0;
+    if (cubit.boardCity.isNotEmpty) active++;
+    if (cubit.boardTypeFilter.isNotEmpty) active++;
+    if (cubit.boardSince != kAnyTime) active++;
+    if (cubit.boardSort != PropertySort.newest) active++;
+    if (_filters.anyActive) active++;
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16.w),
+      child: Row(
+        children: <Widget>[
+          InkWell(
+            onTap: () => setState(() => _filtersOpen = !_filtersOpen),
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
+              decoration: BoxDecoration(
+                color: active > 0 ? AppTheme.tint : Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: active > 0 ? AppTheme.accent : AppTheme.border,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(Icons.tune, size: 15.r, color: AppTheme.accent),
+                  SizedBox(width: 5.w),
+                  Text(
+                    'الفلاتر',
+                    style: TextStyle(
+                      fontSize: 12.5.r,
+                      fontWeight: FontWeight.bold,
+                      color: active > 0
+                          ? AppTheme.accent
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+                  if (active > 0) ...<Widget>[
+                    SizedBox(width: 5.w),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 5.w, vertical: 1.h),
+                      decoration: BoxDecoration(
+                        color: AppTheme.accent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '$active',
+                        style: TextStyle(
+                          fontSize: 10.r,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                  SizedBox(width: 3.w),
+                  AnimatedRotation(
+                    turns: _filtersOpen ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    child: Icon(Icons.keyboard_arrow_down_rounded,
+                        size: 16.r, color: AppTheme.textFaint),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Spacer(),
+        ],
+      ),
+    );
+  }
+
   Widget _filterRow(PropertiesCubit cubit) {
     final String cityLabel =
         cubit.boardCity.isEmpty ? 'كل المدن' : cubit.boardCity;
@@ -431,7 +533,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
           SizedBox(width: 8.w),
           _filterChip(
             Icons.tune,
-            _filters.anyActive ? 'فلاتر ✓' : 'فلاتر',
+            _filters.anyActive ? 'المزيد ✓' : 'المزيد',
             _openLocalFilters,
           ),
         ],
