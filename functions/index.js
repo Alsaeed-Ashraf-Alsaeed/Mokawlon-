@@ -3283,3 +3283,68 @@ exports.retireExpiredListings = onSchedule(
     });
   },
 );
+
+/// Re-retires a listing whose owner reactivated it on an expired licence.
+///
+/// `firestore.rules` lets the author flip `isActive` freely — and it must,
+/// because marking a villa paused or sold is their business and should not
+/// need a moderator. But that branch validates only that the value is a
+/// boolean, and it cannot do better: the licence expiry is stored as a string
+/// wall-clock stamp, and the rules language has no way to compare one against
+/// the current time.
+///
+/// So the check lives here. `retireExpiredListings` would catch a reactivated
+/// expired advertisement on its next pass, which bounds the exposure to an
+/// hour; المادة ٨/٦ says "فور", and this makes it seconds.
+///
+/// Loop-safe by construction: the correction sets `isActive` to false, and the
+/// re-entry that causes returns immediately at the first guard.
+exports.onPropertyReactivated = onDocumentWritten(
+  {
+    document: 'properties/{propertyId}',
+    region: TRIGGER_REGION,
+  },
+  async (event) => {
+    const after = event.data && event.data.after;
+    if (!after || !after.exists) return;
+
+    const p = after.data() || {};
+
+    // Only a live listing is a problem, and only a live listing can be made
+    // to disappear. This is also the line that makes the function's own write
+    // a no-op on re-entry.
+    if (p.isActive !== true) return;
+    if (p.status !== 'approved') return;
+
+    // 'wanted' posts carry no licence and cannot expire.
+    if (p.offerGroup === 'wanted') return;
+
+    const expiry = typeof p.adLicenseExpiry === 'string' ?
+      p.adLicenseExpiry.trim() : '';
+    const stamp = riyadhStamp();
+
+    // Both clients write this as a Riyadh stamp beginning `YYYY-MM-DD`, so a
+    // string comparison is a date comparison. An empty expiry on a
+    // non-'wanted' listing is unlicensed, which `isLicenceExpired` on both
+    // clients already treats as expired.
+    if (expiry && expiry > stamp) return;
+
+    try {
+      await after.ref.update({
+        isActive: false,
+        licenceRetiredAt: stamp,
+        licenceRetiredExpiry: expiry,
+      });
+    } catch (err) {
+      console.error('onPropertyReactivated: could not retire',
+        {propertyId: event.params.propertyId, detail: err.message});
+      return;
+    }
+
+    console.log('onPropertyReactivated', {
+      propertyId: event.params.propertyId,
+      expiry: expiry || '(none)',
+      at: stamp,
+    });
+  },
+);

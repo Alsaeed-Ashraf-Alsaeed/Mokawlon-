@@ -55,8 +55,10 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 
 - [ ] **20.** 👤 Get REGA's answer on where the FAL number goes *(task 19c)*
 - [ ] **21.** 🤖 Require `falLicenseNumber` in the rules, if per-ad
-- [ ] **22.** 🤖 **Display** licence number, expiry and FAL number on the
-      listing page and in the app — المادة ٥ says "إبراز" = shown, not stored
+- [x] **22.** 🤖 ~~Display licence number, expiry and FAL number~~ ✅ already
+      done — the listing page carries a bordered «بيانات المعلن والترخيص» block
+      with the advertiser, their role, the licence number *with its expiry*,
+      the FAL number and the activity licence. The app shows the same
 - [ ] **23.** 👥 Check on a real live listing that all of it is visible
 
 ### Article 8 items I can do now
@@ -66,7 +68,14 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
       licences~~ ✅ **live** — `retireExpiredListings`, hourly (Asia/Riyadh).
       Clears `isActive`, stamps `licenceRetiredAt`, and tells the advertiser in
       their inbox why the ad stopped showing and that renewing brings it back
-- [ ] **26.** 🤖 Audit every path that can edit a published listing (٨/٩)
+- [x] **26.** 🤖 ~~Audit every path that can edit a published listing~~ ✅
+      done. The rules are sound — three disjoint writers, and an author's
+      content edit forces `status` back to `pending`, so no edit keeps an
+      approval it was not reviewed under. **One gap found and closed:** the
+      author could flip `isActive` back on after the sweeper retired an expired
+      ad, because that branch validates only that the value is a boolean and
+      the rules cannot compare a string date against now. `onPropertyReactivated`
+      now re-retires within seconds
 
 ### SAIP — modify before uploading
 
@@ -97,6 +106,11 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 
 ### Ship the app
 
+- [x] **new.** 🤖 ~~Complaints admin screen in the app~~ ✅ built — the app's
+      admin hub had العقارات، البلاغات، طلبات التوثيق but no الشكاوى, so a
+      moderator could only work the register from a browser. Now first in the
+      hub, with open/closed halves, the action picker, and closed cases shown
+      as records
 - [ ] **44.** 🤖 Build the app release with the complaints screen
 - [ ] **45.** 👤 Submit to Google Play and the App Store
 
@@ -200,7 +214,7 @@ order; wrong order breaks the live app.
 
 | | Tasks |
 |---|---|
-| ✅ Done | 16 |
+| ✅ Done | 20 |
 | 🔴 Now | 5 |
 | 🟡 Phase 2 | 26 |
 | 🔵 Phase 3 | 25 |

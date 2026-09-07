@@ -6,6 +6,7 @@ import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
+import 'complaints_admin_page.dart';
 import 'reports_admin_page.dart';
 import 'properties_admin_page.dart';
 import 'sponsored_admin_page.dart';
@@ -68,6 +69,18 @@ class AdminHubPage extends StatelessWidget {
               title: 'العقارات',
               subtitle: 'مراجعة واعتماد إعلانات العقارات قبل نشرها',
               page: const PropertiesAdminPage(),
+            ),
+            // First, and above البلاغات, because this one carries a published
+            // deadline: the procedure on the complaints page commits the
+            // platform to a first response within one business day, and
+            // المادة الثامنة obliges the register to record the action taken
+            // and how long processing took.
+            _door(
+              context,
+              icon: Icons.gavel_outlined,
+              title: 'الشكاوى',
+              subtitle: 'سجل الشكاوى الرسمي — رد خلال يوم عمل، إغلاق خلال ٥ أيام',
+              page: const ComplaintsAdminPage(),
             ),
             _door(
               context,

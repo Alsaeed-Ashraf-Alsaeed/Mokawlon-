@@ -448,3 +448,162 @@ abstract class ComplaintLimits {
 
 /// How long after closure a تظلم may still be filed, as published.
 const int appealWindowDays = 15;
+
+/// A complaint as a **moderator** sees it.
+///
+/// Distinct from [TrackedComplaint], which is the redacted view the server
+/// hands the person who filed it. This one carries what triage needs and the
+/// complainant is never shown: their contact details, the reported party, the
+/// SLA clock, and who signed each decision.
+///
+/// Read straight from Firestore rather than through an endpoint, because
+/// `firestore.rules` already restricts the collection to `isModerator()` — the
+/// same asymmetry `AdminFirestore` relies on for reports and verifications.
+class AdminComplaint {
+  const AdminComplaint({
+    required this.caseNumber,
+    required this.createdAt,
+    required this.dueAt,
+    required this.closedAt,
+    required this.status,
+    required this.category,
+    required this.subject,
+    required this.details,
+    required this.complainantName,
+    required this.complainantPhone,
+    required this.complainantEmail,
+    required this.complainantNationalId,
+    required this.againstPhone,
+    required this.reference,
+    required this.source,
+    required this.lastAction,
+    required this.resolutionNote,
+    required this.resolvedBy,
+    required this.processingLabel,
+    required this.slaPausedMs,
+    required this.slaPausedSince,
+    required this.appealCount,
+    required this.stages,
+    required this.evidenceCount,
+  });
+
+  final String caseNumber;
+  final String createdAt;
+  final String dueAt;
+  final String closedAt;
+  final ComplaintStatus status;
+  final ComplaintCategory category;
+  final String subject;
+  final String details;
+  final String complainantName;
+  final String complainantPhone;
+  final String complainantEmail;
+  final String complainantNationalId;
+  final String againstPhone;
+  final String reference;
+  final String source;
+  final ComplaintAction lastAction;
+  final String resolutionNote;
+  final String resolvedBy;
+
+  /// Frozen at closure by `onComplaintDecided`; empty while the case is open,
+  /// where [openFor] is the live figure instead.
+  final String processingLabel;
+
+  final int slaPausedMs;
+  final String slaPausedSince;
+  final int appealCount;
+  final int stages;
+  final int evidenceCount;
+
+  bool get isClosed => const <ComplaintStatus>[
+        ComplaintStatus.resolved,
+        ComplaintStatus.rejected,
+        ComplaintStatus.withdrawn,
+      ].contains(status);
+
+  /// True while the clock is stopped waiting on the complainant.
+  bool get isPaused => slaPausedSince.trim().isNotEmpty;
+
+  /// How long the case has been open, excluding time spent waiting on the
+  /// person who filed it — the same arithmetic the server does, so the queue
+  /// and the complainant read one number.
+  Duration? get openFor {
+    final DateTime? started = DateTime.tryParse(createdAt);
+    if (started == null) return null;
+    final DateTime end = DateTime.tryParse(closedAt) ?? DateTime.now();
+    int paused = slaPausedMs;
+    final DateTime? since = DateTime.tryParse(slaPausedSince);
+    if (since != null) paused += end.difference(since).inMilliseconds;
+    final int ms = end.difference(started).inMilliseconds - paused;
+    return Duration(milliseconds: ms < 0 ? 0 : ms);
+  }
+
+  /// Past the committed closing date, and still ours to answer.
+  bool get isOverdue {
+    if (isClosed || isPaused) return false;
+    final DateTime? due = DateTime.tryParse(dueAt);
+    return due != null && DateTime.now().isAfter(due);
+  }
+
+  factory AdminComplaint.fromJson(Map<String, dynamic> e, {required String id}) {
+    String s(String key) => (e[key] as String?) ?? '';
+    return AdminComplaint(
+      caseNumber: s('caseNumber').isEmpty ? id : s('caseNumber'),
+      createdAt: s('createdAt'),
+      dueAt: s('dueAt'),
+      closedAt: s('closedAt'),
+      status: ComplaintStatus.fromKey(e['status'] as String?),
+      category: ComplaintCategory.fromKey(e['category'] as String?),
+      subject: s('subject'),
+      details: s('details'),
+      complainantName: s('complainantName'),
+      complainantPhone: s('complainantPhone'),
+      complainantEmail: s('complainantEmail'),
+      complainantNationalId: s('complainantNationalId'),
+      againstPhone: s('againstPhone'),
+      reference: s('reference'),
+      source: s('source').isEmpty ? 'web' : s('source'),
+      lastAction: ComplaintAction.fromKey(e['lastAction'] as String?),
+      resolutionNote: s('resolutionNote'),
+      resolvedBy: s('resolvedBy'),
+      processingLabel: s('processingLabel'),
+      slaPausedMs: (e['slaPausedMs'] as num?)?.toInt() ?? 0,
+      slaPausedSince: s('slaPausedSince'),
+      appealCount: (e['appealCount'] as num?)?.toInt() ?? 0,
+      stages: e['timeline'] is List ? (e['timeline'] as List).length : 0,
+      evidenceCount: e['evidence'] is List ? (e['evidence'] as List).length : 0,
+      // Deliberately not read: `ip`, which is abuse triage and has no place on
+      // a review screen, and `timeline`, which is the audit trail — server
+      // owned, refused to every client by the rules, and not something a
+      // moderator action here can or should touch.
+    );
+  }
+}
+
+/// The states in which a complaint is still ours to answer.
+const List<ComplaintStatus> openComplaintStatuses = <ComplaintStatus>[
+  ComplaintStatus.received,
+  ComplaintStatus.inReview,
+  ComplaintStatus.awaitingComplainant,
+  ComplaintStatus.appealed,
+];
+
+/// The states in which it is finished.
+const List<ComplaintStatus> closedComplaintStatuses = <ComplaintStatus>[
+  ComplaintStatus.resolved,
+  ComplaintStatus.rejected,
+  ComplaintStatus.withdrawn,
+];
+
+/// The statuses a **moderator** may set.
+///
+/// `withdrawn` and `appealed` are the complainant's alone — they arrive
+/// through `withdrawComplaint` and `appealComplaint`, which verify the phone
+/// the case was filed under, and `firestore.rules` refuses them here.
+const List<ComplaintStatus> moderatorComplaintStatuses = <ComplaintStatus>[
+  ComplaintStatus.inReview,
+  ComplaintStatus.awaitingComplainant,
+  ComplaintStatus.resolved,
+  ComplaintStatus.rejected,
+];
