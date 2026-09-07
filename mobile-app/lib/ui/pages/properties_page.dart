@@ -24,7 +24,7 @@ import '../../data/posted_since.dart';
 /// reason, and the plan keeps them on the client deliberately.
 class _LocalFilters {
   num? priceMin, priceMax, areaMin, areaMax;
-  int? roomsMin;
+  int? roomsMin, bathsMin;
   String query = '';
 
   bool get anyActive =>
@@ -32,7 +32,8 @@ class _LocalFilters {
       priceMax != null ||
       areaMin != null ||
       areaMax != null ||
-      roomsMin != null;
+      roomsMin != null ||
+      bathsMin != null;
 
   bool matches(Property p) {
     if (priceMin != null && (p.priceOnRequest || p.price < priceMin!)) {
@@ -47,6 +48,15 @@ class _LocalFilters {
       final dynamic rooms = p.specs['rooms'] ?? p.specs['bedrooms'];
       final num count = rooms is num ? rooms : (num.tryParse('$rooms') ?? 0);
       if (count < roomsMin!) return false;
+    }
+    // `bathrooms` is a required spec on every residential type, and the site
+    // has always filtered on it (`baths` in webapp/src/lib/data/properties.ts).
+    // Same comparison as there: a minimum, and a listing that does not carry
+    // the field counts as zero rather than passing by default.
+    if (bathsMin != null) {
+      final dynamic baths = p.specs['bathrooms'];
+      final num count = baths is num ? baths : (num.tryParse('$baths') ?? 0);
+      if (count < bathsMin!) return false;
     }
     if (query.isNotEmpty && !p.matchesQuery(query)) return false;
     return true;
@@ -745,6 +755,8 @@ class _PropertiesPageState extends State<PropertiesPage> {
         text: _filters.areaMax?.toInt().toString() ?? '');
     final TextEditingController rooms = TextEditingController(
         text: _filters.roomsMin?.toString() ?? '');
+    final TextEditingController baths = TextEditingController(
+        text: _filters.bathsMin?.toString() ?? '');
 
     Widget numberField(TextEditingController controller, String hint) {
       return TextField(
@@ -812,6 +824,12 @@ class _PropertiesPageState extends State<PropertiesPage> {
                     TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
             SizedBox(height: 6.h),
             numberField(rooms, 'مثال: 3'),
+            SizedBox(height: 12.h),
+            Text('عدد دورات المياه على الأقل',
+                style:
+                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+            SizedBox(height: 6.h),
+            numberField(baths, 'مثال: 2'),
             SizedBox(height: 16.h),
             Row(children: <Widget>[
               Expanded(
@@ -822,6 +840,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
                     areaMin.clear();
                     areaMax.clear();
                     rooms.clear();
+                    baths.clear();
                     Navigator.of(ctx).pop(true);
                   },
                   child: Text('مسح الكل', style: TextStyle(fontSize: 13.r)),
@@ -853,6 +872,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
         _filters.areaMin = num.tryParse(areaMin.text.trim());
         _filters.areaMax = num.tryParse(areaMax.text.trim());
         _filters.roomsMin = int.tryParse(rooms.text.trim());
+        _filters.bathsMin = int.tryParse(baths.text.trim());
       });
       // Server-side under a price order, ignored under the date order — the
       // cubit decides; this just hands over what was typed.

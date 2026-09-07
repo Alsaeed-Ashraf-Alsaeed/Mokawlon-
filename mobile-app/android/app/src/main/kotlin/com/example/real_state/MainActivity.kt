@@ -6,10 +6,10 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
-import com.mapbox.common.TelemetryUtils
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.lang.reflect.Proxy
 
 class MainActivity : FlutterActivity() {
 
@@ -22,19 +22,23 @@ class MainActivity : FlutterActivity() {
     /**
      * Turns off the Maps SDK's event collection, which is on by default.
      *
-     * `MapboxCommon`'s privacy manifest declares that the SDK collects precise
-     * location, coarse location, a user id and product interaction. None of
-     * that is true of this app otherwise: it asks for no location permission
-     * at all, the Podfile drops `AdIdSupport` from Analytics so the ad
-     * identifier is absent from the binary, `PrivacyInfo.xcprivacy` sets
-     * `NSPrivacyTracking` to false, and the App Store privacy answers say the
-     * same. Adding the map re-introduced collection underneath all of those
-     * declarations, where nobody would look for it.
+     * Mapbox ships the same SDK on both stores and its privacy manifest spells
+     * out what the events carry: precise location, coarse location, a user id
+     * and product interaction. None of that is otherwise true of this app —
+     * `AndroidManifest.xml` requests no location permission at all, and the
+     * Play Data safety form is answered accordingly. Adding the map turned on
+     * collection underneath that answer, where nobody would look for it.
      *
-     * So the SDK is opted out rather than the declarations widened. Turning it
-     * off costs this app nothing — the telemetry is Mapbox's analytics, not a
-     * thing any screen here reads — and keeps the three statements above true
-     * at the binary level, which is where a reviewer checks them.
+     * So the SDK is opted out rather than the declaration widened. It costs
+     * this app nothing: the telemetry is Mapbox's own analytics and no screen
+     * here reads it.
+     *
+     * Reached by reflection on purpose. `com.mapbox.common` arrives as a
+     * transitive dependency of `mapbox_maps_flutter` and is not on this
+     * module's compile classpath, so naming the type directly would mean
+     * adding Mapbox's private maven repo and pinning a version that the plugin
+     * already owns — a lot of build surface for an opt-out that is allowed to
+     * fail. See the catch below.
      *
      * `AppDelegate.swift` does the same on iOS through `MGLMapboxMetricsEnabled`.
      * Called before any map exists: the first `MapWidget` is several screens in,
@@ -42,11 +46,22 @@ class MainActivity : FlutterActivity() {
      */
     private fun disableMapboxTelemetry() {
         try {
-            TelemetryUtils.setEventsCollectionState(false) {}
+            val utils = Class.forName("com.mapbox.common.TelemetryUtils")
+            val callback = Class.forName("com.mapbox.common.TelemetryUtilsResponseCallback")
+            // The callback is required by the signature and there is no
+            // overload without it; nothing here needs the result, so it is a
+            // no-op proxy rather than a listener.
+            val noop = Proxy.newProxyInstance(
+                callback.classLoader,
+                arrayOf(callback),
+            ) { _, _, _ -> null }
+            utils.getMethod("setEventsCollectionState", Boolean::class.java, callback)
+                .invoke(null, false, noop)
         } catch (_: Throwable) {
-            // Never let an analytics opt-out be the thing that stops the app
-            // launching. If the SDK moved this API the map still works; the
-            // privacy note above is then stale and wants re-checking.
+            // Best effort by design: never let an analytics opt-out be the
+            // thing that stops the app launching. If this silently stops
+            // working the map still works and the privacy note above is the
+            // thing that has gone stale — re-check it against the SDK.
         }
     }
 
