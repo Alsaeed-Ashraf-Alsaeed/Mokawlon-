@@ -33,6 +33,12 @@ const PAGES = [
   ["join", "/join"],
   ["terms", "/terms"],
   ["privacy", "/privacy"],
+  // The complaints register is a licensing obligation, not a nice-to-have:
+  // it gets swept like every other public page so a console error or a
+  // layout break on it is caught here rather than by a regulator.
+  ["complaints", "/complaints"],
+  ["complaints-track", "/complaints/track"],
+  ["complaints-policy", "/complaints/policy"],
   ["not-found", "/this-does-not-exist"],
 ];
 

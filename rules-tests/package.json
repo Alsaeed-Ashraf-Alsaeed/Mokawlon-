@@ -6,11 +6,12 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 auth-rules.test.js chat-privacy.test.js reviews.test.js properties.test.js sponsored-ads.test.js sponsored-ads-live.test.js city-vocabulary.test.js",
     "test:emulator": "cd .. && firebase emulators:exec --only firestore --project mokawlon-test \"npm --prefix rules-tests test\"",
-    "test:all": "npm run test:emulator && npm run test:storage && npm run test:admin && npm run test:fanout && npm run test:verification && npm run test:wathq-decisions && npm run test:otp && npm run test:wathq && npm run test:aliases",
+    "test:all": "npm run test:emulator && npm run test:storage && npm run test:admin && npm run test:fanout && npm run test:verification && npm run test:complaints && npm run test:wathq-decisions && npm run test:otp && npm run test:wathq && npm run test:aliases",
     "test:fanout": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/fanout.test.js\"",
     "test:storage": "cd .. && firebase emulators:exec --only storage --project mokawlon-test \"node --test rules-tests/storage.test.js\"",
     "test:wathq": "node --test wathq.test.js",
     "test:verification": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/verification-trigger.test.js\"",
+    "test:complaints": "cd .. && firebase emulators:exec --only firestore,functions,storage --project mokawlon-test \"node --test rules-tests/complaints-register.test.js\"",
     "test:auth": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-auth \"node --test rules-tests/auth-rules.test.js\"",
     "test:chat": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-chat \"node --test --test-concurrency=1 rules-tests/chat-privacy.test.js\"",
     "test:wathq-decisions": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/wathq-decisions.test.js\"",

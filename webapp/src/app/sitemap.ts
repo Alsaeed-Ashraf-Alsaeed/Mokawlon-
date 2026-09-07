@@ -33,6 +33,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE}/terms`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE}/privacy`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE}/support`, changeFrequency: "yearly", priority: 0.3 },
+    // Listed, and at the same weight as the other standing obligations. A
+    // complaints channel a regulator cannot find from outside the site is one
+    // they will report as absent — which is exactly what happened.
+    { url: `${SITE}/complaints`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE}/complaints/track`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE}/complaints/policy`, changeFrequency: "yearly", priority: 0.3 },
   ];
 
   // A bucket this size fits one sitemap comfortably; the 50k URL limit is far

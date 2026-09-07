@@ -61,6 +61,12 @@ const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
     title: "المنصة",
     links: [
       { href: "/support", label: "الدعم والمساعدة" },
+      // Reachable from every page of the site, which is the point: a
+      // complaints channel a visitor has to go looking for is one REGA counts
+      // as absent. See webapp/src/app/complaints/page.tsx.
+      { href: "/complaints", label: "تقديم شكوى" },
+      { href: "/complaints/track", label: "متابعة شكوى" },
+      { href: "/complaints/policy", label: "سياسة معالجة الشكاوى" },
       { href: "/join", label: "إنشاء حساب" },
       { href: "/login", label: "تسجيل الدخول" },
       { href: "/terms", label: "الشروط والأحكام" },
@@ -198,6 +204,12 @@ export function SiteFooter() {
             </Link>
             <Link href="/support" spinner={false} className="text-white/55 transition-colors hover:text-white">
               الدعم
+            </Link>
+            {/* In the legal strip as well as the sitemap above. This is the
+                row a regulator's eye goes to, and the complaints channel
+                belongs beside the terms it is the remedy for. */}
+            <Link href="/complaints" spinner={false} className="text-white/55 transition-colors hover:text-white">
+              تقديم شكوى
             </Link>
           </nav>
         </Container>

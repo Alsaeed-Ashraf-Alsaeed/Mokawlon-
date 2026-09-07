@@ -142,23 +142,150 @@ export async function verificationQueue(
     });
 }
 
-/** Counts for the hub, so a moderator sees where the work is. */
-export async function queueCounts(
+export interface ComplaintRow {
+  /** The case number. It is also the document id — see `registerComplaint`. */
+  caseNumber: string;
+  createdAt: string;
+  /** The committed closing date, five business days from registration. */
+  dueAt: string;
+  closedAt: string;
+  status: string;
+  category: string;
+  subject: string;
+  details: string;
+  complainantName: string;
+  complainantPhone: string;
+  complainantEmail: string;
+  complainantNationalId: string;
+  againstPhone: string;
+  reference: string;
+  source: string;
+  /** **الإجراءات التي تمت بشأنها** — the last action recorded on the case. */
+  lastAction: string;
+  resolutionNote: string;
+  resolvedBy: string;
+  resolvedAt: string;
+  /** Milliseconds banked while the case waited on the complainant. */
+  slaPausedMs: number;
+  slaPausedSince: string;
+  processingLabel: string;
+  appealCount: number;
+  evidenceCount: number;
+  stages: number;
+}
+
+/**
+ * The complaints register, for the moderator queue.
+ *
+ * `assertModerator` matters more here than anywhere else in this file. A
+ * complaint carries the complainant's name, phone, email, sometimes their
+ * national ID, and their account of a dispute with a named third party — and
+ * unlike `reports`, whose subject is content already published on the
+ * platform, none of this was ever public.
+ *
+ * Oldest first, like `verificationQueue` and for the same reason, sharpened by
+ * a published commitment: the procedure promises closure within five business
+ * days, so when the queue truncates what must fall off the end is today's
+ * arrivals, never the case that has been open longest.
+ *
+ * The default is the **open** half of the register rather than one state. A
+ * moderator working the queue needs `received` (not yet opened), `inReview`
+ * (started), `awaitingComplainant` (blocked on them, clock paused) and
+ * `appealed` (closed, then contested) in one list — those are the four states
+ * the commitment is running against.
+ */
+export async function complaints(
   viewer: string | null,
-): Promise<{ reports: number; verifications: number; ads: number; properties: number }> {
+  statuses: string[] = ["received", "inReview", "awaitingComplainant", "appealed"],
+): Promise<ComplaintRow[]> {
   assertModerator(viewer);
-  if (!configured()) return { reports: 0, verifications: 0, ads: 0, properties: 0 };
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collection("complaints")
+    // `in` takes up to 30 values; this passes four.
+    .where("status", "in", statuses)
+    .orderBy("createdAt", "asc")
+    .limit(QUEUE_LIMIT)
+    .get();
+  return snap.docs.map((d) => {
+    const v = d.data() as Record<string, unknown>;
+    const timeline = Array.isArray(v.timeline) ? v.timeline : [];
+    const evidence = Array.isArray(v.evidence) ? v.evidence : [];
+    return {
+      caseNumber: asString(v.caseNumber) || d.id,
+      createdAt: asString(v.createdAt),
+      dueAt: asString(v.dueAt),
+      closedAt: asString(v.closedAt),
+      status: asString(v.status) || "received",
+      category: asString(v.category) || "other",
+      subject: asString(v.subject),
+      details: asString(v.details),
+      complainantName: asString(v.complainantName),
+      complainantPhone: asString(v.complainantPhone),
+      complainantEmail: asString(v.complainantEmail),
+      complainantNationalId: asString(v.complainantNationalId),
+      againstPhone: asString(v.againstPhone),
+      reference: asString(v.reference),
+      source: asString(v.source) || "web",
+      lastAction: asString(v.lastAction) || "none",
+      resolutionNote: asString(v.resolutionNote),
+      resolvedBy: asString(v.resolvedBy),
+      resolvedAt: asString(v.resolvedAt),
+      slaPausedMs: asNum(v.slaPausedMs),
+      slaPausedSince: asString(v.slaPausedSince),
+      processingLabel: asString(v.processingLabel),
+      appealCount: asNum(v.appealCount),
+      // Counts rather than contents. The triage screen needs to know a case
+      // has six stages and two attachments; it does not need to ship the
+      // complainant's documents into a list view.
+      evidenceCount: evidence.length,
+      stages: timeline.length,
+      // Deliberately not mapped: `ip`, which is triage data for abuse and has
+      // no place on a review screen, and `timeline`, which is the audit trail —
+      // read where a case is opened, and untouchable by any moderator action.
+    };
+  });
+}
+
+/** Counts for the hub, so a moderator sees where the work is. */
+export interface QueueCounts {
+  reports: number;
+  verifications: number;
+  ads: number;
+  properties: number;
+  /** Open complaints — every state the published five-day commitment is still
+   *  running against, matching exactly what the queue page lists. */
+  complaints: number;
+}
+
+const NO_COUNTS: QueueCounts = {
+  reports: 0,
+  verifications: 0,
+  ads: 0,
+  properties: 0,
+  complaints: 0,
+};
+
+export async function queueCounts(viewer: string | null): Promise<QueueCounts> {
+  assertModerator(viewer);
+  if (!configured()) return NO_COUNTS;
   const db = adminDb();
-  const [r, v, a, p] = await Promise.all([
+  const [r, v, a, p, c] = await Promise.all([
     db.collection("reports").where("status", "==", "pending").count().get(),
     db.collection("verificationRequests").where("status", "==", "pending").count().get(),
     db.collection("sponsoredAds").where("status", "==", "pending").count().get(),
     db.collection("properties").where("status", "==", "pending").count().get(),
+    db.collection("complaints")
+      .where("status", "in",
+        ["received", "inReview", "awaitingComplainant", "appealed"])
+      .count()
+      .get(),
   ]);
   return {
     reports: asNum(r.data().count),
     verifications: asNum(v.data().count),
     ads: asNum(a.data().count),
     properties: asNum(p.data().count),
+    complaints: asNum(c.data().count),
   };
 }

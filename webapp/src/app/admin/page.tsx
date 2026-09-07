@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
-import { queueCounts, NotAModerator } from "@/lib/data/moderation";
+import { queueCounts, NotAModerator, type QueueCounts } from "@/lib/data/moderation";
 import { NotAllowed } from "@/components/admin/AdminShell";
 import { Container } from "@/components/layout/Container";
 
@@ -20,7 +20,13 @@ export default async function AdminHub() {
   if (!phone) redirect("/login?next=%2Fadmin");
   if (!isModerator(phone)) return <NotAllowed />;
 
-  let counts = { reports: 0, verifications: 0, ads: 0, properties: 0 };
+  let counts: QueueCounts = {
+    reports: 0,
+    verifications: 0,
+    ads: 0,
+    properties: 0,
+    complaints: 0,
+  };
   let notAllowed = false;
   try {
     counts = await queueCounts(phone);
@@ -31,6 +37,11 @@ export default async function AdminHub() {
   if (notAllowed) return <NotAllowed />;
 
   const queues = [
+    // Complaints lead the hub. Every other queue here is work; this one is
+    // work with a published deadline attached — the procedure on /complaints
+    // commits to a first response in one business day — and a licence that was
+    // refused for its absence.
+    { href: "/admin/complaints", title: "الشكاوى", count: counts.complaints },
     { href: "/admin/reports", title: "البلاغات", count: counts.reports },
     { href: "/admin/verification", title: "طلبات التوثيق", count: counts.verifications },
     { href: "/admin/ads", title: "الإعلانات الممولة", count: counts.ads },
@@ -45,7 +56,7 @@ export default async function AdminHub() {
           لوحة الإشراف
         </h1>
 
-        <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {queues.map((q, i) => (
             <li key={q.href}>
               <Link

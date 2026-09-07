@@ -14,6 +14,7 @@ import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
+import 'package:real_state/ui/pages/complaints_page.dart';
 import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/bid_defaults_page.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
@@ -462,6 +463,17 @@ class _ProfilePageState extends State<ProfilePage> {
         // inside the app, not only on the sign-up screen where they are
         // accepted. A guest who never signed up, and a user who agreed months
         // ago, both need a way back to what they are bound by.
+        // The complaints register, above the two legal documents rather than
+        // below them. REGA refused this platform's FAL licence for having no
+        // complaints channel at all; one that exists but sits under the terms,
+        // where nobody looks, is the same finding with extra steps. Reachable
+        // by guests for the reason stated on ComplaintsPage.
+        ProfileTile(
+          title: 'الشكاوى',
+          value: 'تقديم شكوى ومتابعتها برقم القيد',
+          icon: Icons.gavel_outlined,
+          onTap: _openComplaints,
+        ),
         ProfileTile(
           title: 'سياسة الخصوصية',
           value: 'ما نجمعه ولماذا وكيف تحذفه',
@@ -495,6 +507,18 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   // ----------------------------------------------------------------- flows
+
+  /// Guests included, and deliberately so: someone harmed by a listing here
+  /// may have no account, and a complaints channel behind a sign-up wall is a
+  /// complaints channel with a filter on it. The phone is passed when there is
+  /// one so the form and the lookup arrive prefilled.
+  void _openComplaints() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ComplaintsPage(phone: widget.phone),
+      ),
+    );
+  }
 
   /// Guests included: a guest's browsing is already covered by the policy, and
   /// they have analytics and a push token on file like anyone else.

@@ -3043,3 +3043,95 @@ exports.deleteAccount = onCall(
     return {done: true, deleted: counters.deleted};
   },
 );
+
+// ===========================================================================
+// Complaints
+//
+// The register REGA refused this platform's FAL licence for not having. The
+// feature lives in `./complaints.js` — it is large enough to be its own file,
+// and the regulation it implements is quoted at the top of it.
+//
+// Wired here rather than imported there, so the dependency runs one way: that
+// module knows nothing about this file beyond the handful of helpers passed
+// in below, and this file knows nothing about the register beyond the exports
+// at the bottom.
+// ===========================================================================
+
+/// Sends a plain WhatsApp message, with no template.
+///
+/// `sendViaAppsenders` composes the OTP body itself, so it cannot carry
+/// anything else. This is the same gateway and the same credentials with the
+/// message left to the caller — which is what makes a complaint acknowledgement
+/// possible at all: Meta's Cloud API would require an approved template per
+/// message shape, and the register needs to say five different things.
+///
+/// Throws on refusal. `complaints.js` catches and carries on: a gateway outage
+/// must never fail a registration.
+async function sendPlainWhatsApp(phone, message) {
+  const appkey = APPSENDER_APP_KEY.value();
+  const authkey = APPSENDER_AUTH_KEY.value();
+  assertConfigured({APPSENDER_APP_KEY: appkey, APPSENDER_AUTH_KEY: authkey});
+
+  const response = await fetch(APPSENDER_URL.value(), {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({appkey, authkey, to: phone, message}),
+  });
+
+  const text = await response.text();
+  let payload = {};
+  try {
+    payload = JSON.parse(text);
+  } catch (_) {
+    payload = {raw: text.slice(0, 300)};
+  }
+
+  if (!response.ok) {
+    throw new Error(payload.message || `HTTP ${response.status}`);
+  }
+  // Appsenders answers 200 with the real verdict in the body, so the status
+  // code alone is not evidence of delivery. Same check as `sendViaAppsenders`.
+  const status = String(payload.message_status || payload.status || '')
+    .toLowerCase();
+  if (status && !['success', 'sent', 'queued', 'true', 'ok'].includes(status)) {
+    throw new Error(payload.message || `gateway rejected: ${status}`);
+  }
+  return payload;
+}
+
+/// The public origin, for the tracking links in complaint messages.
+///
+/// A message that says "follow your complaint" without saying where is a
+/// message that sends the complainant back to a search engine.
+const SITE_URL = defineString('SITE_URL', {default: 'https://mokawlon.com'});
+
+const complaints = require('./complaints').createComplaints({
+  db,
+  FieldValue,
+  storage: admin.storage(),
+  normalizePhone,
+  callerIp,
+  checkIpQuota,
+  pushToUser,
+  sendText: sendPlainWhatsApp,
+  moderatorPhones: MODERATOR_PHONES,
+  get siteUrl() { return SITE_URL.value(); },
+  onRequest,
+  onDocumentCreated,
+  onDocumentWritten,
+  region: FUNCTIONS_REGION,
+  triggerRegion: TRIGGER_REGION,
+  cors: webOrigins(),
+  // Declared on every handler that can send: the acknowledgement, the
+  // clarification request and the outcome message all go out over Appsenders.
+  secrets: [APPSENDER_APP_KEY, APPSENDER_AUTH_KEY],
+});
+
+exports.submitComplaint = complaints.submitComplaint;
+exports.trackComplaint = complaints.trackComplaint;
+exports.respondToComplaint = complaints.respondToComplaint;
+exports.appealComplaint = complaints.appealComplaint;
+exports.withdrawComplaint = complaints.withdrawComplaint;
+exports.attachComplaintEvidence = complaints.attachComplaintEvidence;
+exports.onComplaintCreated = complaints.onComplaintCreated;
+exports.onComplaintDecided = complaints.onComplaintDecided;

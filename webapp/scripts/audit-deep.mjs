@@ -78,6 +78,9 @@ const PAGES = [
   ["login", "/login"],
   ["join", "/join"],
   ["terms", "/terms"],
+  ["complaints", "/complaints"],
+  ["complaints-track", "/complaints/track"],
+  ["complaints-policy", "/complaints/policy"],
   ["privacy", "/privacy"],
 ];
 

@@ -1473,6 +1473,87 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ------------------------------------------------------------- complaints
+    //
+    // The complaints register REGA refused the FAL licence for not having.
+    //
+    // Read the header of the Complaints section in `functions/index.js` first;
+    // this file only enforces what that design already decided. Three
+    // properties are worth stating here because they are unusual for this
+    // database:
+    //
+    // **No client may create one.** Not even a signed-in one. Intake is
+    // `submitComplaint`, which allocates the case number inside the same
+    // transaction that writes the row — a number a client could choose is not
+    // a register, and a register anonymous callers cannot write to is not a
+    // complaints channel. The Admin SDK bypasses this file, which is how the
+    // endpoint writes at all.
+    //
+    // **No complainant may read their own row here.** They read it through
+    // `trackComplaint`, which matches the case number against the phone it was
+    // filed under and returns a redacted view. A rule permitting
+    // `resource.data.complainantPhone == request.auth.uid` would look kinder
+    // and would be worse: case numbers are sequential and the document id *is*
+    // the case number, so it would hand any signed-in account a way to probe
+    // for cases, and it would expose the triage `ip` field to whoever it
+    // matched.
+    //
+    // **`timeline` is server-owned.** It is the audit trail the published
+    // procedure is measured against, and an audit trail a moderator can
+    // rewrite is decoration. `onComplaintDecided` appends to it after a
+    // decision lands; the `hasOnly` below is what keeps every client, moderator
+    // included, out of it.
+    match /complaints/{caseNumber} {
+      // Moderators work the register in the admin queue. To everyone else it
+      // is invisible: a complaint carries the complainant's name, phone and
+      // their account of a dispute with a named third party.
+      allow read: if isModerator();
+
+      // Server-only, via `submitComplaint`. See above.
+      allow create: if false;
+
+      // A moderator's decision, signed with their own uid — the same shape as
+      // `reports`, and for the same reason: the database confirms who decided,
+      // rather than trusting a field the caller filled in.
+      //
+      // Five keys, and everything the *record* is made of is outside them.
+      // `timeline`, `dueAt`, `closedAt`, `slaPausedMs`, `slaPausedSince`,
+      // `processingMinutes`, `processingLabel`, `metSla`, `evidence` and
+      // `appealCount` are written only by `onComplaintDecided` and the
+      // complaint endpoints, through the Admin SDK. That is what makes the
+      // register evidence rather than a spreadsheet the audited party keeps:
+      // a moderator decides, and the server records what the decision meant,
+      // when it happened, and how long the case took.
+      //
+      // `status` is held to the five states a moderator may set. `withdrawn`
+      // and `appealed` are the complainant's alone — they arrive through
+      // `withdrawComplaint` and `appealComplaint`, which verify the phone the
+      // case was filed under. A moderator who could write them could withdraw
+      // a complaint against the platform on the complainant's behalf.
+      //
+      // `lastAction` is **الإجراءات التي تمت بشأنها** — the action taken, from
+      // the closed vocabulary in `functions/complaints.js`. Unvalidated here
+      // on purpose: the rules language cannot hold a fourteen-value list
+      // without becoming a second place to forget to update it, and the
+      // trigger refuses anything outside `COMPLAINT_ACTIONS` before it reaches
+      // the timeline.
+      allow update: if isModerator()
+                    && request.resource.data.status in
+                         ['received', 'inReview', 'awaitingComplainant',
+                          'resolved', 'rejected']
+                    && request.resource.data.resolvedBy == request.auth.uid
+                    && isString('resolutionNote', 1000)
+                    && isString('lastAction', 40)
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['status', 'resolvedBy', 'resolvedAt',
+                                   'resolutionNote', 'lastAction']);
+
+      // A register whose rows can be deleted is not a register. This is the
+      // record we would be asked to produce.
+      allow delete: if false;
+    }
+
     // ------------------------------------------------------------------ chats
     //
     // A thread id is the two participants' phone numbers sorted and joined, so

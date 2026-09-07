@@ -59,7 +59,7 @@ export default function SupportPage() {
         crumbs={[{ label: "الرئيسية", href: "/" }, { label: "الدعم" }]}
         eyebrow="نحن هنا"
         title="الدعم والمساعدة"
-        lede="فريق مقاولون متاح للرد على استفساراتك وشكاواك. نرد عادةً خلال يوم عمل واحد، والبلاغات عن المحتوى تُراجَع خلال 24 ساعة."
+        lede="فريق مقاولون متاح للرد على استفساراتك. نرد عادةً خلال يوم عمل واحد، والبلاغات عن المحتوى تُراجَع خلال 24 ساعة. أما الشكاوى الرسمية فتُقدَّم عبر نموذج الشكاوى ليصدر لها رقم قيد وتُعالَج وفق الإجراءات المعلنة."
         action={
           <a
             href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
@@ -103,6 +103,33 @@ export default function SupportPage() {
             >
               اتصال
             </a>
+          </div>
+        </div>
+
+        {/* Complaints, above the support cards and visually apart from them.
+            A formal complaint and a support question are not the same thing —
+            one is answered, the other is *registered*, with a case number, a
+            date and a published procedure — and this page previously offered
+            only the second. See webapp/src/app/complaints/page.tsx. */}
+        <div className="mt-8 panel p-8 sm:p-10">
+          <div className="flex flex-wrap items-start justify-between gap-5">
+            <div className="max-w-2xl">
+              <p className="eyebrow mb-3">سجل الشكاوى</p>
+              <h2 className="text-h2 font-extrabold">هل تريد تقديم شكوى رسمية؟</h2>
+              <p className="mt-3 leading-relaxed text-ink-muted">
+                الشكوى الرسمية تُقيَّد في سجل الشكاوى ويصدر لها رقم قيد وتاريخ
+                قيد فور إرسالها، وتُعالَج وفق إجراءات ومدد معلنة، ويمكنك متابعة
+                حالتها في أي وقت. لا يلزم أن يكون لديك حساب.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Link href="/complaints" spinner={false} className="btn btn-primary">
+                تقديم شكوى
+              </Link>
+              <Link href="/complaints/track" spinner={false} className="btn btn-quiet">
+                متابعة شكوى
+              </Link>
+            </div>
           </div>
         </div>
 
@@ -169,6 +196,11 @@ export default function SupportPage() {
             }
           >
             <ul className="space-y-2">
+              <li>
+                <Link href="/complaints" spinner={false} className="link-rule font-semibold text-accent">
+                  تقديم شكوى ومتابعتها
+                </Link>
+              </li>
               <li>
                 <Link href="/privacy" spinner={false} className="link-rule font-semibold text-accent">
                   سياسة الخصوصية

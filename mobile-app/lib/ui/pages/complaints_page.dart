@@ -1,0 +1,1489 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../data/models/complaint.dart';
+import '../../data/web_services/users_firestore/complaints_api.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import 'complaints_policy_page.dart';
+
+/// "الشكاوى" — filing a complaint, and following one already filed.
+///
+/// REGA refused this platform's FAL licence on eight points, five of which are
+/// this screen and its web twin. The clause they come from is one sentence,
+/// `اللائحة التنظيمية للتسويق والإعلانات العقارية، المادة الثامنة، البند ٨`:
+///
+///   > "صفحة في المنصة لاستقبال الشكاوى، على أن تتضمن نموذج تقديم الشكوى
+///   >  ورقم قيد الشكوى وتاريخها، والإجراءات التي تمت بشأنها ومدة معالجتها"
+///
+/// Every one of those six is on this screen. The page and the form are the two
+/// halves below; the number and the date are issued by the server inside the
+/// transaction that registers the complaint and shown on the receipt; the
+/// actions are the timeline, each stage carrying a named action from a fixed
+/// vocabulary rather than a status label; and the duration is `processingLabel`,
+/// computed by the server in business days and excluding any time the case
+/// spent waiting on the complainant rather than on us.
+///
+/// **Reachable by guests, and that must not change.** Someone harmed by a
+/// listing on this platform may have no account and no reason to want one, and
+/// a complaints channel behind a sign-up wall is a complaints channel with a
+/// filter on it. A signed-in user gets their number prefilled; nothing else
+/// differs.
+class ComplaintsPage extends StatefulWidget {
+  const ComplaintsPage({Key? key, this.phone = ''}) : super(key: key);
+
+  /// The signed-in phone, when there is one. Prefills the contact field and
+  /// the lookup; empty for a guest, which is a supported case, not a fallback.
+  final String phone;
+
+  @override
+  State<ComplaintsPage> createState() => _ComplaintsPageState();
+}
+
+class _ComplaintsPageState extends State<ComplaintsPage> {
+  /// Which half of the screen is showing. One page rather than two, because on
+  /// a phone the two are the same errand a day apart.
+  bool _tracking = false;
+
+  // ------------------------------------------------------------ filing state
+  final TextEditingController _name = TextEditingController();
+  late final TextEditingController _phone =
+      TextEditingController(text: widget.phone);
+  final TextEditingController _email = TextEditingController();
+  final TextEditingController _nationalId = TextEditingController();
+  final TextEditingController _subject = TextEditingController();
+  final TextEditingController _details = TextEditingController();
+  final TextEditingController _againstPhone = TextEditingController();
+  final TextEditingController _reference = TextEditingController();
+
+  ComplaintCategory _category = ComplaintCategory.ad;
+
+  bool _sending = false;
+  String? _error;
+  _Receipt? _receipt;
+
+  // --------------------------------------------------------- tracking state
+  late final TextEditingController _caseNumber = TextEditingController();
+  late final TextEditingController _trackPhone =
+      TextEditingController(text: widget.phone);
+  final TextEditingController _message = TextEditingController();
+
+  bool _looking = false;
+  String? _trackError;
+  TrackedComplaint? _found;
+
+  /// Which case action the complainant has opened, if any.
+  _CaseAction? _openAction;
+  bool _acting = false;
+  String? _actionDone;
+
+  bool _uploading = false;
+
+  @override
+  void dispose() {
+    for (final TextEditingController c in <TextEditingController>[
+      _name, _phone, _email, _nationalId, _subject, _details,
+      _againstPhone, _reference, _caseNumber, _trackPhone, _message,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  // ------------------------------------------------------------------ filing
+
+  /// The client's copy of the server's rules. Returns Arabic, or null.
+  ///
+  /// Duplicated from `functions/complaints.js` deliberately: the server's copy
+  /// decides, and this one exists so a refusal appears while the user still has
+  /// the field in front of them rather than after a round trip.
+  String? _localProblem() {
+    if (_name.text.trim().length < 2) return 'برجاء إدخال الاسم كاملاً';
+    if (_phone.text.trim().length < 8) return 'رقم الجوال غير صحيح';
+    final String email = _email.text.trim();
+    if (email.isNotEmpty &&
+        !RegExp(r'^[^@\s]+@[^@\s.]+\.[^@\s]+$').hasMatch(email)) {
+      return 'البريد الإلكتروني غير صحيح';
+    }
+    final String id = _nationalId.text.trim();
+    if (id.isNotEmpty && !RegExp(r'^[12]\d{9}$').hasMatch(id)) {
+      return 'رقم الهوية غير صحيح — عشرة أرقام تبدأ بـ 1 أو 2';
+    }
+    if (_subject.text.trim().length < 5) return 'برجاء كتابة موضوع الشكوى';
+    if (_details.text.trim().length < ComplaintLimits.minDetails) {
+      return 'برجاء شرح الشكوى في ${ComplaintLimits.minDetails} حرفاً على '
+          'الأقل حتى نتمكن من دراستها';
+    }
+    return null;
+  }
+
+  Future<void> _submit() async {
+    final String? problem = _localProblem();
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+
+    final ComplaintApiResult result = await ComplaintsApi.submit(
+      name: _name.text.trim(),
+      phone: _phone.text.trim(),
+      email: _email.text.trim(),
+      nationalId: _nationalId.text.trim(),
+      category: _category,
+      subject: _subject.text.trim(),
+      details: _details.text.trim(),
+      againstPhone: _againstPhone.text.trim(),
+      reference: _reference.text.trim(),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (result.success) {
+        _receipt = _Receipt(
+          caseNumber: result.caseNumber ?? '',
+          createdAt: result.createdAt ?? '',
+          dueAt: result.dueAt ?? '',
+        );
+      } else {
+        _error = result.message;
+      }
+    });
+
+    if (result.success && mounted) showDoneToast('تم قيد شكواك', context);
+  }
+
+  // ---------------------------------------------------------------- tracking
+
+  Future<void> _look() async {
+    if (_caseNumber.text.trim().isEmpty || _trackPhone.text.trim().length < 8) {
+      setState(() => _trackError =
+          'برجاء إدخال رقم القيد ورقم الجوال الذي قدمت به الشكوى');
+      return;
+    }
+
+    setState(() {
+      _looking = true;
+      _trackError = null;
+      _found = null;
+      _actionDone = null;
+    });
+
+    final ComplaintApiResult result = await ComplaintsApi.track(
+      caseNumber: _caseNumber.text.trim(),
+      phone: _trackPhone.text.trim(),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _looking = false;
+      if (result.success) {
+        _found = result.complaint;
+        // Opened by default when we are the ones waiting: the case is blocked
+        // on this box, and making them find it first is how a request for
+        // clarification turns into a stalled complaint.
+        _openAction = _found?.status == ComplaintStatus.awaitingComplainant
+            ? _CaseAction.respond
+            : null;
+      } else {
+        _trackError = result.message;
+      }
+    });
+  }
+
+  Future<void> _runAction() async {
+    final _CaseAction? action = _openAction;
+    final TrackedComplaint? c = _found;
+    if (action == null || c == null) return;
+
+    final String text = _message.text.trim();
+    if (action != _CaseAction.withdraw && text.length < 10) {
+      setState(() => _trackError = 'برجاء كتابة جملة واحدة على الأقل');
+      return;
+    }
+
+    setState(() {
+      _acting = true;
+      _trackError = null;
+    });
+
+    final String phone = _trackPhone.text.trim();
+    final ComplaintApiResult result;
+    switch (action) {
+      case _CaseAction.respond:
+        result = await ComplaintsApi.respond(
+            caseNumber: c.caseNumber, phone: phone, message: text);
+        break;
+      case _CaseAction.appeal:
+        result = await ComplaintsApi.appeal(
+            caseNumber: c.caseNumber, phone: phone, reason: text);
+        break;
+      case _CaseAction.withdraw:
+        result = await ComplaintsApi.withdraw(
+            caseNumber: c.caseNumber, phone: phone, reason: text);
+        break;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _acting = false;
+      if (result.success) {
+        _found = result.complaint;
+        _message.clear();
+        _openAction = null;
+        _actionDone = _doneMessage(action);
+      } else {
+        _trackError = result.message;
+      }
+    });
+  }
+
+  /// What to tell the complainant once their action landed.
+  ///
+  /// A plain switch, not a Dart 3 switch expression: this app's SDK constraint
+  /// predates those, and raising it on a shipping build to save four lines is
+  /// not a trade worth making.
+  String _doneMessage(_CaseAction action) {
+    switch (action) {
+      case _CaseAction.respond:
+        return 'وصلنا ردك وسُجل في سجل الشكوى، واستؤنفت مدة المعالجة.';
+      case _CaseAction.appeal:
+        return 'سُجل تظلمك وأُعيد فتح الشكوى للدراسة.';
+      case _CaseAction.withdraw:
+        return 'سُحبت شكواك وأُغلقت بناءً على طلبك.';
+    }
+  }
+
+  /// The label above the box each action asks the complainant to fill in.
+  String _actionFieldLabel(_CaseAction action) {
+    switch (action) {
+      case _CaseAction.respond:
+        return 'ردك أو الإيضاح المطلوب';
+      case _CaseAction.appeal:
+        return 'سبب التظلم';
+      case _CaseAction.withdraw:
+        return 'سبب السحب (اختياري)';
+    }
+  }
+
+  // ------------------------------------------------------------------ evidence
+
+  /// Attaching a document to a registered case.
+  ///
+  /// Images only from the app: the picker this project already ships takes
+  /// photographs and gallery images, and adding a document picker for the sake
+  /// of PDFs would be a new dependency for a file people overwhelmingly send
+  /// as a photograph anyway. The website accepts PDFs, and the same case
+  /// accepts them from there.
+  Future<void> _attach(String caseNumber, int already) async {
+    if (already >= ComplaintLimits.maxEvidenceFiles) {
+      showAlertToast('بلغت الحد الأقصى للمرفقات', context);
+      return;
+    }
+
+    final XFile? picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      // Bounded at the source: a photographed contract stays legible far below
+      // a modern phone's full resolution, and this keeps the base64 payload
+      // inside the server's four-megabyte ceiling without a second compress.
+      maxWidth: 2000,
+      imageQuality: 85,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() => _uploading = true);
+
+    final File file = File(picked.path);
+    final List<int> bytes = await file.readAsBytes();
+
+    if (bytes.length > ComplaintLimits.maxEvidenceBytes) {
+      if (!mounted) return;
+      setState(() => _uploading = false);
+      showAlertToast('حجم الملف كبير — الحد الأقصى ٤ ميجابايت', context);
+      return;
+    }
+
+    final ComplaintApiResult result = await ComplaintsApi.attach(
+      caseNumber: caseNumber,
+      phone: _receipt != null ? _phone.text.trim() : _trackPhone.text.trim(),
+      files: <ComplaintEvidence>[
+        ComplaintEvidence(
+          name: picked.name,
+          contentType:
+              picked.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg',
+          bytes: bytes,
+        ),
+      ],
+    );
+
+    if (!mounted) return;
+    setState(() => _uploading = false);
+
+    if (!result.success) {
+      showAlertToast(result.message, context);
+      return;
+    }
+    showDoneToast('تم إرفاق المستند وتسجيله في سجل الشكوى', context);
+    // Re-read so the attachment appears in the case's own record rather than
+    // only in a toast the user will not see again.
+    if (_found != null) await _look();
+  }
+
+  // --------------------------------------------------------------------- ui
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: AppTheme.surface,
+        appBar: AppTheme.appBar(context, 'الشكاوى'),
+        body: SafeArea(
+          top: false,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 28.h),
+            children: <Widget>[
+              _modeSwitch(),
+              SizedBox(height: 18.h),
+              if (_tracking) ..._trackingSection() else ..._filingSection(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modeSwitch() {
+    return Row(
+      children: <Widget>[
+        Expanded(child: _modeTab('تقديم شكوى', !_tracking, () {
+          setState(() => _tracking = false);
+        })),
+        SizedBox(width: 8.w),
+        Expanded(child: _modeTab('متابعة شكوى', _tracking, () {
+          setState(() => _tracking = true);
+        })),
+      ],
+    );
+  }
+
+  Widget _modeTab(String label, bool active, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 44.h,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? AppTheme.accent : AppTheme.tint,
+          borderRadius: BorderRadius.circular(12.r),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13.r,
+            fontWeight: FontWeight.bold,
+            color: active ? Colors.white : AppTheme.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ filing
+
+  List<Widget> _filingSection() {
+    final _Receipt? receipt = _receipt;
+    if (receipt != null) return _receiptSection(receipt);
+
+    return <Widget>[
+      Text(
+        'تُقيَّد كل شكوى في سجل الشكاوى بمجرد إرسالها، ويصدر لها رقم قيد '
+        'وتاريخ قيد يظهران لك مباشرة وتصلك رسالة بهما على جوالك. لا يلزم أن '
+        'يكون لديك حساب.',
+        textAlign: TextAlign.right,
+        style: AppTheme.caption.copyWith(height: 1.7),
+      ),
+      SizedBox(height: 18.h),
+
+      _sectionTitle('بيانات مقدم الشكوى'),
+      SizedBox(height: 10.h),
+      _field(
+        label: 'الاسم',
+        controller: _name,
+        maxLength: ComplaintLimits.name,
+        required: true,
+      ),
+      _field(
+        label: 'رقم الجوال',
+        controller: _phone,
+        maxLength: ComplaintLimits.phone,
+        required: true,
+        digitsOnly: true,
+        hint: '05XXXXXXXX',
+        help: 'نرد عليك على هذا الرقم، وبه تتابع شكواك لاحقاً.',
+      ),
+      _field(
+        label: 'البريد الإلكتروني (اختياري)',
+        controller: _email,
+        maxLength: ComplaintLimits.email,
+        keyboardType: TextInputType.emailAddress,
+      ),
+      _field(
+        label: 'رقم الهوية أو الإقامة (اختياري)',
+        controller: _nationalId,
+        maxLength: ComplaintLimits.nationalId,
+        digitsOnly: true,
+        help: 'يساعد على إحالة الشكوى للجهة المختصة عند الحاجة.',
+      ),
+
+      SizedBox(height: 8.h),
+      _sectionTitle('موضوع الشكوى'),
+      SizedBox(height: 10.h),
+      _categoryPicker(),
+      SizedBox(height: 14.h),
+      _field(
+        label: 'الموضوع',
+        controller: _subject,
+        maxLength: ComplaintLimits.subject,
+        required: true,
+        hint: 'جملة واحدة تلخص الشكوى',
+      ),
+      _field(
+        label: 'تفاصيل الشكوى',
+        controller: _details,
+        maxLength: ComplaintLimits.details,
+        required: true,
+        lines: 6,
+        hint: 'اشرح ما حدث، ومتى حدث، وما الذي تطلبه.',
+        help: 'لا تكتب أرقام بطاقات بنكية أو كلمات مرور.',
+      ),
+
+      SizedBox(height: 8.h),
+      _sectionTitle('الجهة المشتكى عليها (اختياري)'),
+      SizedBox(height: 10.h),
+      _field(
+        label: 'جوال المعلن أو المقاول',
+        controller: _againstPhone,
+        maxLength: ComplaintLimits.phone,
+        digitsOnly: true,
+      ),
+      _field(
+        label: 'رقم ترخيص الإعلان أو رابطه',
+        controller: _reference,
+        maxLength: ComplaintLimits.reference,
+      ),
+
+      if (_error != null) ...<Widget>[
+        SizedBox(height: 4.h),
+        Text(
+          _error!,
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
+        ),
+        SizedBox(height: 8.h),
+      ],
+
+      SizedBox(height: 8.h),
+      _primaryButton(
+        label: 'إرسال الشكوى وقيدها',
+        busy: _sending,
+        onPressed: _submit,
+      ),
+      SizedBox(height: 8.h),
+      Text(
+        'يصدر رقم القيد فور الإرسال، ويمكنك إرفاق المستندات بعده.',
+        textAlign: TextAlign.right,
+        style: AppTheme.caption.copyWith(fontSize: 11.r),
+      ),
+
+      SizedBox(height: 26.h),
+      _procedureSection(),
+      SizedBox(height: 14.h),
+      _policyLink(),
+      SizedBox(height: 14.h),
+      _escalationNote(),
+    ];
+  }
+
+  /// The registration number and the registration date, on screen, the moment
+  /// the complaint is registered. This block is REGA's points 4 and 5.
+  List<Widget> _receiptSection(_Receipt r) {
+    return <Widget>[
+      Container(
+        padding: EdgeInsets.all(16.r),
+        decoration: BoxDecoration(
+          color: AppTheme.tint,
+          borderRadius: BorderRadius.circular(14.r),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.check_circle, size: 22.r, color: AppTheme.accent),
+                SizedBox(width: 8.w),
+                Text(
+                  'تم قيد شكواك',
+                  style: AppTheme.body.copyWith(
+                      fontWeight: FontWeight.bold, fontSize: 16.r),
+                ),
+              ],
+            ),
+            SizedBox(height: 10.h),
+            Text(
+              'قُيدت شكواك في سجل الشكاوى. احتفظ برقم القيد التالي — به تتابع '
+              'شكواك وترد على ما يُطلب منك وتتظلم من النتيجة إن لزم. أرسلناه '
+              'أيضاً في رسالة على جوالك.',
+              textAlign: TextAlign.right,
+              style: AppTheme.caption.copyWith(height: 1.7),
+            ),
+            SizedBox(height: 14.h),
+            _receiptRow('رقم قيد الشكوى', r.caseNumber, emphasis: true),
+            SizedBox(height: 8.h),
+            _receiptRow('تاريخ القيد', _shortStamp(r.createdAt)),
+            SizedBox(height: 8.h),
+            _receiptRow('الموعد الملتزم به للإغلاق', _dayStamp(r.dueAt)),
+          ],
+        ),
+      ),
+      SizedBox(height: 16.h),
+
+      _sectionTitle('إرفاق مستندات (اختياري)'),
+      SizedBox(height: 6.h),
+      Text(
+        'صورة الإعلان، عقد، إيصال، أو أي مستند يؤيد شكواك. لا يطّلع عليها أحد '
+        'غير فريق الامتثال.',
+        textAlign: TextAlign.right,
+        style: AppTheme.caption.copyWith(height: 1.7),
+      ),
+      SizedBox(height: 10.h),
+      _attachButton(r.caseNumber, 0),
+
+      SizedBox(height: 18.h),
+      _primaryButton(
+        label: 'متابعة الشكوى',
+        busy: false,
+        onPressed: () {
+          // Straight into the lookup with the case already filled in: the
+          // number is on screen, and asking someone to copy it by hand into the
+          // next tab is the kind of friction that makes a register feel like
+          // paperwork.
+          setState(() {
+            _caseNumber.text = _receipt?.caseNumber ?? '';
+            _trackPhone.text = _phone.text.trim();
+            _tracking = true;
+          });
+          _look();
+        },
+      ),
+      SizedBox(height: 10.h),
+      SizedBox(
+        height: 44.h,
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            side: BorderSide(color: AppTheme.accent),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12.r)),
+          ),
+          onPressed: () {
+            // A fresh form, but the identity stays: someone filing a second
+            // complaint is the same person, and retyping their own name and
+            // number is friction with no purpose.
+            setState(() {
+              _receipt = null;
+              _subject.clear();
+              _details.clear();
+              _againstPhone.clear();
+              _reference.clear();
+              _error = null;
+            });
+          },
+          child: Text('تقديم شكوى أخرى',
+              style: TextStyle(fontSize: 13.r, color: AppTheme.accent)),
+        ),
+      ),
+    ];
+  }
+
+  Widget _receiptRow(String label, String value, {bool emphasis = false}) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.r, vertical: 10.r),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: <Widget>[
+          Expanded(child: Text(label, style: AppTheme.caption)),
+          // LTR: a case number and a timestamp are Latin-ordered strings, and
+          // under this page's RTL they would otherwise be reordered on screen.
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SelectableText(
+              value,
+              style: TextStyle(
+                fontSize: emphasis ? 16.r : 13.r,
+                fontWeight: FontWeight.bold,
+                color: emphasis ? AppTheme.accent : AppTheme.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _attachButton(String caseNumber, int already) {
+    final int remaining = ComplaintLimits.maxEvidenceFiles - already;
+    if (remaining <= 0) {
+      return Text(
+        'بلغت الحد الأقصى للمرفقات (${ComplaintLimits.maxEvidenceFiles}).',
+        textAlign: TextAlign.right,
+        style: AppTheme.caption,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SizedBox(
+          height: 42.h,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: AppTheme.accent),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10.r)),
+            ),
+            onPressed: _uploading ? null : () => _attach(caseNumber, already),
+            icon: _uploading
+                ? SizedBox(
+                    width: 15.r,
+                    height: 15.r,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppTheme.accent),
+                  )
+                : Icon(Icons.attach_file, size: 17.r, color: AppTheme.accent),
+            label: Text(
+              _uploading ? 'جارٍ الرفع...' : 'إرفاق صورة مستند',
+              style: TextStyle(fontSize: 13.r, color: AppTheme.accent),
+            ),
+          ),
+        ),
+        SizedBox(height: 6.h),
+        Text(
+          'صور حتى ٤ ميجابايت · $remaining متبقية',
+          textAlign: TextAlign.right,
+          style: AppTheme.caption.copyWith(fontSize: 10.r),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------- tracking
+
+  List<Widget> _trackingSection() {
+    final TrackedComplaint? c = _found;
+
+    return <Widget>[
+      Text(
+        'أدخل رقم قيد الشكوى ورقم الجوال الذي قدمتها به لعرض حالتها ومدة '
+        'معالجتها وسجل الإجراءات المتخذة بشأنها.',
+        textAlign: TextAlign.right,
+        style: AppTheme.caption.copyWith(height: 1.7),
+      ),
+      SizedBox(height: 16.h),
+      _field(
+        label: 'رقم قيد الشكوى',
+        controller: _caseNumber,
+        maxLength: 40,
+        hint: 'MK-2026-000123',
+        ltr: true,
+      ),
+      _field(
+        label: 'رقم الجوال',
+        controller: _trackPhone,
+        maxLength: ComplaintLimits.phone,
+        digitsOnly: true,
+        hint: '05XXXXXXXX',
+        help: 'نفس الرقم الذي قدمت به الشكوى.',
+      ),
+      if (_trackError != null) ...<Widget>[
+        SizedBox(height: 4.h),
+        Text(
+          _trackError!,
+          textAlign: TextAlign.right,
+          style: TextStyle(
+              fontSize: 12.r, color: Colors.red.shade700, height: 1.6),
+        ),
+        SizedBox(height: 8.h),
+      ],
+      SizedBox(height: 8.h),
+      _primaryButton(
+        label: 'عرض حالة الشكوى',
+        busy: _looking,
+        onPressed: _look,
+      ),
+      if (_actionDone != null) ...<Widget>[
+        SizedBox(height: 14.h),
+        Container(
+          padding: EdgeInsets.all(12.r),
+          decoration: BoxDecoration(
+            color: AppTheme.tint,
+            borderRadius: BorderRadius.circular(10.r),
+          ),
+          child: Text(
+            _actionDone!,
+            textAlign: TextAlign.right,
+            style: AppTheme.caption
+                .copyWith(height: 1.7, color: AppTheme.textPrimary),
+          ),
+        ),
+      ],
+      if (c != null) ...<Widget>[
+        SizedBox(height: 20.h),
+        _result(c),
+        SizedBox(height: 16.h),
+        _caseActions(c),
+      ],
+      SizedBox(height: 22.h),
+      Text(
+        'نطلب رقم الجوال مع رقم القيد لأن الشكوى تحتوي على بياناتك الشخصية '
+        'وتفاصيل نزاع، ولا يجوز أن يطّلع عليها أحد سواك.',
+        textAlign: TextAlign.right,
+        style: AppTheme.caption.copyWith(fontSize: 11.r, height: 1.7),
+      ),
+    ];
+  }
+
+  Widget _result(TrackedComplaint c) {
+    return Container(
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: SelectableText(
+                  c.caseNumber,
+                  style: TextStyle(
+                    fontSize: 15.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.accent,
+                  ),
+                ),
+              ),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.r, vertical: 5.r),
+                decoration: BoxDecoration(
+                  color: AppTheme.tint,
+                  borderRadius: BorderRadius.circular(20.r),
+                ),
+                child: Text(
+                  c.status.label,
+                  style: TextStyle(
+                    fontSize: 11.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          Text(
+            c.status.note,
+            textAlign: TextAlign.right,
+            style: AppTheme.caption.copyWith(height: 1.7),
+          ),
+          if (c.overdue) ...<Widget>[
+            SizedBox(height: 10.h),
+            Container(
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Text(
+                'تجاوزت هذه الشكوى الموعد الملتزم به للإغلاق. نعتذر عن التأخير '
+                '— ولك الحق في التصعيد مباشرة إلى الهيئة العامة للعقار على '
+                '١٩٩١١.',
+                textAlign: TextAlign.right,
+                style: AppTheme.caption
+                    .copyWith(height: 1.7, color: Colors.brown.shade800),
+              ),
+            ),
+          ],
+          SizedBox(height: 12.h),
+          // The four facts المادة الثامنة/٨ names.
+          _kv('تاريخ القيد', _shortStamp(c.createdAt)),
+          _kv(
+            'مدة المعالجة',
+            c.paused
+                ? '${c.processingLabel} (متوقفة بانتظار ردك)'
+                : (c.processingLabel.isEmpty ? '—' : c.processingLabel),
+          ),
+          _kv(
+            c.closedAt.isEmpty ? 'الموعد الملتزم به' : 'تاريخ الإغلاق',
+            c.closedAt.isEmpty ? _dayStamp(c.dueAt) : _shortStamp(c.closedAt),
+          ),
+          _kv('نوع الشكوى', c.category.shortLabel),
+          if (c.appealCount > 0) _kv('عدد التظلمات', '${c.appealCount}'),
+          SizedBox(height: 10.h),
+          Text(
+            c.subject,
+            textAlign: TextAlign.right,
+            style: AppTheme.body.copyWith(fontWeight: FontWeight.bold),
+          ),
+          if (c.details.isNotEmpty) ...<Widget>[
+            SizedBox(height: 6.h),
+            Text(
+              c.details,
+              textAlign: TextAlign.right,
+              style: AppTheme.caption.copyWith(height: 1.7),
+            ),
+          ],
+          if (c.resolutionNote.isNotEmpty) ...<Widget>[
+            SizedBox(height: 12.h),
+            Container(
+              padding: EdgeInsets.all(12.r),
+              decoration: BoxDecoration(
+                color: AppTheme.tint,
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    'نتيجة المعالجة',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 12.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.accent,
+                    ),
+                  ),
+                  if (c.lastAction != ComplaintAction.none) ...<Widget>[
+                    SizedBox(height: 4.h),
+                    Text(
+                      'الإجراء المتخذ: ${c.lastAction.label}',
+                      textAlign: TextAlign.right,
+                      style: AppTheme.caption.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: 4.h),
+                  Text(
+                    c.resolutionNote,
+                    textAlign: TextAlign.right,
+                    style: AppTheme.caption.copyWith(height: 1.7),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (c.evidence.isNotEmpty) ...<Widget>[
+            SizedBox(height: 12.h),
+            Text(
+              'المستندات المرفقة',
+              textAlign: TextAlign.right,
+              style: AppTheme.body.copyWith(fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 6.h),
+            for (final ComplaintAttachment a in c.evidence)
+              Padding(
+                padding: EdgeInsets.only(bottom: 4.h),
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.description_outlined,
+                        size: 14.r, color: AppTheme.accent),
+                    SizedBox(width: 6.w),
+                    Expanded(
+                      child: Text(a.name,
+                          textAlign: TextAlign.right, style: AppTheme.caption),
+                    ),
+                    Text(_shortStamp(a.at),
+                        style: AppTheme.caption.copyWith(fontSize: 10.r)),
+                  ],
+                ),
+              ),
+          ],
+          // الإجراءات التي تمت بشأنها — server-written on every stage and
+          // refused to every client by `firestore.rules`, which is what makes
+          // it worth showing: it is the record, not a summary of one.
+          if (c.timeline.isNotEmpty) ...<Widget>[
+            SizedBox(height: 14.h),
+            Divider(color: AppTheme.divider, height: 1),
+            SizedBox(height: 12.h),
+            Text(
+              'سجل الإجراءات',
+              textAlign: TextAlign.right,
+              style: AppTheme.body.copyWith(fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 10.h),
+            for (final ComplaintStage stage in c.timeline)
+              Padding(
+                padding: EdgeInsets.only(bottom: 10.h),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Container(
+                      margin: EdgeInsets.only(top: 5.h),
+                      width: 8.r,
+                      height: 8.r,
+                      decoration: BoxDecoration(
+                        color: stage.isMine
+                            ? AppTheme.textFaint
+                            : AppTheme.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    SizedBox(width: 8.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Text(
+                            stage.headline,
+                            textAlign: TextAlign.right,
+                            style: AppTheme.body
+                                .copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            stage.isMine
+                                ? '${_shortStamp(stage.at)} · منك'
+                                : _shortStamp(stage.at),
+                            textAlign: TextAlign.right,
+                            style: AppTheme.caption.copyWith(fontSize: 11.r),
+                          ),
+                          if (stage.note.isNotEmpty)
+                            Text(
+                              stage.note,
+                              textAlign: TextAlign.right,
+                              style: AppTheme.caption.copyWith(height: 1.6),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// What the complainant can do about their own case.
+  ///
+  /// Each exists because the published procedure promises it. Stage 2 says we
+  /// may ask for a clarification — so there has to be a reply channel, or the
+  /// promise is decorative. Stage 5 grants a تظلم within fifteen days — so it
+  /// has to be reachable without telephoning. And withdrawal exists because
+  /// someone who settled privately should not have to leave a grievance
+  /// standing against a named person, in a register where deleting the row is
+  /// not an option.
+  Widget _caseActions(TrackedComplaint c) {
+    final bool any = c.canRespond || c.canAppeal || c.canWithdraw;
+    if (!any) {
+      return Text(
+        'هذه الشكوى مغلقة وانتهت مهلة التظلم عليها. يمكنك تقديم شكوى جديدة، أو '
+        'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.',
+        textAlign: TextAlign.right,
+        style: AppTheme.caption.copyWith(height: 1.7),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _sectionTitle('إجراءاتك على الشكوى'),
+        SizedBox(height: 10.h),
+        Wrap(
+          spacing: 8.w,
+          runSpacing: 8.h,
+          children: <Widget>[
+            if (c.canRespond)
+              _actionChip(
+                c.status == ComplaintStatus.awaitingComplainant
+                    ? 'الرد على طلب الإيضاح'
+                    : 'إضافة إيضاح',
+                _CaseAction.respond,
+              ),
+            if (c.canAppeal) _actionChip('تقديم تظلم', _CaseAction.appeal),
+            if (c.canWithdraw) _actionChip('سحب الشكوى', _CaseAction.withdraw),
+          ],
+        ),
+        if (_openAction != null) ...<Widget>[
+          SizedBox(height: 12.h),
+          _field(
+            label: _actionFieldLabel(_openAction!),
+            controller: _message,
+            maxLength: ComplaintLimits.message,
+            lines: 4,
+          ),
+          if (_openAction == _CaseAction.withdraw)
+            Text(
+              'يُثبت السحب في سجل الشكوى ولا تُحذف الشكوى — هذا سجل رسمي. '
+              'يمكنك تقديم شكوى جديدة في أي وقت.',
+              textAlign: TextAlign.right,
+              style: AppTheme.caption.copyWith(fontSize: 10.r, height: 1.6),
+            ),
+          if (_openAction == _CaseAction.appeal)
+            Text(
+              'يُعاد فتح الشكوى على نفس رقم القيد وتُدرس خلال ٥ أيام عمل. '
+              'مهلة التظلم $appealWindowDays يوماً من تاريخ الإغلاق.',
+              textAlign: TextAlign.right,
+              style: AppTheme.caption.copyWith(fontSize: 10.r, height: 1.6),
+            ),
+          SizedBox(height: 10.h),
+          _primaryButton(label: 'إرسال', busy: _acting, onPressed: _runAction),
+        ],
+        if (c.canRespond || c.canWithdraw) ...<Widget>[
+          SizedBox(height: 16.h),
+          _sectionTitle('إرفاق مستندات'),
+          SizedBox(height: 8.h),
+          _attachButton(c.caseNumber, c.evidence.length),
+        ],
+      ],
+    );
+  }
+
+  Widget _actionChip(String label, _CaseAction action) {
+    final bool active = _openAction == action;
+    return GestureDetector(
+      onTap: () => setState(() {
+        _openAction = active ? null : action;
+        _trackError = null;
+      }),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 14.r, vertical: 9.r),
+        decoration: BoxDecoration(
+          color: active ? AppTheme.accent : AppTheme.tint,
+          borderRadius: BorderRadius.circular(10.r),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.r,
+            fontWeight: FontWeight.bold,
+            color: active ? Colors.white : AppTheme.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------- procedure
+
+  /// The published procedure — REGA's sixth refusal point.
+  ///
+  /// On the screen where complaints are filed rather than buried in the terms,
+  /// because a complaints form that does not say what happens next tells you
+  /// how to complain without telling you whether it is worth your time.
+  Widget _procedureSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _sectionTitle('إجراءات معالجة الشكاوى'),
+        SizedBox(height: 6.h),
+        Text(
+          'هذه هي المراحل التي تمر بها كل شكوى، والمدة الملتزم بها في كل '
+          'مرحلة. يُسجَّل الإجراء المتخذ في كل مرحلة بتاريخه في سجل الشكوى.',
+          textAlign: TextAlign.right,
+          style: AppTheme.caption.copyWith(height: 1.7),
+        ),
+        SizedBox(height: 12.h),
+        for (final ComplaintProcedureStep step in complaintProcedure)
+          Container(
+            margin: EdgeInsets.only(bottom: 10.h),
+            padding: EdgeInsets.all(12.r),
+            decoration: BoxDecoration(
+              color: AppTheme.card,
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: AppTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        step.title,
+                        textAlign: TextAlign.right,
+                        style: AppTheme.body
+                            .copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    SizedBox(width: 8.w),
+                    Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 8.r, vertical: 4.r),
+                      decoration: BoxDecoration(
+                        color: AppTheme.tint,
+                        borderRadius: BorderRadius.circular(20.r),
+                      ),
+                      child: Text(
+                        step.time,
+                        style: TextStyle(
+                          fontSize: 10.r,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                Text(
+                  step.body,
+                  textAlign: TextAlign.right,
+                  style: AppTheme.caption.copyWith(height: 1.7),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _policyLink() {
+    return SizedBox(
+      height: 44.h,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(color: AppTheme.accent),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+        ),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+              builder: (_) => const ComplaintsPolicyPage()),
+        ),
+        icon: Icon(Icons.article_outlined, size: 17.r, color: AppTheme.accent),
+        label: Text('سياسة معالجة الشكاوى',
+            style: TextStyle(fontSize: 13.r, color: AppTheme.accent)),
+      ),
+    );
+  }
+
+  /// The route past us.
+  ///
+  /// A complaints process with no escalation ends wherever we decide it ends,
+  /// so the authority this platform is licensed by is named here with its
+  /// channels — and filing with us is stated not to be a precondition.
+  Widget _escalationNote() {
+    return Container(
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.account_balance_outlined,
+                  size: 16.r, color: AppTheme.accent),
+              SizedBox(width: 8.w),
+              Text('التصعيد للجهة المختصة',
+                  style: AppTheme.body.copyWith(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            'لك في كل وقت الحق في التقدم بشكواك مباشرة إلى الهيئة العامة '
+            'للعقار على الرقم الموحد ١٩٩١١ أو عبر موقع الهيئة. تقديم الشكوى '
+            'للمنصة لا يسقط هذا الحق ولا يشترط استنفاده.',
+            textAlign: TextAlign.right,
+            style: AppTheme.caption.copyWith(height: 1.7),
+          ),
+          SizedBox(height: 10.h),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: AppTheme.accent),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10.r)),
+                  ),
+                  onPressed: () => _open(Uri.parse('tel:19911')),
+                  child: Text('19911',
+                      style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
+                ),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: AppTheme.accent),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10.r)),
+                  ),
+                  onPressed: () => _open(Uri.parse('https://rega.gov.sa')),
+                  child: Text('rega.gov.sa',
+                      style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _open(Uri uri) async {
+    try {
+      final bool opened =
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) showAlertToast('تعذر فتح الرابط', context);
+    } catch (_) {
+      if (mounted) showAlertToast('تعذر فتح الرابط', context);
+    }
+  }
+
+  // ------------------------------------------------------------- form parts
+
+  /// `2026-09-07 14:03:11.000000` → `2026-09-07 14:03`. The register stores
+  /// microseconds because Dart writes them; nobody needs to read them.
+  String _shortStamp(String stamp) =>
+      stamp.length >= 16 ? stamp.substring(0, 16) : stamp;
+
+  String _dayStamp(String stamp) =>
+      stamp.length >= 10 ? stamp.substring(0, 10) : stamp;
+
+  Widget _sectionTitle(String text) => Text(
+        text,
+        textAlign: TextAlign.right,
+        style: AppTheme.body.copyWith(
+          fontWeight: FontWeight.bold,
+          fontSize: 15.r,
+        ),
+      );
+
+  Widget _kv(String label, String value) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: 4.h),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(label, style: AppTheme.caption),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.left,
+              style: AppTheme.caption.copyWith(
+                color: AppTheme.textPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _categoryPicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          'نوع الشكوى *',
+          textAlign: TextAlign.right,
+          style: AppTheme.body.copyWith(fontWeight: FontWeight.bold),
+        ),
+        SizedBox(height: 8.h),
+        for (final ComplaintCategory option in ComplaintCategory.values)
+          GestureDetector(
+            onTap: () => setState(() {
+              _category = option;
+              _error = null;
+            }),
+            child: Container(
+              margin: EdgeInsets.only(bottom: 8.h),
+              padding: EdgeInsets.all(12.r),
+              decoration: BoxDecoration(
+                color: option == _category ? AppTheme.accent : AppTheme.tint,
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    option.label,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 12.r,
+                      fontWeight: FontWeight.bold,
+                      color: option == _category
+                          ? Colors.white
+                          : AppTheme.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: 3.h),
+                  // The hint is what turns the picker into a decision. Without
+                  // it "أخرى" absorbs everything and the register cannot be
+                  // counted by category.
+                  Text(
+                    option.hint,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 10.r,
+                      height: 1.5,
+                      color: option == _category
+                          ? Colors.white70
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _field({
+    required String label,
+    required TextEditingController controller,
+    required int maxLength,
+    bool required = false,
+    bool digitsOnly = false,
+    bool ltr = false,
+    int lines = 1,
+    String? hint,
+    String? help,
+    TextInputType? keyboardType,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: 14.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            required ? '$label *' : label,
+            textAlign: TextAlign.right,
+            style: AppTheme.body.copyWith(fontWeight: FontWeight.bold),
+          ),
+          SizedBox(height: 6.h),
+          TextField(
+            controller: controller,
+            maxLines: lines,
+            maxLength: maxLength,
+            keyboardType: keyboardType ??
+                (digitsOnly
+                    ? TextInputType.phone
+                    : lines > 1
+                        ? TextInputType.multiline
+                        : TextInputType.text),
+            // Digits only where the server wants digits: accepting
+            // Arabic-Indic numerals here would only produce a rejection later,
+            // and `FilteringTextInputFormatter.digitsOnly` is what every other
+            // numeric field in this app uses.
+            inputFormatters: digitsOnly
+                ? <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]
+                : null,
+            textDirection:
+                ltr || digitsOnly ? TextDirection.ltr : TextDirection.rtl,
+            textAlign: TextAlign.right,
+            style: AppTheme.body,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+              if (_trackError != null) setState(() => _trackError = null);
+            },
+            decoration: InputDecoration(
+              counterText: '',
+              hintText: hint,
+              hintStyle: AppTheme.caption,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+            ),
+          ),
+          if (help != null) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              help,
+              textAlign: TextAlign.right,
+              style: AppTheme.caption.copyWith(fontSize: 10.r),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _primaryButton({
+    required String label,
+    required bool busy,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      height: 46.h,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.accent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12.r),
+          ),
+        ),
+        onPressed: busy ? null : onPressed,
+        child: busy
+            ? SizedBox(
+                width: 18.r,
+                height: 18.r,
+                child: const CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white),
+              )
+            : Text(label,
+                style: TextStyle(fontSize: 14.r, color: Colors.white)),
+      ),
+    );
+  }
+}
+
+/// Which action the complainant has opened on their own case.
+enum _CaseAction { respond, appeal, withdraw }
+
+/// What the register handed back: the case number, the date it was registered,
+/// and the date we committed to closing it by.
+///
+/// A class rather than a record because this app's SDK constraint predates
+/// Dart 3 records, and raising it on a shipping build to save a few lines is
+/// not a trade worth making.
+class _Receipt {
+  const _Receipt({
+    required this.caseNumber,
+    required this.createdAt,
+    required this.dueAt,
+  });
+
+  final String caseNumber;
+  final String createdAt;
+  final String dueAt;
+}

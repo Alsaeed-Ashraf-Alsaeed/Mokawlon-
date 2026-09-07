@@ -78,6 +78,24 @@ service firebase.storage {
       allow delete: if false;
     }
 
+    // ----------------------------------------------------- complaintEvidence
+    //
+    // Documents a complainant attached to a case: a contract, a receipt, a
+    // screenshot of the advertisement, sometimes a photograph of their ID.
+    //
+    // Closed to every client in both directions, and stated explicitly rather
+    // than left to the catch-all below, because the closure is the design and
+    // not an oversight. Uploads arrive through `attachComplaintEvidence`,
+    // which authenticates the caller by case number *and* the phone the case
+    // was filed under — a pairing `storage.rules` cannot express, and which is
+    // the only reason a signed-out complainant can attach anything at all.
+    // Moderators read these through the Admin SDK on the server, which bypasses
+    // this file; object names here are `complaintEvidence/MK-YYYY-NNNNNN/1.jpg`
+    // and so are enumerable by anyone who can guess a case number.
+    match /complaintEvidence/{caseNumber}/{file} {
+      allow read, write: if false;
+    }
+
     // Anything not matched above is denied, so a future prefix added by a typo
     // fails closed rather than inheriting an open rule.
     match /{allPaths=**} {
