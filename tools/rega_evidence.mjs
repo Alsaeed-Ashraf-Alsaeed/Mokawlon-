@@ -16,7 +16,7 @@
  *   node tools/rega_evidence.mjs
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "../webapp/node_modules/playwright/index.mjs";
 
@@ -74,6 +74,31 @@ await capture("3-case-tracked",
       await page.waitForTimeout(3500);
     },
   });
+
+// 4, 5 — the same register inside the app.
+//
+// REGA refused the app *and* the site, and the reply says the register is in
+// both. Three website exhibits do not evidence that half. These are rendered
+// from the app's own widgets by `test/complaints_goldens_test.dart`, so they
+// are the screens themselves rather than a mock-up.
+const GOLDENS = join(ROOT, "mobile-app/test/goldens");
+for (const [file, title, evidences] of [
+  ["app-complaints-form.png",
+   "التطبيق — شاشة تقديم الشكوى وإجراءات المعالجة المعلنة",
+   "النقاط ٢ و ٣ و ٦ (داخل التطبيق)"],
+  ["app-complaints-policy.png",
+   "التطبيق — سياسة معالجة الشكاوى",
+   "النقطة ٦ (داخل التطبيق)"],
+]) {
+  const src = join(GOLDENS, file);
+  if (!existsSync(src)) {
+    console.log(`  missing ${file} — run: flutter test test/complaints_goldens_test.dart --update-goldens`);
+    continue;
+  }
+  copyFileSync(src, join(OUT, file));
+  shots.push({ id: file.replace(/\.png$/, ""), title, evidences, file });
+  console.log(`  ${file}`);
+}
 
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" })
   .format(new Date());

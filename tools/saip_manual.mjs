@@ -17,7 +17,7 @@
  *   node tools/saip_manual.mjs
  */
 
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "../webapp/node_modules/playwright/index.mjs";
 
@@ -116,6 +116,25 @@ for (const [id, path, title, caption] of SCREENS) {
   await page.close();
 }
 
+// The app's own screens, rendered from its widgets by
+// `mobile-app/test/complaints_goldens_test.dart`. SAIP asks for "جميع واجهات
+// التطبيق", and a manual built only from the website would be documenting a
+// different work from the one being registered.
+const GOLDENS = join(ROOT, "mobile-app/test/goldens");
+for (const [file, title, caption] of [
+  ["app-complaints-form.png", "التطبيق — تقديم شكوى",
+   "شاشة تقديم الشكوى داخل التطبيق، وتتضمن النموذج وإجراءات المعالجة المعلنة ومددها."],
+  ["app-complaints-policy.png", "التطبيق — سياسة معالجة الشكاوى",
+   "الوثيقة المنظمة لاستقبال الشكاوى ومعالجتها، معروضة داخل التطبيق."],
+]) {
+  const src = join(GOLDENS, file);
+  if (!existsSync(src)) continue;
+  copyFileSync(src, join(SHOTS, file));
+  captured.push({ id: file, title, caption, path: " (تطبيق الجوال)",
+                  file: `screens/${file}` });
+  console.log(`  ${file}`);
+}
+
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" })
   .format(new Date());
 
@@ -140,7 +159,7 @@ const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-
 
 <div class="cover">
   <h1>دليل الاستخدام والواجهات</h1>
-  <p class="sub">منصة مقاولون — موقع الويب</p>
+  <p class="sub">منصة مقاولون — الموقع والتطبيق</p>
   <div class="meta">
     عدد الواجهات: ${captured.length}<br>
     المصدر: ${SITE}<br>
@@ -174,13 +193,13 @@ ${captured.map((s) => `<div class="screen">
 </div>`).join("\n")}
 </body></html>`;
 
-const htmlPath = join(OUT, "manual-web.html");
+const htmlPath = join(OUT, "manual.html");
 writeFileSync(htmlPath, html);
 
 const page = await ctx.newPage();
 await page.goto(`file://${htmlPath}`, { waitUntil: "load" });
 await page.pdf({
-  path: join(OUT, "manual-web.pdf"),
+  path: join(OUT, "manual.pdf"),
   format: "A4",
   printBackground: true,
   margin: { top: "14mm", bottom: "14mm", left: "12mm", right: "12mm" },
@@ -188,4 +207,4 @@ await page.pdf({
 await page.close();
 await browser.close();
 
-console.log(`\n${captured.length} screens -> saip/manual-web.pdf`);
+console.log(`\n${captured.length} screens -> saip/manual.pdf`);

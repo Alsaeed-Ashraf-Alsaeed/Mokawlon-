@@ -113,11 +113,10 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 - [x] **31.** 🤖 ~~خطاب سرية~~ ✅ **not needed** — the guidance requires it only
       «في حالة عدم تقديم الأكواد كاملة», and these PDFs are complete. Template
       is in `saip/README.md` should you file an extract instead
-- [~] **32.** 👥 **دليل الاستخدام** — web half ✅ `saip/manual-web.pdf`: 19
-      public screens captured from production, each with an Arabic caption,
-      plus an opening «طريقة عمل المنصة». **App half still needed** — its
-      screens must be captured from a simulator or handset, which cannot be
-      automated from here
+- [x] **32.** 🤖 ~~دليل الاستخدام والواجهات~~ ✅ `saip/manual.pdf` — 61 pages,
+      21 screens: 19 captured from the live site plus the app's own complaints
+      screens rendered from its widgets by a golden test, so no simulator or
+      handset is needed and the images regenerate deterministically
 - [x] **33.** 🤖 ~~وصف المصنف~~ ✅ on each PDF's cover: نوع المصنف، المؤلف،
       صاحب الحق، لغة البرمجة، نظام التشغيل، بيئة التشغيل، عدد الملفات والأسطر
 - [ ] **34.** 👤 🚨 Fill the **إقرار استخدام الذكاء الاصطناعي**. Much of this code
@@ -252,7 +251,7 @@ order; wrong order breaks the live app.
 
 | | Tasks |
 |---|---|
-| ✅ Done | 26 |
+| ✅ Done | 28 |
 | 🔴 Now | 5 |
 | 🟡 Phase 2 | 26 |
 | 🔵 Phase 3 | 25 |
