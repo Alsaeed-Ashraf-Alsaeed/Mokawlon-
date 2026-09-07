@@ -1,6 +1,7 @@
 # REGA / FAL licence — the eight refusal points
 
-> **Start with [REGA_LAUNCH_CHECKLIST.md](REGA_LAUNCH_CHECKLIST.md).** This
+> **Start with [REGA_MASTER_PLAN.md](REGA_MASTER_PLAN.md)** — the ordered
+> task list — and [REGA_LAUNCH_CHECKLIST.md](REGA_LAUNCH_CHECKLIST.md) for why each item exists. This
 > file covers the eight points REGA actually listed. The checklist covers the
 > whole of المادة الثامنة — fifteen obligations, of which REGA flagged three —
 > plus the SAIP filing requirements and the one blocker the refusal notice does

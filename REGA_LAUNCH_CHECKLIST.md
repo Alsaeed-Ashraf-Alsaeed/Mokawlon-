@@ -1,5 +1,9 @@
 # The full list — everything to do before re-applying to REGA
 
+> **To work through it task by task, use [REGA_MASTER_PLAN.md](REGA_MASTER_PLAN.md).** This file explains *why*
+> each item exists and what state it is in; the plan is the ordered
+> list of what to do, with dependencies.
+
 Built from the regulation itself, from REGA's eight-point refusal, and from
 SAIP's own guidance in `requirements/`. Every item says what the source is,
 what state it is in today, and what "done" means.
