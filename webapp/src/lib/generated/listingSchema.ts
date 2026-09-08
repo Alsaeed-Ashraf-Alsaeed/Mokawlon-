@@ -281,19 +281,6 @@ export const COMMON_FIELDS: SpecField[] =
     "required": true
   },
   {
-    "key": "quantity",
-    "label": "الكمية",
-    "kind": "decimal",
-    "min": 0,
-    "max": 100000000,
-    "required": true
-  },
-  {
-    "key": "brand",
-    "label": "الماركة أو المصنع",
-    "kind": "text"
-  },
-  {
     "key": "origin",
     "label": "بلد المنشأ",
     "kind": "text"
@@ -329,39 +316,6 @@ export const COMMON_FIELDS: SpecField[] =
 /** Things counted in units — every family except equipment. */
 export const UNIT_FIELDS: SpecField[] =
   [
-  {
-    "key": "saleUnit",
-    "label": "وحدة البيع",
-    "kind": "choice",
-    "options": [
-      "قطعة",
-      "كيس",
-      "طن",
-      "كيلوجرام",
-      "متر مكعب",
-      "متر مربع",
-      "متر طولي",
-      "لوح",
-      "لفة",
-      "لتر",
-      "جالون",
-      "علبة",
-      "كرتون",
-      "طقم",
-      "طبلية",
-      "وجبة نقل",
-      "ساعة",
-      "يوم"
-    ],
-    "required": true
-  },
-  {
-    "key": "minOrderQty",
-    "label": "أقل كمية للطلب",
-    "kind": "decimal",
-    "min": 0,
-    "max": 100000000
-  },
   {
     "key": "piecesPerUnit",
     "label": "عدد القطع في الوحدة",
@@ -2489,11 +2443,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "key": "colour",
         "label": "اللون",
         "kind": "text"
-      },
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
       }
     ],
     "units": [
@@ -2593,11 +2542,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "sanitary",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "colour",
         "label": "اللون",
         "kind": "text"
@@ -2630,11 +2574,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "خلاطات وإكسسوارات",
     "group": "sanitary",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "colour",
         "label": "اللون",
@@ -2707,11 +2646,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "مضخات وغطاسات",
     "group": "sanitary",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "powerSource",
         "label": "مصدر الطاقة",
@@ -2847,11 +2781,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "max": 5000
       },
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "sasoCertified",
         "label": "مطابق للمواصفة السعودية (SASO)",
         "kind": "boolean"
@@ -2938,11 +2867,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "لوحات توزيع وقواطع",
     "group": "electrical",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "sasoCertified",
         "label": "مطابق للمواصفة السعودية (SASO)",
@@ -3038,11 +2962,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "max": 500000
       },
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "sasoCertified",
         "label": "مطابق للمواصفة السعودية (SASO)",
         "kind": "boolean"
@@ -3065,11 +2984,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "أنظمة طاقة شمسية",
     "group": "electrical",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "powerSource",
         "label": "مصدر الطاقة",
@@ -3108,11 +3022,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "min": 0,
         "max": 20000,
         "required": true
-      },
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
       },
       {
         "key": "powerSource",
@@ -3335,11 +3244,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "required": true
       },
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
         "kind": "decimal",
@@ -3430,11 +3334,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "heavyEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
         "kind": "decimal",
@@ -3511,11 +3410,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "حفار خلفي (جيسبي)",
     "group": "heavyEquipment",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
@@ -3594,11 +3488,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "heavyEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
         "kind": "decimal",
@@ -3675,11 +3564,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "بلدوزر",
     "group": "heavyEquipment",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
@@ -3758,11 +3642,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "heavyEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
         "kind": "decimal",
@@ -3839,11 +3718,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "دكاك / رولر",
     "group": "heavyEquipment",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
@@ -3922,11 +3796,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "heavyEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
         "kind": "decimal",
@@ -4002,11 +3871,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "heavyEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
         "kind": "decimal",
@@ -4033,11 +3897,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "كرين متنقل",
     "group": "liftingEquipment",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "capacityTons",
         "label": "الحمولة",
@@ -4140,11 +3999,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "capacityTons",
         "label": "الحمولة",
         "kind": "decimal",
@@ -4210,11 +4064,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "رافعة شوكية",
     "group": "liftingEquipment",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "capacityTons",
         "label": "الحمولة",
@@ -4284,11 +4133,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "liftingEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "capacityTons",
         "label": "الحمولة",
         "kind": "decimal",
@@ -4356,11 +4200,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "سيزر لفت",
     "group": "liftingEquipment",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "capacityTons",
         "label": "الحمولة",
@@ -4430,11 +4269,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "liftingEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "capacityTons",
         "label": "الحمولة",
         "kind": "decimal",
@@ -4502,11 +4336,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "ونش رفع ومصاعد بناء",
     "group": "liftingEquipment",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "capacityTons",
         "label": "الحمولة",
@@ -4576,11 +4405,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "transport",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "capacityTons",
         "label": "الحمولة",
         "kind": "decimal",
@@ -4617,11 +4441,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "خلاطة خرسانة (ميكسر)",
     "group": "transport",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "capacityTons",
         "label": "الحمولة",
@@ -4678,11 +4497,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "unit": "م³/ساعة",
         "min": 0,
         "max": 300
-      },
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
       }
     ],
     "units": [
@@ -4705,11 +4519,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "وايت ماء / صهريج",
     "group": "transport",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "capacityTons",
         "label": "الحمولة",
@@ -4740,11 +4549,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "transport",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "capacityTons",
         "label": "الحمولة",
         "kind": "decimal",
@@ -4773,11 +4577,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "سطحة ونش",
     "group": "transport",
     "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
       {
         "key": "capacityTons",
         "label": "الحمولة",
@@ -4808,11 +4607,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "siteEquipment",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "enginePowerHp",
         "label": "قدرة المحرك",
         "kind": "decimal",
@@ -4840,13 +4634,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "concreteMixer",
     "label": "خلاطة خرسانة (موقع)",
     "group": "siteEquipment",
-    "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      }
-    ],
+    "fields": [],
     "units": [
       "قطعة",
       "يوم",
@@ -4866,13 +4654,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "weldingMachine",
     "label": "ماكينة لحام",
     "group": "siteEquipment",
-    "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      }
-    ],
+    "fields": [],
     "units": [
       "قطعة",
       "يوم",
@@ -4892,13 +4674,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "lightingTower",
     "label": "برج إنارة",
     "group": "siteEquipment",
-    "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      }
-    ],
+    "fields": [],
     "units": [
       "قطعة",
       "يوم",
@@ -4918,13 +4694,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "dewateringPump",
     "label": "طرمبة نزح مياه",
     "group": "siteEquipment",
-    "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      }
-    ],
+    "fields": [],
     "units": [
       "قطعة",
       "يوم",
@@ -4949,11 +4719,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "key": "dimensions",
         "label": "المقاس",
         "kind": "text"
-      },
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
       }
     ],
     "units": [
@@ -4975,13 +4740,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "surveyEquipment",
     "label": "أجهزة مساحة",
     "group": "siteEquipment",
-    "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      }
-    ],
+    "fields": [],
     "units": [
       "قطعة",
       "يوم",
@@ -5121,11 +4880,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "tools",
     "fields": [
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "powerSource",
         "label": "مصدر الطاقة",
         "kind": "choice",
@@ -5169,11 +4923,6 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "required": true
       },
       {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      },
-      {
         "key": "powerSource",
         "label": "مصدر الطاقة",
         "kind": "choice",
@@ -5202,13 +4951,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "handTool",
     "label": "عدد يدوية",
     "group": "tools",
-    "fields": [
-      {
-        "key": "model",
-        "label": "الموديل",
-        "kind": "text"
-      }
-    ],
+    "fields": [],
     "units": [
       "قطعة",
       "طقم",

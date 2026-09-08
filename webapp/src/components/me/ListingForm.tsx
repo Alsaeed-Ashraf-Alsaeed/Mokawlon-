@@ -478,20 +478,20 @@ export function ListingForm({
               />
             </label>
 
-            {family === "equipment" && (
-              <>
-                <Field label="الماركة">
-                  <input className={input} maxLength={LISTING_LIMITS.brand}
-                    value={brand} disabled={busy}
-                    onChange={(e) => setBrand(e.target.value)} />
-                </Field>
-                <Field label="الموديل">
-                  <input className={input} maxLength={LISTING_LIMITS.model}
-                    value={model} disabled={busy}
-                    onChange={(e) => setModel(e.target.value)} />
-                </Field>
-              </>
-            )}
+            {/* Every family, not equipment only. `brand` is a board filter
+                and lives on the document; showing this box for machines
+                alone left every materials listing with an empty indexed
+                field, which is a brand filter that matches nothing. */}
+            <Field label="الماركة أو المصنع">
+              <input className={input} maxLength={LISTING_LIMITS.brand}
+                value={brand} disabled={busy}
+                onChange={(e) => setBrand(e.target.value)} />
+            </Field>
+            <Field label={family === "equipment" ? "الموديل" : "الصنف التجاري"}>
+              <input className={input} maxLength={LISTING_LIMITS.model}
+                value={model} disabled={busy}
+                onChange={(e) => setModel(e.target.value)} />
+            </Field>
           </div>
         </section>
       )}

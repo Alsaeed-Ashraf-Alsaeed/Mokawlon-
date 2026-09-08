@@ -107,11 +107,33 @@ describe("composition", () => {
     const cement = fieldsFor(typeSpec("cement")!, "sale").map((f) => f.key);
     const digger = fieldsFor(typeSpec("excavator")!, "sale").map((f) => f.key);
 
-    expect(cement).toContain("saleUnit");
-    expect(digger).not.toContain("saleUnit");
+    // Packaging questions only make sense for something that comes in a
+    // package. A tower crane has no pallet count.
+    expect(cement).toContain("packageWeight");
+    expect(cement).toContain("piecesPerUnit");
+    expect(digger).not.toContain("packageWeight");
     // And the reverse: a bag of cement has no operating hours.
     expect(digger).toContain("operatingHours");
     expect(cement).not.toContain("operatingHours");
+  });
+
+  it("nothing here duplicates a top-level document field", () => {
+    // `quantity`, `unit` and `minOrder` live on the document — the board
+    // filters and sorts on them — and the publish form has its own controls.
+    // When they were ALSO catalogue fields, the form asked for the same three
+    // numbers twice, in two sections, with nothing keeping the answers in
+    // step. It was invisible in the source, where the two lists sit four
+    // hundred lines apart, and obvious the moment the form was on screen.
+    const TOP_LEVEL = ["quantity", "unit", "minOrder", "price", "title",
+      "description", "city", "district", "brand", "model", "images"];
+    for (const t of LISTING_TYPES) {
+      for (const o of t.offerTypes) {
+        for (const f of fieldsFor(t, o)) {
+          expect(TOP_LEVEL, `${t.key}/${o} asks '${f.key}' twice`)
+            .not.toContain(f.key);
+        }
+      }
+    }
   });
 
   it("a مطلوب post is never asked about supplying anything", () => {
@@ -131,9 +153,16 @@ describe("composition", () => {
   });
 
   it("no combination asks more questions than the map can hold", () => {
-    // The reason `kMaxSpecEntries` is sixty and not the property catalogue's
-    // forty. If this ever fails, the rules will refuse the write AFTER the
-    // seller has filled the whole form.
+    // If this fails, the rules refuse the write AFTER the seller has filled
+    // the whole form, which is the worst place to learn about a limit.
+    //
+    // The worst case was 42 when `kMaxSpecEntries` was raised to sixty, and is
+    // 39 now that five questions the form asks directly — quantity, unit,
+    // order minimum, brand, model — stopped being catalogue fields as well.
+    // So sixty is no longer strictly REQUIRED; it is headroom, and worth
+    // keeping at that: 39 against a ceiling of 40 would break the day anyone
+    // adds one question to an equipment rental, and a higher ceiling costs a
+    // comparison in a rule nobody pays for.
     let worst = 0;
     let worstAt = "";
     for (const t of LISTING_TYPES) {
@@ -143,9 +172,10 @@ describe("composition", () => {
       }
     }
     expect(worst, `worst case is ${worstAt}`).toBeLessThanOrEqual(MAX_SPEC_ENTRIES);
-    // And a canary: if the worst case ever drops under forty, the raised
-    // ceiling is no longer earning its keep and this test should say so.
-    expect(worst).toBeGreaterThan(40);
+    // A floor as well as a ceiling: if this ever collapses, composition has
+    // silently stopped composing and every form is asking the common block
+    // alone.
+    expect(worst, `worst case is ${worstAt}`).toBeGreaterThan(25);
   });
 
   it("no field is asked twice in one form", () => {
