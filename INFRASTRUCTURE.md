@@ -154,6 +154,31 @@ with it. There is no project-scoped detach in the CLI.
 The registrar of record is Vercel (renewal $11.25, expires 6 September 2027).
 Earlier notes here said Name.com; `vercel domains inspect` says Vercel.
 
+### Two things Vercel was doing that nobody was doing here
+
+Both were found by measuring the live site after the move, not by reading the
+config, and neither announced itself as broken.
+
+**Nothing was compressing.** Caddy does not compress unless told to, and the
+standalone Next server does not either. The homepage was going out as 206 KB
+of HTML that gzips to 28 KB — about seven times the bytes, on a market that is
+mostly mobile. `encode zstd gzip` in the apex block fixed it; full page load
+went from 0.98 s to 0.64 s. It is in `deploy-ksa.sh`, so a redeploy keeps it.
+
+**The build had no database.** `next build` prerenders every page that
+declares `revalidate`, and the Docker build had no Firebase credentials, so
+those reads returned empty and *succeeded*. The image shipped a homepage with
+no listings and eighty `/trades/[trade]` pages with no contractors, and they
+stayed that way for the hour until `revalidate` expired. A Vercel build has the
+project's env vars, so this only appeared once the build moved here. Fixed with
+a BuildKit secret — the key is mounted for one `RUN` and never enters a layer.
+Verified: the credential's `client_email` and `private_key_id` appear nowhere
+in the image.
+
+The shape of both: a thing the old platform did silently, that the new one
+does not, and that fails quietly rather than loudly. Worth measuring the next
+one too rather than assuming parity.
+
 ### Keep the invoice
 
 LightNode's invoice is the document REGA asked for. The IP also geolocates to

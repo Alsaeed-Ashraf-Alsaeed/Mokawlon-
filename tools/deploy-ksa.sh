@@ -99,6 +99,11 @@ www.$DOMAIN {
 }
 
 $DOMAIN {
+  # Neither Caddy nor the standalone Next server compresses on its own, and
+  # nothing else in the chain does it now that Vercel's edge is gone: the
+  # homepage was going out as 206 KB of HTML that gzips to 28 KB. Compression
+  # belongs at the proxy, so it covers the JSON and the RSC payloads too.
+  encode zstd gzip
   reverse_proxy 127.0.0.1:3000
 }
 CADDY
