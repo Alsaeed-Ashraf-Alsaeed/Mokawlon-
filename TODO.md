@@ -281,6 +281,59 @@ LightNode VPS in Riyadh instead. See `INFRASTRUCTURE.md`.
 
 ---
 
+## 🟠 SEO — being found
+
+Done 8 September 2026, after the move to Riyadh.
+
+- [x] **S1.** 🤖 Give each offer board its own identity. `/properties` served
+      four tabs — للبيع / للإيجار / مطلوب / أخرى — under one title and one
+      canonical pointing at the sale board, so Google folded the other three
+      into it. Each now has its own title, description and canonical
+- [x] **S2.** 🤖 Collapse the filter combinations. City, type, price, area,
+      rooms, sort and the paging cursor all canonicalise to their offer board,
+      so unbounded facets stop competing with the pages that should rank
+- [x] **S3.** 🤖 Move `BreadcrumbList` into `Breadcrumbs`, beside the trail it
+      describes. Four pages hand-wrote their own and all four had drifted;
+      fifteen more never had any, including the listing and contractor pages
+- [x] **S4.** 🤖 `ItemList` on the homepage and the property boards — each
+      listing declared a `RealEstateListing`, but nothing said the board was a
+      list of them
+- [x] **S5.** 🤖 Add the three non-default offer boards and `/properties/map`
+      to the sitemap (3,546 URLs, all on `mokawlon.com`)
+- [x] **S6.** 🤖 Turn on compression. Nothing in the chain was doing it once
+      Vercel's edge was gone: 206 KB of HTML that gzips to 28 KB. Load time
+      0.98 s → 0.64 s
+- [x] **S7.** 🤖 Give the build its database, so prerendered pages stop
+      shipping empty. See `INFRASTRUCTURE.md`
+
+### Still to do, and it needs your Google account
+
+- [ ] **S8.** 👤 Search Console. The domain property is already verified — the
+      `google-site-verification` TXT record is live — so open
+      [search.google.com/search-console](https://search.google.com/search-console),
+      pick the `mokawlon.com` property, and:
+      - **Sitemaps** → submit `sitemap.xml`
+      - **URL Inspection** → paste `https://mokawlon.com` → *Request indexing*.
+        Do the same for `/properties`, `/properties?offer=rent` and
+        `/contractors`. That is the fastest way to get the new pages looked at;
+        the sitemap covers the other 3,542
+- [ ] **S9.** 👤 A week later, check **Pages** for anything reported as
+      *Crawled – currently not indexed*, and **Enhancements** for breadcrumb or
+      merchant-listing errors. The markup validates locally, but Google is the
+      one that decides
+- [ ] **S10.** 👤 Nothing needs redirecting. The hosting moved; the URLs did
+      not. Google sees the same domain and the same paths, so there is no
+      migration to declare and no ranking reset to expect
+
+### Worth knowing
+
+Rankings will not move for weeks. The site is new — the domain was registered
+2 September 2026 — and «عقارات للبيع في الرياض» is among the most competitive
+Arabic queries there is. What was fixed here is the part that was actively
+working against the site: pages telling Google they were duplicates of each
+other, landing pages shipping empty, and every page seven times heavier than it
+needed to be. Volume of real listings is what moves it from here.
+
 ## ⚫ PHASE 6 — final check, then apply
 
 - [ ] **84.** 👥 Walk all **15** obligations of المادة ٨, record the evidence
