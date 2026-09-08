@@ -25,187 +25,44 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+// The Dart-syntax half of this parser is shared with the marketplace
+// catalogue's generator — see tools/lib/dart_catalogue.mjs. What stays here is
+// what is specific to THIS catalogue: the names of its enums, the shape of its
+// type map, and the ceilings it declares.
+import {
+  balanced,
+  splitArgs,
+  parseArgs,
+  str,
+  num,
+  strList,
+  parseSpecField,
+  collectNamedFields,
+  makeFieldListParser,
+  collectNamedFieldLists,
+  collectNamedEnumLists,
+  switchPairs as switchPairsIn,
+  getterSwitch,
+  fallThroughSwitch,
+  intConst,
+} from './lib/dart_catalogue.mjs';
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DART = join(ROOT, 'mobile-app/lib/data/properties/property_schema.dart');
 const OUT = join(ROOT, 'webapp/src/lib/generated/propertySchema.ts');
 
 const src = readFileSync(DART, 'utf8');
 
-// ---------------------------------------------------------------- helpers
+// ------------------------------------------------ resolved from the source
 
-/** The balanced `(...)` argument body starting at `openIndex`. */
-function balanced(text, openIndex, open = '(', close = ')') {
-  let depth = 0;
-  for (let i = openIndex; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === open) depth++;
-    else if (ch === close) {
-      depth--;
-      if (depth === 0) return text.slice(openIndex + 1, i);
-    }
-  }
-  throw new Error(`unbalanced ${open} at ${openIndex}`);
-}
-
-/** Splits a Dart argument list on top-level commas. */
-function splitArgs(body) {
-  const parts = [];
-  let depth = 0;
-  let inString = false;
-  let current = '';
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
-    if (ch === "'" && body[i - 1] !== '\\') inString = !inString;
-    if (!inString) {
-      if ('([<{'.includes(ch)) depth++;
-      if (')]>}'.includes(ch)) depth--;
-      if (ch === ',' && depth === 0) {
-        parts.push(current.trim());
-        current = '';
-        continue;
-      }
-    }
-    current += ch;
-  }
-  if (current.trim()) parts.push(current.trim());
-  return parts;
-}
-
-function parseArgs(body) {
-  const args = {};
-  for (const part of splitArgs(body)) {
-    const colon = part.indexOf(':');
-    if (colon < 0) continue;
-    args[part.slice(0, colon).trim()] = part.slice(colon + 1).trim();
-  }
-  return args;
-}
-
-const str = (v) => {
-  if (v === undefined) return undefined;
-  const m = v.match(/^'(.*)'$/s);
-  if (!m) throw new Error(`expected string literal, got: ${v}`);
-  return m[1].replace(/\\'/g, "'");
-};
-const num = (v) => (v === undefined ? undefined : Number(v));
-const strList = (v) => {
-  if (v === undefined) return [];
-  const inner = v.replace(/^<String>\[/s, '[').replace(/^\[/s, '').replace(/\]$/s, '');
-  return splitArgs(inner).filter(Boolean).map(str);
-};
-
-/** One SpecField(...) argument body -> the JSON shape the site uses. */
-function parseSpecField(body) {
-  const a = parseArgs(body);
-  const field = {
-    key: str(a.key),
-    label: str(a.label),
-    kind: a.kind.replace('SpecKind.', ''),
-  };
-  const options = strList(a.options);
-  if (options.length) field.options = options;
-  if (a.unit !== undefined) field.unit = str(a.unit);
-  if (a.min !== undefined) field.min = num(a.min);
-  if (a.max !== undefined) field.max = num(a.max);
-  if (a.required === 'true') field.required = true;
-  return field;
-}
-
-// ------------------------------------------------- named SpecField consts
-
-const namedFields = {};
-{
-  const re = /const SpecField (_\w+) = SpecField\(/g;
-  let m;
-  while ((m = re.exec(src)) !== null) {
-    namedFields[m[1]] = parseSpecField(balanced(src, re.lastIndex - 1));
-  }
-}
-
-/** A `<SpecField>[...]` body -> resolved field objects. */
-function parseFieldList(listBody) {
-  const fields = [];
-  for (const entry of splitArgs(listBody)) {
-    if (!entry) continue;
-    if (entry.startsWith('_')) {
-      if (!namedFields[entry]) throw new Error(`unknown field const ${entry}`);
-      fields.push(namedFields[entry]);
-    } else if (entry.startsWith('SpecField(')) {
-      fields.push(parseSpecField(entry.slice('SpecField('.length, -1)));
-    } else {
-      throw new Error(`unrecognised field entry: ${entry.slice(0, 60)}`);
-    }
-  }
-  return fields;
-}
-
-// ------------------------------------------------- named field/offer lists
-
-const namedFieldLists = {};
-{
-  const re = /const List<SpecField> (\w+) = <SpecField>\[/g;
-  let m;
-  while ((m = re.exec(src)) !== null) {
-    namedFieldLists[m[1]] =
-        parseFieldList(balanced(src, re.lastIndex - 1, '[', ']'));
-  }
-}
-
-const namedOfferLists = {};
-{
-  const re = /const List<PropertyOfferType> (\w+) = <PropertyOfferType>\[/g;
-  let m;
-  while ((m = re.exec(src)) !== null) {
-    namedOfferLists[m[1]] = splitArgs(balanced(src, re.lastIndex - 1, '[', ']'))
-        .filter(Boolean)
-        .map((e) => e.replace('PropertyOfferType.', ''));
-  }
-}
+const namedFields = collectNamedFields(src);
+const parseFieldList = makeFieldListParser(namedFields);
+const namedFieldLists = collectNamedFieldLists(src, parseFieldList);
+const namedOfferLists = collectNamedEnumLists(src, 'PropertyOfferType');
 
 // -------------------------------------------------------------- the enums
 
-/** `case X.y: return 'z';` pairs from one switch body. */
-function switchPairs(afterMarker, enumName) {
-  const start = src.indexOf(afterMarker);
-  if (start < 0) throw new Error(`marker not found: ${afterMarker}`);
-  const body = balanced(src, src.indexOf('{', start), '{', '}');
-  const pairs = {};
-  const re = new RegExp(
-      `case ${enumName}\\.(\\w+):\\s*\\n?\\s*return '([^']*)';`, 'g');
-  let m;
-  while ((m = re.exec(body)) !== null) pairs[m[1]] = m[2];
-  return pairs;
-}
-
-const groupLabels = switchPairs(
-    'enum PropertyGroup', 'PropertyGroup');
-const offerLabels = (() => {
-  // The offer enum has several switches; take the one returning the labels.
-  const start = src.indexOf('enum PropertyOfferType');
-  const section = src.slice(start, src.indexOf('SpecKind'));
-  const pairs = {};
-  const re = /case PropertyOfferType\.(\w+):\s*\n?\s*return '([^']*)';/g;
-  let m;
-  while ((m = re.exec(section)) !== null) {
-    if (!(m[1] in pairs)) continue; // keep FIRST switch? no — see below
-  }
-  return pairs;
-})();
-
-// The label switch is the second switch in the enum (group is first). Walk
-// the getters by name instead of position:
-function getterSwitch(enumSection, getterName, enumName) {
-  const gi = enumSection.indexOf(`get ${getterName}`);
-  if (gi < 0) throw new Error(`no getter ${getterName}`);
-  const body = balanced(enumSection, enumSection.indexOf('{', gi), '{', '}');
-  const pairs = {};
-  const re = new RegExp(`case ${enumName}\\.(\\w+):\\s*\\n?\\s*return ('[^']*'|null);`, 'g');
-  let m;
-  while ((m = re.exec(body)) !== null) {
-    pairs[m[1]] = m[2] === 'null' ? null : m[2].slice(1, -1);
-  }
-  return pairs;
-}
+const groupLabels = switchPairsIn(src, 'enum PropertyGroup', 'PropertyGroup');
 
 const offerSection = src.slice(
     src.indexOf('enum PropertyOfferType'),
@@ -213,32 +70,17 @@ const offerSection = src.slice(
 const offerLabel = getterSwitch(offerSection, 'label', 'PropertyOfferType');
 const offerExtraLicence =
     getterSwitch(offerSection, 'extraLicenceLabel', 'PropertyOfferType');
-const offerPriceUnit = (() => {
-  const gi = offerSection.indexOf('get priceUnitLabel');
-  const body = balanced(offerSection, offerSection.indexOf('{', gi), '{', '}');
-  const pairs = {};
-  const re = /case PropertyOfferType\.(\w+):/g;
-  // Cases share returns; easiest correct route: evaluate per the Dart source.
-  const lines = body.split('\n');
-  let pending = [];
-  for (const line of lines) {
-    const c = line.match(/case PropertyOfferType\.(\w+):/);
-    if (c) { pending.push(c[1]); continue; }
-    const d = line.match(/default:/);
-    if (d) { pending.push('__default__'); continue; }
-    const r = line.match(/return '([^']*)';/);
-    if (r) { for (const name of pending) pairs[name] = r[1]; pending = []; }
-  }
-  return pairs;
-})();
+const offerPriceUnit =
+    fallThroughSwitch(offerSection, 'priceUnitLabel', 'PropertyOfferType');
 
+// `group` returns an enum member rather than a string, so it needs its own
+// pattern rather than the shared string walker.
 const offerGroupOf = (() => {
   const gi = offerSection.indexOf('get group');
   const body = balanced(offerSection, offerSection.indexOf('{', gi), '{', '}');
   const pairs = {};
-  const lines = body.split('\n');
   let pending = [];
-  for (const line of lines) {
+  for (const line of body.split('\n')) {
     const c = line.match(/case PropertyOfferType\.(\w+):/);
     if (c) { pending.push(c[1]); continue; }
     const r = line.match(/return PropertyOfferGroup\.(\w+);/);
@@ -307,9 +149,7 @@ const rejectReasons = (() => {
 const ceilings = {};
 for (const name of ['kMaxPropertyImages', 'kMinPropertyImages',
   'kPropertyDurationDays', 'kMaxSpecEntries']) {
-  const m = src.match(new RegExp(`const int ${name} = (\\d+);`));
-  if (!m) throw new Error(`missing ceiling ${name}`);
-  ceilings[name] = Number(m[1]);
+  ceilings[name] = intConst(src, name);
 }
 
 // ------------------------------------------------------------------- emit

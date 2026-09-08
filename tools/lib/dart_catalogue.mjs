@@ -1,0 +1,283 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Reading a Dart catalogue file well enough to mirror it in TypeScript.
+//
+// The property catalogue is generated rather than hand-copied, for the reason
+// `generate_property_schema.mjs` gives: forty-five types with a dozen
+// questions each, two front ends generating their forms FROM it, and a
+// hand-maintained second copy is a copy that will eventually disagree — which
+// means the two halves of one product asking different questions about the
+// same villa.
+//
+// The marketplace catalogue needs exactly the same treatment, which is why
+// this module exists. What lives here is the part that is about *Dart's
+// syntax* — brace matching, argument splitting, string literals, the
+// `SpecField(...)` shape, walking a `switch` inside an enum getter. What stays
+// in each generator is the part that is about *that catalogue* — the names of
+// its enums, the shape of its type map, the ceilings it declares.
+//
+// Splitting it this way rather than forking the file: the brace matcher is
+// forty lines of index arithmetic that is easy to get subtly wrong and hard to
+// notice when you do, and a second copy is a second place for it to rot.
+//
+// These are structural parsers for a known file shape, NOT a Dart compiler.
+// Every one of them throws on something it does not recognise rather than
+// emitting something quietly wrong — a generator that guesses is worse than a
+// generator that stops, because the output is committed and looks plausible.
+
+/**
+ * The balanced `(...)` body starting at `openIndex`.
+ *
+ * `openIndex` must point AT the opening bracket. Returns the text between the
+ * brackets, exclusive.
+ */
+export function balanced(text, openIndex, open = '(', close = ')') {
+  let depth = 0;
+  for (let i = openIndex; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === open) depth++;
+    else if (ch === close) {
+      depth--;
+      if (depth === 0) return text.slice(openIndex + 1, i);
+    }
+  }
+  throw new Error(`unbalanced ${open} at ${openIndex}`);
+}
+
+/**
+ * Splits a Dart argument list on top-level commas.
+ *
+ * Depth-aware over `([<{` so a nested `<String>['a', 'b']` stays one argument,
+ * and string-aware so a comma inside `'…'` — which Arabic labels contain — is
+ * not a separator.
+ */
+export function splitArgs(body) {
+  const parts = [];
+  let depth = 0;
+  let inString = false;
+  let current = '';
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === "'" && body[i - 1] !== '\\') inString = !inString;
+    if (!inString) {
+      if ('([<{'.includes(ch)) depth++;
+      if (')]>}'.includes(ch)) depth--;
+      if (ch === ',' && depth === 0) {
+        parts.push(current.trim());
+        current = '';
+        continue;
+      }
+    }
+    current += ch;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+/** A Dart named-argument body -> `{name: rawValueText}`. */
+export function parseArgs(body) {
+  const args = {};
+  for (const part of splitArgs(body)) {
+    const colon = part.indexOf(':');
+    if (colon < 0) continue;
+    args[part.slice(0, colon).trim()] = part.slice(colon + 1).trim();
+  }
+  return args;
+}
+
+/** A single-quoted Dart string literal -> its value. */
+export const str = (v) => {
+  if (v === undefined) return undefined;
+  const m = v.match(/^'(.*)'$/s);
+  if (!m) throw new Error(`expected string literal, got: ${v}`);
+  return m[1].replace(/\\'/g, "'");
+};
+
+export const num = (v) => (v === undefined ? undefined : Number(v));
+
+/** A `<String>[...]` literal -> an array of values. */
+export const strList = (v) => {
+  if (v === undefined) return [];
+  const inner = v
+      .replace(/^<String>\[/s, '[')
+      .replace(/^\[/s, '')
+      .replace(/\]$/s, '');
+  return splitArgs(inner).filter(Boolean).map(str);
+};
+
+/**
+ * One `SpecField(...)` argument body -> the JSON shape both sites use.
+ *
+ * Optional keys are omitted rather than emitted as `undefined`, because the
+ * result is `JSON.stringify`d into the generated file and an explicit
+ * `"unit": undefined` is both noise and invalid.
+ */
+export function parseSpecField(body) {
+  const a = parseArgs(body);
+  const field = {
+    key: str(a.key),
+    label: str(a.label),
+    kind: a.kind.replace('SpecKind.', ''),
+  };
+  const options = strList(a.options);
+  if (options.length) field.options = options;
+  if (a.unit !== undefined) field.unit = str(a.unit);
+  if (a.min !== undefined) field.min = num(a.min);
+  if (a.max !== undefined) field.max = num(a.max);
+  if (a.required === 'true') field.required = true;
+  return field;
+}
+
+/**
+ * Every `const SpecField _name = SpecField(...)` in the file, by name.
+ *
+ * These exist so two types can never ask the same thing with different keys;
+ * resolving them here is what lets a type list say `_rooms` instead of
+ * repeating the definition.
+ */
+export function collectNamedFields(src) {
+  const named = {};
+  const re = /const SpecField (_\w+) = SpecField\(/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    named[m[1]] = parseSpecField(balanced(src, re.lastIndex - 1));
+  }
+  return named;
+}
+
+/**
+ * A `<SpecField>[...]` body -> resolved field objects.
+ *
+ * Entries are either a reference to a named const or an inline `SpecField(…)`.
+ * Anything else throws: a catalogue that grew a construct this does not
+ * understand must stop the build, not silently drop a question.
+ */
+export function makeFieldListParser(namedFields) {
+  return function parseFieldList(listBody) {
+    const fields = [];
+    for (const entry of splitArgs(listBody)) {
+      if (!entry) continue;
+      if (entry.startsWith('_')) {
+        if (!namedFields[entry]) throw new Error(`unknown field const ${entry}`);
+        fields.push(namedFields[entry]);
+      } else if (entry.startsWith('SpecField(')) {
+        fields.push(parseSpecField(entry.slice('SpecField('.length, -1)));
+      } else {
+        throw new Error(`unrecognised field entry: ${entry.slice(0, 60)}`);
+      }
+    }
+    return fields;
+  };
+}
+
+/**
+ * Every `const List<SpecField> name = <SpecField>[...]`, resolved.
+ *
+ * The shared family lists — `_villaFields`, `_landFields` — that several types
+ * point at.
+ */
+export function collectNamedFieldLists(src, parseFieldList) {
+  const lists = {};
+  const re = /const List<SpecField> (\w+) = <SpecField>\[/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    lists[m[1]] = parseFieldList(balanced(src, re.lastIndex - 1, '[', ']'));
+  }
+  return lists;
+}
+
+/**
+ * Every `const List<EnumName> name = <EnumName>[...]`, as bare member names.
+ *
+ * The shared offer lists, so a type can say `_residentialOffers`.
+ */
+export function collectNamedEnumLists(src, enumName) {
+  const lists = {};
+  const re = new RegExp(
+      `const List<${enumName}> (\\w+) = <${enumName}>\\[`, 'g');
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    lists[m[1]] = splitArgs(balanced(src, re.lastIndex - 1, '[', ']'))
+        .filter(Boolean)
+        .map((e) => e.replace(`${enumName}.`, ''));
+  }
+  return lists;
+}
+
+/** `case X.y: return 'z';` pairs from the first switch after a marker. */
+export function switchPairs(src, afterMarker, enumName) {
+  const start = src.indexOf(afterMarker);
+  if (start < 0) throw new Error(`marker not found: ${afterMarker}`);
+  const body = balanced(src, src.indexOf('{', start), '{', '}');
+  const pairs = {};
+  const re = new RegExp(
+      `case ${enumName}\\.(\\w+):\\s*\\n?\\s*return '([^']*)';`, 'g');
+  let m;
+  while ((m = re.exec(body)) !== null) pairs[m[1]] = m[2];
+  return pairs;
+}
+
+/**
+ * The `case` pairs of ONE named getter inside an enum.
+ *
+ * By name rather than by position: an enum with several getters — `label`,
+ * `group`, `priceUnitLabel` — would otherwise be read by counting switches,
+ * and adding a getter above another would silently swap two of them.
+ * `null` returns come back as `null`, which `extraLicenceLabel` needs.
+ */
+export function getterSwitch(enumSection, getterName, enumName) {
+  const gi = enumSection.indexOf(`get ${getterName}`);
+  if (gi < 0) throw new Error(`no getter ${getterName}`);
+  const body = balanced(enumSection, enumSection.indexOf('{', gi), '{', '}');
+  const pairs = {};
+  const re = new RegExp(
+      `case ${enumName}\\.(\\w+):\\s*\\n?\\s*return ('[^']*'|null);`, 'g');
+  let m;
+  while ((m = re.exec(body)) !== null) {
+    pairs[m[1]] = m[2] === 'null' ? null : m[2].slice(1, -1);
+  }
+  return pairs;
+}
+
+/**
+ * A getter whose `case`s fall through in groups sharing one `return`.
+ *
+ * `priceUnitLabel` is written that way — several offer types share
+ * «ريال / شهريًا» — so the pair walker above sees the last case of a group and
+ * misses the rest. This walks lines instead, collecting cases until a return.
+ * A bare `default:` is recorded under `defaultKey` for the caller to spread.
+ */
+export function fallThroughSwitch(
+    enumSection, getterName, enumName, defaultKey = '__default__') {
+  const gi = enumSection.indexOf(`get ${getterName}`);
+  if (gi < 0) throw new Error(`no getter ${getterName}`);
+  const body = balanced(enumSection, enumSection.indexOf('{', gi), '{', '}');
+  const pairs = {};
+  let pending = [];
+  for (const line of body.split('\n')) {
+    const c = line.match(new RegExp(`case ${enumName}\\.(\\w+):`));
+    if (c) { pending.push(c[1]); continue; }
+    if (/^\s*default:/.test(line)) { pending.push(defaultKey); continue; }
+    const r = line.match(/return '([^']*)';/);
+    if (r) {
+      for (const k of pending) pairs[k] = r[1];
+      pending = [];
+    }
+  }
+  return pairs;
+}
+
+/**
+ * A `const int kName = 42;` ceiling.
+ *
+ * Throws when absent: the ceilings are duplicated into the generated file and
+ * into `firestore.rules`, and a missing one means the mirror would ship a
+ * different limit from the app.
+ */
+export function intConst(src, name) {
+  const m = src.match(new RegExp(`const int ${name} = (\\d+);`));
+  if (!m) throw new Error(`missing ${name}`);
+  return Number(m[1]);
+}
