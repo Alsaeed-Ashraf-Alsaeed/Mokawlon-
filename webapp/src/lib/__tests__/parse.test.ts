@@ -5,6 +5,8 @@ import { describe, it, test, expect } from "vitest";
 import { asBool, asNum, asString, asNonEmptyString, asStringList } from "@/lib/models/parse";
 import { goodFromJson, goodPriceLabel, type GoodModel } from "@/lib/models/good";
 import { keepDigits, toLatinDigits } from "@/lib/digits";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * These pin the parsers to `json_parsing.dart`. A field the app reads as
@@ -61,7 +63,12 @@ test("asStringList keeps only non-empty strings", () => {
 
 /* ------------------------------------------------------- notification routing */
 
-import { allowsType, channelFor, type NotificationChannel } from "@/lib/prefs";
+import {
+  CHANNEL_OF,
+  allowsType,
+  channelFor,
+  type NotificationChannel,
+} from "@/lib/prefs";
 
 /**
  * `channelFor` is total by construction in the Dart — every wire type maps
@@ -81,10 +88,37 @@ test("every wire type routes to the channel the app routes it to", () => {
   expect(channelFor("requestUpdate")).toBe("myWork");
   expect(channelFor("serviceRequested")).toBe("myWork");
   expect(channelFor("sponsoredAdUpdate")).toBe("myWork");
+  expect(channelFor("propertyUpdate")).toBe("myWork");
+  expect(channelFor("listingUpdate")).toBe("myWork");
   expect(channelFor("system")).toBe("myWork");
   expect(channelFor("matchingProject")).toBe("matchingProjects");
   // An unknown type stays visible rather than being swallowed.
   expect(channelFor("somethingAddedLater")).toBe("myWork");
+});
+
+test("the channel map is total against the allowlist in firestore.rules", () => {
+  // The map's own doc says "total by construction", and it had stopped being
+  // true: `propertyUpdate` and `listingUpdate` were both absent and got the
+  // right channel only from the `?? "myWork"` fallback. Nothing failed, which
+  // is the problem — an accident and a decision look identical from outside.
+  //
+  // Read off the rules rather than restated here, so a type added to the
+  // allowlist and forgotten here breaks this instead of routing by luck.
+  const rules = readFileSync(
+    join(process.cwd(), "..", "firestore.rules"),
+    "utf8",
+  );
+  const anchor = rules.indexOf("request.resource.data.type in [");
+  expect(anchor, "the type allowlist moved in firestore.rules").toBeGreaterThan(0);
+  const block = rules.slice(anchor);
+  const list = block.slice(block.indexOf("["), block.indexOf("]") + 1);
+  const types = [...list.matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1]);
+
+  expect(types.length).toBeGreaterThan(10);
+  expect(types).toContain("listingUpdate");
+  for (const type of types) {
+    expect(CHANNEL_OF, type).toHaveProperty(type);
+  }
 });
 
 test("messages can never be filtered out, whatever is muted", () => {

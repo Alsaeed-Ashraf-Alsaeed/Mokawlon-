@@ -85,12 +85,27 @@ export function NotificationList({
       case "request":
         return `/requests/${encodeURIComponent(n.targetId)}`;
       // A property IS addressable on its own — top-level collection, the id
-      // is the whole path — unlike the two below.
+      // is the whole path.
       case "property":
         return `/properties/${encodeURIComponent(n.targetId)}`;
-      // `good` and `sponsoredAd` target ids are not addressable on their own —
-      // a listing is keyed by seller *and* date — so those rows stay unlinked
-      // rather than pointing somewhere that 404s.
+      // So is a marketplace listing, since the rebuild moved them to a
+      // top-level `listings` collection. Rows of this type were unlinked
+      // because the switch predated it.
+      case "listing":
+        return `/marketplace/${encodeURIComponent(n.targetId)}`;
+      // `good` is the pre-rebuild target, whose id is the composed
+      // `{ownerPhone}/{date}` of a document under the seller's account. It
+      // becomes the legacy slug the migration kept on every listing, and
+      // `proxy.ts` 308s that to the canonical URL — so no lookup is needed
+      // here, and the id that was not addressable now is.
+      case "good": {
+        const cut = n.targetId.lastIndexOf("/");
+        if (cut <= 0 || cut === n.targetId.length - 1) return null;
+        const slug = `${n.targetId.slice(0, cut)}__${n.targetId.slice(cut + 1)}`;
+        return `/marketplace/${encodeURIComponent(slug)}`;
+      }
+      // A `sponsoredAd` id IS addressable, but there is no public page for one
+      // on the site, so those rows stay unlinked rather than 404ing.
       default:
         return null;
     }

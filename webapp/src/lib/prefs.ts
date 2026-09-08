@@ -146,7 +146,9 @@ export const canMute = (c: NotificationChannel): boolean => c !== "messages";
  * reachable from no type at all and the first switch on the settings screen was
  * wired to nothing.
  */
-const CHANNEL_OF: Record<string, NotificationChannel> = {
+/** Exported for the totality test in `parse.test.ts`, which reads the wire
+ * types out of `firestore.rules` and asserts each one is a key here. */
+export const CHANNEL_OF: Record<string, NotificationChannel> = {
   newMessage: "messages",
 
   newRating: "reputationAndLeads",
@@ -162,6 +164,15 @@ const CHANNEL_OF: Record<string, NotificationChannel> = {
   // An admin's decision on your announcement, and the notice that one is
   // waiting. Both are "something of mine moved".
   sponsoredAdUpdate: "myWork",
+  // And the same for a property listing and a marketplace offer. Both were
+  // missing: the `?? "myWork"` fallback below gave them the right channel by
+  // accident, which is exactly how a map that claims to be total stops being
+  // one without anything failing. Note what this grouping means for a
+  // moderator — muting work updates mutes the review doorbell as well, for
+  // both queues at once. That is the honest reading of the switch, and it is
+  // why neither queue relies on the notification to be worked.
+  propertyUpdate: "myWork",
+  listingUpdate: "myWork",
   system: "myWork",
 
   // The fan-out the switch exists for: a project matching your trades. Nothing
