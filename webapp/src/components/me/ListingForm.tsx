@@ -26,7 +26,13 @@ import {
   typeSpec,
   typesInGroup,
 } from "@/lib/generated/listingSchema";
-import { LISTING_LIMITS, type Listing } from "@/lib/models/listing";
+import {
+  LISTING_LIMITS,
+  conditionFromOption,
+  deliveryAvailableFor,
+  deliveryScopeFromOption,
+  type Listing,
+} from "@/lib/models/listing";
 
 /**
  * Publishing one thing into سوق المواد والمعدات.
@@ -84,7 +90,6 @@ export function ListingForm({
 
   const [city, setCity] = useState(existing?.city ?? "");
   const [district, setDistrict] = useState(existing?.district ?? "");
-  const [deliveryAvailable, setDelivery] = useState(existing?.deliveryAvailable ?? false);
   const [contactPhone, setContact] = useState(existing?.contactPhone ?? phone);
 
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
@@ -98,6 +103,20 @@ export function ListingForm({
   );
   const offer = useMemo(() => offerInfo(offerType), [offerType]);
   const isWanted = offer?.group === "wanted";
+
+  /**
+   * Derived from «نطاق التوصيل», never asked separately.
+   *
+   * There used to be a «التوصيل متاح» checkbox here as well, and the two could
+   * disagree: the catalogue's scope answer is what the detail page prints, and
+   * this boolean is what the board's delivery filter queries. A seller who
+   * answered «بدون توصيل» and ticked the box got a listing that the filter
+   * returned and the page contradicted — and the filter is the indexed half,
+   * so it always won. One fact, one control. `deliveryScope` is `required` in
+   * `kSupplyFields`, so nothing is lost by dropping the box.
+   */
+  const deliveryScope = deliveryScopeFromOption(specs.deliveryScope as string | undefined);
+  const deliveryAvailable = deliveryAvailableFor(deliveryScope);
 
   const fields = useMemo(
     () => (spec && offerType ? fieldsFor(spec, offerType) : []),
@@ -200,7 +219,7 @@ export function ListingForm({
       category,
       offerType,
       offerGroup: offer?.group ?? "sale",
-      condition: (specs.condition as string) ? conditionKey(specs.condition as string) : "",
+      condition: (specs.condition as string) ? conditionFromOption(specs.condition as string) : "",
       brand: brand.trim(),
       model: model.trim(),
 
@@ -219,7 +238,7 @@ export function ListingForm({
       placeTags: placeTagsFor(city),
       locationUrl: "",
       deliveryAvailable,
-      deliveryScope: deliveryScopeKey(specs.deliveryScope as string | undefined),
+      deliveryScope,
 
       images: isWanted ? [] : images,
       specs: clean,
@@ -525,13 +544,6 @@ export function ListingForm({
                 value={contactPhone} disabled={busy}
                 onChange={(e) => setContact(e.target.value)} />
             </Field>
-            {!isWanted && (
-              <label className="flex items-center justify-between gap-3 self-end text-sm">
-                <span className="font-semibold text-ink-muted">التوصيل متاح</span>
-                <input type="checkbox" checked={deliveryAvailable} disabled={busy}
-                  onChange={(e) => setDelivery(e.target.checked)} />
-              </label>
-            )}
           </div>
         </section>
       )}
@@ -583,32 +595,6 @@ function groupOfType(key: string): string {
 }
 
 /** The Arabic answer stored in `specs.condition`, as the document's enum. */
-function conditionKey(label: string): string {
-  const map: Record<string, string> = {
-    "جديد": "new",
-    "شبه جديد": "likeNew",
-    "مستعمل - ممتاز": "likeNew",
-    "مستعمل - جيد": "used",
-    "مستعمل - يحتاج صيانة": "used",
-    "مستعمل": "used",
-    "مجدّد": "refurbished",
-    "فائض مشروع": "used",
-    "سكراب": "scrap",
-  };
-  return map[label] ?? "";
-}
-
-/** Likewise for delivery, which the board filters on. */
-function deliveryScopeKey(label: string | undefined): string {
-  const map: Record<string, string> = {
-    "بدون توصيل": "none",
-    "داخل المدينة": "city",
-    "داخل المنطقة": "region",
-    "جميع مناطق المملكة": "kingdom",
-  };
-  return label ? (map[label] ?? "") : "";
-}
-
 function Field({
   label,
   required,

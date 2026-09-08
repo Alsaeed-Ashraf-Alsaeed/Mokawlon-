@@ -25,6 +25,11 @@ import {
   groupInfo,
   fieldsFor,
 } from "@/lib/generated/listingSchema";
+import {
+  conditionFromOption,
+  deliveryAvailableFor,
+  deliveryScopeFromOption,
+} from "@/lib/models/listing";
 
 /**
  * The marketplace catalogue's mirror, and the composition rules it encodes.
@@ -263,5 +268,54 @@ describe("drift against the Dart catalogue", () => {
     // The `default:` arm.
     expect(offerInfo("sale")?.priceUnitLabel).toBe("ريال");
     for (const o of LISTING_OFFERS) expect(o.priceUnitLabel, o.key).toBeTruthy();
+  });
+});
+
+/**
+ * The two folds from the catalogue's Arabic answers onto the stored enums the
+ * board filters on.
+ *
+ * Both live in `@/lib/models/listing` rather than in the publish form, because
+ * a fold only the form knows is a fold nothing can test. `listing_schema_test`
+ * pins the Dart halves against the same catalogue.
+ */
+describe("the answer folds", () => {
+  const optionsFor = (key: string): string[] => {
+    for (const f of [...COMMON_FIELDS, ...SUPPLY_FIELDS]) {
+      if (f.key === key) return f.options ?? [];
+    }
+    throw new Error(`no catalogue field ${key}`);
+  };
+
+  it("every «الحالة» option folds onto a stored condition", () => {
+    // An option folding to "" is one the condition filter can never return,
+    // however many sellers pick it.
+    for (const option of optionsFor("condition")) {
+      expect(conditionFromOption(option), option).not.toBe("");
+    }
+  });
+
+  it("every «نطاق التوصيل» option folds onto a scope", () => {
+    for (const option of optionsFor("deliveryScope")) {
+      expect(deliveryScopeFromOption(option), option).not.toBe("");
+    }
+  });
+
+  it("an answer this build does not know degrades rather than throwing", () => {
+    expect(conditionFromOption("لون أخضر")).toBe("");
+    expect(conditionFromOption(undefined)).toBe("");
+    expect(deliveryScopeFromOption("بالطائرة")).toBe("");
+  });
+
+  it("deliveryAvailable is derived from the scope, never asked separately", () => {
+    // The form used to ask both, and they could contradict: the scope is what
+    // the detail page prints, the boolean is what the board's filter queries,
+    // and the indexed half won every disagreement.
+    expect(deliveryAvailableFor(deliveryScopeFromOption("بدون توصيل"))).toBe(false);
+    expect(deliveryAvailableFor(deliveryScopeFromOption(undefined))).toBe(false);
+    for (const option of optionsFor("deliveryScope")) {
+      if (option === "بدون توصيل") continue;
+      expect(deliveryAvailableFor(deliveryScopeFromOption(option)), option).toBe(true);
+    }
   });
 });

@@ -244,6 +244,22 @@ ListingDeliveryScope deliveryScopeFromOption(String? option) {
   }
 }
 
+/// Whether a listing with this scope delivers at all.
+///
+/// `deliveryAvailable` is a stored, indexed field — the board's delivery filter
+/// queries it — and `deliveryScope` is what the detail page prints. They are
+/// two halves of one fact, so the boolean is DERIVED from the scope and never
+/// asked for separately. The site's publish form used to ask both, and a seller
+/// who answered «بدون توصيل» and ticked «التوصيل متاح» got a listing the filter
+/// returned and the page contradicted; the indexed half always won.
+///
+/// The TypeScript half is `deliveryAvailableFor` in
+/// `webapp/src/lib/models/listing.ts`. KEEP THE TWO IN SYNC — both forms write
+/// the same field of the same document.
+bool deliveryAvailableFor(ListingDeliveryScope scope) =>
+    scope != ListingDeliveryScope.unstated &&
+    scope != ListingDeliveryScope.none;
+
 /// Every place value a filter should match for a listing in [city]: the city
 /// itself, and the region containing it.
 ///

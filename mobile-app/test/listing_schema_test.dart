@@ -246,6 +246,59 @@ void main() {
     expect(listing.dealStatus, ListingDealStatus.available);
   });
 
+  group('the delivery fold', () {
+    // `deliveryAvailable` is indexed and queried by the board's filter;
+    // `deliveryScope` is what the detail page prints. Derived from one answer,
+    // they cannot contradict each other — which they could when the site's
+    // form asked for both, and the indexed half won every disagreement.
+    test('every catalogue option folds onto a scope', () {
+      final SpecField scopeField = kSupplyFields
+          .firstWhere((SpecField f) => f.key == 'deliveryScope');
+      expect(scopeField.required, isTrue,
+          reason: 'the boolean is derived from it, so it must always be asked');
+      for (final String option in scopeField.options) {
+        expect(deliveryScopeFromOption(option), isNot(ListingDeliveryScope.unstated),
+            reason: '"$option" folds onto nothing');
+      }
+    });
+
+    test('«بدون توصيل» and an unanswered scope both mean no delivery', () {
+      expect(deliveryAvailableFor(ListingDeliveryScope.none), isFalse);
+      expect(deliveryAvailableFor(ListingDeliveryScope.unstated), isFalse);
+      expect(deliveryAvailableFor(deliveryScopeFromOption('بدون توصيل')), isFalse);
+      expect(deliveryAvailableFor(deliveryScopeFromOption(null)), isFalse);
+    });
+
+    test('every other scope means it delivers', () {
+      for (final ListingDeliveryScope s in <ListingDeliveryScope>[
+        ListingDeliveryScope.city,
+        ListingDeliveryScope.region,
+        ListingDeliveryScope.kingdom,
+      ]) {
+        expect(deliveryAvailableFor(s), isTrue, reason: s.name);
+      }
+    });
+  });
+
+  group('the condition fold', () {
+    test('every catalogue option folds onto a stored condition', () {
+      // The board filters on five enum values; the form offers seven Arabic
+      // answers. An option that folds onto `unstated` is one the condition
+      // filter can never return.
+      final SpecField field =
+          kCommonFields.firstWhere((SpecField f) => f.key == 'condition');
+      for (final String option in field.options) {
+        expect(conditionFromOption(option), isNot(ListingCondition.unstated),
+            reason: '"$option" would be invisible to the condition filter');
+      }
+    });
+
+    test('an answer this build does not know degrades to unstated', () {
+      expect(conditionFromOption('لون أخضر'), ListingCondition.unstated);
+      expect(conditionFromOption(null), ListingCondition.unstated);
+    });
+  });
+
   test('the reject reasons exist and read as sentences a seller can act on',
       () {
     expect(kListingRejectReasons, isNotEmpty);

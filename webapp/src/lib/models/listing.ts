@@ -186,6 +186,65 @@ const DELIVERY_LABEL: Record<DeliveryScope, string> = {
 
 export const deliveryLabel = (s: DeliveryScope): string => DELIVERY_LABEL[s] ?? "";
 
+/**
+ * Whether a listing with this scope delivers at all.
+ *
+ * `deliveryAvailable` is a stored, indexed field — the board's delivery filter
+ * queries it — and `deliveryScope` is what the detail page prints. They are two
+ * halves of one fact, so the boolean is DERIVED from the scope and never asked
+ * for separately. The publish form used to ask both, and a seller who answered
+ * «بدون توصيل» and ticked «التوصيل متاح» got a listing the filter returned and
+ * the page contradicted; the indexed half always won.
+ *
+ * The Dart half is `deliveryAvailableFor` in
+ * `mobile-app/lib/data/models/listing_model.dart`. KEEP THE TWO IN SYNC — both
+ * forms write the same field of the same document.
+ */
+export const deliveryAvailableFor = (s: DeliveryScope): boolean =>
+  s !== "" && s !== "none";
+
+/**
+ * The catalogue's Arabic «الحالة» options, folded onto the stored condition.
+ *
+ * The seller answers one of seven catalogue options; the board filters on five
+ * enum values. This is the fold, and it is lossy on purpose — «مستعمل - ممتاز»
+ * and «شبه جديد» are the same thing to a buyer scanning a filter, and «فائض
+ * مشروع» is used stock however it got there.
+ *
+ * Lives here rather than in the form, because a fold that only the form knows
+ * is a fold nothing can test. The Dart half is `conditionFromOption` in
+ * `mobile-app/lib/data/models/listing_model.dart`; KEEP THE TWO IN SYNC — both
+ * forms write the same field of the same document, and a disagreement means
+ * the same answer filters differently depending on which one the seller used.
+ */
+export function conditionFromOption(label: string | undefined): ListingCondition {
+  const map: Record<string, ListingCondition> = {
+    "جديد": "new",
+    "شبه جديد": "likeNew",
+    "مستعمل - ممتاز": "likeNew",
+    "مستعمل - جيد": "used",
+    "مستعمل - يحتاج صيانة": "used",
+    "مستعمل": "used",
+    "مجدّد": "refurbished",
+    "فائض مشروع": "used",
+    "سكراب": "scrap",
+  };
+  return label ? (map[label] ?? "") : "";
+}
+
+/** Likewise for «نطاق التوصيل», which the board also filters on. */
+export function deliveryScopeFromOption(
+  label: string | undefined,
+): DeliveryScope {
+  const map: Record<string, DeliveryScope> = {
+    "بدون توصيل": "none",
+    "داخل المدينة": "city",
+    "داخل المنطقة": "region",
+    "جميع مناطق المملكة": "kingdom",
+  };
+  return label ? (map[label] ?? "") : "";
+}
+
 function statusFrom(v: unknown): ListingStatus {
   const s = asString(v);
   return s === "approved" || s === "rejected" ? s : "pending";

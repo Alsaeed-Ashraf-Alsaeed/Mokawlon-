@@ -127,7 +127,16 @@ class _ListingFormPageState extends State<ListingFormPage> {
   late final TextEditingController _minOrder;
   late final TextEditingController _price;
   String _unit = '';
-  ListingPriceUnit _priceUnit = ListingPriceUnit.perUnit;
+  /// `total` — the literal reading of the number typed, matching the site's
+  /// default in `ListingForm.tsx`.
+  ///
+  /// Not `perUnit`, which was the default here first and is the wrong one to
+  /// guess: it appends «/ طن» to a figure the seller may have meant as the lot
+  /// price, which is a claim they never made. `total` adds nothing false, and
+  /// the seller who does mean per-unit is one tap away. The two forms have to
+  /// agree — the same listing published from a browser and from the phone must
+  /// render the same price.
+  ListingPriceUnit _priceUnit = ListingPriceUnit.total;
   bool _negotiable = false;
 
   // Step 4 — where, and who to call.
@@ -151,6 +160,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _typeKey == null ? null : kListingTypes[_typeKey];
 
   bool get _isWanted => _offer?.group == ListingOfferGroup.wanted;
+
+  ListingDeliveryScope get _deliveryScope =>
+      deliveryScopeFromOption(_specs['deliveryScope'] as String?);
 
   /// The session uid, or `''` when there is none — including when Firebase
   /// itself is not initialised, which is every widget test. The draft store
@@ -334,7 +346,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     for (final ListingPriceUnit u in ListingPriceUnit.values) {
       if (u.name == name) return u;
     }
-    return ListingPriceUnit.perUnit;
+    return ListingPriceUnit.total;
   }
 
   // -------------------------------------------------------------- validation
@@ -478,9 +490,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
       district: _district.text.trim(),
       placeTags: listingPlaceTags(_city),
       locationUrl: existing?.locationUrl ?? '',
-      deliveryAvailable:
-          _specs['deliveryScope'] != null && _specs['deliveryScope'] != 'بدون توصيل',
-      deliveryScope: deliveryScopeFromOption(_specs['deliveryScope'] as String?),
+      // Derived from «نطاق التوصيل», never asked separately — see the note on
+      // `deliveryAvailable` in `webapp/src/components/me/ListingForm.tsx`,
+      // which had a second control for the same fact and could contradict it.
+      deliveryAvailable: deliveryAvailableFor(_deliveryScope),
+      deliveryScope: _deliveryScope,
       images: _isWanted ? <String>[] : _images,
       specs: Map<String, dynamic>.from(_specs)
         ..removeWhere((String key, dynamic value) => value == null),
