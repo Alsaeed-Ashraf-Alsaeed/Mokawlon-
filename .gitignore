@@ -98,3 +98,6 @@ saip/*.html
 rega-evidence/*.png
 rega-evidence/*.pdf
 rega-evidence/*.html
+# The screenshots the manual is assembled from; the app ones live in
+# mobile-app/test/goldens, the web ones are recaptured from the live site.
+saip/screens/
