@@ -6,7 +6,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { listContractors, siteStats } from "@/lib/data/contractors";
 import { propertiesItemList } from "@/lib/seo";
 import { jsonLdScript } from "@/lib/safe";
-import { goodsCount } from "@/lib/data/goods";
+import { listingsCount } from "@/lib/data/listings";
 import { liveAds } from "@/lib/data/ads";
 import { livePropertiesCached } from "@/lib/data/properties";
 import { PropertyCard } from "@/components/PropertyCard";
@@ -71,7 +71,7 @@ export default async function Home() {
 
   const [stats, goods, ads, properties] = await Promise.all([
     siteStats(),
-    goodsCount(),
+    listingsCount(),
     liveAds(4),
     livePropertiesCached({ limit: 6 }),
   ]);

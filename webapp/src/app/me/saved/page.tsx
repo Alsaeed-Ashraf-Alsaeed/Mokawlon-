@@ -7,9 +7,9 @@ import { currentPhone } from "@/lib/auth/server";
 import { mySaved } from "@/lib/data/me";
 import { getContractor } from "@/lib/data/contractors";
 import { getProperty } from "@/lib/data/properties";
-import { getGood } from "@/lib/data/goods";
+import { getListing, getListingByLegacySlug } from "@/lib/data/listings";
 import { getRequestFor } from "@/lib/data/requests";
-import { GoodCard } from "@/components/GoodCard";
+import { ListingCard } from "@/components/ListingCard";
 import { RequestCard } from "@/components/RequestCard";
 import { PropertyCard } from "@/components/PropertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
@@ -37,15 +37,22 @@ export default async function SavedPage() {
     await Promise.all(saved.properties.slice(0, 12).map((id) => getProperty(id)))
   ).filter((x): x is NonNullable<typeof x> => Boolean(x));
 
-  // Goods and requests are keyed 'ownerPhone|date', so each id already carries
-  // both halves of its own address — split, then one direct read each. Capped
-  // like the two above; `mySaved` bounds the id lists before this ever runs.
+  // Two id shapes, because the marketplace moved collections underneath this
+  // shortlist. A migrated entry is a bare `/listings` id; one saved before the
+  // migration ran — or by an app build that has not been updated — is still
+  // 'ownerPhone|date', and resolves through `legacySlug`, which stores the
+  // same pair in the URL's own separator.
+  //
+  // Both are read one document at a time. `mySaved` bounds the id list before
+  // this ever runs, and the cap here bounds it again.
   const goods = (
     await Promise.all(
       saved.goods.slice(0, 12).map((id) => {
         const cut = id.indexOf("|");
-        if (cut <= 0) return null;
-        return getGood(id.slice(0, cut), id.slice(cut + 1));
+        if (cut <= 0) return getListing(id);
+        return getListingByLegacySlug(
+          `${id.slice(0, cut)}__${id.slice(cut + 1)}`,
+        );
       }),
     )
   ).filter((g): g is NonNullable<typeof g> => Boolean(g));
@@ -110,7 +117,7 @@ export default async function SavedPage() {
               <h2 className="text-h3 font-bold">إعلانات السوق</h2>
               <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
                 {goods.map((g, i) => (
-                  <GoodCard key={`${g.sellerPhone}:${g.date}`} good={g} index={i} />
+                  <ListingCard key={g.id} listing={g} index={i} />
                 ))}
               </ul>
             </section>

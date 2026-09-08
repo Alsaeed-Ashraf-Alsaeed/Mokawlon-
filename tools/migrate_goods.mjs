@@ -498,15 +498,24 @@ async function copy() {
 }
 
 async function saved() {
-  // savedGoods ids are `{ownerPhone}__{date}` — the same two values the new
+  // savedGoods ids are `{ownerPhone}|{date}` — the same two values the new
   // listing id is derived from, so every shortlist entry can be re-pointed
   // without a lookup table.
+  //
+  // The separator is a PIPE, not the double underscore the web URL uses. The
+  // first version of this phase split on `__`, matched nothing, and reported
+  // every saved item as "left alone" — a silent no-op that looks like success.
+  // `ownedItemId` in `webapp/src/lib/models/saved.ts` is the authority, and
+  // its comment says the separator has to stay `|` because both front ends
+  // share these documents.
   const snap = await db.collectionGroup('savedGoods').get();
   say(`\n  ${snap.size} saved items  (${COMMIT ? 'COMMITTING' : 'dry run'})\n`);
   let moved = 0;
   let skipped = 0;
   for (const doc of snap.docs) {
-    const [phone, date] = doc.id.split('__');
+    const cut = doc.id.indexOf('|');
+    const phone = cut > 0 ? doc.id.slice(0, cut) : '';
+    const date = cut > 0 ? doc.id.slice(cut + 1) : '';
     if (!phone || !date) { skipped++; continue; }
     const target = listingId(phone, date);
     if (doc.id === target) { skipped++; continue; }
