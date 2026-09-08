@@ -43,8 +43,16 @@ echo "==> building the image"
 cd "$WEBAPP"
 ARGS=()
 while IFS= read -r line; do
+  # NEXT_PUBLIC_SITE_URL is skipped on purpose. .env.local carries whatever
+  # host the developer happens to point at, and it gets baked into every
+  # canonical link, og:url and the sitemap at build time. Shipping a
+  # production image that names some other host tells Google the real domain
+  # is a duplicate. The canonical domain is a property of this deployment,
+  # not of the developer's machine, so it is set below instead.
+  [[ "$line" == NEXT_PUBLIC_SITE_URL=* ]] && continue
   [[ -n "$line" ]] && ARGS+=(--build-arg "$line")
 done < <(grep -E '^NEXT_PUBLIC_' .env.local || true)
+ARGS+=(--build-arg "NEXT_PUBLIC_SITE_URL=https://${DOMAIN:-mokawlon.com}")
 # `--platform` because most Saudi VPS capacity is x86 while this may be built
 # on an Apple Silicon machine; an arm64 image simply will not start there.
 docker build --platform linux/amd64 -t mokawlon-web:ksa "${ARGS[@]}" .
@@ -75,7 +83,21 @@ if [[ -n "$DOMAIN" ]]; then
   ssh "$HOST" "curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg 2>/dev/null || true"
   ssh "$HOST" "curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt | tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null"
   ssh "$HOST" "apt-get update -qq && apt-get install -y -qq caddy"
-  ssh "$HOST" "printf '%s {\n  reverse_proxy 127.0.0.1:3000\n}\n' '$DOMAIN' > /etc/caddy/Caddyfile"
+  # Two blocks, not one. A single block covering both names asks for one
+  # certificate covering both, which fails if either name does not resolve
+  # here yet. Separate blocks let each name be certified independently, so a
+  # cutover can be staged one hostname at a time. www redirects rather than
+  # serving, because the apex is what every canonical URL in the build says.
+  ssh "$HOST" "cat > /etc/caddy/Caddyfile <<CADDY
+www.$DOMAIN {
+  redir https://$DOMAIN{uri} permanent
+}
+
+$DOMAIN {
+  reverse_proxy 127.0.0.1:3000
+}
+CADDY
+"
   ssh "$HOST" "systemctl restart caddy"
   echo "    Caddy will obtain the certificate once DNS points here."
 fi

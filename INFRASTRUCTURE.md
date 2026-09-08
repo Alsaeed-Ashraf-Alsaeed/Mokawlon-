@@ -94,27 +94,65 @@ Four things in it that are load-bearing:
 - **`output: "standalone"`** in `next.config.ts` is what makes the image small
   enough to ship (358 MB).
 
-## Current state — a cutover in progress
+## Current state — the cutover is done
 
-**The site is live in Riyadh and the domain has not moved yet.**
+**`https://mokawlon.com` is served from Riyadh.** Verified 8 September 2026
+against five public resolvers, and by connecting without any forced
+resolution: `remote_ip 130.94.59.228`, valid certificate, no Vercel headers.
 
-- `http://130.94.59.228` — the new server, serving everything
-- `https://mokawlon.com` — still Vercel
+- `mokawlon.com` — A → `130.94.59.228`, Let's Encrypt certificate, valid to
+  7 December 2026
+- `www.mokawlon.com` — A → `130.94.59.228`, 301 to the apex, own certificate
+- `http://` — 308 to `https://`, handled by Caddy automatically
 
-`/etc/caddy/Caddyfile` carries a `:80` block serving the bare IP. It exists so
-the move could be verified before DNS. **Delete it once the domain is live** —
-it is a preview, not part of the design.
+The apex is canonical because `layout.tsx` builds every canonical URL from
+`https://mokawlon.com`. www therefore redirects rather than serving; two copies
+of the site on two hostnames is a duplicate-content problem, not a convenience.
 
-### To finish the cutover
+The `:80` preview block is gone. So is the single-block Caddyfile — see
+`tools/deploy-ksa.sh`, which now writes the two-block version.
 
-1. Point DNS at `130.94.59.228` — A records for `@` and `www`. DNS is currently
-   on Vercel's nameservers (`NS1/NS2.VERCEL-DNS.COM`); the registrar is
-   **Name.com**.
-2. Wait for it to resolve. Caddy obtains the certificate itself — **port 80
-   must stay open** or ACME cannot complete.
-3. Verify `https://mokawlon.com` on the new server.
-4. **Only then** remove the domain from Vercel. The reverse order is how a site
-   disappears for a day.
+### What went wrong, so it does not go wrong again
+
+- **Let's Encrypt rate-limited the apex** — five failed authorisations in an
+  hour, all from attempts made while the apex still pointed at Vercel, then a
+  one-hour lockout (`429 too many failed authorizations`). Nothing was broken;
+  it just had to wait. **Do not add the DNS record until the server is ready to
+  answer for that name**, or the failures are spent for nothing.
+- **A "waiting for the certificate" loop passed spuriously.** It was reaching
+  Vercel through a cached system resolver, not the new server. Check
+  certificates with `curl --resolve`, or by asking the server what it holds —
+  never by name alone during a cutover.
+- **The first Riyadh build named the wrong host in every canonical URL.**
+  `deploy-ksa.sh` fed all of `.env.local`'s `NEXT_PUBLIC_*` into the build, and
+  that file said `https://mokawlon.vercel.app`. Baked in at build time, it put
+  the Vercel host into `<link rel="canonical">`, `og:url`, `robots.txt` and
+  every entry of `sitemap.xml` — telling Google the real domain was the
+  duplicate. The script now ignores that one variable and derives it from the
+  deploy's own domain argument.
+- **`docker save | ssh 'docker load'` reports a truncated image as
+  `unexpected EOF`,** and the cause was the local Docker daemon dying
+  mid-stream, not the network. Save to a file, `scp`, compare `sha256`, then
+  load. The server has no `rsync`.
+
+### One step left, and it is a dashboard step
+
+`mokawlon.com` is still attached to the `mokawlon` Vercel project, which is why
+`vercel dns ls` still shows two `default` ALIAS records (`@` and `*` →
+`vercel-dns-017.com`). They are harmless today — the explicit A records
+override them, confirmed against `ns1.vercel-dns.com` directly — but they are a
+trap: delete the A record and the ALIAS silently starts serving stale Vercel
+content again.
+
+Remove it in the dashboard: **Project → Settings → Domains → Remove**.
+
+**Not from the CLI.** `vercel domains remove` removes *ownership from the team*,
+and the domain is registered through Vercel with its DNS zone on
+`ns1/ns2.vercel-dns.com`. That command would take the zone and the registration
+with it. There is no project-scoped detach in the CLI.
+
+The registrar of record is Vercel (renewal $11.25, expires 6 September 2027).
+Earlier notes here said Name.com; `vercel domains inspect` says Vercel.
 
 ### Keep the invoice
 
@@ -141,11 +179,19 @@ review clears. That is one command against a different IP, not a project.
 
 ## Still on Vercel
 
-The Vercel project remains, and `FIREBASE_SERVICE_ACCOUNT` is set there. Leave
-it running until the cutover is verified. After that it can be kept as a
-staging target or removed — but if the service-account key is ever rotated,
-**Vercel's copy must be updated too**, or `/admin` and every server-rendered
-page break there.
+Two things, deliberately.
+
+**The DNS zone.** The nameservers stay at Vercel because the domain is
+registered there. Serving DNS is not serving the site — REGA's requirement is
+about where the platform runs, and it runs in Riyadh. Moving the registration
+to a Saudi registrar is a separate decision, not a prerequisite.
+
+**The project.** It still builds on push and can stay as a staging target. If
+the service-account key is rotated, **Vercel's copy must be updated too**, or
+`/admin` and every server-rendered page break there. Note that its builds use
+`.env.local`-style config and will still name `mokawlon.vercel.app` as the
+canonical host — fine for staging, but do not point the domain back at it
+without fixing `NEXT_PUBLIC_SITE_URL` in the project's environment.
 
 ## Credentials
 

@@ -24,19 +24,24 @@ Both are new, both are مطلوب, both max 5 MB (jpg/png/pdf):
 - [ ] **نسخة من شركة استضافة الموقع** — proof from the hosting company
 - [ ] **نسخة من مسجل النطاقات** — proof from the domain registrar
 
-What they will show, checked 2026-09-08:
+What they will show, **re-checked 2026-09-08 after the migration**:
 
 | | |
 |---|---|
-| Registrar | **Name.com, Inc.** — registered 2026-09-06 |
+| Registrar | **Vercel** — registered 2026-09-06, expires 2027-09-06 |
 | Nameservers | `NS1/NS2.VERCEL-DNS.COM` |
-| Hosting | **Vercel** (`server: Vercel`) |
-| Serving from | `fra1` edge, `iad1` origin — Frankfurt and Washington |
+| Hosting | **LightNode Limited** |
+| Serving from | `130.94.59.228` — **Riyadh, Saudi Arabia** |
 
 **This is المادة ٨/١١ arriving by another route.** The Authority did not list
 hosting among the three remaining points, but it is asking for the hosting
-document — and that document says the platform is served from the United States
-and Europe, not from inside the Kingdom. Assume they will read it.
+document. Before 8 September that document would have said Frankfurt and
+Washington. It now says Riyadh — so the hosting document is an answer rather
+than an admission, and the LightNode invoice is the thing to upload.
+
+The registrar document still names a US company. That is a separate question
+from where the platform *runs*, which is what المادة ٨/١١ asks about, but be
+ready to say so if they raise it.
 
 ---
 
@@ -221,12 +226,22 @@ order; wrong order breaks the live app.
 - [ ] **60.** 🤖 Flutter: target the named database
 - [ ] **61.** 🤖 Update `firebase_options.dart` + web config for the new bucket
 
-### Move the website off Vercel
+### ✅ Move the website off Vercel — DONE
 
-- [ ] **62.** 🤖 🚫 **BLOCKED** — Deploy the site to Cloud Run in
-      `me-central2`. Attempted: `LOCATION_POLICY_VIOLATED`. Gated like Storage
-- [ ] **63.** 👤 Point the domain at Cloud Run, keep Vercel until DNS settles
-- [ ] **64.** 🤖 Re-run the audit sweeps against the new origin
+Cloud Run was abandoned, not solved: `me-central2` returned
+`LOCATION_POLICY_VIOLATED`, gated the same way Storage is. The site runs on a
+LightNode VPS in Riyadh instead. See `INFRASTRUCTURE.md`.
+
+- [x] **62.** 🤖 ~~Deploy to Cloud Run in `me-central2`~~ — replaced: Docker +
+      Caddy on `130.94.59.228`, Riyadh, via `tools/deploy-ksa.sh`
+- [x] **63.** 🤖 Point the domain at it. `www` first as a canary, then the
+      apex, Vercel left serving throughout. Verified on five public resolvers
+- [x] **64.** 🤖 Re-run the sweeps against the new origin — 19 routes 200,
+      `www` 301s to the apex, `http` 308s to `https`, certificate valid to
+      2026-12-07
+- [ ] **64a.** 👤 Detach `mokawlon.com` from the Vercel **project** (dashboard:
+      Settings → Domains → Remove). Not `vercel domains remove` — that removes
+      ownership and would take the DNS zone with it
 
 ### Verify and close out
 
