@@ -262,12 +262,30 @@ LightNode VPS in Riyadh instead. See `INFRASTRUCTURE.md`.
 
 ## 🟣 PHASE 4 — Nafath (REGA point 1 · المادة ٨/٢)
 
-- [ ] **71.** 👤 Complete DGA onboarding, get credentials
-- [ ] **72.** 🤖 Add Nafath beside the phone OTP login
-- [ ] **73.** 🤖 Record verification server-side only, like the badge
-- [ ] **74.** 🤖 Require Nafath to **publish an ad** — not to browse, not to
-      complain
-- [ ] **75.** 🤖 Arabic copy + what happens to advertisers who already posted
+The requirement is settled — REGA confirmed anyone publishing a property
+advertisement must sign in through النفاذ الوطني الموحد. The *mechanism* is
+not: it needs credentials the platform does not have, and REGA has not yet
+answered `requests/nafath-onboarding.md`. So the parts that do not depend on
+their answer are done, and the parts that do are waiting rather than guessed.
+
+- [ ] **71.** 👤 🚨 Send `requests/nafath-onboarding.md` to REGA. Everything
+      below it is blocked on the reply — the integration cannot be written
+      against a protocol nobody has published to us
+- [x] **73.** 🤖 ~~Record verification server-side only~~ ✅ `nafathVerified`,
+      `nafathVerifiedAt` and `nationalId` are server-owned on `users/{phone}`,
+      writable only through the Admin SDK. A client that could set them could
+      publish, so the two are one feature — pinned in `auth-rules.test.js`
+- [x] **74.** 🤖 ~~Require Nafath to publish an ad~~ ✅ the gate is in
+      `firestore.rules` on `properties` create, and **ships switched off**.
+      `/config/nafath` `{ requiredForPublishers: true }` turns it on — one
+      field in the console, not a rules deploy on the day the Authority is
+      waiting. Nobody carries `nafathVerified` yet, so a gate switched on today
+      would refuse every publisher on the platform. Six tests in
+      `properties.test.js` pin both directions
+- [ ] **72.** 🤖 🚫 Add Nafath beside the phone OTP login — **blocked on 71**
+- [ ] **75.** 🤖 🚫 Arabic copy, and what happens to advertisers who already
+      posted — **blocked on 71**. The answer depends on whether REGA wants
+      existing listings retired or grandfathered
 
 ---
 

@@ -1295,6 +1295,51 @@ service cloud.firestore {
           && propertyPhotosOk();
     }
 
+    // ------------------------------------------------ النفاذ الوطني الموحد
+    //
+    // المادة الثامنة/٢. The Authority has confirmed that anyone publishing a
+    // property advertisement must be identified through the National Single
+    // Sign-On. The requirement is settled; the integration is not — it needs
+    // credentials the platform does not have yet, and until it does, nobody
+    // carries `nafathVerified`. A gate switched on today would refuse every
+    // publisher on the platform.
+    //
+    // So the switch lives in a document rather than in this file:
+    // `/config/nafath`, `{ requiredForPublishers: true }`. Absent or false,
+    // publishing is untouched. The day the integration goes live it is one
+    // field in the console — not a rules deploy written under time pressure,
+    // on the day the Authority is waiting.
+    //
+    // `exists()` first so the absent case costs one read and answers false,
+    // rather than dereferencing a null document and denying everything. And
+    // `'field' in ...data` rather than `data.get('field', false)`: the latter
+    // does not evaluate here, it *errors*, and an erroring rule denies without
+    // deciding. It failed closed, so the tests still passed — which is exactly
+    // why it was worth chasing. The emulator prints `evaluation error at` where
+    // a working rule prints `false for`.
+    function nafathRequired() {
+      return exists(/databases/$(database)/documents/config/nafath)
+          && 'requiredForPublishers' in
+               get(/databases/$(database)/documents/config/nafath).data
+          && get(/databases/$(database)/documents/config/nafath)
+               .data.requiredForPublishers == true;
+    }
+
+    // `nafathVerified` is server-owned — set only by the Nafath callback
+    // through the Admin SDK, never by the account it describes. That is what
+    // makes reading it here mean anything.
+    function nafathVerified() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && 'nafathVerified' in get(
+               /databases/$(database)/documents/users/$(request.auth.uid)).data
+          && get(/databases/$(database)/documents/users/$(request.auth.uid))
+               .data.nafathVerified == true;
+    }
+
+    function publisherIdentityOk() {
+      return !nafathRequired() || nafathVerified();
+    }
+
     match /properties/{propertyId} {
       // Public like every browsing surface: guests are the audience, and the
       // client filters liveness (`isLive`) after reading.
@@ -1304,6 +1349,7 @@ service cloud.firestore {
       // machinery. `status == 'pending'` on create is the entire review
       // feature — without it the queue is decoration.
       allow create: if isOwner(request.resource.data.ownerPhone)
+                    && publisherIdentityOk()
                     && propertyFieldsOk()
                     && request.resource.data.status == 'pending'
                     && !('views' in request.resource.data)

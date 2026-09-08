@@ -501,3 +501,73 @@ test("a 'wanted' post is exempt whatever the role", async () => {
     falLicenseNumber: '',
   })));
 });
+
+// ------------------------------------------------------------------- Nafath
+//
+// المادة الثامنة/٢: whoever publishes a property advertisement must be
+// identified through النفاذ الوطني الموحد. The requirement is settled, the
+// integration is not, so the gate ships switched off and is flipped by
+// `/config/nafath` when the credentials exist.
+//
+// Both directions are pinned deliberately. A gate that cannot be proven OFF is
+// as dangerous as one that cannot be proven on: shipping it stuck on would
+// refuse every publisher on the platform, and nobody carries `nafathVerified`
+// today.
+
+/** Writes the switch past the rules — `/config` is console-write-only. */
+const setNafath = (required) => env.withSecurityRulesDisabled(
+  (c) => c.firestore().doc('config/nafath')
+           .set({requiredForPublishers: required}));
+
+/** An account as the Nafath callback would leave it. */
+const seedUser = (phone, data) => env.withSecurityRulesDisabled(
+  (c) => c.firestore().doc(`users/${phone}`).set(data));
+
+test('with no config document at all, publishing is untouched', async () => {
+  await assertSucceeds(
+    as(AUTHOR).doc('properties/nf1').set(newProperty()));
+});
+
+test('with the switch off, an unverified author may still publish', async () => {
+  await setNafath(false);
+  await assertSucceeds(
+    as(AUTHOR).doc('properties/nf2').set(newProperty()));
+});
+
+test('with the switch on, an unverified author is refused', async () => {
+  await setNafath(true);
+  await assertFails(
+    as(AUTHOR).doc('properties/nf3').set(newProperty()));
+});
+
+test('with the switch on, an author with no account document is refused', async () => {
+  await setNafath(true);
+  // The account is absent, not merely unverified — `nafathVerified()` must
+  // answer false rather than erroring on a null document.
+  await assertFails(
+    as(STRANGER).doc('properties/nf4').set(newProperty({ownerPhone: STRANGER})));
+});
+
+test('with the switch on, a Nafath-verified author may publish', async () => {
+  await setNafath(true);
+  await seedUser(AUTHOR, {
+    phone: AUTHOR, name: 'السعيد',
+    nafathVerified: true,
+    nafathVerifiedAt: '2026-09-08 12:00:00.000000',
+    nationalId: '1000000001',
+  });
+  await assertSucceeds(
+    as(AUTHOR).doc('properties/nf5').set(newProperty()));
+});
+
+test('an account claiming verification it was not given is still refused elsewhere', async () => {
+  // The gate reads `nafathVerified` off the account, so the value's integrity
+  // is the whole guarantee. It is server-owned on both create and update —
+  // proven in auth-rules.test.js — and this pins the pairing: a client that
+  // could write the flag could publish, so the two tests are one feature.
+  await setNafath(true);
+  await assertFails(
+    as(AUTHOR).doc(`users/${AUTHOR}`).set({
+      phone: AUTHOR, name: 'السعيد', nafathVerified: true,
+    }));
+});
