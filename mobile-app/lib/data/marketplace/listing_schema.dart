@@ -1,0 +1,1818 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/// The marketplace catalogue: every kind of thing that can be listed, and
+/// every question each kind asks.
+///
+/// This file is the single source of truth for سوق المواد والمعدات, the same
+/// way `properties/property_schema.dart` is for العقارات. Both publish forms
+/// are *generated* from it — pick a type, get that type's questions — and
+/// `webapp/src/lib/generated/listingSchema.ts` is a mirror produced by
+/// `tools/generate_listing_schema.mjs` and pinned by a drift test on the web
+/// side. Change a key here and re-run the generator in the same session.
+///
+/// ## Why this exists
+///
+/// The feature it replaces stored ten fields and one image, and its only
+/// category was a boolean called `wasLargeEquipment`. A ton of rebar and a
+/// tower crane were the same kind of document. Nothing recorded quantity, the
+/// unit it is sold in, condition, brand, delivery, or whether the thing is for
+/// sale or for hire — and every one of those is the first question a buyer
+/// asks.
+///
+/// ## What is stored where
+///
+/// The document carries the fields every listing has — title, price, city,
+/// images, the offer, the quantity — and one `specs` map holding the answers
+/// that only make sense for its type: an excavator's operating hours, a
+/// cement's strength grade, a tile's dimensions. The map's keys are
+/// [SpecField.key]s from this file.
+///
+/// ## Two things here are append-only, forever
+///
+/// [SpecField.key] and [ListingTypeSpec.key] are never renamed. Documents in
+/// production store them, and renaming one orphans every answer filed under
+/// it — the `AllCities` rule again. Labels may be reworded freely, and new
+/// fields and types may be added freely. [SpecField.options] are stored
+/// verbatim in Arabic, so they are append-only too.
+library;
+
+import '../catalogue/spec_field.dart';
+
+// `SpecField` and `SpecKind` are shared with the property catalogue: the two
+// ask entirely different questions, but a question has one shape, and
+// `SpecFieldInput` renders any of them.
+export '../catalogue/spec_field.dart' show SpecField, SpecKind;
+
+// -------------------------------------------------------------- ceilings
+
+/// KEEP IN SYNC with `LISTING_LIMITS` (web) and `listingFieldsOk` (rules).
+///
+/// Ten, as properties allow. A materials seller photographing a pallet from
+/// four angles is not padding; a seller with forty photos is.
+const int kMaxListingImages = 10;
+
+/// One photo, not three.
+///
+/// Properties ask for three because a building has an outside, an inside and a
+/// street. A bag of cement has one meaningful photograph, and demanding three
+/// would push honest sellers into padding the gallery with duplicates. A
+/// `wanted` post is exempt entirely — it advertises a need, not a thing.
+const int kMinListingImages = 1;
+
+/// How long a listing runs before it retires itself.
+///
+/// Ninety, against a property's sixty. Stock moves slower than a lease, and a
+/// supplier who lists a product line does not expect to re-post it every two
+/// months.
+const int kListingDurationDays = 90;
+
+/// KEEP IN SYNC with `firestore.rules` — the rules can check this map's size
+/// but can never look inside it.
+///
+/// Sixty, not the property catalogue's forty. The worst case here is an
+/// equipment rental, which composes the type's own questions with
+/// [kCommonFields], [kMachineFields] and [kRentFields] and lands around
+/// fifty-two. Forty would have refused every one of them at the rules boundary
+/// — and refused it *after* the seller filled the form, which is the worst
+/// place to find out.
+const int kMaxSpecEntries = 60;
+
+// --------------------------------------------------------------- families
+
+/// The shelf above the group, and the reason this catalogue is two levels
+/// deeper than the property one.
+///
+/// A bag of cement and a tower crane are both listings, and *nothing* they are
+/// asked overlaps. Without this level, `kCommonFields` has to be the
+/// intersection of the two — which is almost empty — and every type ends up
+/// re-declaring its own unit block, which is the forty-near-copies failure the
+/// catalogue exists to prevent.
+///
+/// So the family selects which shared block of questions applies: things
+/// counted in units (طن، كيس، لوح) or things described as machines (سنة الصنع،
+/// ساعات التشغيل). Persisted by `.name`.
+enum ListingFamily { materials, equipment, tools, spareParts }
+
+extension ListingFamilyLabel on ListingFamily {
+  String get label {
+    switch (this) {
+      case ListingFamily.materials:
+        return 'مواد بناء';
+      case ListingFamily.equipment:
+        return 'معدات';
+      case ListingFamily.tools:
+        return 'عدد وأدوات';
+      case ListingFamily.spareParts:
+        return 'قطع غيار';
+    }
+  }
+}
+
+// ---------------------------------------------------------------- groups
+
+/// The top shelf of the catalogue — the aisle a buyer walks down first.
+///
+/// The materials half follows SASO's own five-part building-materials
+/// regulation rather than an invented scheme, so the vocabulary matches the
+/// one suppliers already use on their own paperwork. The equipment half
+/// follows how the Saudi rental market actually segments.
+///
+/// Persisted by `.name`, never by index, like every enum in this data layer.
+enum ListingGroup {
+  binders,
+  metals,
+  masonry,
+  aggregates,
+  insulation,
+  tiles,
+  sanitary,
+  electrical,
+  pipes,
+  openings,
+  finishes,
+  wood,
+  heavyEquipment,
+  liftingEquipment,
+  siteEquipment,
+  transport,
+  shoring,
+  tools,
+  safety,
+  spareParts,
+}
+
+extension ListingGroupInfo on ListingGroup {
+  /// Which shared question block this group's types inherit.
+  ListingFamily get family {
+    switch (this) {
+      case ListingGroup.heavyEquipment:
+      case ListingGroup.liftingEquipment:
+      case ListingGroup.siteEquipment:
+      case ListingGroup.transport:
+      case ListingGroup.shoring:
+        return ListingFamily.equipment;
+      case ListingGroup.tools:
+      case ListingGroup.safety:
+        return ListingFamily.tools;
+      case ListingGroup.spareParts:
+        return ListingFamily.spareParts;
+      default:
+        return ListingFamily.materials;
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case ListingGroup.binders:
+        return 'الأسمنت والروابط';
+      case ListingGroup.metals:
+        return 'الحديد والمعادن';
+      case ListingGroup.masonry:
+        return 'الطوب والبلوك والخرسانة';
+      case ListingGroup.aggregates:
+        return 'الرمل والحصى والردم';
+      case ListingGroup.insulation:
+        return 'العزل والتكسية';
+      case ListingGroup.tiles:
+        return 'البلاط والسيراميك والرخام';
+      case ListingGroup.sanitary:
+        return 'الأدوات الصحية والسباكة';
+      case ListingGroup.electrical:
+        return 'الكهرباء والإنارة';
+      case ListingGroup.pipes:
+        return 'الأنابيب وشبكات المياه';
+      case ListingGroup.openings:
+        return 'الأبواب والنوافذ والزجاج';
+      case ListingGroup.finishes:
+        return 'الدهانات والتشطيبات';
+      case ListingGroup.wood:
+        return 'الأخشاب والألواح';
+      case ListingGroup.heavyEquipment:
+        return 'المعدات الثقيلة';
+      case ListingGroup.liftingEquipment:
+        return 'الرافعات والمنصات';
+      case ListingGroup.siteEquipment:
+        return 'معدات الموقع';
+      case ListingGroup.transport:
+        return 'معدات النقل';
+      case ListingGroup.shoring:
+        return 'السقالات والشدات';
+      case ListingGroup.tools:
+        return 'العدد والأدوات';
+      case ListingGroup.safety:
+        return 'السلامة والحماية';
+      case ListingGroup.spareParts:
+        return 'قطع الغيار والملحقات';
+    }
+  }
+}
+
+// ----------------------------------------------------------------- offers
+
+/// The three boards. Each is a page of its own, not a filter on one page.
+///
+/// That distinction is load-bearing: the group is *always* part of every board
+/// query, which is what holds the composite-index count at fifteen instead of
+/// forty-five. It is the same decision the property board made and for the
+/// same reason.
+enum ListingOfferGroup { sale, rent, wanted }
+
+extension ListingOfferGroupLabel on ListingOfferGroup {
+  String get label {
+    switch (this) {
+      case ListingOfferGroup.sale:
+        return 'للبيع';
+      case ListingOfferGroup.rent:
+        return 'للإيجار';
+      case ListingOfferGroup.wanted:
+        return 'مطلوب';
+    }
+  }
+}
+
+/// What is actually being offered, within a board.
+enum ListingOfferType {
+  sale,
+  clearance,
+  exchange,
+  dailyRent,
+  weeklyRent,
+  monthlyRent,
+  withOperator,
+  wantedBuy,
+  wantedRent,
+}
+
+extension ListingOfferTypeInfo on ListingOfferType {
+  ListingOfferGroup get group {
+    switch (this) {
+      case ListingOfferType.sale:
+      case ListingOfferType.clearance:
+      case ListingOfferType.exchange:
+        return ListingOfferGroup.sale;
+      case ListingOfferType.dailyRent:
+      case ListingOfferType.weeklyRent:
+      case ListingOfferType.monthlyRent:
+      case ListingOfferType.withOperator:
+        return ListingOfferGroup.rent;
+      case ListingOfferType.wantedBuy:
+      case ListingOfferType.wantedRent:
+        return ListingOfferGroup.wanted;
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case ListingOfferType.sale:
+        return 'للبيع';
+      case ListingOfferType.clearance:
+        return 'تصفية';
+      case ListingOfferType.exchange:
+        return 'مبادلة';
+      case ListingOfferType.dailyRent:
+        return 'إيجار يومي';
+      case ListingOfferType.weeklyRent:
+        return 'إيجار أسبوعي';
+      case ListingOfferType.monthlyRent:
+        return 'إيجار شهري';
+      case ListingOfferType.withOperator:
+        return 'إيجار مع مشغّل';
+      case ListingOfferType.wantedBuy:
+        return 'مطلوب للشراء';
+      case ListingOfferType.wantedRent:
+        return 'مطلوب للإيجار';
+    }
+  }
+
+  /// Drawn after the price. «٤٥٠ ريال / يوم» reads; «٤٥٠ ريال» misleads.
+  String get priceUnitLabel {
+    switch (this) {
+      case ListingOfferType.dailyRent:
+      case ListingOfferType.withOperator:
+        return 'ريال / يوم';
+      case ListingOfferType.weeklyRent:
+        return 'ريال / أسبوع';
+      case ListingOfferType.monthlyRent:
+        return 'ريال / شهر';
+      default:
+        return 'ريال';
+    }
+  }
+}
+
+/// Rebuilds an offer type from its stored `.name`, tolerating anything else.
+///
+/// A document written by a build that knew a type this one does not must not
+/// crash the board; it degrades to the closest thing in its own group, exactly
+/// as `propertyOfferTypeFrom` does.
+ListingOfferType listingOfferTypeFrom(Object? value, {Object? group}) {
+  final String raw = (value is String ? value : '').trim();
+  for (final ListingOfferType t in ListingOfferType.values) {
+    if (t.name == raw) return t;
+  }
+  final String rawGroup = (group is String ? group : '').trim();
+  for (final ListingOfferGroup g in ListingOfferGroup.values) {
+    if (g.name != rawGroup) continue;
+    return ListingOfferType.values.firstWhere(
+      (ListingOfferType t) => t.group == g,
+      orElse: () => ListingOfferType.sale,
+    );
+  }
+  return ListingOfferType.sale;
+}
+
+ListingOfferGroup listingOfferGroupFrom(Object? value) {
+  final String raw = (value is String ? value : '').trim();
+  for (final ListingOfferGroup g in ListingOfferGroup.values) {
+    if (g.name == raw) return g;
+  }
+  return ListingOfferGroup.sale;
+}
+
+// ------------------------------------------------------------------ units
+
+/// How a thing is counted when it is sold.
+///
+/// Stored on the document rather than in `specs`, because it is half of the
+/// price: «٩٠٠ ريال» against «٩٠٠ ريال / طن» are different offers. Each type
+/// declares the units that make sense for it — cement in أكياس, rebar in أطنان,
+/// tiles in أمتار مربعة — so the form offers three options rather than
+/// nineteen.
+const List<String> kListingUnits = <String>[
+  'قطعة',
+  'كيس',
+  'طن',
+  'كيلوجرام',
+  'متر مكعب',
+  'متر مربع',
+  'متر طولي',
+  'لوح',
+  'لفة',
+  'لتر',
+  'جالون',
+  'علبة',
+  'كرتون',
+  'طبلية',
+  'وجبة نقل',
+  'ساعة',
+  'يوم',
+];
+
+// -------------------------------------------------------- shared questions
+
+// Declared once and reused across types so two types can never ask the same
+// thing with different keys.
+
+const SpecField _brand = SpecField(
+    key: 'brand', label: 'الماركة أو المصنع', kind: SpecKind.text);
+const SpecField _model = SpecField(
+    key: 'model', label: 'الموديل', kind: SpecKind.text);
+const SpecField _origin = SpecField(
+    key: 'origin', label: 'بلد المنشأ', kind: SpecKind.text);
+const SpecField _manufactureYear = SpecField(
+    key: 'manufactureYear', label: 'سنة الصنع', kind: SpecKind.integer,
+    min: 1950, max: 2100);
+const SpecField _operatingHours = SpecField(
+    key: 'operatingHours', label: 'ساعات التشغيل', kind: SpecKind.integer,
+    unit: 'ساعة', min: 0, max: 200000);
+const SpecField _powerSource = SpecField(
+    key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
+    options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي']);
+const SpecField _capacityTons = SpecField(
+    key: 'capacityTons', label: 'الحمولة', kind: SpecKind.decimal,
+    unit: 'طن', min: 0, max: 5000);
+const SpecField _reachMeters = SpecField(
+    key: 'reachMeters', label: 'أقصى ارتفاع أو وصول', kind: SpecKind.decimal,
+    unit: 'م', min: 0, max: 500);
+const SpecField _warrantyMonths = SpecField(
+    key: 'warrantyMonths', label: 'مدة الضمان', kind: SpecKind.integer,
+    unit: 'شهر', min: 0, max: 240);
+const SpecField _hasInvoice = SpecField(
+    key: 'hasInvoice', label: 'تُصدر فاتورة ضريبية', kind: SpecKind.boolean);
+const SpecField _sasoCertified = SpecField(
+    key: 'sasoCertified', label: 'مطابق للمواصفة السعودية (SASO)',
+    kind: SpecKind.boolean);
+const SpecField _batchDate = SpecField(
+    key: 'batchDate', label: 'تاريخ الإنتاج أو التشغيلة', kind: SpecKind.text);
+const SpecField _shelfLifeMonths = SpecField(
+    key: 'shelfLifeMonths', label: 'مدة الصلاحية المتبقية',
+    kind: SpecKind.integer, unit: 'شهر', min: 0, max: 240);
+const SpecField _colour = SpecField(
+    key: 'colour', label: 'اللون', kind: SpecKind.text);
+const SpecField _dimensions = SpecField(
+    key: 'dimensions', label: 'المقاس', kind: SpecKind.text);
+const SpecField _thicknessMm = SpecField(
+    key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
+    unit: 'مم', min: 0, max: 5000);
+const SpecField _gradeText = SpecField(
+    key: 'gradeText', label: 'الدرجة أو الرتبة', kind: SpecKind.text);
+const SpecField _diameterMm = SpecField(
+    key: 'diameterMm', label: 'القطر', kind: SpecKind.decimal,
+    unit: 'مم', min: 0, max: 5000);
+
+const SpecField _lengthMeters = SpecField(
+    key: 'lengthM', label: 'الطول', kind: SpecKind.decimal,
+    unit: 'م', min: 0, max: 1000);
+const SpecField _compressiveStrength = SpecField(
+    key: 'compressiveStrength', label: 'مقاومة الضغط', kind: SpecKind.decimal,
+    unit: 'كجم/سم²', min: 0, max: 2000);
+const SpecField _waterAbsorption = SpecField(
+    key: 'waterAbsorption', label: 'امتصاص الماء', kind: SpecKind.decimal,
+    unit: '٪', min: 0, max: 100);
+// سابر is the Saudi conformity platform; a certificate number is the thing a
+// buyer of regulated materials actually checks.
+const SpecField _saberCert = SpecField(
+    key: 'saberCert', label: 'رقم شهادة المطابقة (سابر)', kind: SpecKind.text);
+const SpecField _enginePowerHp = SpecField(
+    key: 'enginePowerHp', label: 'قدرة المحرك', kind: SpecKind.decimal,
+    unit: 'حصان', min: 0, max: 10000);
+const SpecField _operatingWeightTon = SpecField(
+    key: 'operatingWeightTon', label: 'وزن التشغيل', kind: SpecKind.decimal,
+    unit: 'طن', min: 0, max: 2000);
+const SpecField _bucketCapacityM3 = SpecField(
+    key: 'bucketCapacityM3', label: 'سعة البكت', kind: SpecKind.decimal,
+    unit: 'م³', min: 0, max: 100);
+const SpecField _driveType = SpecField(
+    key: 'driveType', label: 'نوع الجر', kind: SpecKind.choice,
+    options: <String>['عجل', 'جنزير', 'ثابت', 'مقطورة']);
+const SpecField _cabinAc = SpecField(
+    key: 'cabinAc', label: 'كابينة مكيفة', kind: SpecKind.boolean);
+const SpecField _attachmentsIncluded = SpecField(
+    key: 'attachmentsIncluded', label: 'الملحقات المرفقة',
+    kind: SpecKind.multiChoice,
+    options: <String>['بكت حفر', 'بكت تسوية', 'مطرقة هدم (بريكر)', 'كسارة',
+      'شوكة', 'ريبر', 'قاطع', 'مثقاب أوجر', 'لا يوجد']);
+
+/// Asked of every listing, in every family, under every deal type.
+///
+/// Deliberately short. Everything else hangs off the family or the offer,
+/// because a question asked where it does not apply is the noise this
+/// catalogue exists to remove — and a required question asked where it does
+/// not apply is a form nobody can submit.
+const List<SpecField> kCommonFields = <SpecField>[
+  SpecField(
+      key: 'condition',
+      label: 'الحالة',
+      kind: SpecKind.choice,
+      options: <String>[
+        'جديد',
+        'مستعمل - ممتاز',
+        'مستعمل - جيد',
+        'مستعمل - يحتاج صيانة',
+        'مجدّد',
+        'فائض مشروع',
+        'سكراب',
+      ],
+      required: true),
+  // 'الكمية', not 'الكمية المتوفرة' — the same key has to read correctly on a
+  // مطلوب listing, where it is the quantity *needed*.
+  SpecField(
+      key: 'quantity',
+      label: 'الكمية',
+      kind: SpecKind.decimal,
+      min: 0,
+      max: 100000000,
+      required: true),
+  _brand,
+  _origin,
+  SpecField(
+      key: 'sellerKind',
+      label: 'صفة المعلن',
+      kind: SpecKind.choice,
+      options: <String>['مصنع', 'موزّع / وكيل', 'تاجر تجزئة', 'مقاول', 'فرد'],
+      required: true),
+  SpecField(
+      key: 'paymentTerms',
+      label: 'طريقة السداد',
+      kind: SpecKind.choice,
+      options: <String>[
+        'كاش عند التسليم',
+        'تحويل مقدم',
+        'دفعة ومتبقي',
+        'آجل 30 يوم',
+        'آجل 60 يوم',
+        'حسب الاتفاق',
+      ]),
+];
+
+/// Things counted in units — every family except equipment.
+///
+/// A tower crane has no «وحدة البيع», and asking it is exactly the noise a
+/// per-type catalogue is for.
+const List<SpecField> kUnitFields = <SpecField>[
+  SpecField(
+      key: 'saleUnit',
+      label: 'وحدة البيع',
+      kind: SpecKind.choice,
+      options: kListingUnits,
+      required: true),
+  SpecField(
+      key: 'minOrderQty',
+      label: 'أقل كمية للطلب',
+      kind: SpecKind.decimal,
+      min: 0,
+      max: 100000000),
+  SpecField(
+      key: 'piecesPerUnit',
+      label: 'عدد القطع في الوحدة',
+      kind: SpecKind.integer,
+      min: 1,
+      max: 100000),
+  SpecField(
+      key: 'packageWeight',
+      label: 'وزن العبوة',
+      kind: SpecKind.decimal,
+      unit: 'كجم',
+      min: 0,
+      max: 5000),
+];
+
+/// Things described as machines — the equipment family only.
+///
+/// Nothing here is `required`, on purpose: a «مطلوب حفار» listing legitimately
+/// has no serial number and no year, and required-ness cannot vary by offer.
+///
+/// The registration fields are not decoration. SASO's مركز تنظيم المعدات
+/// الثقيلة registers heavy equipment and licenses its operators, and a crane on
+/// a Saudi site without a valid periodic inspection certificate is the same
+/// kind of problem as a property advertisement without a REGA licence.
+const List<SpecField> kMachineFields = <SpecField>[
+  _manufactureYear,
+  _operatingHours,
+  _powerSource,
+  SpecField(
+      key: 'serialNumber',
+      label: 'الرقم التسلسلي (الشاصي)',
+      kind: SpecKind.text),
+  SpecField(
+      key: 'hercRegistered',
+      label: 'مسجّلة في مركز تنظيم المعدات الثقيلة',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'inspectionValidTo',
+      label: 'صلاحية شهادة الفحص الدوري',
+      kind: SpecKind.text),
+  SpecField(
+      key: 'maintenanceStatus',
+      label: 'حالة الصيانة',
+      kind: SpecKind.choice,
+      options: <String>[
+        'صيانة دورية بالوكالة',
+        'صيانة دورية بورشة',
+        'تحتاج صيانة',
+        'غير معروف',
+      ]),
+  SpecField(
+      key: 'ownershipDoc',
+      label: 'إثبات الملكية',
+      kind: SpecKind.choice,
+      options: <String>[
+        'استمارة / رخصة سير',
+        'فاتورة شراء',
+        'بيان جمركي',
+        'عقد',
+        'لا يوجد',
+      ]),
+];
+
+/// Asked when the listing OFFERS something — sale and rent, never مطلوب.
+///
+/// A مطلوب post forced to answer «التوفر: متوفر الآن» is answering a question
+/// about a thing it does not have.
+const List<SpecField> kSupplyFields = <SpecField>[
+  SpecField(
+      key: 'availability',
+      label: 'التوفر',
+      kind: SpecKind.choice,
+      options: <String>[
+        'متوفر الآن',
+        'متوفر حسب الطلب',
+        'دفعة قادمة',
+        'كمية محدودة',
+      ],
+      required: true),
+  SpecField(
+      key: 'leadTimeDays',
+      label: 'مدة التوريد',
+      kind: SpecKind.integer,
+      unit: 'يوم',
+      min: 0,
+      max: 365),
+  SpecField(
+      key: 'deliveryScope',
+      label: 'نطاق التوصيل',
+      kind: SpecKind.choice,
+      options: <String>[
+        'بدون توصيل',
+        'داخل المدينة',
+        'داخل المنطقة',
+        'جميع مناطق المملكة',
+      ],
+      required: true),
+  SpecField(
+      key: 'deliveryIncluded',
+      label: 'السعر شامل التوصيل',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'offloading',
+      label: 'التنزيل والتفريغ',
+      kind: SpecKind.choice,
+      options: <String>['على المشتري', 'مشمول في السعر', 'مقابل رسوم إضافية']),
+  _warrantyMonths,
+  SpecField(
+      key: 'vatIncluded',
+      label: 'السعر شامل ضريبة القيمة المضافة',
+      kind: SpecKind.boolean),
+  _hasInvoice,
+];
+
+/// The extra questions a hire adds.
+const List<SpecField> kRentFields = <SpecField>[
+  SpecField(
+      key: 'withOperator',
+      label: 'التأجير مع مشغّل',
+      kind: SpecKind.choice,
+      options: <String>['بدون مشغل', 'مع مشغل', 'الخياران متاحان'],
+      required: true),
+  SpecField(
+      key: 'minRentalPeriod',
+      label: 'أقل مدة إيجار',
+      kind: SpecKind.choice,
+      options: <String>[
+        'ساعة',
+        'نصف يوم',
+        'يوم',
+        'أسبوع',
+        'شهر',
+        '3 أشهر',
+        'مدة المشروع',
+      ],
+      required: true),
+  SpecField(
+      key: 'shiftHours',
+      label: 'ساعات الوردية',
+      kind: SpecKind.integer,
+      unit: 'ساعة',
+      min: 1,
+      max: 24),
+  SpecField(
+      key: 'transportIncluded',
+      label: 'النقل إلى الموقع مشمول',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'fuelResponsibility',
+      label: 'الوقود على',
+      kind: SpecKind.choice,
+      options: <String>['المؤجر', 'المستأجر', 'مشمول في السعر']),
+  SpecField(
+      key: 'maintenanceResponsibility',
+      label: 'الصيانة والأعطال على',
+      kind: SpecKind.choice,
+      options: <String>['المؤجر', 'المستأجر']),
+  SpecField(
+      key: 'insuranceCover',
+      label: 'التأمين',
+      kind: SpecKind.choice,
+      options: <String>['على المؤجر (مشمول)', 'على المستأجر', 'لا يوجد']),
+  SpecField(
+      key: 'rentDeposit',
+      label: 'مبلغ التأمين (الضمان)',
+      kind: SpecKind.decimal,
+      unit: 'ريال',
+      min: 0,
+      max: 10000000),
+];
+
+/// The extra questions a مطلوب adds.
+const List<SpecField> kWantedFields = <SpecField>[
+  SpecField(
+      key: 'requestScope',
+      label: 'نطاق الطلب',
+      kind: SpecKind.choice,
+      options: <String>[
+        'توريد فقط',
+        'توريد وتركيب',
+        'تأجير',
+        'تأجير مع مشغل',
+      ],
+      required: true),
+  SpecField(
+      key: 'neededByDate', label: 'مطلوب قبل تاريخ', kind: SpecKind.text),
+  SpecField(
+      key: 'neededDuration', label: 'المدة المطلوبة', kind: SpecKind.text),
+  SpecField(
+      key: 'deliveryToSite',
+      label: 'مطلوب التوصيل للموقع',
+      kind: SpecKind.boolean),
+];
+
+// -------------------------------------------------------------- the types
+
+/// One kind of thing, and the questions it asks.
+class ListingTypeSpec {
+  const ListingTypeSpec({
+    required this.key,
+    required this.label,
+    required this.group,
+    required this.fields,
+    this.units = kListingUnits,
+    this.offerTypes = ListingOfferType.values,
+  });
+
+  /// The stored `category`. Latin, stable, never renamed.
+  final String key;
+  final String label;
+  final ListingGroup group;
+  final List<SpecField> fields;
+
+  /// The units this type is actually sold in, so the form offers three rather
+  /// than nineteen. Defaults to all of them for types that have not been
+  /// narrowed yet.
+  final List<String> units;
+
+  /// Narrowed where the real world narrows it: a bag of cement is not hired,
+  /// and a tower crane is not usually sold by the person renting it out.
+  final List<ListingOfferType> offerTypes;
+}
+
+// ------------------------------------------------- which offers apply
+
+// A new type is justified only when it asks different questions. Otherwise it
+// is an option on an existing type's `*Kind` field — which is why there is one
+// `concreteBlock` with a nine-way kind rather than nine block types.
+
+/// Consumed on site: cement, sand, block, paint, adhesive. Never hired, and
+/// never auctioned — a bag of cement is not an asset anyone bids on.
+const List<ListingOfferType> _consumableOffers = <ListingOfferType>[
+  ListingOfferType.sale,
+  ListingOfferType.clearance,
+  ListingOfferType.wantedBuy,
+];
+
+/// Resold second-hand: steel, doors, marble, air conditioners, scrap.
+const List<ListingOfferType> _durableOffers = <ListingOfferType>[
+  ListingOfferType.sale,
+  ListingOfferType.clearance,
+  ListingOfferType.exchange,
+  ListingOfferType.wantedBuy,
+];
+
+/// Most machines: sold and hired by every period.
+const List<ListingOfferType> _plantOffers = <ListingOfferType>[
+  ListingOfferType.dailyRent,
+  ListingOfferType.weeklyRent,
+  ListingOfferType.monthlyRent,
+  ListingOfferType.withOperator,
+  ListingOfferType.sale,
+  ListingOfferType.wantedRent,
+  ListingOfferType.wantedBuy,
+];
+
+/// Machines that take days to erect — a tower crane is not hired for a Tuesday.
+const List<ListingOfferType> _heavyPlantOffers = <ListingOfferType>[
+  ListingOfferType.monthlyRent,
+  ListingOfferType.weeklyRent,
+  ListingOfferType.withOperator,
+  ListingOfferType.sale,
+  ListingOfferType.wantedRent,
+];
+
+/// Scaffolding and formwork: hired by the month, sold used, never by the hour.
+const List<ListingOfferType> _kitOffers = <ListingOfferType>[
+  ListingOfferType.monthlyRent,
+  ListingOfferType.weeklyRent,
+  ListingOfferType.sale,
+  ListingOfferType.wantedRent,
+  ListingOfferType.wantedBuy,
+];
+
+/// Tools: sold, and hired for short spells. Nobody rents a hammer.
+const List<ListingOfferType> _toolOffers = <ListingOfferType>[
+  ListingOfferType.sale,
+  ListingOfferType.dailyRent,
+  ListingOfferType.weeklyRent,
+  ListingOfferType.wantedBuy,
+];
+
+// ------------------------------------------------ shared question blocks
+
+/// Bulk fill: sand, gravel, backfill. Sold by the load, not the piece.
+const List<SpecField> _aggregateFields = <SpecField>[
+  SpecField(
+      key: 'aggregateKind',
+      label: 'النوع',
+      kind: SpecKind.choice,
+      options: <String>[
+        'رمل أحمر', 'رمل أبيض', 'رمل لياسة', 'رمل دوسري', 'دفان',
+        'بحص زيرو', 'بحص 3/8', 'بحص 3/4', 'بيسكورس', 'صبة مخلوط',
+        'ركام مغسول', 'طرطشة',
+      ],
+      required: true),
+  SpecField(
+      key: 'nominalSizeMm', label: 'المقاس الاسمي', kind: SpecKind.decimal,
+      unit: 'مم', min: 0, max: 500),
+  SpecField(key: 'washed', label: 'مغسول', kind: SpecKind.boolean),
+  // Salt content is the question that decides whether it may touch concrete.
+  SpecField(
+      key: 'sulfateTested', label: 'مفحوص أملاح / كبريتات',
+      kind: SpecKind.boolean),
+  SpecField(key: 'sourceQuarry', label: 'المصدر / الكسارة', kind: SpecKind.text),
+  SpecField(
+      key: 'truckLoadM3', label: 'حجم النقلة', kind: SpecKind.decimal,
+      unit: 'م³', min: 0, max: 200),
+];
+
+/// Bagged binders: cement, mortar, gypsum, tile adhesive, grout.
+const List<SpecField> _bagGoodsFields = <SpecField>[
+  _batchDate,
+  _shelfLifeMonths,
+  _sasoCertified,
+  _saberCert,
+  SpecField(
+      key: 'palletCount', label: 'عدد الأكياس في الطبلية',
+      kind: SpecKind.integer, min: 1, max: 500),
+  SpecField(
+      key: 'storageCondition', label: 'ظروف التخزين', kind: SpecKind.choice,
+      options: <String>['مستودع مغطى', 'مظلل', 'مكشوف']),
+];
+
+/// Units of masonry: block, brick, interlock, kerbstone, precast.
+const List<SpecField> _masonryFields = <SpecField>[
+  _dimensions,
+  _compressiveStrength,
+  _waterAbsorption,
+  _colour,
+  _sasoCertified,
+  SpecField(
+      key: 'solidHollow', label: 'مصمت / مفرغ', kind: SpecKind.choice,
+      options: <String>['مصمت', 'مفرغ فتحتين', 'مفرغ 3 فتحات', 'هوردي']),
+  SpecField(key: 'insulated', label: 'عازل', kind: SpecKind.boolean),
+];
+
+/// Flat surfaces: ceramic, porcelain, marble, stone, cladding.
+const List<SpecField> _surfaceFields = <SpecField>[
+  _dimensions,
+  _thicknessMm,
+  _colour,
+  _waterAbsorption,
+  SpecField(
+      key: 'surfaceFinish', label: 'نوع السطح', kind: SpecKind.choice,
+      options: <String>[
+        'مطفي', 'لامع', 'مصنفر', 'مشطوف', 'خشن', 'مضاد للانزلاق', 'مصقول',
+      ]),
+  SpecField(
+      key: 'areaPerBox', label: 'المساحة في الصندوق', kind: SpecKind.decimal,
+      unit: 'م²', min: 0, max: 100),
+  SpecField(
+      key: 'application', label: 'الاستخدام', kind: SpecKind.multiChoice,
+      options: <String>[
+        'أرضيات داخلية', 'جدران داخلية', 'أرضيات خارجية', 'واجهات',
+        'مسابح', 'درج', 'مطابخ ودورات مياه',
+      ]),
+];
+
+/// Liquids: paint, sealant, liquid membrane, epoxy, admixture.
+const List<SpecField> _liquidFields = <SpecField>[
+  SpecField(
+      key: 'baseType', label: 'الأساس', kind: SpecKind.choice,
+      options: <String>[
+        'مائي', 'زيتي', 'أكريليك', 'إيبوكسي', 'بولي يوريثين',
+        'بيتوميني', 'إسمنتي', 'سيليكوني',
+      ]),
+  SpecField(
+      key: 'packageVolumeL', label: 'حجم العبوة', kind: SpecKind.decimal,
+      unit: 'لتر', min: 0, max: 10000),
+  SpecField(
+      key: 'coveragePerUnit', label: 'التغطية للوحدة', kind: SpecKind.decimal,
+      unit: 'م²', min: 0, max: 100000),
+  _colour,
+  _batchDate,
+  _shelfLifeMonths,
+  _saberCert,
+];
+
+/// Rolled and drawn metal: rebar, mesh, sections, sheet.
+const List<SpecField> _steelFields = <SpecField>[
+  _gradeText,
+  _diameterMm,
+  _thicknessMm,
+  SpecField(
+      key: 'coating', label: 'المعالجة السطحية', kind: SpecKind.choice,
+      options: <String>['أسود', 'مجلفن', 'مدهون', 'مطلي', 'ستانلس']),
+  SpecField(
+      key: 'millCertificate', label: 'شهادة مصنع (Mill Cert)',
+      kind: SpecKind.boolean),
+  _sasoCertified,
+  _saberCert,
+];
+
+/// Earthmoving plant.
+const List<SpecField> _earthmovingFields = <SpecField>[
+  _model,
+  _enginePowerHp,
+  _operatingWeightTon,
+  _bucketCapacityM3,
+  _driveType,
+  _cabinAc,
+  _attachmentsIncluded,
+];
+
+/// Lifting and handling plant.
+const List<SpecField> _liftingFields = <SpecField>[
+  _model,
+  _capacityTons,
+  _reachMeters,
+  _driveType,
+  _cabinAc,
+  SpecField(
+      key: 'outriggers', label: 'أرجل استناد (جكات)', kind: SpecKind.boolean),
+  SpecField(
+      key: 'loadChart', label: 'جدول أحمال متوفر', kind: SpecKind.boolean),
+  SpecField(
+      key: 'indoorUse', label: 'صالحة للاستخدام الداخلي',
+      kind: SpecKind.boolean),
+];
+
+/// Spare parts and attachments.
+const List<SpecField> _partFields = <SpecField>[
+  SpecField(key: 'partNumber', label: 'رقم القطعة', kind: SpecKind.text),
+  SpecField(key: 'fitsBrand', label: 'تناسب ماركة', kind: SpecKind.text),
+  SpecField(key: 'fitsModel', label: 'تناسب موديل', kind: SpecKind.text),
+  SpecField(
+      key: 'partGrade', label: 'نوع القطعة', kind: SpecKind.choice,
+      options: <String>['أصلية (وكالة)', 'تجارية', 'مستعملة', 'مجدّدة']),
+  SpecField(
+      key: 'testedWorking', label: 'مفحوصة وتعمل', kind: SpecKind.boolean),
+];
+
+// -------------------------------------------------------------- the map
+
+/// Every kind of thing that can be listed.
+///
+/// The rule that keeps this from sprawling: **a new type is justified only
+/// when it asks different questions.** Otherwise it is an option on an
+/// existing type's `*Kind` field — which is why there is one `concreteBlock`
+/// with a nine-way kind rather than nine block types, and one `pipesFittings`
+/// covering ten materials.
+const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
+  'cement': ListingTypeSpec(
+    key: 'cement', label: 'أسمنت', group: ListingGroup.binders,
+    fields: <SpecField>[
+      SpecField(key: 'cementType', label: 'نوع الأسمنت', kind: SpecKind.choice,
+          options: <String>['بورتلاندي عادي (OPC)', 'مقاوم للأملاح (SRC)',
+            'تشطيب', 'أبيض', 'مخلوط (بوزولاني)', 'سريع التصلد', 'أسمنت آبار'],
+          required: true),
+      SpecField(key: 'strengthClass', label: 'رتبة المقاومة',
+          kind: SpecKind.choice,
+          options: <String>['32.5N', '32.5R', '42.5N', '42.5R', '52.5N']),
+      SpecField(key: 'packaging', label: 'التعبئة', kind: SpecKind.choice,
+          options: <String>['كيس', 'سائب (بلك)', 'جامبو باج'], required: true),
+      ..._bagGoodsFields,
+    ],
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _consumableOffers,
+  ),
+  'readyMixConcrete': ListingTypeSpec(
+    key: 'readyMixConcrete', label: 'خرسانة جاهزة', group: ListingGroup.binders,
+    fields: <SpecField>[
+      SpecField(key: 'concreteStrength', label: 'مقاومة الضغط (28 يوم)',
+          kind: SpecKind.choice,
+          options: <String>['150 كجم/سم²', '200 كجم/سم²', '250 كجم/سم²',
+            '300 كجم/سم²', '350 كجم/سم²', '400 كجم/سم²', '450 كجم/سم²',
+            '500 كجم/سم²', '600 كجم/سم²'], required: true),
+      SpecField(key: 'slumpCm', label: 'الهبوط (سلمب)', kind: SpecKind.decimal,
+          unit: 'سم', min: 0, max: 30),
+      SpecField(key: 'admixtures', label: 'الإضافات', kind: SpecKind.multiChoice,
+          options: <String>['ملدن', 'ملدن فائق', 'مؤخر شك', 'معجل شك',
+            'ألياف', 'مقاوم للماء', 'بدون']),
+      SpecField(key: 'pumpIncluded', label: 'مضخة الخرسانة مشمولة',
+          kind: SpecKind.boolean),
+      SpecField(key: 'minPourM3', label: 'أقل كمية للصبة',
+          kind: SpecKind.decimal, unit: 'م³', min: 0, max: 1000),
+      SpecField(key: 'cubeTestIncluded', label: 'مكعبات اختبار مع الصبة',
+          kind: SpecKind.boolean),
+      _sasoCertified,
+    ],
+    units: <String>['متر مكعب'],
+    offerTypes: <ListingOfferType>[ListingOfferType.sale, ListingOfferType.wantedBuy],
+  ),
+  'mortarPlaster': ListingTypeSpec(
+    key: 'mortarPlaster', label: 'مونة ولياسة جاهزة', group: ListingGroup.binders,
+    fields: <SpecField>[..._bagGoodsFields, _colour],
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _consumableOffers,
+  ),
+  'gypsumPowder': ListingTypeSpec(
+    key: 'gypsumPowder', label: 'جبس ومساحيق', group: ListingGroup.binders,
+    fields: <SpecField>[..._bagGoodsFields],
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _consumableOffers,
+  ),
+  'sand': ListingTypeSpec(
+    key: 'sand', label: 'رمل', group: ListingGroup.aggregates,
+    fields: <SpecField>[..._aggregateFields],
+    units: <String>['متر مكعب', 'طن', 'وجبة نقل'],
+    offerTypes: _consumableOffers,
+  ),
+  'gravel': ListingTypeSpec(
+    key: 'gravel', label: 'بحص وركام', group: ListingGroup.aggregates,
+    fields: <SpecField>[..._aggregateFields],
+    units: <String>['متر مكعب', 'طن', 'وجبة نقل'],
+    offerTypes: _consumableOffers,
+  ),
+  'fillSoil': ListingTypeSpec(
+    key: 'fillSoil', label: 'دفان وردم', group: ListingGroup.aggregates,
+    fields: <SpecField>[..._aggregateFields],
+    units: <String>['متر مكعب', 'طن', 'وجبة نقل'],
+    offerTypes: _consumableOffers,
+  ),
+  'concreteBlock': ListingTypeSpec(
+    key: 'concreteBlock', label: 'بلوك خرساني', group: ListingGroup.masonry,
+    fields: <SpecField>[
+      SpecField(key: 'blockKind', label: 'نوع البلوك', kind: SpecKind.choice,
+          options: <String>['عادي', 'مصمت', 'عازل', 'بركاني', 'هوردي',
+            'بخار (أوتوكليف)', 'سوبركس', 'ديكوري', 'خرساني خفيف'],
+          required: true),
+      SpecField(key: 'blockSize', label: 'المقاس', kind: SpecKind.choice,
+          options: <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم',
+            '40 سم', 'مقاس خاص'], required: true),
+      ..._masonryFields,
+    ],
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _consumableOffers,
+  ),
+  'redBrick': ListingTypeSpec(
+    key: 'redBrick', label: 'طوب أحمر', group: ListingGroup.masonry,
+    fields: <SpecField>[..._masonryFields],
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _consumableOffers,
+  ),
+  'precastConcrete': ListingTypeSpec(
+    key: 'precastConcrete', label: 'منتجات خرسانية سابقة الصب', group: ListingGroup.masonry,
+    fields: <SpecField>[..._masonryFields, _dimensions],
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _durableOffers,
+  ),
+  'interlockPavers': ListingTypeSpec(
+    key: 'interlockPavers', label: 'انترلوك وبلاط رصف', group: ListingGroup.masonry,
+    fields: <SpecField>[..._masonryFields, _thicknessMm],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _consumableOffers,
+  ),
+  'rebar': ListingTypeSpec(
+    key: 'rebar', label: 'حديد تسليح', group: ListingGroup.metals,
+    fields: <SpecField>[
+      SpecField(key: 'rebarGrade', label: 'درجة الحديد', kind: SpecKind.choice,
+          options: <String>['Grade 40', 'Grade 60 (ASTM A615)', 'Grade 75',
+            'B500B', 'مقاوم للزلازل (Grade 60S)'], required: true),
+      SpecField(key: 'rebarDiameter', label: 'القطر', kind: SpecKind.choice,
+          options: <String>['8 مم', '10 مم', '12 مم', '14 مم', '16 مم',
+            '18 مم', '20 مم', '22 مم', '25 مم', '28 مم', '32 مم', '40 مم'],
+          required: true),
+      SpecField(key: 'rebarForm', label: 'الشكل', kind: SpecKind.choice,
+          options: <String>['أسياخ 12 م', 'أسياخ 6 م', 'لفة (كويل)',
+            'مقصوص ومثني جاهز'], required: true),
+      SpecField(key: 'cutAndBendService', label: 'خدمة القص والثني متاحة',
+          kind: SpecKind.boolean),
+      ..._steelFields,
+    ],
+    units: <String>['طن', 'قطعة', 'كيلوجرام'],
+    offerTypes: _durableOffers,
+  ),
+  'wireMesh': ListingTypeSpec(
+    key: 'wireMesh', label: 'شبك حديد (حصيرة)', group: ListingGroup.metals,
+    fields: <SpecField>[..._steelFields, _dimensions],
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _durableOffers,
+  ),
+  'steelSections': ListingTypeSpec(
+    key: 'steelSections', label: 'مقاطع ومسطحات حديد', group: ListingGroup.metals,
+    fields: <SpecField>[..._steelFields],
+    units: <String>['طن', 'قطعة', 'كيلوجرام'],
+    offerTypes: _durableOffers,
+  ),
+  'sandwichPanel': ListingTypeSpec(
+    key: 'sandwichPanel', label: 'ساندوتش بانل', group: ListingGroup.metals,
+    fields: <SpecField>[
+      SpecField(key: 'coreMaterial', label: 'مادة القلب', kind: SpecKind.choice,
+          options: <String>['بولي يوريثين', 'بوليسترين', 'صوف صخري']),
+      _thicknessMm, _colour, _sasoCertified,
+    ],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _durableOffers,
+  ),
+  'aluminiumProfile': ListingTypeSpec(
+    key: 'aluminiumProfile', label: 'ألمنيوم ومقاطع', group: ListingGroup.metals,
+    fields: <SpecField>[..._steelFields],
+    units: <String>['متر طولي', 'قطعة', 'لفة'],
+    offerTypes: _durableOffers,
+  ),
+  'scrapMetal': ListingTypeSpec(
+    key: 'scrapMetal', label: 'سكراب وخردة معادن', group: ListingGroup.metals,
+    fields: <SpecField>[_gradeText],
+    units: <String>['طن', 'قطعة', 'كيلوجرام'],
+    offerTypes: <ListingOfferType>[ListingOfferType.sale, ListingOfferType.wantedBuy],
+  ),
+  'waterproofing': ListingTypeSpec(
+    key: 'waterproofing', label: 'عزل مائي', group: ListingGroup.insulation,
+    fields: <SpecField>[
+      SpecField(key: 'waterproofKind', label: 'نوع العزل', kind: SpecKind.choice,
+          options: <String>['رول أسفلتي (ممبرين)', 'بيتومين سائل',
+            'برايمر أسفلتي', 'إسمنتي مرن', 'بولي يوريثين', 'أكريليك',
+            'إيبوكسي', 'بنتونايت', 'ووتر ستوب'], required: true),
+      SpecField(key: 'application', label: 'موضع الاستخدام',
+          kind: SpecKind.multiChoice,
+          options: <String>['أسطح', 'دورات مياه', 'أساسات وقواعد',
+            'خزانات مياه', 'مسابح', 'جدران استنادية', 'مواقف سيارات']),
+      SpecField(key: 'uvResistant', label: 'مقاوم للأشعة فوق البنفسجية',
+          kind: SpecKind.boolean),
+      ..._liquidFields, _thicknessMm,
+    ],
+    units: <String>['لتر', 'علبة', 'جالون', 'كرتون'],
+    offerTypes: _consumableOffers,
+  ),
+  'thermalInsulation': ListingTypeSpec(
+    key: 'thermalInsulation', label: 'عزل حراري', group: ListingGroup.insulation,
+    fields: <SpecField>[
+      SpecField(key: 'insulationKind', label: 'النوع', kind: SpecKind.choice,
+          options: <String>['بوليسترين (فوم)', 'بولي يوريثين رش',
+            'صوف صخري', 'صوف زجاجي', 'ألواح عاكسة'], required: true),
+      _thicknessMm,
+      SpecField(key: 'thermalConductivity', label: 'معامل التوصيل الحراري',
+          kind: SpecKind.decimal, unit: 'و/م.ك', min: 0, max: 10),
+      SpecField(key: 'density', label: 'الكثافة', kind: SpecKind.decimal,
+          unit: 'كجم/م³', min: 0, max: 5000),
+      _sasoCertified,
+    ],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _consumableOffers,
+  ),
+  'tileAdhesiveGrout': ListingTypeSpec(
+    key: 'tileAdhesiveGrout', label: 'غراء بلاط وترويبة', group: ListingGroup.insulation,
+    fields: <SpecField>[..._bagGoodsFields, _colour],
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _consumableOffers,
+  ),
+  'ceramicPorcelain': ListingTypeSpec(
+    key: 'ceramicPorcelain', label: 'سيراميك وبورسلان', group: ListingGroup.tiles,
+    fields: <SpecField>[
+      SpecField(key: 'tileBody', label: 'النوع', kind: SpecKind.choice,
+          options: <String>['سيراميك', 'بورسلان', 'بورسلان مزجج',
+            'جرانيت صناعي', 'موزاييك'], required: true),
+      SpecField(key: 'peiRating', label: 'مقاومة الاحتكاك (PEI)',
+          kind: SpecKind.choice,
+          options: <String>['PEI 1', 'PEI 2', 'PEI 3', 'PEI 4', 'PEI 5']),
+      ..._surfaceFields,
+    ],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _consumableOffers,
+  ),
+  'marbleGranite': ListingTypeSpec(
+    key: 'marbleGranite', label: 'رخام وجرانيت', group: ListingGroup.tiles,
+    fields: <SpecField>[..._surfaceFields],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _durableOffers,
+  ),
+  'cladding': ListingTypeSpec(
+    key: 'cladding', label: 'كلادينج وواجهات', group: ListingGroup.tiles,
+    fields: <SpecField>[..._surfaceFields],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _durableOffers,
+  ),
+  'timber': ListingTypeSpec(
+    key: 'timber', label: 'أخشاب', group: ListingGroup.wood,
+    fields: <SpecField>[
+      SpecField(key: 'timberKind', label: 'النوع', kind: SpecKind.choice,
+          options: <String>['خشب أبيض', 'زان', 'موسكي', 'بلايوود',
+            'MDF', 'HDF', 'كونتر'], required: true),
+      _dimensions, _thicknessMm,
+    ],
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _durableOffers,
+  ),
+  'gypsumBoard': ListingTypeSpec(
+    key: 'gypsumBoard', label: 'جبس بورد وألواح', group: ListingGroup.wood,
+    fields: <SpecField>[
+      _dimensions, _thicknessMm,
+      SpecField(key: 'moistureResistant', label: 'مقاوم للرطوبة',
+          kind: SpecKind.boolean),
+      SpecField(key: 'fireRating', label: 'مقاومة الحريق', kind: SpecKind.choice,
+          options: <String>['غير مصنّف', '30 دقيقة', '60 دقيقة', '90 دقيقة',
+            '120 دقيقة']),
+    ],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _consumableOffers,
+  ),
+  'paint': ListingTypeSpec(
+    key: 'paint', label: 'دهانات', group: ListingGroup.finishes,
+    fields: <SpecField>[..._liquidFields],
+    units: <String>['لتر', 'علبة', 'جالون', 'كرتون'],
+    offerTypes: _consumableOffers,
+  ),
+  'kitchenCabinet': ListingTypeSpec(
+    key: 'kitchenCabinet', label: 'مطابخ وخزائن', group: ListingGroup.finishes,
+    fields: <SpecField>[_dimensions, _colour, _model],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'floorCovering': ListingTypeSpec(
+    key: 'floorCovering', label: 'باركيه وفينيل وموكيت', group: ListingGroup.finishes,
+    fields: <SpecField>[..._surfaceFields],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _consumableOffers,
+  ),
+  'sanitaryWare': ListingTypeSpec(
+    key: 'sanitaryWare', label: 'أدوات صحية', group: ListingGroup.sanitary,
+    fields: <SpecField>[_model, _colour, _dimensions, _sasoCertified],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'mixersTaps': ListingTypeSpec(
+    key: 'mixersTaps', label: 'خلاطات وإكسسوارات', group: ListingGroup.sanitary,
+    fields: <SpecField>[_model, _colour, _sasoCertified],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'waterTank': ListingTypeSpec(
+    key: 'waterTank', label: 'خزانات مياه', group: ListingGroup.sanitary,
+    fields: <SpecField>[
+      SpecField(key: 'tankCapacityL', label: 'السعة', kind: SpecKind.decimal,
+          unit: 'لتر', min: 0, max: 1000000, required: true),
+      SpecField(key: 'tankMaterial', label: 'الخامة', kind: SpecKind.choice,
+          options: <String>['بولي إيثيلين', 'فايبر جلاس', 'حديد مجلفن',
+            'ستانلس', 'خرساني']),
+      _sasoCertified,
+    ],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'waterPump': ListingTypeSpec(
+    key: 'waterPump', label: 'مضخات وغطاسات', group: ListingGroup.sanitary,
+    fields: <SpecField>[_model, _powerSource, _enginePowerHp],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'pipesFittings': ListingTypeSpec(
+    key: 'pipesFittings', label: 'مواسير ووصلات', group: ListingGroup.pipes,
+    fields: <SpecField>[
+      SpecField(key: 'pipeMaterial', label: 'الخامة', kind: SpecKind.choice,
+          options: <String>['UPVC', 'PPR', 'PEX', 'HDPE', 'حديد مجلفن',
+            'حديد أسود', 'نحاس', 'دكتايل', 'خرسانة', 'فايبر جلاس'],
+          required: true),
+      _diameterMm, _thicknessMm,
+      SpecField(key: 'pressureRating', label: 'ضغط التشغيل',
+          kind: SpecKind.choice,
+          options: <String>['PN6', 'PN10', 'PN12.5', 'PN16', 'PN20', 'PN25']),
+      SpecField(key: 'application', label: 'الاستخدام',
+          kind: SpecKind.multiChoice,
+          options: <String>['مياه شرب', 'مياه حارة', 'صرف صحي', 'ري',
+            'شبكات حريق', 'تمديدات كهرباء', 'غاز']),
+      _sasoCertified, _saberCert,
+    ],
+    units: <String>['متر طولي', 'قطعة', 'لفة'],
+    offerTypes: _consumableOffers,
+  ),
+  'valves': ListingTypeSpec(
+    key: 'valves', label: 'محابس وصمامات', group: ListingGroup.pipes,
+    fields: <SpecField>[_diameterMm, _model, _sasoCertified],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'cablesWires': ListingTypeSpec(
+    key: 'cablesWires', label: 'كابلات وأسلاك', group: ListingGroup.electrical,
+    fields: <SpecField>[
+      SpecField(key: 'conductorSize', label: 'مقطع الموصل',
+          kind: SpecKind.decimal, unit: 'مم²', min: 0, max: 2000,
+          required: true),
+      SpecField(key: 'conductorMaterial', label: 'مادة الموصل',
+          kind: SpecKind.choice, options: <String>['نحاس', 'ألمنيوم']),
+      SpecField(key: 'coresCount', label: 'عدد العروق',
+          kind: SpecKind.integer, min: 1, max: 100),
+      SpecField(key: 'voltageRating', label: 'الجهد', kind: SpecKind.choice,
+          options: <String>['220 فولت', '380 فولت', '11 ك.ف', '33 ك.ف']),
+      _sasoCertified, _saberCert,
+    ],
+    units: <String>['متر طولي', 'قطعة', 'لفة'],
+    offerTypes: _durableOffers,
+  ),
+  'distributionBoard': ListingTypeSpec(
+    key: 'distributionBoard', label: 'لوحات توزيع وقواطع', group: ListingGroup.electrical,
+    fields: <SpecField>[_model, _sasoCertified],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'lighting': ListingTypeSpec(
+    key: 'lighting', label: 'إنارة وكشافات', group: ListingGroup.electrical,
+    fields: <SpecField>[
+      SpecField(key: 'powerWatt', label: 'القدرة', kind: SpecKind.decimal,
+          unit: 'واط', min: 0, max: 100000),
+      SpecField(key: 'ipRating', label: 'درجة الحماية', kind: SpecKind.choice,
+          options: <String>['IP20', 'IP44', 'IP54', 'IP65', 'IP66', 'IP67']),
+      _colour, _sasoCertified,
+    ],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'airConditioner': ListingTypeSpec(
+    key: 'airConditioner', label: 'مكيفات', group: ListingGroup.electrical,
+    fields: <SpecField>[
+      SpecField(key: 'acKind', label: 'النوع', kind: SpecKind.choice,
+          options: <String>['سبليت', 'شباك', 'كاسيت', 'دولابي',
+            'مركزي', 'صحراوي'], required: true),
+      SpecField(key: 'capacityBtu', label: 'قدرة التبريد',
+          kind: SpecKind.integer, unit: 'وحدة', min: 0, max: 500000),
+      _model, _sasoCertified,
+    ],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'solarSystem': ListingTypeSpec(
+    key: 'solarSystem', label: 'أنظمة طاقة شمسية', group: ListingGroup.electrical,
+    fields: <SpecField>[_model, _powerSource],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'generatorSet': ListingTypeSpec(
+    key: 'generatorSet', label: 'مولدات كهرباء', group: ListingGroup.electrical,
+    fields: <SpecField>[
+      SpecField(key: 'powerKva', label: 'القدرة', kind: SpecKind.decimal,
+          unit: 'ك.ف.أ', min: 0, max: 20000, required: true),
+      _model, _powerSource,
+      SpecField(key: 'soundProof', label: 'صامت (كاتم)', kind: SpecKind.boolean),
+    ],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'doorWood': ListingTypeSpec(
+    key: 'doorWood', label: 'أبواب خشبية', group: ListingGroup.openings,
+    fields: <SpecField>[
+      _dimensions, _colour, _thicknessMm,
+      SpecField(key: 'installationIncluded', label: 'السعر شامل التركيب',
+          kind: SpecKind.boolean),
+    ],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'doorSteel': ListingTypeSpec(
+    key: 'doorSteel', label: 'أبواب حديد وأمان', group: ListingGroup.openings,
+    fields: <SpecField>[_dimensions, _colour, _thicknessMm],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'window': ListingTypeSpec(
+    key: 'window', label: 'نوافذ وشبابيك', group: ListingGroup.openings,
+    fields: <SpecField>[
+      SpecField(key: 'frameMaterial', label: 'الخامة', kind: SpecKind.choice,
+          options: <String>['ألمنيوم', 'UPVC', 'خشب', 'حديد'], required: true),
+      SpecField(key: 'glazing', label: 'الزجاج', kind: SpecKind.choice,
+          options: <String>['مفرد', 'دبل جلاس', 'سيكوريت', 'لامينيت',
+            'عاكس', 'مقاوم للحريق']),
+      _dimensions, _colour,
+    ],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _durableOffers,
+  ),
+  'glass': ListingTypeSpec(
+    key: 'glass', label: 'زجاج وألواح', group: ListingGroup.openings,
+    fields: <SpecField>[_thicknessMm, _colour, _dimensions],
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _durableOffers,
+  ),
+  'excavator': ListingTypeSpec(
+    key: 'excavator', label: 'حفار / بوكلين', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[
+      SpecField(key: 'excavatorClass', label: 'فئة الحفار',
+          kind: SpecKind.choice,
+          options: <String>['ميني (أقل من 6 طن)', 'صغير (6-15 طن)',
+            'متوسط (15-30 طن)', 'كبير (30-50 طن)', 'ثقيل (أكثر من 50 طن)',
+            'ذراع طويل (Long Reach)', 'هدم عالي (High Reach)', 'عجل'],
+          required: true),
+      ..._earthmovingFields,
+      SpecField(key: 'digDepthM', label: 'عمق الحفر', kind: SpecKind.decimal,
+          unit: 'م', min: 0, max: 100),
+      SpecField(key: 'hammerLine', label: 'خط هيدروليك للمطرقة',
+          kind: SpecKind.boolean),
+    ],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'wheelLoader': ListingTypeSpec(
+    key: 'wheelLoader', label: 'شيول / لودر', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[..._earthmovingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'backhoeLoader': ListingTypeSpec(
+    key: 'backhoeLoader', label: 'حفار خلفي (جيسبي)', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[..._earthmovingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'skidSteer': ListingTypeSpec(
+    key: 'skidSteer', label: 'بوبكات', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[..._earthmovingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'bulldozer': ListingTypeSpec(
+    key: 'bulldozer', label: 'بلدوزر', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[..._earthmovingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'grader': ListingTypeSpec(
+    key: 'grader', label: 'جريدر', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[..._earthmovingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'roller': ListingTypeSpec(
+    key: 'roller', label: 'دكاك / رولر', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[..._earthmovingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'crusherScreen': ListingTypeSpec(
+    key: 'crusherScreen', label: 'كسارات وغرابيل', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[..._earthmovingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _heavyPlantOffers,
+  ),
+  'batchPlant': ListingTypeSpec(
+    key: 'batchPlant', label: 'محطة خلط خرسانة', group: ListingGroup.heavyEquipment,
+    fields: <SpecField>[_model, _enginePowerHp],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _heavyPlantOffers,
+  ),
+  'mobileCrane': ListingTypeSpec(
+    key: 'mobileCrane', label: 'كرين متنقل', group: ListingGroup.liftingEquipment,
+    fields: <SpecField>[..._liftingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'towerCrane': ListingTypeSpec(
+    key: 'towerCrane', label: 'تاور كرين', group: ListingGroup.liftingEquipment,
+    fields: <SpecField>[
+      SpecField(key: 'craneKind', label: 'النوع', kind: SpecKind.choice,
+          options: <String>['أفقي الذراع (Hammerhead)',
+            'مائل الذراع (Luffing)', 'ذاتي التركيب', 'داخلي التسلق'],
+          required: true),
+      SpecField(key: 'jibLengthM', label: 'طول الذراع', kind: SpecKind.decimal,
+          unit: 'م', min: 0, max: 120),
+      SpecField(key: 'freeStandingHeightM', label: 'ارتفاع الوقوف الحر',
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 300),
+      SpecField(key: 'erectionIncluded', label: 'التركيب والفك مشمول',
+          kind: SpecKind.boolean),
+      ..._liftingFields,
+    ],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _heavyPlantOffers,
+  ),
+  'forklift': ListingTypeSpec(
+    key: 'forklift', label: 'رافعة شوكية', group: ListingGroup.liftingEquipment,
+    fields: <SpecField>[..._liftingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'manLift': ListingTypeSpec(
+    key: 'manLift', label: 'مان لفت (بوم لفت)', group: ListingGroup.liftingEquipment,
+    fields: <SpecField>[..._liftingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'scissorLift': ListingTypeSpec(
+    key: 'scissorLift', label: 'سيزر لفت', group: ListingGroup.liftingEquipment,
+    fields: <SpecField>[..._liftingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'telehandler': ListingTypeSpec(
+    key: 'telehandler', label: 'تليهندر', group: ListingGroup.liftingEquipment,
+    fields: <SpecField>[..._liftingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'hoistWinch': ListingTypeSpec(
+    key: 'hoistWinch', label: 'ونش رفع ومصاعد بناء', group: ListingGroup.liftingEquipment,
+    fields: <SpecField>[..._liftingFields],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'dumpTruck': ListingTypeSpec(
+    key: 'dumpTruck', label: 'شاحنة قلاب', group: ListingGroup.transport,
+    fields: <SpecField>[_model, _capacityTons, _enginePowerHp],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'mixerTruck': ListingTypeSpec(
+    key: 'mixerTruck', label: 'خلاطة خرسانة (ميكسر)', group: ListingGroup.transport,
+    fields: <SpecField>[_model, _capacityTons],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'concretePumpTruck': ListingTypeSpec(
+    key: 'concretePumpTruck', label: 'مضخة خرسانة', group: ListingGroup.transport,
+    fields: <SpecField>[
+      SpecField(key: 'pumpKind', label: 'نوع المضخة', kind: SpecKind.choice,
+          options: <String>['بوم (ذراع)', 'ثابتة (لاين)', 'مدمجة مع خلاطة',
+            'مضخة أرضية'], required: true),
+      SpecField(key: 'boomLengthM', label: 'طول الذراع',
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 80),
+      SpecField(key: 'outputM3PerHour', label: 'معدل الضخ',
+          kind: SpecKind.decimal, unit: 'م³/ساعة', min: 0, max: 300),
+      _model,
+    ],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'waterTanker': ListingTypeSpec(
+    key: 'waterTanker', label: 'وايت ماء / صهريج', group: ListingGroup.transport,
+    fields: <SpecField>[_model, _capacityTons],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'lowbedTrailer': ListingTypeSpec(
+    key: 'lowbedTrailer', label: 'لوبد وتريلا', group: ListingGroup.transport,
+    fields: <SpecField>[_model, _capacityTons],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'flatbedTruck': ListingTypeSpec(
+    key: 'flatbedTruck', label: 'سطحة ونش', group: ListingGroup.transport,
+    fields: <SpecField>[_model, _capacityTons],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'airCompressor': ListingTypeSpec(
+    key: 'airCompressor', label: 'كمبروسر هواء', group: ListingGroup.siteEquipment,
+    fields: <SpecField>[_model, _powerSource, _enginePowerHp],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'concreteMixer': ListingTypeSpec(
+    key: 'concreteMixer', label: 'خلاطة خرسانة (موقع)', group: ListingGroup.siteEquipment,
+    fields: <SpecField>[_model, _powerSource],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'weldingMachine': ListingTypeSpec(
+    key: 'weldingMachine', label: 'ماكينة لحام', group: ListingGroup.siteEquipment,
+    fields: <SpecField>[_model, _powerSource],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'lightingTower': ListingTypeSpec(
+    key: 'lightingTower', label: 'برج إنارة', group: ListingGroup.siteEquipment,
+    fields: <SpecField>[_model, _powerSource],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'dewateringPump': ListingTypeSpec(
+    key: 'dewateringPump', label: 'طرمبة نزح مياه', group: ListingGroup.siteEquipment,
+    fields: <SpecField>[_model, _powerSource],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'portableCabin': ListingTypeSpec(
+    key: 'portableCabin', label: 'كرفانات ومكاتب موقع', group: ListingGroup.siteEquipment,
+    fields: <SpecField>[_dimensions, _model],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'surveyEquipment': ListingTypeSpec(
+    key: 'surveyEquipment', label: 'أجهزة مساحة', group: ListingGroup.siteEquipment,
+    fields: <SpecField>[_model],
+    units: <String>['قطعة', 'يوم', 'ساعة'],
+    offerTypes: _plantOffers,
+  ),
+  'scaffoldFrame': ListingTypeSpec(
+    key: 'scaffoldFrame', label: 'سقالات معدنية', group: ListingGroup.shoring,
+    fields: <SpecField>[
+      SpecField(key: 'systemType', label: 'النظام', kind: SpecKind.choice,
+          options: <String>['فريم', 'كابلوك (Cuplock)', 'رينجلوك',
+            'أنبوب وكلبس', 'ألمنيوم'], required: true),
+      SpecField(key: 'maxHeightM', label: 'أقصى ارتفاع',
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 200),
+      SpecField(key: 'galvanized', label: 'مجلفنة', kind: SpecKind.boolean),
+      SpecField(key: 'installationIncluded', label: 'التركيب والفك مشمول',
+          kind: SpecKind.boolean),
+    ],
+    units: <String>['قطعة', 'متر مربع', 'طقم'],
+    offerTypes: _kitOffers,
+  ),
+  'steelFormwork': ListingTypeSpec(
+    key: 'steelFormwork', label: 'شدة معدنية', group: ListingGroup.shoring,
+    fields: <SpecField>[
+      SpecField(key: 'formworkKind', label: 'نوع الشدة', kind: SpecKind.choice,
+          options: <String>['شدة أسقف (طبالي)', 'شدة أعمدة', 'شدة جدران',
+            'شدة قواعد', 'شدة درج'], required: true),
+      SpecField(key: 'installationIncluded', label: 'التركيب والفك مشمول',
+          kind: SpecKind.boolean),
+      _dimensions,
+    ],
+    units: <String>['قطعة', 'متر مربع', 'طقم'],
+    offerTypes: _kitOffers,
+  ),
+  'propJack': ListingTypeSpec(
+    key: 'propJack', label: 'جاكات ودعامات', group: ListingGroup.shoring,
+    fields: <SpecField>[_lengthMeters],
+    units: <String>['قطعة', 'طقم'],
+    offerTypes: _kitOffers,
+  ),
+  'powerTool': ListingTypeSpec(
+    key: 'powerTool', label: 'أدوات كهربائية', group: ListingGroup.tools,
+    fields: <SpecField>[_model, _powerSource],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _toolOffers,
+  ),
+  'demolitionHammer': ListingTypeSpec(
+    key: 'demolitionHammer', label: 'هلتي ومطارق هدم', group: ListingGroup.tools,
+    fields: <SpecField>[
+      SpecField(key: 'hammerKind', label: 'النوع', kind: SpecKind.choice,
+          options: <String>['دريل دقاق', 'مطرقة هدم (شيبينج)',
+            'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية'], required: true),
+      _model, _powerSource,
+    ],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _toolOffers,
+  ),
+  'handTool': ListingTypeSpec(
+    key: 'handTool', label: 'عدد يدوية', group: ListingGroup.tools,
+    fields: <SpecField>[_model],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _consumableOffers,
+  ),
+  'ladder': ListingTypeSpec(
+    key: 'ladder', label: 'سلالم', group: ListingGroup.tools,
+    fields: <SpecField>[_lengthMeters],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _consumableOffers,
+  ),
+  'ppe': ListingTypeSpec(
+    key: 'ppe', label: 'مهمات وقاية شخصية', group: ListingGroup.safety,
+    fields: <SpecField>[
+      SpecField(key: 'ppeKind', label: 'النوع', kind: SpecKind.multiChoice,
+          options: <String>['خوذة', 'نظارات', 'قفازات', 'أحذية سلامة',
+            'سترة عاكسة', 'كمامة', 'واقي سمع']),
+      _sasoCertified,
+    ],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _consumableOffers,
+  ),
+  'trafficSafety': ListingTypeSpec(
+    key: 'trafficSafety', label: 'حواجز وأقماع وتنظيم مرور', group: ListingGroup.safety,
+    fields: <SpecField>[_dimensions, _colour],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _toolOffers,
+  ),
+  'fireExtinguisher': ListingTypeSpec(
+    key: 'fireExtinguisher', label: 'طفايات ومعدات إطفاء', group: ListingGroup.safety,
+    fields: <SpecField>[_sasoCertified],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _consumableOffers,
+  ),
+  'equipmentAttachment': ListingTypeSpec(
+    key: 'equipmentAttachment', label: 'ملحقات ومرفقات المعدات', group: ListingGroup.spareParts,
+    fields: <SpecField>[..._partFields],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _plantOffers,
+  ),
+  'tyresWheels': ListingTypeSpec(
+    key: 'tyresWheels', label: 'إطارات وجنوط', group: ListingGroup.spareParts,
+    fields: <SpecField>[
+      SpecField(key: 'tyreSize', label: 'مقاس الإطار', kind: SpecKind.text,
+          required: true),
+      SpecField(key: 'tyreKind', label: 'النوع', kind: SpecKind.choice,
+          options: <String>['هوائي', 'مصمت (Solid)', 'شبه مصمت', 'جنزير',
+            'جنط فقط'], required: true),
+      SpecField(key: 'treadRemaining', label: 'نسبة النقشة المتبقية',
+          kind: SpecKind.decimal, unit: '٪', min: 0, max: 100),
+      ..._partFields,
+    ],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'filtersOils': ListingTypeSpec(
+    key: 'filtersOils', label: 'فلاتر وزيوت وشحوم', group: ListingGroup.spareParts,
+    fields: <SpecField>[..._partFields],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _consumableOffers,
+  ),
+  'engineParts': ListingTypeSpec(
+    key: 'engineParts', label: 'محركات وقطع محرك', group: ListingGroup.spareParts,
+    fields: <SpecField>[..._partFields],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'hydraulicParts': ListingTypeSpec(
+    key: 'hydraulicParts', label: 'قطع هيدروليك', group: ListingGroup.spareParts,
+    fields: <SpecField>[..._partFields],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+  'undercarriage': ListingTypeSpec(
+    key: 'undercarriage', label: 'جنازير ومجموعة سفلية', group: ListingGroup.spareParts,
+    fields: <SpecField>[..._partFields],
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _durableOffers,
+  ),
+};
+
+/// The types filed under one group, in catalogue order.
+List<ListingTypeSpec> typesInGroup(ListingGroup group) => kListingTypes.values
+    .where((ListingTypeSpec t) => t.group == group)
+    .toList(growable: false);
+
+/// The groups belonging to one family, in enum order.
+List<ListingGroup> groupsInFamily(ListingFamily family) => ListingGroup.values
+    .where((ListingGroup g) => g.family == family)
+    .toList(growable: false);
+
+/// One type by its stored key, or null when a document names a type this build
+/// does not know — a listing written by a newer build must not crash an older
+/// board.
+ListingTypeSpec? typeSpec(Object? key) =>
+    key is String ? kListingTypes[key] : null;
+
+// ------------------------------------------------------------ composition
+
+/// Every question a listing of this type, under this offer, must answer.
+///
+/// Five blocks compose, and which ones apply is decided by two axes rather
+/// than one — the family (what kind of thing it is) and the offer group (what
+/// is being done with it). The property catalogue needs only the second,
+/// because every property is the same kind of thing.
+///
+/// The order is deliberate: the type's own questions first, because they are
+/// what the seller came to answer, and the paperwork last.
+List<SpecField> fieldsFor(ListingTypeSpec spec, ListingOfferType offer) {
+  final ListingFamily family = spec.group.family;
+  final ListingOfferGroup group = offer.group;
+  return <SpecField>[
+    ...spec.fields,
+    ...kCommonFields,
+    // Counted in units, or described as a machine — never both.
+    if (family == ListingFamily.equipment)
+      ...kMachineFields
+    else
+      ...kUnitFields,
+    // A مطلوب post is asking, not offering.
+    if (group != ListingOfferGroup.wanted) ...kSupplyFields,
+    if (group == ListingOfferGroup.rent) ...kRentFields,
+    if (group == ListingOfferGroup.wanted) ...kWantedFields,
+  ];
+}
+
+// -------------------------------------------------------------- validation
+
+/// The one problem with these answers, or null when they are fine.
+///
+/// The only deep validation the `specs` map ever gets. `firestore.rules` can
+/// check that it is a map and that it is not enormous, but it cannot iterate
+/// it — so this, and the reviewer reading the listing, are the whole of it.
+/// That trade-off is deliberate and is the same one the property catalogue
+/// makes.
+String? validateListingSpecs(
+  ListingTypeSpec spec,
+  ListingOfferType offer,
+  Map<String, dynamic> specs,
+) {
+  if (specs.length > kMaxSpecEntries) {
+    return 'عدد المواصفات أكبر من المسموح';
+  }
+  for (final SpecField field in fieldsFor(spec, offer)) {
+    final String? problem = validateSpecField(field, specs[field.key]);
+    if (problem != null) return problem;
+  }
+
+  // The one rule no single field can see: an order minimum above the stock is
+  // a listing nobody is allowed to buy. Checked after the loop so a field-level
+  // problem is still reported first — it is the one the seller is looking at.
+  final num? have = _asNum(specs['quantity']);
+  final num? least = _asNum(specs['minOrderQty']);
+  if (have != null && least != null && least > have) {
+    return 'أقل كمية للطلب أكبر من الكمية المتوفرة';
+  }
+  return null;
+}
+
+num? _asNum(Object? v) =>
+    v is num ? v : (v == null ? null : num.tryParse(v.toString()));
+
+// ---------------------------------------------------------- reject reasons
+
+/// What a moderator refuses a listing for, offered as buttons in the queue.
+///
+/// Typed reasons are reasons nobody types; the property queue learned that and
+/// this mirrors it. Append-only — a stored `reviewNote` quotes one of these.
+const List<String> kListingRejectReasons = <String>[
+  'الصور غير واضحة أو لا تخص المعروض',
+  'الوصف ناقص أو لا يطابق الصنف',
+  'السعر غير منطقي أو غير مذكور',
+  'الصنف مكرر ومنشور مسبقاً',
+  'الصنف خارج نطاق مواد ومعدات البناء',
+  'بيانات التواصل غير صحيحة',
+  'الكمية أو الوحدة غير واضحة',
+  'مخالفة للأنظمة أو يتطلب ترخيصاً غير مرفق',
+];
