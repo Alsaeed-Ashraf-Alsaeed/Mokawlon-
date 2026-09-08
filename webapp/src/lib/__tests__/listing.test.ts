@@ -1,0 +1,237 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  LISTING_TYPES,
+  LISTING_GROUPS,
+  LISTING_OFFERS,
+  LISTING_UNITS,
+  COMMON_FIELDS,
+  UNIT_FIELDS,
+  MACHINE_FIELDS,
+  SUPPLY_FIELDS,
+  RENT_FIELDS,
+  WANTED_FIELDS,
+  MAX_LISTING_IMAGES,
+  MIN_LISTING_IMAGES,
+  LISTING_DURATION_DAYS,
+  MAX_SPEC_ENTRIES,
+  typeSpec,
+  offerInfo,
+  groupInfo,
+  fieldsFor,
+} from "@/lib/generated/listingSchema";
+
+/**
+ * The marketplace catalogue's mirror, and the composition rules it encodes.
+ *
+ * `listingSchema.ts` is generated from `listing_schema.dart` and committed. The
+ * generator is run by hand, so this file is the only thing that fails when
+ * somebody edits the Dart and forgets — exactly the job `property.test.ts` does
+ * for the property catalogue.
+ */
+describe("the catalogue holds together", () => {
+  it("every type names a group that exists", () => {
+    const groups = new Set(LISTING_GROUPS.map((g) => g.key));
+    for (const t of LISTING_TYPES) {
+      expect(groups, `${t.key} -> ${t.group}`).toContain(t.group);
+    }
+  });
+
+  it("every type offers at least one deal type, and all of them exist", () => {
+    const offers = new Set(LISTING_OFFERS.map((o) => o.key));
+    for (const t of LISTING_TYPES) {
+      expect(t.offerTypes.length, t.key).toBeGreaterThan(0);
+      for (const o of t.offerTypes) expect(offers, `${t.key}/${o}`).toContain(o);
+    }
+  });
+
+  it("every type sells in units drawn from the shared vocabulary", () => {
+    // The unit list is append-only and stored verbatim on every document. A
+    // type inventing its own spelling of «طن» is a filter that silently
+    // matches nothing.
+    for (const t of LISTING_TYPES) {
+      expect(t.units.length, t.key).toBeGreaterThan(0);
+      for (const u of t.units) expect(LISTING_UNITS, `${t.key}: ${u}`).toContain(u);
+    }
+  });
+
+  it("type keys are unique", () => {
+    const keys = LISTING_TYPES.map((t) => t.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("a spec key never means two different things", () => {
+    // Two fields sharing a key must be the same question — otherwise one
+    // type's answer lands in another type's field on the detail page.
+    const byKey = new Map<string, string>();
+    const all = [
+      ...LISTING_TYPES.flatMap((t) => t.fields),
+      ...COMMON_FIELDS,
+      ...UNIT_FIELDS,
+      ...MACHINE_FIELDS,
+      ...SUPPLY_FIELDS,
+      ...RENT_FIELDS,
+      ...WANTED_FIELDS,
+    ];
+    for (const f of all) {
+      const seen = byKey.get(f.key);
+      if (seen === undefined) byKey.set(f.key, f.kind);
+      else expect(f.kind, `key '${f.key}' used as two kinds`).toBe(seen);
+    }
+  });
+
+  it("every choice field offers options, and no other kind does", () => {
+    const all = [
+      ...LISTING_TYPES.flatMap((t) => t.fields),
+      ...COMMON_FIELDS, ...UNIT_FIELDS, ...MACHINE_FIELDS,
+      ...SUPPLY_FIELDS, ...RENT_FIELDS, ...WANTED_FIELDS,
+    ];
+    for (const f of all) {
+      if (f.kind === "choice" || f.kind === "multiChoice") {
+        expect(f.options?.length, `${f.key} has no options`).toBeGreaterThan(0);
+      } else {
+        expect(f.options, `${f.key} is ${f.kind} but offers options`)
+          .toBeUndefined();
+      }
+    }
+  });
+});
+
+describe("composition", () => {
+  it("a materials listing is counted in units, an equipment one is not", () => {
+    const cement = fieldsFor(typeSpec("cement")!, "sale").map((f) => f.key);
+    const digger = fieldsFor(typeSpec("excavator")!, "sale").map((f) => f.key);
+
+    expect(cement).toContain("saleUnit");
+    expect(digger).not.toContain("saleUnit");
+    // And the reverse: a bag of cement has no operating hours.
+    expect(digger).toContain("operatingHours");
+    expect(cement).not.toContain("operatingHours");
+  });
+
+  it("a مطلوب post is never asked about supplying anything", () => {
+    const wanted = fieldsFor(typeSpec("excavator")!, "wantedRent").map((f) => f.key);
+    // Asking a request «متوفر الآن؟» is asking about a thing it does not have.
+    expect(wanted).not.toContain("availability");
+    expect(wanted).not.toContain("deliveryScope");
+    expect(wanted).toContain("requestScope");
+  });
+
+  it("only a hire is asked the hire questions", () => {
+    const hire = fieldsFor(typeSpec("excavator")!, "monthlyRent").map((f) => f.key);
+    const sale = fieldsFor(typeSpec("excavator")!, "sale").map((f) => f.key);
+    expect(hire).toContain("withOperator");
+    expect(hire).toContain("minRentalPeriod");
+    expect(sale).not.toContain("withOperator");
+  });
+
+  it("no combination asks more questions than the map can hold", () => {
+    // The reason `kMaxSpecEntries` is sixty and not the property catalogue's
+    // forty. If this ever fails, the rules will refuse the write AFTER the
+    // seller has filled the whole form.
+    let worst = 0;
+    let worstAt = "";
+    for (const t of LISTING_TYPES) {
+      for (const o of t.offerTypes) {
+        const n = fieldsFor(t, o).length;
+        if (n > worst) { worst = n; worstAt = `${t.key}/${o}`; }
+      }
+    }
+    expect(worst, `worst case is ${worstAt}`).toBeLessThanOrEqual(MAX_SPEC_ENTRIES);
+    // And a canary: if the worst case ever drops under forty, the raised
+    // ceiling is no longer earning its keep and this test should say so.
+    expect(worst).toBeGreaterThan(40);
+  });
+
+  it("no field is asked twice in one form", () => {
+    for (const t of LISTING_TYPES) {
+      for (const o of t.offerTypes) {
+        const keys = fieldsFor(t, o).map((f) => f.key);
+        const dupes = keys.filter((k, i) => keys.indexOf(k) !== i);
+        expect(dupes, `${t.key}/${o} repeats ${dupes.join(", ")}`).toEqual([]);
+      }
+    }
+  });
+});
+
+describe("drift against the Dart catalogue", () => {
+  const dart = readFileSync(
+    join(process.cwd(), "../mobile-app/lib/data/marketplace/listing_schema.dart"),
+    "utf8",
+  );
+
+  it("type keys match, exactly and in order", () => {
+    const dartKeys = [...dart.matchAll(/'(\w+)': ListingTypeSpec\(/g)].map(
+      (m) => m[1],
+    );
+    expect(dartKeys.length).toBeGreaterThan(0);
+    expect(LISTING_TYPES.map((t) => t.key)).toEqual(dartKeys);
+  });
+
+  it("every SpecField key in the Dart exists in the mirror", () => {
+    const dartKeys = new Set(
+      [...dart.matchAll(/key: '(\w+)'/g)].map((m) => m[1]),
+    );
+    const tsKeys = new Set<string>();
+    for (const t of LISTING_TYPES) for (const f of t.fields) tsKeys.add(f.key);
+    for (const block of [COMMON_FIELDS, UNIT_FIELDS, MACHINE_FIELDS,
+      SUPPLY_FIELDS, RENT_FIELDS, WANTED_FIELDS]) {
+      for (const f of block) tsKeys.add(f.key);
+    }
+    // The Dart also declares type keys with `key:`, which are not spec fields;
+    // the check runs the other way — nothing in the mirror is invented.
+    for (const k of tsKeys) expect(dartKeys, `mirror invented '${k}'`).toContain(k);
+  });
+
+  it("the enums match, in order", () => {
+    const members = (name: string) => {
+      const i = dart.indexOf(`enum ${name} {`);
+      const body = dart.slice(dart.indexOf("{", i) + 1, dart.indexOf("}", i));
+      return body.split(",").map((m) => m.trim()).filter((m) => /^\w+$/.test(m));
+    };
+    expect(LISTING_GROUPS.map((g) => g.key)).toEqual(members("ListingGroup"));
+    expect(LISTING_OFFERS.map((o) => o.key)).toEqual(members("ListingOfferType"));
+  });
+
+  it("the ceilings match", () => {
+    const intOf = (name: string) =>
+      Number(dart.match(new RegExp(`const int ${name} = (\\d+);`))![1]);
+    expect(MAX_LISTING_IMAGES).toBe(intOf("kMaxListingImages"));
+    expect(MIN_LISTING_IMAGES).toBe(intOf("kMinListingImages"));
+    expect(LISTING_DURATION_DAYS).toBe(intOf("kListingDurationDays"));
+    expect(MAX_SPEC_ENTRIES).toBe(intOf("kMaxSpecEntries"));
+  });
+
+  it("shared blocks were expanded, not left as names", () => {
+    // A spread that failed to resolve would leave a type short of its block
+    // rather than erroring, so this checks one that is composed entirely of
+    // spreads actually carries their fields.
+    const sand = typeSpec("sand")!;
+    expect(sand.fields.map((f) => f.key)).toContain("aggregateKind");
+    expect(sand.fields.length).toBeGreaterThan(3);
+  });
+
+  it("every group's family survived the round trip", () => {
+    // `family` falls through in blocks with a `default:` — the exact shape that
+    // the first generator draft read wrongly.
+    expect(groupInfo("heavyEquipment")?.family).toBe("equipment");
+    expect(groupInfo("shoring")?.family).toBe("equipment");
+    expect(groupInfo("tools")?.family).toBe("tools");
+    expect(groupInfo("spareParts")?.family).toBe("spareParts");
+    expect(groupInfo("binders")?.family).toBe("materials");
+    for (const g of LISTING_GROUPS) expect(g.family, g.key).toBeTruthy();
+  });
+
+  it("every offer's price unit survived the fall-through switch", () => {
+    expect(offerInfo("dailyRent")?.priceUnitLabel).toBe("ريال / يوم");
+    expect(offerInfo("monthlyRent")?.priceUnitLabel).toBe("ريال / شهر");
+    // The `default:` arm.
+    expect(offerInfo("sale")?.priceUnitLabel).toBe("ريال");
+    for (const o of LISTING_OFFERS) expect(o.priceUnitLabel, o.key).toBeTruthy();
+  });
+});

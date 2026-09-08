@@ -76,6 +76,36 @@ export function splitArgs(body) {
   return parts;
 }
 
+/**
+ * Removes `//` line comments, leaving string literals alone.
+ *
+ * Needed because the marketplace catalogue explains itself *inside* its field
+ * lists — why a key is named `quantity` and not `availableQuantity`, why a
+ * block is asked of one family and not another — and those comments are the
+ * reason the file is reviewable. The property catalogue happens to keep its
+ * comments above each list, so its generator never met one.
+ *
+ * String-aware for a sharper reason than tidiness: an apostrophe inside a
+ * comment would otherwise flip `splitArgs`'s in-string state and swallow every
+ * comma to the end of the list. Stripping first removes the hazard entirely.
+ */
+export function stripLineComments(text) {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "'" && text[i - 1] !== '\\') inString = !inString;
+    if (!inString && ch === '/' && text[i + 1] === '/') {
+      const nl = text.indexOf('\n', i);
+      if (nl < 0) break;
+      i = nl - 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 /** A Dart named-argument body -> `{name: rawValueText}`. */
 export function parseArgs(body) {
   const args = {};
@@ -108,20 +138,41 @@ export const strList = (v) => {
 };
 
 /**
+ * Every `const List<String> name = <String>[...]`, by name.
+ *
+ * So a `SpecField` may say `options: kListingUnits` rather than repeating
+ * seventeen units — which matters here because that list is append-only and
+ * duplicating it would guarantee the copies diverge.
+ */
+export function collectNamedStringLists(src) {
+  const lists = {};
+  const re = /const List<String> (\w+) = <String>\[/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    lists[m[1]] = strList(`[${balanced(src, re.lastIndex - 1, '[', ']')}]`);
+  }
+  return lists;
+}
+
+/**
  * One `SpecField(...)` argument body -> the JSON shape both sites use.
  *
  * Optional keys are omitted rather than emitted as `undefined`, because the
  * result is `JSON.stringify`d into the generated file and an explicit
  * `"unit": undefined` is both noise and invalid.
  */
-export function parseSpecField(body) {
+export function parseSpecField(body, namedStringLists = {}) {
   const a = parseArgs(body);
   const field = {
     key: str(a.key),
     label: str(a.label),
     kind: a.kind.replace('SpecKind.', ''),
   };
-  const options = strList(a.options);
+  // `options:` is either a literal or the name of a shared list.
+  const options = a.options !== undefined && /^[A-Za-z_]\w*$/.test(a.options)
+      ? (namedStringLists[a.options] ??
+          (() => { throw new Error(`unknown option list ${a.options}`); })())
+      : strList(a.options);
   if (options.length) field.options = options;
   if (a.unit !== undefined) field.unit = str(a.unit);
   if (a.min !== undefined) field.min = num(a.min);
@@ -137,12 +188,13 @@ export function parseSpecField(body) {
  * resolving them here is what lets a type list say `_rooms` instead of
  * repeating the definition.
  */
-export function collectNamedFields(src) {
+export function collectNamedFields(src, namedStringLists = {}) {
   const named = {};
   const re = /const SpecField (_\w+) = SpecField\(/g;
   let m;
   while ((m = re.exec(src)) !== null) {
-    named[m[1]] = parseSpecField(balanced(src, re.lastIndex - 1));
+    named[m[1]] =
+        parseSpecField(balanced(src, re.lastIndex - 1), namedStringLists);
   }
   return named;
 }
@@ -154,16 +206,33 @@ export function collectNamedFields(src) {
  * Anything else throws: a catalogue that grew a construct this does not
  * understand must stop the build, not silently drop a question.
  */
-export function makeFieldListParser(namedFields) {
+export function makeFieldListParser(
+    namedFields, namedLists = {}, namedStringLists = {}) {
   return function parseFieldList(listBody) {
     const fields = [];
-    for (const entry of splitArgs(listBody)) {
+    for (const entry of splitArgs(stripLineComments(listBody))) {
       if (!entry) continue;
-      if (entry.startsWith('_')) {
+
+      // `..._bagGoodsFields` — a shared block spliced into a type's own
+      // questions. The property catalogue never does this: a type there either
+      // names one whole list or writes every field inline. The marketplace
+      // catalogue leans on it heavily, because a type there is usually "these
+      // four questions, plus the block every bagged product answers", and
+      // writing that out per type is the duplication the file exists to avoid.
+      //
+      // `namedLists` is filled progressively by `collectNamedFieldLists`, and
+      // Dart requires a const to be declared before it is referenced, so by
+      // the time a spread is resolved its target is already in there.
+      if (entry.startsWith('...')) {
+        const name = entry.slice(3).trim();
+        if (!namedLists[name]) throw new Error(`unknown field list ${name}`);
+        fields.push(...namedLists[name]);
+      } else if (entry.startsWith('_')) {
         if (!namedFields[entry]) throw new Error(`unknown field const ${entry}`);
         fields.push(namedFields[entry]);
       } else if (entry.startsWith('SpecField(')) {
-        fields.push(parseSpecField(entry.slice('SpecField('.length, -1)));
+        fields.push(parseSpecField(
+            entry.slice('SpecField('.length, -1), namedStringLists));
       } else {
         throw new Error(`unrecognised field entry: ${entry.slice(0, 60)}`);
       }
@@ -178,14 +247,16 @@ export function makeFieldListParser(namedFields) {
  * The shared family lists — `_villaFields`, `_landFields` — that several types
  * point at.
  */
-export function collectNamedFieldLists(src, parseFieldList) {
-  const lists = {};
+export function collectNamedFieldLists(src, parseFieldList, into = {}) {
   const re = /const List<SpecField> (\w+) = <SpecField>\[/g;
   let m;
   while ((m = re.exec(src)) !== null) {
-    lists[m[1]] = parseFieldList(balanced(src, re.lastIndex - 1, '[', ']'));
+    // Assigned into `into` as we go, not at the end, so a list declared later
+    // may spread one declared earlier — which is what `_masonryFields` inside
+    // a type's inline list relies on.
+    into[m[1]] = parseFieldList(balanced(src, re.lastIndex - 1, '[', ']'));
   }
-  return lists;
+  return into;
 }
 
 /**
