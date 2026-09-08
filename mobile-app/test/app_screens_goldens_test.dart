@@ -1,0 +1,111 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/ui/pages/privacy_policy_page.dart';
+import 'package:real_state/ui/pages/terms_page.dart';
+import 'package:real_state/ui/pages/cost_estimator_page.dart';
+import 'package:real_state/ui/pages/customer_login_page.dart';
+import 'package:real_state/ui/pages/constructor_login_page.dart';
+import 'package:real_state/ui/pages/notification_settings_page.dart';
+import 'package:real_state/ui/pages/bid_defaults_page.dart';
+import 'package:real_state/ui/pages/verification_page.dart';
+
+/// The app's own screens, rendered to PNG for SAIP's دليل الاستخدام والواجهات.
+///
+/// Work 1 of the filing is the **Flutter app**, and SAIP asks for *"لقطات شاشة
+/// واضحة لجميع واجهات التطبيق"*. The manual it was going to be sent with was
+/// nineteen screens of the *website* and two of the app — which documents a
+/// different work from the one being registered, and is a rejection waiting to
+/// happen. This file is the app half.
+///
+/// Only screens that build without a network, a session or a Firebase handle
+/// are here. The rest need a signed-in account and live data; photographing
+/// those means driving a simulator, which is task 32 and a different job.
+/// A screen that renders an error state is not a screen worth filing.
+///
+///   flutter test test/app_screens_goldens_test.dart --update-goldens
+Future<void> _loadArabicFont() async {
+  final ByteData data = ByteData.sublistView(
+      File('assets/fonts/font.ttf').readAsBytesSync().buffer.asUint8List());
+  for (final String family in <String>['font', 'Roboto']) {
+    final FontLoader loader = FontLoader(family)..addFont(Future<ByteData>.value(data));
+    await loader.load();
+  }
+}
+
+Future<void> _pump(WidgetTester tester, Widget child, {double height = 2000}) async {
+  await _loadArabicFont();
+  tester.view.physicalSize = Size(400 * 3, height);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        locale: const Locale('ar'),
+        debugShowCheckedModeBanner: false,
+        home: Directionality(textDirection: TextDirection.rtl, child: child),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _shot(WidgetTester t, Widget page, String name,
+    {double height = 2000}) async {
+  await _pump(t, page, height: height);
+  await expectLater(
+    find.byWidget(page),
+    matchesGoldenFile('goldens/$name.png'),
+  );
+}
+
+void main() {
+  testWidgets('customer login', (WidgetTester t) async {
+    // The only screen here that needs a bloc above it: it listens to AuthCubit
+    // to move on once the code is accepted. The cubit builds without Firebase
+    // as long as nothing asks it to *do* anything, and rendering never does.
+    await _shot(
+      t,
+      BlocProvider<AuthCubit>(
+        create: (_) => AuthCubit(),
+        child: const CustomerLoginPage(),
+      ),
+      'app-login-customer',
+      height: 1800,
+    );
+  });
+
+  testWidgets('contractor login', (WidgetTester t) async {
+    await _shot(t, const ConstructorLoginPage(), 'app-login-contractor', height: 1800);
+  });
+
+  testWidgets('cost estimator', (WidgetTester t) async {
+    await _shot(t, const CostEstimatorPage(), 'app-cost-estimator', height: 2600);
+  });
+
+  testWidgets('identity verification', (WidgetTester t) async {
+    await _shot(t, const VerificationPage(), 'app-verification', height: 2400);
+  });
+
+  testWidgets('notification settings', (WidgetTester t) async {
+    await _shot(t, const NotificationSettingsPage(), 'app-notification-settings');
+  });
+
+  testWidgets('bid defaults', (WidgetTester t) async {
+    await _shot(t, const BidDefaultsPage(), 'app-bid-defaults');
+  });
+
+  testWidgets('privacy policy', (WidgetTester t) async {
+    await _shot(t, const PrivacyPolicyPage(), 'app-privacy', height: 4200);
+  });
+
+  testWidgets('terms', (WidgetTester t) async {
+    await _shot(t, const TermsPage(), 'app-terms', height: 4200);
+  });
+}

@@ -107,7 +107,19 @@ for (const [id, path, title, caption] of SCREENS) {
     // Let fonts and any above-the-fold imagery settle.
     await page.waitForTimeout(1200);
     const file = join(SHOTS, `${id}.jpg`);
-    await page.screenshot({ path: file, fullPage: true, type: "jpeg", quality: 72 });
+    // Capped, not `fullPage`. The terms page is 17,895 pixels tall; placed on
+    // an A4 page at that aspect ratio every line of it is a grey smudge, and
+    // the web manual came to 10 MB — past what a filing portal accepts. A
+    // manual has to show what the interface looks like, which the first screen
+    // and a half does; it is not an archive of the whole scroll. Capping is
+    // both the smaller file and the more legible document.
+    const full = await page.evaluate(
+      () => document.documentElement.scrollHeight);
+    const height = Math.min(full, 5000);
+    await page.screenshot({
+      path: file, type: "jpeg", quality: 62,
+      clip: { x: 0, y: 0, width: 1280, height },
+    });
     captured.push({ id, title, caption, path, file: `screens/${id}.jpg` });
     console.log(`  ${id}`);
   } catch (e) {
@@ -116,30 +128,45 @@ for (const [id, path, title, caption] of SCREENS) {
   await page.close();
 }
 
-// The app's own screens, rendered from its widgets by
-// `mobile-app/test/complaints_goldens_test.dart`. SAIP asks for "جميع واجهات
-// التطبيق", and a manual built only from the website would be documenting a
-// different work from the one being registered.
+// The app's own screens, rendered from its widgets by the golden tests in
+// `mobile-app/test/`. This is not a supplement to the website screens — it is
+// the manual for a different work. Work 1 of the filing is the Flutter app,
+// and a manual showing the website documents something else.
 const GOLDENS = join(ROOT, "mobile-app/test/goldens");
+const appScreens = [];
 for (const [file, title, caption] of [
-  ["app-complaints-form.png", "التطبيق — تقديم شكوى",
-   "شاشة تقديم الشكوى داخل التطبيق، وتتضمن النموذج وإجراءات المعالجة المعلنة ومددها."],
-  ["app-complaints-policy.png", "التطبيق — سياسة معالجة الشكاوى",
-   "الوثيقة المنظمة لاستقبال الشكاوى ومعالجتها، معروضة داخل التطبيق."],
+  ["app-login-customer.png", "تسجيل دخول العميل",
+   "الدخول برقم الجوال، ويصل رمز التحقق عبر واتساب أو رسالة نصية."],
+  ["app-login-contractor.png", "تسجيل دخول المقاول",
+   "دخول مقدمي الخدمات، ويعرض شروط الاستخدام قبل إنشاء الحساب."],
+  ["app-verification.png", "توثيق الهوية",
+   "رفع وثائق المنشأة والسجل التجاري لتوثيق الحساب، وتُراجع من فريق المنصة."],
+  ["app-cost-estimator.png", "حاسبة تكلفة البناء",
+   "تقدير استرشادي لتكلفة البناء حسب المساحة وعدد الأدوار ومستوى التشطيب والمدينة."],
+  ["app-complaints-form.png", "تقديم شكوى",
+   "نموذج تقديم الشكوى، ويعرض إجراءات المعالجة المعلنة ومددها النظامية."],
+  ["app-complaints-policy.png", "سياسة معالجة الشكاوى",
+   "الوثيقة المنظمة لاستقبال الشكاوى ومعالجتها والتظلم منها، معروضة داخل التطبيق."],
+  ["app-notification-settings.png", "إعدادات الإشعارات",
+   "تحكّم المستخدم في الإشعارات التي تصله من المنصة."],
+  ["app-bid-defaults.png", "إعدادات عروض الأسعار",
+   "القيم الافتراضية التي يستخدمها المقاول عند تقديم عروضه."],
+  ["app-privacy.png", "سياسة الخصوصية",
+   "سياسة الخصوصية كما تُعرض داخل التطبيق."],
+  ["app-terms.png", "الشروط والأحكام",
+   "شروط استخدام المنصة كما تُعرض داخل التطبيق."],
 ]) {
   const src = join(GOLDENS, file);
-  if (!existsSync(src)) continue;
+  if (!existsSync(src)) { console.log(`  missing ${file}`); continue; }
   copyFileSync(src, join(SHOTS, file));
-  captured.push({ id: file, title, caption, path: " (تطبيق الجوال)",
-                  file: `screens/${file}` });
+  appScreens.push({ id: file, title, caption, path: "", file: `screens/${file}` });
   console.log(`  ${file}`);
 }
 
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" })
   .format(new Date());
 
-const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<style>
+const STYLE = `
   @page { size: A4; margin: 14mm 12mm; }
   body { font: 11px/1.8 -apple-system, "Segoe UI", Tahoma, sans-serif; color:#111; }
   .cover { page-break-after: always; padding-top: 45mm; text-align:center; }
@@ -155,20 +182,12 @@ const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-
                   margin:0 0 6px; }
   .screen p.cap { margin:0 0 8px; color:#333; }
   .screen img { width:100%; border:1px solid #ddd; }
-</style></head><body>
+  .screen.app img { width:62%; display:block; margin:0 auto; }
+`;
 
-<div class="cover">
-  <h1>دليل الاستخدام والواجهات</h1>
-  <p class="sub">منصة مقاولون — الموقع والتطبيق</p>
-  <div class="meta">
-    عدد الواجهات: ${captured.length}<br>
-    المصدر: ${SITE}<br>
-    تاريخ الإصدار: ${today}
-  </div>
-</div>
-
-<div class="intro">
-  <h2>طريقة عمل المنصة</h2>
+/** How the platform works — the same prose in both manuals, since both
+ *  describe the same service seen through a different client. */
+const HOW_IT_WORKS = `
   <p>منصة «مقاولون» منصة إلكترونية سعودية تجمع بين نشاطين: الإعلانات العقارية،
   وربط أصحاب المشاريع بمقاولي ومقدمي خدمات البناء.</p>
   <p>في القسم العقاري ينشر المعلن إعلانه بعد إدخال رقم ترخيص الإعلان وتاريخ
@@ -178,33 +197,65 @@ const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-
   <p>في قسم المقاولات ينشر صاحب المشروع طلبه فتصله عروض أسعار من المقاولين في
   مدينته، ويستعرض ملفاتهم وتقييماتهم وأعمالهم السابقة، ويتواصل معهم مباشرة عبر
   المحادثات داخل المنصة.</p>
-  <p>ولكل مستخدم — سواء كان مسجلاً أو غير مسجل — تقديم شكوى عبر صفحة الشكاوى،
-  فيصدر لها رقم قيد وتاريخ قيد فوراً، وتُعالج وفق إجراءات ومدد معلنة، ويمكن
-  متابعتها والاطلاع على الإجراءات المتخذة بشأنها ومدة معالجتها.</p>
-  <p>يعمل الموقع على متصفحات سطح المكتب والجوال، ويقابله تطبيق للأجهزة الذكية
-  على نظامي أندرويد و iOS مقدَّم كمصنف مستقل.</p>
-</div>
+  <p>ولكل مستخدم — سواء كان مسجلاً أو غير مسجل — تقديم شكوى، فيصدر لها رقم قيد
+  وتاريخ قيد فوراً، وتُعالج وفق إجراءات ومدد معلنة، ويمكن متابعتها والاطلاع على
+  الإجراءات المتخذة بشأنها ومدة معالجتها.</p>
+`;
 
-${captured.map((s) => `<div class="screen">
+async function buildManual({ file, title, sub, meta, note, screens, appShots }) {
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<style>${STYLE}</style></head><body>
+<div class="cover">
+  <h1>دليل الاستخدام والواجهات</h1>
+  <p class="sub">${sub}</p>
+  <div class="meta">عدد الواجهات: ${screens.length}<br>${meta}<br>تاريخ الإصدار: ${today}</div>
+</div>
+<div class="intro">
+  <h2>طريقة عمل المنصة</h2>
+  ${HOW_IT_WORKS}
+  <p>${note}</p>
+</div>
+${screens.map((s) => `<div class="screen${appShots ? " app" : ""}">
   <h2>${s.title}</h2>
-  <p class="path">${SITE}${s.path}</p>
+  ${s.path ? `<p class="path">${SITE}${s.path}</p>` : ""}
   <p class="cap">${s.caption}</p>
   <img src="${s.file}">
 </div>`).join("\n")}
 </body></html>`;
 
-const htmlPath = join(OUT, "manual.html");
-writeFileSync(htmlPath, html);
+  const htmlPath = join(OUT, `${file}.html`);
+  writeFileSync(htmlPath, html);
+  const page = await ctx.newPage();
+  await page.goto(`file://${htmlPath}`, { waitUntil: "load" });
+  await page.pdf({
+    path: join(OUT, `${file}.pdf`), format: "A4", printBackground: true,
+    margin: { top: "14mm", bottom: "14mm", left: "12mm", right: "12mm" },
+  });
+  await page.close();
+  console.log(`  ${screens.length} screens -> saip/${file}.pdf`);
+}
 
-const page = await ctx.newPage();
-await page.goto(`file://${htmlPath}`, { waitUntil: "load" });
-await page.pdf({
-  path: join(OUT, "manual.pdf"),
-  format: "A4",
-  printBackground: true,
-  margin: { top: "14mm", bottom: "14mm", left: "12mm", right: "12mm" },
+// Two manuals, because the filing is two works. Sending the website's manual
+// with the app's application describes a different program from the one being
+// registered, which is the kind of mismatch SAIP refuses over.
+await buildManual({
+  file: "manual-app",
+  sub: "تطبيق مقاولون للأجهزة الذكية — أندرويد و iOS",
+  meta: "المصنف: تطبيق الجوال (Flutter / Dart)",
+  note: "يوثّق هذا الدليل واجهات <strong>تطبيق الجوال</strong>، وهو المصنف المقدَّم في هذا الطلب. واجهات الموقع الإلكتروني مقدَّمة في طلب مستقل بوصفها مصنفاً منفصلاً.",
+  screens: appScreens,
+  appShots: true,
 });
-await page.close();
+
+await buildManual({
+  file: "manual-web",
+  sub: "موقع مقاولون الإلكتروني",
+  meta: `المصدر: ${SITE}`,
+  note: "يوثّق هذا الدليل واجهات <strong>الموقع الإلكتروني</strong> وخدماته الخلفية، وهو المصنف المقدَّم في هذا الطلب. واجهات تطبيق الجوال مقدَّمة في طلب مستقل بوصفها مصنفاً منفصلاً.",
+  screens: captured,
+  appShots: false,
+});
+
 await browser.close();
 
-console.log(`\n${captured.length} screens -> saip/manual.pdf`);
+console.log(`\ndone — two manuals, one per work`);
