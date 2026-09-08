@@ -22,7 +22,9 @@ import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/bid_defaults_page.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/ui/pages/ideabooks_page.dart';
-import 'package:real_state/ui/pages/my_goods_page.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/ui/pages/listing_form_page.dart';
+import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
@@ -422,23 +424,16 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
         if (!isGuestUser)
           ProfileTile(
-            title: 'منتجاتي',
-            value: 'أدر منتجاتك وضع علامة مباع',
+            title: 'عروضي',
+            value: 'أدر عروضك في السوق وتابع مراجعتها',
             icon: Icons.inventory_2_outlined,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => BlocProvider<UsersCubit>.value(
-                  value: usersCubit,
-                  child: const MyGoodsPage(),
-                ),
-              ),
-            ),
+            onTap: _openMyListings,
           ),
         ProfileTile(
-          title: 'إضافه سلعة للبيع',
-          value: 'أضف سلعة أو معدات للتأجير',
+          title: 'أضف عرضاً للسوق',
+          value: 'مواد بناء، معدات، عدد أو قطع غيار — بيعاً أو تأجيراً',
           icon: Icons.sell,
-          onTap: _openAddGood,
+          onTap: _openAddListing,
         ),
       ],
     );
@@ -858,19 +853,51 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Future<void> _openAddGood() async {
+  /// «عروضي» — every status, including the refused ones with their reason.
+  void _openMyListings() {
     final UserModel? user = _user;
     if (user == null || isGuestUser) {
       _requireSignIn();
       return;
     }
-
-    final bool added = await showAddGoodSheet(
-      context,
-      cubit: usersCubit,
-      user: user,
+    final ListingsCubit listings = context.read<ListingsCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<ListingsCubit>.value(value: listings),
+            BlocProvider<UsersCubit>.value(value: usersCubit),
+          ],
+          child: MyListingsPage(user: user),
+        ),
+      ),
     );
-    if (!mounted || !added) return;
+  }
+
+  /// The publish stepper.
+  ///
+  /// A pushed route, not a bottom sheet. The sheet it replaces asked three
+  /// questions and hardcoded the description; this asks the catalogue's, and a
+  /// five-step form does not belong in something a stray swipe dismisses.
+  Future<void> _openAddListing() async {
+    final UserModel? user = _user;
+    if (user == null || isGuestUser) {
+      _requireSignIn();
+      return;
+    }
+    final ListingsCubit listings = context.read<ListingsCubit>();
+    final bool? added = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<ListingsCubit>.value(value: listings),
+            BlocProvider<UsersCubit>.value(value: usersCubit),
+          ],
+          child: ListingFormPage(user: user),
+        ),
+      ),
+    );
+    if (!mounted || added != true) return;
 
     // The commission pledge is part of publishing something for sale.
     await maybeShowCommissionPledge(context, user: user, force: true);

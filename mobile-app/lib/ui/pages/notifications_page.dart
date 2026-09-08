@@ -6,10 +6,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/good_model.dart';
+import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -23,7 +24,7 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
-import 'package:real_state/ui/pages/full_good_page.dart';
+import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
 import 'package:real_state/ui/widgets/notifications/notification_tile.dart';
@@ -161,6 +162,25 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   }
 
+  /// One document read, then the marketplace detail page wrapped in the cubits
+  /// it needs.
+  ///
+  /// Both cubits are read BEFORE the await, not after: this widget can be
+  /// disposed while the document is in flight, and reading an inherited widget
+  /// off a dead context is what `use_build_context_synchronously` points at.
+  /// Holding the instances is safe — they are app-wide and outlive this screen.
+  Future<Widget?> _openListing({String? byId, String? byLegacySlug}) async {
+    final ListingsCubit listingsCubit = context.read<ListingsCubit>();
+    final Listing? listing = byLegacySlug != null
+        ? await listingsCubit.loadByLegacySlug(byLegacySlug)
+        : await listingsCubit.loadById(byId ?? '');
+    if (listing == null) return null;
+    return BlocProvider<ListingsCubit>.value(
+      value: listingsCubit,
+      child: ListingPage(listing: listing),
+    );
+  }
+
   /// One document read, only on tap. `null` when the target was deleted or the
   /// stored `targetType` is not one this build understands.
   Future<Widget?> resolveTarget(NotificationModel notification) async {
@@ -170,9 +190,23 @@ class _NotificationsPageState extends State<NotificationsPage> {
             .loadTargetWorker(notification.targetId ?? '');
         return worker == null ? null : EachWorkerPage(worker: worker);
       case NotificationTarget.good:
-        final GoodModel? good =
-            await notificationsCubit.loadTargetGood(notification.targetId);
-        return good == null ? null : FullGoodPage(good: good);
+        // Every notification written before the marketplace rebuild carries
+        // the composed `{ownerPhone}/{date}` id of a document under the
+        // seller's account. Those documents were copied into `listings`, which
+        // kept the old identity as `legacySlug` — so an old tap resolves
+        // through that rather than reading a collection that is being retired.
+        // The inbox is not rewritten: a stale row that finds nothing says so,
+        // which is the honest outcome for a listing since deleted.
+        final NotificationTargetPath? path =
+            NotificationTarget.split(notification.targetId);
+        if (path == null) return null;
+        return _openListing(
+          byLegacySlug: '${path.ownerPhone}__${path.date}',
+        );
+      case NotificationTarget.listing:
+        // Top-level collection: the id alone is the whole path, exactly like
+        // the sponsored and property branches below.
+        return _openListing(byId: notification.targetId ?? '');
       case NotificationTarget.request:
         final AskedService? request =
             await notificationsCubit.loadTargetRequest(notification.targetId);

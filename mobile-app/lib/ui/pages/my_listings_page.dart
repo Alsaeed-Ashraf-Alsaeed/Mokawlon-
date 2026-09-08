@@ -1,0 +1,378 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/models/company_model.dart';
+import '../../data/marketplace/listing_schema.dart';
+import '../../data/models/listing_model.dart';
+import '../../logic/listings_cubit/listings_cubit.dart';
+import '../../logic/listings_cubit/listings_states.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/home/home_dialogs.dart';
+import '../widgets/list_footer.dart';
+import '../widgets/marketplace/listing_card.dart';
+import 'listing_form_page.dart';
+import 'listing_page.dart';
+
+/// «عروضي»: the signed-in seller's listings in every status — including the
+/// refused ones, because this is the only place the refusal reason is shown,
+/// and a refusal the seller cannot find reads as the app having eaten their
+/// post.
+class MyListingsPage extends StatefulWidget {
+  const MyListingsPage({super.key, required this.user});
+
+  final UserModel user;
+
+  @override
+  State<MyListingsPage> createState() => _MyListingsPageState();
+}
+
+class _MyListingsPageState extends State<MyListingsPage> {
+  final ScrollController _scroll = ScrollController();
+
+  /// Ids with a write in flight — one spinner per row, so a slow «إيقاف
+  /// مؤقت» on one listing does not lock the whole page.
+  final Set<String> _busyIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final ListingsCubit cubit = context.read<ListingsCubit>();
+    cubit.loadMine();
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Named, so `dispose` can remove it. An anonymous listener cannot be
+  /// removed, and this one fires a billed page fetch.
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    if (_scroll.position.pixels >
+        _scroll.position.maxScrollExtent - 300.h) {
+      context.read<ListingsCubit>().loadMine(more: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'عروضي'),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'addMyListing',
+        backgroundColor: AppTheme.accent,
+        onPressed: () => _openComposer(),
+        icon: Icon(Icons.add_box_outlined, size: 20.r, color: Colors.white),
+        label: Text(
+          'إضافة عرض',
+          style: TextStyle(
+            fontSize: 13.r,
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: BlocConsumer<ListingsCubit, ListingsStates>(
+        // Only the two that concern this screen. `ListingsActionSuccessState`
+        // is a transition, not a list, so it is listened to rather than built
+        // from — building on it would clear the list under the reader.
+        listenWhen: (ListingsStates p, ListingsStates c) =>
+            c is ListingsActionSuccessState || c is ListingsActionFailureState,
+        listener: (BuildContext context, ListingsStates state) {
+          if (state is ListingsActionSuccessState) {
+            showDoneToast(state.message, context);
+          } else if (state is ListingsActionFailureState) {
+            showAlertToast(_failureText(state), context);
+          }
+        },
+        buildWhen: (ListingsStates previous, ListingsStates current) =>
+            current is MyListingsState,
+        builder: (BuildContext context, ListingsStates state) {
+          final ListingsCubit cubit = context.read<ListingsCubit>();
+          final MyListingsState? mine =
+              state is MyListingsState ? state : null;
+          return RefreshIndicator(
+            onRefresh: () => cubit.loadMine(reset: true),
+            child: mine == null || (mine.loading && mine.isEmpty)
+                ? ListView(children: <Widget>[
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: 80.h),
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
+                  ])
+                : mine.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: <Widget>[
+                          ListingsEmptyState(
+                            message: mine.error != null
+                                ? 'تعذر تحميل عروضك، تحقق من الاتصال'
+                                : 'لم تنشر أي عرض بعد.\n'
+                                    'أضف عرضك وسيظهر في السوق بعد مراجعته '
+                                    'واعتماده',
+                          ),
+                        ],
+                      )
+                    // `.builder`, not `children:` — the latter constructs every
+                    // loaded tile, each holding a `RemoteImage`, on every
+                    // rebuild.
+                    : ListView.builder(
+                        controller: _scroll,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.only(top: 12.h, bottom: 90.h),
+                        itemCount: mine.listings.length + 1,
+                        itemBuilder: (BuildContext ctx, int index) {
+                          if (index == mine.listings.length) {
+                            return ListEndFooter(
+                              loading: mine.loadingMore,
+                              completed: mine.completed,
+                              error: mine.error,
+                              endLabel: 'لا توجد عروض أخرى',
+                              onLoadMore: () => cubit.loadMine(more: true),
+                              onRetry: () => cubit.loadMine(more: true),
+                            );
+                          }
+                          final Listing listing = mine.listings[index];
+                          return ListingListTile(
+                            listing: listing,
+                            onTap: () => openListingPage(context, listing),
+                            trailing: _tileFooter(listing),
+                          );
+                        },
+                      ),
+          );
+        },
+      ),
+    );
+  }
+
+  static String _failureText(ListingsActionFailureState state) {
+    switch (state.error) {
+      case 'too-many-pending':
+        return 'لديك ${ListingsCubit.maxPendingPerUser} عروض قيد المراجعة — '
+            'انتظر اعتمادها قبل إضافة المزيد';
+      case 'permission-denied':
+        return 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة';
+      case 'unavailable':
+        return 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
+      default:
+        return 'تعذر تنفيذ العملية، حاول مرة أخرى';
+    }
+  }
+
+  Widget _tileFooter(Listing listing) {
+    final bool busy = _busyIds.contains(listing.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // The refusal, in red, above the actions — the reason is the only
+        // thing that tells the seller what to change before trying again.
+        if (listing.status == ListingStatus.rejected &&
+            listing.reviewNote.trim().isNotEmpty)
+          Container(
+            margin: EdgeInsets.only(bottom: 8.h),
+            padding: EdgeInsets.all(10.r),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFDEDED),
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: const Color(0xFFF5C6C4)),
+            ),
+            child: Text(
+              'سبب الرفض: ${listing.reviewNote}',
+              style: TextStyle(
+                fontSize: 11.5.r,
+                height: 1.6,
+                color: const Color(0xFF7A1F1A),
+              ),
+            ),
+          ),
+        // A listing whose run has ended is still approved and still in this
+        // list, but is on no board. Without this the seller sees «منشور» and
+        // cannot find it anywhere.
+        if (listing.status == ListingStatus.approved &&
+            listing.isActive &&
+            listing.dealStatus != ListingDealStatus.sold &&
+            !listing.isLive)
+          Container(
+            margin: EdgeInsets.only(bottom: 8.h),
+            padding: EdgeInsets.all(10.r),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E6),
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: const Color(0xFFE8C86A)),
+            ),
+            child: Text(
+              'انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله '
+              'وأعد إرساله ليعمل $kListingDurationDays يوماً أخرى.',
+              style: TextStyle(
+                fontSize: 11.5.r,
+                height: 1.6,
+                color: const Color(0xFF7A5A05),
+              ),
+            ),
+          ),
+        Row(
+          children: <Widget>[
+            ListingStatusPill(listing: listing),
+            SizedBox(width: 6.w),
+            Icon(Icons.visibility_outlined,
+                size: 13.r, color: AppTheme.textFaint),
+            SizedBox(width: 2.w),
+            Text(
+              '${listing.views}',
+              style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+            ),
+            const Spacer(),
+            if (busy)
+              SizedBox(
+                width: 16.r,
+                height: 16.r,
+                child: const CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              PopupMenuButton<String>(
+                tooltip: 'إجراءات',
+                icon: Icon(Icons.more_horiz,
+                    size: 20.r, color: AppTheme.textSecondary),
+                onSelected: (String action) => _handle(listing, action),
+                itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                  PopupMenuItem<String>(
+                    value: 'edit',
+                    child: Text(
+                      listing.status == ListingStatus.rejected
+                          ? 'تعديل وإعادة الإرسال'
+                          : 'تعديل (يعيد المراجعة)',
+                      style: TextStyle(fontSize: 12.5.r),
+                    ),
+                  ),
+                  if (listing.status == ListingStatus.approved)
+                    PopupMenuItem<String>(
+                      value: 'toggleActive',
+                      child: Text(
+                        listing.isActive ? 'إيقاف مؤقت' : 'إعادة التشغيل',
+                        style: TextStyle(fontSize: 12.5.r),
+                      ),
+                    ),
+                  if (listing.status == ListingStatus.approved)
+                    PopupMenuItem<String>(
+                      value: 'deal',
+                      child: Text('تحديث حالة الصفقة',
+                          style: TextStyle(fontSize: 12.5.r)),
+                    ),
+                  PopupMenuItem<String>(
+                    value: 'delete',
+                    child: Text(
+                      'حذف',
+                      style: TextStyle(
+                          fontSize: 12.5.r, color: const Color(0xFFB3261E)),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _handle(Listing listing, String action) async {
+    final ListingsCubit cubit = context.read<ListingsCubit>();
+    switch (action) {
+      case 'edit':
+        _openComposer(existing: listing);
+        return;
+      case 'toggleActive':
+        setState(() => _busyIds.add(listing.id));
+        await cubit.setAvailability(listing, isActive: !listing.isActive);
+        if (!mounted) return;
+        setState(() => _busyIds.remove(listing.id));
+        return;
+      case 'deal':
+        final ListingDealStatus? next =
+            await showModalBottomSheet<ListingDealStatus>(
+          context: context,
+          backgroundColor: AppTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+          ),
+          builder: (BuildContext ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(height: 12.h),
+                Text('حالة الصفقة',
+                    style:
+                        TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold)),
+                SizedBox(height: 6.h),
+                for (final ListingDealStatus status
+                    in ListingDealStatus.values)
+                  ListTile(
+                    title: Text(
+                      status.label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.r,
+                        fontWeight: listing.dealStatus == status
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                        color: listing.dealStatus == status
+                            ? AppTheme.accent
+                            : AppTheme.textPrimary,
+                      ),
+                    ),
+                    onTap: () => Navigator.of(ctx).pop(status),
+                  ),
+                SizedBox(height: 8.h),
+              ],
+            ),
+          ),
+        );
+        if (next == null || next == listing.dealStatus || !mounted) return;
+        setState(() => _busyIds.add(listing.id));
+        await cubit.setAvailability(listing, dealStatus: next);
+        if (!mounted) return;
+        setState(() => _busyIds.remove(listing.id));
+        return;
+      case 'delete':
+        final bool confirmed = await showConfirmDialog(
+          context,
+          title: 'حذف العرض',
+          message: 'سيتم حذف العرض نهائياً ولا يمكن التراجع.',
+          confirmText: 'حذف نهائي',
+        );
+        if (!confirmed || !mounted) return;
+        setState(() => _busyIds.add(listing.id));
+        await cubit.deleteListing(listing);
+        if (!mounted) return;
+        setState(() => _busyIds.remove(listing.id));
+        return;
+    }
+  }
+
+  void _openComposer({Listing? existing}) {
+    final ListingsCubit listings = context.read<ListingsCubit>();
+    final UsersCubit users = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<ListingsCubit>.value(value: listings),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: ListingFormPage(user: widget.user, existing: existing),
+        ),
+      ),
+    );
+  }
+}

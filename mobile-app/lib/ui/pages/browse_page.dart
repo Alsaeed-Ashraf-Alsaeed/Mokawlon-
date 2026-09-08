@@ -9,7 +9,7 @@ import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
-import 'package:real_state/ui/pages/goodes_page.dart';
+import 'package:real_state/ui/pages/marketplace_page.dart';
 import 'package:real_state/ui/pages/idea_gallery_page.dart';
 import 'package:real_state/ui/pages/workers_by_rating_page.dart';
 import 'package:real_state/ui/pages/workers_page.dart';
@@ -146,9 +146,9 @@ class _BrowsePageState extends State<BrowsePage> {
           SizedBox(width: 12.w),
           Expanded(
             child: _ShortcutCard(
-              title: 'معرض المنتجات',
-              icon: Icons.sell_outlined,
-              onTap: () => _push(const GoodsPage()),
+              title: 'سوق المواد',
+              icon: Icons.storefront_outlined,
+              onTap: () => _push(const MarketplacePage()),
             ),
           ),
         ],

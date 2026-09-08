@@ -22,6 +22,7 @@ import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/home/home_feed.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/shared.dart';
@@ -103,6 +104,10 @@ class _HomePageState extends State<HomePage>
     final PropertiesCubit properties = context.read<PropertiesCubit>();
     properties.bind(isGuestUser ? '' : widget.phone);
     properties.loadStrip();
+    // And the marketplace, on the same contract.
+    final ListingsCubit listings = context.read<ListingsCubit>();
+    listings.bind(isGuestUser ? '' : widget.phone);
+    listings.loadStrip();
     if (!isGuestUser) {
       BlocProvider.of<NotificationsCubit>(context).start(widget.phone);
       // Files this device's FCM token against the signed-in user, asking for

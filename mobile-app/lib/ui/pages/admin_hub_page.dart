@@ -11,6 +11,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import 'complaints_admin_page.dart';
 import 'reports_admin_page.dart';
+import 'listings_admin_page.dart';
 import 'properties_admin_page.dart';
 import 'sponsored_admin_page.dart';
 import 'verification_admin_page.dart';
@@ -72,6 +73,13 @@ class AdminHubPage extends StatelessWidget {
               title: 'العقارات',
               subtitle: 'مراجعة واعتماد إعلانات العقارات قبل نشرها',
               page: const PropertiesAdminPage(),
+            ),
+            _door(
+              context,
+              icon: Icons.storefront_outlined,
+              title: 'سوق المواد والمعدات',
+              subtitle: 'مراجعة واعتماد العروض قبل نشرها',
+              page: const ListingsAdminPage(),
             ),
             // First, and above البلاغات, because this one carries a published
             // deadline: the procedure on the complaints page commits the

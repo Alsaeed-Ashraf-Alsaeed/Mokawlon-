@@ -9,11 +9,11 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/asked_services_page.dart';
-import 'package:real_state/ui/pages/goodes_page.dart';
+import 'package:real_state/ui/pages/marketplace_page.dart';
 import 'package:real_state/ui/pages/idea_gallery_page.dart';
 import 'package:real_state/ui/pages/workers_by_rating_page.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
-import 'package:real_state/ui/widgets/home/goods_carousel.dart';
+import 'package:real_state/ui/widgets/marketplace/listings_carousel.dart';
 import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/home/recently_viewed.dart';
@@ -197,12 +197,15 @@ class _HomeFeedViewState extends State<HomeFeedView> {
             // suppliers offering work. A section whose contents contradict its
             // own subtitle reads as a broken feed rather than a category, and
             // the honest wording costs nothing.
-            subtitle: 'مواد ومعدات وخدمات من المقاولين والموردين',
+            // The subtitle can say what it always meant to now: the rebuilt
+            // marketplace has a catalogue, so a listing IS materials or
+            // equipment rather than whatever somebody typed.
+            subtitle: 'مواد ومعدات البناء من الموردين والمقاولين',
             icon: Icons.storefront_outlined,
-            onSeeMore: () => _push(const GoodsPage()),
+            onSeeMore: () => _push(const MarketplacePage()),
           ),
-          GoodsCarousel(
-            onAddGood: isGuestUser ? null : widget.onOpenProfile,
+          ListingsCarousel(
+            onAddListing: isGuestUser ? null : widget.onOpenProfile,
           ),
           // Divider and heading live inside the section: it hides itself
           // whole while no contractor has a rating, and a divider left out

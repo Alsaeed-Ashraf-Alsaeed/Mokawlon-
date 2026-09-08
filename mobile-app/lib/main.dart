@@ -25,6 +25,7 @@ import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -185,6 +186,11 @@ class MyApp extends StatelessWidget {
               BlocProvider<SponsoredCubit>(create: (ctx) => SponsoredCubit()),
               BlocProvider<PropertiesCubit>(
                   create: (ctx) => PropertiesCubit()),
+              // App-wide for the same reason the two above are: the home
+              // strip, the السوق tab, «عروضي» in the profile and the review
+              // queue all read it, and a decision made in the queue has to
+              // reach the board behind it.
+              BlocProvider<ListingsCubit>(create: (ctx) => ListingsCubit()),
             ],
             child: MaterialApp(
               // Owned by PushService: a notification tap has to be able to
