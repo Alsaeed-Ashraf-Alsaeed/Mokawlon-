@@ -1699,6 +1699,101 @@ exports.onPropertyDecided = onDocumentWritten(
   },
 );
 
+/**
+ * Tells a seller their marketplace listing was decided.
+ *
+ * The sibling of `onPropertyDecided` above, and deliberately a separate
+ * function rather than one trigger over two collections: a Firestore trigger
+ * binds to one document path, and a shared helper parameterised over the
+ * wording would be harder to read than the twenty lines it saved.
+ *
+ * Guards on the state TRANSITION rather than the event, because edits to an
+ * already-decided listing, view bumps and the seller's own pause flips all
+ * land here too.
+ */
+exports.onListingDecided = onDocumentWritten(
+  {
+    document: 'listings/{listingId}',
+    region: TRIGGER_REGION,
+  },
+  async (event) => {
+    const beforeSnap = event.data && event.data.before;
+    const afterSnap = event.data && event.data.after;
+    if (!afterSnap || !afterSnap.exists) return; // deleted
+    const after = afterSnap.data() || {};
+    const before = beforeSnap && beforeSnap.exists ? beforeSnap.data() || {} : {};
+
+    const listingId = event.params.listingId;
+    const status = after.status;
+    const reviewedBy =
+      typeof after.reviewedBy === 'string' ? after.reviewedBy : '';
+
+    // Guard on the state TRANSITION, not the event: edits to an already
+    // decided listing, view bumps and owner pause flips all land here too.
+    if (status !== 'approved' && status !== 'rejected') return;
+    if (!reviewedBy) return; // created pending, or resubmitted
+    if (before.status === status && before.reviewedBy === reviewedBy &&
+        before.reviewedAt === after.reviewedAt) {
+      return;
+    }
+
+    // The rules already refuse a non-moderator decision; this is the last
+    // line for a ruleset deployed wrong.
+    if (!MODERATOR_PHONES.includes(reviewedBy)) {
+      console.error('onListingDecided: reviewedBy is not a moderator',
+        {listingId, reviewedBy});
+      return;
+    }
+
+    const ownerPhone =
+      typeof after.ownerPhone === 'string' ? after.ownerPhone : '';
+    if (!ownerPhone) return;
+    // A moderator deciding on their own listing already knows.
+    if (ownerPhone === reviewedBy) return;
+
+    const title = typeof after.title === 'string' ? after.title : '';
+    const excerpt = title.length > 40 ? `${title.slice(0, 40)}…` : title;
+    const note =
+      typeof after.reviewNote === 'string' ? after.reviewNote.trim() : '';
+
+    const approved = status === 'approved';
+    const body = approved
+      ? `عرضك "${excerpt}" ظاهر الآن في سوق المواد والمعدات`
+      : (note
+        ? `عرضك "${title.length > 30 ? `${title.slice(0, 30)}…` : title}": ${
+          note.length > 80 ? `${note.slice(0, 80)}…` : note}`
+        : `عرضك "${excerpt}" لم يُقبل. يمكنك تعديله وإعادة إرساله`);
+
+    // Deterministic id: one decision, one inbox row, however many times the
+    // event is delivered. `create()` refuses the replay outright.
+    const reviewedAt =
+      typeof after.reviewedAt === 'string' ? after.reviewedAt : '';
+    const inboxRef = db.collection('users').doc(ownerPhone)
+      .collection('notifications')
+      .doc(`listingDecision|${listingId}|${reviewedAt || status}`);
+    try {
+      await inboxRef.create({
+        type: 'listingUpdate',
+        title: approved ? 'تم نشر عرضك في السوق' : 'لم يتم نشر عرضك',
+        body,
+        read: false,
+        // A Timestamp, never an ISO string — a string createdAt sorts above
+        // every real notification forever. See onVerificationRequestCreated.
+        createdAt: FieldValue.serverTimestamp(),
+        targetType: 'listing',
+        targetId: listingId,
+      });
+    } catch (err) {
+      if (err.code !== 6) { // ALREADY_EXISTS is the absorbed replay
+        console.error('onListingDecided: notification failed',
+          {listingId, ownerPhone, detail: err.message});
+      }
+    }
+
+    console.log('onListingDecided', {listingId, status, reviewedBy});
+  },
+);
+
 /// A new project -> an inbox row for every contractor whose trades match it.
 ///
 /// This is what makes the trade categories on a project worth collecting. A

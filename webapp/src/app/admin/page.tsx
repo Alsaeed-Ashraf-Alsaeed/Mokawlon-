@@ -29,6 +29,7 @@ export default async function AdminHub() {
     ads: 0,
     properties: 0,
     complaints: 0,
+    listings: 0,
   };
   let notAllowed = false;
   try {
@@ -49,6 +50,7 @@ export default async function AdminHub() {
     { href: "/admin/verification", title: "طلبات التوثيق", count: counts.verifications },
     { href: "/admin/ads", title: "الإعلانات الممولة", count: counts.ads },
     { href: "/admin/properties", title: "العقارات", count: counts.properties },
+    { href: "/admin/listings", title: "السوق", count: counts.listings },
   ];
 
   return (

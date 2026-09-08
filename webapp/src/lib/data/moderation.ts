@@ -279,6 +279,7 @@ export interface QueueCounts {
   /** Open complaints — every state the published five-day commitment is still
    *  running against, matching exactly what the queue page lists. */
   complaints: number;
+  listings: number;
 }
 
 const NO_COUNTS: QueueCounts = {
@@ -287,13 +288,14 @@ const NO_COUNTS: QueueCounts = {
   ads: 0,
   properties: 0,
   complaints: 0,
+  listings: 0,
 };
 
 export async function queueCounts(viewer: string | null): Promise<QueueCounts> {
   assertModerator(viewer);
   if (!configured()) return NO_COUNTS;
   const db = adminDb();
-  const [r, v, a, p, c] = await Promise.all([
+  const [r, v, a, p, c, l] = await Promise.all([
     db.collection("reports").where("status", "==", "pending").count().get(),
     db.collection("verificationRequests").where("status", "==", "pending").count().get(),
     db.collection("sponsoredAds").where("status", "==", "pending").count().get(),
@@ -303,6 +305,7 @@ export async function queueCounts(viewer: string | null): Promise<QueueCounts> {
         ["received", "inReview", "awaitingComplainant", "appealed"])
       .count()
       .get(),
+    db.collection("listings").where("status", "==", "pending").count().get(),
   ]);
   return {
     reports: asNum(r.data().count),
@@ -310,5 +313,6 @@ export async function queueCounts(viewer: string | null): Promise<QueueCounts> {
     ads: asNum(a.data().count),
     properties: asNum(p.data().count),
     complaints: asNum(c.data().count),
+    listings: asNum(l.data().count),
   };
 }
