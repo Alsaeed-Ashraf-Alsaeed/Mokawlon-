@@ -22,7 +22,7 @@ import {
 } from "@/lib/generated/propertySchema";
 import type { OfferGroup } from "@/lib/models/property";
 import { propertiesItemList } from "@/lib/seo";
-import { propertyPlaceIndex } from "@/lib/data/propertyPlaces";
+import { propertyPlaceIndex, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { jsonLdScript } from "@/lib/safe";
 
 /**
@@ -210,7 +210,10 @@ export default async function PropertiesPage({
   // long tail is reachable from each city page anyway.
   const { cities: allPlaces } = await propertyPlaceIndex();
   const cityLinks = allPlaces
-    .filter((c) => c.byOffer[offerGroup] > 0)
+    // The same floor the sitemap and the pages themselves use. Linking a city
+    // the sitemap omits and the page marks noindex would be the site pointing
+    // at a page it has told Google to ignore.
+    .filter((c) => c.count >= MIN_FOR_PAGE && c.byOffer[offerGroup] > 0)
     .slice(0, 24);
 
   const refined = Object.values(ranges).some((v) => v !== null) || order !== "newest";

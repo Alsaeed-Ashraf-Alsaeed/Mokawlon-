@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound, permanentRedirect } from "next/navigation";
 import { listPropertiesCached } from "@/lib/data/properties";
-import { placeCount } from "@/lib/data/propertyPlaces";
+import { placeCount, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { canonicalCity } from "@/lib/cities";
 import { PropertyCard } from "@/components/PropertyCard";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
@@ -95,11 +95,18 @@ export async function generateMetadata({ params, searchParams }: Params): Promis
       ? `${n} ${NOUN[offer]} في ${city} — شقق وفلل وأراضٍ ومحلات بإعلانات مرخّصة تُراجع قبل النشر.`
       : `إعلانات عقارية مرخّصة في ${city}، تُراجع قبل النشر.`,
     alternates: { canonical: path(city, offer) },
-    // A city that holds nothing for this offer group still renders — a visitor
-    // who followed the tab deserves the page and its links — but it must not
-    // be indexed. An empty result competing with the board that has the
-    // listings is worse than no page at all.
-    ...(n ? {} : { robots: { index: false, follow: true } }),
+    // Two ways to be too thin to index, and both still render: someone
+    // followed a link and deserves the page and its onward links. Neither
+    // belongs in a search result, because a page with one listing competing
+    // against the board that has all of them is how a site acquires doorway
+    // pages — the exact thing `geoIndex`'s floor exists to prevent on the
+    // contractor side.
+    //
+    //  * nothing at all under this offer group;
+    //  * fewer than `MIN_FOR_PAGE` listings in the city altogether.
+    ...(n && place.count >= MIN_FOR_PAGE
+      ? {}
+      : { robots: { index: false, follow: true } }),
   };
 }
 
