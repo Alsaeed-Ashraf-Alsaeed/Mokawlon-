@@ -80,6 +80,12 @@ tools/backups/
 # never in the tree. This is the second lock, not the first.
 *firebase-adminsdk*.json
 *-service-account*.json
+# The bare name too. The pattern above needs something before the dash, so a
+# file called exactly `service-account.json` — which is what `deploy-ksa.sh`
+# expects, and the obvious name to save the downloaded key under — slipped
+# straight past it. Verified with `git check-ignore` rather than by reading.
+service-account.json
+**/service-account.json
 serviceAccountKey*.json
 .vercel
 
