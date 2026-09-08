@@ -225,7 +225,7 @@ class _ListingPageState extends State<ListingPage> {
           spacing: 6.w,
           runSpacing: 6.h,
           children: <Widget>[
-            ListingOfferChip(offerType: listing.offerType),
+            ListingOfferChip(offerType: listing.offerType, onPhoto: false),
             if (_isMine) ListingStatusPill(listing: listing),
             if (listing.dealStatus != ListingDealStatus.available && !_isMine)
               Container(
@@ -261,6 +261,11 @@ class _ListingPageState extends State<ListingPage> {
   }
 
   Widget _priceRow() {
+    // «السعر عند الطلب» is not a price, and 29% of the migrated listings show
+    // it. In the accent green at 20pt it read as one — the card already dims
+    // it and the two surfaces should agree.
+    final bool onRequest =
+        listing.priceText.trim().isEmpty && listing.price <= 0;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: <Widget>[
@@ -268,9 +273,9 @@ class _ListingPageState extends State<ListingPage> {
           child: Text(
             listing.priceLabel,
             style: TextStyle(
-              fontSize: 20.r,
+              fontSize: onRequest ? 16.r : 20.r,
               fontWeight: FontWeight.bold,
-              color: AppTheme.accent,
+              color: onRequest ? AppTheme.textSecondary : AppTheme.accent,
             ),
           ),
         ),

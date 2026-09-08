@@ -30,9 +30,21 @@ const double kListingCardHeight = 192;
 /// the one distinction that palette exists to draw. `مطلوب` takes the blue,
 /// because a request is not an offer and reading it as one wastes a call.
 class ListingOfferChip extends StatelessWidget {
-  const ListingOfferChip({super.key, required this.offerType});
+  const ListingOfferChip({
+    super.key,
+    required this.offerType,
+    this.onPhoto = true,
+  });
 
   final ListingOfferType offerType;
+
+  /// Whether it sits over the cover photo.
+  ///
+  /// A near-white pill is what makes it legible on a photograph, and exactly
+  /// what makes it INVISIBLE on the detail page's white background — where it
+  /// read as an empty gap above the title. On a page rather than a picture it
+  /// takes its own colour at a tenth opacity, like every other pill here.
+  final bool onPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +53,9 @@ class ListingOfferChip extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .92),
+        color: onPhoto
+            ? Colors.white.withValues(alpha: .92)
+            : ink.withValues(alpha: .1),
         borderRadius: BorderRadius.circular(20.r),
       ),
       child: Text(
@@ -248,7 +262,11 @@ class ListingCard extends StatelessWidget {
           ),
           SizedBox(height: 3.w),
           Text(
-            meta.isEmpty ? listing.offerType.label : meta,
+            // NOT `offerType.label` when there is nothing to say. The offer
+            // chip in the corner of the cover already says «للبيع», and the
+            // migrated listings — which have no quantity, no condition and no
+            // brand — printed it twice on every card.
+            meta.isEmpty ? listing.ownerName : meta,
             textAlign: TextAlign.start,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -270,19 +288,26 @@ class ListingCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              Icon(Icons.place_outlined, size: 13.r, color: AppTheme.textFaint),
-              SizedBox(width: 2.w),
-              Flexible(
-                child: Text(
-                  listing.district.trim().isEmpty
-                      ? listing.city
-                      : '${listing.city} · ${listing.district}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(fontSize: 10.5.r, color: AppTheme.textSecondary),
+              // 21% of the migrated listings name no city at all. Drawn
+              // unconditionally, the pin appeared on its own with nothing
+              // beside it, which reads as a label that failed to load rather
+              // than as an absent one.
+              if (listing.city.trim().isNotEmpty) ...<Widget>[
+                Icon(Icons.place_outlined,
+                    size: 13.r, color: AppTheme.textFaint),
+                SizedBox(width: 2.w),
+                Flexible(
+                  child: Text(
+                    listing.district.trim().isEmpty
+                        ? listing.city
+                        : '${listing.city} · ${listing.district}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 10.5.r, color: AppTheme.textSecondary),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
           if (listing.brand.trim().isNotEmpty ||

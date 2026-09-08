@@ -189,14 +189,16 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           ),
           const SectionDivider(),
           SectionHeader(
-            title: 'معرض المنتجات',
+            // «معرض المنتجات» until the rebuild. It is the same name the site
+            // and the bottom of the الخدمات tab now use, so the section, the
+            // board and the link all say one thing.
+            title: 'سوق المواد والمعدات',
             // Says what the board actually holds.
             //
             // It promised "مواد ومعدات معروضة للبيع" — materials and equipment
-            // for sale — and most of what is on it is contractors and
+            // for sale — and most of what is on it was contractors and
             // suppliers offering work. A section whose contents contradict its
-            // own subtitle reads as a broken feed rather than a category, and
-            // the honest wording costs nothing.
+            // own subtitle reads as a broken feed rather than a category.
             // The subtitle can say what it always meant to now: the rebuilt
             // marketplace has a catalogue, so a listing IS materials or
             // equipment rather than whatever somebody typed.
