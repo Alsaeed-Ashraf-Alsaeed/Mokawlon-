@@ -64,6 +64,15 @@ enum NotificationType {
   /// rejected — and the notice an admin gets that one is waiting for review.
   propertyUpdate,
 
+  /// The same three moments for a سوق المواد والمعدات listing.
+  ///
+  /// Its own type rather than [goodInterest], which is a *lead* on somebody
+  /// else's item and belongs to a different settings channel: a decision on
+  /// something of yours is not a buyer knocking. `onListingDecided` in
+  /// `functions/index.js` writes this literal string — the two have to move
+  /// together.
+  listingUpdate,
+
   system,
 }
 
@@ -93,6 +102,8 @@ extension NotificationTypeWire on NotificationType {
         return 'sponsoredAdUpdate';
       case NotificationType.propertyUpdate:
         return 'propertyUpdate';
+      case NotificationType.listingUpdate:
+        return 'listingUpdate';
       case NotificationType.system:
         return 'system';
     }
@@ -149,6 +160,15 @@ class NotificationTarget {
   /// bare, not composed, because the collection is top-level exactly like
   /// [sponsoredAd].
   static const String property = 'property';
+
+  /// A marketplace listing; [targetId] is the `listings/{id}` document id,
+  /// bare like [property].
+  ///
+  /// Distinct from [good], whose id is a [compose]d `'{ownerPhone}/{date}'`
+  /// because the old goods lived under their owner's account. Notifications
+  /// written before the migration still carry that shape, and the tap handler
+  /// resolves them through `legacySlug` rather than rewriting the inbox.
+  static const String listing = 'listing';
 
   /// Builds the `'{ownerPhone}/{date}'` id used by [good] and [request].
   static String compose(String ownerPhone, String date) => '$ownerPhone/$date';

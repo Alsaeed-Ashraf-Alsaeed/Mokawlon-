@@ -720,6 +720,70 @@ class NotificationEvents {
   }
 
   // ===========================================================================
+  // Marketplace listings
+  // ===========================================================================
+
+  /// Somebody submitted a listing to سوق المواد والمعدات and it is waiting for
+  /// a decision. -> every admin in `Moderators.phones`. Same doorbell, same
+  /// reason, as [propertySubmitted].
+  static NotificationEvent listingSubmitted({
+    required String listingId,
+    required String title,
+    required String ownerName,
+    required String ownerPhone,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.listingUpdate,
+      title: 'عرض جديد بانتظار المراجعة',
+      body: '${_name(ownerName)}: "${_excerpt(title, max: 40)}"',
+      targetId: listingId,
+      targetType: NotificationTarget.listing,
+      actorPhone: ownerPhone,
+    );
+  }
+
+  /// An admin let a listing through. -> its seller.
+  ///
+  /// SENT SERVER-SIDE: `onListingDecided` in `functions/index.js` writes this
+  /// row with a deterministic id, so no client calls this factory today. It
+  /// stays as the canonical copy the function's strings must match — KEEP THE
+  /// TWO IN SYNC, exactly as [propertyApproved] does.
+  static NotificationEvent listingApproved({
+    required String listingId,
+    required String title,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.listingUpdate,
+      title: 'تم نشر عرضك في السوق',
+      body: 'عرضك "${_excerpt(title, max: 40)}" ظاهر الآن في سوق المواد '
+          'والمعدات',
+      targetId: listingId,
+      targetType: NotificationTarget.listing,
+    );
+  }
+
+  /// An admin refused a listing. -> its seller, with the reason in the body.
+  ///
+  /// SENT SERVER-SIDE, like [listingApproved]. KEEP THE TWO IN SYNC.
+  static NotificationEvent listingRejected({
+    required String listingId,
+    required String title,
+    String reason = '',
+  }) {
+    final String note = reason.trim();
+    return NotificationEvent(
+      type: NotificationType.listingUpdate,
+      title: 'لم يتم نشر عرضك',
+      body: note.isEmpty
+          ? 'عرضك "${_excerpt(title, max: 40)}" لم يُقبل. يمكنك تعديله '
+              'وإعادة إرساله'
+          : 'عرضك "${_excerpt(title, max: 30)}": ${_excerpt(note, max: 80)}',
+      targetId: listingId,
+      targetType: NotificationTarget.listing,
+    );
+  }
+
+  // ===========================================================================
   // Account
   // ===========================================================================
 

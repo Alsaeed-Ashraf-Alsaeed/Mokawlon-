@@ -1,0 +1,264 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/models/listing_model.dart';
+
+/// The marketplace catalogue's invariants — the ones that cannot be seen by
+/// reading the file, because they are properties of the whole of it.
+///
+/// The catalogue's keys are permanent: a listing stores `category: 'cementOPC'`
+/// and a rename orphans every document that used it. Nothing here can prevent
+/// that, but everything here breaks loudly if the shape those keys are used in
+/// stops holding.
+void main() {
+  test('every type belongs to its declared group and asks questions', () {
+    kListingTypes.forEach((String key, ListingTypeSpec spec) {
+      expect(spec.key, key, reason: 'the map key must be the spec key');
+      expect(spec.label.trim(), isNotEmpty, reason: '$key has no Arabic label');
+      expect(typesInGroup(spec.group), contains(spec),
+          reason: '$key is not listed under ${spec.group.name}');
+      expect(spec.offerTypes, isNotEmpty, reason: '$key can never be posted');
+      expect(spec.units, isNotEmpty, reason: '$key is sold in no unit');
+    });
+  });
+
+  test('no type asks more questions than the specs map may hold', () {
+    // `firestore.rules` caps `specs` at kMaxSpecEntries. A form that can ask
+    // more than the rules will store is a form whose last answers are refused
+    // at submit, after the seller has typed them.
+    for (final ListingTypeSpec spec in kListingTypes.values) {
+      for (final ListingOfferType offer in spec.offerTypes) {
+        final int asked = fieldsFor(spec, offer).length;
+        expect(asked, lessThanOrEqualTo(kMaxSpecEntries),
+            reason: '${spec.key} under ${offer.name} asks $asked questions');
+      }
+    }
+  });
+
+  test('spec keys are unique within every rendered form', () {
+    // Two fields sharing a key would write over one another silently, and the
+    // second would render with the first's answer.
+    for (final ListingTypeSpec spec in kListingTypes.values) {
+      for (final ListingOfferType offer in spec.offerTypes) {
+        final List<String> keys =
+            fieldsFor(spec, offer).map((SpecField f) => f.key).toList();
+        expect(keys.toSet().length, keys.length,
+            reason: '${spec.key} under ${offer.name} repeats a question');
+      }
+    }
+  });
+
+  test('nothing in the catalogue duplicates a top-level document field', () {
+    // These are columns on the listing, asked by their own inputs and indexed
+    // for filtering. Asked a second time as a spec, the seller answers twice
+    // and the indexed copy is whichever input happened to be shown — which is
+    // how a brand filter comes to match nothing.
+    const List<String> topLevel = <String>[
+      'quantity', 'unit', 'minOrder', 'price', 'title', 'description',
+      'city', 'district', 'brand', 'model', 'images',
+    ];
+    for (final ListingTypeSpec spec in kListingTypes.values) {
+      for (final ListingOfferType offer in spec.offerTypes) {
+        for (final SpecField f in fieldsFor(spec, offer)) {
+          expect(topLevel, isNot(contains(f.key)),
+              reason: '${spec.key} asks "${f.key}" that the form already asks');
+        }
+      }
+    }
+  });
+
+  test('choice fields offer choices; numeric bounds are ordered', () {
+    for (final ListingTypeSpec spec in kListingTypes.values) {
+      for (final SpecField f in fieldsFor(spec, spec.offerTypes.first)) {
+        if (f.kind == SpecKind.choice || f.kind == SpecKind.multiChoice) {
+          expect(f.options, isNotEmpty, reason: '${f.key} offers no options');
+        }
+        if (f.min != null && f.max != null) {
+          expect(f.min!, lessThan(f.max!), reason: '${f.key} has empty bounds');
+        }
+      }
+    }
+  });
+
+  test('every offer type files under exactly one group, and covers all three',
+      () {
+    final Set<ListingOfferGroup> seen = <ListingOfferGroup>{
+      for (final ListingOfferType t in ListingOfferType.values) t.group,
+    };
+    expect(seen, ListingOfferGroup.values.toSet());
+  });
+
+  test('every group belongs to a family, and every family has groups', () {
+    for (final ListingFamily family in ListingFamily.values) {
+      expect(groupsInFamily(family), isNotEmpty,
+          reason: '${family.name} has no groups');
+    }
+  });
+
+  test('equipment is asked machine questions and materials are not', () {
+    // The one structural decision the property catalogue does not have to
+    // make: a bag of cement and an excavator share no questions at all.
+    final ListingTypeSpec machine = kListingTypes.values.firstWhere(
+        (ListingTypeSpec s) => s.group.family == ListingFamily.equipment);
+    final ListingTypeSpec material = kListingTypes.values.firstWhere(
+        (ListingTypeSpec s) => s.group.family == ListingFamily.materials);
+
+    final Set<String> machineKeys = fieldsFor(machine, machine.offerTypes.first)
+        .map((SpecField f) => f.key)
+        .toSet();
+    final Set<String> materialKeys =
+        fieldsFor(material, material.offerTypes.first)
+            .map((SpecField f) => f.key)
+            .toSet();
+
+    for (final SpecField f in kMachineFields) {
+      expect(machineKeys, contains(f.key));
+      expect(materialKeys, isNot(contains(f.key)));
+    }
+    for (final SpecField f in kUnitFields) {
+      expect(materialKeys, contains(f.key));
+    }
+  });
+
+  test('a rental is asked rental questions and a sale is not', () {
+    final ListingTypeSpec rentable = kListingTypes.values.firstWhere(
+        (ListingTypeSpec s) =>
+            s.offerTypes.any((ListingOfferType o) =>
+                o.group == ListingOfferGroup.rent) &&
+            s.offerTypes.any((ListingOfferType o) =>
+                o.group == ListingOfferGroup.sale));
+
+    final ListingOfferType rent = rentable.offerTypes
+        .firstWhere((ListingOfferType o) => o.group == ListingOfferGroup.rent);
+    final ListingOfferType sale = rentable.offerTypes
+        .firstWhere((ListingOfferType o) => o.group == ListingOfferGroup.sale);
+
+    final Set<String> renting =
+        fieldsFor(rentable, rent).map((SpecField f) => f.key).toSet();
+    final Set<String> selling =
+        fieldsFor(rentable, sale).map((SpecField f) => f.key).toSet();
+
+    for (final SpecField f in kRentFields) {
+      expect(renting, contains(f.key));
+      expect(selling, isNot(contains(f.key)));
+    }
+  });
+
+  test('a مطلوب post is asked what it wants, not what it is supplying', () {
+    final ListingTypeSpec wantable = kListingTypes.values.firstWhere(
+        (ListingTypeSpec s) => s.offerTypes.any((ListingOfferType o) =>
+            o.group == ListingOfferGroup.wanted));
+    final ListingOfferType wanted = wantable.offerTypes.firstWhere(
+        (ListingOfferType o) => o.group == ListingOfferGroup.wanted);
+
+    final Set<String> asked =
+        fieldsFor(wantable, wanted).map((SpecField f) => f.key).toSet();
+    for (final SpecField f in kSupplyFields) {
+      expect(asked, isNot(contains(f.key)),
+          reason: 'a wanted post was asked "${f.key}" about stock it has not '
+              'got');
+    }
+    for (final SpecField f in kWantedFields) {
+      expect(asked, contains(f.key));
+    }
+  });
+
+  group('validateListingSpecs', () {
+    late ListingTypeSpec spec;
+    late ListingOfferType offer;
+
+    setUp(() {
+      spec = kListingTypes.values.first;
+      offer = spec.offerTypes.first;
+    });
+
+    Map<String, dynamic> complete() {
+      final Map<String, dynamic> answers = <String, dynamic>{};
+      for (final SpecField f in fieldsFor(spec, offer)) {
+        if (!f.required) continue;
+        switch (f.kind) {
+          case SpecKind.choice:
+            answers[f.key] = f.options.first;
+            break;
+          case SpecKind.multiChoice:
+            answers[f.key] = <String>[f.options.first];
+            break;
+          case SpecKind.integer:
+          case SpecKind.decimal:
+            answers[f.key] = f.min ?? 1;
+            break;
+          case SpecKind.boolean:
+            answers[f.key] = true;
+            break;
+          case SpecKind.text:
+            answers[f.key] = 'قيمة';
+            break;
+        }
+      }
+      return answers;
+    }
+
+    test('a complete answer set passes', () {
+      expect(validateListingSpecs(spec, offer, complete()), isNull);
+    });
+
+    test('a missing required answer names the question in Arabic', () {
+      final Map<String, dynamic> answers = complete();
+      final SpecField first = fieldsFor(spec, offer)
+          .firstWhere((SpecField f) => f.required);
+      answers.remove(first.key);
+      final String? problem = validateListingSpecs(spec, offer, answers);
+      expect(problem, isNotNull);
+      expect(problem, contains(first.label));
+    });
+
+    test('an oversized map is refused before any field is looked at', () {
+      final Map<String, dynamic> answers = <String, dynamic>{
+        for (int i = 0; i <= kMaxSpecEntries; i++) 'k$i': i,
+      };
+      expect(validateListingSpecs(spec, offer, answers),
+          'عدد المواصفات أكبر من المسموح');
+    });
+
+    test('an order minimum above the stock is refused', () {
+      // No single field can see this one: both numbers are individually fine.
+      final Map<String, dynamic> answers = complete()
+        ..['quantity'] = 10
+        ..['minOrderQty'] = 50;
+      expect(validateListingSpecs(spec, offer, answers),
+          'أقل كمية للطلب أكبر من الكمية المتوفرة');
+    });
+  });
+
+  test('unknown enum strings degrade to safe defaults rather than throwing',
+      () {
+    // A document written by a newer build, or edited in the console, must not
+    // take the board down.
+    final Listing listing = Listing.fromJson(<String, dynamic>{
+      'status': 'nonsense',
+      'offerType': 'nonsense',
+      'condition': 'nonsense',
+      'dealStatus': 'nonsense',
+    }, id: 'x');
+    expect(listing.status, ListingStatus.pending);
+    expect(listing.dealStatus, ListingDealStatus.available);
+  });
+
+  test('the reject reasons exist and read as sentences a seller can act on',
+      () {
+    expect(kListingRejectReasons, isNotEmpty);
+    for (final String reason in kListingRejectReasons) {
+      expect(reason.trim(), reason);
+      expect(reason.length, greaterThan(10));
+    }
+  });
+
+  test('typesInGroup partitions the catalogue completely', () {
+    final int counted = ListingGroup.values
+        .map((ListingGroup g) => typesInGroup(g).length)
+        .fold<int>(0, (int a, int b) => a + b);
+    expect(counted, kListingTypes.length);
+  });
+}

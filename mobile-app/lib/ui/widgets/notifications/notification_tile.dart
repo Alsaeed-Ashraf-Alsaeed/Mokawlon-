@@ -35,6 +35,8 @@ IconData notificationTypeIcon(NotificationType type) {
       return Icons.campaign_outlined;
     case NotificationType.propertyUpdate:
       return Icons.home_work_outlined;
+    case NotificationType.listingUpdate:
+      return Icons.inventory_2_outlined;
     case NotificationType.system:
       return Icons.info_outline;
   }
@@ -69,6 +71,10 @@ Color notificationTypeColor(NotificationType type) {
     // The brand green: a listing is content, not a placement, and its inbox
     // row should read like the section it opens.
     case NotificationType.propertyUpdate:
+      return MyStyles.c2;
+    // The same brand green as a property decision, and for the same reason:
+    // both rows open a board of your own content, not a placement.
+    case NotificationType.listingUpdate:
       return MyStyles.c2;
     case NotificationType.system:
       return const Color(0xFF5B6B60);

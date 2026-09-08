@@ -1,0 +1,701 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import 'package:real_state/data.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/data/notifications/notification_events.dart';
+import 'package:real_state/data/posted_since.dart';
+import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+
+import 'listings_states.dart';
+
+/// سوق المواد والمعدات, across all four of its surfaces.
+///
+/// ## What it replaces
+///
+/// The marketplace's paging state used to live in `UsersCubit` beside chats,
+/// ideas, profiles and everything else, so a goods fetch rebuilt screens with
+/// nothing to do with goods. This is the same split `PropertiesCubit` made for
+/// the property board, made here for the same reason plus one more: the
+/// marketplace now has a review queue, and a queue needs somewhere to hold a
+/// moderator's filter that is not the seller's own list.
+///
+/// ## Why it is shaped on `PropertiesCubit` rather than written fresh
+///
+/// The two features have the same hard parts — a public board anyone may
+/// publish to, reviewed before it shows, paged with filters that cannot all be
+/// server-side. Every non-obvious line in that cubit is there because
+/// something went wrong once; the filter-before-guard ordering in [loadBoard]
+/// is the clearest example. Rediscovering those would have cost the same bugs
+/// a second time.
+class ListingsCubit extends Cubit<ListingsStates> {
+  ListingsCubit({
+    ListingsFirestore? listingsFirestore,
+    NotificationsFirestore? notificationsFirestore,
+  })  : _listings = listingsFirestore ?? ListingsFirestore(),
+        _notifications = notificationsFirestore ?? NotificationsFirestore(),
+        super(ListingsInitialState());
+
+  final ListingsFirestore _listings;
+
+  /// The submit doorbell to the admins, and nothing else.
+  ///
+  /// The SELLER's decision notification is deliberately not written here:
+  /// `onListingDecided` writes it server-side with a deterministic id —
+  /// idempotent against redelivery, and immune to a moderator whose connection
+  /// drops between the decision and the notification. A client copy beside it
+  /// would double-push.
+  final NotificationsFirestore _notifications;
+
+  /// How long a loaded list is reused before it is re-read. A board this size
+  /// does not change minute to minute, and every re-read is billed.
+  static const Duration cacheTtl = Duration(minutes: 5);
+
+  /// The most pending listings one account may have in the queue at once.
+  ///
+  /// Client-side, not a rule: counting a seller's pending documents inside
+  /// `firestore.rules` would cost a billed read on every create, and the queue
+  /// is the real control. This only stops one enthusiastic supplier papering
+  /// it by accident — the old marketplace has an account that posted the same
+  /// advert 43 times.
+  static const int maxPendingPerUser = 10;
+
+  /// Phone of the signed-in user, or `''` for a guest.
+  ///
+  /// Not `late`: the board and the home strip are public, so a guest reaches
+  /// this cubit before anything assigns to it, and `late` would make that a
+  /// crash rather than an empty «عروضي».
+  String phone = '';
+
+  bool get isAdmin => Moderators.contains(phone.isEmpty ? null : phone);
+
+  /// The strip page exactly as the server returned it, unfiltered — so an
+  /// expiry or a pause re-derives the visible list without another read.
+  List<Listing> _stripRaw = <Listing>[];
+
+  List<Listing> board = <Listing>[];
+  List<Listing> mine = <Listing>[];
+  List<Listing> adminListings = <Listing>[];
+
+  // ---------------------------------------------------------------- filters
+
+  /// The offer group is the TAB, not a filter: it is always in the query, and
+  /// that is what holds this collection at fifteen composite indexes instead
+  /// of forty-five.
+  ListingOfferGroup boardOfferGroup = ListingOfferGroup.sale;
+
+  String boardCity = '';
+
+  /// A `kListingTypes` key, a `ListingGroup.name`, or `''` for everything.
+  String boardCategory = '';
+
+  /// Refined inside the fetched page rather than queried — see [loadBoard].
+  ListingCondition? boardCondition;
+
+  PostedSince boardSince = kAnyTime;
+  ListingSort boardSort = ListingSort.newest;
+
+  ListingStatus adminFilter = ListingStatus.pending;
+
+  bool boardCompleted = false;
+  bool mineCompleted = false;
+  bool adminCompleted = false;
+
+  DocumentSnapshot<Map<String, dynamic>>? _boardCursor;
+  DocumentSnapshot<Map<String, dynamic>>? _mineCursor;
+  DocumentSnapshot<Map<String, dynamic>>? _adminCursor;
+
+  DateTime? _stripLoadedAt;
+  DateTime? _boardLoadedAt;
+  DateTime? _mineLoadedAt;
+
+  bool _loadingStrip = false;
+  bool _loadingBoard = false;
+  bool _loadingMine = false;
+  bool _loadingAdmin = false;
+
+  /// A filter was tapped while a page was in flight. The finishing fetch
+  /// restarts rather than being cancelled — Firestore has already been asked,
+  /// and the read is billed whether or not the answer is used.
+  bool _boardRefilterPending = false;
+
+  /// Binds the signed-in account. Clears «عروضي» on a change of user, because
+  /// the previous account's listings must not survive a sign-out.
+  void bind(String signedInPhone) {
+    if (phone == signedInPhone) return;
+    phone = signedInPhone;
+    mine = <Listing>[];
+    _mineCursor = null;
+    mineCompleted = false;
+    _mineLoadedAt = null;
+  }
+
+  int get myPendingCount =>
+      mine.where((Listing l) => l.status == ListingStatus.pending).length;
+
+  /// The catalogue keys a category filter means.
+  ///
+  /// The chosen value may be one leaf or a whole group. Only the leaf is ever
+  /// stored on a document, so a group expands to its leaves — the same
+  /// expansion the site does. Capped at ten because an `in` beside an
+  /// `array-contains` runs one query per value.
+  List<String> get _boardCategoryKeys {
+    if (boardCategory.isEmpty) return const <String>[];
+    if (kListingTypes.containsKey(boardCategory)) {
+      return <String>[boardCategory];
+    }
+    for (final ListingGroup g in ListingGroup.values) {
+      if (g.name != boardCategory) continue;
+      return typesInGroup(g)
+          .map((ListingTypeSpec t) => t.key)
+          .take(10)
+          .toList();
+    }
+    return const <String>[];
+  }
+
+  // ------------------------------------------------------------- home strip
+
+  Future<void> loadStrip({bool reset = false}) async {
+    final bool fresh = _stripLoadedAt != null &&
+        DateTime.now().difference(_stripLoadedAt!) < cacheTtl;
+    if (!reset && fresh) {
+      _emitStrip();
+      return;
+    }
+    if (_loadingStrip) return;
+    _loadingStrip = true;
+    if (_stripRaw.isEmpty) {
+      _push(ListingsStripState(listings: const <Listing>[], loading: true));
+    }
+    try {
+      final ListingsPage page = await _listings.fetchStrip();
+      _stripRaw = page.listings;
+      _stripLoadedAt = DateTime.now();
+      _emitStrip();
+    } catch (e, s) {
+      _logError('loadStrip', e, s);
+      _stripLoadedAt = null; // never cache a failure
+      _push(ListingsStripState(
+        listings: _stripRaw.where((Listing l) => l.isLive).toList(),
+        error: _describeError(e),
+      ));
+    } finally {
+      _loadingStrip = false;
+    }
+  }
+
+  void _emitStrip() {
+    _push(ListingsStripState(
+      listings: _stripRaw.where((Listing l) => l.isLive).toList(),
+    ));
+  }
+
+  // ------------------------------------------------------------------ board
+
+  void _emitBoard({
+    bool loading = false,
+    bool loadingMore = false,
+    String? error,
+  }) {
+    _push(ListingsBoardState(
+      // Liveness is filtered HERE rather than in the query, and has to be:
+      // `expiresAt` cannot take a range slot while `date` is the ordering, so
+      // the server returns a page and this drops what should not be seen.
+      listings: board.where((Listing l) => l.isLive).toList(),
+      offerGroup: boardOfferGroup,
+      city: boardCity,
+      categoryFilter: boardCategory,
+      condition: boardCondition,
+      since: boardSince,
+      sort: boardSort,
+      completed: boardCompleted,
+      loading: loading,
+      loadingMore: loadingMore,
+      error: error,
+    ));
+  }
+
+  /// One page of the public board.
+  ///
+  /// Pass a filter to change it; pass `more: true` to extend the current one.
+  Future<void> loadBoard({
+    ListingOfferGroup? offerGroup,
+    String? city,
+    String? category,
+    ListingCondition? condition,
+    bool clearCondition = false,
+    PostedSince? since,
+    ListingSort? sort,
+    bool reset = false,
+    bool more = false,
+  }) async {
+    // Record the filter BEFORE the in-flight guard, never after. With the
+    // guard first — which is how the property board was written at first — a
+    // filter tapped while a page was still loading returned before the field
+    // was even assigned: the chip did not take, the list did not change, and
+    // nothing said why.
+    final bool filterChanged =
+        (offerGroup != null && offerGroup != boardOfferGroup) ||
+            (city != null && _normalisedCity(city) != boardCity) ||
+            (category != null && category != boardCategory) ||
+            (condition != null && condition != boardCondition) ||
+            (clearCondition && boardCondition != null) ||
+            (since != null && since != boardSince) ||
+            (sort != null && sort != boardSort);
+
+    if (offerGroup != null) boardOfferGroup = offerGroup;
+    if (city != null) boardCity = _normalisedCity(city);
+    if (category != null) boardCategory = category;
+    if (clearCondition) boardCondition = null;
+    if (condition != null) boardCondition = condition;
+    if (since != null) boardSince = since;
+    if (sort != null) boardSort = sort;
+
+    if (_loadingBoard) {
+      if (filterChanged) {
+        _boardRefilterPending = true;
+        // Repaint so the chip the user just pressed reads as chosen while the
+        // stale page finishes. Without this the tap looks ignored.
+        _emitBoard(loading: true);
+      }
+      return;
+    }
+
+    if (reset || filterChanged) {
+      board = <Listing>[];
+      _boardCursor = null;
+      boardCompleted = false;
+      _boardLoadedAt = null;
+    }
+
+    final bool fresh = _boardLoadedAt != null &&
+        DateTime.now().difference(_boardLoadedAt!) < cacheTtl;
+    if (!more && fresh) {
+      _emitBoard();
+      return;
+    }
+    if (more && (boardCompleted || _boardCursor == null)) return;
+
+    _loadingBoard = true;
+    _emitBoard(loading: board.isEmpty, loadingMore: board.isNotEmpty && more);
+    try {
+      final ListingsPage page = await _listings.fetchBoard(
+        offerGroup: boardOfferGroup,
+        place: boardCity,
+        categories: _boardCategoryKeys,
+        // The date window rides a composite index that already exists — `date`
+        // is the ordering, so a range on it is free. Under a price sort `date`
+        // is no longer first, so the window cannot be sent at all.
+        postedAfter: boardSort == ListingSort.newest ? boardSince.cutoff : null,
+        sort: boardSort,
+        startAfter: more ? _boardCursor : null,
+      );
+      if (!more) board = <Listing>[];
+      final Set<String> known = board.map((Listing l) => l.id).toSet();
+      // The condition refines the fetched page rather than the query. It is
+      // the third optional server-side filter, and a third one doubles this
+      // collection's index family from twelve to twenty-four for one chip.
+      board.addAll(page.listings.where((Listing l) =>
+          known.add(l.id) &&
+          (boardCondition == null || l.condition == boardCondition)));
+      // Cursor on the last row the SERVER returned, not the last one kept —
+      // cursoring on the last row kept would re-read everything the condition
+      // filter dropped, on every page, forever.
+      _boardCursor = page.cursor ?? _boardCursor;
+      boardCompleted = page.exhausted;
+      _boardLoadedAt = DateTime.now();
+      _emitBoard();
+    } catch (e, s) {
+      _logError('loadBoard', e, s);
+      _boardLoadedAt = null;
+      _emitBoard(error: _describeError(e));
+    } finally {
+      _loadingBoard = false;
+      if (_boardRefilterPending) {
+        _boardRefilterPending = false;
+        unawaited(loadBoard(reset: true));
+      }
+    }
+  }
+
+  /// `'الكل'` is the "no city" sentinel every board in this app uses; stored
+  /// as empty so it is never searched for as a place name.
+  String _normalisedCity(String value) => AllCities.placeOrNull(value) ?? '';
+
+  // ------------------------------------------------------------ my listings
+
+  /// «عروضي» — every status, on purpose. This is where a seller finds out
+  /// something is still in review or was refused, and reads the reason.
+  Future<void> loadMine({bool reset = false, bool more = false}) async {
+    if (phone.isEmpty) {
+      _push(MyListingsState(listings: const <Listing>[], completed: true));
+      return;
+    }
+    if (_loadingMine) return;
+
+    if (reset) {
+      mine = <Listing>[];
+      _mineCursor = null;
+      mineCompleted = false;
+      _mineLoadedAt = null;
+    }
+
+    final bool fresh = _mineLoadedAt != null &&
+        DateTime.now().difference(_mineLoadedAt!) < cacheTtl;
+    if (!more && !reset && fresh) {
+      _push(MyListingsState(listings: mine, completed: mineCompleted));
+      return;
+    }
+    if (more && (mineCompleted || _mineCursor == null)) return;
+
+    _loadingMine = true;
+    _push(MyListingsState(
+      listings: mine,
+      completed: mineCompleted,
+      loading: mine.isEmpty,
+      loadingMore: mine.isNotEmpty && more,
+    ));
+    try {
+      final ListingsPage page = await _listings.fetchMine(
+        phone,
+        startAfter: more ? _mineCursor : null,
+      );
+      if (!more) mine = <Listing>[];
+      final Set<String> known = mine.map((Listing l) => l.id).toSet();
+      mine.addAll(page.listings.where((Listing l) => known.add(l.id)));
+      _mineCursor = page.cursor ?? _mineCursor;
+      mineCompleted = page.exhausted;
+      _mineLoadedAt = DateTime.now();
+      _push(MyListingsState(listings: mine, completed: mineCompleted));
+    } catch (e, s) {
+      _logError('loadMine', e, s);
+      _mineLoadedAt = null;
+      _push(MyListingsState(
+        listings: mine,
+        completed: mineCompleted,
+        error: _describeError(e),
+      ));
+    } finally {
+      _loadingMine = false;
+    }
+  }
+
+  // ------------------------------------------------------------ admin queue
+
+  /// The review queue. Deliberately not cached: a moderator working it needs
+  /// to see what another moderator has already taken, and staleness here means
+  /// two people deciding the same listing.
+  Future<void> loadAdmin({
+    ListingStatus? filter,
+    bool reset = false,
+    bool more = false,
+  }) async {
+    if (!isAdmin) return;
+
+    final bool changed = filter != null && filter != adminFilter;
+    if (filter != null) adminFilter = filter;
+    if (_loadingAdmin) return;
+
+    if (reset || changed) {
+      adminListings = <Listing>[];
+      _adminCursor = null;
+      adminCompleted = false;
+    }
+    if (more && (adminCompleted || _adminCursor == null)) return;
+
+    _loadingAdmin = true;
+    _push(ListingsAdminState(
+      listings: adminListings,
+      filter: adminFilter,
+      completed: adminCompleted,
+      loading: adminListings.isEmpty,
+      loadingMore: adminListings.isNotEmpty && more,
+    ));
+    try {
+      final ListingsPage page = await _listings.fetchByStatus(
+        adminFilter,
+        startAfter: more ? _adminCursor : null,
+      );
+      if (!more) adminListings = <Listing>[];
+      final Set<String> known = adminListings.map((Listing l) => l.id).toSet();
+      adminListings.addAll(page.listings.where((Listing l) => known.add(l.id)));
+      _adminCursor = page.cursor ?? _adminCursor;
+      adminCompleted = page.exhausted;
+      _push(ListingsAdminState(
+        listings: adminListings,
+        filter: adminFilter,
+        completed: adminCompleted,
+      ));
+    } catch (e, s) {
+      _logError('loadAdmin', e, s);
+      _push(ListingsAdminState(
+        listings: adminListings,
+        filter: adminFilter,
+        completed: adminCompleted,
+        error: _describeError(e),
+      ));
+    } finally {
+      _loadingAdmin = false;
+    }
+  }
+
+  // ----------------------------------------------------------------- writes
+
+  /// Publishes a new listing. Returns its id, or `null` when the write failed.
+  ///
+  /// It goes in at `pending` whatever the caller passed — the data layer
+  /// overwrites the field, and `firestore.rules` refuses the create otherwise.
+  Future<String?> publish(Listing listing) async {
+    if (myPendingCount >= maxPendingPerUser) {
+      _push(ListingsActionFailureState(
+        operation: 'publish',
+        error: 'too-many-pending',
+      ));
+      return null;
+    }
+    try {
+      final String id = await _listings.publish(listing);
+
+      // Shown immediately, at the top of «عروضي», rather than waiting for a
+      // re-read: the seller has just pressed publish, and a list that does not
+      // change reads as the write having been lost.
+      mine.insert(0, Listing.fromJson(listing.toJson(), id: id));
+      _mineLoadedAt = null;
+      _push(MyListingsState(listings: mine, completed: mineCompleted));
+
+      unawaited(_notifyAdmins(id, listing));
+
+      _push(ListingsActionSuccessState(
+        operation: 'publish',
+        message: 'تم إرسال عرضك للمراجعة، وسيظهر في السوق بعد اعتماده',
+      ));
+      return id;
+    } catch (e, s) {
+      _logError('publish', e, s);
+      _push(ListingsActionFailureState(
+        operation: 'publish',
+        error: _describeError(e),
+      ));
+      return null;
+    }
+  }
+
+  /// The seller's own edit — always back into review. The alternative is an
+  /// approved listing being edited into something nobody reviewed.
+  Future<bool> resubmit(Listing listing) async {
+    if (listing.id.isEmpty) return false;
+    try {
+      await _listings.updateContent(listing);
+
+      final int index = mine.indexWhere((Listing l) => l.id == listing.id);
+      if (index >= 0) mine[index] = listing;
+      _stripLoadedAt = null;
+      _boardLoadedAt = null;
+      _mineLoadedAt = null;
+
+      unawaited(_notifyAdmins(listing.id, listing));
+
+      _push(MyListingsState(listings: mine, completed: mineCompleted));
+      _push(ListingsActionSuccessState(
+        operation: 'resubmit',
+        message: 'تم إرسال التعديل للمراجعة',
+      ));
+      return true;
+    } catch (e, s) {
+      _logError('resubmit', e, s);
+      _push(ListingsActionFailureState(
+        operation: 'resubmit',
+        error: _describeError(e),
+      ));
+      return false;
+    }
+  }
+
+  Future<void> _notifyAdmins(String id, Listing listing) async {
+    try {
+      await _notifications.createEventForMany(
+        recipients: Moderators.phones,
+        event: NotificationEvents.listingSubmitted(
+          listingId: id,
+          title: listing.title,
+          ownerName: listing.ownerName,
+          ownerPhone: listing.ownerPhone,
+        ),
+        excludePhone: listing.ownerPhone,
+      );
+    } catch (e, s) {
+      // A doorbell that did not ring is not a reason to fail the publish: the
+      // listing is already in the queue, and the queue is the source of truth.
+      _logError('_notifyAdmins', e, s);
+    }
+  }
+
+  /// Records a moderator's decision.
+  ///
+  /// The seller is told by `onListingDecided`, not from here. The `!isAdmin`
+  /// check is a convenience — `firestore.rules` is the boundary — but it stops
+  /// a mis-wired screen firing a write that can only be refused.
+  Future<bool> decide({
+    required Listing listing,
+    required ListingStatus status,
+    String note = '',
+    int runDays = kListingDurationDays,
+  }) async {
+    if (!isAdmin || phone.isEmpty) {
+      _push(ListingsActionFailureState(operation: 'decide', error: 'not-admin'));
+      return false;
+    }
+    try {
+      final DateTime now = DateTime.now();
+      await _listings.decide(
+        id: listing.id,
+        status: status,
+        reviewedBy: phone,
+        reviewedAt: now.toString(),
+        reviewNote: note,
+        // The run is counted from the DECISION rather than the submission, so
+        // a listing that waited a week in the queue is not a week shorter.
+        expiresAt: status == ListingStatus.approved
+            ? now.add(Duration(days: runDays)).toString()
+            : null,
+      );
+
+      // Off the queue it goes — the filter it was listed under no longer
+      // matches it, and a moderator watching it linger reads the tap as
+      // having failed.
+      adminListings.removeWhere((Listing l) => l.id == listing.id);
+      _stripLoadedAt = null;
+      _boardLoadedAt = null;
+
+      _push(ListingsAdminState(
+        listings: adminListings,
+        filter: adminFilter,
+        completed: adminCompleted,
+      ));
+      _push(ListingsActionSuccessState(
+        operation: 'decide',
+        message: status == ListingStatus.approved
+            ? 'تم اعتماد العرض ونشره'
+            : 'تم رفض العرض وإبلاغ صاحبه',
+      ));
+      return true;
+    } catch (e, s) {
+      _logError('decide', e, s);
+      _push(ListingsActionFailureState(
+        operation: 'decide',
+        error: _describeError(e),
+      ));
+      return false;
+    }
+  }
+
+  /// The seller pausing, resuming, or marking sold.
+  ///
+  /// Deliberately does NOT re-enter review: marking a load of cement sold must
+  /// not need an admin, and the rules allow this narrow pair of fields on
+  /// their own for exactly that reason.
+  Future<bool> setAvailability(
+    Listing listing, {
+    bool? isActive,
+    ListingDealStatus? dealStatus,
+  }) async {
+    if (listing.id.isEmpty) return false;
+    try {
+      await _listings.setAvailability(
+        listing.id,
+        isActive: isActive,
+        dealStatus: dealStatus,
+      );
+      _stripLoadedAt = null;
+      _boardLoadedAt = null;
+      await loadMine(reset: true);
+      _push(ListingsActionSuccessState(
+        operation: 'availability',
+        message: dealStatus == ListingDealStatus.sold
+            ? 'تم تعليم العرض كمُباع'
+            : (isActive == false ? 'تم إيقاف العرض مؤقتاً' : 'تم تفعيل العرض'),
+      ));
+      return true;
+    } catch (e, s) {
+      _logError('setAvailability', e, s);
+      _push(ListingsActionFailureState(
+        operation: 'availability',
+        error: _describeError(e),
+      ));
+      return false;
+    }
+  }
+
+  Future<bool> deleteListing(Listing listing) async {
+    if (listing.id.isEmpty) return false;
+    try {
+      await _listings.remove(listing.id);
+      mine.removeWhere((Listing l) => l.id == listing.id);
+      board.removeWhere((Listing l) => l.id == listing.id);
+      adminListings.removeWhere((Listing l) => l.id == listing.id);
+      _stripRaw.removeWhere((Listing l) => l.id == listing.id);
+      _push(MyListingsState(listings: mine, completed: mineCompleted));
+      _push(ListingsActionSuccessState(
+        operation: 'delete',
+        message: 'تم حذف العرض',
+      ));
+      return true;
+    } catch (e, s) {
+      _logError('delete', e, s);
+      _push(ListingsActionFailureState(
+        operation: 'delete',
+        error: _describeError(e),
+      ));
+      return false;
+    }
+  }
+
+  /// One document read, on tap of a card or a notification. `null` when the
+  /// listing has since been deleted — a normal outcome for an old
+  /// notification rather than an error.
+  Future<Listing?> loadById(String id) async {
+    try {
+      return await _listings.fetchOne(id);
+    } catch (e, s) {
+      _logError('loadById', e, s);
+      return null;
+    }
+  }
+
+  /// Resolves a link written before the migration — `{sellerPhone}__{date}`,
+  /// which every notification and every shared link from the old marketplace
+  /// carries.
+  Future<Listing?> loadByLegacySlug(String slug) async {
+    try {
+      return await _listings.fetchByLegacySlug(slug);
+    } catch (e, s) {
+      _logError('loadByLegacySlug', e, s);
+      return null;
+    }
+  }
+
+  /// `emit` that survives a screen closing mid-fetch. Every await above can
+  /// outlive the widget that started it.
+  void _push(ListingsStates state) {
+    if (!isClosed) emit(state);
+  }
+
+  static String _describeError(Object error) {
+    if (error is FirebaseException) return error.code;
+    return error.toString();
+  }
+
+  static void _logError(String operation, Object error, StackTrace stackTrace) {
+    debugPrint('ListingsCubit.$operation failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+}

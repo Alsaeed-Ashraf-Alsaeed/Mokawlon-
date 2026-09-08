@@ -117,6 +117,13 @@ NotificationChannel channelFor(NotificationType type) {
     case NotificationType.propertyUpdate:
       return NotificationChannel.myWork;
 
+    // And the marketplace's decisions with them. Note what this means for an
+    // admin: muting work updates mutes the review doorbell as well, for both
+    // queues at once. That is the honest reading of the switch, and it is why
+    // neither queue relies on the notification to be worked.
+    case NotificationType.listingUpdate:
+      return NotificationChannel.myWork;
+
     case NotificationType.system:
       return NotificationChannel.myWork;
   }
