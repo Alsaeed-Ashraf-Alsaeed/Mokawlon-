@@ -1,0 +1,449 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../marketplace/listing_schema.dart';
+import 'json_parsing.dart';
+
+/// One thing offered in سوق المواد والمعدات.
+///
+/// Replaces [GoodModel], which stored ten fields, one image, and a single
+/// boolean called `wasLargeEquipment` for its entire taxonomy — so a ton of
+/// rebar and a tower crane were the same kind of document. Nothing recorded
+/// how much of a thing there is, what unit it is sold in, whether it is new,
+/// whether it is delivered, or whether it is for sale at all.
+///
+/// Shaped on [Property] rather than on what it replaces, because the
+/// marketplace has the property board's problem: strangers publishing to a
+/// public surface. Same governance — born pending, edits return to review, the
+/// moderator confined to the review fields — and the same liveness gate.
+///
+/// The web mirror is `webapp/src/lib/models/listing.ts`, and the two must
+/// agree: they read and write the same documents.
+
+/// Where a listing stands with the admin who has to let it through.
+///
+/// Persisted by `.name`; an unknown value degrades to [pending], because a
+/// build that does not recognise a status must never render it as approved.
+enum ListingStatus { pending, approved, rejected }
+
+ListingStatus _statusFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final ListingStatus s in ListingStatus.values) {
+    if (s.name == raw) return s;
+  }
+  return ListingStatus.pending;
+}
+
+extension ListingStatusLabel on ListingStatus {
+  String get label {
+    switch (this) {
+      case ListingStatus.pending:
+        return 'قيد المراجعة';
+      case ListingStatus.approved:
+        return 'منشور';
+      case ListingStatus.rejected:
+        return 'مرفوض';
+    }
+  }
+}
+
+/// Whether the thing is still to be had.
+enum ListingDealStatus { available, reserved, sold }
+
+ListingDealStatus _dealStatusFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final ListingDealStatus s in ListingDealStatus.values) {
+    if (s.name == raw) return s;
+  }
+  return ListingDealStatus.available;
+}
+
+extension ListingDealStatusLabel on ListingDealStatus {
+  String get label {
+    switch (this) {
+      case ListingDealStatus.available:
+        return 'متاح';
+      case ListingDealStatus.reserved:
+        return 'محجوز';
+      case ListingDealStatus.sold:
+        return 'تم البيع';
+    }
+  }
+}
+
+/// How the price is to be read.
+///
+/// `unstated` is the empty string on the wire, and it is load-bearing: it is
+/// what lets one ruleset govern both the migrated listings — which have
+/// nothing to say about how their price was meant — and new ones, with no
+/// grandfather branch.
+enum ListingPriceUnit { total, perUnit, perHour, perDay, perWeek, perMonth, unstated }
+
+ListingPriceUnit _priceUnitFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final ListingPriceUnit u in ListingPriceUnit.values) {
+    if (u == ListingPriceUnit.unstated) continue;
+    if (u.name == raw) return u;
+  }
+  return ListingPriceUnit.unstated;
+}
+
+/// The wire value: `unstated` is written as an empty string, not as its name.
+String priceUnitToJson(ListingPriceUnit u) =>
+    u == ListingPriceUnit.unstated ? '' : u.name;
+
+/// What condition the thing is in — the first question any buyer asks, and the
+/// one the feature this replaces had no answer for.
+enum ListingCondition { isNew, likeNew, used, refurbished, scrap, unstated }
+
+const Map<ListingCondition, String> _conditionWire = <ListingCondition, String>{
+  ListingCondition.isNew: 'new',
+  ListingCondition.likeNew: 'likeNew',
+  ListingCondition.used: 'used',
+  ListingCondition.refurbished: 'refurbished',
+  ListingCondition.scrap: 'scrap',
+  ListingCondition.unstated: '',
+};
+
+ListingCondition _conditionFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final MapEntry<ListingCondition, String> e in _conditionWire.entries) {
+    if (e.value == raw && e.value.isNotEmpty) return e.key;
+  }
+  return ListingCondition.unstated;
+}
+
+String conditionToJson(ListingCondition c) => _conditionWire[c] ?? '';
+
+extension ListingConditionLabel on ListingCondition {
+  String get label {
+    switch (this) {
+      case ListingCondition.isNew:
+        return 'جديد';
+      case ListingCondition.likeNew:
+        return 'شبه جديد';
+      case ListingCondition.used:
+        return 'مستعمل';
+      case ListingCondition.refurbished:
+        return 'مجدّد';
+      case ListingCondition.scrap:
+        return 'سكراب';
+      case ListingCondition.unstated:
+        return '';
+    }
+  }
+}
+
+/// How far the seller will deliver.
+enum ListingDeliveryScope { none, city, region, kingdom, unstated }
+
+ListingDeliveryScope _deliveryScopeFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final ListingDeliveryScope s in ListingDeliveryScope.values) {
+    if (s == ListingDeliveryScope.unstated) continue;
+    if (s.name == raw) return s;
+  }
+  return ListingDeliveryScope.unstated;
+}
+
+String deliveryScopeToJson(ListingDeliveryScope s) =>
+    s == ListingDeliveryScope.unstated ? '' : s.name;
+
+extension ListingDeliveryScopeLabel on ListingDeliveryScope {
+  String get label {
+    switch (this) {
+      case ListingDeliveryScope.none:
+        return 'بدون توصيل';
+      case ListingDeliveryScope.city:
+        return 'توصيل داخل المدينة';
+      case ListingDeliveryScope.region:
+        return 'توصيل داخل المنطقة';
+      case ListingDeliveryScope.kingdom:
+        return 'توصيل لجميع المناطق';
+      case ListingDeliveryScope.unstated:
+        return '';
+    }
+  }
+}
+
+class Listing {
+  const Listing({
+    required this.id,
+    required this.ownerPhone,
+    required this.ownerName,
+    required this.ownerImageUrl,
+    required this.contactPhone,
+    required this.title,
+    required this.description,
+    required this.category,
+    required this.offerType,
+    required this.condition,
+    required this.brand,
+    required this.model,
+    required this.quantity,
+    required this.unit,
+    required this.minOrder,
+    required this.price,
+    required this.priceUnit,
+    required this.priceNegotiable,
+    required this.priceText,
+    required this.vatIncluded,
+    required this.region,
+    required this.city,
+    required this.district,
+    required this.placeTags,
+    required this.locationUrl,
+    required this.deliveryAvailable,
+    required this.deliveryScope,
+    required this.images,
+    required this.specs,
+    required this.date,
+    required this.expiresAt,
+    required this.status,
+    required this.dealStatus,
+    required this.reviewNote,
+    required this.reviewedAt,
+    required this.reviewedBy,
+    required this.isActive,
+    required this.views,
+    required this.legacySlug,
+  });
+
+  final String id;
+
+  final String ownerPhone;
+  final String ownerName;
+  final String ownerImageUrl;
+  final String contactPhone;
+
+  final String title;
+  final String description;
+
+  /// The catalogue leaf key. The group is never stored — a group filter
+  /// expands to the keys under it, which keeps the category axis to one
+  /// indexed field.
+  final String category;
+  final ListingOfferType offerType;
+  final ListingCondition condition;
+  final String brand;
+  final String model;
+
+  final num quantity;
+  final String unit;
+  final num minOrder;
+
+  /// Zero means «السعر عند الطلب», the property board's convention.
+  final num price;
+  final ListingPriceUnit priceUnit;
+  final bool priceNegotiable;
+
+  /// The seller's own wording, verbatim, never parsed — «من ٥٠٠ إلى ١٠٠٠».
+  /// The old field was free text and this is where it went, which is what made
+  /// the migration lossless: the number became sortable and the sentence
+  /// survived.
+  final String priceText;
+  final bool vatIncluded;
+
+  final String region;
+  final String city;
+  final String district;
+
+  /// The city plus its region, so one `array-contains` answers both.
+  final List<String> placeTags;
+  final String locationUrl;
+  final bool deliveryAvailable;
+  final ListingDeliveryScope deliveryScope;
+
+  final List<String> images;
+  final Map<String, dynamic> specs;
+
+  final String date;
+  final String expiresAt;
+  final ListingStatus status;
+  final ListingDealStatus dealStatus;
+  final String reviewNote;
+  final String reviewedAt;
+  final String reviewedBy;
+  final bool isActive;
+  final int views;
+
+  /// `{sellerPhone}__{date}`, on migrated listings only — the key the old
+  /// `/marketplace/{phone}__{date}` links resolve through.
+  final String legacySlug;
+
+  ListingOfferGroup get offerGroup => offerType.group;
+
+  ListingTypeSpec? get spec => kListingTypes[category];
+
+  String get typeLabel => spec?.label ?? category;
+
+  ListingFamily? get family => spec?.group.family;
+
+  /// Whether this listing may be shown at all.
+  ///
+  /// `expiresAt` errs OPEN when it cannot be parsed: a malformed date must not
+  /// unpublish approved content, and the migrated listings carry stamps
+  /// written by an older build. There is no licence to err closed on here — a
+  /// bag of cement needs no REGA number.
+  bool get isLive {
+    if (status != ListingStatus.approved || !isActive) return false;
+    if (dealStatus == ListingDealStatus.sold) return false;
+    final DateTime? expires = DateTime.tryParse(expiresAt.replaceFirst(' ', 'T'));
+    if (expires != null && !expires.isAfter(DateTime.now())) return false;
+    return true;
+  }
+
+  /// The price, as a person reads it.
+  ///
+  /// In order of what the seller actually told us: their own words if they
+  /// wrote any, then a number with the unit it is per, then «عند الطلب». The
+  /// old marketplace had only the first and could not sort by it.
+  String get priceLabel {
+    if (priceText.trim().isNotEmpty) return priceText.trim();
+    if (price <= 0) return 'السعر عند الطلب';
+    final String n = price.truncate().toString();
+    switch (priceUnit) {
+      case ListingPriceUnit.perUnit:
+        return unit.isEmpty ? '$n ريال' : '$n ريال / $unit';
+      case ListingPriceUnit.perHour:
+        return '$n ريال / ساعة';
+      case ListingPriceUnit.perDay:
+        return '$n ريال / يوم';
+      case ListingPriceUnit.perWeek:
+        return '$n ريال / أسبوع';
+      case ListingPriceUnit.perMonth:
+        return '$n ريال / شهر';
+      case ListingPriceUnit.total:
+      case ListingPriceUnit.unstated:
+        return '$n ريال';
+    }
+  }
+
+  /// The one scan line on a card: «٥٠ طن · جديد · توصيل داخل المنطقة».
+  ///
+  /// A hand-picked handful, not a walk of the catalogue — the card has one
+  /// line for it and the detail page is where every answer is replayed.
+  String get metaLine {
+    final List<String> parts = <String>[];
+    if (quantity > 0) {
+      parts.add(unit.isEmpty ? '$quantity' : '$quantity $unit');
+    }
+    if (condition != ListingCondition.unstated) {
+      parts.add(condition.label);
+    } else if (brand.isNotEmpty) {
+      parts.add(brand);
+    }
+    if (deliveryAvailable &&
+        deliveryScope != ListingDeliveryScope.unstated &&
+        deliveryScope != ListingDeliveryScope.none) {
+      parts.add(deliveryScope.label);
+    }
+    return parts.join(' · ');
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'ownerPhone': ownerPhone,
+        'ownerName': ownerName,
+        'ownerImageUrl': ownerImageUrl,
+        'contactPhone': contactPhone,
+        'title': title,
+        'description': description,
+        'category': category,
+        'offerType': offerType.name,
+        'offerGroup': offerType.group.name,
+        'condition': conditionToJson(condition),
+        'brand': brand,
+        'model': model,
+        'quantity': quantity,
+        'unit': unit,
+        'minOrder': minOrder,
+        'price': price,
+        'priceUnit': priceUnitToJson(priceUnit),
+        'priceNegotiable': priceNegotiable,
+        'priceText': priceText,
+        'vatIncluded': vatIncluded,
+        'region': region,
+        'city': city,
+        'district': district,
+        'placeTags': placeTags,
+        'locationUrl': locationUrl,
+        'deliveryAvailable': deliveryAvailable,
+        'deliveryScope': deliveryScopeToJson(deliveryScope),
+        'images': images,
+        'specs': specs,
+        'date': date,
+        'expiresAt': expiresAt,
+        'status': status.name,
+        'dealStatus': dealStatus.name,
+        'isActive': isActive,
+        'legacySlug': legacySlug,
+      };
+
+  factory Listing.fromJson(Map<dynamic, dynamic> e, {required String id}) {
+    final Map<String, dynamic> specs = <String, dynamic>{};
+    final dynamic rawSpecs = e['specs'];
+    if (rawSpecs is Map) {
+      rawSpecs.forEach((dynamic key, dynamic value) {
+        specs[asString(key)] = value;
+      });
+    }
+    return Listing(
+      id: id,
+      ownerPhone: asString(e['ownerPhone']),
+      ownerName: asString(e['ownerName']),
+      ownerImageUrl: asString(e['ownerImageUrl']),
+      contactPhone: asString(e['contactPhone']),
+      title: asString(e['title']),
+      description: asString(e['description']),
+      // The raw key survives even when this build's catalogue lacks it: a
+      // listing written by a newer build must not crash an older board.
+      category: asString(e['category']),
+      offerType: listingOfferTypeFrom(e['offerType'], group: e['offerGroup']),
+      condition: _conditionFrom(e['condition']),
+      brand: asString(e['brand']),
+      model: asString(e['model']),
+      quantity: asNum(e['quantity']),
+      unit: asString(e['unit']),
+      minOrder: asNum(e['minOrder']),
+      price: asNum(e['price']),
+      priceUnit: _priceUnitFrom(e['priceUnit']),
+      priceNegotiable: asBool(e['priceNegotiable']),
+      priceText: asString(e['priceText']),
+      vatIncluded: asBool(e['vatIncluded']),
+      region: asString(e['region']),
+      city: asString(e['city']),
+      district: asString(e['district']),
+      placeTags: asList(e['placeTags'])
+          .map((dynamic t) => asString(t))
+          .where((String t) => t.isNotEmpty)
+          .toList(),
+      locationUrl: asString(e['locationUrl']),
+      deliveryAvailable: asBool(e['deliveryAvailable']),
+      deliveryScope: _deliveryScopeFrom(e['deliveryScope']),
+      images: asList(e['images'])
+          .map((dynamic url) => asString(url))
+          .where((String url) => url.isNotEmpty)
+          .toList(),
+      specs: specs,
+      date: asString(e['date']),
+      expiresAt: asString(e['expiresAt']),
+      status: _statusFrom(e['status']),
+      dealStatus: _dealStatusFrom(e['dealStatus']),
+      reviewNote: asString(e['reviewNote']),
+      reviewedAt: asString(e['reviewedAt']),
+      reviewedBy: asString(e['reviewedBy']),
+      isActive: asBool(e['isActive'], fallback: true),
+      views: asNum(e['views']).toInt(),
+      legacySlug: asString(e['legacySlug']),
+    );
+  }
+}
+
+/// How the board is ordered.
+enum ListingSort { newest, cheapest, dearest }
+
+const Map<ListingSort, String> kListingSortLabel = <ListingSort, String>{
+  ListingSort.newest: 'الأحدث',
+  ListingSort.cheapest: 'الأقل سعراً',
+  ListingSort.dearest: 'الأعلى سعراً',
+};
