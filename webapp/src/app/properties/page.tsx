@@ -22,6 +22,7 @@ import {
 } from "@/lib/generated/propertySchema";
 import type { OfferGroup } from "@/lib/models/property";
 import { propertiesItemList } from "@/lib/seo";
+import { propertyPlaceIndex } from "@/lib/data/propertyPlaces";
 import { jsonLdScript } from "@/lib/safe";
 
 /**
@@ -204,6 +205,14 @@ export default async function PropertiesPage({
     ...PROPERTY_TYPES.map((t) => t.label),
   ];
 
+  // Cities that hold listings under the tab being shown. Ordered by how many,
+  // capped at twenty-four: a wall of ninety city links is a link farm, and the
+  // long tail is reachable from each city page anyway.
+  const { cities: allPlaces } = await propertyPlaceIndex();
+  const cityLinks = allPlaces
+    .filter((c) => c.byOffer[offerGroup] > 0)
+    .slice(0, 24);
+
   const refined = Object.values(ranges).some((v) => v !== null) || order !== "newest";
   const filtered = Boolean(city || type || postedAfter) || refined;
 
@@ -358,6 +367,37 @@ export default async function PropertiesPage({
           {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
         </div>
       </Container>
+
+      {/* Where the city pages are reachable from.
+          A page a crawler can only find in the sitemap is a page it treats as
+          an orphan: the sitemap says it exists, nothing on the site says it
+          matters. These links are how «عقارات للبيع في الرياض» inherits any of
+          the board's own standing, and they are useful to a reader besides —
+          the city filter above is a control, this is a set of destinations. */}
+      {cityLinks.length > 0 && (
+        <Container width="wide">
+          <nav aria-label="العقارات حسب المدينة" className="border-t border-line/70 py-10">
+            <h2 className="mb-4 text-sm font-semibold text-ink">
+              {OFFER_GROUP_LABEL[offerGroup]} حسب المدينة
+            </h2>
+            <ul className="flex flex-wrap gap-2">
+              {cityLinks.map((c) => (
+                <li key={c.city}>
+                  <Link
+                    href={`/properties/city/${encodeURIComponent(c.city)}${
+                      offerGroup === "sale" ? "" : `?offer=${offerGroup}`
+                    }`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent"
+                  >
+                    {c.city}
+                    <span className="text-xs opacity-60">{c.byOffer[offerGroup]}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </Container>
+      )}
 
       <CtaBand
         eyebrow="للملاك والوسطاء"

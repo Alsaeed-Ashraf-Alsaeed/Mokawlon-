@@ -9,6 +9,7 @@ import { allOpenRequestDates } from "@/lib/data/requests";
 import { allApprovedPropertyKeys } from "@/lib/data/properties";
 import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
+import { propertyPlaceIndex, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { TRADES } from "@/lib/generated/services";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://mokawlon.com";
@@ -120,6 +121,31 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.error("sitemap: geo index failed", err);
   }
 
+  // The property city pages. One per city, plus one per offer group that
+  // actually holds listings there — «للبيع في جدة» and «للإيجار في جدة» are
+  // different searches, and listing a group with nothing in it puts a thin
+  // page in front of a crawler and competes with the board that does have
+  // them. Those pages are `noindex` too; this just keeps them out of the file.
+  let propertyPlaces: MetadataRoute.Sitemap = [];
+  try {
+    const { cities } = await propertyPlaceIndex();
+    propertyPlaces = cities
+      .filter((c) => c.count >= MIN_FOR_PAGE)
+      .slice(0, 120)
+      .flatMap((c) => {
+        const base = `${SITE}/properties/city/${encodeURIComponent(c.city)}`;
+        return (["sale", "rent", "wanted", "other"] as const)
+          .filter((g) => c.byOffer[g] > 0)
+          .map((g) => ({
+            url: g === "sale" ? base : `${base}?offer=${g}`,
+            changeFrequency: "daily" as const,
+            priority: g === "sale" ? 0.85 : 0.8,
+          }));
+      });
+  } catch (err) {
+    console.error("sitemap: property places failed", err);
+  }
+
   // Only open requests. A closed project is a page nobody can act on, and
   // filling the file with them spends crawl budget that should reach the jobs
   // still taking offers.
@@ -150,6 +176,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     ...staticRoutes,
+    ...propertyPlaces,
     ...properties,
     ...geo,
     ...contractors,
