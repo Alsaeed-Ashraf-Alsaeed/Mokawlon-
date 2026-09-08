@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// Text folding for Arabic search.
 ///
 /// Arabic has several ways to write what a reader sees as the same word, and a

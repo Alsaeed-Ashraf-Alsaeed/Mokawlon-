@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /**
  * Phone composition and the signup validators, ported from
  * `mobile-app/lib/data/countries.dart` and the three auth screens.

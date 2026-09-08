@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 /// The on-disk store behind every remote image in the app.

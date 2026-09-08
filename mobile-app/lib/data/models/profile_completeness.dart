@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 import 'company_model.dart';
 
 /// One thing a contractor has not filled in yet, and why it costs them.

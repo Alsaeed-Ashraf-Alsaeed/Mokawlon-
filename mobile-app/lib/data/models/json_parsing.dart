@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// Tolerant coercion helpers shared by every `fromJson` in the data layer.
 ///
 /// Firestore documents in production are not schema-checked: fields go missing,

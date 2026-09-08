@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// Site photos on a service request — picking them, showing them, opening them.
 ///
 /// ## Why this exists

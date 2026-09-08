@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// One user's report of another user's content.
 ///
 /// Exists to satisfy App Store Review Guideline 1.2, which requires a

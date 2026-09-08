@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// Country dial codes for the phone-number fields.
 ///
 /// The app previously hardcoded a single prefix at every call site, which is

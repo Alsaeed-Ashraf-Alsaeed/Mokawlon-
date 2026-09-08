@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// The "posted within the last N days" filter, shared by every board.
 ///
 /// The Dart half of `webapp/src/lib/since.ts`. The site gained this on all four

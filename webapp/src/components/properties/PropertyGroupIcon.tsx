@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /**
  * One glyph per property group, so the "browse by type" grid is scannable
  * before a word of it is read.

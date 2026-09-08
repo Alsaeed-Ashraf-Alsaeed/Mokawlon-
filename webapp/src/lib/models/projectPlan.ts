@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /**
  * The staged payment plan, ported from
  * `mobile-app/lib/data/models/project_plan_model.dart`.

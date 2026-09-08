@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /**
  * Tolerant field readers, ported from
  * `mobile-app/lib/data/models/json_parsing.dart`.

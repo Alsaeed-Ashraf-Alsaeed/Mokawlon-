@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// The app's privacy policy, in Arabic.
 ///
 /// ## Why this is separate from `conditions`

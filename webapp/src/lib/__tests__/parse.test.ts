@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 import { describe, it, test, expect } from "vitest";
 import { asBool, asNum, asString, asNonEmptyString, asStringList } from "@/lib/models/parse";
 import { goodFromJson, goodPriceLabel, type GoodModel } from "@/lib/models/good";

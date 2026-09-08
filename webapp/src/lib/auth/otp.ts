@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /**
  * The WhatsApp OTP client, ported from
  * `mobile-app/lib/data/web_services/users_firestore/otp_api.dart`.

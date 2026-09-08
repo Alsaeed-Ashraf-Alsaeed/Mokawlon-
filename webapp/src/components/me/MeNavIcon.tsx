@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /** The account rail's glyphs. Inline for the reason `PropertyGroupIcon` is:
  *  thirteen paths weigh less than any package that could supply them. */
 export function MeNavIcon({ icon, size = 17 }: { icon: string; size?: number }) {

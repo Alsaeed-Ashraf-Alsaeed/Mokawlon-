@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// Build-cost estimation for Saudi construction projects.
 ///
 /// Why this feature, and why it is shaped this way:

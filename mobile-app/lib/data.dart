@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// Every value a location filter can hold.
 ///
 /// **Append-only.** Accounts and listings store one of these strings verbatim,

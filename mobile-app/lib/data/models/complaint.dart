@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// The complaints register, on the phone.
 ///
 /// Twin of `webapp/src/lib/models/complaint.ts` and of `functions/complaints.js`.

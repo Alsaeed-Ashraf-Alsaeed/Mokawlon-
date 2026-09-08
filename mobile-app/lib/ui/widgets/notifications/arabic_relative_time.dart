@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 /// Arabic date/time formatting for the notifications inbox.
 ///
 /// `intl` is not a dependency of this project and adding one is out of scope,

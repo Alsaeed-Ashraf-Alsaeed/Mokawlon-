@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { CostEstimator } from "@/components/CostEstimator";
 import { jsonLdScript } from "@/lib/safe";

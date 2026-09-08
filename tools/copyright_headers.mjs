@@ -1,0 +1,104 @@
+/**
+ * Puts a copyright and authorship notice at the top of every source file that
+ * the SAIP filing includes.
+ *
+ * The application names an author and a rights holder; the files themselves
+ * said neither. A notice inside the work is what ties the two together for
+ * anyone reading the code later — a licensee, a court, or the examiner
+ * comparing the covers against the listing.
+ *
+ * The file set is taken from the same rules `saip_package.mjs` uses, on
+ * purpose: a header on a file the filing excludes is noise, and a filed file
+ * without one is the gap this exists to close.
+ *
+ * Idempotent. It looks for the marker before writing, so re-running after new
+ * files are added stamps only those.
+ *
+ *   SAIP_AUTHOR="…" SAIP_OWNER="…" node tools/copyright_headers.mjs [--check]
+ */
+
+import { readdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
+import { join, extname } from "node:path";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+const CHECK = process.argv.includes("--check");
+
+const AUTHOR = process.env.SAIP_AUTHOR || "السيد بدير";
+const OWNER = process.env.SAIP_OWNER || "مؤسسة ضحى القمة للمقاولات";
+const YEAR = new Date().getFullYear();
+
+// Mirrors saip_package.mjs. Kept as its own copy rather than imported because
+// that file does work on import — it renders PDFs.
+const EXCLUDE_DIRS = new Set([
+  "node_modules", "build", ".dart_tool", ".next", ".git", ".vercel",
+  "ios", "android", "web", "macos", "linux", "windows", "test",
+]);
+const EXCLUDE_FILES = new Set(["firebase_options.dart", "next-env.d.ts"]);
+const ROOTS = [
+  ["mobile-app/lib", [".dart"]],
+  ["webapp/src", [".ts", ".tsx"]],
+  ["functions", [".js", ".ts"]],
+];
+
+/**
+ * The string that says "this file already carries the notice".
+ *
+ * It has to be one that cannot occur in the file for any other reason. The
+ * first attempt used the platform name and counted fifteen files that merely
+ * mention مقاولون in a comment. The second used «جميع الحقوق محفوظة», which is
+ * the site footer's own text and appears in the component that renders it. So
+ * the marker is the comment line itself, prefix and all.
+ */
+const NOTICE = `// © ${YEAR} ${OWNER}.`;
+
+function collect(dir, exts, acc = []) {
+  let entries;
+  try { entries = readdirSync(dir); } catch { return acc; }
+  for (const name of entries) {
+    if (EXCLUDE_DIRS.has(name) || name.startsWith(".")) continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) collect(full, exts, acc);
+    else if (exts.includes(extname(name)) && !EXCLUDE_FILES.has(name)) {
+      if (full.includes("/generated/")) continue;
+      acc.push(full);
+    }
+  }
+  return acc;
+}
+
+/**
+ * Four lines, and no more.
+ *
+ * Every file in this codebase opens with a doc comment explaining what it is
+ * and why, and those comments are the reason the code reads the way it does. A
+ * long legal banner above each one buries the sentence a reader actually needs
+ * under boilerplate they will learn to skip — and they would skip the notice
+ * with it. Short enough to read once per file is the point.
+ */
+const header = () => `// منصة مقاولون
+${NOTICE} جميع الحقوق محفوظة.
+// المؤلف: ${AUTHOR}
+`;
+
+const files = ROOTS.flatMap(([r, exts]) => collect(join(ROOT, r), exts));
+let stamped = 0, already = 0;
+const missing = [];
+
+for (const f of files) {
+  const src = readFileSync(f, "utf8");
+  if (src.includes(NOTICE)) { already++; continue; }
+  if (CHECK) { missing.push(f); continue; }
+
+  // A shebang, if any, has to stay on line one or the file stops executing.
+  const shebang = src.startsWith("#!") ? src.slice(0, src.indexOf("\n") + 1) : "";
+  const body = src.slice(shebang.length);
+  writeFileSync(f, shebang + header() + body);
+  stamped++;
+}
+
+if (CHECK) {
+  console.log(`${files.length} files, ${already} carry the notice, ${missing.length} do not`);
+  for (const m of missing.slice(0, 20)) console.log(`  ${m.replace(ROOT, "")}`);
+  process.exit(missing.length ? 1 : 0);
+}
+console.log(`${files.length} files: ${stamped} stamped, ${already} already had it`);
