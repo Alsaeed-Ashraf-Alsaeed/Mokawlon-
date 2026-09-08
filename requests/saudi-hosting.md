@@ -5,28 +5,64 @@ and the licence application now asks for **نسخة من شركة استضافة
 hosting company's own document. Today that document would name Vercel, serving
 from Washington and Frankfurt.
 
-## Use Oracle Cloud, not Google
+## Buy a VPS from a Saudi hosting company — today
 
-Google's Saudi region (Dammam) is **invitation-only** and sold to KSA-billed
-customers exclusively through CNTXT — a reseller onboarding measured in weeks,
-which is why Cloud Storage and Cloud Run both returned 403 there.
+The two obvious clouds are both gated:
 
-**Oracle Cloud has two Saudi regions and self-service signup:**
+- **Google (Dammam)** — invitation only, sold to KSA-billed customers
+  exclusively through CNTXT. Storage and Cloud Run returned 403.
+- **Oracle (Jeddah / Riyadh)** — the Saudi regions are **not in the free tier**,
+  so the self-service signup will not offer them; pay-as-you-go there means
+  contacting Oracle sales.
 
-| Region | Code |
-|---|---|
-| Jeddah | `me-jeddah-1` |
-| Riyadh | `me-riyadh-1` |
+Both are sales conversations measured in weeks. You do not need either.
 
-Sign up at **signup.cloud.oracle.com**, choose a Saudi region as your **home
-region** — that choice is permanent — and the account is usable immediately. No
-reseller, no invitation. There is a free tier, and an ARM instance on it is
-enough to serve this site.
+A **plain VPS from a Saudi hosting company** is bought with a card, delivered in
+minutes, and — this is the part that matters for the application — produces an
+invoice from a **Saudi company with a Saudi commercial registration**, which is
+exactly what «نسخة من شركة استضافة الموقع» is asking for.
 
-STC Cloud is the other credible Saudi option and may be preferable for the
-document itself, since it is a Saudi company rather than an American one
-operating locally. It is a sales conversation rather than a signup, so start
-Oracle now and talk to STC in parallel if you want the stronger paperwork.
+| Provider | | Why |
+|---|---|---|
+| **ديموفنف** — dimofinf.sa | Saudi company, Saudi datacenter | The strongest document: a Saudi entity with a CR, invoicing in riyals |
+| **مربع ٢٠** — murabba.com.sa | Saudi | Same |
+| **Exa** — exahost.com | Saudi VPS | Same |
+| **سحابة** — sahabah.com.sa | Saudi | Same |
+| LightNode | Riyadh/Jeddah, ~$8/mo, live in 1–2 min | Fastest, but an international company with a Saudi datacenter — the IP is Saudi, the invoice is not |
+
+**Prefer a Saudi company over a Saudi IP.** A regulator reading the hosting
+document sees the company name on it. An international provider with a Riyadh
+rack satisfies the letter and invites a question; a Saudi provider with a CR
+does not.
+
+**What to order:** Ubuntu 22.04 or 24.04, **2 vCPU / 4 GB RAM** minimum, in a
+Riyadh or Jeddah datacenter. That is a small, cheap plan.
+
+## Setting up the server
+
+```bash
+# 1 — Docker
+curl -fsSL https://get.docker.com | sh
+
+# 2 — the image (build on the server; the repo needs to be there)
+cd webapp
+ARGS=(); while IFS= read -r l; do ARGS+=(--build-arg "$l"); done \
+  < <(grep -E '^NEXT_PUBLIC_' .env.local)
+docker build -t mokawlon-web:ksa "${ARGS[@]}" .
+
+# 3 — run it, restarting on reboot
+docker run -d --name mokawlon --restart unless-stopped -p 3000:3000 \
+  -e FIREBASE_SERVICE_ACCOUNT="$(cat service-account.json)" \
+  mokawlon-web:ksa
+
+# 4 — TLS, via Caddy, which obtains and renews the certificate itself
+apt install -y caddy
+printf 'mokawlon.com {\n  reverse_proxy 127.0.0.1:3000\n}\n' > /etc/caddy/Caddyfile
+systemctl restart caddy
+```
+
+Caddy gets a Let's Encrypt certificate automatically once DNS points at the
+server, and renews it. Nothing else to configure.
 
 ## The site is already containerised
 
@@ -50,15 +86,12 @@ end up in the image's layer history; anyone who pulls the image can read them.
 
 ## Steps
 
-1. **Sign up** at signup.cloud.oracle.com — home region **Jeddah** or **Riyadh**
-2. **Create a Container Instance** (or a small VM running Docker) in that region
-3. **Push the image** to OCI Container Registry, or build it on the instance
-4. **Set `FIREBASE_SERVICE_ACCOUNT`** on the instance as an environment variable
-5. **Put a load balancer with a TLS certificate in front**, or terminate TLS on
-   the instance with Caddy
-6. **Point the domain** at it — see below
-7. **Keep Vercel running** until the new host answers correctly on the domain.
-   Cutting DNS before that is how a site disappears for a day.
+1. **Order the VPS** — Saudi company, Riyadh or Jeddah, Ubuntu, 2 vCPU / 4 GB
+2. **Keep the invoice** — that is the document the application asks for
+3. **Set up the server** with the commands above
+4. **Point DNS** at the new IP, but see the warning below
+5. **Keep Vercel running** until the new server answers correctly on the
+   domain. Cutting DNS before that is how a site disappears for a day
 
 ## The domain
 
