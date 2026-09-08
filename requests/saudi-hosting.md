@@ -5,64 +5,64 @@ and the licence application now asks for **نسخة من شركة استضافة
 hosting company's own document. Today that document would name Vercel, serving
 from Washington and Frankfurt.
 
-## Buy a VPS from a Saudi hosting company — today
+## Where to host — researched, ranked
 
-The two obvious clouds are both gated:
+The requirement is one line: **«نسخة من شركة استضافة الموقع»**, and the server
+inside the Kingdom. So the ranking is by *what the document says*, not by
+features.
 
-- **Google (Dammam)** — invitation only, sold to KSA-billed customers
-  exclusively through CNTXT. Storage and Cloud Run returned 403.
-- **Oracle (Jeddah / Riyadh)** — the Saudi regions are **not in the free tier**,
-  so the self-service signup will not offer them; pay-as-you-go there means
-  contacting Oracle sales.
+### 1. SCCC — sccc.sa ← **recommended**
 
-Both are sales conversations measured in weeks. You do not need either.
+**«الشركة السعودية للحوسبة السحابية» — Saudi Arabia's national cloud provider,
+an stc subsidiary**, formed 2022 by stc Group with Alibaba Cloud, eWTP Arabia
+Capital, SCAI and SITE. Two availability zones **in Riyadh**, and their own
+words: *"data remains within the Kingdom."*
 
-A **plain VPS from a Saudi hosting company** is bought with a card, delivered in
-minutes, and — this is the part that matters for the application — produces an
-invoice from a **Saudi company with a Saudi commercial registration**, which is
-exactly what «نسخة من شركة استضافة الموقع» is asking for.
+- Self-service registration, and **SAR 1,000 credit** for an individual account
+  (SAR 5,000 for a company) — enough to run this site for months
+- Real cloud: elastic compute, not a reseller's shared box
+- Call centre **920010911** if the signup needs a person
+- Pricing is not published; you see it after registering
 
-| Provider | | Why |
-|---|---|---|
-| **ديموفنف** — dimofinf.sa | Saudi company, Saudi datacenter | The strongest document: a Saudi entity with a CR, invoicing in riyals |
-| **مربع ٢٠** — murabba.com.sa | Saudi | Same |
-| **Exa** — exahost.com | Saudi VPS | Same |
-| **سحابة** — sahabah.com.sa | Saudi | Same |
-| LightNode | Riyadh/Jeddah, ~$8/mo, live in 1–2 min | Fastest, but an international company with a Saudi datacenter — the IP is Saudi, the invoice is not |
+**Why this one.** The regulator is asking where the platform is hosted. "Saudi
+Arabia's national cloud provider, an stc subsidiary, in Riyadh" is not an
+answer that invites a follow-up question. Nothing else on this list is as
+unambiguous.
 
-**Prefer a Saudi company over a Saudi IP.** A regulator reading the hosting
-document sees the company name on it. An international provider with a Riyadh
-rack satisfies the letter and invites a question; a Saudi provider with a CR
-does not.
+### 2. A Saudi VPS host — fallback
 
-**What to order:** Ubuntu 22.04 or 24.04, **2 vCPU / 4 GB RAM** minimum, in a
-Riyadh or Jeddah datacenter. That is a small, cheap plan.
+ديموفنف (dimofinf.sa), Exa (exahost.com), سحابة (sahabah.com.sa). Saudi
+companies, Saudi datacentres, a Saudi CR on the invoice. Dimofinf's own listed
+plans start around 90 for 1 vCPU/1 GB and 150 for 4 vCPU/4 GB — check the
+currency on their page, and check the datacentre city before ordering, since
+some of these sell non-Saudi capacity alongside Saudi.
 
-## Setting up the server
+Use this if SCCC's onboarding turns out to need a sales conversation.
 
-```bash
-# 1 — Docker
-curl -fsSL https://get.docker.com | sh
+### 3. Oracle Cloud — works, weaker document
 
-# 2 — the image (build on the server; the repo needs to be there)
-cd webapp
-ARGS=(); while IFS= read -r l; do ARGS+=(--build-arg "$l"); done \
-  < <(grep -E '^NEXT_PUBLIC_' .env.local)
-docker build -t mokawlon-web:ksa "${ARGS[@]}" .
+Jeddah and Riyadh regions exist and the servers really are in the Kingdom. But
+the contract is with **Oracle Systems Limited, Dubai**, under English law, so
+the invoice names a UAE company. It satisfies المادة ٨/١١ on the server
+location and leaves the company question open. Only if the first two fail.
 
-# 3 — run it, restarting on reboot
-docker run -d --name mokawlon --restart unless-stopped -p 3000:3000 \
-  -e FIREBASE_SERVICE_ACCOUNT="$(cat service-account.json)" \
-  mokawlon-web:ksa
+### ✗ Vercel — impossible, not merely unsuitable
 
-# 4 — TLS, via Caddy, which obtains and renews the certificate itself
-apt install -y caddy
-printf 'mokawlon.com {\n  reverse_proxy 127.0.0.1:3000\n}\n' > /etc/caddy/Caddyfile
-systemctl restart caddy
-```
+Checked against their own region list: **20 regions, none in Saudi Arabia.**
+The nearest is `dxb1`, Dubai. Today this site serves from `fra1` (Frankfurt)
+with `iad1` (Washington) behind it. No configuration fixes this.
 
-Caddy gets a Let's Encrypt certificate automatically once DNS points at the
-server, and renews it. Nothing else to configure.
+### ✗ Google Cloud Dammam — gated
+
+Invitation only, sold to KSA-billed customers exclusively through CNTXT.
+Storage, Cloud Run and Cloud Functions all returned 403 when tried.
+
+### What to order
+
+Ubuntu 22.04 or 24.04 · **2 vCPU / 4 GB RAM** minimum · Riyadh or Jeddah ·
+root access. A small, cheap instance — this site is not heavy.
+
+**Keep the invoice.** It is the document the application asks for.
 
 ## The site is already containerised
 
