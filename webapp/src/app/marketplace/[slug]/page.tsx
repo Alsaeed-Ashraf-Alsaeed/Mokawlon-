@@ -87,17 +87,20 @@ function answeredSpecs(l: Listing): { field: SpecField; value: string }[] {
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const slug = decodeSegment((await params).slug);
   const l = await load(slug);
-  if (!l) return { title: "غير موجود", robots: { index: false } };
-  const live = isLive(l);
+  // Metadata runs BEFORE the page component, so it cannot rely on the
+  // `notFound()` below it. A listing awaiting review, refused, paused or
+  // expired must not put its title in a <title> or an og: tag — the page body
+  // is already withheld, and leaking the heading through the tab name is the
+  // same disclosure by a quieter route.
+  if (!l || !isLive(l)) {
+    return { title: "غير موجود", robots: { index: false, follow: false } };
+  }
   return {
     title: `${l.title} — ${typeLabel(l)}${l.city ? ` في ${l.city}` : ""}`,
     description:
       l.description.slice(0, 160) ||
       `${typeLabel(l)} ${offerLabel(l)}${l.city ? ` في ${l.city}` : ""} — ${priceLabel(l)}.`,
     alternates: { canonical: `/marketplace/${encodeURIComponent(l.id)}` },
-    // Anything not live is reachable by its owner and by a moderator, and is
-    // not a search result.
-    ...(live ? {} : { robots: { index: false, follow: false } }),
     openGraph: l.images[0]
       ? { images: [{ url: safeImageUrl(l.images[0]) }] }
       : undefined,
