@@ -395,6 +395,17 @@ service cloud.firestore {
                     && serverOwnedOnCreate('verificationStatus', 'unverified')
                     && serverOwnedOnCreate('verifiedAt', '')
                     && serverOwnedOnCreate('verificationNote', '')
+                    // النفاذ الوطني الموحد. The Authority requires anyone
+                    // publishing a property advertisement to be identified
+                    // through Nafath (المادة الثامنة/٢), and an identity claim
+                    // a client can write is not an identity claim — the same
+                    // asymmetry that makes `verificationStatus` worth
+                    // anything. Set only by the Nafath callback, through the
+                    // Admin SDK, after the National Single Sign-On has
+                    // asserted it.
+                    && serverOwnedOnCreate('nafathVerified', false)
+                    && serverOwnedOnCreate('nafathVerifiedAt', '')
+                    && serverOwnedOnCreate('nationalId', '')
                     // An account is created with no reputation. These pass on
                     // ABSENCE and on the initial value, and deny an explicit
                     // null — which is what `UserModel.toJson` sends for
@@ -424,6 +435,12 @@ service cloud.firestore {
                         && serverOwnedOnUpdate('verificationStatus')
                         && serverOwnedOnUpdate('verifiedAt')
                         && serverOwnedOnUpdate('verificationNote')
+                        // See the note on create. A national identity is the
+                        // one field here that a person could most want to
+                        // forge, and the only writer is the Nafath callback.
+                        && serverOwnedOnUpdate('nafathVerified')
+                        && serverOwnedOnUpdate('nafathVerifiedAt')
+                        && serverOwnedOnUpdate('nationalId')
                         // The reputation aggregates. Written only by
                         // `onReviewWritten` through the Admin SDK, which
                         // bypasses rules — so nobody can hand themselves five

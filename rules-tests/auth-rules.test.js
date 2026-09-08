@@ -373,3 +373,44 @@ test('a contractor cannot author the evidence the trigger mirrors onto their req
   await assertSucceeds(asOwner().doc(`verificationRequests/${OWNER}`)
     .update({documentNumber: '0987654321', submittedAt: '2026-09-02 10:00:00.000000'}));
 });
+
+// ------------------------------------------------------------------- Nafath
+//
+// المادة الثامنة/٢ requires anyone publishing a property advertisement to be
+// identified through النفاذ الوطني الموحد. The flag recording that is the one
+// field here a person would most want to forge — it is a claim about who they
+// are — so it is server-owned exactly like `verificationStatus`, written only
+// by the Nafath callback through the Admin SDK.
+
+test('a user cannot declare themselves Nafath-verified on create', async () => {
+  await assertFails(asOwner().doc(`users/${OWNER}`)
+    .set({...account, nafathVerified: true}));
+});
+
+test('nor claim a national identity on create', async () => {
+  await assertFails(asOwner().doc(`users/${OWNER}`)
+    .set({...account, nationalId: '1012345678'}));
+});
+
+test('nor grant either to themselves later', async () => {
+  await env.withSecurityRulesDisabled((c) => c.firestore()
+    .doc(`users/${OWNER}`).set({
+      ...account, nafathVerified: false, nafathVerifiedAt: '', nationalId: '',
+    }));
+  await assertFails(asOwner().doc(`users/${OWNER}`)
+    .update({nafathVerified: true}));
+  await assertFails(asOwner().doc(`users/${OWNER}`)
+    .update({nationalId: '1012345678'}));
+});
+
+test('an ordinary profile edit still works alongside them', async () => {
+  // The guard must not make the profile uneditable. A user who cannot change
+  // their own name because of an identity flag is a worse bug than the one
+  // being prevented.
+  await env.withSecurityRulesDisabled((c) => c.firestore()
+    .doc(`users/${OWNER}`).set({
+      ...account, nafathVerified: false, nafathVerifiedAt: '', nationalId: '',
+    }));
+  await assertSucceeds(asOwner().doc(`users/${OWNER}`)
+    .update({name: 'اسم جديد'}));
+});
