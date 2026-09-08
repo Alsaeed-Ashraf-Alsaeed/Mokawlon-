@@ -151,8 +151,17 @@ and the domain is registered through Vercel with its DNS zone on
 `ns1/ns2.vercel-dns.com`. That command would take the zone and the registration
 with it. There is no project-scoped detach in the CLI.
 
-The registrar of record is Vercel (renewal $11.25, expires 6 September 2027).
-Earlier notes here said Name.com; `vercel domains inspect` says Vercel.
+The registrar of record is **Name.com, Inc.** (IANA 625), which is who WHOIS
+answers with; Vercel is the reseller its own dashboard reports. Registered
+6 September 2026, expires 6 September 2027, renewal $11.25. An earlier edit
+here changed this the wrong way, from Name.com to Vercel, on the strength of
+`vercel domains inspect` — a reseller describing itself. WHOIS is the registry's
+answer and it is the one that counts.
+
+The registrant is a **Saudi** name and address (Madinah, SA), which is worth
+knowing before the Authority asks: the platform runs in Riyadh and the domain
+is held in the Kingdom. `node tools/domain_evidence.mjs` prints the record as
+the PDF the application asks for.
 
 ### Two things Vercel was doing that nobody was doing here
 

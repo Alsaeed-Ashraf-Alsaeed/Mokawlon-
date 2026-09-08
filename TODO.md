@@ -28,7 +28,8 @@ What they will show, **re-checked 2026-09-08 after the migration**:
 
 | | |
 |---|---|
-| Registrar | **Vercel** — registered 2026-09-06, expires 2027-09-06 |
+| Registrar | **Name.com, Inc.** (IANA 625), sold through Vercel — registered 2026-09-06, expires 2027-09-06 |
+| مالك النطاق | **FAISAL AWADH ALAMRI** — المدينة المنورة، السعودية |
 | Nameservers | `NS1/NS2.VERCEL-DNS.COM` |
 | Hosting | **LightNode Limited** |
 | Serving from | `130.94.59.228` — **Riyadh, Saudi Arabia** |
@@ -39,9 +40,11 @@ document. Before 8 September that document would have said Frankfurt and
 Washington. It now says Riyadh — so the hosting document is an answer rather
 than an admission, and the LightNode invoice is the thing to upload.
 
-The registrar document still names a US company. That is a separate question
-from where the platform *runs*, which is what المادة ٨/١١ asks about, but be
-ready to say so if they raise it.
+The registrar is a US company, but **the registrant is Saudi** — the WHOIS
+record gives a Madinah address and a Saudi phone. So both documents now read
+the right way: the platform runs in Riyadh, and the name is held in the
+Kingdom. Generate the registrar document with `node tools/domain_evidence.mjs`;
+it is `rega-evidence/domain-registrar.pdf`.
 
 ---
 
