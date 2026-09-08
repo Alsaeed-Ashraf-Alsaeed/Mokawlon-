@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # The site, as a container — so it can run inside the Kingdom.
 #
 # المادة الثامنة/١١ requires the platform's servers to be hosted in Saudi
@@ -43,7 +44,26 @@ ARG NEXT_PUBLIC_SUBMIT_COMPLAINT_URL
 ARG NEXT_PUBLIC_TRACK_COMPLAINT_URL
 
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+
+# The build reads Firestore.
+#
+# `next build` prerenders every page that declares `revalidate` — the homepage,
+# /trades, /ideas, /cost-estimator and all eighty /trades/[trade] landing pages
+# — and whatever those pages read at build time is what ships inside the image.
+# Without credentials the reads return empty and succeed, so the build passes
+# and the image is full of pages that render nothing. The homepage shipped with
+# no listings; the trade pages, which exist to rank for «مقاول عام في الرياض»,
+# shipped with no contractors. They stay that way until `revalidate` expires an
+# hour later. On Vercel this never showed, because a Vercel build has the
+# project's environment variables.
+#
+# So the key is needed *during* the build and still must not survive it. A
+# BuildKit secret is exactly that: mounted as a file for this one RUN, never
+# written to a layer, absent from `docker history` and from the final image.
+# The build still works without it — it just prerenders empty pages again.
+RUN --mount=type=secret,id=firebase_sa \
+    FIREBASE_SERVICE_ACCOUNT="$(cat /run/secrets/firebase_sa 2>/dev/null || true)" \
+    npm run build
 
 # ----------------------------------------------------------------- 3. run
 FROM node:22-alpine AS runner

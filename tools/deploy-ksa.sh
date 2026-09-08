@@ -55,7 +55,12 @@ done < <(grep -E '^NEXT_PUBLIC_' .env.local || true)
 ARGS+=(--build-arg "NEXT_PUBLIC_SITE_URL=https://${DOMAIN:-mokawlon.com}")
 # `--platform` because most Saudi VPS capacity is x86 while this may be built
 # on an Apple Silicon machine; an arm64 image simply will not start there.
-docker build --platform linux/amd64 -t mokawlon-web:ksa "${ARGS[@]}" .
+# `--secret` rather than `--build-arg` for the service account: a build arg is
+# recorded in the image's history, a secret is not. It is needed at build time
+# because `next build` prerenders the pages that read Firestore, and without it
+# they are baked empty. See the Dockerfile.
+docker build --platform linux/amd64 -t mokawlon-web:ksa \
+  --secret "id=firebase_sa,src=$SA" "${ARGS[@]}" .
 
 echo "==> shipping it (this is the slow part)"
 docker save mokawlon-web:ksa | gzip -9 | ssh "$HOST" 'gunzip | docker load'
