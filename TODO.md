@@ -8,7 +8,39 @@ Sources: REGA's 8-point refusal · اللائحة التنظيمية للتسو�
 
 ---
 
-## ✅ DONE — the complaints register (REGA points 2,3,4,5,6)
+## 🎉 REGA ACCEPTED THE COMPLAINTS REGISTER — 2026-09-08
+
+The second response drops points 2, 3, 4, 5 and 6. **Five of the eight are
+closed.** Three remain:
+
+1. لا يوجد تسجيل للمعلنين عن طريق النفاذ الوطني
+2. عدم وجود شهادة توثيق التجارة الإلكترونية  *(معروف)*
+3. عدم وجود شهادة تسجيل اسم المنصة في الهيئة السعودية للملكية الفكرية  *(SAIP)*
+
+### And the application form now asks for two documents
+
+Both are new, both are مطلوب, both max 5 MB (jpg/png/pdf):
+
+- [ ] **نسخة من شركة استضافة الموقع** — proof from the hosting company
+- [ ] **نسخة من مسجل النطاقات** — proof from the domain registrar
+
+What they will show, checked 2026-09-08:
+
+| | |
+|---|---|
+| Registrar | **Name.com, Inc.** — registered 2026-09-06 |
+| Nameservers | `NS1/NS2.VERCEL-DNS.COM` |
+| Hosting | **Vercel** (`server: Vercel`) |
+| Serving from | `fra1` edge, `iad1` origin — Frankfurt and Washington |
+
+**This is المادة ٨/١١ arriving by another route.** The Authority did not list
+hosting among the three remaining points, but it is asking for the hosting
+document — and that document says the platform is served from the United States
+and Europe, not from inside the Kingdom. Assume they will read it.
+
+---
+
+## ✅ DONE — the complaints register (REGA points 2,3,4,5,6 — ACCEPTED)
 
 - [x] **1.** 🤖 Build the register: case numbers, dates, actions, duration
 - [x] **2.** 🤖 Build the tracking page, appeals, withdrawal, evidence, replies
