@@ -18,6 +18,8 @@ import {
   PROPERTY_TYPES,
 } from "@/lib/generated/propertySchema";
 import type { OfferGroup } from "@/lib/models/property";
+import { propertiesItemList } from "@/lib/seo";
+import { jsonLdScript } from "@/lib/safe";
 
 /**
  * The public property board — offer-first like every Saudi property surface:
@@ -67,12 +69,73 @@ function sortFrom(raw: string | undefined): PropertySort {
   return raw === "priceAsc" || raw === "priceDesc" ? raw : "newest";
 }
 
-export const metadata: Metadata = {
-  title: "عقارات للبيع والإيجار",
-  description:
-    "شقق وفلل وأراضٍ ومحلات واستراحات وكل أنواع العقارات في السعودية — للبيع والإيجار، بإعلانات مرخّصة وتمت مراجعتها.",
-  alternates: { canonical: "/properties" },
+const OFFER_TABS: OfferGroup[] = ["sale", "rent", "wanted", "other"];
+
+/**
+ * One board, four pages.
+ *
+ * The offer tab is not a filter — it changes the heading, the listings and
+ * what the visitor came for. «عقارات للإيجار» and «عقارات للبيع» are different
+ * searches with different intent and very different volume. This page used to
+ * carry one static title, one description and `canonical: "/properties"` for
+ * all four, which meant the rent board rendered its own H1 while telling
+ * Google its canonical was the sale board. Google honours the canonical: the
+ * rent board was being folded into the sale board and could not rank on its
+ * own terms.
+ *
+ * So each offer group gets its own title, description and canonical.
+ */
+const OFFER_SEO: Record<OfferGroup, { title: string; description: string }> = {
+  sale: {
+    title: "عقارات للبيع في السعودية",
+    description:
+      "شقق وفلل وأراضٍ ومحلات واستراحات للبيع في السعودية — إعلانات مرخّصة من ملاك ووسطاء، تتم مراجعتها قبل النشر.",
+  },
+  rent: {
+    title: "عقارات للإيجار في السعودية",
+    description:
+      "شقق وفلل ومكاتب ومحلات للإيجار في السعودية — إعلانات مرخّصة من ملاك ووسطاء، تتم مراجعتها قبل النشر.",
+  },
+  wanted: {
+    title: "مطلوب عقارات — طلبات شراء وإيجار",
+    description:
+      "طلبات عقارية منشورة من باحثين عن شقق وفلل وأراضٍ للشراء أو الإيجار في السعودية. اعرض عقارك على من يبحث عنه.",
+  },
+  other: {
+    title: "عروض عقارية أخرى",
+    description:
+      "مشاركة ومزايدة واستثمار وغيرها من العروض العقارية في السعودية، بإعلانات مرخّصة تتم مراجعتها قبل النشر.",
+  },
 };
+
+/** The offer group a query string asks for, defaulting the way the page does. */
+function offerFrom(raw: string | undefined): OfferGroup {
+  return OFFER_TABS.includes(raw as OfferGroup) ? (raw as OfferGroup) : "sale";
+}
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Search;
+}): Promise<Metadata> {
+  const { offer } = await searchParams;
+  const group = offerFrom(offer);
+  const seo = OFFER_SEO[group];
+
+  // Every other filter — city, type, price, area, rooms, sort, and the `after`
+  // cursor — collapses to its offer group. Those combinations are effectively
+  // unbounded, and each one is a near-duplicate of the board it filters; left
+  // self-canonical they would spend the crawl budget that the four boards and
+  // the listings themselves need. Filtered views stay crawlable and keep
+  // passing links onward; they simply do not compete as separate pages.
+  return {
+    title: seo.title,
+    description: seo.description,
+    alternates: {
+      canonical: group === "sale" ? "/properties" : `/properties?offer=${group}`,
+    },
+  };
+}
 
 /** The Arabic label shown for a type filter is also its URL value, matching
  *  how the city filter already works; this resolves it back to the key the
@@ -85,7 +148,6 @@ function typeParamToKey(label: string | undefined): string | undefined {
   return type?.key;
 }
 
-const OFFER_TABS: OfferGroup[] = ["sale", "rent", "wanted", "other"];
 
 export default async function PropertiesPage({
   searchParams,
@@ -104,9 +166,7 @@ export default async function PropertiesPage({
     rooms: posInt(rooms, 50),
     baths: posInt(baths, 50),
   };
-  const offerGroup: OfferGroup = OFFER_TABS.includes(offer as OfferGroup)
-    ? (offer as OfferGroup)
-    : "sale";
+  const offerGroup = offerFrom(offer);
 
   const { properties, nextCursor } = await listPropertiesCached({
     offerGroup,
@@ -144,8 +204,24 @@ export default async function PropertiesPage({
   const refined = Object.values(ranges).some((v) => v !== null) || order !== "newest";
   const filtered = Boolean(city || type || postedAfter) || refined;
 
+  // The ItemList goes on the canonical view only. A filtered or paged view
+  // points its canonical at the board above it, so markup here would describe
+  // a page Google has been told not to index — noise at best, and at worst a
+  // list that contradicts the one on the page that does get indexed.
+  const canonicalView = !filtered && !after;
+
   return (
     <main>
+      {canonicalView && properties.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: jsonLdScript(
+              propertiesItemList(properties, OFFER_SEO[offerGroup].title),
+            ),
+          }}
+        />
+      )}
       <PageHero
         crumbs={[{ label: "الرئيسية", href: "/" }, { label: "العقارات" }]}
         eyebrow="لوحة العقارات"

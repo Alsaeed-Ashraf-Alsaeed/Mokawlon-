@@ -14,7 +14,6 @@ import {
 } from "@/lib/buildCost";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { faqJsonLd } from "@/lib/seo";
-import { abs } from "@/lib/site";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { CtaBand } from "@/components/layout/CtaBand";
@@ -119,20 +118,11 @@ export default async function RegionCostPage({ params }: Params) {
     },
   ];
 
-  const breadcrumbs = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "حاسبة التكلفة", item: abs("/cost-estimator") },
-      { "@type": "ListItem", position: 2, name: label },
-    ],
-  };
 
   const city = DIRECTORY_CITY[region];
 
   return (
     <main>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd(faqs)) }} />
 
       <PageHero

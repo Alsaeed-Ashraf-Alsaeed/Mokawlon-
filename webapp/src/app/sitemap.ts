@@ -20,6 +20,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE}/marketplace`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE}/requests`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE}/properties`, changeFrequency: "daily", priority: 0.9 },
+    // The other three offer boards. They are separate pages, not filters —
+    // each has its own heading, its own listings and its own canonical — so a
+    // sitemap that lists only the sale board leaves «عقارات للإيجار» to be
+    // found by chance. The sale board is `/properties` itself, unparameterised,
+    // and is listed above rather than twice.
+    ...["rent", "wanted", "other"].map((g) => ({
+      url: `${SITE}/properties?offer=${g}`,
+      changeFrequency: "daily" as const,
+      priority: 0.9,
+    })),
+    { url: `${SITE}/properties/map`, changeFrequency: "daily", priority: 0.6 },
     { url: `${SITE}/request-quote`, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE}/cost-estimator`, changeFrequency: "monthly", priority: 0.8 },
     // The five regional cost pages — static constants, no reads.

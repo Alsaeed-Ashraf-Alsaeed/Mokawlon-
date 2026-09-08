@@ -1,4 +1,6 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { jsonLdScript } from "@/lib/safe";
+import { abs } from "@/lib/site";
 
 export type Crumb = { label: string; href?: string };
 
@@ -19,17 +21,51 @@ export type Crumb = { label: string; href?: string };
 export function Breadcrumbs({
   items,
   tone = "default",
+  markup = true,
 }: {
   items: Crumb[];
   /** `onDark` for the bands that sit on `--color-deep`. */
   tone?: "default" | "onDark";
+  /** Emit the `BreadcrumbList` alongside the visible trail. On by default;
+   *  `false` for trails behind a login, which no crawler will ever reach. */
+  markup?: boolean;
 }) {
   const muted = tone === "onDark" ? "text-white/55" : "text-ink-faint";
   const linked = tone === "onDark" ? "text-white/80 hover:text-white" : "hover:text-accent";
   const current = tone === "onDark" ? "text-white/90" : "text-ink-muted";
 
+  // The same trail, for machines, emitted from the same array that draws it.
+  // It lives here rather than on the pages because Google drops a
+  // BreadcrumbList that disagrees with the visible trail, and four pages had
+  // hand-written markup that had already drifted from what they rendered.
+  // Deriving it means the two cannot disagree.
+  //
+  // A single crumb is not a trail, so it is skipped. `item` is absolute
+  // because schema.org requires it — a relative URL is dropped silently rather
+  // than reported as an error. The last crumb is the current page and carries
+  // no href, which is what Google expects of the final element.
+  const jsonLd =
+    markup && items.length > 1
+      ? {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: items.map((c, i) => ({
+            "@type": "ListItem",
+            position: i + 1,
+            name: c.label,
+            ...(c.href ? { item: abs(c.href) } : {}),
+          })),
+        }
+      : null;
+
   return (
     <nav aria-label="مسار التنقل">
+      {jsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
+        />
+      )}
       <ol className={`flex flex-wrap items-center gap-1.5 text-[13px] ${muted}`}>
         {items.map((item, i) => (
           <li key={`${item.label}-${i}`} className="flex items-center gap-1.5">

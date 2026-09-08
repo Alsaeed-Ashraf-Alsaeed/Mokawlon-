@@ -58,7 +58,7 @@ export function AdminShell({
   return (
     <main>
       <Container width="site" className="pb-[var(--section-y)] pt-8">
-        <Breadcrumbs
+        <Breadcrumbs markup={false}
           items={[
             { label: "لوحة الإشراف", href: "/admin" },
             { label: title },

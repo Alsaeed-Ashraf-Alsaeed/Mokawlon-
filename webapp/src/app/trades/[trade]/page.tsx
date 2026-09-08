@@ -8,7 +8,6 @@ import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList } from "@/lib/seo";
-import { abs } from "@/lib/site";
 import { PageHero } from "@/components/layout/PageHero";
 import { Section } from "@/components/layout/Section";
 import { EmptyState } from "@/components/layout/EmptyState";
@@ -60,18 +59,9 @@ export default async function TradePage({ params }: Params) {
   // Where this trade actually has enough contractors to be worth a page.
   const cities = pairs.filter((p) => p.trade === trade).slice(0, 15);
 
-  const breadcrumbs = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "التخصصات", item: abs("/trades") },
-      { "@type": "ListItem", position: 2, name: trade },
-    ],
-  };
 
   return (
     <main>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       {workers.length > 0 && (
         <script
           type="application/ld+json"

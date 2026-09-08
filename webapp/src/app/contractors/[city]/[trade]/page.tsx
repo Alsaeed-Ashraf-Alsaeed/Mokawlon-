@@ -6,7 +6,6 @@ import { geoIndex, MIN_FOR_PAGE } from "@/lib/data/geoIndex";
 import { ContractorCard } from "@/components/ContractorCard";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList, faqJsonLd } from "@/lib/seo";
-import { abs } from "@/lib/site";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Section } from "@/components/layout/Section";
@@ -93,19 +92,9 @@ export default async function CityTradePage({ params }: Params) {
     },
   ];
 
-  const breadcrumbs = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "المقاولون", item: abs("/contractors") },
-      { "@type": "ListItem", position: 2, name: city, item: abs(`/contractors/${encodeURIComponent(city)}`) },
-      { "@type": "ListItem", position: 3, name: trade },
-    ],
-  };
 
   return (
     <main>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       {workers.length > 0 && (
         <script
           type="application/ld+json"

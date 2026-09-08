@@ -12,7 +12,9 @@
  */
 import type { UserModel } from "@/lib/models/user";
 import { earnedRating } from "@/lib/models/user";
+import type { Property } from "@/lib/models/property";
 import { abs } from "@/lib/site";
+import { safeImageUrl } from "@/lib/safe";
 import { STORE_URLS } from "@/lib/appStore";
 
 /** The contractors a landing page lists, as a schema.org ItemList. */
@@ -47,6 +49,63 @@ export function contractorsItemList(workers: UserModel[], listName: string) {
         },
       };
     }),
+  };
+}
+
+/**
+ * The listings a property board is showing, as a schema.org ItemList.
+ *
+ * The board is the site's most valuable page and had no markup at all: the
+ * detail pages each declared a `RealEstateListing`, but nothing told a crawler
+ * that `/properties` was a list *of* them. Without it the board is prose with
+ * links, and the listings are only discoverable one crawl-hop deeper.
+ *
+ * `price` is omitted rather than sent as 0. Zero here means «على السوم» —
+ * price on request — and an `Offer` claiming a riyal-zero price is a wrong
+ * answer where no answer was the honest one.
+ */
+export function propertiesItemList(properties: Property[], listName: string) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: listName,
+    numberOfItems: properties.length,
+    itemListElement: properties.map((p, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      item: {
+        "@type": "RealEstateListing",
+        name: p.title,
+        url: abs(`/properties/${encodeURIComponent(p.id)}`),
+        ...(p.images[0] ? { image: safeImageUrl(p.images[0]) } : {}),
+        ...(p.city
+          ? {
+              areaServed: {
+                "@type": "Place",
+                name: [p.district, p.city].filter(Boolean).join("، "),
+              },
+            }
+          : {}),
+        ...(p.area > 0
+          ? {
+              floorSize: {
+                "@type": "QuantitativeValue",
+                value: p.area,
+                unitCode: "MTK",
+              },
+            }
+          : {}),
+        ...(p.price > 0
+          ? {
+              offers: {
+                "@type": "Offer",
+                price: Math.trunc(p.price),
+                priceCurrency: "SAR",
+              },
+            }
+          : {}),
+      },
+    })),
   };
 }
 

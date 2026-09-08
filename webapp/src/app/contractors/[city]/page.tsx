@@ -9,7 +9,6 @@ import { TradeIcon } from "@/components/TradeIcon";
 import { TRADES } from "@/lib/generated/services";
 import { decodeSegment, jsonLdScript } from "@/lib/safe";
 import { contractorsItemList } from "@/lib/seo";
-import { abs } from "@/lib/site";
 import { PageHero } from "@/components/layout/PageHero";
 import { Section } from "@/components/layout/Section";
 import { CtaBand } from "@/components/layout/CtaBand";
@@ -62,18 +61,9 @@ export default async function CityPage({ params }: Params) {
     tradesInCity(city),
   ]);
 
-  const breadcrumbs = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "المقاولون", item: abs("/contractors") },
-      { "@type": "ListItem", position: 2, name: city },
-    ],
-  };
 
   return (
     <main>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(breadcrumbs) }} />
       {workers.length > 0 && (
         <script
           type="application/ld+json"

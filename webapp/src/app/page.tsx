@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { listContractors, siteStats } from "@/lib/data/contractors";
+import { propertiesItemList } from "@/lib/seo";
+import { jsonLdScript } from "@/lib/safe";
 import { goodsCount } from "@/lib/data/goods";
 import { liveAds } from "@/lib/data/ads";
 import { livePropertiesCached } from "@/lib/data/properties";
@@ -79,6 +81,19 @@ export default async function Home() {
 
   return (
     <main>
+      {/* The homepage shows six live listings and said nothing about them.
+          Organization and WebSite already sit in the root layout; what was
+          missing was the one thing the page is actually about. */}
+      {properties.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: jsonLdScript(
+              propertiesItemList(properties, "أحدث العقارات المعروضة"),
+            ),
+          }}
+        />
+      )}
       {/* ---------------------------------------------------------------
           HERO
 
