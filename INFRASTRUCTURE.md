@@ -188,6 +188,34 @@ The shape of both: a thing the old platform did silently, that the new one
 does not, and that fails quietly rather than loudly. Worth measuring the next
 one too rather than assuming parity.
 
+### The two documents the application asks for
+
+`node tools/hosting_evidence.mjs` and `node tools/domain_evidence.mjs` build
+them into `rega-evidence/`. Re-run both before sending; expiry dates and
+routing move.
+
+**نسخة من مسجل النطاقات** is the WHOIS record, and it reads better than
+expected: the registrant is a Saudi name at a Madinah address with a Saudi
+phone. The registrar itself is Name.com (US), sold through Vercel.
+
+**نسخة من شركة استضافة الموقع** is the LightNode invoice — only they can issue
+it — plus `hosting-location.pdf`, which is the technical half. That half exists
+because the paper trail alone does not say Saudi Arabia: ARIN puts the /16 with
+NTT America in Redmond, and NTT's reassignment record puts the block with Light
+Node Limited in **Hong Kong**. An Authority running WHOIS on the address sees
+US and HK, and stops there.
+
+What settles it is latency. From the server, a packet reaches KACST's network
+in Riyadh (`212.26.19.254`, AS8895) in **3.4 ms**, and the Saudi hop before it
+in 1.2 ms. Nothing outside the Kingdom can do that — it is the speed of light,
+not a database entry, and the Authority can re-run it.
+
+Do not be alarmed by the other numbers in that document's neighbourhood:
+international destinations measure 60–100 ms because LightNode's transit exits
+through Orange in France. That is a routing-quality problem, not a location
+one, and it is worth knowing before someone measures Frankfurt and concludes
+the server is European.
+
 ### Keep the invoice
 
 LightNode's invoice is the document REGA asked for. The IP also geolocates to
