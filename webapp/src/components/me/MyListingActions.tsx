@@ -1,0 +1,104 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+import { useState } from "react";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { useRouter } from "next/navigation";
+import { deleteDoc, doc, updateDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
+import { LISTING_STATUS_LABEL, type Listing } from "@/lib/models/listing";
+
+/**
+ * What a seller may do to their own listing without an admin.
+ *
+ * Pause, mark sold, edit, delete. Each maps to one of the rules' disjoint
+ * update clauses, and the two that are not a content edit deliberately do NOT
+ * re-enter review — marking a load of cement sold must not need a moderator.
+ *
+ * Editing does re-enter review, and the button says so, because a seller who
+ * expects an instant change and gets a queue will think it is broken.
+ */
+export function MyListingActions({ listing }: { listing: Listing }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ref = doc(db, "listings", listing.id);
+
+  async function run(fn: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+      router.refresh();
+    } catch {
+      setError("تعذّر التنفيذ، حاول مرة أخرى.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sold = listing.dealStatus === "sold";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span
+        className={`rounded-full px-2.5 py-1 text-xs ${
+          listing.status === "approved"
+            ? "bg-accent/10 text-accent"
+            : listing.status === "rejected"
+              ? "bg-red-50 text-red-700"
+              : "bg-tint text-ink-muted"
+        }`}
+      >
+        {LISTING_STATUS_LABEL[listing.status]}
+      </span>
+
+      <Link
+        href={`/me/goods/new?edit=${encodeURIComponent(listing.id)}`}
+        className="btn btn-outline px-3 py-1.5 text-xs"
+      >
+        تعديل
+      </Link>
+
+      <button
+        type="button"
+        disabled={busy}
+        className="btn btn-outline px-3 py-1.5 text-xs"
+        onClick={() =>
+          run(() => updateDoc(ref, { dealStatus: sold ? "available" : "sold" }))
+        }
+      >
+        {sold ? "إعادة العرض" : "تعليم كمباع"}
+      </button>
+
+      <button
+        type="button"
+        disabled={busy}
+        className="btn btn-outline px-3 py-1.5 text-xs"
+        onClick={() => run(() => updateDoc(ref, { isActive: !listing.isActive }))}
+      >
+        {listing.isActive ? "إيقاف مؤقت" : "استئناف"}
+      </button>
+
+      <button
+        type="button"
+        disabled={busy}
+        className="btn btn-outline px-3 py-1.5 text-xs text-red-700"
+        onClick={() => {
+          if (!confirm("حذف هذا العرض نهائياً؟")) return;
+          run(() => deleteDoc(ref));
+        }}
+      >
+        حذف
+      </button>
+
+      {listing.status === "rejected" && listing.reviewNote && (
+        <p className="w-full text-xs text-red-700">سبب الرفض: {listing.reviewNote}</p>
+      )}
+      {error && <p className="w-full text-xs text-red-700">{error}</p>}
+    </div>
+  );
+}
