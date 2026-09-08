@@ -961,11 +961,11 @@ service cloud.firestore {
                            'matchingProject', 'goodInterest',
                            'applicationUpdate', 'requestUpdate',
                            'contactRequest', 'newMessage', 'sponsoredAdUpdate',
-                           'propertyUpdate', 'system'
+                           'propertyUpdate', 'listingUpdate', 'system'
                          ]
                       && isOneOfOrNull('targetType',
                            ['worker', 'good', 'request', 'sponsoredAd',
-                            'property'])
+                            'property', 'listing'])
                       && isStringOrNull('targetId', 200)
                       && isPhoneOrNull('actorPhone');
         // Marking read and clearing are the owner's alone.

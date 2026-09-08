@@ -128,6 +128,33 @@ test('the owner may write their own inbox (the welcome notice), with no actor', 
       .set(notification({type: 'system'})));
 });
 
+test('the marketplace doorbell is allowed through: listingUpdate / listing', async () => {
+  // `_notifyAdmins` in `listings_cubit.dart` composes this client-side when a
+  // seller submits a listing, and `NotificationEvents` has carried
+  // `NotificationType.listingUpdate` with `NotificationTarget.listing` since
+  // the marketplace landed. Both were missing from the rules' allowlists, so
+  // every one of those writes was refused — and the cubit swallows the failure
+  // on purpose ("a doorbell that did not ring is not a reason to fail the
+  // publish"), which is why nobody noticed the moderators were never told.
+  await assertSucceeds(
+    asOther().doc(`users/${OWNER}/notifications/listing1`).set(notification({
+      type: 'listingUpdate',
+      targetType: 'listing',
+      targetId: 'abc123',
+      actorPhone: OTHER,
+    })));
+
+  // The allowlists are still allowlists.
+  await assertFails(
+    asOther().doc(`users/${OWNER}/notifications/listing2`).set(notification({
+      type: 'somethingElse', actorPhone: OTHER,
+    })));
+  await assertFails(
+    asOther().doc(`users/${OWNER}/notifications/listing3`).set(notification({
+      type: 'listingUpdate', targetType: 'somethingElse', actorPhone: OTHER,
+    })));
+});
+
 test('an inbox is readable by its owner alone', async () => {
   await env.withSecurityRulesDisabled(async (c) => {
     await c.firestore().doc(`users/${OWNER}/notifications/n1`).set(notification());
