@@ -2,85 +2,146 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
-import { cache } from "react";
 import Image from "next/image";
-import { AppLink as Link } from "@/components/nav/AppLink";
-import { notFound } from "next/navigation";
-import { ModerationMenu } from "@/components/ModerationMenu";
-import { SaveToggle } from "@/components/SaveToggle";
-import { ownedItemId } from "@/lib/models/saved";
-import { getGood } from "@/lib/data/goods";
-import { getContractor } from "@/lib/data/contractors";
-import { goodPriceLabel, numericPrice, parseGoodSlug } from "@/lib/models/good";
-import { jsonLdScript, safeImageUrl } from "@/lib/safe";
-import { Container } from "@/components/layout/Container";
-import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { CtaBand } from "@/components/layout/CtaBand";
-import { ogImages } from "@/lib/og";
+import { notFound, permanentRedirect } from "next/navigation";
+import { cache } from "react";
 
-export const revalidate = 3600;
+import { getListing, getListingByLegacySlug } from "@/lib/data/listings";
+import {
+  type Listing,
+  CONDITION_LABEL,
+  deliveryLabel,
+  isLive,
+  metaLine,
+  offerLabel,
+  priceLabel,
+  typeLabel,
+} from "@/lib/models/listing";
+import {
+  type SpecField,
+  fieldsFor,
+  groupInfo,
+  typeSpec,
+} from "@/lib/generated/listingSchema";
+import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
+import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { Container } from "@/components/layout/Container";
+import { ModerationMenu } from "@/components/ModerationMenu";
+
+/**
+ * One listing, in full.
+ *
+ * The page the rebuild exists for. Its predecessor showed a name, a price, a
+ * city and a description that was the literal string «comment» on 623 of 624
+ * listings — because the app's publish sheet hardcoded it. Everything a buyer
+ * needs to decide had nowhere to be stored, let alone shown.
+ */
+export const revalidate = 900;
 
 type Params = { params: Promise<{ slug: string }> };
 
+const load = cache(async (slug: string) => getListing(slug));
+
 /**
- * Memoised for the request.
+ * Every answer this listing actually gave, in the order the form asked.
  *
- * `generateMetadata` and the page component both need this, and Next dedupes
- * `fetch` but not Firestore Admin SDK calls — so without `cache()` every render
- * of this route pays for the read twice. React's cache is per-request, so two
- * visitors still get their own read.
+ * Iterates `fieldsFor()`, NOT `Object.keys(specs)`. Four consequences, each
+ * deliberate and each copied from the property detail page:
+ *
+ *  * display order is the catalogue's, so two listings of the same type read
+ *    the same way down the page;
+ *  * a key left behind by an older build is dropped silently rather than
+ *    rendered as a bare Latin identifier nobody can read;
+ *  * a `false` boolean renders NOTHING — «لا» rows are noise the absence
+ *    already carries, and a form with thirty booleans would otherwise produce
+ *    a wall of them;
+ *  * a number is shown with its unit, which is the difference between «180»
+ *    and «180 م²».
  */
-const load = cache(async (slug: string) => {
-  const key = parseGoodSlug(slug);
-  if (!key) return null;
-  return getGood(key.sellerPhone, key.date);
-});
+function answeredSpecs(l: Listing): { field: SpecField; value: string }[] {
+  const spec = typeSpec(l.category);
+  if (!spec) return [];
+  const rows: { field: SpecField; value: string }[] = [];
+  for (const field of fieldsFor(spec, l.offerType)) {
+    const raw = l.specs[field.key];
+    if (raw === null || raw === undefined) continue;
+    if (typeof raw === "boolean") {
+      if (raw) rows.push({ field, value: "نعم" });
+      continue;
+    }
+    if (Array.isArray(raw)) {
+      const joined = raw.filter((v) => typeof v === "string").join("، ");
+      if (joined) rows.push({ field, value: joined });
+      continue;
+    }
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      rows.push({ field, value: `${raw}${field.unit ? ` ${field.unit}` : ""}` });
+      continue;
+    }
+    const text = String(raw).trim();
+    if (text) rows.push({ field, value: text });
+  }
+  return rows;
+}
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const { slug } = await params;
-  const good = await load(slug);
-  if (!good) return { title: "عرض غير موجود", robots: { index: false } };
-
-  const where = good.location ? ` في ${good.location}` : "";
+  const slug = decodeSegment((await params).slug);
+  const l = await load(slug);
+  if (!l) return { title: "غير موجود", robots: { index: false } };
+  const live = isLive(l);
   return {
-    title: `${good.name || "عرض"}${where}`,
+    title: `${l.title} — ${typeLabel(l)}${l.city ? ` في ${l.city}` : ""}`,
     description:
-      good.comment?.slice(0, 155) ||
-      `${good.name || "عرض"}${where} — ${good.price || "السعر عند الطلب"}.`,
-    alternates: { canonical: `/marketplace/${slug}` },
-    openGraph: {
-      title: good.name || "عرض",
-      images: ogImages(good.imagesUrl ? safeImageUrl(good.imagesUrl) : null),
-    },
+      l.description.slice(0, 160) ||
+      `${typeLabel(l)} ${offerLabel(l)}${l.city ? ` في ${l.city}` : ""} — ${priceLabel(l)}.`,
+    alternates: { canonical: `/marketplace/${encodeURIComponent(l.id)}` },
+    // Anything not live is reachable by its owner and by a moderator, and is
+    // not a search result.
+    ...(live ? {} : { robots: { index: false, follow: false } }),
+    openGraph: l.images[0]
+      ? { images: [{ url: safeImageUrl(l.images[0]) }] }
+      : undefined,
   };
 }
 
-export default async function GoodPage({ params }: Params) {
-  const { slug } = await params;
-  const good = await load(slug);
-  if (!good) notFound();
+export default async function ListingPage({ params }: Params) {
+  const slug = decodeSegment((await params).slug);
 
-  const price = numericPrice(good);
-  const seller = await getContractor(good.sellerPhone);
+  // The old marketplace put the seller's phone and the posting date in the
+  // URL, so 624 live links look like `{phone}__{date}`. They resolve through
+  // `legacySlug` and 301 to the new id — a permanent redirect, so the link
+  // equity consolidates onto one URL instead of splitting between two.
+  if (slug.includes("__")) {
+    const moved = await getListingByLegacySlug(slug);
+    if (moved) permanentRedirect(`/marketplace/${encodeURIComponent(moved.id)}`);
+    notFound();
+  }
 
-  // `offers` is included only when the price parses to a real figure. Google
-  // rejects a Product whose price is "قابل للتفاوض", and a made-up 0 would be
-  // worse than no offer at all.
+  const l = await load(slug);
+  if (!l || !isLive(l)) notFound();
+
+  const specs = answeredSpecs(l);
+  const spec = typeSpec(l.category);
+  const family = groupInfo(spec?.group ?? "")?.family;
+  const contact = (l.contactPhone || l.ownerPhone).replace(/\D/g, "");
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: good.name || undefined,
-    description: good.comment || undefined,
-    image: good.imagesUrl || undefined,
-    ...(price !== null
+    name: l.title,
+    description: l.description || undefined,
+    image: l.images[0] ? safeImageUrl(l.images[0]) : undefined,
+    brand: l.brand ? { "@type": "Brand", name: l.brand } : undefined,
+    ...(l.price > 0
       ? {
           offers: {
             "@type": "Offer",
-            price,
+            price: Math.trunc(l.price),
             priceCurrency: "SAR",
-            availability: good.isAvailable
-              ? "https://schema.org/InStock"
-              : "https://schema.org/OutOfStock",
+            availability:
+              l.dealStatus === "sold"
+                ? "https://schema.org/SoldOut"
+                : "https://schema.org/InStock",
           },
         }
       : {}),
@@ -93,132 +154,199 @@ export default async function GoodPage({ params }: Params) {
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
 
-      <Container className="pb-[var(--section-y)] pt-7">
+      <Container width="wide" className="pt-7">
         <Breadcrumbs
           items={[
             { label: "الرئيسية", href: "/" },
-            { label: "سوق المواد", href: "/marketplace" },
-            ...(good.location
-              ? [
-                  {
-                    label: good.location,
-                    href: `/marketplace?city=${encodeURIComponent(good.location)}`,
-                  },
-                ]
+            { label: "سوق المواد والمعدات", href: "/marketplace" },
+            ...(l.city
+              ? [{ label: l.city, href: `/marketplace?city=${encodeURIComponent(l.city)}` }]
               : []),
-            { label: good.name || "عرض" },
+            { label: typeLabel(l) },
           ]}
         />
 
-        <div className="mt-7 grid gap-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <Image
-            src={safeImageUrl(good.imagesUrl)}
-            alt={good.name ? `صورة ${good.name}` : "صورة العرض"}
-            width={1200}
-            height={900}
-            className="aspect-[4/3] w-full rounded-panel bg-tint object-cover shadow-lift"
-            priority
-          />
+        <div className="mt-6 grid gap-8 lg:grid-cols-[1.15fr_1fr]">
+          {/* The gallery. One image is the floor, ten the ceiling — the old
+              shape stored a single URL in a string field. */}
+          <div>
+            {l.images.length > 0 ? (
+              <div className="grid gap-3">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-line/60">
+                  <Image
+                    src={safeImageUrl(l.images[0])}
+                    alt={l.title}
+                    fill
+                    sizes="(min-width: 1024px) 55vw, 100vw"
+                    className="object-cover"
+                    priority
+                  />
+                </div>
+                {l.images.length > 1 && (
+                  <ul className="grid grid-cols-4 gap-3">
+                    {l.images.slice(1, 9).map((src, i) => (
+                      <li
+                        key={i}
+                        className="relative aspect-square overflow-hidden rounded-xl border border-line/60"
+                      >
+                        <Image
+                          src={safeImageUrl(src)}
+                          alt=""
+                          fill
+                          sizes="20vw"
+                          className="object-cover"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-dashed border-line text-ink-faint">
+                بدون صور
+              </div>
+            )}
+          </div>
 
-          <div className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+          {/* The decision column. */}
+          <div>
             <div className="flex flex-wrap items-center gap-2">
-              {good.wasLargeEquipment && (
-                <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
-                  معدات ثقيلة
+              <span className="rounded-full bg-accent/10 px-3 py-1 text-sm font-semibold text-accent">
+                {offerLabel(l)}
+              </span>
+              <span className="rounded-full border border-line px-3 py-1 text-sm text-ink-muted">
+                {typeLabel(l)}
+              </span>
+              {l.dealStatus === "sold" && (
+                <span className="rounded-full bg-ink/10 px-3 py-1 text-sm text-ink-muted">
+                  تم البيع
                 </span>
-              )}
-              {!good.isAvailable && (
-                <span className="rounded-full bg-black/5 px-3 py-1 text-xs font-semibold text-ink-faint">
-                  غير متاح
-                </span>
-              )}
-              {good.location && (
-                <span className="text-sm text-ink-faint">{good.location}</span>
               )}
             </div>
 
-            <h1 className="mt-4 text-balance text-h2 font-extrabold">
-              {good.name || "بدون اسم"}
-            </h1>
+            <h1 className="mt-4 text-h2 font-bold text-ink">{l.title}</h1>
 
-            {good.price && (
-              <p
-                className={`mt-4 ${
-                  price !== null
-                    ? "text-3xl font-extrabold text-accent"
-                    : "text-lede text-ink-muted"
-                }`}
+            <p className="mt-3 text-h3 font-bold text-accent">{priceLabel(l)}</p>
+            {l.priceNegotiable && (
+              <p className="mt-1 text-sm text-ink-faint">قابل للتفاوض</p>
+            )}
+
+            {metaLine(l) && (
+              <p className="mt-4 text-ink-muted">{metaLine(l)}</p>
+            )}
+
+            {/* The four a buyer checks before anything else, and none of which
+                the old shape could store. */}
+            <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line/60 pt-5 text-sm">
+              {l.quantity > 0 && (
+                <Fact label="الكمية" value={`${l.quantity} ${l.unit}`.trim()} />
+              )}
+              {l.minOrder > 0 && (
+                <Fact label="أقل كمية للطلب" value={`${l.minOrder} ${l.unit}`.trim()} />
+              )}
+              {l.condition && (
+                <Fact label="الحالة" value={CONDITION_LABEL[l.condition]} />
+              )}
+              {l.brand && <Fact label="الماركة" value={l.brand} />}
+              {l.model && <Fact label="الموديل" value={l.model} />}
+              {l.city && (
+                <Fact
+                  label="الموقع"
+                  value={[l.district, l.city].filter(Boolean).join("، ")}
+                />
+              )}
+              {l.deliveryAvailable && l.deliveryScope && (
+                <Fact label="التوصيل" value={deliveryLabel(l.deliveryScope)} />
+              )}
+              {l.vatIncluded && <Fact label="الضريبة" value="السعر شامل الضريبة" />}
+            </dl>
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <a
+                href={`https://wa.me/${contact}`}
+                className="btn btn-primary"
+                rel="nofollow"
               >
-                {goodPriceLabel(good)}
+                تواصل عبر واتساب
+              </a>
+              <a href={`tel:${contact}`} className="btn btn-outline">
+                اتصال
+              </a>
+              <ModerationMenu
+                kind="good"
+                reportedPhone={l.ownerPhone}
+                contentId={l.id}
+                contentSummary={l.title}
+              />
+            </div>
+
+            {l.ownerName && (
+              <p className="mt-4 text-sm text-ink-faint">
+                المعلن: {l.ownerName}
               </p>
             )}
-
-            {good.comment && (
-              <div className="mt-7 border-t border-line/60 pt-6">
-                <h2 className="text-h3 font-bold">التفاصيل</h2>
-                <p className="mt-3 whitespace-pre-line leading-relaxed text-ink-muted">
-                  {good.comment}
-                </p>
-              </div>
-            )}
-
-            {good.phone && (
-              <div className="mt-8 space-y-2.5">
-                <a
-                  href={`https://wa.me/${good.phone.replace(/\D/g, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary w-full"
-                >
-                  واتساب البائع
-                </a>
-                <a href={`tel:${good.phone}`} className="btn btn-outline w-full">
-                  اتصال بالبائع
-                </a>
-                {/* Keyed off the payload `phone`, not the parent id — that is
-                    what `SaveGoodButton` uses, and a shortlist the two front
-                    ends key differently is two shortlists. */}
-                <div className="flex gap-2.5">
-                  <SaveToggle
-                    kind="savedGoods"
-                    itemId={ownedItemId(good.phone, good.date)}
-                  />
-                </div>
-              </div>
-            )}
-
-            {seller && (
-              <Link
-                href={`/contractor/${encodeURIComponent(seller.phone)}`}
-                spinner={false}
-                className="link-rule mt-6 inline-flex text-sm font-semibold text-accent"
-              >
-                عرض صفحة {seller.name || "البائع"}
-              </Link>
-            )}
-
-            <p className="mt-8 text-xs leading-relaxed text-ink-faint">
-              العرض من نشر البائع وعلى مسؤوليته. تحقّق من المادة والسعر قبل
-              الدفع، ولا ترسل أي مبلغ قبل المعاينة.
-            </p>
-
-            <ModerationMenu
-              reportedPhone={good.sellerPhone}
-              kind="good"
-              contentId={good.date}
-              contentSummary={good.name.slice(0, 200)}
-            />
           </div>
         </div>
-      </Container>
 
-      <CtaBand
-        eyebrow="تبيع مواد أو تؤجّر معدات؟"
-        title="اعرضها على من يبحث عنها"
-        body="المقاولون يتصفحون السوق يومياً بحثاً عن مواد ومعدات في مدنهم."
-        primary={{ href: "/join", label: "أنشئ حساباً" }}
-        secondary={{ href: "/marketplace", label: "تصفح السوق" }}
-      />
+        {/* Everything else the seller answered. */}
+        <div className="mt-12 grid gap-10 lg:grid-cols-2">
+          {l.description && (
+            <DetailSection title="الوصف">
+              <p className="whitespace-pre-line leading-8 text-ink-muted">
+                {l.description}
+              </p>
+            </DetailSection>
+          )}
+
+          {specs.length > 0 && (
+            <DetailSection
+              title={family === "equipment" ? "بيانات المعدة" : "المواصفات"}
+            >
+              <dl className="grid grid-cols-1 gap-x-8 gap-y-0 sm:grid-cols-2">
+                {specs.map(({ field, value }) => (
+                  <div
+                    key={field.key}
+                    className="flex justify-between gap-4 border-b border-line/40 py-2.5"
+                  >
+                    <dt className="text-ink-faint">{field.label}</dt>
+                    <dd className="text-end font-medium text-ink">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </DetailSection>
+          )}
+        </div>
+
+        <p className="mt-10 border-t border-line/60 pt-5 text-sm text-ink-faint">
+          المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين البائع والمشتري.
+          تحقق من المواصفات والكمية قبل الشراء، واطلب فاتورة عند الاستلام.
+        </p>
+        <div className="pb-16" />
+      </Container>
     </main>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-ink-faint">{label}</dt>
+      <dd className="mt-0.5 font-medium text-ink">{value}</dd>
+    </div>
+  );
+}
+
+function DetailSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="in-view">
+      <h2 className="text-h3 font-bold">{title}</h2>
+      <div className="mt-4 border-t border-line/60 pt-5">{children}</div>
+    </section>
   );
 }
