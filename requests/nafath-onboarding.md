@@ -35,10 +35,39 @@ slower door.
 > ٤) هل يُشترط توثيق **جميع** المستخدمين عبر النفاذ، أم من ينشر إعلاناً عقارياً
 > فقط؟ (نفهم من إفادتكم أنه للمعلنين عن العقارات، ونرجو التأكيد.)
 >
+> ٥) نأمل تزويدنا بـ **خطاب من الهيئة** يفيد بأن ربط المنصة بالنفاذ الوطني
+> الموحد متطلب نظامي لترخيصها، لتقديمه إلى الجهة المشغّلة للنفاذ ضمن طلب
+> الربط، حيث يتطلب الطلب بيان الغرض النظامي من الاستخدام.
+>
+> ٦) نظراً إلى أن إجراءات اعتماد الربط لدى الجهة المشغّلة تستغرق مدة قد تمتد
+> إلى عدة أشهر، نأمل إفادتنا هل يمكن **إصدار الترخيص مع اشتراط استكمال الربط
+> خلال مدة تحددها الهيئة**، أم أن اكتمال الربط شرط سابق لإصدار الترخيص؟
+> ونود الالتزام بما ترونه، مع تفادي توقف الإجراءات في انتظار طرف ثالث.
+>
 > ونفيدكم بأننا هيأنا المنصة تقنياً لاستقبال هذا الربط، وبانتظار التوجيه
 > لاستكماله.
 >
 > وتفضلوا بقبول وافر التقدير،
+
+## Is this even available to us? — checked 8 September 2026
+
+Yes, but it is an approval, not a signup, and that shapes questions 5 and 6.
+
+- Nafath is operated for the Digital Government Authority by **Elm** and
+  **Technology Control Company (TCC)**, both DGA-licensed for it. A private
+  platform integrates through that channel, not by registering a developer
+  account.
+- It requires a **registered Saudi entity** — مؤسسة ضحى القمة للمقاولات — and a
+  stated lawful purpose for holding national identities. "REGA requires it for
+  our licence" is the strongest purpose there is, which is exactly why question
+  5 asks for it in writing.
+- Published timelines run to **months, not weeks**. The engineering is ordinary
+  OpenID Connect and is a fortnight's work; the approval is the long pole.
+
+That last point is the reason for question 6. If REGA will not license without
+Nafath, and Nafath approval takes months, the application sits still while two
+parties wait for each other. Better to ask now whether the licence can issue
+with the link as a condition than to discover the deadlock in November.
 
 Question 4 matters more than it looks. This platform has two sides — property
 advertising and contractor services — and the regulation addresses *المعلنين*.
@@ -68,6 +97,9 @@ Get the scope in writing.
   in by phone as they do today, verifies through Nafath when they first publish,
   and the callback writes the flag and the national ID onto their existing user
   document. Nothing else in the database moves.
-- The gate itself: requiring `nafathVerified` to publish a property. Deliberately
-  **not** built yet — until the verification path exists, nobody can be verified,
-  and deploying the gate would stop every advertiser publishing.
+- Nothing about the gate. That is done: `firestore.rules` refuses a property
+  create from an account without `nafathVerified`, and it **ships switched
+  off** — `/config/nafath` `{ requiredForPublishers: true }` turns it on, one
+  field in the console. Off because nobody can be verified until the link
+  exists, and a gate switched on today would refuse every advertiser on the
+  platform. Six tests pin both directions.
