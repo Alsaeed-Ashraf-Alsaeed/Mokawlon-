@@ -1749,6 +1749,256 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ------------------------------------------------------ market listings
+    //
+    // سوق المواد والمعدات. A top-level collection, unlike the
+    // `users/{phone}/goods/{date}` subcollection it replaces, so the seller is
+    // a queryable field rather than a path segment and ONE match block owns
+    // both reads and writes. The old shape authorised reads in a recursive
+    // wildcard and writes in a nested block, and the two could not see each
+    // other.
+    //
+    // Deliberately NOT called `goods`. A root collection with that id is
+    // matched by the existing `collectionGroup('goods')` query and by the
+    // wildcard above, so every shipped app build would start rendering these —
+    // including the `pending` and `rejected` ones. Moderation would be
+    // bypassed across the whole install base while appearing enforced on new
+    // clients. A different name is what buys a clean cutover.
+    //
+    // Validation is by DIRECT access — `data.title is string` — not through
+    // the absence-tolerant `isString()` helper, for the two reasons the
+    // property block gives: `Listing.toJson` always writes every one of these,
+    // so absence IS malformation and the erroring access correctly denies it;
+    // and the direct form costs half the expressions. That matters — the first
+    // draft of `propertyFieldsOk` tripped Firestore's
+    // 1,000-expressions-per-evaluation ceiling and denied every valid create,
+    // which presents as a bug in the client. Only `lat`/`lng`, `specs` and
+    // `legacySlug` keep the tolerant form.
+    //
+    // Every enum below carries '' as an explicit "unstated" member. That one
+    // list element is what lets a single rule govern both the migrated
+    // listings — which have nothing to say about condition or delivery — and
+    // new ones, with no second ruleset and no grandfather branch.
+    //
+    // Ceilings mirror `LISTING_LIMITS` in `webapp/src/lib/models/listing.ts`
+    // and `_Limits` in the Flutter form. ALL THREE MUST STAY IN SYNC.
+
+    // The offer group is stored because it is the board's always-present
+    // equality filter — the reason twelve composite indexes serve every query
+    // instead of forty-eight — but it is derivable from the offer type, so the
+    // pair is pinned here. Without it a listing could claim `offerType: 'sale'`
+    // under the 'wanted' group and dodge that group's photo floor while still
+    // advertising a sale.
+    function listingOfferPairOk() {
+      return (
+               (request.resource.data.offerGroup == 'sale'
+                && request.resource.data.offerType in
+                     ['sale', 'clearance', 'exchange'])
+            || (request.resource.data.offerGroup == 'rent'
+                && request.resource.data.offerType in
+                     ['dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator'])
+            || (request.resource.data.offerGroup == 'wanted'
+                && request.resource.data.offerType in
+                     ['wantedBuy', 'wantedRent'])
+             );
+    }
+
+    // At least one photo. A listing with none is indistinguishable from spam
+    // on a board of photographs — but only one, not the property board's
+    // three: a building has an outside, an inside and a street, and a pallet
+    // of blocks has one honest photograph. Demanding three would buy padding.
+    //
+    // The `wanted` branch is FIRST on purpose. It advertises a need rather
+    // than a thing, and testing `images.size()` on the absent field would
+    // error the whole rule and deny a legitimate request outright.
+    function listingPhotosOk() {
+      return request.resource.data.offerGroup == 'wanted'
+          || request.resource.data.images.size() >= 1;
+    }
+
+    // Runs on create AND on the seller's content edit: `request.resource.data`
+    // is the whole post-write document, so a required field cannot be edited
+    // away later either.
+    //
+    // ## What is checked here, and what deliberately is not
+    //
+    // Firestore evaluates at most 1,000 expressions per REQUEST — across every
+    // rule that matches, not per clause — and each `x is string && x.size() <=
+    // n` pair costs a dozen of them. The first version of this function
+    // checked all forty-odd fields and reached the ceiling: it still denied,
+    // but by ERRORING rather than deciding, which the emulator prints as
+    // `Unable to evaluate the expression` where a working rule prints `false
+    // for`. A rule that fails closed still passes its tests. That is the whole
+    // trap, and `properties` is sitting in it too.
+    //
+    // So this checks what only the rules can protect:
+    //
+    //  * IDENTITY — who owns it, which the client cannot be trusted to state;
+    //  * the QUERY KEYS — `status`, `offerGroup`, `city`, `placeTags`, `price`
+    //    — because a wrong type or a stray sentinel here does not corrupt one
+    //    listing, it corrupts the board's indexes for everyone;
+    //  * the ABUSE CEILINGS — title, description, images, specs — the fields
+    //    where an unbounded write is the attack.
+    //
+    // Cosmetic strings — `brand`, `model`, `district`, `region`, `unit`,
+    // `priceText`, `ownerName` — are left to `sizeOk()`, the client's own
+    // limits, and the reviewer who reads every listing before it is published.
+    // Getting one of those wrong makes a listing look bad. Getting `price` or
+    // `placeTags` wrong makes the board wrong. Spending the budget on the
+    // second is the trade, and it is the same one `specs` already makes.
+    function listingFieldsOk() {
+      return sizeOk()
+          && looksLikePhone(request.resource.data.ownerPhone)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 5
+          && request.resource.data.title.size() <= 80
+          && request.resource.data.description is string
+          && request.resource.data.description.size() <= 2000
+          // The catalogue leaf. The group is never stored — a group filter
+          // expands to an `in` over its leaves, which keeps the category axis
+          // to one indexed field. The key is not checked against the
+          // catalogue: rules cannot hold 89 of them.
+          && request.resource.data.category is string
+          && request.resource.data.category.size() > 0
+          && request.resource.data.category.size() <= 40
+          // Zero is «السعر عند الطلب» — allowed, but stated. A STRING here is
+          // the defect this whole rebuild exists to fix, so it is checked
+          // first among the query keys.
+          && request.resource.data.price is number
+          && request.resource.data.price >= 0
+          && request.resource.data.price <= 100000000000
+          && request.resource.data.quantity is number
+          && request.resource.data.quantity >= 0
+          && request.resource.data.minOrder is number
+          && request.resource.data.minOrder >= 0
+          && request.resource.data.status in
+               ['pending', 'approved', 'rejected']
+          && request.resource.data.dealStatus in
+               ['available', 'reserved', 'sold']
+          && request.resource.data.isActive is bool
+          // Kept, where the other cosmetic enums were not: the card renders
+          // this through a lookup table, so an invented value shows as a blank
+          // where a word should be. '' is a member on purpose — the migrated
+          // listings have nothing to say about their condition, and that one
+          // list element is what lets one ruleset govern them and new listings
+          // alike, with no grandfather branch.
+          && request.resource.data.condition in
+               ['new', 'likeNew', 'used', 'refurbished', 'scrap', '']
+          // Required, and never the 'الكل' sentinel — that is a filter value,
+          // not a place, and one stored in `city` poisons every city query.
+          && request.resource.data.city is string
+          && request.resource.data.city.size() > 0
+          && request.resource.data.city.size() <= 60
+          && request.resource.data.city != 'الكل'
+          // The place index: the city plus its region, so ONE array-contains
+          // answers both "in الخبر" and "in المنطقة الشرقية". Rules cannot
+          // compute `regionOf`, so what is pinned is the part that matters — a
+          // listing cannot be filed anywhere its own city is not — plus a
+          // ceiling of two, which stops a seller tagging themselves into every
+          // region in the Kingdom.
+          && request.resource.data.placeTags is list
+          && request.resource.data.placeTags.size() >= 1
+          && request.resource.data.placeTags.size() <= 2
+          && request.resource.data.city in request.resource.data.placeTags
+          // The pin, when present, must sit inside the Kingdom's bounding box.
+          && isNumberInRange('lat', 15, 33)
+          && isNumberInRange('lng', 34, 56)
+          && request.resource.data.images is list
+          && request.resource.data.images.size() <= 10
+          // `is map` matters: a sixty-element list would pass a bare size
+          // check. The contents are never inspected — rules cannot iterate a
+          // map — and the compensations are `validateListingSpecs` in
+          // `listing_schema.dart` and the reviewer's eyes. Sixty, not the
+          // property block's forty: the worst combination here is a tower
+          // crane on monthly hire, which asks forty-two.
+          && (!('specs' in request.resource.data)
+              || (request.resource.data.specs is map
+                  && request.resource.data.specs.size() <= 60));
+    }
+
+    match /listings/{listingId} {
+      // Public like every browsing surface: guests are the audience, and both
+      // clients filter liveness (`isLive`) after reading.
+      allow read: if true;
+
+      // Born pending, owned by its seller, carrying none of the review
+      // machinery. `status == 'pending'` on create is the entire review
+      // feature — without it the queue is decoration.
+      allow create: if isOwner(request.resource.data.ownerPhone)
+                    && listingOfferPairOk()
+                    && listingPhotosOk()
+                    && listingFieldsOk()
+                    && request.resource.data.status == 'pending'
+                    && !('views' in request.resource.data)
+                    && !('reviewNote' in request.resource.data)
+                    && !('reviewedAt' in request.resource.data)
+                    && !('reviewedBy' in request.resource.data);
+
+      // Four writers, four disjoint field sets — and four SEPARATE `allow
+      // update` clauses rather than one with a disjunction inside it.
+      //
+      // That is not style. Firestore evaluates at most 1,000 expressions per
+      // rule evaluation, and a single clause carrying all four branches is one
+      // evaluation: the battery in the content-edit branch counts against the
+      // budget of a write that only bumps a view counter. Written as one
+      // clause, this rule reached the ceiling and started DENYING BY ERROR
+      // rather than deciding — which still denies, so the tests still pass,
+      // which is precisely why it is worth writing down. The emulator prints
+      // `Unable to evaluate the expression` where a working rule prints
+      // `false for`, and that difference is the only place it shows.
+      //
+      // Separate clauses are OR'd, and each is evaluated on its own budget.
+      //
+      // `properties` has the same shape and the same latent problem; it is
+      // left alone here rather than changed as a side effect of this work.
+
+      // Any signed-in reader counting a view, and touching nothing else.
+      allow update: if signedIn()
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(['views'])
+                    && counterMovesForward('views');
+
+      // The seller pausing, resuming, or marking it sold. Marking a load of
+      // cement sold must not need an admin.
+      allow update: if isOwner(resource.data.ownerPhone)
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(['isActive', 'dealStatus'])
+                    && isBool('isActive')
+                    && isOneOf('dealStatus',
+                         ['available', 'reserved', 'sold']);
+
+      // The seller editing content, which forces the listing back into review
+      // so an edit can never keep an approval it was not reviewed under. The
+      // only clause that runs the full battery, because it is the only one
+      // that can change the fields the battery validates.
+      allow update: if isOwner(resource.data.ownerPhone)
+                    && serverOwnedOnUpdate('ownerPhone')
+                    && serverOwnedOnUpdate('date')
+                    && request.resource.data.status == 'pending'
+                    && listingOfferPairOk()
+                    && listingPhotosOk()
+                    && listingFieldsOk();
+
+      // A moderator's decision, and nothing else. `expiresAt` joins the review
+      // fields so an approval can carry its own run, and a moderator can
+      // extend or cut one later without touching a word of the listing.
+      allow update: if isModerator()
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys()
+                         .hasOnly(['status', 'reviewNote', 'reviewedAt',
+                                   'reviewedBy', 'expiresAt'])
+                    && isOneOf('status',
+                         ['pending', 'approved', 'rejected'])
+                    && isString('reviewNote', 300)
+                    && isString('reviewedAt', 40)
+                    && isString('expiresAt', 40)
+                    // Signed by the deciding moderator; `onListingDecided`
+                    // trusts this field.
+                    && request.resource.data.reviewedBy == request.auth.uid;
+
+      allow delete: if isOwner(resource.data.ownerPhone) || isModerator();
+    }
+
     // ------------------------------------------------------- version gate
     //
     // The minimum build the backend still serves. Read by every client on

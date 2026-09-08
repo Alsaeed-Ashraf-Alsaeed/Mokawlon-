@@ -1,0 +1,357 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * One thing offered in سوق المواد والمعدات.
+ *
+ * Replaces `good.ts`, which stored ten fields, one image, and a single boolean
+ * called `wasLargeEquipment` for its entire taxonomy. What is here instead is
+ * shaped on `property.ts` — same governance, same lifecycle, same liveness
+ * gate — because the marketplace has the same problem the property board has:
+ * strangers publishing to a public surface.
+ *
+ * ## Governance
+ *
+ * Create is pinned to `pending` with the review machinery absent, the seller's
+ * edits are forced back through review, and the moderator is confined to the
+ * review fields. Nothing appears until it is approved.
+ *
+ * ## What the old shape could not say, and this can
+ *
+ * How much of it there is and in what unit; whether it is sold or hired;
+ * whether it is new; what it costs *per unit*, which is a different number
+ * from what it costs; whether it is delivered. Every one of those is the first
+ * question a buyer asks, and none of them had anywhere to live.
+ */
+import { asBool, asNum, asNullableNum, asString, asStringList } from "./parse";
+import { parseStamp } from "./askedService";
+import {
+  MAX_SPEC_ENTRIES,
+  offerInfo,
+  typeSpec,
+  groupInfo,
+} from "@/lib/generated/listingSchema";
+
+export type ListingStatus = "pending" | "approved" | "rejected";
+export type ListingDealStatus = "available" | "reserved" | "sold";
+export type ListingOfferGroup = "sale" | "rent" | "wanted";
+
+/**
+ * How the price should be read.
+ *
+ * `''` is the unstated member, and it is load-bearing: it is what lets one
+ * rule govern both the migrated listings — which have nothing to say about
+ * how their price was meant — and new ones, with no second ruleset and no
+ * grandfather branch.
+ */
+export type PriceUnit =
+  | "total"
+  | "perUnit"
+  | "perHour"
+  | "perDay"
+  | "perWeek"
+  | "perMonth"
+  | "";
+
+export type ListingCondition =
+  | "new"
+  | "likeNew"
+  | "used"
+  | "refurbished"
+  | "scrap"
+  | "";
+
+export type DeliveryScope = "none" | "city" | "region" | "kingdom" | "";
+
+export interface Listing {
+  id: string;
+
+  // --- who
+  ownerPhone: string;
+  ownerName: string;
+  ownerImageUrl: string;
+  contactPhone: string;
+
+  // --- what
+  title: string;
+  description: string;
+  /** The catalogue leaf key. The group is never stored — see the note below. */
+  category: string;
+  offerType: string;
+  offerGroup: ListingOfferGroup;
+  condition: ListingCondition;
+  brand: string;
+  model: string;
+
+  // --- how much
+  quantity: number;
+  unit: string;
+  minOrder: number;
+  /** Zero means «السعر عند الطلب», the property board's convention. */
+  price: number;
+  priceUnit: PriceUnit;
+  priceNegotiable: boolean;
+  /**
+   * The seller's own wording, verbatim, never parsed.
+   *
+   * «من ٥٠٠ إلى ١٠٠٠», «قابل للتفاوض». The old field was free text and this is
+   * where it goes, which is what makes the migration lossless rather than
+   * destructive: the number becomes sortable and the sentence survives.
+   */
+  priceText: string;
+  vatIncluded: boolean;
+
+  // --- where
+  region: string;
+  city: string;
+  district: string;
+  /** The city plus its region, so ONE array-contains answers both. */
+  placeTags: string[];
+  lat: number | null;
+  lng: number | null;
+  locationUrl: string;
+  deliveryAvailable: boolean;
+  deliveryScope: DeliveryScope;
+
+  // --- the rest
+  images: string[];
+  specs: Record<string, unknown>;
+  date: string;
+  expiresAt: string;
+  status: ListingStatus;
+  dealStatus: ListingDealStatus;
+  reviewNote: string;
+  reviewedAt: string;
+  reviewedBy: string;
+  isActive: boolean;
+  views: number;
+  /**
+   * `{sellerPhone}__{date}`, on migrated listings only.
+   *
+   * The old marketplace put both values in the URL, so 624 live links and
+   * every saved-item id are built from them. This is what those resolve
+   * through, and it is the reason the migration does not break a bookmark.
+   */
+  legacySlug: string;
+}
+
+/**
+ * KEEP IN SYNC with `_Limits` in the Flutter form and `listingFieldsOk()` in
+ * `firestore.rules`. ALL THREE MUST AGREE — a client that allows what the
+ * rules refuse is a form that fails on submit with no explanation.
+ */
+export const LISTING_LIMITS = {
+  title: 80,
+  titleMin: 5,
+  description: 2000,
+  contact: 20,
+  district: 60,
+  brand: 40,
+  model: 40,
+  unit: 24,
+  priceText: 40,
+  reviewNote: 300,
+  legacySlug: 80,
+  specs: MAX_SPEC_ENTRIES,
+} as const;
+
+export const LISTING_STATUS_LABEL: Record<ListingStatus, string> = {
+  pending: "قيد المراجعة",
+  approved: "منشور",
+  rejected: "مرفوض",
+};
+
+export const DEAL_STATUS_LABEL: Record<ListingDealStatus, string> = {
+  available: "متاح",
+  reserved: "محجوز",
+  sold: "تم البيع",
+};
+
+export const CONDITION_LABEL: Record<ListingCondition, string> = {
+  new: "جديد",
+  likeNew: "شبه جديد",
+  used: "مستعمل",
+  refurbished: "مجدّد",
+  scrap: "سكراب",
+  "": "",
+};
+
+const DELIVERY_LABEL: Record<DeliveryScope, string> = {
+  none: "بدون توصيل",
+  city: "توصيل داخل المدينة",
+  region: "توصيل داخل المنطقة",
+  kingdom: "توصيل لجميع المناطق",
+  "": "",
+};
+
+export const deliveryLabel = (s: DeliveryScope): string => DELIVERY_LABEL[s] ?? "";
+
+function statusFrom(v: unknown): ListingStatus {
+  const s = asString(v);
+  return s === "approved" || s === "rejected" ? s : "pending";
+}
+
+function dealStatusFrom(v: unknown): ListingDealStatus {
+  const s = asString(v);
+  return s === "reserved" || s === "sold" ? s : "available";
+}
+
+function offerGroupFrom(v: unknown): ListingOfferGroup {
+  const s = asString(v);
+  return s === "rent" || s === "wanted" ? s : "sale";
+}
+
+function conditionFrom(v: unknown): ListingCondition {
+  const s = asString(v);
+  return s === "new" || s === "likeNew" || s === "used" ||
+    s === "refurbished" || s === "scrap"
+    ? s
+    : "";
+}
+
+function priceUnitFrom(v: unknown): PriceUnit {
+  const s = asString(v);
+  return s === "total" || s === "perUnit" || s === "perHour" ||
+    s === "perDay" || s === "perWeek" || s === "perMonth"
+    ? s
+    : "";
+}
+
+function deliveryScopeFrom(v: unknown): DeliveryScope {
+  const s = asString(v);
+  return s === "city" || s === "region" || s === "kingdom" || s === "none"
+    ? s
+    : "";
+}
+
+export function listingFromJson(
+  e: Record<string, unknown>,
+  id: string,
+): Listing {
+  const specs = e.specs;
+  return {
+    id,
+    ownerPhone: asString(e.ownerPhone),
+    ownerName: asString(e.ownerName),
+    ownerImageUrl: asString(e.ownerImageUrl),
+    contactPhone: asString(e.contactPhone),
+
+    title: asString(e.title),
+    description: asString(e.description),
+    category: asString(e.category),
+    offerType: asString(e.offerType, "sale"),
+    offerGroup: offerGroupFrom(e.offerGroup),
+    condition: conditionFrom(e.condition),
+    brand: asString(e.brand),
+    model: asString(e.model),
+
+    quantity: asNum(e.quantity),
+    unit: asString(e.unit),
+    minOrder: asNum(e.minOrder),
+    price: asNum(e.price),
+    priceUnit: priceUnitFrom(e.priceUnit),
+    priceNegotiable: asBool(e.priceNegotiable),
+    priceText: asString(e.priceText),
+    vatIncluded: asBool(e.vatIncluded),
+
+    region: asString(e.region),
+    city: asString(e.city),
+    district: asString(e.district),
+    placeTags: asStringList(e.placeTags),
+    lat: asNullableNum(e.lat),
+    lng: asNullableNum(e.lng),
+    locationUrl: asString(e.locationUrl),
+    deliveryAvailable: asBool(e.deliveryAvailable),
+    deliveryScope: deliveryScopeFrom(e.deliveryScope),
+
+    images: asStringList(e.images),
+    specs:
+      specs && typeof specs === "object" && !Array.isArray(specs)
+        ? (specs as Record<string, unknown>)
+        : {},
+    date: asString(e.date),
+    expiresAt: asString(e.expiresAt),
+    status: statusFrom(e.status),
+    dealStatus: dealStatusFrom(e.dealStatus),
+    reviewNote: asString(e.reviewNote),
+    reviewedAt: asString(e.reviewedAt),
+    reviewedBy: asString(e.reviewedBy),
+    isActive: asBool(e.isActive, true),
+    views: asNum(e.views),
+    legacySlug: asString(e.legacySlug),
+  };
+}
+
+/**
+ * Whether this listing may be shown at all.
+ *
+ * The single gate, as `isLive` is for properties. `expiresAt` errs OPEN when
+ * it cannot be parsed — a malformed date must not unpublish approved content,
+ * and the migrated listings carry stamps written by an older build. There is
+ * no licence to err closed on here; a bag of cement needs no REGA number.
+ */
+export function isLive(l: Listing, now = Date.now()): boolean {
+  if (l.status !== "approved" || !l.isActive) return false;
+  if (l.dealStatus === "sold") return false;
+  const expires = parseStamp(l.expiresAt);
+  if (expires !== null && expires.getTime() <= now) return false;
+  return true;
+}
+
+export const typeLabel = (l: Listing): string =>
+  typeSpec(l.category)?.label ?? l.category;
+
+export const groupOf = (l: Listing): string | undefined =>
+  typeSpec(l.category)?.group;
+
+export const familyOf = (l: Listing): string | undefined =>
+  groupInfo(groupOf(l) ?? "")?.family;
+
+export const offerLabel = (l: Listing): string =>
+  offerInfo(l.offerType)?.label ?? "";
+
+/**
+ * The price, as a person reads it.
+ *
+ * Three cases, in order of what the seller actually told us: their own words
+ * if they wrote any, then a number with the unit it is per, then «عند الطلب».
+ * The old marketplace only had the first and could not sort by it.
+ */
+export function priceLabel(l: Listing): string {
+  if (l.priceText.trim()) return l.priceText.trim();
+  if (l.price <= 0) return "السعر عند الطلب";
+  const n = Math.trunc(l.price).toLocaleString("en-US");
+  switch (l.priceUnit) {
+    case "perUnit":
+      return l.unit ? `${n} ريال / ${l.unit}` : `${n} ريال`;
+    case "perHour":
+      return `${n} ريال / ساعة`;
+    case "perDay":
+      return `${n} ريال / يوم`;
+    case "perWeek":
+      return `${n} ريال / أسبوع`;
+    case "perMonth":
+      return `${n} ريال / شهر`;
+    default:
+      return `${n} ريال`;
+  }
+}
+
+/**
+ * The one scan line on a card: «٥٠ طن · جديد · توصيل داخل المنطقة».
+ *
+ * A hand-picked handful, not a walk of the catalogue — the card has one line
+ * and the detail page is where every answer is replayed.
+ */
+export function metaLine(l: Listing): string {
+  const parts: string[] = [];
+  if (l.quantity > 0) {
+    parts.push(l.unit ? `${l.quantity} ${l.unit}` : `${l.quantity}`);
+  }
+  if (l.condition) parts.push(CONDITION_LABEL[l.condition]);
+  else if (l.brand) parts.push(l.brand);
+  if (l.deliveryAvailable && l.deliveryScope && l.deliveryScope !== "none") {
+    parts.push(deliveryLabel(l.deliveryScope));
+  }
+  return parts.join(" · ");
+}
