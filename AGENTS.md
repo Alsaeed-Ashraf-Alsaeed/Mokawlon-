@@ -1,5 +1,11 @@
 # Working agreements for agents in this repo
 
+> **Hosting has moved.** The website now runs on a server in Riyadh, not on
+> Vercel — see [INFRASTRUCTURE.md](INFRASTRUCTURE.md) before deploying
+> anything. The database and Cloud Functions are still on Firebase in the US.
+> A DNS cutover is in progress.
+
+
 **Read this file before you touch anything, and treat these three as the
 constraints the feature has to fit inside — not as a review checklist to run at
 the end:**
