@@ -1,0 +1,338 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data.dart' show jobs;
+import 'package:real_state/data/projects/project_schema.dart';
+
+/// The project catalogue's invariants — the ones that cannot be seen by reading
+/// the file, because they are properties of the whole of it.
+///
+/// The keys here are permanent: a request stores `projectType: 'bathroom'` and
+/// a spec answer under `bathroomCount`, and renaming either orphans every
+/// document that used it. Nothing here can prevent a rename, but everything
+/// here breaks loudly if the shape those keys are used in stops holding.
+void main() {
+  test('every type belongs to its declared family and can be posted', () {
+    kProjectTypes.forEach((String key, ProjectTypeSpec spec) {
+      expect(spec.key, key, reason: 'the map key must be the spec key');
+      expect(spec.label.trim(), isNotEmpty, reason: '$key has no Arabic label');
+      expect(typesInFamily(spec.family), contains(spec),
+          reason: '$key is not listed under ${spec.family.name}');
+      expect(spec.scopes, isNotEmpty, reason: '$key can never be posted');
+      expect(spec.fields, isNotEmpty, reason: '$key asks nothing of its own');
+    });
+  });
+
+  test('THE ONE THAT MATTERS: every seeded trade exists in the vocabulary', () {
+    // `onAskedServiceCreated` fans a new request out by
+    // `services array-contains <trade>`. A label misspelt here matches no
+    // contractor, the query returns nothing, and the request is published to
+    // an empty room — with no error anywhere, because an empty result is not
+    // a failure. `jobs` holds at least one entry with a leading space, so the
+    // comparison is on trimmed values, which is also how `matchesServices`
+    // compares.
+    final Set<String> vocabulary =
+        jobs.map((String t) => t.trim()).toSet();
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      expect(spec.trades, isNotEmpty,
+          reason: '${spec.key} fans out to nobody');
+      for (final String trade in spec.trades) {
+        expect(trade, trade.trim(),
+            reason: '${spec.key} stores "$trade" untrimmed');
+        expect(vocabulary, contains(trade),
+            reason: '${spec.key} names "$trade", which is not a known trade');
+      }
+    }
+  });
+
+  test('no project asks more questions than the specs map may hold', () {
+    // `firestore.rules` caps `specs` at kMaxProjectSpecEntries. A form that can
+    // ask more than the rules will store is a form whose last answers are
+    // refused at submit — after the customer has typed them.
+    int worst = 0;
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      for (final ProjectScope scope in spec.scopes) {
+        final int asked = fieldsFor(spec, scope).length;
+        worst = asked > worst ? asked : worst;
+        expect(asked, lessThanOrEqualTo(kMaxProjectSpecEntries),
+            reason: '${spec.key} under ${scope.name} asks $asked questions');
+      }
+    }
+    // A floor as well as a ceiling: if composition silently stops composing,
+    // every form collapses to the type's own handful and nothing else fails.
+    expect(worst, greaterThan(20),
+        reason: 'the worst case is only $worst — has composition broken?');
+  });
+
+  test('spec keys are unique within every rendered form', () {
+    // Two fields sharing a key would write over one another silently, and the
+    // second would render with the first's answer.
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      for (final ProjectScope scope in spec.scopes) {
+        final List<String> keys =
+            fieldsFor(spec, scope).map((SpecField f) => f.key).toList();
+        expect(keys.toSet().length, keys.length,
+            reason: '${spec.key} under ${scope.name} repeats a question');
+      }
+    }
+  });
+
+  test('nothing in the catalogue duplicates a top-level document field', () {
+    // These are columns on the request, asked by their own controls in the form
+    // and — for several of them — filtered on. Asked a second time as a spec,
+    // the customer answers twice and the two answers disagree; this is exactly
+    // how the marketplace's brand filter came to silently match nothing.
+    const Set<String> topLevel = <String>{
+      'customerName', 'customerImageUrl', 'customerPhone', 'serviceDetails',
+      'date', 'location', 'isOpen', 'status', 'completedAt',
+      'applicationsCount', 'views', 'services', 'budgetMin', 'budgetMax',
+      'images', 'inspirationImages', 'isUrgent', 'locationUrl',
+      'projectType', 'contractScope',
+    };
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      for (final ProjectScope scope in spec.scopes) {
+        for (final SpecField f in fieldsFor(spec, scope)) {
+          expect(topLevel, isNot(contains(f.key)),
+              reason: '${spec.key} asks "${f.key}", which is a document field');
+        }
+      }
+    }
+  });
+
+  test('a key never means two different kinds across the catalogue', () {
+    // `dimensions` as text in one form and decimal in another is a document
+    // whose stored answer cannot be rendered by the form that did not write it.
+    final Map<String, SpecKind> seen = <String, SpecKind>{};
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      for (final ProjectScope scope in spec.scopes) {
+        for (final SpecField f in fieldsFor(spec, scope)) {
+          final SpecKind? was = seen[f.key];
+          if (was != null) {
+            expect(f.kind, was, reason: '"${f.key}" is both $was and ${f.kind}');
+          }
+          seen[f.key] = f.kind;
+        }
+      }
+    }
+  });
+
+  test('choice fields offer choices, and nothing else does', () {
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      for (final ProjectScope scope in spec.scopes) {
+        for (final SpecField f in fieldsFor(spec, scope)) {
+          final bool isChoice = f.kind == SpecKind.choice ||
+              f.kind == SpecKind.multiChoice;
+          expect(f.options.isNotEmpty, isChoice,
+              reason: '"${f.key}" is ${f.kind} with ${f.options.length} options');
+          if (f.min != null && f.max != null) {
+            expect(f.min!, lessThanOrEqualTo(f.max!),
+                reason: '"${f.key}" has an inverted range');
+          }
+        }
+      }
+    }
+  });
+
+  test('sectionsFor partitions fieldsFor exactly — no loss, no duplication',
+      () {
+    // The stepper gates one section at a time and the request page renders the
+    // same headings. If the two ever disagreed, a question would be asked on a
+    // step nobody validates, or validated on a step nobody shows.
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      for (final ProjectScope scope in spec.scopes) {
+        final List<SpecField> flat = fieldsFor(spec, scope);
+        final List<SpecField> fromSections = <SpecField>[
+          for (final SpecSection s in sectionsFor(spec, scope)) ...s.fields,
+        ];
+        expect(fromSections.map((SpecField f) => f.key).toList(),
+            flat.map((SpecField f) => f.key).toList(),
+            reason: '${spec.key}/${scope.name}: sections do not flatten to the '
+                'field list, in order');
+        for (final SpecSection s in sectionsFor(spec, scope)) {
+          expect(s.title.trim(), isNotEmpty);
+          expect(s.fields, isNotEmpty, reason: 'an empty step is a dead step');
+        }
+      }
+    }
+  });
+
+  test('every scope files under exactly one group, and all three are used', () {
+    final Set<ProjectScopeGroup> groups = <ProjectScopeGroup>{};
+    for (final ProjectScope scope in ProjectScope.values) {
+      groups.add(scope.group);
+      expect(scope.label.trim(), isNotEmpty);
+      expect(scope.hint.trim(), isNotEmpty);
+    }
+    expect(groups.length, ProjectScopeGroup.values.length,
+        reason: 'a contract block nothing reaches is a block nobody maintains');
+  });
+
+  test('every family has types, and typesInFamily partitions the catalogue',
+      () {
+    int counted = 0;
+    for (final ProjectFamily family in ProjectFamily.values) {
+      final List<ProjectTypeSpec> types = typesInFamily(family);
+      expect(types, isNotEmpty, reason: '${family.name} is an empty tile');
+      expect(family.label.trim(), isNotEmpty);
+      counted += types.length;
+    }
+    expect(counted, kProjectTypes.length);
+  });
+
+  test('the contract block follows the scope, not the type', () {
+    final ProjectTypeSpec build = kProjectTypes['structure']!;
+    final List<String> execution = fieldsFor(build, ProjectScope.supplyAndInstall)
+        .map((SpecField f) => f.key)
+        .toList();
+    expect(execution, contains('materialsBy'));
+    expect(execution, isNot(contains('deliverables')));
+
+    final ProjectTypeSpec design = kProjectTypes['designSupervision']!;
+    final List<String> professional = fieldsFor(design, ProjectScope.designOnly)
+        .map((SpecField f) => f.key)
+        .toList();
+    expect(professional, contains('deliverables'));
+    expect(professional, isNot(contains('materialsBy')));
+
+    final ProjectTypeSpec kitchen = kProjectTypes['kitchenCloset']!;
+    final List<String> supply = fieldsFor(kitchen, ProjectScope.supplyOnly)
+        .map((SpecField f) => f.key)
+        .toList();
+    expect(supply, contains('quantitiesKnown'));
+    expect(supply, isNot(contains('materialsBy')));
+  });
+
+  test('every project is asked how to reach the site and when to start', () {
+    // The two blocks the whole catalogue exists for. A type that skipped them
+    // would be a request a contractor still has to phone about.
+    for (final ProjectTypeSpec spec in kProjectTypes.values) {
+      for (final ProjectScope scope in spec.scopes) {
+        final List<String> keys =
+            fieldsFor(spec, scope).map((SpecField f) => f.key).toList();
+        expect(keys, contains('accessRoad'));
+        expect(keys, contains('startWindow'));
+        expect(keys, contains('propertyKind'));
+      }
+    }
+  });
+
+  group('projectScopeFrom', () {
+    test('reads a stored name, and degrades to the widest block', () {
+      expect(projectScopeFrom('labourOnly'), ProjectScope.labourOnly);
+      expect(projectScopeFrom(' supervision '), ProjectScope.supervision);
+      // Unknown, empty, wrong type, and legacy documents that have no scope at
+      // all: the default must be the scope whose questions are the superset, so
+      // an unrecognised value never hides answers that were actually given.
+      expect(projectScopeFrom('somethingElse'), ProjectScope.supplyAndInstall);
+      expect(projectScopeFrom(''), ProjectScope.supplyAndInstall);
+      expect(projectScopeFrom(null), ProjectScope.supplyAndInstall);
+      expect(projectScopeFrom(7), ProjectScope.supplyAndInstall);
+    });
+  });
+
+  group('projectTypeSpec', () {
+    test('a type this build does not know reads as null, not a crash', () {
+      expect(projectTypeSpec('bathroom')?.key, 'bathroom');
+      // A request written by a newer build, and every request in production
+      // written before this catalogue existed.
+      expect(projectTypeSpec('somethingNewer'), isNull);
+      expect(projectTypeSpec(''), isNull);
+      expect(projectTypeSpec(null), isNull);
+      expect(projectTypeSpec(42), isNull);
+    });
+  });
+
+  group('validateProjectSpecs', () {
+    final ProjectTypeSpec bathroom = kProjectTypes['bathroom']!;
+    const ProjectScope scope = ProjectScope.supplyAndInstall;
+
+    Map<String, dynamic> answered() => <String, dynamic>{
+          'bathroomCount': 2,
+          'propertyKind': 'شقة',
+          'propertyStatus': 'مسكون حالياً',
+          'accessRoad': 'شارع فرعي',
+          'startWindow': 'خلال أسبوع',
+          'materialsBy': 'على المقاول بالكامل',
+        };
+
+    test('a fully answered form passes', () {
+      expect(validateProjectSpecs(bathroom, scope, answered()), isNull);
+    });
+
+    test('a missing required answer is reported in the settled dialect', () {
+      final Map<String, dynamic> specs = answered()..remove('accessRoad');
+      expect(validateProjectSpecs(bathroom, scope, specs),
+          'أدخل الوصول للموقع');
+    });
+
+    test('an off-list choice is refused', () {
+      final Map<String, dynamic> specs = answered()
+        ..['propertyKind'] = 'قصر فضائي';
+      expect(validateProjectSpecs(bathroom, scope, specs),
+          'نوع العقار: اختر من القائمة');
+    });
+
+    test('a number outside its bounds is refused', () {
+      final Map<String, dynamic> specs = answered()..['bathroomCount'] = 0;
+      expect(validateProjectSpecs(bathroom, scope, specs),
+          'عدد دورات المياه: أقل قيمة 1');
+    });
+
+    test('a map larger than the rules will store is refused first', () {
+      final Map<String, dynamic> specs = answered();
+      for (int i = 0; i < kMaxProjectSpecEntries + 1; i++) {
+        specs['junk$i'] = i;
+      }
+      expect(validateProjectSpecs(bathroom, scope, specs),
+          'عدد المواصفات أكبر من المسموح');
+    });
+
+    test('a binding deadline with no start date is refused, but only after '
+        'every field-level problem', () {
+      final Map<String, dynamic> ok = answered()
+        ..['startWindow'] = 'غير محدد'
+        ..['hardDeadline'] = 'قبل رمضان';
+      expect(validateProjectSpecs(bathroom, scope, ok),
+          'حدد موعد البدء قبل تحديد موعد نهائي');
+
+      // A field-level problem still wins: it is the one the customer is
+      // looking at.
+      final Map<String, dynamic> both = ok..remove('propertyKind');
+      expect(validateProjectSpecs(bathroom, scope, both), 'أدخل نوع العقار');
+
+      // An empty deadline is not a deadline.
+      final Map<String, dynamic> blank = answered()
+        ..['startWindow'] = 'غير محدد'
+        ..['hardDeadline'] = '   ';
+      expect(validateProjectSpecs(bathroom, scope, blank), isNull);
+    });
+  });
+
+  group('validateProjectSpecsSection', () {
+    final ProjectTypeSpec bathroom = kProjectTypes['bathroom']!;
+    const ProjectScope scope = ProjectScope.supplyAndInstall;
+
+    test('a step reports only its own problems', () {
+      // Nothing answered at all. Step 0 must complain about step 0's fields and
+      // say nothing about the site or the contract, or the stepper refuses to
+      // advance for a reason on a screen the customer has not reached.
+      final Map<String, dynamic> empty = <String, dynamic>{};
+      expect(validateProjectSpecsSection(bathroom, scope, empty, 0),
+          'أدخل عدد دورات المياه');
+      expect(validateProjectSpecsSection(bathroom, scope, empty, 1),
+          'أدخل الوصول للموقع');
+      expect(validateProjectSpecsSection(bathroom, scope, empty, 2),
+          'أدخل موعد البدء');
+      expect(validateProjectSpecsSection(bathroom, scope, empty, 3),
+          'أدخل توريد المواد');
+    });
+
+    test('an index off either end is not an error', () {
+      expect(validateProjectSpecsSection(bathroom, scope, <String, dynamic>{}, -1),
+          isNull);
+      expect(validateProjectSpecsSection(bathroom, scope, <String, dynamic>{}, 99),
+          isNull);
+    });
+  });
+}

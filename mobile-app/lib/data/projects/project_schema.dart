@@ -204,3 +204,1029 @@ ProjectScope projectScopeFrom(Object? value) {
   }
   return ProjectScope.supplyAndInstall;
 }
+
+// ------------------------------------------------------- shared blocks
+
+/// Asked of every project, whatever the type and whatever the contract.
+///
+/// Deliberately short, like the marketplace's `kCommonFields`: a question asked
+/// where it does not apply is the noise this catalogue exists to remove, and a
+/// *required* question asked where it does not apply is a form nobody can
+/// submit.
+///
+/// Nothing here duplicates a top-level document field. `location`, `budgetMin`,
+/// `budgetMax`, `services`, `images`, `inspirationImages`, `isUrgent`,
+/// `locationUrl` and `serviceDetails` all live on the document itself and have
+/// their own controls in the form — asking them twice is how the marketplace's
+/// brand filter came to silently match nothing, and `project_schema_test.dart`
+/// pins it.
+const List<SpecField> kProjectCommonFields = <SpecField>[
+  SpecField(
+      key: 'propertyKind',
+      label: 'نوع العقار',
+      kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'فيلا',
+        'شقة',
+        'دور في فيلا',
+        'عمارة سكنية',
+        'محل تجاري',
+        'مكتب',
+        'مستودع',
+        'أرض فضاء',
+        'استراحة',
+        'مسجد',
+        'منشأة أخرى',
+      ]),
+  SpecField(
+      key: 'propertyStatus',
+      label: 'حالة العقار',
+      kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'تحت الإنشاء',
+        'جديد غير مسكون',
+        'مسكون حالياً',
+        'مغلق',
+        'قديم يحتاج ترميم',
+      ]),
+  SpecField(
+      key: 'builtArea',
+      label: 'المساحة المشمولة بالعمل',
+      kind: SpecKind.decimal,
+      unit: 'م²',
+      min: 0,
+      max: 100000),
+  SpecField(
+      key: 'floors',
+      label: 'عدد الأدوار المشمولة',
+      kind: SpecKind.integer,
+      min: 0,
+      max: 60),
+  SpecField(
+      key: 'hasDrawings',
+      label: 'المخططات',
+      kind: SpecKind.choice,
+      options: <String>[
+        'مخططات معتمدة جاهزة',
+        'مخططات مبدئية',
+        'لا توجد مخططات',
+      ]),
+  SpecField(
+      key: 'decisionMaker',
+      label: 'صاحب القرار',
+      kind: SpecKind.choice,
+      options: <String>['المالك', 'وكيل المالك', 'إدارة الشركة', 'اتحاد ملاك']),
+];
+
+/// Getting to the work, and what is waiting when you arrive.
+///
+/// This is the block that turns «السعر بعد المعاينة» into a number. A quote is
+/// wrecked far more often by what the drawings do not show — a lane a mixer
+/// cannot enter, no power on site, a fourth floor with no lift, a family still
+/// living in the flat — than by the specification itself. None of it was
+/// asked before.
+const List<SpecField> kSiteFields = <SpecField>[
+  SpecField(
+      key: 'accessRoad',
+      label: 'الوصول للموقع',
+      kind: SpecKind.choice,
+      required: true,
+      options: <String>['شارع رئيسي', 'شارع فرعي', 'ممر ضيق', 'طريق ترابي']),
+  SpecField(
+      key: 'truckAccess',
+      label: 'يمكن دخول شاحنة أو مضخة',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'parking',
+      label: 'موقف قريب للمعدات',
+      kind: SpecKind.choice,
+      options: <String>['متوفر', 'محدود', 'غير متوفر']),
+  SpecField(
+      key: 'floorLevel',
+      label: 'الدور',
+      kind: SpecKind.integer,
+      min: 0,
+      max: 60),
+  SpecField(key: 'hasElevator', label: 'يوجد مصعد', kind: SpecKind.boolean),
+  SpecField(
+      key: 'utilitiesOnSite',
+      label: 'المتوفر بالموقع',
+      kind: SpecKind.multiChoice,
+      options: <String>['كهرباء', 'ماء', 'صرف صحي', 'لا شيء']),
+  SpecField(
+      key: 'siteStorage',
+      label: 'يوجد مكان لتخزين المواد',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'workingHours',
+      label: 'أوقات العمل المسموحة',
+      kind: SpecKind.choice,
+      options: <String>[
+        'طوال اليوم',
+        'نهاراً فقط',
+        'ليلاً فقط',
+        'عطلة نهاية الأسبوع فقط',
+      ]),
+  SpecField(
+      key: 'accessNotes', label: 'ملاحظات على الوصول', kind: SpecKind.text),
+];
+
+/// When, and how tightly.
+///
+/// `isUrgent` is a top-level field and is deliberately not repeated here.
+const List<SpecField> kTimelineFields = <SpecField>[
+  SpecField(
+      key: 'startWindow',
+      label: 'موعد البدء',
+      kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'فوراً',
+        'خلال أسبوع',
+        'خلال شهر',
+        'خلال ٣ أشهر',
+        'غير محدد',
+      ]),
+  SpecField(
+      key: 'durationExpectation',
+      label: 'المدة المتوقعة',
+      kind: SpecKind.choice,
+      options: <String>[
+        'أيام',
+        'أسبوعان',
+        'شهر',
+        '٣ أشهر',
+        '٦ أشهر',
+        'أكثر من سنة',
+        'حسب رأي المقاول',
+      ]),
+  SpecField(
+      key: 'hardDeadline',
+      label: 'موعد نهائي ملزم (إن وجد)',
+      kind: SpecKind.text),
+  SpecField(
+      key: 'siteVisitWelcome',
+      label: 'أرحّب بزيارة الموقع قبل التسعير',
+      kind: SpecKind.boolean),
+];
+
+/// The contract, when somebody is executing work on site.
+const List<SpecField> kExecutionFields = <SpecField>[
+  SpecField(
+      key: 'materialsBy',
+      label: 'توريد المواد',
+      kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'على المقاول بالكامل',
+        'على المالك بالكامل',
+        'مشترك',
+      ]),
+  SpecField(
+      key: 'materialGrade',
+      label: 'مستوى المواد المطلوب',
+      kind: SpecKind.choice,
+      options: <String>[
+        'اقتصادي',
+        'متوسط',
+        'ممتاز',
+        'حسب توصية المقاول',
+      ]),
+  SpecField(
+      key: 'permitStatus',
+      label: 'التصاريح',
+      kind: SpecKind.choice,
+      options: <String>[
+        'صادرة',
+        'قيد الإصدار',
+        'مطلوبة من المقاول',
+        'غير مطلوبة',
+      ]),
+  SpecField(
+      key: 'debrisRemoval',
+      label: 'إزالة المخلفات على المقاول',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'warrantyExpected',
+      label: 'الضمان المطلوب',
+      kind: SpecKind.choice,
+      options: <String>['بدون', '٦ أشهر', 'سنة', 'سنتان', '٥ سنوات']),
+  SpecField(
+      key: 'paymentPreference',
+      label: 'طريقة الدفع المفضلة',
+      kind: SpecKind.choice,
+      options: <String>[
+        'دفعات حسب المراحل',
+        '٥٠٪ مقدم',
+        'عند الإنجاز',
+        'حسب الاتفاق',
+      ]),
+  SpecField(
+      key: 'invoiceRequired',
+      label: 'مطلوب فاتورة ضريبية',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'contractorRequirements',
+      label: 'متطلبات المقاول',
+      kind: SpecKind.multiChoice,
+      options: <String>[
+        'سجل تجاري',
+        'شهادة زكاة',
+        'تأمينات اجتماعية',
+        'شهادة سعودة',
+        'تأمين ضد الأخطار',
+        'لا يوجد',
+      ]),
+];
+
+/// The contract, when nothing is being installed — materials only.
+const List<SpecField> kSupplyScopeFields = <SpecField>[
+  SpecField(
+      key: 'deliveryToSite',
+      label: 'مطلوب التوصيل للموقع',
+      kind: SpecKind.boolean,
+      required: true),
+  SpecField(
+      key: 'offloadingBy',
+      label: 'التنزيل والتفريغ على',
+      kind: SpecKind.choice,
+      options: <String>['المورّد', 'المالك']),
+  SpecField(
+      key: 'quantitiesKnown',
+      label: 'الكميات',
+      kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'محددة بجدول كميات',
+        'تقديرية',
+        'يحددها المورّد بعد المعاينة',
+      ]),
+];
+
+/// The contract, when the deliverable is paper and judgement rather than work.
+const List<SpecField> kProfessionalFields = <SpecField>[
+  SpecField(
+      key: 'deliverables',
+      label: 'المطلوب تسليمه',
+      kind: SpecKind.multiChoice,
+      required: true,
+      options: <String>[
+        'مخطط معماري',
+        'مخطط إنشائي',
+        'مخطط كهرباء وسباكة',
+        'تصميم داخلي',
+        'إظهار ثلاثي الأبعاد',
+        'جدول كميات',
+        'تقرير فني',
+        'إشراف دوري',
+      ]),
+  SpecField(
+      key: 'authorityApproval',
+      label: 'مطلوب اعتماد من الأمانة أو البلدية',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'visitsPerMonth',
+      label: 'عدد الزيارات الشهرية المطلوبة',
+      kind: SpecKind.integer,
+      min: 0,
+      max: 60),
+];
+
+// -------------------------------------------------- per-type questions
+
+// Shared singletons first, so a question asked by two types is one declaration
+// and cannot drift into two spellings of the same key.
+
+const SpecField _landArea = SpecField(
+    key: 'landArea', label: 'مساحة الأرض', kind: SpecKind.decimal,
+    unit: 'م²', min: 0, max: 1000000);
+const SpecField _structureSystem = SpecField(
+    key: 'structureSystem', label: 'نظام الإنشاء', kind: SpecKind.choice,
+    options: <String>[
+      'خرسانة مسلحة',
+      'هيكل حديد',
+      'بلوك حامل',
+      'سابق الصب',
+    ]);
+const SpecField _basement = SpecField(
+    key: 'basement', label: 'يوجد قبو', kind: SpecKind.boolean);
+const SpecField _soilReport = SpecField(
+    key: 'soilReportAvailable', label: 'يوجد تقرير فحص تربة',
+    kind: SpecKind.boolean);
+const SpecField _roomsCount = SpecField(
+    key: 'roomsCount', label: 'عدد الغرف', kind: SpecKind.integer,
+    min: 0, max: 200);
+const SpecField _bathroomCount = SpecField(
+    key: 'bathroomCount', label: 'عدد دورات المياه', kind: SpecKind.integer,
+    min: 0, max: 100);
+const SpecField _heightM = SpecField(
+    key: 'heightM', label: 'الارتفاع', kind: SpecKind.decimal,
+    unit: 'م', min: 0, max: 200);
+const SpecField _scaffoldNeeded = SpecField(
+    key: 'scaffoldNeeded', label: 'يحتاج سقالات', kind: SpecKind.boolean);
+const SpecField _finishLevel = SpecField(
+    key: 'finishLevel', label: 'مستوى التشطيب', kind: SpecKind.choice,
+    options: <String>['اقتصادي', 'عادي', 'فاخر', 'فندقي']);
+
+// --- build family ---------------------------------------------------
+
+const List<SpecField> _structureFields = <SpecField>[
+  _landArea,
+  _structureSystem,
+  _basement,
+  _soilReport,
+  SpecField(
+      key: 'slabsCount', label: 'عدد الأسقف', kind: SpecKind.integer,
+      min: 0, max: 60),
+  SpecField(
+      key: 'roofType', label: 'نوع السقف', kind: SpecKind.choice,
+      options: <String>['مصمت', 'هوردي', 'مفرغ', 'حديد ومظلة']),
+];
+
+const List<SpecField> _turnkeyFields = <SpecField>[
+  _landArea,
+  _structureSystem,
+  _basement,
+  _finishLevel,
+  SpecField(
+      key: 'unitsCount', label: 'عدد الوحدات', kind: SpecKind.integer,
+      min: 0, max: 500),
+  SpecField(
+      key: 'annexes', label: 'ملحقات مطلوبة', kind: SpecKind.multiChoice,
+      options: <String>[
+        'ملحق خارجي',
+        'مسبح',
+        'مصعد',
+        'سور خارجي',
+        'مظلة سيارات',
+        'غرفة حارس',
+        'لا يوجد',
+      ]),
+];
+
+const List<SpecField> _extensionFields = <SpecField>[
+  _structureSystem,
+  SpecField(
+      key: 'extensionKind', label: 'نوع التوسعة', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'دور إضافي',
+        'ملحق أرضي',
+        'ملحق سطح',
+        'توسعة غرفة',
+        'مظلة أو سور',
+      ]),
+  SpecField(
+      key: 'existingStructureChecked',
+      label: 'تم فحص قدرة المبنى القائم على التحميل',
+      kind: SpecKind.boolean),
+  _basement,
+];
+
+const List<SpecField> _siteworkFields = <SpecField>[
+  _landArea,
+  SpecField(
+      key: 'siteworkKind', label: 'نوع العمل', kind: SpecKind.multiChoice,
+      required: true,
+      options: <String>[
+        'حفر',
+        'ردم',
+        'تسوية',
+        'أساسات',
+        'هدم مبنى قائم',
+        'إزالة مخلفات',
+        'رصف',
+      ]),
+  SpecField(
+      key: 'excavationDepthM', label: 'عمق الحفر التقريبي',
+      kind: SpecKind.decimal, unit: 'م', min: 0, max: 100),
+  _soilReport,
+  SpecField(
+      key: 'rockExpected', label: 'يتوقع وجود صخور', kind: SpecKind.boolean),
+];
+
+const List<SpecField> _steelStructureFields = <SpecField>[
+  SpecField(
+      key: 'spanM', label: 'البحر (المسافة بين الأعمدة)',
+      kind: SpecKind.decimal, unit: 'م', min: 0, max: 200),
+  _heightM,
+  SpecField(
+      key: 'coverageType', label: 'نوع التغطية', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'ساندوتش بانل',
+        'صاج',
+        'قماش (PVC)',
+        'بولي كربونيت',
+        'خرسانة',
+      ]),
+  SpecField(
+      key: 'foundationsIncluded', label: 'الأساسات ضمن العمل',
+      kind: SpecKind.boolean),
+];
+
+// --- improve family -------------------------------------------------
+
+const List<SpecField> _finishingFields = <SpecField>[
+  _finishLevel,
+  _roomsCount,
+  _bathroomCount,
+  SpecField(
+      key: 'finishingWorks', label: 'الأعمال المطلوبة',
+      kind: SpecKind.multiChoice, required: true,
+      options: <String>[
+        'لياسة ومحارة',
+        'دهانات',
+        'بلاط وأرضيات',
+        'جبس بورد',
+        'أبواب',
+        'نوافذ وألمنيوم',
+        'كهرباء',
+        'سباكة',
+        'تكييف',
+        'ورق جدران',
+      ]),
+  SpecField(
+      key: 'currentState', label: 'الحالة الحالية', kind: SpecKind.choice,
+      options: <String>['عظم', 'تشطيب قديم', 'مشطب جزئياً']),
+];
+
+const List<SpecField> _renovationFields = <SpecField>[
+  _roomsCount,
+  _bathroomCount,
+  SpecField(
+      key: 'renovationScope', label: 'نطاق الترميم',
+      kind: SpecKind.multiChoice, required: true,
+      options: <String>[
+        'ترميم إنشائي',
+        'معالجة تشققات',
+        'معالجة رطوبة وتسربات',
+        'إعادة تشطيب',
+        'تغيير سباكة',
+        'تغيير كهرباء',
+        'واجهة خارجية',
+      ]),
+  SpecField(
+      key: 'buildingAge', label: 'عمر المبنى', kind: SpecKind.integer,
+      unit: 'سنة', min: 0, max: 200),
+  SpecField(
+      key: 'structuralReport', label: 'يوجد تقرير فني سابق',
+      kind: SpecKind.boolean),
+];
+
+const List<SpecField> _bathroomFields = <SpecField>[
+  SpecField(
+      key: 'bathroomCount', label: 'عدد دورات المياه', kind: SpecKind.integer,
+      required: true, min: 1, max: 100),
+  SpecField(
+      key: 'stripToSlab', label: 'تكسير حتى الميدة', kind: SpecKind.boolean),
+  SpecField(
+      key: 'replumb', label: 'تغيير السباكة بالكامل', kind: SpecKind.boolean),
+  SpecField(
+      key: 'waterproofingRequired', label: 'مطلوب عزل مائي',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'fixturesBy', label: 'الأطقم والخلاطات على', kind: SpecKind.choice,
+      options: <String>['المقاول', 'المالك']),
+  SpecField(
+      key: 'showerType', label: 'نوع الحمام', kind: SpecKind.choice,
+      options: <String>['دش', 'بانيو', 'الاثنان']),
+];
+
+const List<SpecField> _kitchenClosetFields = <SpecField>[
+  SpecField(
+      key: 'unitKind', label: 'المطلوب', kind: SpecKind.choice, required: true,
+      options: <String>['مطبخ', 'خزانة ملابس', 'الاثنان', 'وحدات أخرى']),
+  SpecField(
+      key: 'runLengthM', label: 'الطول الإجمالي', kind: SpecKind.decimal,
+      unit: 'م', min: 0, max: 200),
+  SpecField(
+      key: 'bodyMaterial', label: 'مادة الهيكل', kind: SpecKind.choice,
+      options: <String>[
+        'خشب MDF',
+        'خشب طبيعي',
+        'ألمنيوم',
+        'أكريليك',
+        'بولي لاك',
+        'استانلس',
+      ]),
+  SpecField(
+      key: 'counterMaterial', label: 'مادة السطح', kind: SpecKind.choice,
+      options: <String>['كوريان', 'جرانيت', 'رخام', 'كوارتز', 'خشب', 'لا يوجد']),
+  SpecField(
+      key: 'appliancesIncluded', label: 'أجهزة ضمن العرض',
+      kind: SpecKind.multiChoice,
+      options: <String>['فرن', 'شفاط', 'مسطح', 'غسالة صحون', 'ثلاجة', 'لا يوجد']),
+];
+
+const List<SpecField> _facadeFields = <SpecField>[
+  SpecField(
+      key: 'facadeAreaM2', label: 'مساحة الواجهة', kind: SpecKind.decimal,
+      unit: 'م²', min: 0, max: 100000),
+  SpecField(
+      key: 'facadeMaterial', label: 'مادة الواجهة',
+      kind: SpecKind.multiChoice, required: true,
+      options: <String>[
+        'كلادينج',
+        'حجر طبيعي',
+        'حجر صناعي',
+        'زجاج سيكوريت',
+        'ألمنيوم',
+        'GRC',
+        'دهان خارجي',
+      ]),
+  _heightM,
+  _scaffoldNeeded,
+];
+
+const List<SpecField> _landscapeFields = <SpecField>[
+  SpecField(
+      key: 'gardenAreaM2', label: 'مساحة الحديقة', kind: SpecKind.decimal,
+      unit: 'م²', min: 0, max: 100000),
+  SpecField(
+      key: 'landscapeElements', label: 'العناصر المطلوبة',
+      kind: SpecKind.multiChoice, required: true,
+      options: <String>[
+        'عشب طبيعي',
+        'عشب صناعي',
+        'شلال',
+        'مسبح',
+        'جلسة خارجية',
+        'إنارة',
+        'نظام ري',
+        'مظلة',
+        'أشجار ونباتات',
+      ]),
+  SpecField(
+      key: 'poolSize', label: 'مقاس المسبح (إن وجد)', kind: SpecKind.text),
+  SpecField(
+      key: 'soilPrepNeeded', label: 'يحتاج تجهيز تربة',
+      kind: SpecKind.boolean),
+];
+
+// --- service family -------------------------------------------------
+
+const List<SpecField> _systemsFields = <SpecField>[
+  SpecField(
+      key: 'systemKind', label: 'نوع النظام', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'طاقة شمسية',
+        'كاميرات مراقبة',
+        'إنذار وإطفاء حريق',
+        'مصعد',
+        'أبواب أوتوماتيكية',
+        'شبكة بيانات',
+        'أنظمة صوت',
+        'تكييف مركزي',
+      ]),
+  SpecField(
+      key: 'pointsCount', label: 'عدد النقاط أو الوحدات',
+      kind: SpecKind.integer, min: 0, max: 5000),
+  SpecField(
+      key: 'loadKw', label: 'الحمل التقريبي', kind: SpecKind.decimal,
+      unit: 'كيلوواط', min: 0, max: 10000),
+  SpecField(
+      key: 'existingSystem', label: 'يوجد نظام قائم يحتاج ربط',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'amcWanted', label: 'مطلوب عقد صيانة بعد التركيب',
+      kind: SpecKind.boolean),
+];
+
+const List<SpecField> _maintenanceFields = <SpecField>[
+  SpecField(
+      key: 'faultKind', label: 'نوع العطل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'سباكة',
+        'كهرباء',
+        'تكييف',
+        'تسربات مياه',
+        'مجاري',
+        'أبواب ونوافذ',
+        'دهانات',
+        'أخرى',
+      ]),
+  SpecField(
+      key: 'faultUrgency', label: 'مدى الاستعجال', kind: SpecKind.choice,
+      options: <String>[
+        'طارئ - يوقف الاستخدام',
+        'مزعج لكن يمكن الانتظار',
+        'صيانة وقائية',
+      ]),
+  SpecField(
+      key: 'previouslyAttempted', label: 'سبق محاولة إصلاحه',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'unitsAffected', label: 'عدد الوحدات المتأثرة',
+      kind: SpecKind.integer, min: 0, max: 1000),
+];
+
+const List<SpecField> _movingFields = <SpecField>[
+  SpecField(key: 'fromCity', label: 'النقل من', kind: SpecKind.text),
+  SpecField(key: 'toCity', label: 'النقل إلى', kind: SpecKind.text),
+  SpecField(
+      key: 'roomsCount', label: 'عدد الغرف', kind: SpecKind.integer,
+      required: true, min: 0, max: 200),
+  SpecField(
+      key: 'elevatorAtDestination', label: 'يوجد مصعد في الوجهة',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'applianceDisassembly', label: 'مطلوب فك وتركيب الأجهزة',
+      kind: SpecKind.boolean),
+  SpecField(
+      key: 'needPacking', label: 'مطلوب تغليف', kind: SpecKind.boolean),
+  SpecField(
+      key: 'needStorage', label: 'مطلوب تخزين مؤقت', kind: SpecKind.boolean),
+  SpecField(
+      key: 'fragileItems', label: 'قطع تحتاج عناية',
+      kind: SpecKind.multiChoice,
+      options: <String>[
+        'زجاج ومرايا',
+        'بيانو',
+        'خزنة',
+        'تحف وأنتيك',
+        'أجهزة كبيرة',
+        'لا يوجد',
+      ]),
+];
+
+const List<SpecField> _designSupervisionFields = <SpecField>[
+  _landArea,
+  SpecField(
+      key: 'designStage', label: 'المرحلة الحالية', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'فكرة مبدئية',
+        'مخطط أرض جاهز',
+        'مخططات تحتاج تعديل',
+        'تنفيذ جارٍ',
+      ]),
+  SpecField(
+      key: 'buildingType', label: 'نوع المبنى المطلوب تصميمه',
+      kind: SpecKind.text),
+];
+
+// ----------------------------------------------------------- the types
+
+/// One kind of project, and the questions only it asks.
+class ProjectTypeSpec {
+  const ProjectTypeSpec({
+    required this.key,
+    required this.label,
+    required this.family,
+    required this.fields,
+    required this.trades,
+    this.scopes = ProjectScope.values,
+  });
+
+  /// The stored `projectType`. Latin, stable, never renamed.
+  final String key;
+  final String label;
+  final ProjectFamily family;
+
+  /// The questions only this type asks. Composed in front of the shared blocks
+  /// by [fieldsFor], because they are what the customer came to answer.
+  final List<SpecField> fields;
+
+  /// The trade labels this type files itself under, seeding the picker.
+  ///
+  /// These are the routing key `onAskedServiceCreated` fans out on: it queries
+  /// contractors by `services array-contains` and returns early when the list
+  /// is empty, so a request with no trades is published to nobody. Seeding
+  /// them from the type means the customer confirms a suggestion instead of
+  /// guessing at a list of eighty.
+  ///
+  /// **Every entry must exist verbatim in `jobs`** (`lib/data.dart`), stored
+  /// **trimmed** — that list has at least one entry with a leading space
+  /// (`' نقل عفش'`) and every match in this codebase is by trimmed equality.
+  /// `project_schema_test.dart` pins both halves; a typo here is a request that
+  /// fans out to nobody and says nothing about it.
+  final List<String> trades;
+
+  /// Narrowed where the real world narrows it: nobody hires a designer to move
+  /// furniture, and نقل عفش is never a supply-only order.
+  final List<ProjectScope> scopes;
+}
+
+// Scope lists, declared once so a narrowing is one edit rather than fifteen.
+
+const List<ProjectScope> _executionOnly = <ProjectScope>[
+  ProjectScope.supplyAndInstall,
+  ProjectScope.labourOnly,
+];
+
+const List<ProjectScope> _executionOrSupply = <ProjectScope>[
+  ProjectScope.supplyAndInstall,
+  ProjectScope.labourOnly,
+  ProjectScope.supplyOnly,
+];
+
+const List<ProjectScope> _professionalOnly = <ProjectScope>[
+  ProjectScope.designOnly,
+  ProjectScope.supervision,
+];
+
+const List<ProjectScope> _serviceScopes = <ProjectScope>[
+  ProjectScope.supplyAndInstall,
+  ProjectScope.labourOnly,
+  ProjectScope.maintenanceContract,
+];
+
+const List<ProjectScope> _labourOnlyScope = <ProjectScope>[
+  ProjectScope.labourOnly,
+];
+
+/// Every kind of project this platform knows, keyed by its stored value.
+///
+/// A new type is justified only when it asks different questions. Otherwise it
+/// is an option on an existing type's `*Kind` field — which is why there is one
+/// `sitework` with a seven-way kind rather than seven digging types.
+const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
+  'structure': ProjectTypeSpec(
+    key: 'structure',
+    label: 'بناء عظم',
+    family: ProjectFamily.build,
+    fields: _structureFields,
+    trades: <String>[
+      'مقاول عام',
+      'عظم بالمواد',
+      'نجار مسلح',
+      'حداد مسلح',
+      'صب خرسانة و مضخات',
+    ],
+    scopes: _executionOnly,
+  ),
+  'turnkey': ProjectTypeSpec(
+    key: 'turnkey',
+    label: 'مبنى تسليم مفتاح',
+    family: ProjectFamily.build,
+    fields: _turnkeyFields,
+    trades: <String>['تسليم مفتاح', 'مقاول عام'],
+    scopes: _executionOnly,
+  ),
+  'extension': ProjectTypeSpec(
+    key: 'extension',
+    label: 'توسعة أو ملحق أو دور إضافي',
+    family: ProjectFamily.build,
+    fields: _extensionFields,
+    trades: <String>['مقاول عام', 'بناء'],
+    scopes: _executionOnly,
+  ),
+  'sitework': ProjectTypeSpec(
+    key: 'sitework',
+    label: 'حفر وأساسات وأعمال موقع',
+    family: ProjectFamily.build,
+    fields: _siteworkFields,
+    trades: <String>[
+      'حفر و أساسات',
+      'هدم و إزالة',
+      'أسفلت و رصف',
+      'نقل مخلفات بناء',
+    ],
+    scopes: _executionOnly,
+  ),
+  'steelStructure': ProjectTypeSpec(
+    key: 'steelStructure',
+    label: 'هناجر ومظلات وسواتر',
+    family: ProjectFamily.build,
+    fields: _steelStructureFields,
+    trades: <String>[
+      'هناجر و مستودعات',
+      'مظلات و سواتر',
+      'ساندوتش بانل',
+      'حدادة',
+    ],
+    scopes: _executionOrSupply,
+  ),
+  'finishing': ProjectTypeSpec(
+    key: 'finishing',
+    label: 'تشطيب داخلي',
+    family: ProjectFamily.improve,
+    fields: _finishingFields,
+    trades: <String>['تشطيب', 'مليس', 'دهان', 'مبلط', 'معلم جبس'],
+    scopes: _executionOnly,
+  ),
+  'renovation': ProjectTypeSpec(
+    key: 'renovation',
+    label: 'ترميم وتجديد',
+    family: ProjectFamily.improve,
+    fields: _renovationFields,
+    trades: <String>['ترميمات عامة', 'تشطيب', 'عزل مائي و حراري'],
+    scopes: _executionOnly,
+  ),
+  'bathroom': ProjectTypeSpec(
+    key: 'bathroom',
+    label: 'تجديد حمامات',
+    family: ProjectFamily.improve,
+    fields: _bathroomFields,
+    trades: <String>['سباك', 'مبلط', 'عزل مائي و حراري'],
+    scopes: _executionOnly,
+  ),
+  'kitchenCloset': ProjectTypeSpec(
+    key: 'kitchenCloset',
+    label: 'مطابخ وخزائن',
+    family: ProjectFamily.improve,
+    fields: _kitchenClosetFields,
+    trades: <String>['مطابخ', 'خزائن و غرف ملابس', 'نجار موبليا'],
+    scopes: _executionOrSupply,
+  ),
+  'facade': ProjectTypeSpec(
+    key: 'facade',
+    label: 'واجهات وكلادينج',
+    family: ProjectFamily.improve,
+    fields: _facadeFields,
+    trades: <String>[
+      'كلادينج و واجهات',
+      'ألمينيوم',
+      'أعمال زجاج و سيكوريت',
+      'معلم حجر و رخام',
+    ],
+    scopes: _executionOnly,
+  ),
+  'landscape': ProjectTypeSpec(
+    key: 'landscape',
+    label: 'تنسيق حدائق ومسابح',
+    family: ProjectFamily.improve,
+    fields: _landscapeFields,
+    trades: <String>[
+      'تنسيق حدائق و عشب صناعي',
+      'شبكات ري',
+      'مسابح و نوافير',
+    ],
+    scopes: _executionOnly,
+  ),
+  'systems': ProjectTypeSpec(
+    key: 'systems',
+    label: 'أنظمة وتمديدات',
+    family: ProjectFamily.service,
+    fields: _systemsFields,
+    trades: <String>[
+      'كهربائي',
+      'طاقة شمسية',
+      'كاميرات مراقبة و أنظمة أمنية',
+      'أنظمة إنذار و إطفاء حريق',
+      'مصاعد',
+    ],
+    scopes: _serviceScopes,
+  ),
+  'maintenance': ProjectTypeSpec(
+    key: 'maintenance',
+    label: 'صيانة وإصلاح',
+    family: ProjectFamily.service,
+    fields: _maintenanceFields,
+    trades: <String>[
+      'صيانة و تشغيل',
+      'سباك',
+      'كهربائي',
+      'فني تكييف',
+      'كشف تسربات المياه',
+    ],
+    scopes: _serviceScopes,
+  ),
+  'moving': ProjectTypeSpec(
+    key: 'moving',
+    label: 'نقل عفش',
+    family: ProjectFamily.service,
+    fields: _movingFields,
+    trades: <String>['نقل عفش'],
+    scopes: _labourOnlyScope,
+  ),
+  'designSupervision': ProjectTypeSpec(
+    key: 'designSupervision',
+    label: 'تصميم وإشراف هندسي',
+    family: ProjectFamily.service,
+    fields: _designSupervisionFields,
+    trades: <String>[
+      'مكاتب هندسية',
+      'إشراف هندسي',
+      'تصميم',
+      'أعمال مساحة',
+    ],
+    scopes: _professionalOnly,
+  ),
+};
+
+/// The types filed under one family, in catalogue order.
+List<ProjectTypeSpec> typesInFamily(ProjectFamily family) =>
+    kProjectTypes.values
+        .where((ProjectTypeSpec t) => t.family == family)
+        .toList(growable: false);
+
+/// One type by its stored key, or null when a document names a type this build
+/// does not know — a request written by a newer build must not crash an older
+/// board, and a legacy request stores `''` here.
+ProjectTypeSpec? projectTypeSpec(Object? key) =>
+    key is String ? kProjectTypes[key] : null;
+
+// ------------------------------------------------------------ composition
+
+/// One step of the form, and one heading on the request page.
+///
+/// The marketplace catalogue does not need this: its worst case is a single
+/// scrollable list. This one's worst case is in the mid-thirties, which no
+/// mid-range Android survives as one scroll, so the questions arrive grouped —
+/// and both front ends render the same groups in the same order, so the phone
+/// and the browser ask the same things in the same shape.
+class SpecSection {
+  const SpecSection({required this.title, required this.fields});
+
+  final String title;
+  final List<SpecField> fields;
+}
+
+/// Every question this project must answer, grouped.
+///
+/// The order is deliberate: what the customer came to describe first, the
+/// paperwork last.
+List<SpecSection> sectionsFor(ProjectTypeSpec spec, ProjectScope scope) {
+  return <SpecSection>[
+    SpecSection(
+        title: 'تفاصيل العمل',
+        fields: <SpecField>[...spec.fields, ...kProjectCommonFields]),
+    const SpecSection(title: 'الموقع والوصول', fields: kSiteFields),
+    const SpecSection(title: 'التوقيت', fields: kTimelineFields),
+    SpecSection(title: 'التعاقد', fields: _contractFieldsFor(scope)),
+  ];
+}
+
+/// Which contract block applies. One switch, so a new scope cannot be added
+/// without deciding this.
+List<SpecField> _contractFieldsFor(ProjectScope scope) {
+  switch (scope.group) {
+    case ProjectScopeGroup.execution:
+      return kExecutionFields;
+    case ProjectScopeGroup.supply:
+      return kSupplyScopeFields;
+    case ProjectScopeGroup.professional:
+      return kProfessionalFields;
+  }
+}
+
+/// Every question, flat.
+///
+/// Defined as [sectionsFor] flattened rather than as a second concatenation, so
+/// the two can never disagree about which questions a form asks — the drift
+/// that a hand-maintained pair would eventually produce is impossible by
+/// construction.
+List<SpecField> fieldsFor(ProjectTypeSpec spec, ProjectScope scope) => <SpecField>[
+      for (final SpecSection section in sectionsFor(spec, scope))
+        ...section.fields,
+    ];
+
+// -------------------------------------------------------------- validation
+
+/// The one problem with these answers, or null when they are fine.
+///
+/// The only deep validation the `specs` map ever gets. `firestore.rules` can
+/// check that it is a map and that it is not enormous, but it cannot iterate
+/// it — so this, and the contractor reading the request, are the whole of it.
+/// The same trade-off the other two catalogues make.
+String? validateProjectSpecs(
+  ProjectTypeSpec spec,
+  ProjectScope scope,
+  Map<String, dynamic> specs,
+) {
+  if (specs.length > kMaxProjectSpecEntries) {
+    return 'عدد المواصفات أكبر من المسموح';
+  }
+  for (final SpecField field in fieldsFor(spec, scope)) {
+    final String? problem = validateSpecField(field, specs[field.key]);
+    if (problem != null) return problem;
+  }
+
+  // The one rule no single field can see: a binding deadline on a job with no
+  // start date is a promise nobody can price. Checked after the loop so a
+  // field-level problem is still reported first — it is the one the customer is
+  // looking at.
+  final Object? deadline = specs['hardDeadline'];
+  final Object? start = specs['startWindow'];
+  if (!specAnswerMissing(deadline) && start == 'غير محدد') {
+    return 'حدد موعد البدء قبل تحديد موعد نهائي';
+  }
+  return null;
+}
+
+/// The one problem with the answers on **one section**, or null.
+///
+/// The stepper gates a step at a time, and reporting a problem on a step the
+/// customer has not reached yet is how a form comes to refuse a submission for
+/// a reason nobody can see. Implemented over [sectionsFor] rather than as a
+/// second copy of the loop, so the two cannot drift.
+String? validateProjectSpecsSection(
+  ProjectTypeSpec spec,
+  ProjectScope scope,
+  Map<String, dynamic> specs,
+  int sectionIndex,
+) {
+  final List<SpecSection> sections = sectionsFor(spec, scope);
+  if (sectionIndex < 0 || sectionIndex >= sections.length) return null;
+  for (final SpecField field in sections[sectionIndex].fields) {
+    final String? problem = validateSpecField(field, specs[field.key]);
+    if (problem != null) return problem;
+  }
+  return null;
+}
