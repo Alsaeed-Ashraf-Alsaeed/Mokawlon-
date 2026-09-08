@@ -3,12 +3,11 @@
 // المؤلف: السيد بدير
 import type { MetadataRoute } from "next";
 import { allContractorPhones } from "@/lib/data/contractors";
-import { allGoodKeys } from "@/lib/data/goods";
-import { goodSlugFor } from "@/lib/models/good";
 import { allOpenRequestDates } from "@/lib/data/requests";
 import { allApprovedPropertyKeys } from "@/lib/data/properties";
 import { requestSlugFor } from "@/lib/models/askedService";
 import { geoIndex } from "@/lib/data/geoIndex";
+import { allLiveListingKeys } from "@/lib/data/listings";
 import { propertyPlaceIndex, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { TRADES } from "@/lib/generated/services";
 
@@ -84,17 +83,31 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.error("sitemap: property listing failed", err);
   }
 
+  // The marketplace, from `/listings`. The legacy
+  // `/marketplace/{phone}__{date}` URLs are still RESOLVABLE — the detail page
+  // redirects them through `legacySlug` — but they are never advertised again,
+  // so the redirect population shrinks to inbound links and bookmarks rather
+  // than being refreshed here every hour. Emitting both would also have put a
+  // seller's phone number back into the sitemap.
   let goods: MetadataRoute.Sitemap = [];
   try {
-    const keys = await allGoodKeys();
+    const keys = await allLiveListingKeys();
     goods = keys.map((k) => ({
-      url: `${SITE}/marketplace/${goodSlugFor(k.sellerPhone, k.date)}`,
+      url: `${SITE}/marketplace/${encodeURIComponent(k.id)}`,
       changeFrequency: "weekly" as const,
       priority: 0.7,
     }));
   } catch (err) {
-    console.error("sitemap: goods listing failed", err);
+    console.error("sitemap: listings failed", err);
   }
+
+  // The three offer boards. `sale` is `/marketplace` itself and is already in
+  // the static list above.
+  const marketBoards: MetadataRoute.Sitemap = ["rent", "wanted"].map((g) => ({
+    url: `${SITE}/marketplace?offer=${g}`,
+    changeFrequency: "daily" as const,
+    priority: 0.85,
+  }));
 
   // City and city x trade landing pages. Only pairs above the floor appear —
   // see `geoIndex`; a sitemap full of single-result pages reads as doorway
@@ -181,6 +194,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...geo,
     ...contractors,
     ...requests,
+    ...marketBoards,
     ...goods,
     ...trades,
   ];

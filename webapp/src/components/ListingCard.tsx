@@ -1,0 +1,98 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import Image from "next/image";
+import { CardLink } from "@/components/nav/CardLink";
+import { safeImageUrl } from "@/lib/safe";
+import { parseStamp } from "@/lib/models/askedService";
+import { agoLabel } from "@/lib/models/time";
+import {
+  type Listing,
+  metaLine,
+  offerLabel,
+  priceLabel,
+  typeLabel,
+} from "@/lib/models/listing";
+
+/**
+ * One listing on the board.
+ *
+ * Replaces `GoodCard`, which showed a name, a city, a relative time and a
+ * price that was whatever text the seller typed. What a buyer scanning a board
+ * actually compares — how much of it there is, what condition it is in,
+ * whether it can be delivered — had nowhere to come from.
+ *
+ * `metaLine` is a hand-picked handful, not a walk of the catalogue: the card
+ * has one line for it and the detail page is where every answer is replayed.
+ */
+export function ListingCard({
+  listing,
+  index = 0,
+}: {
+  listing: Listing;
+  index?: number;
+}) {
+  const meta = metaLine(listing);
+  const posted = agoLabel(parseStamp(listing.date));
+
+  return (
+    <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
+      <CardLink
+        href={`/marketplace/${encodeURIComponent(listing.id)}`}
+        className="panel lift flex h-full flex-col overflow-hidden"
+      >
+        <div className="relative aspect-[4/3] bg-tint">
+          {listing.images[0] ? (
+            <Image
+              src={safeImageUrl(listing.images[0])}
+              alt=""
+              fill
+              sizes="(min-width: 1024px) 25vw, 50vw"
+              className="object-cover"
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-ink-faint">
+              بدون صورة
+            </div>
+          )}
+
+          {/* A scrim under the chips: white-on-photo and dark-on-photo both
+              fail on a stranger's snapshot of a pallet against a white wall. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"
+          />
+          <span className="absolute start-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-accent">
+            {offerLabel(listing)}
+          </span>
+          <span className="absolute end-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-xs text-white">
+            {typeLabel(listing)}
+          </span>
+          {listing.dealStatus === "sold" && (
+            <span className="absolute bottom-3 start-3 rounded-full bg-ink/85 px-2.5 py-1 text-xs text-white">
+              تم البيع
+            </span>
+          )}
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col p-4">
+          <h3 className="line-clamp-2 text-[16px] font-bold leading-snug text-ink">
+            {listing.title || "بدون عنوان"}
+          </h3>
+
+          {meta && (
+            <p className="mt-1.5 truncate text-[13px] text-ink-muted">{meta}</p>
+          )}
+
+          <div className="mt-auto flex items-end justify-between gap-3 pt-3">
+            <p className="font-bold text-accent">{priceLabel(listing)}</p>
+            <p className="shrink-0 text-xs text-ink-faint">
+              {listing.city}
+              {posted ? ` · ${posted}` : ""}
+            </p>
+          </div>
+        </div>
+      </CardLink>
+    </li>
+  );
+}

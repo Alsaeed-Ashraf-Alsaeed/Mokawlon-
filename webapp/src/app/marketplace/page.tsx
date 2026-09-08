@@ -2,10 +2,17 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { listGoodsCached } from "@/lib/data/goods";
-import { GoodCard } from "@/components/GoodCard";
+
+import { listListingsCached, type ListingSort } from "@/lib/data/listings";
+import type { ListingCondition, ListingOfferGroup } from "@/lib/models/listing";
+import { CONDITION_LABEL } from "@/lib/models/listing";
+import {
+  LISTING_GROUPS,
+  LISTING_FAMILY_LABEL,
+  OFFER_GROUP_LABEL,
+} from "@/lib/generated/listingSchema";
+import { ListingCard } from "@/components/ListingCard";
 import { PLACES } from "@/lib/cities";
 import { FilterSelect } from "@/components/FilterSelect";
 import { SinceSelect } from "@/components/SinceSelect";
@@ -16,41 +23,143 @@ import { Toolbar } from "@/components/layout/Toolbar";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { LoadMore } from "@/components/layout/LoadMore";
 import { CtaBand } from "@/components/layout/CtaBand";
+import { jsonLdScript } from "@/lib/safe";
+import { faqJsonLd } from "@/lib/seo";
 
 /**
- * The materials marketplace — the page that links every listing together.
+ * سوق المواد والمعدات — the board.
  *
- * No `export const revalidate`: reading `searchParams` makes this route dynamic,
- * and a dynamic route has nothing to revalidate. The caching that the export
- * used to imply is real, and sits in `listGoodsCached`.
+ * ## One board, three pages
+ *
+ * بيع / إيجار / مطلوب are TABS, not a filter: each changes the heading, the
+ * listings and what the visitor came for, so each gets its own title,
+ * description and canonical. That is the same decision the property board
+ * makes, and it is also what holds the composite-index count at fifteen — the
+ * offer group is in every query, so it is a prefix on all of them and
+ * multiplies nothing.
+ *
+ * Equipment is mostly HIRED rather than sold, which is why the rent tab exists
+ * at all; the leading Saudi equipment marketplace carries «طلبات معدات» as a
+ * first-class category too.
  */
+export const revalidate = 900;
 
-type Search = Promise<{ city?: string; heavy?: string; since?: string; after?: string }>;
+type Search = Promise<{
+  offer?: string;
+  city?: string;
+  category?: string;
+  condition?: string;
+  brand?: string;
+  delivery?: string;
+  qmin?: string;
+  pmin?: string;
+  pmax?: string;
+  since?: string;
+  sort?: string;
+  after?: string;
+}>;
 
-export const metadata: Metadata = {
-  title: "سوق المواد والمعدات",
-  description:
-    "مواد بناء ومعدات معروضة للبيع والإيجار من موردين في السعودية. تصفح حسب المدينة أو اعرض المعدات الثقيلة فقط.",
-  alternates: { canonical: "/marketplace" },
+const OFFER_TABS: ListingOfferGroup[] = ["sale", "rent", "wanted"];
+
+const OFFER_SEO: Record<ListingOfferGroup, { title: string; description: string }> = {
+  sale: {
+    title: "مواد ومعدات بناء للبيع في السعودية",
+    description:
+      "أسمنت وحديد وبلوك وسيراميك ومعدات ثقيلة وعدد وقطع غيار للبيع في السعودية — بالكمية والوحدة والسعر، من موردين ومقاولين.",
+  },
+  rent: {
+    title: "معدات بناء للإيجار في السعودية",
+    description:
+      "حفارات وشيولات وكرينات ورافعات وسقالات وشدات للإيجار باليوم أو الأسبوع أو الشهر، مع مشغّل أو بدونه.",
+  },
+  wanted: {
+    title: "مطلوب مواد ومعدات بناء",
+    description:
+      "طلبات شراء وتأجير مواد ومعدات البناء المنشورة من مقاولين وأصحاب مشاريع في السعودية.",
+  },
 };
 
-export default async function MarketplacePage({ searchParams }: { searchParams: Search }) {
-  const { city, heavy, since, after } = await searchParams;
-  const postedAfter = sinceDate(since);
-  const largeEquipment = heavy === "1" ? true : null;
+const offerFrom = (raw: string | undefined): ListingOfferGroup =>
+  OFFER_TABS.includes(raw as ListingOfferGroup)
+    ? (raw as ListingOfferGroup)
+    : "sale";
 
-  const { goods, nextCursor } = await listGoodsCached({
-    location: city ?? null,
-    largeEquipment,
+const sortFrom = (raw: string | undefined): ListingSort =>
+  raw === "priceAsc" || raw === "priceDesc" ? raw : "newest";
+
+const posInt = (raw: string | undefined, max: number): number | null => {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 && n <= max ? n : null;
+};
+
+/** The Arabic label a category filter is written as, back to its key. */
+const CONDITION_KEYS: ListingCondition[] = [
+  "new",
+  "likeNew",
+  "used",
+  "refurbished",
+  "scrap",
+];
+const conditionFrom = (label: string | undefined): ListingCondition | undefined =>
+  CONDITION_KEYS.find((k) => CONDITION_LABEL[k] === label);
+
+const groupFrom = (label: string | undefined): string | undefined =>
+  LISTING_GROUPS.find((g) => g.label === label)?.key;
+
+const path = (offer: ListingOfferGroup) =>
+  offer === "sale" ? "/marketplace" : `/marketplace?offer=${offer}`;
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Search;
+}): Promise<Metadata> {
+  const offer = offerFrom((await searchParams).offer);
+  const seo = OFFER_SEO[offer];
+  return {
+    title: seo.title,
+    description: seo.description,
+    // Every other filter — city, category, condition, brand, the price and
+    // quantity windows, the sort and the paging cursor — collapses to its
+    // offer tab. Those combinations are effectively unbounded and each is a
+    // near-duplicate of the board it filters; left self-canonical they would
+    // spend the crawl budget the listings themselves need.
+    alternates: { canonical: path(offer) },
+  };
+}
+
+export default async function MarketplacePage({
+  searchParams,
+}: {
+  searchParams: Search;
+}) {
+  const sp = await searchParams;
+  const offerGroup = offerFrom(sp.offer);
+  const sort = sortFrom(sp.sort);
+  const postedAfter = sinceDate(sp.since);
+  const category = groupFrom(sp.category);
+  const condition = conditionFrom(sp.condition);
+
+  const { listings, nextCursor } = await listListingsCached({
+    offerGroup,
+    place: sp.city,
+    category,
+    condition,
+    brand: sp.brand,
+    deliveryOnly: sp.delivery === "1",
+    qtyMin: posInt(sp.qmin, 100_000_000),
+    priceMin: posInt(sp.pmin, 100_000_000_000),
+    priceMax: posInt(sp.pmax, 100_000_000_000),
     postedAfter,
-    cursor: after ?? null,
+    sort,
+    cursor: sp.after ?? null,
   });
 
   const qs = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    if (city) p.set("city", city);
-    if (heavy) p.set("heavy", heavy);
-    if (postedAfter) p.set("since", since as string);
+    for (const [k, v] of Object.entries(sp)) {
+      if (v && k !== "after") p.set(k, v);
+    }
     for (const [k, v] of Object.entries(extra)) {
       if (v === undefined) p.delete(k);
       else p.set(k, v);
@@ -59,96 +168,167 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
     return s ? `/marketplace?${s}` : "/marketplace";
   };
 
+  const filtered = Boolean(
+    sp.city || sp.category || sp.condition || sp.brand || sp.delivery ||
+    sp.qmin || sp.pmin || sp.pmax || postedAfter || sort !== "newest",
+  );
+
+  const faqs = [
+    {
+      q: "كيف أعرض مادة أو معدة للبيع؟",
+      a: "من «أضف عرضك»: تختار الصنف من الدليل، ثم تجيب على أسئلة ذلك الصنف — الكمية والوحدة والحالة والسعر والتوصيل — وترفع الصور. يراجع الفريق العرض قبل نشره.",
+    },
+    {
+      q: "هل يمكن تأجير المعدات وليس شراءها فقط؟",
+      a: "نعم. تبويب «للإيجار» مخصص لذلك، ويسأل عن مدة الإيجار الأقل والتشغيل مع مشغّل أو بدونه والتأمين والنقل إلى الموقع.",
+    },
+    {
+      q: "هل تُراجع العروض قبل النشر؟",
+      a: "نعم. كل عرض يُقدَّم بحالة «قيد المراجعة» ولا يظهر في السوق حتى يعتمده فريق المنصة.",
+    },
+  ];
+
   return (
     <main>
-      <PageHero
-        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "سوق المواد" }]}
-        eyebrow="السوق"
-        title="مواد بناء ومعدات، من موردين في مدينتك"
-        lede="حديد وبلوك وخرسانة وسقالات ومعدات ثقيلة — معروضة للبيع والإيجار بأسعار أصحابها وأرقامهم مباشرة، دون وسيط."
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd(faqs)) }}
       />
 
-      <Container width="wide">
-        <Suspense>
-          <Toolbar
-            count={
-              <div className="flex items-center gap-1.5">
-                <Filter href={qs({ heavy: undefined, after: undefined })} active={!largeEquipment}>
-                  الكل
-                </Filter>
-                <Filter href={qs({ heavy: "1", after: undefined })} active={largeEquipment === true}>
-                  معدات ثقيلة
-                </Filter>
-              </div>
-            }
-          >
-            <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-xl sm:flex-row">
-              <FilterSelect
-                param="city"
-                options={PLACES}
-                allLabel="كل المدن"
-                label="المدينة"
-                basePath="/marketplace"
-              />
-              <SinceSelect basePath="/marketplace" />
-            </div>
-          </Toolbar>
-        </Suspense>
+      <PageHero
+        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "سوق المواد والمعدات" }]}
+        eyebrow="سوق المواد والمعدات"
+        title={OFFER_SEO[offerGroup].title}
+        lede={OFFER_SEO[offerGroup].description}
+        action={
+          <Link href="/me/goods/new" className="btn btn-primary">
+            أضف عرضك
+          </Link>
+        }
+      />
 
-        <div className="pb-[var(--section-y)] pt-9">
-          {goods.length === 0 ? (
+      {/* The offer tabs. Links, not controls: each is its own page with its
+          own canonical, so they must be crawlable anchors. */}
+      <Container width="wide">
+        <nav
+          aria-label="نوع العرض"
+          className="flex gap-1.5 overflow-x-auto border-b border-line/70 pb-px pt-6"
+        >
+          {OFFER_TABS.map((tab) => {
+            const active = offerGroup === tab;
+            return (
+              <Link
+                key={tab}
+                href={path(tab)}
+                aria-current={active ? "page" : undefined}
+                className={`whitespace-nowrap rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors duration-fast ${
+                  active
+                    ? "border-accent text-accent"
+                    : "border-transparent text-ink-muted hover:text-ink"
+                }`}
+              >
+                {OFFER_GROUP_LABEL[tab]}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="py-8">
+          <Toolbar count={listings.length}>
+            <FilterSelect
+              param="category"
+              options={LISTING_GROUPS.map((g) => g.label)}
+              allLabel="كل الأقسام"
+              label="القسم"
+              basePath="/marketplace"
+            />
+            <FilterSelect
+              param="city"
+              options={PLACES}
+              allLabel="كل المدن"
+              label="المدينة"
+              basePath="/marketplace"
+            />
+            <FilterSelect
+              param="condition"
+              options={CONDITION_KEYS.map((k) => CONDITION_LABEL[k])}
+              allLabel="أي حالة"
+              label="الحالة"
+              basePath="/marketplace"
+            />
+            <SinceSelect basePath="/marketplace" />
+          </Toolbar>
+
+          {listings.length === 0 ? (
             <EmptyState
-              icon={
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M2.5 7.5h11v9h-11z" />
-                  <path d="M13.5 10.5h4l3 3v3h-7z" />
-                  <circle cx="6.5" cy="18.5" r="1.8" />
-                  <circle cx="17" cy="18.5" r="1.8" />
-                </svg>
+              title={
+                filtered
+                  ? "لا توجد عروض بهذه الفلاتر"
+                  : `لا توجد عروض ${OFFER_GROUP_LABEL[offerGroup]} حالياً`
               }
-              title="لا توجد عروض مطابقة"
-              hint="جرّب مدينة أخرى، أو اعرض كل الأصناف بدل المعدات الثقيلة وحدها."
+              hint={
+                filtered
+                  ? "جرّب توسيع البحث أو مسح الفلاتر."
+                  : "كل عرض يُراجع قبل نشره، فقد لا يظهر فوراً."
+              }
               action={
-                <Link href="/marketplace" className="btn btn-outline">
-                  عرض كل السوق
-                </Link>
+                filtered ? (
+                  <Link
+                    href={path(offerGroup)}
+                    className="btn btn-outline"
+                  >
+                    مسح الفلاتر
+                  </Link>
+                ) : (
+                  <Link href="/me/goods/new" className="btn btn-primary">
+                    أضف عرضك
+                  </Link>
+                )
               }
             />
           ) : (
-            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {goods.map((g, i) => (
-                <GoodCard key={`${g.sellerPhone}:${g.date}`} good={g} index={i} />
+            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {listings.map((l, i) => (
+                <ListingCard key={l.id} listing={l} index={i} />
               ))}
             </ul>
           )}
 
           {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
         </div>
+
+        {/* The families, as a way in. Four words that mean something to a
+            buyer standing in front of a half-built villa. */}
+        <nav
+          aria-label="تصفح حسب القسم"
+          className="border-t border-line/70 py-10"
+        >
+          <h2 className="mb-4 text-sm font-semibold text-ink">تصفح حسب القسم</h2>
+          <ul className="flex flex-wrap gap-2">
+            {LISTING_GROUPS.map((g) => (
+              <li key={g.key}>
+                <Link
+                  href={qs({ category: g.label, after: undefined })}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent"
+                >
+                  {g.label}
+                  <span className="text-xs opacity-60">
+                    {LISTING_FAMILY_LABEL[g.family]}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </Container>
 
       <CtaBand
-        eyebrow="عندك مواد أو معدات؟"
-        title="اعرضها على من يبحث عنها"
-        body="الموردون والمقاولون يتصفحون السوق يومياً بحثاً عن مواد ومعدات في مدنهم."
-        primary={{ href: "/join", label: "أنشئ حساباً" }}
-        secondary={{ href: "/contractors", label: "تصفح المقاولين" }}
+        eyebrow="للموردين والمقاولين"
+        title="عندك مواد أو معدات؟"
+        body="اعرضها بالكمية والوحدة والسعر، وتظهر بعد مراجعتها لمقاولين يبحثون عنها في مدينتك."
+        primary={{ href: "/me/goods/new", label: "أضف عرضك" }}
+        secondary={{ href: "/support", label: "تحتاج مساعدة؟" }}
       />
     </main>
-  );
-}
-
-function Filter({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      spinner={false}
-      aria-current={active ? "true" : undefined}
-      className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${
-        active ? "bg-accent text-white" : "text-ink-muted hover:bg-accent-soft hover:text-accent"
-      }`}
-    >
-      {children}
-    </Link>
   );
 }
