@@ -29,6 +29,15 @@
 /// can validate it. See `property_model.dart`.
 library;
 
+import '../catalogue/spec_field.dart';
+
+// Re-exported so the twelve files that import `SpecField` and `SpecKind` from
+// this catalogue keep working: the declarations moved, the import path did not
+// have to.
+export '../catalogue/spec_field.dart'
+    show SpecField, SpecKind, specAnswerMissing, validateSpecField;
+
+
 // ---------------------------------------------------------------- ceilings
 
 /// Photo ceilings, enforced by `firestore.rules` as well as the picker.
@@ -267,45 +276,12 @@ PropertyOfferType propertyOfferTypeFrom(dynamic value, {dynamic group}) {
 
 // ---------------------------------------------------------------- spec fields
 
-/// How one question is asked and stored.
-enum SpecKind { integer, decimal, boolean, choice, multiChoice, text }
-
-/// One question in a type's form, and one entry in the document's `specs` map.
-class SpecField {
-  const SpecField({
-    required this.key,
-    required this.label,
-    required this.kind,
-    this.options = const <String>[],
-    this.unit,
-    this.min,
-    this.max,
-    this.required = false,
-  });
-
-  /// The `specs` map key. Latin, stable, never renamed once documents carry it
-  /// — renaming a key orphans every stored answer, the `AllCities` rule again.
-  final String key;
-
-  /// The question, as the form shows it.
-  final String label;
-
-  final SpecKind kind;
-
-  /// The answers a [SpecKind.choice] / [SpecKind.multiChoice] field offers.
-  /// Stored verbatim (Arabic), so they are append-only too.
-  final List<String> options;
-
-  /// Drawn after the input: 'م²'، 'م'، 'سنة'.
-  final String? unit;
-
-  /// Bounds for numeric kinds. Checked by [validateSpecs] — the rules cannot
-  /// see inside the map, so this is a client + admin check by design.
-  final num? min;
-  final num? max;
-
-  final bool required;
-}
+// `SpecKind` and `SpecField` moved to `../catalogue/spec_field.dart` when the
+// marketplace grew a catalogue of its own: the two catalogues share no
+// questions, but they share the shape of a question, because `SpecFieldInput`
+// renders any `SpecField` and a second identical class would mean a second
+// identical widget. They are re-exported above, so every file that imports
+// them from here still compiles unchanged.
 
 // Shared questions, declared once and reused across types so two types can
 // never ask the same thing with different keys.
@@ -1170,48 +1146,11 @@ String? validateSpecs(
     return 'عدد المواصفات أكبر من المسموح';
   }
   for (final SpecField field in fieldsFor(spec, offer)) {
-    final dynamic value = specs[field.key];
-    final bool missing = value == null ||
-        (value is String && value.trim().isEmpty) ||
-        (value is List && value.isEmpty);
-    if (missing) {
-      if (field.required) return 'أدخل ${field.label}';
-      continue;
-    }
-    switch (field.kind) {
-      case SpecKind.integer:
-      case SpecKind.decimal:
-        final num? number = value is num ? value : num.tryParse('$value');
-        if (number == null || !number.isFinite) {
-          return '${field.label}: أدخل رقمًا صحيحًا';
-        }
-        if (field.min != null && number < field.min!) {
-          return '${field.label}: أقل قيمة ${field.min}';
-        }
-        if (field.max != null && number > field.max!) {
-          return '${field.label}: أعلى قيمة ${field.max}';
-        }
-        break;
-      case SpecKind.choice:
-        if (value is! String || !field.options.contains(value)) {
-          return '${field.label}: اختر من القائمة';
-        }
-        break;
-      case SpecKind.multiChoice:
-        if (value is! List ||
-            value.any((dynamic v) => v is! String || !field.options.contains(v))) {
-          return '${field.label}: اختر من القائمة';
-        }
-        break;
-      case SpecKind.boolean:
-        if (value is! bool) return '${field.label}: قيمة غير صالحة';
-        break;
-      case SpecKind.text:
-        if (value is! String || value.length > 500) {
-          return '${field.label}: نص أطول من المسموح';
-        }
-        break;
-    }
+    // One field, one message, in `catalogue/spec_field.dart` — the marketplace
+    // catalogue asks the same questions of its own answers, and two copies of
+    // this switch would be two dialects of the same refusal.
+    final String? problem = validateSpecField(field, specs[field.key]);
+    if (problem != null) return problem;
   }
   return null;
 }
