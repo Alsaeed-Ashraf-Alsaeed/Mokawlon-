@@ -214,6 +214,24 @@ abstract class SavedGoods {
       '$ownerPhone|$date';
 }
 
+/// The marketplace shortlist, addressed by the **bare document id**.
+///
+/// The same store as [SavedGoods] — the same `savedGoods` collection, the same
+/// `savedGoods` preferences key — deliberately, so a shortlist saved before the
+/// migration is still a shortlist after it. What changed is only the id:
+/// `listings` is a top-level collection, so an owner prefix is no longer needed
+/// to make one unique, and `tools/migrate_goods.mjs --phase saved` rewrote the
+/// stored ids onto the new listing ids in the same pass that copied the
+/// documents.
+///
+/// The old `{ownerPhone}|{date}` ids that the migration did not reach — a
+/// device that was offline, a save of a listing that had since been deleted —
+/// simply never match a listing and fall out of «المحفوظات» on their own. That
+/// is the right failure: a stale heart is worse than a missing one.
+abstract class SavedListings {
+  static SavedIdStore get instance => savedGoodsStore;
+}
+
 /// The projects this device has bookmarked — a contractor holding onto a
 /// request to quote tomorrow morning.
 ///

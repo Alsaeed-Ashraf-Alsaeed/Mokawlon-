@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../../data.dart';
 import '../marketplace/listing_schema.dart';
 import 'json_parsing.dart';
 
@@ -92,6 +93,34 @@ ListingPriceUnit _priceUnitFrom(dynamic value) {
 String priceUnitToJson(ListingPriceUnit u) =>
     u == ListingPriceUnit.unstated ? '' : u.name;
 
+extension ListingPriceUnitLabel on ListingPriceUnit {
+  /// What the publish form offers as the choice. The site's own copy is the
+  /// `<option>` list in `webapp/src/components/me/ListingForm.tsx` — same
+  /// words, same order.
+  ///
+  /// [ListingPriceUnit.perUnit] reads «لكل وحدة» only when no sale unit has
+  /// been chosen; once one has, the form says «لكل طن» instead, because that
+  /// is what the price will actually render as.
+  String get label {
+    switch (this) {
+      case ListingPriceUnit.total:
+        return 'الإجمالي';
+      case ListingPriceUnit.perUnit:
+        return 'لكل وحدة';
+      case ListingPriceUnit.perHour:
+        return 'لكل ساعة';
+      case ListingPriceUnit.perDay:
+        return 'لكل يوم';
+      case ListingPriceUnit.perWeek:
+        return 'لكل أسبوع';
+      case ListingPriceUnit.perMonth:
+        return 'لكل شهر';
+      case ListingPriceUnit.unstated:
+        return '';
+    }
+  }
+}
+
 /// What condition the thing is in — the first question any buyer asks, and the
 /// one the feature this replaces had no answer for.
 enum ListingCondition { isNew, likeNew, used, refurbished, scrap, unstated }
@@ -164,6 +193,76 @@ extension ListingDeliveryScopeLabel on ListingDeliveryScope {
         return '';
     }
   }
+}
+
+/// The catalogue's Arabic condition options, folded onto the stored enum.
+///
+/// The seller answers «الحالة» as one of seven catalogue options; the board
+/// filters on five enum values. This is the fold, and it is lossy on purpose —
+/// «مستعمل - ممتاز» and «شبه جديد» are the same thing to a buyer scanning a
+/// filter, and «فائض مشروع» is used stock however it got there.
+///
+/// The site keeps its own copy in `webapp/src/components/me/ListingForm.tsx`
+/// (`conditionKey`). KEEP THE TWO IN SYNC — both forms write the same field of
+/// the same document, and a disagreement means the same answer filters
+/// differently depending on which one the seller used.
+ListingCondition conditionFromOption(String? option) {
+  switch ((option ?? '').trim()) {
+    case 'جديد':
+      return ListingCondition.isNew;
+    case 'شبه جديد':
+    case 'مستعمل - ممتاز':
+      return ListingCondition.likeNew;
+    case 'مستعمل':
+    case 'مستعمل - جيد':
+    case 'مستعمل - يحتاج صيانة':
+    case 'فائض مشروع':
+      return ListingCondition.used;
+    case 'مجدّد':
+      return ListingCondition.refurbished;
+    case 'سكراب':
+      return ListingCondition.scrap;
+    default:
+      return ListingCondition.unstated;
+  }
+}
+
+/// Likewise for «نطاق التوصيل», which the board also filters on.
+/// The site's copy is `deliveryScopeKey` in the same file.
+ListingDeliveryScope deliveryScopeFromOption(String? option) {
+  switch ((option ?? '').trim()) {
+    case 'بدون توصيل':
+      return ListingDeliveryScope.none;
+    case 'داخل المدينة':
+      return ListingDeliveryScope.city;
+    case 'داخل المنطقة':
+      return ListingDeliveryScope.region;
+    case 'جميع مناطق المملكة':
+      return ListingDeliveryScope.kingdom;
+    default:
+      return ListingDeliveryScope.unstated;
+  }
+}
+
+/// Every place value a filter should match for a listing in [city]: the city
+/// itself, and the region containing it.
+///
+/// Denormalised onto the document so one `array-contains` answers both a city
+/// filter and a region filter. The alternative — expanding a region into a
+/// `whereIn` over its cities — cannot be used here, because the board ALSO
+/// sends `category whereIn` for a whole group and Firestore caps a query's
+/// disjunction combinations at 30: الرياض (21 values) times a twelve-type
+/// group is 252 and would be refused outright.
+///
+/// `firestore.rules` additionally pins `city in placeTags`, so a listing
+/// cannot claim to be somewhere it is not.
+List<String> listingPlaceTags(String city) {
+  final String place = city.trim();
+  if (place.isEmpty) return const <String>[];
+  final String region = AllCities.regionOf(place);
+  return region.isEmpty || region == place
+      ? <String>[place]
+      : <String>[place, region];
 }
 
 class Listing {

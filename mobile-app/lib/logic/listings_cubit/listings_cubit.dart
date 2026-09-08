@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:real_state/data.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
@@ -102,6 +103,13 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   PostedSince boardSince = kAnyTime;
   ListingSort boardSort = ListingSort.newest;
+
+  /// The price window. Server-side under a price sort — where `price` is
+  /// already the ordering, so the range is free — and post-filtered under the
+  /// date sort, because Firestore allows one range field and `date` owns it
+  /// there. The site does exactly this in `listings.ts`.
+  num? boardPriceMin;
+  num? boardPriceMax;
 
   ListingStatus adminFilter = ListingStatus.pending;
 
@@ -207,10 +215,18 @@ class ListingsCubit extends Cubit<ListingsStates> {
     String? error,
   }) {
     _push(ListingsBoardState(
-      // Liveness is filtered HERE rather than in the query, and has to be:
-      // `expiresAt` cannot take a range slot while `date` is the ordering, so
-      // the server returns a page and this drops what should not be seen.
-      listings: board.where((Listing l) => l.isLive).toList(),
+      // Filtered HERE rather than in the query, for two different reasons.
+      //
+      // Liveness has to be: `expiresAt` cannot take a range slot while `date`
+      // is the ordering, so the server returns a page and this drops what
+      // should not be seen.
+      //
+      // The condition and the price window are a choice: each would be a
+      // further optional server-side filter, and the third one doubles this
+      // collection's index family from twelve to twenty-four. `board` keeps
+      // the server's page untouched so a chip can be re-applied without
+      // another billed read.
+      listings: board.where(_visible).toList(),
       offerGroup: boardOfferGroup,
       city: boardCity,
       categoryFilter: boardCategory,
@@ -224,6 +240,23 @@ class ListingsCubit extends Cubit<ListingsStates> {
     ));
   }
 
+  /// Whether one fetched row belongs on screen under the current filters.
+  ///
+  /// The price test mirrors the site's, including its treatment of «السعر عند
+  /// الطلب»: a listing with no price is not "cheap", so a window excludes it
+  /// rather than letting it lead an ascending list.
+  bool _visible(Listing l) {
+    if (!l.isLive) return false;
+    if (boardCondition != null && l.condition != boardCondition) return false;
+    if (boardPriceMin != null && (l.price <= 0 || l.price < boardPriceMin!)) {
+      return false;
+    }
+    if (boardPriceMax != null && (l.price <= 0 || l.price > boardPriceMax!)) {
+      return false;
+    }
+    return true;
+  }
+
   /// One page of the public board.
   ///
   /// Pass a filter to change it; pass `more: true` to extend the current one.
@@ -235,6 +268,9 @@ class ListingsCubit extends Cubit<ListingsStates> {
     bool clearCondition = false,
     PostedSince? since,
     ListingSort? sort,
+    num? priceMin,
+    num? priceMax,
+    bool clearPrice = false,
     bool reset = false,
     bool more = false,
   }) async {
@@ -250,7 +286,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
             (condition != null && condition != boardCondition) ||
             (clearCondition && boardCondition != null) ||
             (since != null && since != boardSince) ||
-            (sort != null && sort != boardSort);
+            (sort != null && sort != boardSort) ||
+            (priceMin != null && priceMin != boardPriceMin) ||
+            (priceMax != null && priceMax != boardPriceMax) ||
+            (clearPrice && (boardPriceMin != null || boardPriceMax != null));
 
     if (offerGroup != null) boardOfferGroup = offerGroup;
     if (city != null) boardCity = _normalisedCity(city);
@@ -259,6 +298,12 @@ class ListingsCubit extends Cubit<ListingsStates> {
     if (condition != null) boardCondition = condition;
     if (since != null) boardSince = since;
     if (sort != null) boardSort = sort;
+    if (clearPrice) {
+      boardPriceMin = null;
+      boardPriceMax = null;
+    }
+    if (priceMin != null) boardPriceMin = priceMin;
+    if (priceMax != null) boardPriceMax = priceMax;
 
     if (_loadingBoard) {
       if (filterChanged) {
@@ -297,16 +342,18 @@ class ListingsCubit extends Cubit<ListingsStates> {
         // is no longer first, so the window cannot be sent at all.
         postedAfter: boardSort == ListingSort.newest ? boardSince.cutoff : null,
         sort: boardSort,
+        // Under a price sort `price` is the ordering, so the window becomes a
+        // server range. Under the date sort it cannot be sent at all, and
+        // `_visible` applies it to the fetched page instead.
+        priceMin: boardSort == ListingSort.newest ? null : boardPriceMin,
+        priceMax: boardSort == ListingSort.newest ? null : boardPriceMax,
         startAfter: more ? _boardCursor : null,
       );
       if (!more) board = <Listing>[];
       final Set<String> known = board.map((Listing l) => l.id).toSet();
-      // The condition refines the fetched page rather than the query. It is
-      // the third optional server-side filter, and a third one doubles this
-      // collection's index family from twelve to twenty-four for one chip.
-      board.addAll(page.listings.where((Listing l) =>
-          known.add(l.id) &&
-          (boardCondition == null || l.condition == boardCondition)));
+      // Kept exactly as the server returned it — `_visible` narrows on the way
+      // out, so a chip can be re-applied without another read.
+      board.addAll(page.listings.where((Listing l) => known.add(l.id)));
       // Cursor on the last row the SERVER returned, not the last one kept —
       // cursoring on the last row kept would re-read everything the condition
       // filter dropped, on every page, forever.
@@ -656,6 +703,28 @@ class ListingsCubit extends Cubit<ListingsStates> {
         error: _describeError(e),
       ));
       return false;
+    }
+  }
+
+  /// Counts one opening of a listing, once per device per listing.
+  ///
+  /// Deduplicated in `SharedPreferences` rather than server-side: a per-user
+  /// "have they seen this" document would be a read and a write on every
+  /// detail page open, for a number nobody bills on. The seller's own opens
+  /// are not counted at all — a view count a seller can inflate by refreshing
+  /// tells them nothing.
+  Future<void> registerListingView(Listing listing) async {
+    if (phone.isEmpty || listing.id.isEmpty) return;
+    if (listing.ownerPhone == phone) return;
+
+    final String key = 'listingViewed|${listing.id}';
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(key) == true) return;
+      await _listings.incrementViews(listing.id);
+      await prefs.setBool(key, true);
+    } catch (e, s) {
+      _logError('registerListingView', e, s);
     }
   }
 

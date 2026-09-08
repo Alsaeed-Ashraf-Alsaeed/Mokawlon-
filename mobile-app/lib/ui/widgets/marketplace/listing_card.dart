@@ -1,0 +1,412 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/marketplace/listing_schema.dart';
+import '../../../data/models/listing_model.dart';
+import '../../../styles/app_theme.dart';
+import '../home/animations.dart';
+import '../home/remote_image.dart';
+
+/// What a [ListingCard] measures, in `.w` design units.
+///
+/// Measured in `.w` throughout — the box and its contents in the same unit —
+/// because `GoodCard`'s 138.w box around `.h` contents is a documented
+/// overflow, and it is not being re-created here.
+///
+/// The same 192 the property card settled on, and for the same reason: at 224
+/// a 400x800 design fit barely three cards under the filters, so the answer to
+/// "what is for sale here" was three answers and a scroll. There is no licence
+/// row on this card — a bag of cement needs no REGA number — so the price line
+/// carries the unit instead, which is the fact this domain cannot omit.
+const double kListingCardHeight = 192;
+
+/// A chip naming how the item is offered — للبيع، إيجار يومي، مطلوب…
+///
+/// Green tinted, not amber: a listing is content the reader came to browse,
+/// unlike a sponsored placement, and dressing it in the ad palette would blur
+/// the one distinction that palette exists to draw. `مطلوب` takes the blue,
+/// because a request is not an offer and reading it as one wastes a call.
+class ListingOfferChip extends StatelessWidget {
+  const ListingOfferChip({super.key, required this.offerType});
+
+  final ListingOfferType offerType;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool wanted = offerType.group == ListingOfferGroup.wanted;
+    final Color ink = wanted ? const Color(0xFF2E6FA8) : AppTheme.accent;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .92),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text(
+        offerType.label,
+        style: TextStyle(
+          fontSize: 10.r,
+          fontWeight: FontWeight.bold,
+          color: ink,
+        ),
+      ),
+    );
+  }
+}
+
+/// Where a listing stands, for the seller's and the moderator's lists — never
+/// on the public card, where only approved content appears in the first place.
+class ListingStatusPill extends StatelessWidget {
+  const ListingStatusPill({super.key, required this.listing});
+
+  final Listing listing;
+
+  @override
+  Widget build(BuildContext context) {
+    final String label;
+    final Color ink;
+    if (listing.status == ListingStatus.rejected) {
+      label = listing.status.label;
+      ink = const Color(0xFFB3261E);
+    } else if (listing.status == ListingStatus.pending) {
+      label = listing.status.label;
+      ink = const Color(0xFFB8860B);
+    } else if (listing.dealStatus == ListingDealStatus.sold) {
+      label = listing.dealStatus.label;
+      ink = AppTheme.textSecondary;
+    } else if (!listing.isActive) {
+      label = 'متوقف مؤقتاً';
+      ink = AppTheme.textSecondary;
+    } else if (!listing.isLive) {
+      label = 'منتهي الصلاحية';
+      ink = const Color(0xFFB3261E);
+    } else {
+      label = listing.status.label;
+      ink = AppTheme.accent;
+    }
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: .1),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text(
+        label,
+        style:
+            TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, color: ink),
+      ),
+    );
+  }
+}
+
+/// One marketplace listing, laid out for scanning: picture, what it is, the
+/// two or three facts, the price with its unit, and where.
+///
+/// The price line carries [ListingOfferTypeInfo.priceUnitLabel] rather than a
+/// bare «ريال». «٩٠٠ ريال» against «٩٠٠ ريال / طن» are different offers, and
+/// the old marketplace could not tell them apart because price was free text.
+class ListingCard extends StatelessWidget {
+  const ListingCard({
+    super.key,
+    required this.listing,
+    required this.onTap,
+    this.width,
+  });
+
+  final Listing listing;
+  final VoidCallback onTap;
+
+  /// Fixed width for the home carousel; `null` fills the list.
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget card = PressableCard(
+      onTap: onTap,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: AppTheme.cardDecoration,
+        height: kListingCardHeight.w,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _cover(),
+            Expanded(child: _body()),
+          ],
+        ),
+      ),
+    );
+    if (width == null) return card;
+    return SizedBox(width: width, child: card);
+  }
+
+  Widget _cover() {
+    return SizedBox(
+      height: 96.w,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          _coverImage(),
+          PositionedDirectional(
+            top: 8.w,
+            start: 8.w,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                ListingOfferChip(offerType: listing.offerType),
+                if (listing.dealStatus == ListingDealStatus.reserved) ...<Widget>[
+                  SizedBox(width: 6.w),
+                  Container(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFB8860B).withValues(alpha: .92),
+                      borderRadius: BorderRadius.circular(20.r),
+                    ),
+                    child: Text(
+                      'محجوز',
+                      style: TextStyle(
+                        fontSize: 10.r,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          PositionedDirectional(
+            bottom: 8.w,
+            end: 8.w,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: .55),
+                borderRadius: BorderRadius.circular(20.r),
+              ),
+              child: Text(
+                listing.typeLabel,
+                style: TextStyle(
+                  fontSize: 10.r,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _coverImage() {
+    final String url = listing.images.isEmpty ? '' : listing.images.first;
+    if (url.trim().isEmpty) {
+      // A deliberate stand-in, not a broken image: a مطلوب post legitimately
+      // has no photographs of a thing nobody owns yet.
+      return Container(
+        color: AppTheme.tint,
+        alignment: Alignment.center,
+        child: Icon(
+          _familyIcon(listing.family),
+          size: 34.r,
+          color: AppTheme.accent.withValues(alpha: .5),
+        ),
+      );
+    }
+    return RemoteImage(
+      url: url,
+      width: double.infinity,
+      height: 96.w,
+      fallbackIcon: _familyIcon(listing.family),
+    );
+  }
+
+  Widget _body() {
+    final String meta = listing.metaLine;
+    final bool onRequest =
+        listing.priceText.trim().isEmpty && listing.price <= 0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(11.w, 7.w, 11.w, 7.w),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            listing.title,
+            textAlign: TextAlign.start,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.r,
+              height: 1.25,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          SizedBox(height: 3.w),
+          Text(
+            meta.isEmpty ? listing.offerType.label : meta,
+            textAlign: TextAlign.start,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+          ),
+          const Spacer(),
+          Row(
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  listing.priceLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    fontWeight: FontWeight.bold,
+                    color: onRequest ? AppTheme.textSecondary : AppTheme.accent,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Icon(Icons.place_outlined, size: 13.r, color: AppTheme.textFaint),
+              SizedBox(width: 2.w),
+              Flexible(
+                child: Text(
+                  listing.district.trim().isEmpty
+                      ? listing.city
+                      : '${listing.city} · ${listing.district}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      TextStyle(fontSize: 10.5.r, color: AppTheme.textSecondary),
+                ),
+              ),
+            ],
+          ),
+          if (listing.brand.trim().isNotEmpty ||
+              listing.minOrder > 0) ...<Widget>[
+            SizedBox(height: 3.w),
+            Row(
+              children: <Widget>[
+                Icon(Icons.sell_outlined, size: 11.r, color: AppTheme.textFaint),
+                SizedBox(width: 3.w),
+                Flexible(
+                  child: Text(
+                    _footLine(listing),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 9.5.r, color: AppTheme.textFaint),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// «كاتربيلر · أقل كمية ٥ طن» — the wholesale facts, kept off the meta line
+/// because a card has one line for what it is and one for how it is sold.
+String _footLine(Listing listing) {
+  final List<String> parts = <String>[];
+  final String brand = listing.brand.trim();
+  if (brand.isNotEmpty) {
+    parts.add(listing.model.trim().isEmpty ? brand : '$brand ${listing.model}');
+  }
+  if (listing.minOrder > 0) {
+    parts.add(listing.unit.isEmpty
+        ? 'أقل كمية ${listing.minOrder}'
+        : 'أقل كمية ${listing.minOrder} ${listing.unit}');
+  }
+  return parts.join(' · ');
+}
+
+/// The stand-in a family gets when there is no photograph. Four families, four
+/// icons — a crane and a bag of cement should not fall back to the same glyph.
+IconData _familyIcon(ListingFamily? family) {
+  switch (family) {
+    case ListingFamily.equipment:
+      return Icons.agriculture_outlined;
+    case ListingFamily.tools:
+      return Icons.handyman_outlined;
+    case ListingFamily.spareParts:
+      return Icons.settings_outlined;
+    case ListingFamily.materials:
+    case null:
+      return Icons.inventory_2_outlined;
+  }
+}
+
+/// The vertical equivalent, for the board, «عروضي» and the review queue —
+/// [trailing] carries status pills, refusal reasons and moderator buttons,
+/// kept out of [ListingCard] so the public card stays exactly what was
+/// approved.
+class ListingListTile extends StatelessWidget {
+  const ListingListTile({
+    super.key,
+    required this.listing,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final Listing listing;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ListingCard(listing: listing, onTap: onTap),
+          if (trailing != null) ...<Widget>[
+            SizedBox(height: 8.h),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared empty state for the marketplace's vertical lists.
+class ListingsEmptyState extends StatelessWidget {
+  const ListingsEmptyState({
+    super.key,
+    required this.message,
+    this.icon = Icons.inventory_2_outlined,
+  });
+
+  final String message;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 32.w, vertical: 60.h),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 44.r, color: AppTheme.textFaint),
+          SizedBox(height: 12.h),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.r,
+              height: 1.6,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

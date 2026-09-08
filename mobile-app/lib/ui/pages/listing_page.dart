@@ -1,0 +1,687 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/marketplace/listing_schema.dart';
+import '../../data/models/content_report_model.dart';
+import '../../data/models/company_model.dart';
+import '../../data/models/listing_model.dart';
+import '../../data/web_services/users_firestore/chat_firestore.dart';
+import '../../logic/chat_cubit/chat_cubit.dart';
+import '../../logic/listings_cubit/listings_cubit.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../main.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../../styles/my_style.dart';
+import '../widgets/home/remote_image.dart';
+import '../widgets/marketplace/listing_card.dart';
+import '../widgets/marketplace/save_listing_button.dart';
+import '../widgets/moderation/moderation_menu.dart';
+import '../widgets/notifications/arabic_relative_time.dart';
+import 'chat_room_page.dart';
+
+/// Opens the detail page, carrying the marketplace's cubit onto the route.
+///
+/// A free function rather than a method so every caller — the board, «عروضي»,
+/// the review queue, a notification tap — pushes it the same way, with the
+/// same providers. The cubit has to travel: the page counts a view through it.
+void openListingPage(BuildContext context, Listing listing) {
+  final ListingsCubit cubit = context.read<ListingsCubit>();
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (BuildContext ctx) => BlocProvider<ListingsCubit>.value(
+        value: cubit,
+        child: ListingPage(listing: listing),
+      ),
+    ),
+  );
+}
+
+/// One listing, in full: gallery, price, the facts a buyer checks first, every
+/// answered spec, the description, and the contact bar.
+///
+/// ## What it replaces
+///
+/// `full_good_page.dart`, which showed a name, a price, a city and a
+/// description that was the literal string «comment» on 623 of the 624
+/// listings in production — because the app's publish sheet hardcoded it.
+/// Everything a buyer needs in order to decide had nowhere to be stored, let
+/// alone shown.
+///
+/// The specs section replays [fieldsFor], never `specs.keys`. Four
+/// consequences, each deliberate and each taken from the property detail page:
+/// display order is the catalogue's, so two listings of the same type read the
+/// same way down the page; a key left behind by an older build is dropped
+/// rather than rendered as a bare Latin identifier; a `false` boolean renders
+/// nothing, because «لا» rows are noise the absence already carries; and a
+/// number is shown with its unit, which is the difference between «180» and
+/// «180 م²».
+class ListingPage extends StatefulWidget {
+  const ListingPage({super.key, required this.listing});
+
+  final Listing listing;
+
+  @override
+  State<ListingPage> createState() => _ListingPageState();
+}
+
+class _ListingPageState extends State<ListingPage> {
+  Listing get listing => widget.listing;
+
+  int _photo = 0;
+  bool _openingChat = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Deduplicated per device, seller excluded — see the cubit.
+    context.read<ListingsCubit>().registerListingView(listing);
+  }
+
+  bool get _isMine {
+    final ListingsCubit cubit = context.read<ListingsCubit>();
+    return cubit.phone.isNotEmpty && cubit.phone == listing.ownerPhone;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(
+        context,
+        listing.typeLabel,
+        actions: <Widget>[
+          SaveListingButton(listing: listing),
+          IconButton(
+            tooltip: 'مشاركة',
+            icon: Icon(Icons.share_outlined,
+                size: 20.r, color: AppTheme.textPrimary),
+            onPressed: _share,
+          ),
+          ModerationMenu(
+            authorPhone: listing.ownerPhone,
+            authorName: listing.ownerName,
+            // `good` is the stored report kind for a marketplace item and has
+            // been since before the rebuild. Renaming it would orphan every
+            // report already filed, for a word only moderators read.
+            kind: ReportedContentKind.good,
+            contentId: listing.id,
+            contentSummary: listing.title,
+            iconColor: AppTheme.textPrimary,
+            onBlocked: () => Navigator.of(context).maybePop(),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: EdgeInsets.only(bottom: 20.h),
+        children: <Widget>[
+          if (listing.images.isNotEmpty) _gallery(),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _headline(),
+                SizedBox(height: 10.h),
+                _priceRow(),
+                if (listing.metaLine.isNotEmpty) ...<Widget>[
+                  SizedBox(height: 10.h),
+                  Text(
+                    listing.metaLine,
+                    textAlign: TextAlign.start,
+                    style: TextStyle(
+                        fontSize: 13.r, color: AppTheme.textSecondary),
+                  ),
+                ],
+                SizedBox(height: 16.h),
+                _factsGrid(),
+                if (_answeredSpecs().isNotEmpty) ...<Widget>[
+                  SizedBox(height: 18.h),
+                  _sectionTitle(listing.family == ListingFamily.equipment
+                      ? 'بيانات المعدة'
+                      : 'المواصفات'),
+                  SizedBox(height: 8.h),
+                  _specsGrid(),
+                ],
+                if (listing.description.trim().isNotEmpty) ...<Widget>[
+                  SizedBox(height: 18.h),
+                  _sectionTitle('الوصف'),
+                  SizedBox(height: 8.h),
+                  Text(
+                    listing.description,
+                    textAlign: TextAlign.start,
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      height: 1.7,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+                SizedBox(height: 16.h),
+                _sellerLine(),
+                SizedBox(height: 10.h),
+                _footerLine(),
+                SizedBox(height: 14.h),
+                _mediationNote(),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: _isMine ? null : _contactBar(),
+    );
+  }
+
+  // ----------------------------------------------------------------- gallery
+
+  Widget _gallery() {
+    return SizedBox(
+      height: 240.h,
+      child: Stack(
+        children: <Widget>[
+          PageView.builder(
+            itemCount: listing.images.length,
+            onPageChanged: (int page) => setState(() => _photo = page),
+            itemBuilder: (BuildContext ctx, int idx) => RemoteImage(
+              url: listing.images[idx],
+              width: double.infinity,
+              height: 240.h,
+              fallbackIcon: Icons.inventory_2_outlined,
+            ),
+          ),
+          if (listing.images.length > 1)
+            PositionedDirectional(
+              bottom: 10.h,
+              end: 12.w,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .55),
+                  borderRadius: BorderRadius.circular(20.r),
+                ),
+                child: Text(
+                  '${_photo + 1} / ${listing.images.length}',
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(fontSize: 11.r, color: Colors.white),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ header
+
+  Widget _headline() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Wrap(
+          spacing: 6.w,
+          runSpacing: 6.h,
+          children: <Widget>[
+            ListingOfferChip(offerType: listing.offerType),
+            if (_isMine) ListingStatusPill(listing: listing),
+            if (listing.dealStatus != ListingDealStatus.available && !_isMine)
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB8860B).withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(20.r),
+                ),
+                child: Text(
+                  listing.dealStatus.label,
+                  style: TextStyle(
+                    fontSize: 10.r,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFFB8860B),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        SizedBox(height: 8.h),
+        Text(
+          listing.title,
+          textAlign: TextAlign.start,
+          style: TextStyle(
+            fontSize: 17.r,
+            height: 1.4,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _priceRow() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Flexible(
+          child: Text(
+            listing.priceLabel,
+            style: TextStyle(
+              fontSize: 20.r,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.accent,
+            ),
+          ),
+        ),
+        if (listing.priceNegotiable) ...<Widget>[
+          SizedBox(width: 8.w),
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+            decoration: BoxDecoration(
+              color: AppTheme.tint,
+              borderRadius: BorderRadius.circular(20.r),
+            ),
+            child: Text(
+              'قابل للتفاوض',
+              style: TextStyle(fontSize: 10.r, color: AppTheme.accent),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// The handful a buyer checks before anything else — and none of which the
+  /// shape this replaces could store at all.
+  Widget _factsGrid() {
+    final List<MapEntry<String, String>> facts = <MapEntry<String, String>>[];
+    void add(String label, String value) {
+      if (value.trim().isEmpty) return;
+      facts.add(MapEntry<String, String>(label, value.trim()));
+    }
+
+    if (listing.quantity > 0) {
+      add('الكمية', '${_n(listing.quantity)} ${listing.unit}');
+    }
+    if (listing.minOrder > 0) {
+      add('أقل كمية للطلب', '${_n(listing.minOrder)} ${listing.unit}');
+    }
+    add('الحالة', listing.condition.label);
+    add('الماركة', listing.brand);
+    add('الموديل', listing.model);
+    add(
+      'الموقع',
+      <String>[listing.district, listing.city]
+          .where((String s) => s.trim().isNotEmpty)
+          .join('، '),
+    );
+    if (listing.deliveryAvailable) add('التوصيل', listing.deliveryScope.label);
+    if (listing.vatIncluded) add('الضريبة', 'السعر شامل الضريبة');
+
+    if (facts.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Wrap(
+        spacing: 18.w,
+        runSpacing: 12.h,
+        children: <Widget>[
+          for (final MapEntry<String, String> fact in facts)
+            SizedBox(
+              width: 140.w,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    fact.key,
+                    style: TextStyle(
+                        fontSize: 11.r, color: AppTheme.textSecondary),
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    fact.value,
+                    style: TextStyle(
+                      fontSize: 12.5.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String text) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 14.r,
+        fontWeight: FontWeight.bold,
+        color: AppTheme.textPrimary,
+      ),
+    );
+  }
+
+  /// The answered questions, in the catalogue's own order.
+  List<MapEntry<SpecField, String>> _answeredSpecs() {
+    final ListingTypeSpec? spec = listing.spec;
+    if (spec == null) return const <MapEntry<SpecField, String>>[];
+    final List<MapEntry<SpecField, String>> rows =
+        <MapEntry<SpecField, String>>[];
+    for (final SpecField field in fieldsFor(spec, listing.offerType)) {
+      final dynamic value = listing.specs[field.key];
+      if (value == null) continue;
+      String label;
+      if (value is bool) {
+        if (!value) continue; // «لا» rows are noise; absence says it.
+        label = 'نعم';
+      } else if (value is List) {
+        final String joined = value.whereType<String>().join('، ');
+        if (joined.isEmpty) continue;
+        label = joined;
+      } else if (value is num) {
+        label = '${_n(value)}${field.unit == null ? '' : ' ${field.unit}'}';
+      } else {
+        final String text = '$value'.trim();
+        if (text.isEmpty) continue;
+        label = text;
+      }
+      rows.add(MapEntry<SpecField, String>(field, label));
+    }
+    return rows;
+  }
+
+  Widget _specsGrid() {
+    final List<MapEntry<SpecField, String>> rows = _answeredSpecs();
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 4.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        children: <Widget>[
+          for (int i = 0; i < rows.length; i++) ...<Widget>[
+            if (i > 0) Divider(height: 1, color: AppTheme.border),
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 9.h),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      rows[i].key.label,
+                      textAlign: TextAlign.start,
+                      style: TextStyle(
+                          fontSize: 12.r, color: AppTheme.textSecondary),
+                    ),
+                  ),
+                  SizedBox(width: 10.w),
+                  Flexible(
+                    child: Text(
+                      rows[i].value,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 12.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _sellerLine() {
+    if (listing.ownerName.trim().isEmpty) return const SizedBox.shrink();
+    return Row(
+      children: <Widget>[
+        Icon(Icons.storefront_outlined, size: 14.r, color: AppTheme.textFaint),
+        SizedBox(width: 5.w),
+        Flexible(
+          child: Text(
+            'المعلن: ${listing.ownerName}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _footerLine() {
+    final DateTime? published = DateTime.tryParse(listing.date);
+    return Row(
+      children: <Widget>[
+        Icon(Icons.schedule, size: 13.r, color: AppTheme.textFaint),
+        SizedBox(width: 4.w),
+        Text(
+          published == null ? 'عرض في السوق' : 'نُشر ${arabicRelativeTime(published)}',
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+        ),
+        const Spacer(),
+        Icon(Icons.visibility_outlined, size: 13.r, color: AppTheme.textFaint),
+        SizedBox(width: 4.w),
+        Text(
+          '${listing.views} مشاهدة',
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+        ),
+      ],
+    );
+  }
+
+  /// What the platform is and is not, in the buyer's own words. Same sentence
+  /// as the site's, verbatim — a buyer who reads it in the browser and then
+  /// opens the phone must find the same undertaking.
+  Widget _mediationNote() {
+    return Container(
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: .5),
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Text(
+        'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين البائع والمشتري. '
+        'تحقق من المواصفات والكمية قبل الشراء، واطلب فاتورة عند الاستلام.',
+        textAlign: TextAlign.start,
+        style: TextStyle(
+            fontSize: 11.r, height: 1.7, color: AppTheme.textSecondary),
+      ),
+    );
+  }
+
+  /// A number as a person writes it: no trailing «.0» on a whole quantity.
+  static String _n(num value) =>
+      value == value.roundToDouble() ? '${value.toInt()}' : '$value';
+
+  // ----------------------------------------------------------------- actions
+
+  Widget _contactBar() {
+    final String phone = listing.contactPhone.trim().isEmpty
+        ? listing.ownerPhone.trim()
+        : listing.contactPhone.trim();
+    if (phone.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        border: Border(top: BorderSide(color: AppTheme.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: SizedBox(
+                height: 44.h,
+                child: ElevatedButton.icon(
+                  onPressed: _openingChat ? null : () => _message(phone),
+                  icon: _openingChat
+                      ? SizedBox(
+                          width: 17.r,
+                          height: 17.r,
+                          child: const CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : Icon(Icons.forum_outlined,
+                          size: 17.r, color: Colors.white),
+                  label: Text(
+                    'مراسلة',
+                    style: TextStyle(
+                      fontSize: 13.r,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: MyStyles.c2,
+                    disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.6),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: 10.w),
+            _externalButton(
+              icon: Icons.call,
+              tooltip: 'اتصال',
+              onPressed: () => openExternalUri(
+                context,
+                Uri.parse('tel:$phone'),
+                failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
+              ),
+            ),
+            SizedBox(width: 8.w),
+            _externalButton(
+              icon: Icons.chat,
+              tooltip: 'واتساب',
+              onPressed: () => openExternalUri(
+                context,
+                whatsAppUri(
+                  phone: phone,
+                  message: 'مرحبا، أتواصل معك بخصوص «${listing.title}» '
+                      'عبر منصة مقاولون',
+                ),
+                failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _externalButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      width: 44.w,
+      height: 44.h,
+      child: Tooltip(
+        message: tooltip,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            padding: EdgeInsets.zero,
+            side: BorderSide(color: MyStyles.c2),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+          ),
+          child: Icon(icon, size: 19.r, color: MyStyles.c2),
+        ),
+      ),
+    );
+  }
+
+  /// Opens the in-app conversation with whoever published this.
+  ///
+  /// See the note on `_contactBar` in `each_worker_page.dart`: a listing whose
+  /// only two actions leave for the phone app or WhatsApp is what App Review
+  /// called "only offer services via phone and WhatsApp".
+  Future<void> _message(String phone) async {
+    if (isGuestUser) {
+      showAlertToast('الرجاء تسجيل الدخول لمراسلة البائع', context);
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ChatCubit chatCubit = BlocProvider.of<ChatCubit>(context);
+    final UserModel? me = context.read<UsersCubit>().currentUserModel;
+    final String myPhone = me?.phone ?? userPhone ?? '';
+    final String other =
+        listing.ownerPhone.trim().isEmpty ? phone : listing.ownerPhone.trim();
+    if (myPhone.isEmpty || myPhone == other) return;
+
+    setState(() => _openingChat = true);
+    try {
+      final String chatId = await ChatFirestore().openThread(
+        myPhone: myPhone,
+        myName: me?.name ?? 'مهتم',
+        otherPhone: other,
+        otherName: listing.ownerName,
+        projectSummary: listing.title,
+      );
+      if (!mounted) return;
+      await navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider<ChatCubit>.value(
+            value: chatCubit,
+            child: ChatRoomPage(
+              chatId: chatId,
+              myPhone: myPhone,
+              otherPhone: other,
+              otherName: listing.ownerName,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
+    }
+  }
+
+  Future<void> _share() async {
+    final List<String> lines = <String>['عرض من سوق مقاولون:', ''];
+    lines.add(listing.title);
+    if (listing.city.trim().isNotEmpty) {
+      lines.add('الموقع: ${listing.city}'
+          '${listing.district.trim().isEmpty ? '' : ' — ${listing.district}'}');
+    }
+    lines.add('السعر: ${listing.priceLabel}');
+    // The site URL, so whoever receives this lands on the listing rather than
+    // on a paragraph — a share with no link is a dead end.
+    lines.add('');
+    lines.add('https://mokawlon.com/marketplace/${listing.id}');
+    await openExternalUri(
+      context,
+      whatsAppShareUri(message: lines.join('\n')),
+      failureMessage: 'تعذر فتح واتساب، تأكد من تثبيته',
+    );
+  }
+}

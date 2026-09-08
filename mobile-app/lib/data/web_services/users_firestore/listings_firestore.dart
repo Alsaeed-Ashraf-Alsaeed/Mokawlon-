@@ -282,6 +282,21 @@ class ListingsFirestore {
 
   Future<void> remove(String id) => _listings.doc(id).delete();
 
+  /// Counts one opening of the detail page.
+  ///
+  /// Never throws — a view counter that fails must not cost the reader the
+  /// page. Deduplication is the caller's job; `firestore.rules` allows this
+  /// one field to move, and only forward.
+  Future<void> incrementViews(String id) async {
+    try {
+      await _listings.doc(id).update(<String, dynamic>{
+        'views': FieldValue.increment(1),
+      });
+    } catch (_) {
+      // Deleted between tap and write, or denied — neither worth surfacing.
+    }
+  }
+
   Future<ListingsPage> _run(
     Query<Map<String, dynamic>> query, {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,

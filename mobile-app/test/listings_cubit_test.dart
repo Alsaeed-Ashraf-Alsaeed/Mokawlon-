@@ -25,6 +25,7 @@ void main() {
     String title = 'حديد تسليح',
     ListingStatus status = ListingStatus.approved,
     ListingCondition condition = ListingCondition.isNew,
+    num price = 100,
     bool isActive = true,
     String expiresAt = '',
     String ownerPhone = '+966500000001',
@@ -40,7 +41,7 @@ void main() {
       'city': 'الرياض',
       'placeTags': <String>['الرياض'],
       'images': <String>['https://example.test/a.jpg'],
-      'price': 100,
+      'price': price,
       'quantity': 5,
       'date': '2026-09-01 10:00:00.000000',
       'expiresAt': expiresAt,
@@ -92,9 +93,53 @@ void main() {
       await cubit.loadBoard(condition: ListingCondition.used);
       final ListingsBoardState state = cubit.state as ListingsBoardState;
       expect(state.listings.map((Listing l) => l.id), <String>['b']);
+      expect(cubit.board.length, 3,
+          reason: 'the server page is kept whole so the chip can be re-applied '
+              'without a second billed read');
       expect(state.condition, ListingCondition.used,
           reason: 'the chip must be carried on the state it produced, so a '
               'page arriving late is recognised as stale');
+    });
+
+    test('the price window is a server range under a price sort only', () async {
+      // Firestore allows one range field, and it must be the first ordering.
+      // Under the date sort `date` owns it, so the window is applied to the
+      // fetched page instead — the same split `listings.ts` makes.
+      final _FakeListings data = _FakeListings()
+        ..boardPages.add(<Listing>[make(id: 'cheap', price: 50), make(id: 'dear', price: 5000)])
+        ..boardPages.add(<Listing>[make(id: 'cheap', price: 50)]);
+      final ListingsCubit cubit = ListingsCubit(
+        listingsFirestore: data,
+        notificationsFirestore: _SilentNotifications(),
+      );
+
+      await cubit.loadBoard(priceMin: 100);
+      expect(data.priceMinAsked.last, isNull,
+          reason: 'a range on price cannot ride the date ordering');
+      expect((cubit.state as ListingsBoardState).listings.map((Listing l) => l.id),
+          <String>['dear']);
+
+      await cubit.loadBoard(sort: ListingSort.cheapest);
+      expect(data.priceMinAsked.last, 100);
+    });
+
+    test('a listing with no price is excluded by a window, not led by it',
+        () async {
+      // «السعر عند الطلب» is stored as 0. Treated as cheap it would head every
+      // ascending list and pass every «من ١٠٠» window.
+      final _FakeListings data = _FakeListings()
+        ..boardPages.add(<Listing>[
+          make(id: 'onRequest', price: 0),
+          make(id: 'priced', price: 500),
+        ]);
+      final ListingsCubit cubit = ListingsCubit(
+        listingsFirestore: data,
+        notificationsFirestore: _SilentNotifications(),
+      );
+
+      await cubit.loadBoard(priceMin: 1, priceMax: 100000);
+      expect((cubit.state as ListingsBoardState).listings.map((Listing l) => l.id),
+          <String>['priced']);
     });
 
     test('a filter tapped mid-fetch takes effect rather than being swallowed',
@@ -335,6 +380,7 @@ class _FakeListings implements ListingsFirestore {
   final List<ListingOfferGroup> offerGroupsAsked = <ListingOfferGroup>[];
   final List<List<String>> categoriesAsked = <List<String>>[];
   final List<String?> postedAfterAsked = <String?>[];
+  final List<num?> priceMinAsked = <num?>[];
 
   final List<Map<String, dynamic>> published = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> decisions = <Map<String, dynamic>>[];
@@ -381,6 +427,7 @@ class _FakeListings implements ListingsFirestore {
     offerGroupsAsked.add(offerGroup);
     categoriesAsked.add(categories);
     postedAfterAsked.add(postedAfter);
+    priceMinAsked.add(priceMin);
 
     if (hold) {
       await Future<void>(() {});
