@@ -1,6 +1,17 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // A self-contained server bundle, so the site can run in a container on any
+  // host rather than only on Vercel.
+  //
+  // المادة الثامنة/١١ requires the platform's servers to be inside the Kingdom,
+  // and the licence application asks for the hosting company's own document —
+  // which, on Vercel, names a company serving from the United States. This
+  // output mode is what makes moving possible: `.next/standalone` carries its
+  // own minimal `node_modules` and a `server.js`, so the image needs Node and
+  // nothing else.
+  output: "standalone",
+
   // Keep the Admin SDK out of the bundler. It reaches for optional native and
   // dynamic requires that a bundler cannot resolve statically, and bundling it
   // is how `firebase-admin/auth` ended up loaded through a path that broke at
