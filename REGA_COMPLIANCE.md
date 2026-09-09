@@ -19,7 +19,7 @@ obtained from other authorities and cannot be written in code.
 
 | # | Refusal point | Status |
 |---|---|---|
-| 1 | لا يوجد تسجيل للمعلنين عن طريق النفاذ الوطني | ⬜ Not started — needs a Nafath agreement |
+| 1 | لا يوجد تسجيل للمعلنين عن طريق النفاذ الوطني | 🟨 Built end to end, switched off — needs a Nafath agreement to go live |
 | 2 | عدم وجود صفحة لاستقبال الشكاوى في المنصة | ✅ Built |
 | 3 | عدم وجود نموذج لتقديم الشكاوى | ✅ Built |
 | 4 | عدم وجود رقم لقيد الشكوى | ✅ Built |
@@ -227,15 +227,32 @@ the app satisfies these points only via the website.**
 
 ## Point 1 — Nafath registration for advertisers
 
-**Not started, and not primarily a coding task.**
+**Built and waiting on credentials, not on code.** As of 9 September 2026 the
+whole flow exists in both front ends and on the server, running against a mock
+identity provider that cannot be reached in production. What is outstanding is
+the onboarding agreement, and one function — `mapClaims` — whose claim names are
+a guess until دليل الربط التقني arrives. See `webapp/spec/nafath.md`.
 
 The same المادة الثامنة requires "توثيق حسابات المعلنين عن طريق النفاذ
 الوطني" — and, separately, "تسجيل المنصة وربطها تقنياً مع الهيئة بعد توثيقها
 لدى المركز السعودي للأعمال", which is where points 7 and 8 come from.
 
 Sign-in today is a phone OTP over WhatsApp or SMS (`requestOtp` / `verifyOtp`,
-with the uid being the phone number). There is no Nafath integration anywhere
-in the codebase.
+with the uid being the phone number), and it stays that way. النفاذ **attaches**
+an identity assertion to an account that is already signed in rather than
+replacing the sign-in: every uid in this database is a phone number — user
+documents, chat ids, reviews, complaints — and Nafath returns a national ID.
+المادة الثامنة/٢ asks that a publisher be *identified* through النفاذ, not that
+they log in with it, so the attach model satisfies it without moving every
+identifier in the product.
+
+What that looks like to a user: after signing in, an unverified account is shown
+a skippable introduction; the profile carries a standing banner and the account
+tab a red dot; and the property composer refuses before the form is drawn once
+the gate is on. The badge itself (`nafathVerified`) is server-owned and the
+national ID is never public — it lives in `users/{phone}/private/identity`,
+which no client may read, so what the platform publishes is that the state
+confirmed this person, not who they are.
 
 The advertising-licence side is already built and is a separate requirement:
 `adLicenseNumber`, `adLicenseExpiry` and `falLicenseNumber` are carried on every
@@ -249,10 +266,15 @@ ordinarily sequenced after the other points, not before them. **Confirm the
 sequence with REGA when replying:** if they require Nafath before issuing the
 licence, DGA onboarding has to start immediately and in parallel.
 
-Once access is granted the work is bounded: an additional identity provider
-alongside the OTP flow, gated so that publishing a property advertisement
-requires a Nafath-verified account while browsing and contractor features do
-not.
+Once access is granted the work is bounded, and most of it is already done: the
+issuer, client id, redirect URI and endpoints are fields in a configuration
+document, the secret is a bound Secret Manager value, and the claim mapping is
+one isolated pure function with tests. Switching the gate on is a single boolean
+in `/config/nafath` — not a rules deploy on the day the Authority is waiting.
+
+**The gate ships switched off, deliberately.** Nobody carries the badge yet, so
+a gate switched on before the integration is live would refuse every publisher
+on the platform at once. `rules-tests/properties.test.js` pins both directions.
 
 ---
 

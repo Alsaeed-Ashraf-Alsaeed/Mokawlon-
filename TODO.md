@@ -291,6 +291,11 @@ not: it needs credentials the platform does not have, and REGA has not yet
 answered `requests/nafath-onboarding.md`. So the parts that do not depend on
 their answer are done, and the parts that do are waiting rather than guessed.
 
+**Everything downstream of the credentials is now written and tested against a
+mock provider** (9 September 2026), so the day the credentials arrive the change
+is a config document and one claim-mapping function — not a build under time
+pressure with the Authority waiting. See `webapp/spec/nafath.md`.
+
 - [ ] **71.** 👤 🚨 Send `requests/nafath-onboarding.md` to REGA. Everything
       below it is blocked on the reply — the integration cannot be written
       against a protocol nobody has published to us
@@ -305,10 +310,27 @@ their answer are done, and the parts that do are waiting rather than guessed.
       waiting. Nobody carries `nafathVerified` yet, so a gate switched on today
       would refuse every publisher on the platform. Six tests in
       `properties.test.js` pin both directions
-- [ ] **72.** 🤖 🚫 Add Nafath beside the phone OTP login — **blocked on 71**
-- [ ] **75.** 🤖 🚫 Arabic copy, and what happens to advertisers who already
-      posted — **blocked on 71**. The answer depends on whether REGA wants
-      existing listings retired or grandfathered
+- [x] **72.** 🤖 ~~Add Nafath beside the phone OTP login~~ ✅ built end to end
+      against a **mock provider**, both front ends, 9 September 2026. Not a
+      login door: Nafath **attaches** an identity assertion to the account that
+      is already signed in and the server writes a badge. Every uid in this
+      database is a phone number, and المادة الثامنة/٢ asks that a publisher be
+      *identified* through النفاذ, not that they log in with it.
+      `functions/nafath.js` + `nafathStart`/`nafathCallback`; four surfaces in
+      each client — post-sign-in prompt (skippable, «لا تظهر مرة أخرى»),
+      profile banner, red dot, publish interception. **The mock cannot run in
+      production**: it needs `provider: 'mock'` in `serverConfig/nafath` AND
+      `NAFATH_ALLOW_MOCK` in the environment, which is unset there, and that
+      is pinned in `rules-tests/nafath-provider.test.js`. What is still
+      blocked on 71 is one function — `mapClaims` — plus the issuer, client id
+      and endpoints, all of which are console fields rather than a deploy
+- [ ] **75.** 🤖 🚫 What happens to advertisers who already posted —
+      **blocked on 71**. The answer depends on whether REGA wants existing
+      listings retired or grandfathered. The gate is create-only today, so the
+      default is grandfathered and no decision has been made by accident.
+      (The Arabic copy half of this task is done — `NafathCopy` in Dart and
+      `nafathCopy` in TypeScript, two states, and it never claims publishing
+      is blocked while the gate is off)
 
 ---
 

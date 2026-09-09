@@ -66,19 +66,31 @@ and the connection live. Ask REGA for the technical integration pack
 (دليل الربط التقني) when you reply — it is not public, and its scope decides
 how much of B-3 and B-9 is work.
 
-### ⬜ B-2 — توثيق حسابات المعلنين عن طريق النفاذ الوطني (REGA point 1)
+### 🟨 B-2 — توثيق حسابات المعلنين عن طريق النفاذ الوطني (REGA point 1)
 
-**Not started.** Sign-in today is phone OTP over WhatsApp/SMS (`requestOtp` /
-`verifyOtp`, uid = phone number). No Nafath anywhere.
+**Built end to end and switched off, 9 September 2026.** Sign-in stays phone OTP
+over WhatsApp/SMS (`requestOtp` / `verifyOtp`, uid = phone number); النفاذ
+**attaches** an identity assertion to an account that is already signed in and
+the server writes a badge. المادة الثامنة/٢ asks that a publisher be
+*identified* through النفاذ, not that they log in with it.
 
-Needs an onboarding agreement with the Digital Government Authority, which
-normally expects the FAL licence in hand — so raise the sequencing with REGA
-directly. Once access is granted the work is bounded: a second identity
-provider alongside the OTP flow, gated so that **publishing a property
-advertisement** requires a Nafath-verified account, while browsing and the
-contractor side do not.
+Server: `functions/nafath.js`, `nafathStart`, `nafathCallback`. Clients: a
+skippable post-sign-in introduction, a profile banner, a red dot on the account
+tab, and a publish interception — all four in both the app and the site. Runs
+today against a mock provider that **cannot be reached in production**: it needs
+`provider: 'mock'` in `serverConfig/nafath` and `NAFATH_ALLOW_MOCK` in the
+environment, which is unset there, and that is pinned by a test.
 
-**Done means:** an advertiser cannot publish without Nafath verification.
+Still needs the onboarding agreement with the Digital Government Authority,
+which normally expects the FAL licence in hand — so raise the sequencing with
+REGA directly. When it lands, the change is a configuration document (issuer,
+client id, redirect URI), a Secret Manager value, and `mapClaims`, whose claim
+names are a guess until دليل الربط التقني arrives.
+
+**Done means:** an advertiser cannot publish without Nafath verification —
+i.e. `/config/nafath { requiredForPublishers: true }`, which is deliberately
+still false because nobody carries the badge yet and switching it on today
+would refuse every publisher on the platform.
 
 ### ⬜ B-3 — إضافة بيانات الإعلانات العقارية وفق المعلومات المسترجعة من أنظمة الهيئة
 
