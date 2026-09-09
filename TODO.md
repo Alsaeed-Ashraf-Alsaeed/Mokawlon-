@@ -192,13 +192,23 @@ it is `rega-evidence/domain-registrar.pdf`.
       predates the marketplace rebuild — uploading it now would ship the old
       goods sheet
 - [x] **44b.** 🤖 ~~Build 31~~ ✅ **build 31** (1.3.0+31) —
-      `mobile-app/build/app/outputs/bundle/release/app-release.aab`, 100.8 MB,
-      signed with the UPLOAD key, `versionCode=31` / `versionName=1.3.0`
-      verified inside the bundle with `aapt2`. Carries everything build 30 had
-      plus the whole marketplace rebuild: the 89-type catalogue, the five-step
-      publish stepper, the board with its filters, the detail page, «عروضي»
-      and the review queue. Minor version bumped, not patch — this is a new
-      section, not a fix
+      `mobile-app/build/app/outputs/bundle/release/app-release.aab`, 101.0 MB,
+      `sha256 c24ff184f8289f29aceb713fd406ca157a2f5b6c4a7d7641fa151898856ed669`.
+      Signed with the UPLOAD key; `versionCode=31` / `versionName=1.3.0` and
+      the package id read back out of the bundle's own manifest with `aapt2`.
+
+      **Built from a clean `git worktree` at commit `6be0146`, not from the
+      working tree.** The first attempt was built while another agent's
+      uncommitted work sat in `mobile-app/lib`, so the artefact matched no
+      commit at all; it was discarded and rebuilt. Any future release build
+      should do the same — the working tree is shared.
+
+      Carries everything build 30 had, plus the whole marketplace rebuild (the
+      89-type catalogue, the five-step publish stepper, the board and its
+      filters, the detail page, «عروضي», the review queue) and the six-step
+      request form that replaced the ask-a-service sheet. `flutter analyze
+      lib test` clean and `flutter test` 853 green at that commit. Minor
+      version, not patch — these are new sections, not fixes
 - [ ] **45.** 👤 Submit **build 31** to Google Play and the App Store
 
 ---
