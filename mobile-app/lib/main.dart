@@ -28,6 +28,7 @@ import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/push/deep_link_service.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
@@ -186,6 +187,13 @@ void main() async {
   // parked message — if there is one — has long been read; and in the timeout
   // case the launch tap is dropped exactly as it was before, minus the five
   // seconds of launch image.
+  // Deep links, started beside push and for the same reason: a link that
+  // LAUNCHED the app arrives once, at startup, and a listener attached later
+  // never sees it. Not awaited — a link that cannot be read must not hold up
+  // first paint, and `start()` swallows its own failures, so the worst case is
+  // the app opening on the home feed exactly as it did before.
+  unawaited(DeepLinkService.instance.start());
+
   unawaited(
     PushService.instance
         .initialize()

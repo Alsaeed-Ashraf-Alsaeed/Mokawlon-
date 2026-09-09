@@ -121,6 +121,43 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+
+            <!--
+              App Links. Every link this product shares — a property, a
+              listing, a project, a contractor, an idea — opened a browser,
+              including the ones sent from inside the app itself.
+
+              `autoVerify` makes Android fetch
+              https://mokawlon.com/.well-known/assetlinks.json at install and
+              check the signing certificate against it. Verified, these URLs
+              open the app with no chooser; unverified, they simply keep
+              opening the browser, which is exactly today's behaviour — so a
+              fingerprint that turns out to be wrong is a no-op rather than a
+              regression.
+
+              IF PLAY APP SIGNING IS ENABLED, the fingerprint in
+              `assetlinks.json` must be the app-signing certificate from Play
+              Console, not the upload key that is in the repository. The file
+              takes a list, so both can sit in it.
+
+              The paths mirror the `details.paths` in the site's
+              apple-app-site-association route, and both list EXACTLY what
+              `DeepLinkService` can open. A claimed path with no screen behind
+              it is worse than no deep link: the link stops opening the
+              browser, opens the app, and lands nowhere. `/requests/` and
+              `/ideas/` are deliberately absent — resolving those needs a
+              lookup the app does not have — and `/me`, `/admin` and the legal
+              pages keep opening in the browser where they belong.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="mokawlon.com" />
+                <data android:pathPrefix="/properties/" />
+                <data android:pathPrefix="/marketplace/" />
+                <data android:pathPrefix="/contractor/" />
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

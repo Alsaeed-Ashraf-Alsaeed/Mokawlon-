@@ -16,5 +16,24 @@
 	     rejection. -->
 	<key>aps-environment</key>
 	<string>development</string>
+
+	<!-- Universal links. The counterpart of the App Links intent-filter in
+	     AndroidManifest.xml, and it needs the Associated Domains capability
+	     enabled on the com.mokawlon78.mokawlon App ID in the developer portal
+	     — that part cannot be done from the repo.
+
+	     `applinks:` makes iOS fetch
+	     https://mokawlon.com/.well-known/apple-app-site-association, which the
+	     site serves from a route handler rather than a static file because
+	     Apple requires application/json and the filename has no extension.
+
+	     Which paths are claimed is decided THERE, not here: the association
+	     file lists the five kinds of shareable page and nothing else, so /me,
+	     /admin and the legal pages keep opening in Safari. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:mokawlon.com</string>
+		<string>applinks:www.mokawlon.com</string>
+	</array>
 </dict>
 </plist>

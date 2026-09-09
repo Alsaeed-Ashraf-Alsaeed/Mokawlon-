@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.mokawlon78.real_state",
+      "sha256_cert_fingerprints": [
+        "45:A5:EB:83:06:D3:E5:A8:17:62:32:EF:E6:84:62:5B:EB:96:78:23:C3:90:60:78:56:FB:F6:66:4B:09:36:EF"
+      ]
+    }
+  }
+]
