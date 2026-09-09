@@ -2207,6 +2207,99 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
+  /// Files one round of a negotiation, from either side.
+  ///
+  /// The whole design rests on one rule: **a round never changes `status`.**
+  /// That leaves the never-self-approve clause in `firestore.rules` exactly as
+  /// written, leaves `onApplicationApproved` asleep, and keeps "the customer
+  /// accepted" meaning the one thing it has always meant — the approval batch.
+  /// A contractor "accepting" a counter is them re-filing their own offer at
+  /// that number, still pending, with an `accepted` round attached.
+  ///
+  /// Returns the round that was filed, or null when the write failed.
+  Future<QuoteRound?> fileQuoteRound({
+    required AskedService askedService,
+    required ServiceApplication application,
+    required RoundKind kind,
+    num price = 0,
+    int durationDays = 0,
+    String note = '',
+  }) async {
+    final UserModel? me = currentUserModel;
+    if (me == null) return null;
+
+    final bool amCustomer = me.phone == askedService.customerPhone;
+    if (!amCustomer && me.phone != application.contractorPhone) return null;
+    if (!application.canCounter) return null;
+
+    final QuoteRound round = QuoteRound(
+      by: amCustomer ? RoundBy.customer : RoundBy.contractor,
+      kind: kind,
+      price: _safeMoney(price),
+      durationDays: durationDays <= 0
+          ? 0
+          : (durationDays > kMaxQuoteDurationDays
+              ? kMaxQuoteDurationDays
+              : durationDays),
+      note: clampRoundNote(note),
+      at: DateTime.now().toString(),
+    );
+
+    final NegotiationStatus next;
+    switch (kind) {
+      case RoundKind.counter:
+        next = NegotiationStatus.countered;
+        break;
+      case RoundKind.accepted:
+        next = NegotiationStatus.agreed;
+        break;
+      case RoundKind.declined:
+        next = NegotiationStatus.declined;
+        break;
+    }
+
+    try {
+      await usersFirestore.appendQuoteRound(
+        customerPhone: askedService.customerPhone,
+        serviceDate: askedService.date,
+        contractorPhone: application.contractorPhone,
+        round: round,
+        negotiation: next,
+      );
+    } catch (e, s) {
+      _logError('fileQuoteRound', e, s);
+      return null;
+    }
+
+    // Best-effort, like every other notification on this path: a failed inbox
+    // row is not a reason to report a filed round as failed.
+    try {
+      final String recipient =
+          amCustomer ? application.contractorPhone : askedService.customerPhone;
+      await _notifications.createEvent(
+        recipientPhone: recipient,
+        event: kind == RoundKind.counter
+            ? NotificationEvents.counterOfferProposed(
+                byName: me.name,
+                byPhone: me.phone,
+                customerPhone: askedService.customerPhone,
+                serviceDate: askedService.date,
+                price: round.price,
+              )
+            : NotificationEvents.counterOfferSettled(
+                accepted: kind == RoundKind.accepted,
+                byName: me.name,
+                byPhone: me.phone,
+                customerPhone: askedService.customerPhone,
+                serviceDate: askedService.date,
+              ),
+      );
+    } catch (e, s) {
+      _logError('fileQuoteRound.notify', e, s);
+    }
+    return round;
+  }
+
   /// Saves an edited request in full, brief and all.
   ///
   /// [editAskedSeriveDetails] stays for the two callers that only ever move the

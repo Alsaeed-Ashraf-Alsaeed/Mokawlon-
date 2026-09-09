@@ -237,6 +237,31 @@ service cloud.firestore {
               && request.resource.data[field].size() <= maxEntries);
     }
 
+    // A negotiation may only ever grow.
+    //
+    // Same absent-on-both / present-on-both shape as `counterMovesForward`,
+    // because a document that has never held `rounds` must pass: that is every
+    // offer in production. Without this a party could answer a counter they did
+    // not like by deleting it — and the whole point of moving the haggling out
+    // of the chat is that both sides can point at the same record.
+    function roundsAppendOnly() {
+      return !('rounds' in request.resource.data)
+          || !('rounds' in resource.data)
+          || (request.resource.data.rounds is list
+              && request.resource.data.rounds.size()
+                   >= resource.data.rounds.size());
+    }
+
+    // Once the customer has decided, the record of how they got there is
+    // closed. `pending` and `rejected` still negotiate — a rejected offer being
+    // re-quoted is a path the rules already allow on purpose.
+    function roundsFrozenAfterDecision() {
+      return !request.resource.data.diff(resource.data)
+                .affectedKeys().hasAny(['rounds', 'negotiation'])
+          || !('status' in resource.data)
+          || resource.data.status in ['pending', 'rejected'];
+    }
+
     // The project brief: which of the fifteen catalogue types this request is,
     // what the contract covers, and the answers to that pair's questions.
     //
@@ -888,6 +913,14 @@ service cloud.firestore {
                         && isOneOf('vat',
                              ['unspecified', 'excluded', 'included'])
                         && isNumberInRange('vatRate', 0, 15)
+                        // The negotiation. Rules can bound the LENGTH of a list
+                        // and nothing else — they cannot look inside an element
+                        // — so every field inside a round is typed in
+                        // `QuoteRound.fromJson`, on both clients, which is the
+                        // same division of labour `ProjectStage` accepts.
+                        && isBoundedList('rounds', 8)
+                        && isOneOf('negotiation',
+                             ['none', 'countered', 'agreed', 'declined'])
                         // An offer starts as an offer.
                         && request.resource.data.status == 'pending';
 
@@ -923,6 +956,14 @@ service cloud.firestore {
                         && isOneOf('vat',
                              ['unspecified', 'excluded', 'included'])
                         && isNumberInRange('vatRate', 0, 15)
+                        // The negotiation. Rules can bound the LENGTH of a list
+                        // and nothing else — they cannot look inside an element
+                        // — so every field inside a round is typed in
+                        // `QuoteRound.fromJson`, on both clients, which is the
+                        // same division of labour `ProjectStage` accepts.
+                        && isBoundedList('rounds', 8)
+                        && isOneOf('negotiation',
+                             ['none', 'countered', 'agreed', 'declined'])
                         && request.resource.data.status in
                              ['pending', 'approved', 'rejected', 'withdrawn']
                         // Only the project's owner accepts or rejects. A
@@ -934,6 +975,8 @@ service cloud.firestore {
                         // carrying `status: 'pending'`, so a flat "the status
                         // may not change" rule would deny a contractor
                         // re-quoting after a rejection.
+                        && roundsAppendOnly()
+                        && roundsFrozenAfterDecision()
                         && (isOwner(phone)
                             || request.resource.data.status
                                  == resource.data.status

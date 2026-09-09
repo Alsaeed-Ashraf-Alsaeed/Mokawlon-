@@ -26,6 +26,8 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
+import { NegotiationThread } from "@/components/offers/NegotiationThread";
+import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
 import { safeImageUrl } from "@/lib/safe";
 import { agoLabel } from "@/lib/models/time";
 import { parseStamp } from "@/lib/models/askedService";
@@ -34,6 +36,7 @@ import {
   VAT_LABEL,
   breakdownMatchesPrice,
   breakdownTotal,
+  canCounter,
   hasBreakdown,
   payablePrice,
   vatMixed,
@@ -267,6 +270,17 @@ export function OffersList({
                     </div>
                   )}
                 </dl>
+              )}
+
+              <NegotiationThread offer={o} viewerIsCustomer />
+
+              {canCounter(o) && actionable && (
+                <CounterOfferForm
+                  customerPhone={customerPhone}
+                  serviceDate={serviceDate}
+                  offer={o}
+                  onDone={() => router.refresh()}
+                />
               )}
 
               {hasBreakdown(o) && (

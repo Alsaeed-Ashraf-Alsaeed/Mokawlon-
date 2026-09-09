@@ -4,6 +4,12 @@
 import { describe, expect, it } from "vitest";
 import {
   applicationFromJson,
+  awaitingRoundFrom,
+  canCounter,
+  clampRoundNote,
+  hasNegotiation,
+  latestRound,
+  standingPrice,
   breakdownMatchesPrice,
   breakdownTotal,
   effectiveVatRate,
@@ -122,5 +128,75 @@ describe("comparison", () => {
         offer({ price: 2000, vat: "excluded" }),
       ]),
     ).toBe(true);
+  });
+});
+
+/**
+ * The negotiation, mirroring `mobile-app/test/counter_offer_test.dart`.
+ */
+describe("rounds", () => {
+  const round = (over: Record<string, unknown> = {}) => ({
+    by: "contractor", kind: "counter", price: 0, durationDays: 0,
+    note: "", at: "2026-09-09 10:00:00.000000", ...over,
+  });
+
+  it("collapses and truncates a note, because the rules cannot", () => {
+    expect(clampRoundNote("  أقل   من   ذلك\n\nبكثير  ")).toBe("أقل من ذلك بكثير");
+    expect(clampRoundNote("ن".repeat(400)).length).toBe(280);
+  });
+
+  it("drops anything that is not an object, and caps the list", () => {
+    // The rules bound this list's LENGTH and nothing else.
+    const a = offer({ rounds: ["nonsense", 7, null, round()] });
+    expect(a.rounds).toHaveLength(1);
+    const b = offer({ rounds: Array.from({ length: 20 }, () => round()) });
+    expect(b.rounds).toHaveLength(8);
+  });
+
+  it("an unknown side and kind degrade rather than throwing", () => {
+    const a = offer({ rounds: [round({ by: "somethingNewer", kind: "somethingNewer" })] });
+    expect(a.rounds[0].by).toBe("contractor");
+    expect(a.rounds[0].kind).toBe("counter");
+  });
+
+  it("a legacy offer has no negotiation and can start one", () => {
+    const a = offer({ price: 1000 });
+    expect(a.rounds).toEqual([]);
+    expect(a.negotiation).toBe("none");
+    expect(hasNegotiation(a)).toBe(false);
+    expect(latestRound(a)).toBeNull();
+    expect(canCounter(a)).toBe(true);
+  });
+
+  it("a counter puts the ball in the other court; a settlement ends it", () => {
+    expect(awaitingRoundFrom(offer({ rounds: [round()] }))).toBe("customer");
+    expect(awaitingRoundFrom(offer({ rounds: [round({ by: "customer" })] }))).toBe("contractor");
+    expect(
+      awaitingRoundFrom(offer({ rounds: [round({ by: "customer" }), round({ kind: "accepted" })] })),
+    ).toBeNull();
+    expect(awaitingRoundFrom(offer({}))).toBeNull();
+  });
+
+  it("standingPrice is the last number named, not the first", () => {
+    expect(standingPrice(offer({ price: 100000 }))).toBe(100000);
+    expect(
+      standingPrice(offer({ price: 100000, rounds: [round({ by: "customer", price: 85000 })] })),
+    ).toBe(85000);
+    // A round carrying only a sentence does not move the number.
+    expect(
+      standingPrice(
+        offer({
+          price: 100000,
+          rounds: [round({ by: "customer", price: 85000 }), round({ note: "أحتاج معاينة" })],
+        }),
+      ),
+    ).toBe(85000);
+  });
+
+  it("an approved offer is closed to further rounds", () => {
+    expect(canCounter(offer({ status: "approved" }))).toBe(false);
+    expect(canCounter(offer({ status: "withdrawn" }))).toBe(false);
+    // A rejected offer may still be re-quoted.
+    expect(canCounter(offer({ status: "rejected" }))).toBe(true);
   });
 });

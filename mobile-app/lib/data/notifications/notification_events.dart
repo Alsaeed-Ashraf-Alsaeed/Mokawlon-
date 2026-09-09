@@ -364,6 +364,58 @@ class NotificationEvents {
   /// Worth a push on its own. A proposed visit is a question with a date on it,
   /// and one that goes unanswered until the other party happens to reopen the
   /// project is a visit that does not happen.
+  // ------------------------------------------------ التفاوض على العرض
+
+  /// One side put a number back to the other. → the side that now owes a reply.
+  ///
+  /// Reuses [NotificationType.applicationUpdate] rather than introducing a
+  /// type of its own. That is not laziness: a new type has to be registered in
+  /// five places — the enum and its wire string, the `type in [...]` allowlist
+  /// in `firestore.rules`, the `targetType` allowlist, a factory here, and
+  /// `channelFor` plus the settings screen — and `listingUpdate` sat in the
+  /// enum and missing from the rules for weeks, which meant the marketplace's
+  /// moderator doorbell was refused by the database and swallowed by a
+  /// catch. `applicationUpdate` is already allowlisted, already routed to
+  /// «عملي», and already means exactly this.
+  static NotificationEvent counterOfferProposed({
+    required String byName,
+    required String byPhone,
+    required String customerPhone,
+    required String serviceDate,
+    required num price,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.applicationUpdate,
+      title: 'عرض مقابل جديد',
+      body: price > 0
+          ? '${_name(byName)} يقترح ${price.round()} ريال'
+          : '${_name(byName)} ردّ على العرض',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: byPhone,
+    );
+  }
+
+  /// The exchange ended. → the other side.
+  static NotificationEvent counterOfferSettled({
+    required bool accepted,
+    required String byName,
+    required String byPhone,
+    required String customerPhone,
+    required String serviceDate,
+  }) {
+    return NotificationEvent(
+      type: NotificationType.applicationUpdate,
+      title: accepted ? 'تم قبول العرض المقابل' : 'تم رفض العرض المقابل',
+      body: accepted
+          ? '${_name(byName)} وافق على السعر المقترح'
+          : '${_name(byName)} لم يوافق على السعر المقترح',
+      targetId: NotificationTarget.compose(customerPhone, serviceDate),
+      targetType: NotificationTarget.request,
+      actorPhone: byPhone,
+    );
+  }
+
   static NotificationEvent siteVisitProposed({
     required String proposerName,
     required String proposerPhone,

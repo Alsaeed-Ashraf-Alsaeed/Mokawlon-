@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -20,9 +21,12 @@ import '../../logic/favourites/bid_defaults.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../main.dart';
+import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../pages/chat_room_page.dart';
+import 'home/profile_section.dart';
+import 'quotes/negotiation_thread.dart';
 import '../pages/each_worker_page.dart';
 import 'home/animations.dart';
 import 'home/remote_image.dart';
@@ -90,6 +94,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   final TextEditingController _equipmentController = TextEditingController();
   final TextEditingController _otherCostController = TextEditingController();
   QuoteVat _vat = QuoteVat.unspecified;
+
+  /// Which offer is mid-round, so two taps cannot file two.
+  String? _roundBusyFor;
 
   List<ServiceApplication> _applications = <ServiceApplication>[];
   ServiceApplication? _mine;
@@ -239,6 +246,170 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     _equipmentController.dispose();
     _otherCostController.dispose();
     super.dispose();
+  }
+
+  /// The contractor answering the customer's number.
+  ///
+  /// Accepting re-files their own offer at the standing price and attaches an
+  /// `accepted` round; it does not touch `status`, so the customer still has to
+  /// approve — which is the whole safety argument for doing negotiation this
+  /// way rather than as a fourth status value.
+  Future<void> _settleRound(RoundKind kind) async {
+    final ServiceApplication? mine = _mine;
+    if (mine == null) return;
+    setState(() => _roundBusyFor = mine.contractorPhone);
+
+    final QuoteRound? filed = await _usersCubit.fileQuoteRound(
+      askedService: widget.askedService,
+      application: mine,
+      kind: kind,
+      price: kind == RoundKind.accepted ? mine.standingPrice : 0,
+    );
+    if (!mounted) return;
+    setState(() => _roundBusyFor = null);
+    if (filed == null) {
+      showAlertToast('تعذر إرسال ردك، حاول مرة أخرى', context);
+      return;
+    }
+    await _load();
+  }
+
+  /// The customer putting a number back to a contractor.
+  ///
+  /// A counter is a round, never a status change — which is what keeps the
+  /// never-self-approve clause in `firestore.rules` untouched and leaves
+  /// «قبلت العرض» meaning the one thing it has always meant.
+  Future<void> _openCounterSheet(ServiceApplication application) async {
+    final TextEditingController priceField = TextEditingController(
+        text: application.standingPrice > 0
+            ? application.standingPrice.round().toString()
+            : '');
+    final TextEditingController noteField = TextEditingController();
+    String? sheetError;
+    bool sending = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext sheetContext) => StatefulBuilder(
+        builder: (BuildContext sheetContext, StateSetter setSheet) => Padding(
+          padding: EdgeInsets.only(
+              bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Container(
+              padding: EdgeInsets.all(16.r),
+              decoration: BoxDecoration(
+                color: MyStyles.c1,
+                borderRadius:
+                    BorderRadius.vertical(top: Radius.circular(20.r)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text('سعر مقابل',
+                      style: TextStyle(
+                          fontSize: 15.r, fontWeight: FontWeight.bold)),
+                  SizedBox(height: 4.h),
+                  Text(
+                    'يُسجَّل على العرض نفسه، فيبقى للطرفين سجل واحد لما اتُّفق '
+                    'عليه بدل رسائل متفرقة',
+                    style: TextStyle(fontSize: 11.r, color: Colors.black54),
+                  ),
+                  SizedBox(height: 12.h),
+                  TextField(
+                    controller: priceField,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: InputDecoration(
+                      hintText: 'السعر الذي تقترحه',
+                      suffixText: 'ريال',
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10.r),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 10.h),
+                  TextField(
+                    controller: noteField,
+                    maxLines: 3,
+                    maxLength: QuoteRound.maxNoteLength,
+                    decoration: InputDecoration(
+                      hintText: 'سبب مختصر (اختياري)',
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10.r),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  if (sheetError != null) ...<Widget>[
+                    SizedBox(height: 6.h),
+                    Text(sheetError!,
+                        style: TextStyle(
+                            fontSize: 11.5.r, color: const Color(0xFFB3261E))),
+                  ],
+                  SizedBox(height: 10.h),
+                  ProfileActionButton(
+                    text: 'إرسال السعر المقابل',
+                    icon: Icons.swap_horiz,
+                    busy: sending,
+                    onTap: () async {
+                      final String raw = priceField.text.trim();
+                      final num price =
+                          raw.isEmpty ? 0 : (num.tryParse(raw) ?? -1);
+                      if (price <= 0 || price > kMaxQuotePrice) {
+                        setSheet(
+                            () => sheetError = 'اكتب سعرًا صحيحًا بالأرقام');
+                        return;
+                      }
+                      setSheet(() {
+                        sending = true;
+                        sheetError = null;
+                      });
+                      final QuoteRound? filed =
+                          await _usersCubit.fileQuoteRound(
+                        askedService: widget.askedService,
+                        application: application,
+                        kind: RoundKind.counter,
+                        price: price,
+                        note: noteField.text,
+                      );
+                      if (filed == null) {
+                        setSheet(() {
+                          sending = false;
+                          sheetError = 'تعذر إرسال السعر، حاول مرة أخرى';
+                        });
+                        return;
+                      }
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    priceField.dispose();
+    noteField.dispose();
+    if (!mounted) return;
+    // Re-read so the thread shows the round that was just filed. One document
+    // read, on an explicit action, rather than a listener on every offer.
+    setState(() => _roundBusyFor = null);
+    await _load();
   }
 
   Future<void> _openApplySheet() async {
@@ -1080,6 +1251,42 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         onRespond: (bool accepted) =>
                             _respondToVisit(_mine!, accepted),
                       ),
+                    NegotiationThread(
+                      application: _mine!,
+                      viewerIsCustomer: false,
+                    ),
+                    // The contractor's half of the exchange. Accepting is them
+                    // re-filing their own offer at the customer's number — it
+                    // does NOT approve anything, because approval is the
+                    // customer's alone and the rules say so.
+                    if (_mine!.awaitingRoundFrom == RoundBy.contractor &&
+                        _mine!.canCounter) ...<Widget>[
+                      SizedBox(height: 8.h),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _roundBusyFor == _mine!.contractorPhone
+                                  ? null
+                                  : () => _settleRound(RoundKind.declined),
+                              child: Text('لا أستطيع',
+                                  style: TextStyle(fontSize: 12.r)),
+                            ),
+                          ),
+                          SizedBox(width: 8.w),
+                          Expanded(
+                            flex: 2,
+                            child: ProfileActionButton(
+                              text: 'أوافق على '
+                                  '${_mine!.standingPrice.round()} ريال',
+                              icon: Icons.check,
+                              busy: _roundBusyFor == _mine!.contractorPhone,
+                              onTap: () => _settleRound(RoundKind.accepted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1333,6 +1540,26 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               onRespond: (bool accepted) =>
                   _respondToVisit(application, accepted),
             ),
+          NegotiationThread(
+            application: application,
+            viewerIsCustomer: _isOwner,
+          ),
+          if (_isOwner && application.canCounter) ...<Widget>[
+            SizedBox(height: 8.h),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _roundBusyFor == application.contractorPhone
+                    ? null
+                    : () => _openCounterSheet(application),
+                icon: Icon(Icons.swap_horiz, size: 16.r),
+                label: Text(
+                  application.hasNegotiation ? 'ردّ على السعر' : 'قدّم سعراً مقابلاً',
+                  style: TextStyle(fontSize: 12.r),
+                ),
+              ),
+            ),
+          ],
           if (application.isApproved && application.hasPrice) ...[
             SizedBox(height: 8.h),
             CommissionNote(application: application),

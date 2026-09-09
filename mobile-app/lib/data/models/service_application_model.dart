@@ -150,6 +150,139 @@ QuoteVat _vatFrom(dynamic value) {
   return QuoteVat.unspecified;
 }
 
+/// How many rounds one negotiation may run to.
+///
+/// Eight, and the cap is the feature working rather than a limit on it: a
+/// price that has moved four times each way is not a negotiation any more, it
+/// is two people who should be talking. The chat the acceptance opens is where
+/// that goes.
+const int kMaxQuoteRounds = 8;
+
+/// Who moved.
+enum RoundBy { customer, contractor }
+
+/// What the move was.
+///
+/// Deliberately NOT a status: a round never touches
+/// [ServiceApplication.status]. That keeps the never-self-approve clause in
+/// `firestore.rules` exactly as written — the clause that makes an approved
+/// application, and therefore the hire record, and therefore the right to write
+/// a review, mean something.
+///
+/// So a contractor "accepting" the customer's number is them re-filing their
+/// own offer at that price, still `pending`, with an [accepted] round attached;
+/// the customer accepting is the existing approval batch, untouched.
+enum RoundKind { counter, accepted, declined }
+
+/// One move in a negotiation.
+///
+/// Stored as a list inside the offer document rather than as a subcollection,
+/// for the same reason `ProjectPlan.stages` is: a subcollection would cost one
+/// billed read per round, on every offer, on the customer's busiest screen.
+/// Eight short maps is nowhere near Firestore's 1 MB ceiling.
+///
+/// `firestore.rules` can bound the list's LENGTH and nothing else — it cannot
+/// look inside an element — so everything below is enforced here, on read and
+/// on write. That is the same division of labour `ProjectStage.note` already
+/// accepts, and its doc comment says so.
+class QuoteRound {
+  QuoteRound({
+    required this.by,
+    required this.kind,
+    required this.at,
+    this.price = 0,
+    this.durationDays = 0,
+    this.note = '',
+  });
+
+  static const int maxNoteLength = 280;
+
+  final RoundBy by;
+  final RoundKind kind;
+
+  /// The number proposed in this round. `0` means the round moved something
+  /// else — a duration, or nothing but a sentence.
+  final num price;
+
+  /// `0` means unchanged.
+  final int durationDays;
+
+  /// What was said when the number moved. Truncated on read AND write, exactly
+  /// as `ProjectStage.note` is, because the rules cannot do it.
+  final String note;
+
+  /// ISO-ish timestamp string, as every other date in this app.
+  final String at;
+
+  bool get hasPrice => price > 0;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'by': by.name,
+        'kind': kind.name,
+        'price': price,
+        'durationDays': durationDays,
+        'note': note,
+        'at': at,
+      };
+
+  factory QuoteRound.fromJson(Map<dynamic, dynamic> json) {
+    final num rawPrice = asNum(json['price']);
+    final num rawDuration = asNum(json['durationDays']);
+    return QuoteRound(
+      by: _roundByFrom(json['by']),
+      kind: _roundKindFrom(json['kind']),
+      price: rawPrice <= 0
+          ? 0
+          : (rawPrice > kMaxQuotePrice ? kMaxQuotePrice : rawPrice),
+      durationDays: rawDuration <= 0
+          ? 0
+          : (rawDuration > kMaxQuoteDurationDays
+              ? kMaxQuoteDurationDays
+              : rawDuration.toInt()),
+      note: clampRoundNote(asString(json['note'])),
+      at: asString(json['at']),
+    );
+  }
+}
+
+/// Bounds a note to [QuoteRound.maxNoteLength], collapsing whitespace.
+String clampRoundNote(String raw) {
+  final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  return trimmed.length <= QuoteRound.maxNoteLength
+      ? trimmed
+      : trimmed.substring(0, QuoteRound.maxNoteLength);
+}
+
+RoundBy _roundByFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final RoundBy v in RoundBy.values) {
+    if (v.name == raw) return v;
+  }
+  // An unknown side reads as the contractor: the customer's moves are the ones
+  // that can close a negotiation, and guessing in that direction would be the
+  // expensive guess.
+  return RoundBy.contractor;
+}
+
+RoundKind _roundKindFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final RoundKind v in RoundKind.values) {
+    if (v.name == raw) return v;
+  }
+  return RoundKind.counter;
+}
+
+/// Where the negotiation stands. Persisted by `.name`, unknown reads as [none].
+enum NegotiationStatus { none, countered, agreed, declined }
+
+NegotiationStatus _negotiationFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final NegotiationStatus v in NegotiationStatus.values) {
+    if (v.name == raw) return v;
+  }
+  return NegotiationStatus.none;
+}
+
 /// The Saudi standard rate. A ceiling here rather than a constant on the model,
 /// because the stored `vatRate` is what the contractor typed and this bounds it.
 const num kMaxVatRate = 15;
@@ -231,7 +364,11 @@ class ServiceApplication {
     this.costOther = 0,
     this.vat = QuoteVat.unspecified,
     this.vatRate = 0,
-  });
+    List<QuoteRound>? rounds,
+    this.negotiation = NegotiationStatus.none,
+  }) : rounds = <QuoteRound>[
+          ...(rounds ?? const <QuoteRound>[]).take(kMaxQuoteRounds),
+        ];
 
   final String contractorPhone;
   final String contractorName;
@@ -283,6 +420,16 @@ class ServiceApplication {
   /// The rate the contractor stated, 0–[kMaxVatRate]. `0` with
   /// [QuoteVat.excluded] means [kDefaultVatRate].
   final num vatRate;
+
+  /// The negotiation, oldest first.
+  ///
+  /// Empty on every offer written before this shipped, and on every offer
+  /// nobody haggled over — which is most of them.
+  final List<QuoteRound> rounds;
+
+  /// Where the haggling stands, denormalised so a card can say so without
+  /// walking [rounds].
+  final NegotiationStatus negotiation;
 
   /// Whether [price] covers materials. See [QuoteMaterials].
   final QuoteMaterials materials;
@@ -432,6 +579,36 @@ class ServiceApplication {
   bool get hasQuote =>
       hasPrice || hasDuration || materials != QuoteMaterials.unspecified;
 
+  /// The last move, or null when nobody has haggled.
+  QuoteRound? get latestRound => rounds.isEmpty ? null : rounds.last;
+
+  bool get hasNegotiation => rounds.isNotEmpty;
+
+  /// Whether another round may be filed at all.
+  bool get canCounter =>
+      rounds.length < kMaxQuoteRounds &&
+      (status == ServiceApplicationStatus.pending ||
+          status == ServiceApplicationStatus.rejected);
+
+  /// Whose move it is, or null when nobody owes one.
+  ///
+  /// The other side always owes the reply to a `counter`; an `accepted` or
+  /// `declined` round ends the exchange.
+  RoundBy? get awaitingRoundFrom {
+    final QuoteRound? last = latestRound;
+    if (last == null || last.kind != RoundKind.counter) return null;
+    return last.by == RoundBy.customer ? RoundBy.contractor : RoundBy.customer;
+  }
+
+  /// The number on the table: the latest counter that named one, or the offer's
+  /// own price. This is what an acceptance is accepting.
+  num get standingPrice {
+    for (final QuoteRound round in rounds.reversed) {
+      if (round.hasPrice) return round.price;
+    }
+    return price;
+  }
+
   /// The four lines, summed. `0` when none were given.
   num get breakdownTotal =>
       costLabour + costMaterials + costEquipment + costOther;
@@ -508,6 +685,10 @@ class ServiceApplication {
         'costOther': costOther,
         'vat': vat.name,
         'vatRate': vatRate,
+        'rounds': <Map<String, dynamic>>[
+          for (final QuoteRound round in rounds) round.toJson(),
+        ],
+        'negotiation': negotiation.name,
       };
 
   /// Tolerates missing and wrong-typed fields — one malformed application must
@@ -551,6 +732,14 @@ class ServiceApplication {
       costOther: _money(json['costOther']),
       vat: _vatFrom(json['vat']),
       vatRate: _rate(asNum(json['vatRate'])),
+      // Elements are typed here because the rules cannot: `isBoundedList`
+      // checks a length and nothing else, so anything that is not a map is
+      // dropped rather than reaching a widget.
+      rounds: <QuoteRound>[
+        for (final dynamic raw in asList(json['rounds']))
+          if (raw is Map) QuoteRound.fromJson(raw),
+      ],
+      negotiation: _negotiationFrom(json['negotiation']),
     );
   }
 }

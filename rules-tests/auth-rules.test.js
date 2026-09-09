@@ -497,6 +497,62 @@ test('an itemised quote writes, and its lines are bounded', async () => {
   await assertFails(at(OTHER).set({...bid, vatRate: -1}));
 });
 
+test('a negotiation may grow, and may not be edited away', async () => {
+  const svc = `users/${OWNER}/askedServices/2026-02-05`;
+  const ref = `${svc}/applications/${OTHER}`;
+  const round = (over = {}) => ({
+    by: 'contractor', kind: 'counter', price: 90000, durationDays: 0,
+    note: 'أقل ما يمكنني', at: '2026-02-06 10:00:00.000000', ...over,
+  });
+  const bid = {
+    contractorPhone: OTHER, contractorName: 'مقاول', message: 'عرضي',
+    status: 'pending', price: 100000,
+  };
+
+  // ALLOW first: the canary. A validator that has run out of expressions
+  // refuses everything, and a suite of denials cannot tell that apart.
+  await assertSucceeds(asOther().doc(ref).set({
+    ...bid, rounds: [round()], negotiation: 'countered',
+  }));
+  // Both sides may append — the customer counters on the contractor's offer.
+  await assertSucceeds(asOwner().doc(ref).update({
+    rounds: [round(), round({by: 'customer', price: 85000})],
+    negotiation: 'countered',
+  }));
+
+  // A party cannot answer a counter they dislike by deleting it.
+  await assertFails(asOther().doc(ref).update({rounds: [round()]}));
+  await assertFails(asOther().doc(ref).update({rounds: []}));
+
+  // Nine is more than the cap.
+  await assertFails(asOther().doc(ref).update({
+    rounds: Array.from({length: 9}, () => round()),
+  }));
+  await assertFails(asOther().doc(ref).update({negotiation: 'maybe'}));
+
+  // A stranger is not a party to it.
+  const third = env.authenticatedContext('+966500000003').firestore();
+  await assertFails(third.doc(ref).update({
+    rounds: [round(), round(), round()], negotiation: 'countered',
+  }));
+
+  // THE REGRESSION: a round is not a status, so the never-self-approve clause
+  // is untouched. An approved application is what becomes a hire record, which
+  // is what entitles someone to write a review.
+  await assertFails(asOther().doc(ref).update({status: 'approved'}));
+
+  // And once the customer has decided, the record of how they got there closes.
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(ref).set({
+      ...bid, status: 'approved', rounds: [round(), round()],
+      negotiation: 'agreed',
+    });
+  });
+  await assertFails(asOther().doc(ref).update({
+    rounds: [round(), round(), round()],
+  }));
+});
+
 test('no client may write the hire index, whichever side they are', async () => {
   // `OffersList` accepts an offer and deliberately does NOT write this; the
   // Flutter path that used to try was removed because it could only ever be

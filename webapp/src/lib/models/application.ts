@@ -83,6 +83,9 @@ export interface Application {
   vat: QuoteVat;
   /** 0–15. `0` with `excluded` means the standard rate. */
   vatRate: number;
+  /** The negotiation, oldest first. Empty on every offer nobody haggled over. */
+  rounds: QuoteRound[];
+  negotiation: NegotiationStatus;
 }
 
 /**
@@ -106,6 +109,34 @@ export const VAT_LABEL: Record<QuoteVat, string> = {
  *  contractor who ticked «غير شامل الضريبة» and left the rate blank meant the
  *  ordinary one, and reading it as zero would make their offer look cheaper
  *  than the one that spelled it out. */
+/** How many rounds one negotiation may run to. Eight, and the cap is the
+ *  feature working rather than a limit on it: a price that has moved four
+ *  times each way is two people who should be talking. */
+export const MAX_QUOTE_ROUNDS = 8;
+
+export type RoundBy = "customer" | "contractor";
+/** Deliberately NOT a status: a round never touches `status`, which is what
+ *  keeps the never-self-approve clause in `firestore.rules` exactly as
+ *  written. */
+export type RoundKind = "counter" | "accepted" | "declined";
+
+export interface QuoteRound {
+  by: RoundBy;
+  kind: RoundKind;
+  /** `0` means the round moved something other than the number. */
+  price: number;
+  /** `0` means unchanged. */
+  durationDays: number;
+  /** Truncated on read AND write at 280, because the rules cannot look inside
+   *  a list element. */
+  note: string;
+  at: string;
+}
+
+export const MAX_ROUND_NOTE = 280;
+
+export type NegotiationStatus = "none" | "countered" | "agreed" | "declined";
+
 export const DEFAULT_VAT_RATE = 15;
 export const MAX_VAT_RATE = 15;
 
@@ -123,6 +154,46 @@ const statusFrom = (raw: unknown): ApplicationStatus =>
 
 const materialsFrom = (raw: unknown): QuoteMaterials =>
   raw === "included" || raw === "excluded" ? raw : "unspecified";
+
+/** Collapses whitespace and truncates, exactly as `clampRoundNote` does. */
+export const clampRoundNote = (raw: string): string =>
+  raw.trim().replace(/\s+/g, " ").slice(0, MAX_ROUND_NOTE);
+
+const roundByFrom = (raw: unknown): RoundBy =>
+  // An unknown side reads as the contractor: the customer's moves are the ones
+  // that can close a negotiation, so guessing that way is the expensive guess.
+  raw === "customer" ? "customer" : "contractor";
+
+const roundKindFrom = (raw: unknown): RoundKind =>
+  raw === "accepted" || raw === "declined" ? raw : "counter";
+
+const negotiationFrom = (raw: unknown): NegotiationStatus =>
+  raw === "countered" || raw === "agreed" || raw === "declined"
+    ? raw
+    : "none";
+
+/** Anything that is not an object is dropped: the rules bound this list's
+ *  LENGTH and nothing else, so a junk element would otherwise reach a card. */
+function roundsFrom(raw: unknown): QuoteRound[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuoteRound[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const price = asNum(r.price);
+    const days = asNum(r.durationDays);
+    out.push({
+      by: roundByFrom(r.by),
+      kind: roundKindFrom(r.kind),
+      price: price <= 0 ? 0 : Math.min(price, MAX_QUOTE_PRICE),
+      durationDays: days <= 0 ? 0 : Math.min(Math.trunc(days), MAX_QUOTE_DURATION_DAYS),
+      note: clampRoundNote(asString(r.note)),
+      at: asString(r.at),
+    });
+    if (out.length >= MAX_QUOTE_ROUNDS) break;
+  }
+  return out;
+}
 
 const vatFrom = (raw: unknown): QuoteVat =>
   raw === "included" || raw === "excluded" ? raw : "unspecified";
@@ -179,6 +250,8 @@ export function applicationFromJson(
     costOther: money(json.costOther),
     vat: vatFrom(json.vat),
     vatRate: Math.min(Math.max(asNum(json.vatRate), 0), MAX_VAT_RATE),
+    rounds: roundsFrom(json.rounds),
+    negotiation: negotiationFrom(json.negotiation),
   };
 }
 
@@ -309,4 +382,31 @@ export function vatMixed(
       .filter((v) => v !== "unspecified"),
   );
   return stated.size > 1;
+}
+
+/** The last move, or null when nobody has haggled. */
+export const latestRound = (a: Application): QuoteRound | null =>
+  a.rounds.length ? a.rounds[a.rounds.length - 1] : null;
+
+export const hasNegotiation = (a: Application): boolean => a.rounds.length > 0;
+
+/** Whether another round may be filed at all. A rejected offer may still be
+ *  re-quoted — a path the rules allow on purpose. */
+export const canCounter = (a: Application): boolean =>
+  a.rounds.length < MAX_QUOTE_ROUNDS &&
+  (a.status === "pending" || a.status === "rejected");
+
+/** Whose move it is, or null when nobody owes one. */
+export function awaitingRoundFrom(a: Application): RoundBy | null {
+  const last = latestRound(a);
+  if (!last || last.kind !== "counter") return null;
+  return last.by === "customer" ? "contractor" : "customer";
+}
+
+/** The number on the table — what an acceptance is accepting. */
+export function standingPrice(a: Application): number {
+  for (let i = a.rounds.length - 1; i >= 0; i--) {
+    if (a.rounds[i].price > 0) return a.rounds[i].price;
+  }
+  return a.price;
 }

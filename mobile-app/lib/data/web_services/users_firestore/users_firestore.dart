@@ -892,26 +892,9 @@ class UsersFirestore {
         await applicationRef.get();
     final bool isNew = !existing.exists;
 
-    final Map<String, dynamic> payload = application.toJson();
-    if (!isNew) {
-      // A re-file is the contractor editing their words and their numbers. It
-      // is NOT them rescheduling the site visit, and it is NOT them undoing a
-      // decision the customer already made — yet the fresh model serialises
-      // both at their defaults, and merging those over the stored document
-      // did exactly that: a confirmed visit blanked, and an *approved* offer
-      // silently reset to pending, which `onApplicationApproved` then read as
-      // a withdrawal and answered by deleting the customer's hire record (and
-      // with it their right to review). The arranged visit always survives an
-      // edit; an approval always survives an edit; a withdrawn offer being
-      // re-filed genuinely is a fresh pending offer, so that one does reset.
-      payload.remove('visitAt');
-      payload.remove('visitStatus');
-      payload.remove('visitProposedBy');
-      if (existing.data()?['status'] ==
-          ServiceApplicationStatus.approved.name) {
-        payload.remove('status');
-      }
-    }
+    final Map<String, dynamic> payload = isNew
+        ? application.toJson()
+        : scrubRefilePayload(application.toJson(), existing.data());
 
     final WriteBatch batch = dB.batch();
     batch.set(applicationRef, payload, SetOptions(merge: true));
@@ -929,6 +912,41 @@ class UsersFirestore {
     await batch.commit();
 
     return isNew;
+  }
+
+  /// Appends one round to a negotiation, and moves the numbers with it.
+  ///
+  /// `arrayUnion` rather than a read-modify-write: it appends without a billed
+  /// read, and it cannot lose a round the other side filed in the same second —
+  /// which a read-modify-write silently would, on the one screen where losing a
+  /// message is the whole failure.
+  ///
+  /// **A round never touches `status`.** That is the design's entire safety
+  /// argument: the never-self-approve clause in `firestore.rules` stays exactly
+  /// as written, `onApplicationApproved` sees nothing, and an accepted counter
+  /// is still the customer's existing approval batch.
+  ///
+  /// `price` and `durationDays` move only when the CONTRACTOR files the round —
+  /// the stored offer is theirs, and a customer's counter is a proposal against
+  /// it, not an edit of it.
+  Future<void> appendQuoteRound({
+    required String customerPhone,
+    required String serviceDate,
+    required String contractorPhone,
+    required QuoteRound round,
+    required NegotiationStatus negotiation,
+  }) async {
+    final Map<String, dynamic> patch = <String, dynamic>{
+      'rounds': FieldValue.arrayUnion(<Map<String, dynamic>>[round.toJson()]),
+      'negotiation': negotiation.name,
+    };
+    if (round.by == RoundBy.contractor) {
+      if (round.hasPrice) patch['price'] = round.price;
+      if (round.durationDays > 0) patch['durationDays'] = round.durationDays;
+    }
+    await _applications(customerPhone, serviceDate)
+        .doc(contractorPhone)
+        .set(patch, SetOptions(merge: true));
   }
 
   /// Every application on one request, newest first.
@@ -1234,4 +1252,46 @@ class UsersFirestore {
   // `deleteAccount` callable (`FunctionsApi.deleteAccount`), whose Admin-SDK
   // walk is resumable and finishes with the Auth record so a surviving session
   // cannot re-create the account.
+}
+
+/// What a re-filed offer may overwrite, and what it must leave alone.
+///
+/// A re-file is the contractor editing their words and their numbers. It is
+/// NOT them rescheduling the site visit, NOT them undoing a decision the
+/// customer already made, and NOT them erasing the negotiation — yet a fresh
+/// model serialises every one of those at its default, and a merging `set`
+/// writes the defaults straight over the stored document.
+///
+/// That is not hypothetical. It blanked a confirmed visit, and it silently
+/// reset an *approved* offer to pending — which `onApplicationApproved` read as
+/// a withdrawal and answered by deleting the customer's hire record, and with
+/// it their right to review. `rounds` and `negotiation` have exactly the same
+/// shape of danger: the model that a contractor's edit builds carries no
+/// rounds, so merging it would erase every counter-offer either side had made.
+///
+/// Pulled out of `applyToAskedService` and made pure so it can be tested
+/// without a Firestore. It is the most dangerous twenty lines in this file and
+/// it had no test of its own.
+///
+/// [stored] is the existing document, or null when there is none.
+Map<String, dynamic> scrubRefilePayload(
+  Map<String, dynamic> payload,
+  Map<String, dynamic>? stored,
+) {
+  if (stored == null) return payload;
+
+  final Map<String, dynamic> out = <String, dynamic>{...payload};
+  // The arranged visit always survives an edit.
+  out.remove('visitAt');
+  out.remove('visitStatus');
+  out.remove('visitProposedBy');
+  // So does the negotiation. A counter-offer is a record both sides point at.
+  out.remove('rounds');
+  out.remove('negotiation');
+  // An approval always survives an edit. A withdrawn offer being re-filed
+  // genuinely is a fresh pending offer, so that one does reset.
+  if (stored['status'] == ServiceApplicationStatus.approved.name) {
+    out.remove('status');
+  }
+  return out;
 }
