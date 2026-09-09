@@ -29,11 +29,21 @@ import '../../../styles/app_theme.dart';
 /// ## What it costs
 ///
 /// One 20-second `AnimationController` and two painters that repaint only the
-/// card's own box. It stops itself when the widget is disposed, and it never
-/// starts at all when the platform asks for less motion — see
-/// [MediaQuery.disableAnimationsOf], which is set by both «تقليل الحركة» on iOS
-/// and «إزالة الرسوم المتحركة» on Android. In that case the last frame is
-/// drawn once, statically, so the panel still says what it is.
+/// card's own box, and it runs in exactly one situation: while some part of the
+/// panel is on screen and the platform has not asked for less motion.
+///
+///  * **Off screen it stops.** `home_feed.dart` uses `ListView(children: …)`,
+///    which never disposes a section by scrolling — so a controller left
+///    running would tick, and rebuild this subtree, for the whole session while
+///    the reader is somewhere else in the feed. Flutter skips painting a widget
+///    outside the viewport; it does not skip rebuilding one.
+///  * **Reduced motion skips it entirely** — see
+///    [MediaQuery.disableAnimationsOf], which both «تقليل الحركة» on iOS and
+///    «إزالة الرسوم المتحركة» on Android set. The last act is then drawn once,
+///    statically, so the panel still says what it is.
+///  * **Backgrounding and navigation are already handled** by the framework:
+///    a `SingleTickerProviderStateMixin` ticker is muted when the app has no
+///    frames to draw and when its route is not the visible one.
 class PropertyFlyover extends StatefulWidget {
   const PropertyFlyover({
     super.key,
@@ -65,6 +75,13 @@ class _PropertyFlyoverState extends State<PropertyFlyover>
 
   bool _started = false;
 
+  /// Whether the platform will let this animate at all. Set once.
+  bool _allowed = false;
+
+  /// The feed this panel is scrolled inside, so the film can stop when the
+  /// panel is not on screen.
+  ScrollPosition? _scroll;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -72,11 +89,59 @@ class _PropertyFlyoverState extends State<PropertyFlyover>
     // during `initState`, and asking for it there throws.
     if (_started) return;
     _started = true;
-    if (!MediaQuery.disableAnimationsOf(context)) _film.repeat();
+    _allowed = !MediaQuery.disableAnimationsOf(context);
+    if (!_allowed) return;
+
+    // ---- stop the film when the panel is off screen ----------------------
+    //
+    // `home_feed.dart` builds its children with `ListView(children: …)`, which
+    // is eager: every section is constructed at once and none is ever disposed
+    // by scrolling. So without this the controller ticks — and `AnimatedBuilder`
+    // rebuilds this subtree — sixty times a second for the whole session, while
+    // the reader is somewhere else entirely in the feed. Flutter skips PAINTING
+    // a widget outside the viewport; it does not skip rebuilding one.
+    //
+    // That is the constraint at the top of AGENTS.md, spent on a decoration
+    // nobody is looking at. The website's half of this film already gates on an
+    // `IntersectionObserver` and only ever started when it was seen; this is the
+    // same bargain, and its absence here was an asymmetry rather than a
+    // decision.
+    //
+    // Notifications bubble UP from a scrollable to its ancestors, and this is a
+    // descendant — so it listens to the position directly instead.
+    _scroll = Scrollable.maybeOf(context)?.position;
+    _scroll?.addListener(_syncToVisibility);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncToVisibility());
+  }
+
+  /// Runs the film only while some part of the panel is on screen.
+  ///
+  /// Deliberately generous — it asks whether the panel overlaps the window at
+  /// all, not whether it is comfortably inside it — because the cost of being
+  /// wrong in one direction is a stopped animation the reader can see, and in
+  /// the other a few wasted frames at the edge of the viewport.
+  void _syncToVisibility() {
+    if (!_allowed || !mounted) return;
+    final RenderObject? object = context.findRenderObject();
+    if (object is! RenderBox || !object.attached) return;
+
+    final double top = object.localToGlobal(Offset.zero).dy;
+    final double screen = MediaQuery.sizeOf(context).height;
+    final bool visible = top < screen && top + object.size.height > 0;
+
+    if (visible && !_film.isAnimating) {
+      // Resumes where it left off rather than restarting: a reader scrolling
+      // back should not be shown the opening frame again as if nothing had
+      // happened while they were away.
+      _film.repeat();
+    } else if (!visible && _film.isAnimating) {
+      _film.stop(canceled: false);
+    }
   }
 
   @override
   void dispose() {
+    _scroll?.removeListener(_syncToVisibility);
     _film.dispose();
     super.dispose();
   }
@@ -98,11 +163,20 @@ class _PropertyFlyoverState extends State<PropertyFlyover>
           child: AnimatedBuilder(
             animation: _film,
             builder: (BuildContext context, Widget? child) {
-              // A stopped controller sits at 0, which is the opening frame and
-              // says nothing. Parked at the last act instead, the still panel
-              // shows the floor plan and the card — the part that explains
-              // what the platform is.
-              final double t = _film.isAnimating ? _film.value : 0.86;
+              // `_allowed`, not `isAnimating` — the two stopped states mean
+              // opposite things.
+              //
+              // A film that was never allowed to run sits at 0, which is the
+              // opening frame and says nothing; parked at the last act instead,
+              // the still panel shows the floor plan and the card, which is the
+              // part that explains what the platform is.
+              //
+              // A film merely PAUSED off screen must keep the frame it stopped
+              // on. Reading `isAnimating` here would have jumped it to the last
+              // act every time it was paused and snapped back on resume — a
+              // visible flinch, introduced by the visibility gate rather than
+              // fixed by it.
+              final double t = _allowed ? _film.value : 0.86;
               return Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
