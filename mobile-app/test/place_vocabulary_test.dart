@@ -206,6 +206,53 @@ void main() {
           const PlaceSelection(city: 'الدرعية', district: 'الطريف'));
     });
 
+    testWidgets('reopens on the حي rung when the selection names one',
+        (WidgetTester tester) async {
+      // الرياض is both a province and a city, so a bare 'الرياض' opens as the
+      // province — but one carrying a حي can only have been chosen at the city
+      // rung, and reopening should land back there rather than making the
+      // reader walk down again with the district forgotten.
+      await pump(
+        tester,
+        Builder(builder: (BuildContext context) {
+          return TextButton(
+            onPressed: () => showPlacePicker(
+              context,
+              selected:
+                  const PlaceSelection(city: 'الرياض', district: 'النرجس'),
+            ),
+            child: const Text('open'),
+          );
+        }),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('اختر الحي'), findsOneWidget);
+      expect(find.text('كل أحياء الرياض'), findsOneWidget);
+    });
+
+    testWidgets('a bare province still opens on the city rung',
+        (WidgetTester tester) async {
+      await pump(
+        tester,
+        Builder(builder: (BuildContext context) {
+          return TextButton(
+            onPressed: () => showPlacePicker(
+              context,
+              selected: const PlaceSelection(city: 'الرياض'),
+              includeAll: true,
+            ),
+            child: const Text('open'),
+          );
+        }),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('اختر المدينة'), findsOneWidget);
+    });
+
     testWidgets('the reset row appears only for a filter',
         (WidgetTester tester) async {
       await pump(

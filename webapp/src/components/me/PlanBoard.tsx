@@ -5,6 +5,9 @@
 
 import { useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
+import { useRouter } from "next/navigation";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { firebaseApp } from "@/lib/firebase/client";
 import { db } from "@/lib/firebase/client";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
@@ -64,6 +67,7 @@ export function PlanBoard({
     contractorName: string;
   } | null;
 }) {
+  const router = useRouter();
   const [plan, setPlan] = useState<ProjectPlan | null>(initial);
   const [total, setTotal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -78,6 +82,61 @@ export function PlanBoard({
       : plan && digits(viewer) === digits(plan.contractorPhone)
         ? "contractor"
         : "observer";
+
+  /// The three server entry points that own `stages`.
+  ///
+  /// A rule cannot look inside a list, so the transition matrix could only ever
+  /// be advisory here — `moveFor` decides which button to draw, and until now
+  /// nothing decided whether the write was allowed to happen. These do, and
+  /// they also end the whole-array rewrite this board used to perform from its
+  /// own stale copy, which silently reverted whatever the other party had
+  /// advanced while the page sat open.
+  const fns = () => getFunctions(firebaseApp, "us-central1");
+  const callSave = httpsCallable<
+    { customerPhone: string; serviceDate: string; stages: unknown[] },
+    { ok: boolean }
+  >(fns(), "savePlanStages");
+  const callMove = httpsCallable<
+    {
+      customerPhone: string;
+      serviceDate: string;
+      stageId: string;
+      next: StageStatus;
+    },
+    { status: StageStatus }
+  >(fns(), "moveProjectStage");
+  const callPhotos = httpsCallable<
+    {
+      customerPhone: string;
+      serviceDate: string;
+      stageId: string;
+      photos: string[];
+    },
+    { ok: boolean }
+  >(fns(), "attachStagePhotos");
+
+  /// Runs one of the three, and says whether it landed. Same contract as the
+  /// old `write` — callers hang their notifications on the boolean, so a
+  /// refused move must never announce itself.
+  async function server(run: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      await run();
+      router.refresh();
+      return true;
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? "";
+      setError(
+        code === "functions/permission-denied"
+          ? "لا تملك صلاحية هذا الإجراء"
+          : "تعذر الحفظ، برجاء المحاولة مرة أخرى",
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
 
   /// Saves the plan, and says whether it landed.
   ///
@@ -142,7 +201,10 @@ export function PlanBoard({
     // a plan created on the site made the contractor an OBSERVER of their own
     // project in the app — no start, no submit, nothing. It is also the address
     // the notification below needs; there is no second read for either.
-    const saved = await write({
+    // Two writes, and the split is the point: the contractor's identity is the
+    // customer's to assert and the rules check it, while `stages` is server-
+    // owned and goes through the callable.
+    const identity = await write({
       contractorPhone: seed?.contractorPhone ?? "",
       contractorName: seed?.contractorName ?? "",
       createdAt: riyadhStamp(),
@@ -164,6 +226,29 @@ export function PlanBoard({
             }))
           : stagesForTrade(seed?.trade ?? "", value > 0 ? value : (seed?.total ?? 0)),
     });
+    if (!identity) return;
+    const saved = await server(() =>
+      callSave({
+        customerPhone,
+        serviceDate,
+        stages: (seed && seed.stages.length > 0
+          ? seed.stages.map((st) => ({
+              id: st.id,
+              title: st.title,
+              amount: st.amount,
+              dueAt: "",
+            }))
+          : stagesForTrade(
+              seed?.trade ?? "",
+              value > 0 ? value : (seed?.total ?? 0),
+            ).map((st) => ({
+              id: st.id,
+              title: st.title,
+              amount: st.amount,
+              dueAt: st.dueAt,
+            }))),
+      }),
+    );
 
     // A plan is a question — «هذه المراحل والدفعات، توافق؟» — and one the
     // contractor cannot answer until they know it exists. `isFirstDraft` is
@@ -183,14 +268,11 @@ export function PlanBoard({
       moveFor(role, stage.status)?.next === next ||
       (canReject(role, stage.status) && next === "inProgress");
     if (!plan || !allowed) return;
-    const saved = await write({
-      ...plan,
-      stages: plan.stages.map((s) =>
-        s.id === stage.id
-          ? { ...s, status: next, updatedAt: riyadhStamp() }
-          : s,
-      ),
-    });
+    // The server re-checks all of this. The matrix above still runs so a stale
+    // button cannot fire, but it is no longer what decides.
+    const saved = await server(() =>
+      callMove({ customerPhone, serviceDate, stageId: stage.id, next }),
+    );
 
     // Every move on this board is news for the other party, and it is the news
     // this product is least able to leave to chance: a stage waiting on an
@@ -233,10 +315,20 @@ export function PlanBoard({
   /// reads, so the honest thing is to say so before writing.
   async function setDue(stage: ProjectStage, dueAt: string) {
     if (!plan || role !== "customer") return;
-    await write({
-      ...plan,
-      stages: plan.stages.map((s) => (s.id === stage.id ? { ...s, dueAt } : s)),
-    });
+    // Through the structural save, which keeps every stage's status, note and
+    // photographs by id and changes only what the customer may change.
+    await server(() =>
+      callSave({
+        customerPhone,
+        serviceDate,
+        stages: plan.stages.map((s) => ({
+          id: s.id,
+          title: s.title,
+          amount: s.amount,
+          dueAt: s.id === stage.id ? dueAt : s.dueAt,
+        })),
+      }),
+    );
   }
 
   /// The contractor attaching evidence to a stage they are submitting.
@@ -246,12 +338,14 @@ export function PlanBoard({
   /// uploaded but never attached is worse than no photograph.
   async function setPhotos(stage: ProjectStage, photos: string[]) {
     if (!plan || role !== "contractor") return;
-    await write({
-      ...plan,
-      stages: plan.stages.map((s) =>
-        s.id === stage.id ? { ...s, photos: photos.slice(0, MAX_STAGE_PHOTOS) } : s,
-      ),
-    });
+    await server(() =>
+      callPhotos({
+        customerPhone,
+        serviceDate,
+        stageId: stage.id,
+        photos: photos.slice(0, MAX_STAGE_PHOTOS),
+      }),
+    );
   }
 
   if (!plan) {

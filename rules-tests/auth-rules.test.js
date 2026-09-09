@@ -362,7 +362,9 @@ test('a counter that does not exist yet cannot be born large', async () => {
 test('a payment plan is the customer\'s and the named contractor\'s, nobody else\'s', async () => {
   const plan = `users/${OWNER}/askedServices/2026-01-01/plan/agreement`;
   const third = env.authenticatedContext('+966500000003').firestore();
-  const body = {contractorPhone: OTHER, contractorName: 'n', stages: []};
+  // No `stages`: they are server-owned now, written only by
+  // `moveProjectStage` and `savePlanStages`.
+  const body = {contractorPhone: OTHER, contractorName: 'n'};
   // A stranger cannot draft one into somebody else's project.
   await assertFails(third.doc(plan).set(body));
 
@@ -376,21 +378,45 @@ test('a payment plan is the customer\'s and the named contractor\'s, nobody else
   await assertFails(asOther().doc(plan).set({
     contractorPhone: OTHER,
     contractorName: 'دخيل',
-    stages: [{id: 's1', title: 'دفعة أولى', amount: 500000}],
   }));
   await assertFails(third.doc(plan).set({
-    contractorPhone: '+966500000003', contractorName: 'دخيل', stages: [],
+    contractorPhone: '+966500000003', contractorName: 'دخيل',
   }));
-  // The customer drafts it; the named contractor may edit it.
+  // The customer drafts it; the named contractor may still touch the document.
   await assertSucceeds(asOwner().doc(plan).set(body));
-  await assertSucceeds(asOther().doc(plan).set({stages: [{id: 's1'}]}, {merge: true}));
+  await assertSucceeds(
+    asOther().doc(plan).set({contractorName: 'n'}, {merge: true}));
+
+  // STAGES ARE SERVER-OWNED. A rule cannot see inside a list, so this is the
+  // only place the two-sided record can be defended: neither party may write
+  // the array, in either direction, and that is what stops a contractor
+  // marking their own work paid and a customer marching the whole schedule
+  // through on their own.
+  await assertFails(asOwner().doc(plan).set(
+    {stages: [{id: 's1', title: 'دفعة', amount: 1, status: 'paid'}]},
+    {merge: true}));
+  await assertFails(asOther().doc(plan).set(
+    {stages: [{id: 's1', title: 'دفعة', amount: 1, status: 'approved'}]},
+    {merge: true}));
+  // Not on create either, which is where a plan could otherwise be born with
+  // every stage already `paid`.
+  const fresh = `users/${OWNER}/askedServices/2026-02-02/plan/agreement`;
+  await assertFails(asOwner().doc(fresh).set({
+    contractorPhone: OTHER,
+    contractorName: 'n',
+    stages: [{id: 's1', title: 'دفعة', amount: 1, status: 'paid'}],
+  }));
+  await assertSucceeds(asOwner().doc(fresh).set({
+    contractorPhone: OTHER, contractorName: 'n',
+  }));
+
   // Neither a stranger nor the contractor can hand the plan to a third party.
   await assertFails(third.doc(plan).set({...body, contractorPhone: '+966500000003'}));
   await assertFails(third.doc(plan).delete());
   // The contractor named on the STORED plan is who counts, not the one on the
   // incoming write.
   await assertFails(third.doc(plan).set(
-    {contractorPhone: '+966500000003', stages: []}, {merge: true}));
+    {contractorPhone: '+966500000003'}, {merge: true}));
 
   // READING it is the same pair. It used to be `allow read: if true`, so every
   // staged payment agreement — amounts, notes, the contractor's name — was

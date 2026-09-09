@@ -1381,11 +1381,27 @@ service cloud.firestore {
           // creates an agreement in either front end — `ProjectPlanCubit`
           // refuses `savePlan` unless the viewer is the customer, and the
           // site's `PlanBoard` only renders its composer for them.
+          // `stages` is SERVER-OWNED, and that is the whole two-sided record.
+          //
+          // A rule cannot look inside a list, so these two could only ever ask
+          // "is it a list, and is it short enough" — never which stage moved,
+          // from what to what, or whether the party moving it was entitled to.
+          // The matrix that answers those lives in `plan_widgets.dart` and
+          // `projectPlan.ts`, and both run on the devices of the two people
+          // with a reason to cheat: a contractor could mark their own work
+          // approved and paid, and a customer could walk the whole schedule to
+          // `paid` without the contractor ever touching it.
+          //
+          // `moveProjectStage` and `savePlanStages` in `functions/index.js`
+          // are the only writers now. Absent on create, unchanged on update —
+          // which also ends the whole-array rewrite both clients were doing
+          // from a stale local copy, where your next tap silently reverted the
+          // stage the other party had just advanced, and the note and evidence
+          // photographs attached to it.
           allow create: if sizeOk()
                         && planId == 'agreement'
                         && isOwner(phone)
-                        && request.resource.data.stages is list
-                        && request.resource.data.stages.size() <= 30
+                        && !('stages' in request.resource.data)
                         && isString('contractorPhone', 20)
                         && isString('contractorName', 120);
 
@@ -1393,8 +1409,7 @@ service cloud.firestore {
                         && planId == 'agreement'
                         && (isOwner(phone)
                             || isOwner(resource.data.contractorPhone))
-                        && request.resource.data.stages is list
-                        && request.resource.data.stages.size() <= 30
+                        && serverOwnedOnUpdate('stages')
                         && isString('contractorPhone', 20)
                         && isString('contractorName', 120);
 

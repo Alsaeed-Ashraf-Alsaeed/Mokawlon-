@@ -427,6 +427,41 @@ export function placeFilterTag(
   return canonicalCity(city);
 }
 
+/**
+ * Whether `city` is standing at the CITY rung, or at the REGION rung above it.
+ *
+ * The two are the same string. الرياض names the province and its capital, and
+ * the vocabulary has one entry for the pair because that is what the stored
+ * documents hold. So a cascade cannot tell them apart from the value alone, and
+ * a control that guesses gets it wrong in a way that looks like it is ignoring
+ * you: pick المنطقة الرياض, then pick «الرياض (المدينة)» beneath it, and if the
+ * guess is "region" the select snaps back to «كل مدن المنطقة» and the حي rung
+ * never opens. That is what this decides, and it was wrong for the eight
+ * regions that have districts — including the three biggest cities in the
+ * country.
+ *
+ * Three answers, in order:
+ *
+ *  * a **form** has no "whole province" option — it asks where the thing IS —
+ *    so any value is the city;
+ *  * an ordinary city can only ever mean itself;
+ *  * a seat means the city only on evidence: a حي chosen under it (which a
+ *    province cannot have), or the reader having just picked it at that rung.
+ *    With neither, a filter reads it as the province, which is the wider and
+ *    therefore safer default.
+ */
+export function atCityRung(
+  city: string | null | undefined,
+  district: string | null | undefined,
+  { filtering, seatChosen = false }: { filtering: boolean; seatChosen?: boolean },
+): boolean {
+  const value = (city ?? "").trim();
+  if (!value) return false;
+  if (!filtering) return true;
+  if (!isRegion(value)) return true;
+  return Boolean((district ?? "").trim()) || seatChosen;
+}
+
 /* ---------------------------------------------------------------------------
  * Where a place is
  * ------------------------------------------------------------------------- */

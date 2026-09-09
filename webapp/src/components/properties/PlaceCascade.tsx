@@ -3,13 +3,14 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import {
+  atCityRung,
   citiesOf,
+  isRegion,
   districtsOf,
   hasDistricts,
   isDistrictOf,
-  isRegion,
   REGIONS,
   regionOf,
 } from "@/lib/cities";
@@ -51,11 +52,24 @@ import {
  *
  * ## No JavaScript
  *
- * The three selects carry real `name`s when `names` is passed, so the hero's
- * `<form method="get">` still submits a city and a district with scripting
- * off. Only the *narrowing* needs JS, and without it every option is still
- * reachable — the city select just lists nothing until a region is chosen,
- * which is the honest degradation.
+ * The city and حي selects carry real `name`s when `names` is passed, so the
+ * hero's `<form method="get">` still submits with scripting off. The المنطقة
+ * select deliberately carries none — it is a control over the other two, not a
+ * value the board reads.
+ *
+ * That is exactly why the city rung offers **every** city, grouped by region in
+ * `<optgroup>`s, until a region is chosen. Without JS the region select never
+ * fires, so a city list that filled in only after it did would leave a reader
+ * with no JavaScript unable to search by city at all — and this file's own
+ * `PropertySearch` commits in writing to submitting correctly without it.
+ * Grouped-and-complete degrades cleanly and is better than the flat list of 139
+ * either way; picking a region collapses it to that region's cities, which is
+ * the cascade doing its job rather than a precondition for it working.
+ *
+ * The حي rung is the one thing JS is genuinely required for: 612 districts
+ * cannot all be offered at once, so without scripting it stays empty. A حي is
+ * optional everywhere it appears, so that costs a no-JS reader precision rather
+ * than the ability to search.
  */
 export interface PlaceValue {
   /** An `AllCities.cities` entry — a region or a city. `""` for none. */
@@ -103,17 +117,27 @@ export function PlaceCascade({
   // piece of state that has to agree with the other two is a third piece of
   // state that can disagree with them.
   const region = regionOf(value.city);
-  // A city picked at the city rung, as opposed to a region standing in for
-  // "the whole province". They are the same string, so the distinction is
-  // which rung the user stopped at — and in `form` mode there is no such
-  // thing as stopping at the region, so the seat always shows as the city.
-  const cityPicked = value.city && (!filtering || !isRegion(value.city));
+  // Whether the seat was picked as a CITY rather than as its whole province.
+  //
+  // The two are the same string, so nothing in `value` can say which was meant
+  // — see `atCityRung`. A district under it is evidence; so is the reader
+  // having just chosen it at the city rung, which is what this remembers. It is
+  // deliberately local and not in the URL: it changes nothing about the query
+  // (both readings send the same `city`), only which rung the control believes
+  // it is on, and a URL parameter that alters no result has no business being
+  // shareable.
+  const [seatChosen, setSeatChosen] = useState(false);
+  const cityPicked = atCityRung(value.city, value.district, {
+    filtering,
+    seatChosen,
+  });
 
   const cityOptions = region ? citiesOf(region) : [];
   const districtOptions =
     districts && cityPicked ? districtsOf(value.city) : [];
 
   function pickRegion(next: string) {
+    setSeatChosen(false);
     // Everything below resets. Keeping a district from الرياض under a newly
     // chosen جازان is how a filter comes to describe a place that does not
     // exist, and it is invisible — the two selects below simply stop matching
@@ -122,6 +146,10 @@ export function PlaceCascade({
   }
 
   function pickCity(next: string) {
+    // "" is «كل مدن المنطقة», which means the province. Anything else came off
+    // the CITY rung, so a seat named there was named as a city — including
+    // when it was picked out of the grouped list before any region was chosen.
+    setSeatChosen(Boolean(next) && isRegion(next));
     onChange({
       city: next || region,
       district: isDistrictOf(next, value.district) ? value.district : "",
@@ -165,24 +193,50 @@ export function PlaceCascade({
             name={names?.city}
             className={sel}
             value={cityPicked ? value.city : ""}
-            disabled={disabled || !region}
+            disabled={disabled}
             onChange={(e) => pickCity(e.target.value)}
           >
             <option value="">
               {!region
-                ? "اختر المنطقة أولاً"
+                ? filtering
+                  ? "كل المدن"
+                  : "اختر المدينة"
                 : filtering
                   ? "كل مدن المنطقة"
                   : "اختر المدينة"}
             </option>
-            {cityOptions.map((c) => (
-              <option key={c} value={c}>
-                {/* The seat carries its own label. Two identical strings a row
-                    apart — the province and its capital — is the one place
-                    this control can be read as broken when it is not. */}
-                {c === region ? `${c} (المدينة)` : c}
-              </option>
-            ))}
+            {region ? (
+              cityOptions.map((c) => (
+                <option key={c} value={c}>
+                  {/* The seat carries its own label. Two identical strings a
+                      row apart — the province and its capital — is the one
+                      place this control can be read as broken when it is not. */}
+                  {c === region ? `${c} (المدينة)` : c}
+                </option>
+              ))
+            ) : (
+              /* No region chosen yet, so every city is offered — grouped under
+                 its region rather than flat.
+
+                 This is what keeps the hero's `<form method="get">` working
+                 with scripting off, which that file commits to in writing: the
+                 المنطقة select carries no `name` and never submits, so if this
+                 one were empty until JS narrowed it, a reader without
+                 JavaScript could not search by city at all. Grouped is also
+                 simply better than the flat list of 139 this replaced — and the
+                 moment a region is picked it collapses to that region's cities,
+                 which is the cascade doing its job. */
+              Object.entries(REGIONS).map(([r, cities]) => (
+                <optgroup key={r} label={r}>
+                  <option value={r}>{`${r} (المدينة)`}</option>
+                  {cities.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            )}
           </select>
         </label>
 

@@ -4,6 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../models/project_plan_model.dart';
+import '../functions_api.dart';
 
 /// Data access for the staged payment schedule that hangs off one project.
 ///
@@ -33,9 +34,15 @@ import '../../models/project_plan_model.dart';
 /// earlier. On a record of who owes whom money, a lost update is not an
 /// acceptable trade for one read.
 class ProjectPlanFirestore {
-  ProjectPlanFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
+  ProjectPlanFirestore({FirebaseFirestore? firestore, FunctionsApi? functions})
+      : _injectedDb = firestore,
+        _functions = functions ?? FunctionsApi();
 
   final FirebaseFirestore? _injectedDb;
+
+  /// The three callables that own `stages`. Injectable for the same reason the
+  /// Firestore handle is: a test must be able to stand in for the server.
+  final FunctionsApi _functions;
 
   /// Bound lazily, never in the initializer list.
   ///
@@ -114,10 +121,31 @@ class ProjectPlanFirestore {
       data['acceptedByContractor'] = false;
       data['acceptedAt'] = '';
     }
+    // `stages` is server-owned and goes through `savePlanStages` below; the
+    // rules refuse it from here. Everything else on the document — the
+    // contractor's identity, the acceptance flags — stays the customer's to
+    // write, and the rules still check it.
+    data.remove('stages');
 
     // `merge: true` so a field a newer build adds is not wiped by an older one.
     await _planRef(customerPhone: customerPhone, serviceDate: serviceDate)
         .set(data, SetOptions(merge: true));
+
+    // Only what the customer may assert. Each stage's status, note and
+    // photographs are matched by id and kept server-side, so a plan edit
+    // cannot carry a status change with it.
+    await _functions.savePlanStages(
+      customerPhone: customerPhone,
+      serviceDate: serviceDate,
+      stages: plan.stages
+          .map((ProjectStage s) => <String, dynamic>{
+                'id': s.id,
+                'title': s.title,
+                'amount': s.amount,
+                'dueAt': s.dueAt,
+              })
+          .toList(),
+    );
   }
 
   /// Records the contractor's agreement to the plan as it currently stands.
@@ -202,64 +230,29 @@ class ProjectPlanFirestore {
     String note = '',
     List<String> photos = const <String>[],
   }) async {
-    final DocumentReference<Map<String, dynamic>> ref =
-        _planRef(customerPhone: customerPhone, serviceDate: serviceDate);
-    final String now = DateTime.now().toString();
-
-    await dB.runTransaction((Transaction transaction) async {
-      final DocumentSnapshot<Map<String, dynamic>> snapshot =
-          await transaction.get(ref);
-      final Map<String, dynamic>? data = snapshot.data();
-      if (data == null) {
-        throw StateError('لم تعد خطة المشروع موجودة');
-      }
-
-      final ProjectPlan plan = ProjectPlan.fromJson(data);
-
-      ProjectStage? target;
-      for (final ProjectStage stage in plan.stages) {
-        if (stage.id == stageId) {
-          target = stage;
-          break;
-        }
-      }
-      if (target == null) {
-        throw StateError('لم تعد هذه المرحلة موجودة في الخطة');
-      }
-
-      if (!target.canAdvance(next)) {
-        throw StateError('تم تحديث هذه المرحلة بالفعل، حدّث الصفحة');
-      }
-
-      target.status = next;
-      target.updatedAt = now;
-      // Written inside the transaction, against the server's copy, so the note
-      // can never be attached to a move that did not commit. An empty note
-      // clears whatever the previous move left, rather than leaving last
-      // month's sentence sitting under this month's status.
-      target.note = note;
-
-      // Evidence behaves the OPPOSITE way to the note, and the difference is
-      // load-bearing: photographs are attached when the contractor submits the
-      // stage and are then carried forward unchanged. If they followed the
-      // note's overwrite-on-every-move rule, the customer's approval — the very
-      // next move — would delete the contractor's evidence at the exact moment
-      // it starts to matter, and the paid stage would end up with nothing
-      // behind it at all.
-      if (photos.isNotEmpty) {
-        target.photos = <String>[
-          ...photos.take(ProjectStage.maxStagePhotos),
-        ];
-      }
-
-      transaction.update(ref, <String, dynamic>{
-        'stages':
-            plan.stages.map((ProjectStage s) => s.toJson()).toList(),
-        'updatedAt': now,
-      });
-    });
-
-    return now;
+    // Through the server, which owns `stages`.
+    //
+    // This used to be a client transaction that read the plan, checked
+    // `canAdvance`, and wrote the WHOLE array back. Two things were wrong with
+    // that and neither could be fixed here: `canAdvance` ran on the device of
+    // somebody with a reason to lie — a contractor could approve and pay their
+    // own work — and rewriting the whole array reverted any stage the other
+    // party had moved since this device last read the plan, along with its
+    // note and evidence.
+    //
+    // `moveProjectStage` does the same read-check-write inside a transaction
+    // server-side, against the matrix in `functions/index.js`, and touches only
+    // the stage being moved. `firestore.rules` now refuses `stages` from every
+    // client, so this is not merely the preferred path — it is the only one.
+    await _functions.moveProjectStage(
+      customerPhone: customerPhone,
+      serviceDate: serviceDate,
+      stageId: stageId,
+      next: next.name,
+      note: note,
+      photos: photos,
+    );
+    return DateTime.now().toString();
   }
 
   /// Removes the plan entirely. Used when the customer wants to start over.

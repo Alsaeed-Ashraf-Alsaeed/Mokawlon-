@@ -125,8 +125,23 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   final TextEditingController _search = TextEditingController();
 
   late String _region = AllCities.regionOf(widget.selected.city);
-  late String _city =
-      AllCities.isRegion(widget.selected.city) ? '' : widget.selected.city;
+  /// The city rung's current value, or `''` when the selection names a whole
+  /// province rather than a city.
+  ///
+  /// The seat and its province are the same string — الرياض is both — so this
+  /// cannot be read off the value alone. A حي attached to it is the evidence:
+  /// a province cannot have one, so a selection carrying one was made at the
+  /// city rung. Without that, a bare region opens as a province, which is the
+  /// wider and safer reading for a filter.
+  ///
+  /// Getting this wrong costs a tap rather than data: reopening the picker to
+  /// change the حي of a listing in الرياض used to land on the city stage with
+  /// the district forgotten, instead of on the district stage where it was
+  /// left. The website's `atCityRung` decides the same question the same way.
+  late String _city = AllCities.isRegion(widget.selected.city) &&
+          widget.selected.district.trim().isEmpty
+      ? ''
+      : widget.selected.city;
   late _Stage _stage = _openingStage();
   String _query = '';
 

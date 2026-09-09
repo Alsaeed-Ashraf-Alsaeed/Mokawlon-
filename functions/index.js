@@ -3651,6 +3651,322 @@ exports.deleteAccount = onCall(
 );
 
 // ===========================================================================
+// The payment plan's stages, which only this file may write
+//
+// `stages` is a list, and a security rule cannot look inside one. The rule on
+// `plan/{planId}` could therefore check that the writer was one of the two
+// parties and that the array was at most 30 long, and nothing else — not which
+// stage moved, not from what to what, not whether the party moving it was the
+// party entitled to.
+//
+// So the two-sided record the feature exists to be was honour-system: the
+// matrix lived in `plan_widgets.dart` and `projectPlan.ts`, both of which run
+// on the customer's and the contractor's own devices. A contractor could mark
+// their own work approved and paid; a customer could march the whole schedule
+// to `paid` without the contractor ever touching it. Either one turns a record
+// of two people agreeing into one person asserting.
+//
+// It also fixes a second defect in the same place. Both clients rewrote the
+// WHOLE array from their local copy on every move, so a stage the other party
+// advanced while your page was open was silently reverted by your next tap,
+// along with any note and evidence photo attached to it. Here the array is
+// read and mutated server-side, so only the stage being moved changes.
+//
+// The stages stay an ARRAY on the plan document rather than becoming a
+// subcollection. A subcollection would let the rules enforce this without a
+// function — but a plan holds up to 30 stages, and every open by either party
+// would then cost 30 document reads instead of one, forever, on exactly the
+// mid-range phones and Saudi mobile networks this project optimises for. One
+// callable invocation on a move that happens a handful of times per project is
+// the cheaper correct answer, and it needs no migration of the plans that
+// already exist.
+// ===========================================================================
+
+/// The order a stage moves through. Mirrors `STAGE_ORDER` in `projectPlan.ts`
+/// and `StageStatus` in `project_plan_model.dart` — KEEP THE THREE IN SYNC.
+const STAGE_ORDER = ['pending', 'inProgress', 'submitted', 'approved', 'paid'];
+
+/// The single move a role may make from a state, or null.
+///
+/// The authoritative copy of `moveFor` in `projectPlan.ts` and
+/// `plan_widgets.dart`. Those two still exist and still decide which button to
+/// draw; this one decides whether the write happens, which is the difference
+/// between a disabled button and a rule.
+///
+///   pending    -> inProgress   contractor
+///   inProgress -> submitted    contractor
+///   submitted  -> approved     customer
+///   approved   -> paid         customer
+///   submitted  -> inProgress   customer   (the one backwards move: "not yet")
+function allowedStageMove(role, from, next) {
+  if (role === 'contractor') {
+    if (from === 'pending' && next === 'inProgress') return true;
+    if (from === 'inProgress' && next === 'submitted') return true;
+    return false;
+  }
+  if (role === 'customer') {
+    if (from === 'submitted' && next === 'approved') return true;
+    if (from === 'approved' && next === 'paid') return true;
+    // «ليس بعد» — the customer sending a submitted stage back for more work.
+    if (from === 'submitted' && next === 'inProgress') return true;
+    return false;
+  }
+  return false;
+}
+
+/// Digits only, so `+966500000001` and `0500000001` compare equal. The two
+/// clients disagree about the shape they store, and a role decided by string
+/// equality would have made one of them an observer of their own project.
+const samePhone = (a, b) =>
+  String(a || '').replace(/\D/g, '') === String(b || '').replace(/\D/g, '') &&
+  String(a || '').replace(/\D/g, '') !== '';
+
+/// Moves one stage of one payment plan.
+///
+/// The client says WHICH stage and WHERE to; the server decides whether that
+/// caller may. Returns the stage's new status so the caller can render without
+/// a second read.
+exports.moveProjectStage = onCall(
+  {region: TRIGGER_REGION},
+  async (request) => {
+    const caller = request.auth && request.auth.uid;
+    if (!caller) {
+      throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+    if (APPCHECK_ENFORCE() && !request.app) {
+      throw new HttpsError('failed-precondition', 'unverified_client');
+    }
+
+    const data = request.data || {};
+    const customerPhone = String(data.customerPhone || '');
+    const serviceDate = String(data.serviceDate || '');
+    const stageId = String(data.stageId || '');
+    const next = String(data.next || '');
+    // The contractor's word on what was done, and the photographs behind it.
+    // Optional, and only ever ADDED — never used to blank what is there, which
+    // is how the previous whole-array rewrite lost them.
+    const note = typeof data.note === 'string' ? data.note.slice(0, 500) : null;
+    const photos = Array.isArray(data.photos)
+      ? data.photos.filter((p) => typeof p === 'string').slice(0, 6)
+      : null;
+
+    if (!customerPhone || !serviceDate || !stageId ||
+        !STAGE_ORDER.includes(next)) {
+      throw new HttpsError('invalid-argument', 'bad_request');
+    }
+
+    const ref = db.collection('users').doc(customerPhone)
+      .collection('askedServices').doc(serviceDate)
+      .collection('plan').doc('agreement');
+
+    // A transaction, because two people are looking at this document at once by
+    // design: the customer approving a stage while the contractor submits the
+    // next one is the normal case, not the race.
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new HttpsError('not-found', 'no_plan');
+      const plan = snap.data() || {};
+
+      const role = samePhone(caller, customerPhone)
+        ? 'customer'
+        : samePhone(caller, plan.contractorPhone)
+          ? 'contractor'
+          : 'observer';
+      if (role === 'observer') {
+        throw new HttpsError('permission-denied', 'not_a_party');
+      }
+
+      const stages = Array.isArray(plan.stages) ? plan.stages : [];
+      const index = stages.findIndex(
+        (s) => s && typeof s === 'object' && String(s.id) === stageId);
+      if (index < 0) throw new HttpsError('not-found', 'no_stage');
+
+      const from = STAGE_ORDER.includes(stages[index].status)
+        ? stages[index].status
+        : 'pending';
+      if (!allowedStageMove(role, from, next)) {
+        throw new HttpsError('permission-denied', 'move_not_allowed');
+      }
+
+      const stamp = riyadhStamp();
+      // One stage, rebuilt from what is stored rather than from anything the
+      // caller sent — so a client cannot smuggle a changed title or amount in
+      // alongside a status move.
+      const moved = {
+        ...stages[index],
+        status: next,
+        updatedAt: stamp,
+      };
+      if (note !== null) moved.note = note;
+      if (photos !== null && photos.length > 0) moved.photos = photos;
+
+      const nextStages = stages.slice();
+      nextStages[index] = moved;
+      tx.set(ref, {stages: nextStages, updatedAt: stamp}, {merge: true});
+      return {status: next, stageTitle: String(stages[index].title || '')};
+    });
+
+    console.log('moveProjectStage', {customerPhone, serviceDate, stageId,
+      to: result.status});
+    return result;
+  },
+);
+
+/// Creates the plan, or saves the customer's edit of its structure.
+///
+/// The other half of making `stages` server-owned. Enforcing who may MOVE a
+/// stage is worth nothing on its own while either party can still rewrite the
+/// array wholesale — a customer "editing" a plan could set every status to
+/// `paid` in the same write, and the move rules above would never see it.
+///
+/// So the client sends the shape it wants — titles, amounts, dates, order —
+/// and the server keeps the parts that are not the customer's to assert:
+/// each existing stage's status, when it moved, the contractor's note and the
+/// photographs behind it, matched by stage id. A stage the client did not send
+/// is dropped, which is how a milestone gets deleted; a stage it sends with an
+/// unknown id is new, and new means `pending`.
+///
+/// Ids are made server-side and made unique. Both clients derived them from a
+/// list position (`p1`, `p2`, …), so deleting a middle milestone and adding
+/// one produced two stages sharing an id — and every lookup by id, including
+/// the move above, then found the wrong one.
+exports.savePlanStages = onCall(
+  {region: TRIGGER_REGION},
+  async (request) => {
+    const caller = request.auth && request.auth.uid;
+    if (!caller) {
+      throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+    if (APPCHECK_ENFORCE() && !request.app) {
+      throw new HttpsError('failed-precondition', 'unverified_client');
+    }
+
+    const data = request.data || {};
+    const customerPhone = String(data.customerPhone || '');
+    const serviceDate = String(data.serviceDate || '');
+    const incoming = Array.isArray(data.stages) ? data.stages : null;
+    if (!customerPhone || !serviceDate || !incoming) {
+      throw new HttpsError('invalid-argument', 'bad_request');
+    }
+    // The plan belongs to the customer's subtree, and drafting it is theirs.
+    if (!samePhone(caller, customerPhone)) {
+      throw new HttpsError('permission-denied', 'not_the_customer');
+    }
+    if (incoming.length > 30) {
+      throw new HttpsError('invalid-argument', 'too_many_stages');
+    }
+
+    const ref = db.collection('users').doc(customerPhone)
+      .collection('askedServices').doc(serviceDate)
+      .collection('plan').doc('agreement');
+
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const plan = snap.exists ? (snap.data() || {}) : {};
+      const stored = Array.isArray(plan.stages) ? plan.stages : [];
+      const byId = new Map();
+      for (const s of stored) {
+        if (s && typeof s === 'object' && s.id) byId.set(String(s.id), s);
+      }
+
+      const stamp = riyadhStamp();
+      const used = new Set();
+      const nextStages = incoming.map((raw, i) => {
+        const s = (raw && typeof raw === 'object') ? raw : {};
+        // A blank, duplicate or unknown id is a NEW stage. `s{n}` is derived
+        // from the position only as a starting point and then made unique, so
+        // reordering can never collide two stages onto one identity.
+        let id = String(s.id || '');
+        if (!id || used.has(id)) id = `s${i + 1}`;
+        while (used.has(id)) id = `${id}x`;
+        used.add(id);
+
+        const prior = byId.get(id);
+        return {
+          id,
+          title: String(s.title || '').slice(0, 120),
+          amount: Number(s.amount) > 0 ? Number(s.amount) : 0,
+          dueAt: String(s.dueAt || ''),
+          // Everything below is the record, not the draft: it survives an edit
+          // untouched, and a brand-new stage starts at the beginning.
+          status: prior && STAGE_ORDER.includes(prior.status)
+            ? prior.status
+            : 'pending',
+          updatedAt: prior ? String(prior.updatedAt || '') : '',
+          note: prior ? String(prior.note || '') : '',
+          photos: prior && Array.isArray(prior.photos) ? prior.photos : [],
+        };
+      });
+
+      tx.set(ref, {
+        stages: nextStages,
+        updatedAt: stamp,
+        ...(snap.exists ? {} : {createdAt: stamp}),
+      }, {merge: true});
+    });
+
+    console.log('savePlanStages', {customerPhone, serviceDate,
+      count: incoming.length});
+    return {ok: true};
+  },
+);
+
+/// The contractor attaching evidence to a stage.
+///
+/// Its own entry point rather than a field on the move above, because the
+/// upload finishes before the submit button is pressed: a photograph that
+/// uploaded and never attached is worse than no photograph, so it is written
+/// when it arrives. Contractor only — evidence is the contractor's claim, and
+/// a customer who could write it could manufacture proof of work they then
+/// approved.
+exports.attachStagePhotos = onCall(
+  {region: TRIGGER_REGION},
+  async (request) => {
+    const caller = request.auth && request.auth.uid;
+    if (!caller) {
+      throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+    if (APPCHECK_ENFORCE() && !request.app) {
+      throw new HttpsError('failed-precondition', 'unverified_client');
+    }
+
+    const data = request.data || {};
+    const customerPhone = String(data.customerPhone || '');
+    const serviceDate = String(data.serviceDate || '');
+    const stageId = String(data.stageId || '');
+    const photos = Array.isArray(data.photos)
+      ? data.photos.filter((p) => typeof p === 'string').slice(0, 6)
+      : [];
+    if (!customerPhone || !serviceDate || !stageId) {
+      throw new HttpsError('invalid-argument', 'bad_request');
+    }
+
+    const ref = db.collection('users').doc(customerPhone)
+      .collection('askedServices').doc(serviceDate)
+      .collection('plan').doc('agreement');
+
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new HttpsError('not-found', 'no_plan');
+      const plan = snap.data() || {};
+      if (!samePhone(caller, plan.contractorPhone)) {
+        throw new HttpsError('permission-denied', 'not_the_contractor');
+      }
+      const stages = Array.isArray(plan.stages) ? plan.stages : [];
+      const index = stages.findIndex(
+        (s) => s && typeof s === 'object' && String(s.id) === stageId);
+      if (index < 0) throw new HttpsError('not-found', 'no_stage');
+
+      const nextStages = stages.slice();
+      nextStages[index] = {...stages[index], photos};
+      tx.set(ref, {stages: nextStages, updatedAt: riyadhStamp()}, {merge: true});
+    });
+
+    return {ok: true};
+  },
+);
+
+// ===========================================================================
 // Complaints
 //
 // The register REGA refused this platform's FAL licence for not having. The

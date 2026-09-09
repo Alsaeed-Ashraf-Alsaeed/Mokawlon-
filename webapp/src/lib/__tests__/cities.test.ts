@@ -6,6 +6,7 @@ import {
   ALL_CITIES_SENTINEL,
   PLACES,
   REGIONS,
+  atCityRung,
   cityMatches,
   citiesOf,
   districtTag,
@@ -315,5 +316,48 @@ describe("where a place is", () => {
     const district = placeCentreFor("الرياض", "النرجس")!;
     expect(district[0]).toBe(city[0]);
     expect(district[2]).toBeGreaterThan(city[2]);
+  });
+});
+
+describe("which rung a place is standing at", () => {
+  // The regression this pins: in a FILTER, picking «الرياض (المدينة)» beneath
+  // المنطقة الرياض used to be read as the province, so the select snapped back
+  // to «كل مدن المنطقة» and the حي rung never opened. That made the district
+  // filter unreachable for the eight regions that have districts — الرياض,
+  // مكـة المكرمة and المدينة المنورة among them, which is most of the market.
+  const filter = { filtering: true };
+  const form = { filtering: false };
+
+  it("reads an ordinary city as the city, always", () => {
+    expect(atCityRung("الدرعية", "", filter)).toBe(true);
+    expect(atCityRung("جدة", "", form)).toBe(true);
+  });
+
+  it("reads a bare seat as its province when filtering", () => {
+    // The wider reading, which is the safe default for a search.
+    expect(atCityRung("الرياض", "", filter)).toBe(false);
+    expect(atCityRung("مكـة المكرمة", "", filter)).toBe(false);
+  });
+
+  it("reads a seat as the city once a حي is under it", () => {
+    // A province cannot have a district, so this is unambiguous evidence —
+    // and it is what makes a shared `?city=الرياض&district=النرجس` URL open
+    // on the right rung.
+    expect(atCityRung("الرياض", "النرجس", filter)).toBe(true);
+  });
+
+  it("reads a seat as the city when it was picked at that rung", () => {
+    expect(atCityRung("الرياض", "", { filtering: true, seatChosen: true }))
+      .toBe(true);
+  });
+
+  it("has no province reading at all in a form", () => {
+    // A form asks where the thing IS; «the whole province» is not an answer.
+    expect(atCityRung("الرياض", "", form)).toBe(true);
+  });
+
+  it("is nothing when no place is chosen", () => {
+    expect(atCityRung("", "", filter)).toBe(false);
+    expect(atCityRung(null, null, form)).toBe(false);
   });
 });
