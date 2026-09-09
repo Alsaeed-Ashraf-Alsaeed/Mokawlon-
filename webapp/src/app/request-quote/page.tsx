@@ -2,16 +2,23 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
+import { currentPhone } from "@/lib/auth/server";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
 
 /*
  * There is nothing to revalidate here, which is why there is no `revalidate`
- * export: the page reads the query string and renders a client form, and touches
- * Firestore not at all. The export that used to sit here was doubly inert — a
- * `searchParams` read makes the route dynamic regardless — and it implied a
- * caching story for a page that has no data to cache.
+ * export: the page reads the query string and the session cookie, renders a
+ * client form, and touches Firestore not at all. The export that used to sit
+ * here was doubly inert — a `searchParams` read makes the route dynamic
+ * regardless — and it implied a caching story for a page that has no data to
+ * cache.
+ *
+ * `currentPhone()` is a cookie decode, not a document read, so a visitor who
+ * opens this page and leaves still costs nothing. Who they are decides how long
+ * the form is; WHAT is on their account is read by the form itself, once, and
+ * only if they get as far as publishing.
  */
 
 type Search = Promise<{
@@ -43,6 +50,7 @@ export default async function RequestQuotePage({
   searchParams: Search;
 }) {
   const { service, city, min, max } = await searchParams;
+  const sessionPhone = await currentPhone();
 
   return (
     <main>
@@ -63,7 +71,8 @@ export default async function RequestQuotePage({
             <h1 className="text-balance text-h1 font-extrabold">اطلب عروض أسعار</h1>
             <p className="mt-4 max-w-xl text-lede text-pretty text-ink-muted">
               اشرح مشروعك مرة واحدة، ونوصله إلى مقاولين في مدينتك يعملون في نفس
-              التخصص. أربع خطوات، ودون أي رسوم.
+              التخصص. {sessionPhone ? "ثلاث خطوات" : "أربع خطوات"}، ودون أي
+              رسوم.
             </p>
 
             <div className="mt-9">
@@ -72,6 +81,7 @@ export default async function RequestQuotePage({
                 initialCity={city}
                 budgetMin={budgetParam(min)}
                 budgetMax={budgetParam(max)}
+                sessionPhone={sessionPhone}
               />
             </div>
           </div>

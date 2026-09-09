@@ -38,9 +38,33 @@
  * `firestore.rules`. Asking for it first would put a sign-up wall in front of a
  * form nobody has invested in yet; asking for it last means the code arrives on
  * WhatsApp — which is where the contractors' replies will arrive too.
+ *
+ * ## …but only once, and only for somebody the session does not already know
+ *
+ * `sessionPhone` is `currentPhone()` from the page — a cookie decode, so it
+ * costs nothing to pass. When it is set, the phone and code steps are not
+ * merely skipped: they are never rendered, the progress rail is three dots
+ * instead of four, and the details step publishes. A customer posting a second
+ * project used to retype a number the server already knew and burn a paid
+ * WhatsApp message to prove it, and a third one inside the hour was refused by
+ * `requestOtp`'s own cooldown — an account in good standing, rate-limited out
+ * of the product by the flow meant for strangers.
+ *
+ * The cookie alone is not enough to WRITE, though, and the difference is not
+ * academic. Firestore's client SDK carries its own session in IndexedDB, and
+ * the two can diverge: Safari evicts script-writable storage after seven days
+ * of inactivity while the httpOnly session cookie lives on, so the server can
+ * be certain who this is at exactly the moment the browser cannot prove it.
+ * Publishing then dies on `isOwner(phone)` with nothing to show the customer.
+ * So the cookie decides what to RENDER and `onAuthStateChanged` decides what is
+ * TRUE: if Firebase resolves to no user, or to a different one, the form falls
+ * back to the phone step and asks for a code like any stranger. Wrong-but-safe
+ * is a form one step longer than it needed to be; wrong-but-unsafe is a
+ * permission error on the last click of a project somebody spent five minutes
+ * describing.
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BusyLabel } from "@/components/Busy";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import {
@@ -53,7 +77,8 @@ import {
   query,
   setDoc,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
+import { auth, db } from "@/lib/firebase/client";
+import { onAuthStateChanged } from "firebase/auth";
 import { requestOtp, verifyOtp } from "@/lib/auth/otp";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
 import { signIn } from "@/lib/auth/session";
@@ -78,8 +103,12 @@ const PREFERRED_COUNTRIES: Country[] = PREFERRED_ISO.map((iso) =>
 type Step = "trade" | "city" | "details" | "phone" | "code" | "name" | "done";
 
 /** The screens that carry a progress dot. `code` shares the phone step's dot —
- *  it is the same question, still being answered — and `done` is past the end. */
+ *  it is the same question, still being answered — and `done` is past the end.
+ *
+ *  A signed-in customer never reaches either, so their rail is one dot shorter.
+ *  Showing them four and stopping at three reads as an abandoned form. */
 const DOTS: Step[] = ["trade", "city", "details", "phone"];
+const DOTS_SIGNED_IN: Step[] = ["trade", "city", "details"];
 
 /** Collapses whitespace so a retyped duplicate compares equal to the original.
  *  Narrower than the app's `normalizeArabic` fold, which is not ported: this
@@ -91,6 +120,7 @@ export function QuoteRequestForm({
   initialCity,
   budgetMin = 0,
   budgetMax = 0,
+  sessionPhone = null,
 }: {
   initialService?: string;
   initialCity?: string;
@@ -98,6 +128,9 @@ export function QuoteRequestForm({
    *  page comes from. Zero means unstated, and stays unstated. */
   budgetMin?: number;
   budgetMax?: number;
+  /** `currentPhone()` from the page: the number on the session cookie, or null
+   *  for a visitor the server does not recognise. */
+  sessionPhone?: string | null;
 }) {
   const [step, setStep] = useState<Step>("trade");
   /** The document id just written, so the done screen can offer to enrich it. */
@@ -131,8 +164,35 @@ export function QuoteRequestForm({
   };
   /** Once signed in, the name the account already carries — so a duplicate
    *  sending the visitor back to the details step republishes without a
-   *  second WhatsApp code. */
+   *  second WhatsApp code. Null means "not established on this pass", which is
+   *  what sends a stranger to the phone step. */
   const [authedName, setAuthedName] = useState<string | null>(null);
+
+  /**
+   * The number this browser can actually WRITE as, which is not always the one
+   * the cookie names — see the note at the top of the file.
+   *
+   * Seeded from the cookie so the common case renders the short form on the
+   * first paint, with no flash of a phone step that will never be shown, then
+   * corrected by Firebase within milliseconds of mount. `onAuthStateChanged`
+   * fires with null when there is no client session, and that null is the whole
+   * point of the subscription: it demotes the form back to the full flow long
+   * before anyone has finished choosing a trade.
+   */
+  const [authPhone, setAuthPhone] = useState<string | null>(sessionPhone);
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (user) => {
+        // A uid that disagrees with the cookie is a half-swapped session, not a
+        // login. Treat it as nobody rather than guessing which one is current.
+        const ok =
+          user !== null &&
+          sessionPhone !== null &&
+          keepDigits(user.uid) === keepDigits(sessionPhone);
+        setAuthPhone(ok ? sessionPhone : null);
+      }),
+    [sessionPhone],
+  );
 
   const [country, setCountry] = useState<Country>(SAUDI);
   const [subscriber, setSubscriber] = useState("");
@@ -144,7 +204,9 @@ export function QuoteRequestForm({
   /** Set once the account is known, so publishing does not read it twice. */
   const [accountExists, setAccountExists] = useState(false);
 
-  const phone = composePhone(country, subscriber);
+  /** A signed-in customer never types a number, so there is nothing to compose:
+   *  the session's own number is the one the request is filed under. */
+  const phone = authPhone ?? composePhone(country, subscriber);
 
   const toggleTrade = (label: string) => {
     setError(null);
@@ -189,13 +251,29 @@ export function QuoteRequestForm({
     // to edit, not to a second code. `authedName` is the name on file, or ""
     // for an account still waiting on the name step.
     if (authedName !== null) {
-      if (!authedName) {
-        setStep("name");
-        return;
-      }
+      await finish(authedName, accountExists);
+      return;
+    }
+
+    // Signed in when the page loaded, and Firebase agrees. The account is read
+    // here rather than on the server for the reason the page's own note gives:
+    // this is the first moment the read is certainly needed, so a signed-in
+    // visitor who opens the form and leaves is not billed for it. It is also
+    // the same single read `confirmCode` does on the other path — no branch
+    // costs a document the other does not.
+    if (authPhone) {
       setBusy(true);
       try {
-        await publish(authedName, accountExists);
+        const snap = await getDoc(doc(db, "users", authPhone));
+        const existingName =
+          snap.exists() ? String(snap.data()?.name ?? "").trim() : "";
+        setAccountExists(snap.exists());
+        setAuthedName(existingName);
+        if (!existingName) {
+          setStep("name");
+          return;
+        }
+        await publish(existingName, snap.exists());
       } catch {
         setError("تعذر نشر الطلب، برجاء المحاولة مرة أخرى");
       } finally {
@@ -203,7 +281,26 @@ export function QuoteRequestForm({
       }
       return;
     }
+
     setStep("phone");
+  };
+
+  /** Publish under a name already established, or collect the name first.
+   *  Shared by the duplicate-retry path and the name step so the two cannot
+   *  drift apart on error handling. */
+  const finish = async (customerName: string, hasAccount: boolean) => {
+    if (!customerName) {
+      setStep("name");
+      return;
+    }
+    setBusy(true);
+    try {
+      await publish(customerName, hasAccount);
+    } catch {
+      setError("تعذر نشر الطلب، برجاء المحاولة مرة أخرى");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const sendCode = async () => {
@@ -272,15 +369,8 @@ export function QuoteRequestForm({
     const invalid = validateName(name);
     if (invalid) return setError(invalid);
 
-    setBusy(true);
     setError(null);
-    try {
-      await publish(name.trim(), accountExists);
-    } catch {
-      setError("تعذر نشر الطلب، برجاء المحاولة مرة أخرى");
-    } finally {
-      setBusy(false);
-    }
+    await finish(name.trim(), accountExists);
   };
 
   /* ---------------------------------------------------------------- publish */
@@ -428,15 +518,21 @@ export function QuoteRequestForm({
     );
   }
 
-  const dotIndex = DOTS.indexOf(step === "code" || step === "name" ? "phone" : step);
+  const dots = authPhone ? DOTS_SIGNED_IN : DOTS;
+  // `name` is the last question either way, so it sits on the rail's last dot:
+  // the phone step for a stranger, the details step for somebody signed in who
+  // has no name on file yet.
+  const dotIndex = dots.indexOf(
+    step === "code" || step === "name" ? dots[dots.length - 1] : step,
+  );
 
   return (
     <div>
       <ol
         className="mb-6 flex justify-center gap-2"
-        aria-label={`خطوة ${dotIndex + 1} من ${DOTS.length}`}
+        aria-label={`خطوة ${dotIndex + 1} من ${dots.length}`}
       >
-        {DOTS.map((s, i) => (
+        {dots.map((s, i) => (
           <li
             key={s}
             aria-current={i === dotIndex ? "step" : undefined}
@@ -555,7 +651,8 @@ export function QuoteRequestForm({
             <Actions
               onBack={() => setStep("city")}
               onNext={goPhone}
-              label="التالي"
+              label={authPhone ? "انشر الطلب" : "التالي"}
+              busy={busy}
             />
           </Screen>
         )}
