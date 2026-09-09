@@ -46,6 +46,8 @@ import 'package:real_state/data/models/profile_completeness.dart';
 import 'package:real_state/ui/widgets/profile/completeness_card.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
 import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart';
+import 'package:real_state/data/nafath/nafath_gate.dart';
+import 'package:real_state/ui/widgets/nafath/nafath_notice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// "حسابي" - the real profile screen.
@@ -170,6 +172,11 @@ class _ProfilePageState extends State<ProfilePage> {
                     // fields do anything for them.
                     // Above the completeness card: a badge is worth more to a
                     // contractor than any single profile field.
+                    // النفاذ الوطني الموحد, above our own badge because it is
+                    // the state's rather than ours: المادة الثامنة/٢ asks for
+                    // it by name before a property advertisement may be
+                    // published. Draws nothing once the account holds it.
+                    NafathBannerLoader(verified: user.nafathVerified),
                     VerificationStatusCard(
                       user: user,
                       onSubmit: _openVerification,
@@ -959,6 +966,12 @@ class _ProfilePageState extends State<ProfilePage> {
 
     final SharedPreferences pref = await SharedPreferences.getInstance();
     await pref.remove('phone');
+
+    // The النفاذ gate is cached for the run. The next account may be told
+    // something different, and a gate held across accounts is a fact about
+    // nobody. The «لا تظهر» dismissal is keyed by phone and deliberately
+    // survives — it is that person's choice, on this device.
+    NafathConfig.forget();
 
     // Clearing the stored phone is not enough. The route table reads the
     // in-memory `userPhone`, which is only ever assigned by `setUserPhone()`

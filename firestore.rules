@@ -2551,6 +2551,13 @@ service cloud.firestore {
                     && listingPhotosOk()
                     && listingFieldsOk()
                     && request.resource.data.status == 'pending'
+                    // Empty on a new listing, always. Only the migration ever
+                    // fills it, and it does that through the Admin SDK — a
+                    // client arriving with one filled in is claiming a
+                    // pre-migration identity that belongs to somebody else, and
+                    // `getListingByLegacySlug` would then redirect that
+                    // seller's links onto this advert. Both clients send `''`.
+                    && request.resource.data.get('legacySlug', '') == ''
                     && !('views' in request.resource.data)
                     && !('reviewNote' in request.resource.data)
                     && !('reviewedAt' in request.resource.data)
@@ -2596,6 +2603,19 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerPhone)
                     && serverOwnedOnUpdate('ownerPhone')
                     && serverOwnedOnUpdate('date')
+                    // The old marketplace's `{phone}__{date}` identity, kept so
+                    // 624 live links still resolve. It is set once, by the
+                    // migration, through the Admin SDK — never by a client, and
+                    // nothing checked that until now.
+                    //
+                    // Unchecked it was a way to take somebody else's links: any
+                    // seller could publish a listing carrying another seller's
+                    // pre-migration slug, and `getListingByLegacySlug` would
+                    // start 301-ing that seller's traffic onto the impostor's
+                    // advert, permanently. Both clients only ever echo the
+                    // stored value back (`existing?.legacySlug ?? ''`), so
+                    // pinning it costs a legitimate edit nothing.
+                    && serverOwnedOnUpdate('legacySlug')
                     && request.resource.data.status == 'pending'
                     && listingOfferPairOk()
                     && listingPhotosOk()

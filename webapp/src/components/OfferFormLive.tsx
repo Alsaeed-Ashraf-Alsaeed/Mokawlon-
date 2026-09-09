@@ -28,7 +28,13 @@
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import {
+  doc,
+  getDoc,
+  increment,
+  setDoc,
+  writeBatch,
+} from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { ContractorRoundActions } from "@/components/offers/ContractorRoundActions";
@@ -265,7 +271,31 @@ export function OfferFormLive({
           visitProposedBy: existing?.visitProposedBy ?? "",
       };
 
-      await setDoc(ref, payload, { merge: true });
+      // Offer and counter in ONE batch, exactly as `applyToAskedService` does
+      // in Dart — and for the same reason, which is that they are not two
+      // decisions but two spellings of one.
+      //
+      // The counter was never written from here at all. The comment that used
+      // to stand here said a trigger bumped it; no such trigger exists in
+      // `functions/index.js`, and the app has always incremented it
+      // client-side. So every offer filed from the site left
+      // `applicationsCount` where it was, and the number both stacks render on
+      // the project card — «العروض المقدمة» — silently undercounted by exactly
+      // the web's share of them.
+      //
+      // Only on a genuinely NEW offer. Re-filing edits the same document (its
+      // id is the contractor's phone), so counting a re-quote would drift the
+      // number upward for ever with no offer behind it.
+      const batch = writeBatch(db);
+      batch.set(ref, payload, { merge: true });
+      if (!existing) {
+        batch.set(
+          doc(db, "users", customerPhone, "askedServices", serviceDate),
+          { applicationsCount: increment(1) },
+          { merge: true },
+        );
+      }
+      await batch.commit();
 
       // `applicationsCount` is bumped by the trigger, not from here — a client
       // increment on somebody else's project document is a write the rules do

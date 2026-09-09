@@ -4,6 +4,8 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../nafath/nafath_gate.dart';
+
 /// The app's callable Cloud Functions, behind one seam.
 ///
 /// Region is pinned to `TRIGGER_REGION` in `functions/index.js` — a callable
@@ -103,6 +105,64 @@ class FunctionsApi {
     }
     return ModeratorElevation.ok;
   }
+
+  /// Asks the server to open a النفاذ الوطني الموحد verification, and returns
+  /// the URL to send the browser to.
+  ///
+  /// The client decides **nothing** here — not whether the feature is on, not
+  /// which provider runs, not whether this account already holds a badge. A
+  /// client that could decide any of that could grant itself the flag that lets
+  /// it publish a regulated property advertisement, so every refusal below is
+  /// the server's, carried back as a code and turned into Arabic by
+  /// `nafathMessage`.
+  ///
+  /// Throws [NafathStartFailure] with that code. `not_configured` is the honest
+  /// answer today and will be until Elm/TCC issue credentials — it is not a
+  /// fault on the user's side and the screen must not word it as one.
+  Future<String> startNafath() async {
+    try {
+      final HttpsCallableResult<dynamic> result =
+          await _functions.httpsCallable('nafathStart').call<dynamic>();
+      final dynamic data = result.data;
+      final Object? url = data is Map ? data['authorizeUrl'] : null;
+      if (url is! String || url.isEmpty) {
+        throw const NafathStartFailure('error');
+      }
+      return url;
+    } on FirebaseFunctionsException catch (e) {
+      // The message carries the code; `e.code` is the HTTP-ish class it was
+      // raised as. Twenty starts a day, per account — the window refills on its
+      // own, which is why exhaustion is told apart from a plain failure.
+      final String message = e.message ?? '';
+      if (kNafathMessages.containsKey(message)) {
+        throw NafathStartFailure(message);
+      }
+      if (e.code == 'resource-exhausted') {
+        throw const NafathStartFailure('too_many_attempts');
+      }
+      if (e.code == 'failed-precondition') {
+        throw const NafathStartFailure('not_configured');
+      }
+      throw const NafathStartFailure('error');
+    } on NafathStartFailure {
+      rethrow;
+    } catch (_) {
+      throw const NafathStartFailure('error');
+    }
+  }
+}
+
+/// A refusal from `nafathStart`, carrying the server's own code so the screen
+/// can render the one Arabic sentence that matches it.
+class NafathStartFailure implements Exception {
+  const NafathStartFailure(this.code);
+
+  final String code;
+
+  String get message => nafathMessage(code);
+
+  @override
+  String toString() => 'NafathStartFailure($code)';
 }
 
 /// What came back from a step-up attempt.

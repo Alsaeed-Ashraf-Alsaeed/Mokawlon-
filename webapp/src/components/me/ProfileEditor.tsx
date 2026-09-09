@@ -14,6 +14,8 @@ import { completenessOf } from "@/lib/models/completeness";
 import { userFromJson, type UserModel } from "@/lib/models/user";
 import { Reveal } from "@/components/motion/Reveal";
 import { BusyLabel } from "@/components/Busy";
+import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
+import { safeImageUrl } from "@/lib/safe";
 
 /**
  * Editing your own profile.
@@ -38,6 +40,8 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
   const [hourlyRate, setHourlyRate] = useState(user.hourlyRate);
   const [isAvailable, setIsAvailable] = useState(user.isAvailable);
   const [services, setServices] = useState<string[]>(user.services);
+  const [imageUrl, setImageUrl] = useState(user.imageUrl);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,12 +58,32 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
     aboutMe,
     hourlyRate,
     services,
+    // So the bar moves the moment a photo is chosen, like every other field
+    // here. `completenessOf` scores `imageUrl`, and leaving it out of the
+    // override meant the one gap the card kept naming never closed on screen.
+    imageUrl,
   });
 
   function toggleService(label: string) {
     setServices((s) =>
       s.includes(label) ? s.filter((x) => x !== label) : [...s, label],
     );
+  }
+
+  /** Uploaded on pick, saved with the rest — so a chosen photo that is never
+   *  saved leaves an orphan object rather than a half-written profile. */
+  async function pickPhoto(file: File | null) {
+    if (!file) return;
+    setPhotoBusy(true);
+    setError(null);
+    try {
+      const { url } = await uploadPublicImage(file);
+      setImageUrl(url);
+    } catch {
+      setError("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
+    } finally {
+      setPhotoBusy(false);
+    }
   }
 
   async function save() {
@@ -80,6 +104,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
         hourlyRate: hourlyRate.trim(),
         isAvailable,
         services,
+        imageUrl,
       });
       setSaved(true);
     } catch (e) {
@@ -147,6 +172,49 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
       )}
 
       <section className="card p-6">
+        {/* The photo this page's own lede promises — «الاسم، الصورة، المدينة
+            والتخصصات» — and which it did not offer. The completeness card
+            beside it scores `imageUrl`, so a contractor editing from the
+            browser was told their profile was incomplete and shown no control
+            that could complete it. `isString('imageUrl', 800)` has always let
+            the owner author it; only the site was missing. */}
+        <Field label="الصورة">
+          <div className="flex items-center gap-3">
+            {imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={safeImageUrl(imageUrl)}
+                alt=""
+                className="h-16 w-16 rounded-full object-cover"
+              />
+            ) : (
+              <div className="h-16 w-16 rounded-full bg-black/5" />
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="cursor-pointer rounded-xl border border-line px-3.5 py-2 text-sm">
+                {photoBusy ? "جارٍ الرفع…" : "اختر صورة"}
+                <input
+                  type="file"
+                  accept={ACCEPTED}
+                  className="hidden"
+                  disabled={photoBusy}
+                  onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)}
+                />
+              </label>
+              {imageUrl && (
+                <button
+                  type="button"
+                  disabled={photoBusy}
+                  onClick={() => setImageUrl("")}
+                  className="rounded-xl border border-line px-3.5 py-2 text-sm"
+                >
+                  إزالة
+                </button>
+              )}
+            </div>
+          </div>
+        </Field>
+
         <Field label={isCompany ? "اسم المنشأة" : "الاسم"}>
           <input
             value={name}

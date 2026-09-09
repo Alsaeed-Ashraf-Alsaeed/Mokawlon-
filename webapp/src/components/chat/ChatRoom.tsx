@@ -21,6 +21,7 @@ import { db } from "@/lib/firebase/client";
 import { messageFromJson, messagePayload, type ChatMessage } from "@/lib/models/chat";
 import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
 import { safeImageUrl } from "@/lib/safe";
+import { ModerationMenuLive } from "@/components/ModerationMenuLive";
 
 /** Mirrors `ChatFirestore.imagePreviewText`. KEEP THE TWO IN SYNC — the push
  *  notification body is built from the same string on the server side. */
@@ -199,6 +200,27 @@ export function ChatRoom({
 
   return (
     <div className="panel flex h-[calc(100dvh-var(--header-h)-15rem)] min-h-[26rem] flex-col overflow-hidden">
+      {/* «إبلاغ» and «حظر», the two Guideline 1.2 controls.
+          `ModerationMenuLive` was already on the six public pages and was
+          missing from the one surface where abuse is actually directed at a
+          person: a private one-to-one thread. Someone being harassed here had
+          no way to report or block from the browser at all — the app's
+          `blocked_accounts_page` was the only door, and `/me/blocked` could
+          only ever *un*block.
+
+          `contentId` is the thread, so a moderator opening the report knows
+          which conversation it came from without needing to be handed the
+          messages themselves. */}
+      <div className="flex items-center justify-between gap-3 border-b border-black/5 px-5 py-3">
+        <span className="truncate text-sm font-semibold">{otherName}</span>
+        <ModerationMenuLive
+          reportedPhone={other}
+          kind="chatMessage"
+          contentId={chatId}
+          contentSummary={`محادثة مع ${otherName}`}
+        />
+      </div>
+
       {/* `polite` so an arriving message is announced without interrupting
           whatever the user is doing; `relevant="additions"` so the whole
           conversation is not re-read when the list re-renders. */}

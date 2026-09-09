@@ -193,10 +193,33 @@ test('an invented condition is refused', async () => {
     as(SELLER).doc('listings/m2').set(newListing({condition: 'brand-new'})));
 });
 
-test('a migrated listing carries its legacy slug', async () => {
-  await assertSucceeds(as(SELLER).doc('listings/m3').set(newListing({
+test('a migrated listing keeps its legacy slug through an edit', async () => {
+  // The slug is set ONCE, by the migration, through the Admin SDK. What a
+  // client must be able to do is edit such a listing without losing it — both
+  // clients echo the stored value back (`existing?.legacySlug ?? ''`), so the
+  // value is unchanged and the pin lets it through.
+  const slug = `${SELLER}__2026-01-01 10:00:00.000000`;
+  await seed('m3', newListing({legacySlug: slug}));
+  await assertSucceeds(as(SELLER).doc('listings/m3').set(
+    newListing({legacySlug: slug, title: 'أسمنت مقاوم، سعر جديد'})));
+});
+
+test('a client cannot claim somebody else\'s legacy slug', async () => {
+  // `getListingByLegacySlug` 301s the old marketplace's 624 live links onto
+  // whichever listing carries the slug. Unpinned, any seller could publish an
+  // advert wearing another seller's pre-migration identity and take that
+  // seller's traffic permanently.
+  await assertFails(as(SELLER).doc('listings/m4').set(newListing({
+    legacySlug: `${STRANGER}__2026-01-01 10:00:00.000000`,
+  })));
+  // Not even your own: a NEW listing has no pre-migration past to point at.
+  await assertFails(as(SELLER).doc('listings/m5').set(newListing({
     legacySlug: `${SELLER}__2026-01-01 10:00:00.000000`,
   })));
+  // And it cannot be grafted onto a listing that had none.
+  await seed('m6', newListing({legacySlug: ''}));
+  await assertFails(as(SELLER).doc('listings/m6').set(
+    newListing({legacySlug: `${STRANGER}__2026-01-01 10:00:00.000000`})));
 });
 
 // ------------------------------------------------------- offer and photos

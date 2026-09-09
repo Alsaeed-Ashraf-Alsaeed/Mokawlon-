@@ -28,6 +28,7 @@ import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/ui/pages/admin_hub_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
+import 'package:real_state/ui/widgets/nafath/nafath_notice.dart';
 
 /// The app shell: a bottom-navigation host around the home feed, the browse
 /// surface, the requests list and the profile screen.
@@ -150,6 +151,18 @@ class _HomePageState extends State<HomePage>
     await maybeShowCommissionPledge(
       context,
       user: usersCubit.currentUserModel,
+    );
+
+    // النفاذ: the introduction, after the pledge so a legal commitment is not
+    // buried under it. Skippable — «تخطٍّ الآن» for this run of the app, or the
+    // checkbox for good on this device. It reads the preference before showing
+    // anything, so somebody who turned it off never sees it flash, and it costs
+    // no document at all in that case.
+    if (!mounted || isGuestUser) return;
+    await showNafathPrompt(
+      context,
+      phone: widget.phone,
+      verified: usersCubit.currentUserModel?.nafathVerified ?? false,
     );
   }
 
@@ -501,6 +514,20 @@ class _HomePageState extends State<HomePage>
                   if (destinations[i].isAction)
                     NavigationDestination(
                       icon: _ActionIcon(icon: destinations[i].icon),
+                      label: destinations[i].label,
+                    )
+                  else if (destinations[i].id == _TabId.profile)
+                    // النفاذ: the one tab that carries a standing signal. See
+                    // [NafathTabDot] — it reads the account already in the
+                    // cubit, so the dot costs no document.
+                    NavigationDestination(
+                      icon: NafathTabDot(child: Icon(destinations[i].icon)),
+                      selectedIcon: NafathTabDot(
+                        child: _LiftedIcon(
+                          icon: destinations[i].selectedIcon,
+                          active: currentIndex == i,
+                        ),
+                      ),
                       label: destinations[i].label,
                     )
                   else

@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
+import '../../data/nafath/nafath_gate.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../data/web_services/users_firestore/session.dart';
@@ -25,6 +26,7 @@ import '../widgets/home/profile_section.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/spec_field_input.dart';
+import '../widgets/nafath/nafath_notice.dart';
 import '../widgets/request/site_photos.dart';
 
 /// Field ceilings, mirroring `firestore.rules` (`propertyFieldsOk`) and
@@ -156,9 +158,26 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       _typeKey == null ? null : kPropertyTypes[_typeKey];
   bool get _isWanted => _offer?.group == PropertyOfferGroup.wanted;
 
+  /// النفاذ الوطني الموحد, as `firestore.rules` will apply it to this write.
+  ///
+  /// Off until the document says otherwise, and read lazily HERE rather than at
+  /// launch — the overwhelming majority of sessions never open this screen, and
+  /// a document read on every cold start to word one paragraph is a bill for
+  /// nothing. See [NafathConfig.cached].
+  NafathGate _nafathGate = NafathGate.off;
+
+  /// True when this account would be refused by `publisherIdentityOk()`.
+  ///
+  /// The rule gates EVERY create, «مطلوب» included, so this must too — a client
+  /// check that is narrower than the rule sends somebody through five steps to
+  /// be refused by the server at the end.
+  bool get _nafathBlocks =>
+      _nafathGate.requiredForPublishers && !widget.user.nafathVerified;
+
   @override
   void initState() {
     super.initState();
+    _loadNafathGate();
     final Property? existing = widget.existing;
     _title = TextEditingController(text: existing?.title ?? '');
     _description = TextEditingController(text: existing?.description ?? '');
@@ -445,6 +464,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
 
   // ------------------------------------------------------------------ submit
 
+  Future<void> _loadNafathGate() async {
+    final NafathGate gate = await NafathConfig.cached();
+    if (!mounted) return;
+    setState(() => _nafathGate = gate);
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     // Everything, not just step 5 — an edited draft can carry a stale answer
@@ -469,6 +494,14 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     if (uid.isEmpty) {
       setState(() =>
           _error = 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى لنشر إعلانك');
+      return;
+    }
+
+    // The same refusal `publisherIdentityOk()` will give, given here instead of
+    // after the upload. The banner on step 1 has been saying so throughout;
+    // this is the enforcement's courtesy copy, not the enforcement.
+    if (_nafathBlocks) {
+      setState(() => _error = NafathCopy.of(_nafathGate).blocked);
       return;
     }
 
@@ -601,6 +634,16 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           child: Column(
             children: <Widget>[
               _stepHeader(),
+              // النفاذ, on step 1 only: said once at the start rather than
+              // carried down five steps, and never as a surprise at submit.
+              // `NafathBannerLoader` waits for the gate before drawing, so the
+              // wording never swaps from invitation to requirement mid-form —
+              // and it shares the one cached read this screen already makes.
+              if (_step == 0 && !widget.user.nafathVerified)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
+                  child: const NafathBannerLoader(verified: false),
+                ),
               if (_error != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),

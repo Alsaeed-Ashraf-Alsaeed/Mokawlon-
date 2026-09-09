@@ -47,6 +47,26 @@ class UserModel {
   /// Whether a badge should be drawn to other people.
   bool get isVerified => verificationStatus.isPublicBadge;
 
+  /// Whether this account's identity was asserted through النفاذ الوطني الموحد.
+  ///
+  /// Distinct from [verificationStatus], which is our own moderators reading
+  /// documents somebody uploaded. This one is the state's, and المادة الثامنة/٢
+  /// asks for it specifically before a property advertisement may be published.
+  ///
+  /// **Server-owned, exactly like [verificationStatus].** `firestore.rules`
+  /// refuses any client write that touches it — `nafathCallback` is the only
+  /// thing that can set it. Carried here so the badge, the banner and the dot
+  /// can be drawn; never sent back in [toJson].
+  ///
+  /// The national ID itself is NOT here and never will be: `users/{phone}` is
+  /// world-readable, so the number lives in `users/{phone}/private/identity`,
+  /// which no client may read. What is public is that the state confirmed this
+  /// person — not who they are.
+  bool nafathVerified;
+
+  /// When that assertion was made. Empty unless [nafathVerified].
+  String nafathVerifiedAt;
+
   // ------------------------------------------------------ reputation, served
   //
   // All four are written ONLY by `onReviewWritten` through the Admin SDK, and
@@ -159,6 +179,8 @@ class UserModel {
     this.verificationStatus = VerificationStatus.unverified,
     this.verifiedAt = '',
     this.verificationNote = '',
+    this.nafathVerified = false,
+    this.nafathVerifiedAt = '',
   });
 
   Map<String, dynamic> toJson() {
@@ -180,10 +202,11 @@ class UserModel {
       'isAvailable': isAvailable,
       'quoteResponses': quoteResponses,
       'quoteResponseMinutes': quoteResponseMinutes,
-      // `verificationStatus`, `verifiedAt` and `verificationNote` are
-      // deliberately absent. The rules reject any client write that changes
-      // them, so including them here would make every ordinary profile save
-      // fail the moment a contractor was verified.
+      // `verificationStatus`, `verifiedAt`, `verificationNote`,
+      // `nafathVerified` and `nafathVerifiedAt` are deliberately absent. The
+      // rules reject any client write that changes them, so including them
+      // here would make every ordinary profile save fail the moment a
+      // contractor was verified.
       //
       // `commulativeRating`, `ratingCount`, `ratingScore`, `criteriaAvg`,
       // `assessments` and `comments` are absent for the same reason, and one of
@@ -234,6 +257,8 @@ class UserModel {
       verificationStatus: verificationStatusFrom(e['verificationStatus']),
       verifiedAt: asString(e['verifiedAt']),
       verificationNote: asString(e['verificationNote']),
+      nafathVerified: asBool(e['nafathVerified']),
+      nafathVerifiedAt: asString(e['nafathVerifiedAt']),
     );
   }
 }
