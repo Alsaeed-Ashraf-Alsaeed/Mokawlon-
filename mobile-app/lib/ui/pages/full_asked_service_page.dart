@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
-import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -22,11 +21,9 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../widgets/applications_section.dart';
+import '../widgets/profile/profile_sheets.dart';
 import '../widgets/asked_service_status.dart';
 import '../../data/models/content_report_model.dart';
-import '../widgets/custom_textformfield.dart';
-import '../widgets/home/profile_section.dart';
-import '../widgets/profile/profile_shell.dart';
 import '../widgets/moderation/moderation_menu.dart';
 
 /// One published service request.
@@ -632,24 +629,28 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
 
   // ------------------------------------------------------------------- owner
 
-  /// Lets the owner change the two things about a published request that can
-  /// legitimately change: what they wrote, and what the site looks like.
+  /// Reopens the request in the form that published it.
   ///
-  /// This replaces a bare `showAlertDialog` holding an unlabelled text box and
-  /// a button reading "نشر" on a request that was already published. It is now
-  /// the same bottom sheet the rest of the app edits in, it says what it is,
-  /// and it can reach the photos — without which "تعديل" could not undo a
-  /// wrongly attached photo at all.
+  /// This used to be a bottom sheet that could rewrite two fields — the
+  /// description and the site photos — and its own doc comment explained why it
+  /// refused the rest: the trades and the budget were priced against by
+  /// everyone who had already applied. That reasoning was sound about the risk
+  /// and wrong about the remedy, because the customer who picked the wrong city
+  /// was left with one route out, which was to delete the request and lose
+  /// every offer on it.
+  ///
+  /// So the whole form opens, and the risk is handled where it actually lives:
+  /// `RequestFormPage._submit` asks before saving an edit to a request that
+  /// already carries offers, and the applicants are told either way.
   Future<void> _openEditSheet() async {
-    final bool saved = await openProfileSheet(
+    final bool saved = await showAskServiceSheet(
       context,
-      (BuildContext _) => _EditRequestSheet(
-        cubit: usersCubit,
-        askedService: widget.askedService,
-      ),
+      cubit: usersCubit,
+      user: usersCubit.currentUserModel!,
+      existing: widget.askedService,
     );
     if (!saved || !mounted) return;
-    // The sheet has already written and the cubit has already mutated the
+    // The form has already written and the cubit has already replaced the
     // shared model; this is only to repaint the page under it.
     setState(() {});
     showDoneToast('تم تعديل الطلب', context);
@@ -700,161 +701,5 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
     } else {
       showAlertToast('تعذر حذف الطلب، حاول مرة أخرى', context);
     }
-  }
-}
-
-/// The owner's edit form for a published request: the description, and the site
-/// photos.
-///
-/// Follows the same contract as the sheets in `profile_sheets.dart` — the write
-/// is awaited before anything is called a success, a failure keeps the sheet
-/// open with a banner, and every `context` use after an `await` is guarded.
-///
-/// Deliberately does **not** edit the trades or the budget. Both were priced
-/// against by everybody who has already applied, and changing them silently
-/// under a stack of live offers is a different feature with a different
-/// notification story; the description edit already tells applicants that
-/// something moved.
-class _EditRequestSheet extends StatefulWidget {
-  const _EditRequestSheet({required this.cubit, required this.askedService});
-
-  final UsersCubit cubit;
-  final AskedService askedService;
-
-  @override
-  State<_EditRequestSheet> createState() => _EditRequestSheetState();
-}
-
-class _EditRequestSheetState extends State<_EditRequestSheet> {
-  late final TextEditingController _details =
-      TextEditingController(text: widget.askedService.serviceDetails);
-
-  /// A working copy. The model is only updated once Firestore has accepted the
-  /// write, so cancelling out of the sheet cannot leave a removed photo missing
-  /// from the page behind it.
-  late List<String> _images = <String>[...widget.askedService.images];
-
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _details.dispose();
-    super.dispose();
-  }
-
-  /// Whether anything actually changed. A save that writes the same bytes back
-  /// still costs a write and still notifies every applicant that the request
-  /// they quoted has been edited, which is a push notification about nothing.
-  bool get _dirty {
-    if (_details.text.trim() != widget.askedService.serviceDetails.trim()) {
-      return true;
-    }
-    if (_images.length != widget.askedService.images.length) return true;
-    for (int i = 0; i < _images.length; i++) {
-      if (_images[i] != widget.askedService.images[i]) return true;
-    }
-    return false;
-  }
-
-  Future<void> _save() async {
-    final String details = _details.text.trim();
-    if (details.split(RegExp(r'\s+')).where((String w) => w.isNotEmpty).length <
-        3) {
-      setState(
-          () => _error = 'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات');
-      return;
-    }
-
-    // Same gate the publish path applies. An edit is a second chance to post
-    // something that would have been refused the first time.
-    final String? blocked = ContentFilter.rejectionReason(details);
-    if (blocked != null) {
-      setState(() => _error = blocked);
-      return;
-    }
-
-    if (!_dirty) {
-      Navigator.of(context).pop(false);
-      return;
-    }
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-
-    final bool ok = await widget.cubit.editAskedSeriveDetails(
-      widget.askedService.date,
-      details,
-      images: _images,
-    );
-    if (!mounted) return;
-    if (!ok) {
-      setState(() {
-        _busy = false;
-        _error = 'تعذر تعديل الطلب، حاول مرة أخرى';
-      });
-      return;
-    }
-    Navigator.of(context).pop(true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ProfileSheet(
-      title: 'تعديل الطلب',
-      subtitle: 'سيصل إشعار للمقاولين الذين قدموا عروضًا',
-      icon: Icons.edit_note,
-      children: <Widget>[
-        if (_error != null) ProfileErrorBanner(message: _error!),
-        CustomField(
-          width: double.infinity,
-          height: 150.h,
-          minLines: 5,
-          maxLines: 8,
-          maxLength: 1000,
-          controller: _details,
-          hint: 'تفاصيل الخدمة ....',
-          onTap: () => adjustCursor(_details, setState),
-        ),
-        SizedBox(height: 16.h),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: <Widget>[
-              Text(
-                'صور الموقع',
-                style: TextStyle(
-                  fontSize: 13.r,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
-              ),
-              SizedBox(height: 2.h),
-              Text(
-                'اختياري — تساعد المقاول على تسعير العمل بدقة',
-                style: TextStyle(fontSize: 11.r, color: Colors.black54),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: 8.h),
-        SitePhotoPicker(
-          cubit: widget.cubit,
-          urls: _images,
-          enabled: !_busy,
-          onChanged: (List<String> next) => setState(() => _images = next),
-        ),
-        SizedBox(height: 16.h),
-        ProfileActionButton(
-          text: 'حفظ التعديل',
-          icon: Icons.check,
-          busy: _busy,
-          onTap: _save,
-        ),
-      ],
-    );
   }
 }

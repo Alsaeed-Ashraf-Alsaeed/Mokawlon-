@@ -1,0 +1,1177 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../data.dart';
+import '../../data/models/asked_service_model.dart';
+import '../../data/models/company_model.dart';
+import '../../data/projects/project_schema.dart';
+import '../../data/web_services/users_firestore/session.dart';
+import '../../logic/moderation/content_filter.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../../styles/my_style.dart';
+import '../widgets/city_picker.dart';
+import '../widgets/custom_textformfield.dart';
+import '../widgets/home/profile_section.dart';
+import '../widgets/properties/spec_field_input.dart';
+import '../widgets/request/site_photos.dart';
+import '../widgets/request/trade_picker.dart';
+
+/// Field ceilings, mirroring `firestore.rules` and the site's form.
+///
+/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the rules do
+/// produces a publish that fails at the last step with nothing useful to say.
+class _Limits {
+  const _Limits._();
+
+  static const int details = 4000;
+  static const int locationUrl = 500;
+  static const int trades = 5;
+  static const num budgetCeiling = 100000000;
+
+  /// Words, the way the old sheet counted them, so the three-word floor keeps
+  /// meaning exactly what it has always meant.
+  static int wordCount(String text) =>
+      text.trim().split(RegExp(r'\s+')).where((String w) => w.isNotEmpty).length;
+}
+
+/// Publishing — or editing — one project request: a six-step wizard.
+///
+/// ## Why this replaced a bottom sheet
+///
+/// The sheet asked six things: a paragraph, some trades, two budget numbers, a
+/// maps link and an urgency switch. A contractor reading the result could not
+/// price it, so they phoned — and the offers that came back were guesses.
+/// `data/projects/project_schema.dart` is the answer to that, and thirty-five
+/// questions is not a thing a bottom sheet can ask.
+///
+/// It is also the same move `listing_form_page.dart` made for the marketplace,
+/// and the mechanics here are that file's, deliberately, down to the two traps
+/// its header documents:
+///
+/// * **Every answer lives in this `State`.** `PageView` disposes off-screen
+///   pages, so a controller or a map held inside a step widget loses its
+///   contents the moment the customer moves two steps away.
+/// * **`NeverScrollableScrollPhysics`.** Navigation is the buttons only,
+///   because a swipe would skip the per-step validation gate.
+///
+/// ## Editing
+///
+/// The same page serves both. `editAskedServiceDetails` could only rewrite the
+/// paragraph and the photos, so a customer who picked the wrong city or the
+/// wrong budget had to delete the request and lose its offers. Passing
+/// [existing] opens the whole thing for editing — see `_submit`, which refuses
+/// to touch a request that already carries offers without asking first.
+class RequestFormPage extends StatefulWidget {
+  const RequestFormPage({
+    super.key,
+    required this.cubit,
+    required this.user,
+    this.existing,
+    this.initialDetails,
+    this.initialBudgetMin = 0,
+    this.initialBudgetMax = 0,
+    this.initialServices = const <String>[],
+    this.initialInspiration = const <String>[],
+    this.inspirationSource,
+  });
+
+  final UsersCubit cubit;
+  final UserModel user;
+
+  /// The request being edited, or null when publishing a new one.
+  final AskedService? existing;
+
+  /// What the build-cost estimator hands over, so a customer who costed a job
+  /// does not retype the range it was costed at.
+  final String? initialDetails;
+  final num initialBudgetMin;
+  final num initialBudgetMax;
+  final List<String> initialServices;
+
+  /// Reference photos carried in from a دفتر أفكار.
+  final List<String> initialInspiration;
+  final String? inspirationSource;
+
+  @override
+  State<RequestFormPage> createState() => _RequestFormPageState();
+}
+
+class _RequestFormPageState extends State<RequestFormPage> {
+  static const List<String> _stepTitles = <String>[
+    'نوع المشروع',
+    'تفاصيل العمل',
+    'الموقع والوصول',
+    'التوقيت',
+    'التعاقد والميزانية',
+    'الوصف والصور',
+  ];
+
+  /// Which catalogue section each step renders, or -1 for the steps that ask
+  /// their own questions. Keeps `_validateStep` and the body in step with one
+  /// another rather than repeating the mapping in two switches.
+  static const List<int> _sectionOfStep = <int>[-1, 0, 1, 2, 3, -1];
+
+  final PageController _pager = PageController();
+  int _step = 0;
+
+  // Step 1 — what kind of work, and what the contract covers.
+  ProjectFamily _family = ProjectFamily.build;
+  String? _typeKey;
+  ProjectScope? _scope;
+
+  // Steps 2-5 — the generated answers.
+  final Map<String, dynamic> _specs = <String, dynamic>{};
+
+  // Step 3 — where.
+  String _city = '';
+  late final TextEditingController _locationUrl;
+
+  // Step 5 — the money and who it is for.
+  late final TextEditingController _budgetMin;
+  late final TextEditingController _budgetMax;
+  List<String> _services = <String>[];
+  bool _isUrgent = false;
+
+  // Step 6 — how it reads.
+  late final TextEditingController _details;
+  late List<String> _images;
+  late List<String> _inspiration;
+
+  bool _busy = false;
+  String? _error;
+
+  /// Set once a draft has been offered back, so the notice does not reappear
+  /// every time the customer steps backwards.
+  bool _draftRestored = false;
+
+  bool get _isEditing => widget.existing != null;
+
+  ProjectTypeSpec? get _typeSpec =>
+      _typeKey == null ? null : kProjectTypes[_typeKey];
+
+  /// The session uid, or `''` when there is none — including when Firebase
+  /// itself is not initialised, which is every widget test. A throwing getter
+  /// here would take down `initState`.
+  static String get _sessionPhone {
+    try {
+      return Session.phone ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final AskedService? existing = widget.existing;
+
+    _details = TextEditingController(
+        text: existing?.serviceDetails ?? widget.initialDetails ?? '');
+    _locationUrl = TextEditingController(text: existing?.locationUrl ?? '');
+    _budgetMin = TextEditingController(
+        text: _money(existing?.budgetMin ?? widget.initialBudgetMin));
+    _budgetMax = TextEditingController(
+        text: _money(existing?.budgetMax ?? widget.initialBudgetMax));
+
+    if (existing != null) {
+      if (kProjectTypes.containsKey(existing.projectType)) {
+        _typeKey = existing.projectType;
+        _family = kProjectTypes[existing.projectType]!.family;
+        // Only trust the stored scope when the type is one this build knows;
+        // otherwise the pair is meaningless and the customer picks again.
+        if (existing.contractScope.isNotEmpty) {
+          _scope = projectScopeFrom(existing.contractScope);
+        }
+      }
+      _specs.addAll(existing.specs);
+      _services = <String>[...existing.services];
+      _isUrgent = existing.isUrgent;
+    } else {
+      _services = <String>[...widget.initialServices.take(_Limits.trades)];
+    }
+
+    _images = <String>[...?existing?.images];
+    _inspiration = <String>[
+      ...(existing?.inspirationImages ?? widget.initialInspiration),
+    ];
+    _city = existing?.location ?? widget.user.location;
+    // The 'الكل' sentinel is a filter value, not a place — an account holding
+    // it must not leak it into a document the board filters on.
+    if (!AllCities.isPlace(_city)) _city = '';
+
+    if (!_isEditing) _restoreDraft();
+  }
+
+  @override
+  void dispose() {
+    if (!_isEditing) _saveDraft();
+    _pager.dispose();
+    _details.dispose();
+    _locationUrl.dispose();
+    _budgetMin.dispose();
+    _budgetMax.dispose();
+    super.dispose();
+  }
+
+  static String _money(num value) => value <= 0 ? '' : value.toInt().toString();
+
+  // ------------------------------------------------------------------ drafts
+
+  static String _draftKey(String phone) => 'requestFormDraft|$phone';
+
+  /// The sheet's key. Read once and deleted — see [_restoreDraft].
+  static String _legacyDraftKey(String phone) => 'askServiceDraft|$phone';
+
+  Map<String, dynamic> _draftJson() => <String, dynamic>{
+        'savedAt': DateTime.now().toString(),
+        'typeKey': _typeKey,
+        'scope': _scope?.name,
+        'specs': _specs,
+        'city': _city,
+        'locationUrl': _locationUrl.text,
+        'budgetMin': _budgetMin.text,
+        'budgetMax': _budgetMax.text,
+        'services': _services,
+        'isUrgent': _isUrgent,
+        'details': _details.text,
+        'images': _images,
+        'inspiration': _inspiration,
+      };
+
+  Future<void> _saveDraft() async {
+    final String phone = _sessionPhone;
+    if (phone.isEmpty) return;
+    // An empty form is not a draft worth keeping.
+    if (_typeKey == null && _details.text.trim().isEmpty && _images.isEmpty) {
+      return;
+    }
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_draftKey(phone), jsonEncode(_draftJson()));
+    } catch (_) {
+      // A draft that fails to persist must never break the form it shadows.
+    }
+  }
+
+  Future<void> _clearDraft() async {
+    final String phone = _sessionPhone;
+    if (phone.isEmpty) return;
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_draftKey(phone));
+      await prefs.remove(_legacyDraftKey(phone));
+    } catch (_) {}
+  }
+
+  /// Restores this form's draft, or migrates the sheet's one once.
+  ///
+  /// The migration is not politeness. Everyone mid-draft when this build lands
+  /// holds a `askServiceDraft|` key and nothing else, and dropping it silently
+  /// is exactly the loss the draft store was written to prevent — the header on
+  /// the old one says so: a customer who loses a paragraph twice learns to type
+  /// two words. The old shape has no type, no scope and no specs, so it
+  /// restores as a half-filled form rather than a finished one, which is
+  /// honest: those answers were never given.
+  Future<void> _restoreDraft() async {
+    final String phone = _sessionPhone;
+    if (phone.isEmpty) return;
+
+    Map<String, dynamic>? draft;
+    bool migrated = false;
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      String? raw = prefs.getString(_draftKey(phone));
+      if (raw == null) {
+        raw = prefs.getString(_legacyDraftKey(phone));
+        migrated = raw != null;
+      }
+      if (raw == null) return;
+
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      final DateTime? savedAt =
+          DateTime.tryParse((decoded['savedAt'] ?? '').toString());
+      if (savedAt == null ||
+          DateTime.now().difference(savedAt) > const Duration(days: 7)) {
+        await prefs.remove(_draftKey(phone));
+        await prefs.remove(_legacyDraftKey(phone));
+        return;
+      }
+      // Taken over, so the next save writes the new shape and the old key never
+      // resurfaces after the customer has moved on.
+      if (migrated) await prefs.remove(_legacyDraftKey(phone));
+      draft = decoded;
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+
+    setState(() {
+      final Map<String, dynamic> d = draft!;
+      final String typeKey = (d['typeKey'] ?? '').toString();
+      if (kProjectTypes.containsKey(typeKey)) {
+        _typeKey = typeKey;
+        _family = kProjectTypes[typeKey]!.family;
+      }
+      final String scope = (d['scope'] ?? '').toString();
+      if (scope.isNotEmpty) _scope = projectScopeFrom(scope);
+      if (d['specs'] is Map) {
+        _specs.addAll(Map<String, dynamic>.from(d['specs'] as Map));
+      }
+      final String city = (d['city'] ?? '').toString();
+      if (AllCities.isPlace(city)) _city = city;
+      _locationUrl.text = (d['locationUrl'] ?? '').toString();
+      _budgetMin.text = (d['budgetMin'] ?? '').toString();
+      _budgetMax.text = (d['budgetMax'] ?? '').toString();
+      _services = _strings(d['services']).take(_Limits.trades).toList();
+      _isUrgent = d['isUrgent'] == true;
+      _details.text = (d['details'] ?? '').toString();
+      _images = _strings(d['images']).take(kMaxRequestImages).toList();
+      _inspiration =
+          _strings(d['inspiration']).take(kMaxRequestImages).toList();
+      _draftRestored = true;
+    });
+  }
+
+  static List<String> _strings(dynamic raw) => raw is List
+      ? raw.whereType<String>().where((String s) => s.trim().isNotEmpty).toList()
+      : <String>[];
+
+  // -------------------------------------------------------------- validation
+
+  /// The first thing wrong with [step], or `null`.
+  ///
+  /// One message, never a list: a list of errors is a list nobody reads, and
+  /// the first one is the one the customer is about to fix. The catalogue steps
+  /// delegate to `validateProjectSpecsSection`, which reports only its own
+  /// section's problems — a gate that complained about a screen the customer
+  /// has not reached yet is a form that refuses to advance for no visible
+  /// reason.
+  String? _validateStep(int step) {
+    final ProjectTypeSpec? spec = _typeSpec;
+    final ProjectScope? scope = _scope;
+
+    switch (step) {
+      case 0:
+        if (spec == null) return 'اختر نوع المشروع';
+        if (scope == null) return 'اختر نطاق التعاقد';
+        return null;
+
+      case 2:
+        if (!AllCities.isPlace(_city)) return 'اختر مدينة المشروع';
+        // Refused here, not silently dropped at render: a customer who pasted
+        // the wrong thing should learn it while they can still fix it, not
+        // publish a request whose location button never appears.
+        final String pasted = _locationUrl.text.trim();
+        if (pasted.isNotEmpty && AskedService.mapsUrlOrEmpty(pasted).isEmpty) {
+          return 'رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل';
+        }
+        break;
+
+      case 4:
+        final num min = num.tryParse(_budgetMin.text.trim()) ?? 0;
+        final num max = num.tryParse(_budgetMax.text.trim()) ?? 0;
+        // Caught rather than swapped silently: a customer who typed 500,000
+        // then 300,000 meant something, and guessing which is which puts a
+        // number they never chose in front of every contractor.
+        if (min > 0 && max > 0 && min > max) {
+          return 'أقل ميزانية يجب أن تكون أصغر من أعلى ميزانية';
+        }
+        if (min > _Limits.budgetCeiling || max > _Limits.budgetCeiling) {
+          return 'الميزانية أكبر من المسموح';
+        }
+        // The site has always required a trade and the app never did, and the
+        // app was wrong: `onAskedServiceCreated` returns early on an empty
+        // `services`, so an uncategorised request is published to nobody and
+        // says nothing about it. The catalogue seeds these from the project
+        // type, so this asks the customer to confirm rather than to guess.
+        if (_services.isEmpty) {
+          return 'اختر تخصصاً واحداً على الأقل ليصل طلبك للمقاولين';
+        }
+        break;
+
+      case 5:
+        final String details = _details.text.trim();
+        if (_Limits.wordCount(details) < 3) {
+          return 'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات';
+        }
+        // Guideline 1.2: objectionable material is refused before it is posted.
+        return ContentFilter.rejectionReasonForAll(<String?>[details]);
+    }
+
+    // The catalogue steps.
+    final int section = _sectionOfStep[step];
+    if (section < 0) return null;
+    if (spec == null || scope == null) return 'اختر نوع المشروع أولاً';
+    return validateProjectSpecsSection(spec, scope, _specs, section);
+  }
+
+  // ------------------------------------------------------------------ submit
+
+  Future<void> _submit() async {
+    final ProjectTypeSpec? spec = _typeSpec;
+    final ProjectScope? scope = _scope;
+
+    // Every step, not only the last. A restored draft can carry a stale answer
+    // behind a gate that has already been passed, and an edit can invalidate a
+    // step the customer never revisited.
+    for (int step = 0; step < _stepTitles.length; step++) {
+      final String? problem = _validateStep(step);
+      if (problem != null) {
+        setState(() => _error = problem);
+        if (step != _step) _goTo(step);
+        return;
+      }
+    }
+    if (spec == null || scope == null) return;
+
+    // The whole map at once, on top of the per-section gates: a spec written by
+    // a draft from an older catalogue can hold a key this pair never asks.
+    final String? specProblem = validateProjectSpecs(spec, scope, _specs);
+    if (specProblem != null) {
+      setState(() => _error = specProblem);
+      return;
+    }
+
+    final String details = _details.text.trim();
+
+    // A warning, never a block: a customer may legitimately want two similar
+    // projects (two villas on the same plan), and the app is in no position to
+    // tell that from a double-tap.
+    if (!_isEditing && widget.cubit.hasSimilarOpenRequest(details)) {
+      final bool? proceed = await _confirm(
+        title: 'طلب مشابه منشور بالفعل',
+        body: 'لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على '
+            'طلبين ويربك المقاولين. هل تريد النشر على أي حال؟',
+        confirm: 'نشر',
+      );
+      if (proceed != true || !mounted) return;
+    }
+
+    // An edit that lands after offers have arrived changes what those offers
+    // were priced against. The old edit sheet dodged this by refusing to touch
+    // the trades or the budget at all; this asks instead, because a customer
+    // who picked the wrong city needs a way back that is not deleting the
+    // request and losing every offer on it.
+    final int offers = widget.existing?.applicationsCount ?? 0;
+    if (_isEditing && offers > 0) {
+      final bool? proceed = await _confirm(
+        title: 'لديك عروض على هذا الطلب',
+        body: 'وصلك $offers ${offers == 1 ? 'عرض' : 'عروض'} على هذا الطلب، '
+            'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير '
+            'دقيقة. هل تريد المتابعة؟',
+        confirm: 'تعديل',
+      );
+      if (proceed != true || !mounted) return;
+    }
+
+    // Before the spinner: the picker is a sheet of its own, and opening it from
+    // under a busy state leaves the form disabled behind it.
+    final String city = await _resolveCity();
+    if (!mounted) return;
+    if (city.isEmpty) {
+      setState(() => _error = 'اختر مدينتك قبل نشر الطلب');
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    final AskedService request = AskedService(
+      customerName: widget.user.name,
+      customerImageUrl: widget.user.imageUrl,
+      customerPhone: widget.user.phone,
+      serviceDetails: details,
+      location: city,
+      date: widget.existing?.date ?? DateTime.now().toString(),
+      status: widget.existing?.status,
+      completedAt: widget.existing?.completedAt ?? '',
+      applicationsCount: offers,
+      views: widget.existing?.views ?? 0,
+      services: _services,
+      budgetMin: num.tryParse(_budgetMin.text.trim()) ?? 0,
+      budgetMax: num.tryParse(_budgetMax.text.trim()) ?? 0,
+      images: _images,
+      inspirationImages: _inspiration,
+      isUrgent: _isUrgent,
+      locationUrl: AskedService.mapsUrlOrEmpty(_locationUrl.text.trim()),
+      projectType: spec.key,
+      contractScope: scope.name,
+      // Nulls stripped rather than stored: a cleared answer is an absent one,
+      // and a stored null spends an entry against the rules' ceiling for
+      // nothing.
+      specs: <String, dynamic>{
+        for (final MapEntry<String, dynamic> e in _specs.entries)
+          if (!specAnswerMissing(e.value)) e.key: e.value,
+      },
+    );
+
+    try {
+      if (_isEditing) {
+        await widget.cubit.updateAskedServiceFromCubit(request, context);
+      } else {
+        await widget.cubit.uploadAskedService(request, context);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'تعذّر حفظ الطلب، حاول مرة أخرى';
+      });
+      return;
+    }
+
+    await _clearDraft();
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  /// The city to file under, or `''` when the customer walked away from the
+  /// picker — in which case the caller abandons the publish rather than falling
+  /// back to something unmatchable.
+  Future<String> _resolveCity() async {
+    if (AllCities.isPlace(_city)) return _city;
+    final String? picked = await showCityPicker(context);
+    if (picked == null || !mounted) return '';
+    await widget.cubit.updateLocationFromCubit(
+      location: picked,
+      phone: widget.user.phone,
+      context: context,
+    );
+    if (mounted) setState(() => _city = picked);
+    return picked;
+  }
+
+  Future<bool?> _confirm({
+    required String title,
+    required String body,
+    required String confirm,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(title,
+              style: TextStyle(
+                  fontSize: 16.r,
+                  color: MyStyles.c2,
+                  fontWeight: FontWeight.bold)),
+          content: Text(body,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 14.r, color: Colors.black87)),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(confirm),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- navigation
+
+  void _goTo(int step) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _error = null;
+      _step = step;
+    });
+    _pager.animateToPage(
+      step,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+    if (!_isEditing) _saveDraft();
+  }
+
+  void _next() {
+    final String? problem = _validateStep(_step);
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    if (_step < _stepTitles.length - 1) _goTo(_step + 1);
+  }
+
+  /// Applies a type choice, seeding the trades and narrowing the scope.
+  void _pickType(ProjectTypeSpec spec) {
+    setState(() {
+      _typeKey = spec.key;
+      _error = null;
+      // A scope the new type does not offer is not a scope: نقل عفش is never a
+      // design appointment. Cleared rather than silently coerced.
+      if (_scope != null && !spec.scopes.contains(_scope)) _scope = null;
+      _scope ??= spec.scopes.length == 1 ? spec.scopes.first : null;
+      // Seeded, not forced. The customer can add or remove any of them on the
+      // contract step; what this prevents is the empty list that publishes to
+      // nobody.
+      if (_services.isEmpty) {
+        _services = <String>[...spec.trades.take(_Limits.trades)];
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(
+        context,
+        _isEditing ? 'تعديل الطلب' : 'انشر مشروعك',
+      ),
+      body: SafeArea(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: Column(
+            children: <Widget>[
+              _stepHeader(),
+              if (_error != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
+                  child: _banner(_error!, isError: true),
+                ),
+              if (_draftRestored && _error == null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
+                  child: _banner('استعدنا مسودة طلبك غير المنشور',
+                      isError: false),
+                ),
+              Expanded(
+                child: PageView(
+                  controller: _pager,
+                  // Buttons only: a swipe would skip the validation gate.
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: <Widget>[
+                    _stepType(),
+                    _stepSection(1),
+                    _stepLocation(),
+                    _stepSection(3),
+                    _stepContract(),
+                    _stepDescription(),
+                  ],
+                ),
+              ),
+              _navBar(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stepHeader() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 4.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              for (int i = 0; i < _stepTitles.length; i++) ...<Widget>[
+                Expanded(
+                  child: Container(
+                    height: 4.h,
+                    decoration: BoxDecoration(
+                      color: i <= _step ? AppTheme.accent : AppTheme.border,
+                      borderRadius: BorderRadius.circular(4.r),
+                    ),
+                  ),
+                ),
+                if (i < _stepTitles.length - 1) SizedBox(width: 4.w),
+              ],
+            ],
+          ),
+          SizedBox(height: 8.h),
+          Text(
+            'الخطوة ${_step + 1} من ${_stepTitles.length} — '
+            '${_stepTitles[_step]}',
+            textAlign: TextAlign.start,
+            style: TextStyle(
+              fontSize: 12.5.r,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _banner(String message, {required bool isError}) {
+    final Color ground =
+        isError ? const Color(0xFFFDEDED) : const Color(0xFFEFF6EE);
+    final Color edge =
+        isError ? const Color(0xFFF5C6C4) : const Color(0xFFC7DFC4);
+    final Color ink =
+        isError ? const Color(0xFFB3261E) : const Color(0xFF2E6B33);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: ground,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: edge),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(isError ? Icons.error_outline : Icons.history,
+              size: 18.r, color: ink),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(fontSize: 12.r, height: 1.5, color: ink),
+            ),
+          ),
+          if (!isError)
+            TextButton(
+              onPressed: () => setState(() => _draftRestored = false),
+              child: Text('تجاهل', style: TextStyle(fontSize: 12.r)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _navBar() {
+    final bool last = _step == _stepTitles.length - 1;
+    return Container(
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        border: Border(top: BorderSide(color: AppTheme.border)),
+      ),
+      child: Row(
+        children: <Widget>[
+          if (_step > 0) ...<Widget>[
+            Expanded(
+              child: SizedBox(
+                height: 38.h,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _goTo(_step - 1),
+                  child: Text('السابق', style: TextStyle(fontSize: 13.r)),
+                ),
+              ),
+            ),
+            SizedBox(width: 10.w),
+          ],
+          Expanded(
+            flex: 2,
+            child: ProfileActionButton(
+              text: last
+                  ? (_isEditing ? 'حفظ التعديلات' : 'أنشر طلبك')
+                  : 'التالي',
+              icon: last ? Icons.send_outlined : Icons.arrow_back,
+              busy: _busy,
+              onTap: last ? _submit : _next,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  ListView _stepBody(List<Widget> children) {
+    return ListView(
+      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 24.h),
+      children: children,
+    );
+  }
+
+  Widget _label(String text, [String? hint]) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          text,
+          textAlign: TextAlign.start,
+          style: TextStyle(
+            fontSize: 13.r,
+            color: Colors.black54,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (hint != null) ...<Widget>[
+          SizedBox(height: 2.h),
+          Text(
+            hint,
+            textAlign: TextAlign.start,
+            style: TextStyle(
+                fontSize: 11.r, height: 1.5, color: AppTheme.textFaint),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------------ step 1
+
+  Widget _stepType() {
+    final ProjectTypeSpec? spec = _typeSpec;
+    return _stepBody(<Widget>[
+      _label('ما نوع المشروع؟', 'اختر الأقرب — الأسئلة بعدها تتبع اختيارك'),
+      SizedBox(height: 10.h),
+      Row(
+        children: <Widget>[
+          for (final ProjectFamily family in ProjectFamily.values) ...<Widget>[
+            Expanded(
+              child: GestureDetector(
+                onTap: _busy ? null : () => setState(() => _family = family),
+                child: Container(
+                  padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 6.w),
+                  decoration: BoxDecoration(
+                    color: _family == family ? AppTheme.accent : AppTheme.card,
+                    borderRadius: BorderRadius.circular(12.r),
+                    border: Border.all(
+                      color: _family == family
+                          ? AppTheme.accent
+                          : AppTheme.border,
+                    ),
+                  ),
+                  child: Text(
+                    family.label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.r,
+                      fontWeight: FontWeight.w600,
+                      color:
+                          _family == family ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (family != ProjectFamily.values.last) SizedBox(width: 8.w),
+          ],
+        ],
+      ),
+      SizedBox(height: 18.h),
+      _label('التخصص'),
+      SizedBox(height: 8.h),
+      Wrap(
+        spacing: 8.w,
+        runSpacing: 8.h,
+        children: <Widget>[
+          for (final ProjectTypeSpec t in typesInFamily(_family))
+            ChoiceChip(
+              label: Text(t.label, style: TextStyle(fontSize: 12.r)),
+              selected: _typeKey == t.key,
+              onSelected: _busy ? null : (_) => _pickType(t),
+            ),
+        ],
+      ),
+      if (spec != null) ...<Widget>[
+        SizedBox(height: 20.h),
+        _label(
+          'نطاق التعاقد',
+          'ما الذي تريد من المقاول أن يشمله السعر؟ هذا ما يجعل عرضين قابلين '
+              'للمقارنة',
+        ),
+        SizedBox(height: 8.h),
+        for (final ProjectScope s in spec.scopes)
+          Padding(
+            padding: EdgeInsets.only(bottom: 8.h),
+            child: GestureDetector(
+              onTap: _busy ? null : () => setState(() => _scope = s),
+              child: Container(
+                padding:
+                    EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+                decoration: BoxDecoration(
+                  color: _scope == s
+                      ? AppTheme.accent.withValues(alpha: 0.08)
+                      : AppTheme.card,
+                  borderRadius: BorderRadius.circular(12.r),
+                  border: Border.all(
+                    color: _scope == s ? AppTheme.accent : AppTheme.border,
+                  ),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      _scope == s
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      size: 18.r,
+                      color: _scope == s
+                          ? AppTheme.accent
+                          : AppTheme.textFaint,
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(s.label,
+                              style: TextStyle(
+                                  fontSize: 13.r,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.black87)),
+                          SizedBox(height: 2.h),
+                          Text(s.hint,
+                              style: TextStyle(
+                                  fontSize: 11.r,
+                                  height: 1.4,
+                                  color: AppTheme.textFaint)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    ]);
+  }
+
+  // ------------------------------------------ steps 2, 4 and part of 5
+
+  /// One catalogue section, rendered entirely from the schema.
+  ///
+  /// There is no per-question widget here and there must never be one: every
+  /// [SpecField] the catalogue can declare is already drawn by
+  /// [SpecFieldInput], which is what makes adding a question to
+  /// `project_schema.dart` a one-file change.
+  Widget _stepSection(int step) {
+    final ProjectTypeSpec? spec = _typeSpec;
+    final ProjectScope? scope = _scope;
+    if (spec == null || scope == null) {
+      return _stepBody(<Widget>[
+        _label('اختر نوع المشروع أولاً'),
+      ]);
+    }
+    final int index = _sectionOfStep[step];
+    final SpecSection section = sectionsFor(spec, scope)[index];
+    return _stepBody(_sectionFields(section));
+  }
+
+  List<Widget> _sectionFields(SpecSection section) {
+    return <Widget>[
+      for (final SpecField field in section.fields) ...<Widget>[
+        SpecFieldInput(
+          // Keyed on the pair as well as the field: moving between types must
+          // rebuild the control rather than hand the new question the old
+          // question's controller.
+          key: ValueKey<String>('$_typeKey|${_scope?.name}|${field.key}'),
+          field: field,
+          value: _specs[field.key],
+          enabled: !_busy,
+          onChanged: (Object? v) => setState(() {
+            if (v == null) {
+              _specs.remove(field.key);
+            } else {
+              _specs[field.key] = v;
+            }
+          }),
+        ),
+        SizedBox(height: 14.h),
+      ],
+    ];
+  }
+
+  // ------------------------------------------------------------------ step 3
+
+  Widget _stepLocation() {
+    final ProjectTypeSpec? spec = _typeSpec;
+    final ProjectScope? scope = _scope;
+    return _stepBody(<Widget>[
+      _label('مدينة المشروع', 'يحدد أي المقاولين يصلهم طلبك'),
+      SizedBox(height: 8.h),
+      GestureDetector(
+        onTap: _busy
+            ? null
+            : () async {
+                final String? picked = await showCityPicker(context);
+                if (picked != null && mounted) {
+                  setState(() {
+                    _city = picked;
+                    _error = null;
+                  });
+                }
+              },
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
+          decoration: BoxDecoration(
+            color: AppTheme.card,
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(color: AppTheme.border),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.location_city_outlined,
+                  size: 18.r, color: AppTheme.textFaint),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Text(
+                  _city.isEmpty ? 'اختر المدينة' : _city,
+                  style: TextStyle(
+                    fontSize: 13.r,
+                    color: _city.isEmpty ? AppTheme.textFaint : Colors.black87,
+                  ),
+                ),
+              ),
+              Icon(Icons.expand_more, size: 18.r, color: AppTheme.textFaint),
+            ],
+          ),
+        ),
+      ),
+      SizedBox(height: 16.h),
+      _label('رابط الموقع على الخرائط', 'اختياري — المسافة نصف التسعير'),
+      SizedBox(height: 8.h),
+      CustomField(
+        width: double.infinity,
+        height: 52.h,
+        maxLength: _Limits.locationUrl,
+        controller: _locationUrl,
+        enabled: !_busy,
+        textDirection: TextDirection.ltr,
+        hint: 'https://maps.app.goo.gl/…',
+        onTap: () => adjustCursor(_locationUrl, setState),
+      ),
+      SizedBox(height: 20.h),
+      if (spec != null && scope != null) ...<Widget>[
+        _label('الوصول للموقع',
+            'ما تراه صور المخططات لا يُظهر ممراً ضيقاً ولا دوراً بلا مصعد'),
+        SizedBox(height: 12.h),
+        ..._sectionFields(sectionsFor(spec, scope)[1]),
+      ],
+    ]);
+  }
+
+  // ------------------------------------------------------------------ step 5
+
+  Widget _stepContract() {
+    final ProjectTypeSpec? spec = _typeSpec;
+    final ProjectScope? scope = _scope;
+    return _stepBody(<Widget>[
+      if (spec != null && scope != null)
+        ..._sectionFields(sectionsFor(spec, scope)[3]),
+      _label('الميزانية التقريبية', 'اختياري — نطاق تقريبي يكفي'),
+      SizedBox(height: 8.h),
+      Row(
+        children: <Widget>[
+          Expanded(
+            child: CustomField(
+              height: 52.h,
+              maxLength: 9,
+              controller: _budgetMin,
+              enabled: !_busy,
+              keyType: TextInputType.number,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+              ],
+              hint: 'من',
+              onTap: () => adjustCursor(_budgetMin, setState),
+            ),
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: CustomField(
+              height: 52.h,
+              maxLength: 9,
+              controller: _budgetMax,
+              enabled: !_busy,
+              keyType: TextInputType.number,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+              ],
+              hint: 'إلى',
+              onTap: () => adjustCursor(_budgetMax, setState),
+            ),
+          ),
+        ],
+      ),
+      SizedBox(height: 20.h),
+      _label('التخصصات المطلوبة',
+          'اخترناها من نوع مشروعك — عدّلها إن أردت. هي التي تحدد من يصله طلبك'),
+      SizedBox(height: 8.h),
+      TradePicker(
+        selected: _services,
+        maxSelection: _Limits.trades,
+        onChanged: (List<String> next) => setState(() {
+          _services = next;
+          _error = null;
+        }),
+      ),
+      SizedBox(height: 16.h),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _isUrgent,
+        onChanged: _busy ? null : (bool v) => setState(() => _isUrgent = v),
+        title: Text('هذا الطلب عاجل',
+            style: TextStyle(fontSize: 13.r, color: Colors.black87)),
+        subtitle: Text(
+          'ادّعاء عاجل على مشروع ليس عاجلاً يكلّفك مصداقية عند كل مقاول يفتحه',
+          style: TextStyle(
+              fontSize: 11.r, height: 1.4, color: AppTheme.textFaint),
+        ),
+      ),
+    ]);
+  }
+
+  // ------------------------------------------------------------------ step 6
+
+  Widget _stepDescription() {
+    return _stepBody(<Widget>[
+      _label('اشرح المطلوب بكلماتك',
+          'الأسئلة السابقة غطّت الأرقام — هنا ما لا تلتقطه خانة'),
+      SizedBox(height: 8.h),
+      CustomField(
+        width: double.infinity,
+        height: 150.h,
+        maxLines: 7,
+        maxLength: _Limits.details,
+        controller: _details,
+        enabled: !_busy,
+        hint: 'مثال: ترميم حمامين في شقة مسكونة، مع تغيير السباكة بالكامل…',
+        onChanged: (_) => setState(() {}),
+        onTap: () => adjustCursor(_details, setState),
+      ),
+      SizedBox(height: 20.h),
+      _label('صور الموقع',
+          'اختياري وحتى $kMaxRequestImages — صورة واحدة توفّر زيارة معاينة'),
+      SizedBox(height: 8.h),
+      SitePhotoPicker(
+        cubit: widget.cubit,
+        urls: _images,
+        enabled: !_busy,
+        onChanged: (List<String> next) => setState(() => _images = next),
+      ),
+      if (_inspiration.isNotEmpty) ...<Widget>[
+        SizedBox(height: 20.h),
+        _label('صور مرجعية — الشكل المطلوب',
+            widget.inspirationSource == null
+                ? 'من دفتر أفكارك'
+                : 'من ${widget.inspirationSource}'),
+        SizedBox(height: 8.h),
+        SitePhotoPicker(
+          cubit: widget.cubit,
+          urls: _inspiration,
+          enabled: !_busy,
+          onChanged: (List<String> next) =>
+              setState(() => _inspiration = next),
+        ),
+      ],
+    ]);
+  }
+}

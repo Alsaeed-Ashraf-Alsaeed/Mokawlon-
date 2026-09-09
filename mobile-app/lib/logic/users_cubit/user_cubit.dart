@@ -2192,6 +2192,64 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
+  /// Saves an edited request in full, brief and all.
+  ///
+  /// [editAskedSeriveDetails] stays for the two callers that only ever move the
+  /// paragraph and the photos; this is the whole-document path the six-step
+  /// form uses, and the reason a customer who chose the wrong city no longer
+  /// has to delete the request and lose its offers.
+  ///
+  /// The in-memory copies are replaced only after the write lands, exactly as
+  /// every sibling in this file does it: a card that shows the new text whether
+  /// or not the write succeeded is a card that lies about what the server holds.
+  ///
+  /// Applicants are told, because they priced against what this just changed.
+  /// That notification is best-effort — a failed inbox row is not a reason to
+  /// report a saved edit as failed.
+  Future<bool> updateAskedServiceFromCubit(
+    AskedService edited,
+    BuildContext context,
+  ) async {
+    final UserModel? me = currentUserModel;
+    if (me == null) return false;
+    if (edited.customerPhone != me.phone) return false;
+    try {
+      await usersFirestore.updateAskedService(edited);
+
+      for (final List<AskedService> list in <List<AskedService>>[
+        askedServices,
+        myAskedServices,
+      ]) {
+        // Both fields, as every sibling loop here compares: `askedServices` is
+        // the global feed, and a date alone is not a key across customers.
+        final int at = list.indexWhere((AskedService s) =>
+            s.date == edited.date && s.customerPhone == edited.customerPhone);
+        if (at >= 0) list[at] = edited;
+      }
+      _safeEmit(CustomersAskedServices(
+          askedServices, _completedFor(_currentAskedServicesKey),
+          filter: askedServicesFilter));
+      _emitMyAskedServices();
+
+      await _notifyApplicants(
+        customerPhone: me.phone,
+        serviceDate: edited.date,
+        event: NotificationEvents.requestEdited(
+          customerName: me.name,
+          customerPhone: me.phone,
+          serviceDate: edited.date,
+        ),
+      );
+      return true;
+    } catch (e, s) {
+      _logError('updateAskedServiceFromCubit', e, s);
+      if (context.mounted) {
+        showToast('تعذّر حفظ التعديلات', context: context);
+      }
+      return false;
+    }
+  }
+
   /// Returns `true` only when the delete landed. The local list is mutated
   /// here, so callers must not follow this with a `paginate...` call — that
   /// paged forward and bought 15 unnecessary reads per delete.

@@ -2,14 +2,12 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -17,15 +15,12 @@ import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
-import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/city_picker.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
-import 'package:real_state/ui/widgets/request/site_photos.dart';
-import 'package:real_state/ui/widgets/request/trade_picker.dart';
 
 /// Every substantial editing flow of "حسابي", each in its own bottom sheet so
 /// the profile itself stays a profile instead of a stack of accordions.
@@ -55,7 +50,6 @@ class _Limits {
 
   static const int name = 60;
   static const int aboutMe = 600;
-  static const int serviceDetails = 1000;
   static const int goodName = 100;
   static const int price = 9;
   static const int projectComment = 600;
@@ -132,7 +126,15 @@ Future<bool> showHourlyRateSheet(
   );
 }
 
-/// Opens the "publish a request" sheet.
+/// Opens the "publish a request" flow.
+///
+/// **No longer a sheet**, despite the name. It pushes [RequestFormPage], the
+/// six-step form generated from `data/projects/project_schema.dart` — the sheet
+/// it replaced asked a paragraph, two budget numbers and a switch, which is not
+/// something a contractor can price. The name and the signature are kept
+/// deliberately so the five call sites — the profile tile, the home tab's
+/// empty state, the two ideabook screens and the cost estimator's hand-off —
+/// keep working untouched.
 ///
 /// [initialDetails] and the budget bounds are what the build-cost estimator
 /// hands over when a customer taps "اطلب عرض سعر" on an estimate, so the
@@ -142,26 +144,32 @@ Future<bool> showAskServiceSheet(
   BuildContext context, {
   required UsersCubit cubit,
   required UserModel user,
+  AskedService? existing,
   String? initialDetails,
   num initialBudgetMin = 0,
   num initialBudgetMax = 0,
   List<String> initialServices = const <String>[],
   List<String> initialInspiration = const <String>[],
   String? inspirationSource,
-}) {
-  return openProfileSheet(
-    context,
-    (_) => _AskServiceSheet(
-      cubit: cubit,
-      user: user,
-      initialDetails: initialDetails,
-      initialBudgetMin: initialBudgetMin,
-      initialBudgetMax: initialBudgetMax,
-      initialServices: initialServices,
-      initialInspiration: initialInspiration,
-      inspirationSource: inspirationSource,
+}) async {
+  final bool? published = await Navigator.of(context).push<bool>(
+    MaterialPageRoute<bool>(
+      builder: (_) => RequestFormPage(
+        cubit: cubit,
+        user: user,
+        existing: existing,
+        initialDetails: initialDetails,
+        initialBudgetMin: initialBudgetMin,
+        initialBudgetMax: initialBudgetMax,
+        initialServices: initialServices,
+        initialInspiration: initialInspiration,
+        inspirationSource: inspirationSource,
+      ),
     ),
   );
+  // A dismissed form is not a published request. `openProfileSheet` returned
+  // `false` on dismissal and every caller reads the result that way.
+  return published ?? false;
 }
 
 Future<bool> showAddGoodSheet(
@@ -449,71 +457,6 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
   }
 }
 
-// ------------------------------------------------------------- ask service
-
-/// The unpublished request, kept on disk while it is being written.
-///
-/// A request is the longest thing a customer ever composes in this app —
-/// paragraphs of detail plus photos that took real time to upload — and it is
-/// written inside a bottom sheet, which one stray swipe-down dismisses with no
-/// confirmation. Losing that work teaches the customer to write two-word
-/// requests, and two-word requests are the ones contractors cannot price.
-///
-/// Local only, keyed by the author's phone so drafts cannot leak between
-/// accounts on a shared device. A draft older than [maxAge] is treated as
-/// abandoned rather than restored: resurrecting last month's half-written
-/// request into today's sheet reads as the app inventing text.
-class _RequestDraftStore {
-  const _RequestDraftStore._();
-
-  static const Duration maxAge = Duration(days: 7);
-
-  static String _key(String phone) => 'askServiceDraft|$phone';
-
-  /// The stored draft, or `null` when there is none worth restoring.
-  /// Never throws: a device that cannot read its own preferences must still
-  /// open the sheet.
-  static Future<Map<String, dynamic>?> load(String phone) async {
-    if (phone.isEmpty) return null;
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final String? raw = prefs.getString(_key(phone));
-      if (raw == null) return null;
-
-      final dynamic decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return null;
-
-      final DateTime? savedAt =
-          DateTime.tryParse((decoded['savedAt'] ?? '').toString());
-      if (savedAt == null || DateTime.now().difference(savedAt) > maxAge) {
-        await prefs.remove(_key(phone));
-        return null;
-      }
-      return decoded;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<void> save(String phone, Map<String, dynamic> draft) async {
-    if (phone.isEmpty) return;
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_key(phone), jsonEncode(draft));
-    } catch (_) {
-      // A draft that fails to persist must never break the sheet it shadows.
-    }
-  }
-
-  static Future<void> clear(String phone) async {
-    if (phone.isEmpty) return;
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_key(phone));
-    } catch (_) {}
-  }
-}
-
 /// Makes sure the account has a real city before a document inherits it.
 ///
 /// Neither the request sheet nor the goods sheet asks for a city: both copy
@@ -549,628 +492,6 @@ Future<String?> _ensureCity(
     context: context,
   );
   return picked;
-}
-
-class _AskServiceSheet extends StatefulWidget {
-  const _AskServiceSheet({
-    required this.cubit,
-    required this.user,
-    this.initialDetails,
-    this.initialBudgetMin = 0,
-    this.initialBudgetMax = 0,
-    this.initialServices = const <String>[],
-    this.initialInspiration = const <String>[],
-    this.inspirationSource,
-  });
-
-  final UsersCubit cubit;
-  final UserModel user;
-
-  /// Pre-filled when the request is started from the build-cost estimator,
-  /// which hands over both a description of the job and the range it costed.
-  final String? initialDetails;
-  final num initialBudgetMin;
-  final num initialBudgetMax;
-
-  /// Pre-selected trades.
-  ///
-  /// Set when the request is started from معرض الأفكار: somebody who saved six
-  /// photos of tiling is asking for a مبلط, and making them say so again is a
-  /// step that exists only because the app did not read what it was already
-  /// told. Still editable — a guess offered, not a decision taken.
-  final List<String> initialServices;
-
-  /// Reference photos of the look the customer is after. See
-  /// [AskedService.inspirationImages].
-  final List<String> initialInspiration;
-
-  /// Where those references came from — a book title, or one contractor's
-  /// name. Shown so the customer can see the sheet did not invent them.
-  final String? inspirationSource;
-
-  @override
-  State<_AskServiceSheet> createState() => _AskServiceSheetState();
-}
-
-class _AskServiceSheetState extends State<_AskServiceSheet> {
-  final TextEditingController detailsController = TextEditingController();
-  final TextEditingController budgetMinController = TextEditingController();
-  final TextEditingController budgetMaxController = TextEditingController();
-
-  /// A pasted maps link to the site. Optional; validated against the same
-  /// maps-host gate the renderer applies — see [AskedService.mapsUrlOrEmpty].
-  final TextEditingController locationUrlController = TextEditingController();
-
-  /// "هذا الطلب عاجل" — the customer's own claim, rendered as the red chip on
-  /// the card. See [AskedService.isUrgent].
-  bool isUrgent = false;
-
-  /// The trades this project needs. Empty is allowed and means uncategorised —
-  /// see [AskedService.services]. Forcing a category would make a customer who
-  /// does not know which trade they need pick one at random, and a wrong
-  /// category is worse than none: it routes the request to the wrong feed.
-  List<String> services = <String>[];
-
-  /// Photographs of the site, already uploaded. See [AskedService.images] for
-  /// why they are worth the upload — in short, they are what lets a contractor
-  /// answer with a price instead of "بعد المعاينة".
-  List<String> images = <String>[];
-
-  /// Reference photos of the target look, carried in from a دفتر أفكار.
-  ///
-  /// Not uploaded here: these are URLs of contractors' existing portfolio
-  /// objects, already public under `storage.rules`. Copying them into a new
-  /// object per request would double the storage for no gain and would break
-  /// the attribution the gallery is built on.
-  List<String> inspiration = <String>[];
-
-  bool busy = false;
-  String? error;
-
-  /// True while the sheet is showing content brought back from a saved draft,
-  /// which is when the "استعدنا مسودتك" note and its discard action are drawn.
-  bool _restoredDraft = false;
-
-  Timer? _draftTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    detailsController.text = widget.initialDetails ?? '';
-    services = List<String>.from(widget.initialServices);
-    inspiration = List<String>.from(widget.initialInspiration);
-    if (widget.initialBudgetMin > 0) {
-      budgetMinController.text = widget.initialBudgetMin.round().toString();
-    }
-    if (widget.initialBudgetMax > 0) {
-      budgetMaxController.text = widget.initialBudgetMax.round().toString();
-    }
-
-    // Listeners go on *after* the initial values, so seeding the sheet is not
-    // itself recorded as the user writing a draft.
-    detailsController.addListener(_scheduleDraftSave);
-    budgetMinController.addListener(_scheduleDraftSave);
-    budgetMaxController.addListener(_scheduleDraftSave);
-    locationUrlController.addListener(_scheduleDraftSave);
-
-    _restoreDraft();
-  }
-
-  @override
-  void dispose() {
-    // A pending debounce means keystrokes newer than the last write; flush
-    // them now, while the controllers are still alive to be read. This is the
-    // moment the whole store exists for — the sheet going down mid-thought.
-    if (_draftTimer?.isActive ?? false) _saveDraft();
-    _draftTimer?.cancel();
-    detailsController.dispose();
-    budgetMinController.dispose();
-    budgetMaxController.dispose();
-    locationUrlController.dispose();
-    super.dispose();
-  }
-
-  // ------------------------------------------------------------------ drafts
-
-  /// Debounced, so a paragraph costs one disk write instead of one per key.
-  void _scheduleDraftSave() {
-    _draftTimer?.cancel();
-    _draftTimer = Timer(const Duration(milliseconds: 600), _saveDraft);
-  }
-
-  /// Snapshots the sheet synchronously, then persists. The synchronous
-  /// snapshot is what lets [dispose] call this while tearing down.
-  void _saveDraft() {
-    if (busy) return;
-
-    final bool empty = detailsController.text.trim().isEmpty &&
-        budgetMinController.text.trim().isEmpty &&
-        budgetMaxController.text.trim().isEmpty &&
-        services.isEmpty &&
-        images.isEmpty;
-    if (empty) {
-      // An empty sheet is not a draft; a stored one would restore as a
-      // pointless banner over nothing.
-      unawaited(_RequestDraftStore.clear(widget.user.phone));
-      return;
-    }
-
-    unawaited(_RequestDraftStore.save(widget.user.phone, <String, dynamic>{
-      'details': detailsController.text,
-      'budgetMin': budgetMinController.text,
-      'budgetMax': budgetMaxController.text,
-      'services': services,
-      'images': images,
-      'inspiration': inspiration,
-      'isUrgent': isUrgent,
-      'locationUrl': locationUrlController.text,
-      'savedAt': DateTime.now().toIso8601String(),
-    }));
-  }
-
-  /// Brings a saved draft back — but only into a sheet that opened empty.
-  ///
-  /// A sheet pre-filled from the cost estimator or from a دفتر أفكار is the
-  /// user acting *now*, and overwriting that with last week's draft would
-  /// replace what they just asked for with what they once abandoned.
-  Future<void> _restoreDraft() async {
-    final Map<String, dynamic>? draft =
-        await _RequestDraftStore.load(widget.user.phone);
-    if (draft == null || !mounted) return;
-
-    final bool pristine = detailsController.text.trim().isEmpty &&
-        budgetMinController.text.trim().isEmpty &&
-        budgetMaxController.text.trim().isEmpty &&
-        services.isEmpty &&
-        images.isEmpty &&
-        inspiration.isEmpty;
-    if (!pristine) return;
-
-    List<String> strings(dynamic value) => value is List
-        ? value.map((dynamic e) => e.toString()).toList()
-        : <String>[];
-
-    setState(() {
-      detailsController.text = (draft['details'] ?? '').toString();
-      budgetMinController.text = (draft['budgetMin'] ?? '').toString();
-      budgetMaxController.text = (draft['budgetMax'] ?? '').toString();
-      services = strings(draft['services'])
-          .where((String s) => jobs.contains(s))
-          .toList();
-      images = strings(draft['images']);
-      inspiration = strings(draft['inspiration']);
-      isUrgent = draft['isUrgent'] == true;
-      locationUrlController.text = (draft['locationUrl'] ?? '').toString();
-      _restoredDraft = true;
-    });
-  }
-
-  /// The user declining the restore: everything on screen and on disk goes.
-  void _discardDraft() {
-    _draftTimer?.cancel();
-    unawaited(_RequestDraftStore.clear(widget.user.phone));
-    setState(() {
-      _restoredDraft = false;
-      detailsController.clear();
-      budgetMinController.clear();
-      budgetMaxController.clear();
-      locationUrlController.clear();
-      isUrgent = false;
-      services = <String>[];
-      images = <String>[];
-      inspiration = <String>[];
-    });
-  }
-
-  Future<void> _publish() async {
-    final String details = detailsController.text.trim();
-    if (_Limits.wordCount(details) < 3) {
-      setState(() => error = 'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات');
-      return;
-    }
-
-    // Guideline 1.2: objectionable material is refused before it is posted.
-    final String? blocked = ContentFilter.rejectionReason(details);
-    if (blocked != null) {
-      setState(() => error = blocked);
-      return;
-    }
-
-    // Both bounds are optional, but a range that reads backwards is not a
-    // range. Caught here rather than swapped silently: a customer who typed
-    // 500,000 then 300,000 meant something, and guessing which is which puts a
-    // number they never chose in front of every contractor.
-    final num budgetMin = num.tryParse(budgetMinController.text.trim()) ?? 0;
-    final num budgetMax = num.tryParse(budgetMaxController.text.trim()) ?? 0;
-    if (budgetMin > 0 && budgetMax > 0 && budgetMin > budgetMax) {
-      setState(() => error = 'أقل ميزانية يجب أن تكون أصغر من أعلى ميزانية');
-      return;
-    }
-
-    // Refused here, not silently dropped at render: a customer who pasted the
-    // wrong thing should learn it while they can still fix it, not publish a
-    // request whose location button never appears.
-    final String pastedLocation = locationUrlController.text.trim();
-    final String siteLocation = AskedService.mapsUrlOrEmpty(pastedLocation);
-    if (pastedLocation.isNotEmpty && siteLocation.isEmpty) {
-      setState(() =>
-          error = 'رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل');
-      return;
-    }
-
-    // A warning, never a block: a customer may legitimately want two similar
-    // projects (two villas on the same plan), and the app is in no position to
-    // tell that from a double-tap. It asks, and takes their answer.
-    if (widget.cubit.hasSimilarOpenRequest(details)) {
-      final bool? proceed = await showDialog<bool>(
-        context: context,
-        builder: (BuildContext ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: Text('طلب مشابه منشور بالفعل',
-                style: TextStyle(
-                    fontSize: 16.r,
-                    color: MyStyles.c2,
-                    fontWeight: FontWeight.bold)),
-            content: Text(
-              'لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على '
-              'طلبين ويربك المقاولين. هل تريد النشر على أي حال؟',
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 14.r, color: Colors.black87),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('إلغاء'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('نشر'),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (proceed != true || !mounted) return;
-    }
-
-    // Before the spinner: the picker is a sheet of its own, and opening it from
-    // under a busy state leaves the form disabled behind it.
-    final String? city =
-        await _ensureCity(context, user: widget.user, cubit: widget.cubit);
-    if (!mounted) return;
-    if (city == null) {
-      setState(() => error = 'اختر مدينتك قبل نشر الطلب');
-      return;
-    }
-
-    setState(() {
-      busy = true;
-      error = null;
-    });
-
-    final AskedService askedService = AskedService(
-      customerName: widget.user.name,
-      customerImageUrl: widget.user.imageUrl,
-      customerPhone: widget.user.phone,
-      serviceDetails: details,
-      location: city,
-      date: DateTime.now().toString(),
-      services: services,
-      budgetMin: budgetMin,
-      budgetMax: budgetMax,
-      images: images,
-      inspirationImages: inspiration,
-      isUrgent: isUrgent,
-      locationUrl: siteLocation,
-    );
-
-    try {
-      await widget.cubit.uploadAskedService(askedService, context);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        busy = false;
-        error = _genericFailure;
-      });
-      return;
-    }
-    // Published is the one honest end of a draft. Cancelled first so the
-    // pending debounce cannot resurrect it after the clear.
-    _draftTimer?.cancel();
-    unawaited(_RequestDraftStore.clear(widget.user.phone));
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
-  }
-
-  Widget _fieldLabel(String title, String hint) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          textAlign: TextAlign.right,
-          style: TextStyle(
-            fontSize: 13.r,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-        SizedBox(height: 2.h),
-        Text(
-          hint,
-          textAlign: TextAlign.right,
-          style: TextStyle(fontSize: 11.r, color: Colors.black54),
-        ),
-      ],
-    );
-  }
-
-  /// The references, each removable.
-  ///
-  /// Removable rather than fixed because a book is a mood board and a request
-  /// is a brief: the six that go out should be the six the customer means, not
-  /// the six that happened to be most recent.
-  Widget _inspirationStrip() {
-    return SizedBox(
-      height: 78.r,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.zero,
-        itemCount: inspiration.length,
-        separatorBuilder: (BuildContext ctx, int idx) => SizedBox(width: 8.w),
-        itemBuilder: (BuildContext ctx, int index) {
-          final String url = inspiration[index];
-          return Stack(
-            children: <Widget>[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12.r),
-                child: RemoteImage(
-                  url: url,
-                  width: 78.r,
-                  height: 78.r,
-                  fallbackIcon: Icons.image_outlined,
-                ),
-              ),
-              PositionedDirectional(
-                top: 2,
-                end: 2,
-                child: GestureDetector(
-                  onTap: busy
-                      ? null
-                      : () => setState(() => inspiration.removeAt(index)),
-                  child: Container(
-                    padding: EdgeInsets.all(3.r),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.close, size: 12.r, color: Colors.white),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _budgetField(TextEditingController controller, String label) {
-    return CustomField(
-      width: double.infinity,
-      height: 46.h,
-      keyType: const TextInputType.numberWithOptions(decimal: false),
-      inputFormatters: _priceFormatters,
-      maxLength: _Limits.price,
-      controller: controller,
-      hint: label,
-      perText: 'ريال',
-      onTap: () => adjustCursor(controller, setState),
-    );
-  }
-
-  /// "هذا الطلب عاجل" — a whole tappable row, not a bare switch, and it says
-  /// what claiming urgency does. Red only when on, matching the chip the feed
-  /// will draw.
-  Widget _urgentToggle() {
-    const Color urgentRed = Color(0xFFC62828);
-    return InkWell(
-      borderRadius: BorderRadius.circular(12.r),
-      onTap: busy
-          ? null
-          : () => setState(() {
-                isUrgent = !isUrgent;
-                _scheduleDraftSave();
-              }),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
-        decoration: BoxDecoration(
-          color: isUrgent ? urgentRed.withValues(alpha: 0.06) : Colors.white,
-          borderRadius: BorderRadius.circular(12.r),
-          border: Border.all(
-            color:
-                isUrgent ? urgentRed.withValues(alpha: 0.5) : AppTheme.border,
-          ),
-        ),
-        child: Row(
-          children: <Widget>[
-            Icon(Icons.bolt,
-                size: 20.r, color: isUrgent ? urgentRed : AppTheme.textFaint),
-            SizedBox(width: 8.w),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'هذا الطلب عاجل',
-                    style: TextStyle(
-                      fontSize: 13.r,
-                      fontWeight: FontWeight.bold,
-                      color: isUrgent ? urgentRed : AppTheme.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: 2.h),
-                  Text(
-                    'يظهر بعلامة «عاجل» ليصل إليك المقاولون الأسرع',
-                    style: TextStyle(
-                        fontSize: 11.r, color: AppTheme.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            Switch(
-              value: isUrgent,
-              activeThumbColor: urgentRed,
-              onChanged: busy
-                  ? null
-                  : (bool value) => setState(() {
-                        isUrgent = value;
-                        _scheduleDraftSave();
-                      }),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Says the sheet's contents came back from an unfinished draft, and offers
-  /// the way out. Without the notice a restore reads as the app showing text
-  /// the user never wrote; without the discard, the only way to start clean is
-  /// to delete a paragraph by hand.
-  Widget _draftNotice() {
-    return Container(
-      margin: EdgeInsets.only(bottom: 10.h),
-      padding: EdgeInsetsDirectional.fromSTEB(12.w, 8.h, 4.w, 8.h),
-      decoration: BoxDecoration(
-        color: MyStyles.c1.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: MyStyles.c2.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.history_edu_outlined, size: 18.r, color: MyStyles.c2),
-          SizedBox(width: 8.w),
-          Expanded(
-            child: Text(
-              'استعدنا مسودة طلبك غير المنشور',
-              textAlign: TextAlign.start,
-              style: TextStyle(
-                fontSize: 12.r,
-                color: MyStyles.c2,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: busy ? null : _discardDraft,
-            child: Text(
-              'تجاهل',
-              style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ProfileSheet(
-      title: 'ماذا تريد ؟ (أطلب تنفيذ خدمة أو مشروع) ',
-      subtitle: 'سيظهر طلبك للمقاولين',
-      icon: Icons.home_repair_service,
-      children: [
-        if (error != null) ProfileErrorBanner(message: error!),
-        if (_restoredDraft) _draftNotice(),
-        CustomField(
-          width: double.infinity,
-          height: 130.h,
-          maxLines: 6,
-          maxLength: _Limits.serviceDetails,
-          controller: detailsController,
-          hint: 'تفاصيل الخدمة ....',
-          onTap: () => adjustCursor(detailsController, setState),
-        ),
-        SizedBox(height: 16.h),
-        _fieldLabel('التخصصات المطلوبة', 'اختياري — يصل طلبك للمقاولين المناسبين'),
-        SizedBox(height: 8.h),
-        TradePicker(
-          selected: services,
-          onChanged: (List<String> next) {
-            setState(() => services = next);
-            _scheduleDraftSave();
-          },
-        ),
-        if (inspiration.isNotEmpty) ...<Widget>[
-          SizedBox(height: 16.h),
-          _fieldLabel(
-            'صور مرجعية — الشكل المطلوب',
-            widget.inspirationSource == null
-                ? 'أعمال أعجبتك، سيراها المقاولون مع طلبك'
-                : 'من «${widget.inspirationSource}» — سيراها المقاولون مع طلبك',
-          ),
-          SizedBox(height: 8.h),
-          _inspirationStrip(),
-        ],
-        SizedBox(height: 16.h),
-        _fieldLabel(
-          'صور الموقع',
-          'اختياري — العروض المسعّرة تأتي من المقاولين الذين رأوا الموقع',
-        ),
-        SizedBox(height: 8.h),
-        SitePhotoPicker(
-          cubit: widget.cubit,
-          urls: images,
-          enabled: !busy,
-          onChanged: (List<String> next) {
-            setState(() => images = next);
-            // Undebounced: a finished upload is exactly the work the draft
-            // exists to not lose.
-            _saveDraft();
-          },
-        ),
-        SizedBox(height: 16.h),
-        _fieldLabel('الميزانية التقريبية', 'اختياري — بالريال السعودي'),
-        SizedBox(height: 8.h),
-        Row(
-          children: [
-            Expanded(child: _budgetField(budgetMinController, 'من')),
-            SizedBox(width: 10.w),
-            Expanded(child: _budgetField(budgetMaxController, 'إلى')),
-          ],
-        ),
-        SizedBox(height: 16.h),
-        _fieldLabel(
-          'موقع المشروع',
-          'اختياري — الصق رابط الموقع من خرائط قوقل ليقدّر المقاول المسافة',
-        ),
-        SizedBox(height: 8.h),
-        CustomField(
-          width: double.infinity,
-          height: 46.h,
-          maxLength: 500,
-          controller: locationUrlController,
-          enabled: !busy,
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.left,
-          keyType: TextInputType.url,
-          hint: 'https://maps.app.goo.gl/…',
-          onTap: () => adjustCursor(locationUrlController, setState),
-        ),
-        SizedBox(height: 14.h),
-        _urgentToggle(),
-        SizedBox(height: 14.h),
-        ProfileActionButton(
-          text: 'أنشر طلبك',
-          icon: Icons.share,
-          busy: busy,
-          onTap: _publish,
-        ),
-      ],
-    );
-  }
 }
 
 // ---------------------------------------------------------------- add good

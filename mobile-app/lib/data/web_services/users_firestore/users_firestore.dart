@@ -1186,6 +1186,28 @@ class UsersFirestore {
     });
   }
 
+  /// Rewrites a request in full — the brief included.
+  ///
+  /// `editAskedServiceDetails` above could only move `serviceDetails` and
+  /// `images`, so a customer who picked the wrong city, mis-typed a budget or
+  /// wanted to answer the catalogue's questions after publishing had exactly
+  /// one route: delete the request and lose every offer on it. This is the
+  /// route that does not cost them the offers.
+  ///
+  /// A **merge**, not a replace. The three counters — `applicationsCount`,
+  /// `views`, and the lifecycle's `status`/`completedAt` — are carried on the
+  /// model the caller built from the loaded copy, and a full overwrite from a
+  /// stale copy would rewind them. Merging also leaves any field a newer build
+  /// wrote and this one does not know about exactly where it is.
+  Future<void> updateAskedService(AskedService askedService) async {
+    await dB
+        .collection('users')
+        .doc(askedService.customerPhone)
+        .collection('askedServices')
+        .doc(askedService.date)
+        .set(askedService.toJson(), SetOptions(merge: true));
+  }
+
   Future removeGood(GoodModel goodModel) async {
     await dB
         .collection('users')
