@@ -385,6 +385,23 @@ const KIND_LABELS = {
 };
 
 /// Reduces '+966 55 123 4567' and friends to the bare digits Meta expects.
+/// A phone number in a shape safe to write to a log.
+///
+/// Keeps the dialling prefix and the last three digits — enough to match a
+/// support report against a log line, or to tell two callers apart while
+/// reading a failure — and hides the rest.
+///
+/// Every OTP failure used to log the subscriber's number in full, so Cloud
+/// Logging held a plain-text register of who tried to sign in and when, for
+/// anyone with project read access and for as long as the retention window.
+/// The numbers here belong to people who have not consented to that, which is
+/// the sort of collection REGA_COMPLIANCE.md commits this project against.
+function maskPhone(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) return '(none)';
+  if (raw.length <= 7) return '***';
+  return raw.slice(0, 4) + '*'.repeat(raw.length - 7) + raw.slice(-3);
+}
+
 function normalizePhone(raw) {
   if (typeof raw !== 'string') return null;
   const digits = raw.replace(/\D/g, '');
@@ -631,7 +648,8 @@ async function countDemoAttempt(phone) {
       return {allowed: true};
     });
   } catch (err) {
-    console.error('demo attempt count failed, allowing', {phone, detail: err.message});
+    console.error('demo attempt count failed, allowing',
+        {phone: maskPhone(phone), detail: err.message});
     return {allowed: true};
   }
 }
@@ -803,7 +821,7 @@ exports.requestOtp = onRequest(
       await sendOtpMessage(phone, code);
     } catch (err) {
       console.error('OTP send failed', {
-        phone,
+        phone: maskPhone(phone),
         provider: OTP_PROVIDER.value(),
         detail: err.message,
         meta: err.meta,
@@ -921,7 +939,8 @@ exports.exchangePhoneSession = onRequest(
       // there is nothing to fall back to here: the session is the only thing
       // this endpoint produces. Say so rather than answering success with no
       // token, which the app would read as a login that worked.
-      console.error('exchangePhoneSession: mint failed', {phone, detail: err.message});
+      console.error('exchangePhoneSession: mint failed',
+          {phone: maskPhone(phone), detail: err.message});
       return res.status(500).json({success: false, error: 'mint_failed'});
     }
 
@@ -1074,7 +1093,8 @@ exports.verifyOtp = onRequest(
       // A mint failure must not fail a verification that genuinely succeeded.
       // The caller stays on the legacy unauthenticated path — exactly where it
       // is today — rather than being told a correct code was wrong.
-      console.error('custom token mint failed', {phone, detail: err.message});
+      console.error('custom token mint failed',
+          {phone: maskPhone(phone), detail: err.message});
     }
 
     return res.json({success: true, token});
@@ -1282,7 +1302,8 @@ async function pushToUser(phone, {title, body, data}) {
     } catch (err) {
       // A whole-batch failure is a transport or credentials problem, never a
       // reason to delete tokens.
-      console.error('pushToUser batch failed', {phone, detail: err.message});
+      console.error('pushToUser batch failed',
+          {phone: maskPhone(phone), detail: err.message});
       continue;
     }
 
@@ -1293,7 +1314,7 @@ async function pushToUser(phone, {title, body, data}) {
       }
       const code = response.error && response.error.code;
       if (DEAD_TOKEN_CODES.has(code)) dead.push(batch[index].ref);
-      else console.warn('push failed', {phone, code});
+      else console.warn('push failed', {phone: maskPhone(phone), code});
     });
   }
 
@@ -1380,7 +1401,8 @@ exports.onNotificationCreated = onDocumentCreated(
       },
     });
 
-    console.log('onNotificationCreated', {phone, delivered, type: notification.type});
+    console.log('onNotificationCreated',
+        {phone: maskPhone(phone), delivered, type: notification.type});
   },
 );
 
@@ -1574,7 +1596,8 @@ exports.onVerificationRequestCreated = onDocumentWritten(
     const userRef = db.collection('users').doc(phone);
     const userSnap = await userRef.get();
     if (!userSnap.exists) {
-      console.warn('onVerificationRequestCreated: no such user', {phone});
+      console.warn('onVerificationRequestCreated: no such user',
+          {phone: maskPhone(phone)});
       return;
     }
 
@@ -1810,7 +1833,8 @@ exports.onVerificationRequestDecided = onDocumentWritten(
     const userRef = db.collection('users').doc(phone);
     const userSnap = await userRef.get();
     if (!userSnap.exists) {
-      console.warn('onVerificationRequestDecided: no such user', {phone});
+      console.warn('onVerificationRequestDecided: no such user',
+          {phone: maskPhone(phone)});
       return;
     }
 
@@ -1850,7 +1874,8 @@ exports.onVerificationRequestDecided = onDocumentWritten(
       }
     }
 
-    console.log('onVerificationRequestDecided', {phone, status, decidedBy});
+    console.log('onVerificationRequestDecided',
+        {phone: maskPhone(phone), status, decidedBy});
   },
 );
 
@@ -2416,7 +2441,8 @@ exports.onContentReportCreated = onDocumentCreated(
         },
       }).catch((err) => {
         // One moderator's dead token must not stop the others being told.
-        console.error('report push failed', {phone, detail: err.message});
+        console.error('report push failed',
+            {phone: maskPhone(phone), detail: err.message});
         return 0;
       })),
     );
@@ -2710,7 +2736,8 @@ exports.onReviewWritten = onDocumentWritten(
       // Normal during `deleteAccount`, which removes the account's reviews and
       // then the account. Writing aggregates here would `set(merge)` the user
       // document back into existence — see the transaction below.
-      console.warn('onReviewWritten: no such user', {phone, reviewId});
+      console.warn('onReviewWritten: no such user',
+          {phone: maskPhone(phone), reviewId});
       return;
     }
 
@@ -3473,7 +3500,8 @@ exports.deleteAccount = onCall(
     // so it is gated on the same switch and no more: with App Check off it
     // behaves exactly as before.
     if (APPCHECK_ENFORCE() && !request.app) {
-      console.warn('deleteAccount: refused, unattested client', {phone});
+      console.warn('deleteAccount: refused, unattested client',
+          {phone: maskPhone(phone)});
       throw new HttpsError('failed-precondition', 'unverified_client');
     }
 
@@ -3496,7 +3524,8 @@ exports.deleteAccount = onCall(
     }
 
     if (!done) {
-      console.log('deleteAccount partial', {phone, deleted: counters.deleted});
+      console.log('deleteAccount partial',
+          {phone: maskPhone(phone), deleted: counters.deleted});
       return {done: false, deleted: counters.deleted};
     }
 
@@ -3619,7 +3648,8 @@ exports.deleteAccount = onCall(
     }
 
     if (!done) {
-      console.log('deleteAccount partial', {phone, deleted: counters.deleted});
+      console.log('deleteAccount partial',
+          {phone: maskPhone(phone), deleted: counters.deleted});
       return {done: false, deleted: counters.deleted};
     }
 
@@ -3645,7 +3675,8 @@ exports.deleteAccount = onCall(
       }
     }
 
-    console.log('deleteAccount', {phone, deleted: counters.deleted});
+    console.log('deleteAccount',
+        {phone: maskPhone(phone), deleted: counters.deleted});
     return {done: true, deleted: counters.deleted};
   },
 );

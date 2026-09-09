@@ -3,6 +3,18 @@
 // المؤلف: السيد بدير
 'use strict';
 
+/// A phone number in a shape safe to write to a log.
+///
+/// Duplicated from `index.js` rather than shared: `index.js` requires this
+/// module, so the dependency cannot run the other way, and there is no common
+/// module between them — the same reason `MODERATOR_PHONES` is written twice.
+/// Keep the two in step; they only have to agree on being unreadable.
+function maskPhone(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) return '(none)';
+  if (raw.length <= 7) return '***';
+  return raw.slice(0, 4) + '*'.repeat(raw.length - 7) + raw.slice(-3);
+}
+
 /**
  * The complaints register.
  *
@@ -569,7 +581,8 @@ function createComplaints(deps) {
       await sendText(phone, message);
       return true;
     } catch (err) {
-      console.warn('complaint notify failed', {phone, detail: err.message});
+      console.warn('complaint notify failed',
+          {phone: maskPhone(phone), detail: err.message});
       return false;
     }
   }
@@ -1245,7 +1258,8 @@ function createComplaints(deps) {
           },
         }).catch((err) => {
           // One moderator's dead token must not stop the others being told.
-          console.error('complaint push failed', {phone, detail: err.message});
+          console.error('complaint push failed',
+              {phone: maskPhone(phone), detail: err.message});
           return 0;
         })),
       );
