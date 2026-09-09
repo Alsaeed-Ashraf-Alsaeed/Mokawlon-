@@ -305,6 +305,22 @@ test('a payment plan is the customer\'s and the named contractor\'s, nobody else
   const body = {contractorPhone: OTHER, contractorName: 'n', stages: []};
   // A stranger cannot draft one into somebody else's project.
   await assertFails(third.doc(plan).set(body));
+
+  // THE ONE THAT WAS OPEN: naming YOURSELF. The case above passed all along
+  // because it named a third party, and `create` accepted whoever the INCOMING
+  // document named — so any signed-in account could plant a payment plan on any
+  // request in the platform, with a contractor the customer never hired and
+  // amounts they never agreed. Requests are `allow read: if true`, so the path
+  // is derived from a public page. Proven against the emulator before it was
+  // closed.
+  await assertFails(asOther().doc(plan).set({
+    contractorPhone: OTHER,
+    contractorName: 'دخيل',
+    stages: [{id: 's1', title: 'دفعة أولى', amount: 500000}],
+  }));
+  await assertFails(third.doc(plan).set({
+    contractorPhone: '+966500000003', contractorName: 'دخيل', stages: [],
+  }));
   // The customer drafts it; the named contractor may edit it.
   await assertSucceeds(asOwner().doc(plan).set(body));
   await assertSucceeds(asOther().doc(plan).set({stages: [{id: 's1'}]}, {merge: true}));

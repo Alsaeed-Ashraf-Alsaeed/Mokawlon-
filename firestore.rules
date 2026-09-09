@@ -931,16 +931,29 @@ service cloud.firestore {
           allow read: if true;
 
           // The customer drafts it (`savePlan`) naming the contractor; the
-          // contractor accepts and moves stages on it. On create the
-          // contractor is whoever the new document names; on update, whoever
-          // the stored one names — so the customer cannot be replaced by
-          // editing `contractorPhone`, and a stranger who is neither party
-          // can no longer rewrite or delete an agreement they found by
-          // deriving its path from a public request.
+          // contractor accepts and moves stages on it. On update the
+          // contractor is whoever the STORED document names, so the customer
+          // cannot be replaced by editing `contractorPhone`, and a stranger
+          // who is neither party cannot rewrite or delete an agreement they
+          // found by deriving its path from a public request.
+          //
+          // **Create is the customer's alone.** It used to also accept
+          // `isOwner(request.resource.data.contractorPhone)` — whoever the NEW
+          // document names — which let any signed-in account create this
+          // document on any request in the platform by naming itself. Requests
+          // are `allow read: if true`, so the path is trivially derivable, and
+          // the result was a payment plan on somebody else's project with a
+          // contractor they never hired and amounts they never agreed. Proven
+          // against the emulator before it was closed, and the denial test
+          // below is that probe.
+          //
+          // Nothing legitimate is lost: the customer is the only party that
+          // creates an agreement in either front end — `ProjectPlanCubit`
+          // refuses `savePlan` unless the viewer is the customer, and the
+          // site's `PlanBoard` only renders its composer for them.
           allow create: if sizeOk()
                         && planId == 'agreement'
-                        && (isOwner(phone)
-                            || isOwner(request.resource.data.contractorPhone))
+                        && isOwner(phone)
                         && request.resource.data.stages is list
                         && request.resource.data.stages.size() <= 30
                         && isString('contractorPhone', 20)
