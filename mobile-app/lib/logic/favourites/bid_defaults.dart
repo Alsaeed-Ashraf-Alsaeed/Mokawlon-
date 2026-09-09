@@ -30,6 +30,7 @@ class BidDefaults extends ChangeNotifier {
   static const String _messageKey = 'bidDefaultMessage';
   static const String _validDaysKey = 'bidDefaultValidDays';
   static const String _materialsKey = 'bidDefaultMaterials';
+  static const String _vatKey = 'bidDefaultVat';
 
   /// Matches the cap on the offer's own message field.
   static const int maxMessageLength = 500;
@@ -37,6 +38,7 @@ class BidDefaults extends ChangeNotifier {
   String _message = '';
   int _validDays = 0;
   QuoteMaterials _materials = QuoteMaterials.unspecified;
+  QuoteVat _vat = QuoteVat.unspecified;
 
   SharedPreferences? _prefs;
 
@@ -44,11 +46,20 @@ class BidDefaults extends ChangeNotifier {
   int get validDays => _validDays;
   QuoteMaterials get materials => _materials;
 
+  /// Whether this contractor's prices include VAT.
+  ///
+  /// The most standing of all these answers: a contractor registered for VAT is
+  /// registered for it on every job, and one who is not never is. Retyping it
+  /// per offer is exactly the friction that leaves the field unspecified — and
+  /// unspecified is what makes two quotes incomparable.
+  QuoteVat get vat => _vat;
+
   /// Whether anything has been set up worth pre-filling from.
   bool get hasAny =>
       _message.trim().isNotEmpty ||
       _validDays > 0 ||
-      _materials != QuoteMaterials.unspecified;
+      _materials != QuoteMaterials.unspecified ||
+      _vat != QuoteVat.unspecified;
 
   /// Never throws: a device that cannot read its preferences must still let the
   /// contractor bid, just without the shortcut.
@@ -58,6 +69,7 @@ class BidDefaults extends ChangeNotifier {
       _message = _clampMessage(_prefs?.getString(_messageKey) ?? '');
       _validDays = _clampDays(_prefs?.getInt(_validDaysKey) ?? 0);
       _materials = _materialsFromName(_prefs?.getString(_materialsKey));
+      _vat = _vatFromName(_prefs?.getString(_vatKey));
     } catch (e, s) {
       debugPrint('BidDefaults.load failed: $e');
       debugPrintStack(stackTrace: s);
@@ -68,16 +80,19 @@ class BidDefaults extends ChangeNotifier {
     required String message,
     required int validDays,
     required QuoteMaterials materials,
+    QuoteVat vat = QuoteVat.unspecified,
   }) async {
     _message = _clampMessage(message);
     _validDays = _clampDays(validDays);
     _materials = materials;
+    _vat = vat;
 
     try {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs?.setString(_messageKey, _message);
       await _prefs?.setInt(_validDaysKey, _validDays);
       await _prefs?.setString(_materialsKey, _materials.name);
+      await _prefs?.setString(_vatKey, _vat.name);
     } catch (e, s) {
       debugPrint('BidDefaults.save failed: $e');
       debugPrintStack(stackTrace: s);
@@ -89,6 +104,7 @@ class BidDefaults extends ChangeNotifier {
         message: '',
         validDays: 0,
         materials: QuoteMaterials.unspecified,
+        vat: QuoteVat.unspecified,
       );
 
   static String _clampMessage(String raw) {
@@ -101,6 +117,13 @@ class BidDefaults extends ChangeNotifier {
   static int _clampDays(int raw) {
     if (raw <= 0) return 0;
     return raw > kMaxQuoteDurationDays ? kMaxQuoteDurationDays : raw;
+  }
+
+  static QuoteVat _vatFromName(String? raw) {
+    for (final QuoteVat value in QuoteVat.values) {
+      if (value.name == raw) return value;
+    }
+    return QuoteVat.unspecified;
   }
 
   static QuoteMaterials _materialsFromName(String? raw) {

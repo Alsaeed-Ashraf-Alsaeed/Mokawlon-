@@ -82,6 +82,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// `StatefulBuilder` and must not own anything that has to survive it.
   QuoteMaterials _materials = QuoteMaterials.unspecified;
 
+  /// «تفصيل التكلفة» — optional, and held here rather than in the sheet for the
+  /// same reason every other field is: the sheet is presentational and is
+  /// rebuilt by a `StatefulBuilder` on every keystroke.
+  final TextEditingController _labourController = TextEditingController();
+  final TextEditingController _materialsCostController = TextEditingController();
+  final TextEditingController _equipmentController = TextEditingController();
+  final TextEditingController _otherCostController = TextEditingController();
+  QuoteVat _vat = QuoteVat.unspecified;
+
   List<ServiceApplication> _applications = <ServiceApplication>[];
   ServiceApplication? _mine;
 
@@ -225,6 +234,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     _priceController.dispose();
     _durationController.dispose();
     _validityController.dispose();
+    _labourController.dispose();
+    _materialsCostController.dispose();
+    _equipmentController.dispose();
+    _otherCostController.dispose();
     super.dispose();
   }
 
@@ -244,6 +257,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         ? (_mine!.validDays > 0 ? _mine!.validDays.toString() : '')
         : (defaults.validDays > 0 ? defaults.validDays.toString() : '');
     _materials = _mine?.materials ?? defaults.materials;
+    String money(num v) => v > 0 ? v.round().toString() : '';
+    _labourController.text = money(_mine?.costLabour ?? 0);
+    _materialsCostController.text = money(_mine?.costMaterials ?? 0);
+    _equipmentController.text = money(_mine?.costEquipment ?? 0);
+    _otherCostController.text = money(_mine?.costOther ?? 0);
+    // The VAT answer is a standing one — a contractor who is registered for VAT
+    // is registered for it on every job — so it comes from their defaults on a
+    // new offer, and from the offer itself on an edit.
+    _vat = _mine?.vat ?? defaults.vat;
 
     bool sending = false;
     bool submitted = false;
@@ -266,6 +288,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             materials: _materials,
             onMaterialsChanged: (QuoteMaterials value) =>
                 setSheetState(() => _materials = value),
+            labourController: _labourController,
+            materialsCostController: _materialsCostController,
+            equipmentController: _equipmentController,
+            otherCostController: _otherCostController,
+            vat: _vat,
+            onVatChanged: (QuoteVat value) =>
+                setSheetState(() => _vat = value),
             error: formError,
             sending: sending,
             // Whatever "عروضي" has already paged in. Absent until they have
@@ -305,6 +334,31 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 return;
               }
 
+              // Each line parsed the same way the price is: blank is a
+              // legitimate answer, nonsense is not and must not round to zero.
+              num? line(TextEditingController c) {
+                final String raw = c.text.trim();
+                if (raw.isEmpty) return 0;
+                final num? parsed = num.tryParse(raw);
+                if (parsed == null || parsed < 0 || parsed > kMaxQuotePrice) {
+                  return null;
+                }
+                return parsed;
+              }
+
+              final num? labour = line(_labourController);
+              final num? materialsCost = line(_materialsCostController);
+              final num? equipment = line(_equipmentController);
+              final num? other = line(_otherCostController);
+              if (labour == null ||
+                  materialsCost == null ||
+                  equipment == null ||
+                  other == null) {
+                setSheetState(
+                    () => formError = 'اكتب بنود التكلفة بالأرقام');
+                return;
+              }
+
               setSheetState(() {
                 sending = true;
                 formError = null;
@@ -317,6 +371,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   durationDays: duration,
                   materials: _materials,
                   validDays: validDays,
+                  costLabour: labour,
+                  costMaterials: materialsCost,
+                  costEquipment: equipment,
+                  costOther: other,
+                  vat: _vat,
                 );
                 submitted = true;
                 if (!sheetContext.mounted) return;

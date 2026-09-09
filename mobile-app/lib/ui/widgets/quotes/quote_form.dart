@@ -36,6 +36,12 @@ class QuoteFormSheet extends StatelessWidget {
     required this.validityController,
     required this.materials,
     required this.onMaterialsChanged,
+    required this.labourController,
+    required this.materialsCostController,
+    required this.equipmentController,
+    required this.otherCostController,
+    required this.vat,
+    required this.onVatChanged,
     required this.onSubmit,
     required this.sending,
     this.error,
@@ -53,6 +59,20 @@ class QuoteFormSheet extends StatelessWidget {
 
   final QuoteMaterials materials;
   final ValueChanged<QuoteMaterials> onMaterialsChanged;
+
+  /// The four lines of «تفصيل التكلفة». Optional: an offer without them is the
+  /// offer this app has always accepted, and the section stays collapsed until
+  /// the contractor opens it.
+  final TextEditingController labourController;
+  final TextEditingController materialsCostController;
+  final TextEditingController equipmentController;
+  final TextEditingController otherCostController;
+
+  /// Whether the stated price includes VAT. The reason the breakdown is worth
+  /// asking for at all: two totals are only comparable once VAT is on the same
+  /// side of both.
+  final QuoteVat vat;
+  final ValueChanged<QuoteVat> onVatChanged;
   final VoidCallback onSubmit;
   final bool sending;
   final String? error;
@@ -134,6 +154,53 @@ class QuoteFormSheet extends StatelessWidget {
               _materialsSelector(),
 
               SizedBox(height: 14.h),
+              _label('الضريبة'),
+              SizedBox(height: 6.h),
+              _vatSelector(),
+
+              SizedBox(height: 14.h),
+              _label('تفصيل التكلفة (اختياري)'),
+              SizedBox(height: 2.h),
+              Text(
+                'العميل يقارن رقمك برقم غيرك. التفصيل يشرح الفرق بدل أن يخمّنه',
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 11.r, color: Colors.black45),
+              ),
+              SizedBox(height: 8.h),
+              _field(
+                controller: labourController,
+                hint: 'المصنعية',
+                suffix: 'ريال',
+                icon: Icons.engineering_outlined,
+                maxLength: 9,
+              ),
+              SizedBox(height: 8.h),
+              _field(
+                controller: materialsCostController,
+                hint: 'المواد',
+                suffix: 'ريال',
+                icon: Icons.inventory_2_outlined,
+                maxLength: 9,
+              ),
+              SizedBox(height: 8.h),
+              _field(
+                controller: equipmentController,
+                hint: 'المعدات',
+                suffix: 'ريال',
+                icon: Icons.precision_manufacturing_outlined,
+                maxLength: 9,
+              ),
+              SizedBox(height: 8.h),
+              _field(
+                controller: otherCostController,
+                hint: 'أخرى (نقل، تصاريح)',
+                suffix: 'ريال',
+                icon: Icons.more_horiz,
+                maxLength: 9,
+              ),
+              _breakdownTotalRow(),
+
+              SizedBox(height: 14.h),
               _label('رسالتك للعميل'),
               SizedBox(height: 6.h),
               TextField(
@@ -196,6 +263,85 @@ class QuoteFormSheet extends StatelessWidget {
   /// Their data, not a market average — this app is in no position to compute
   /// one honestly, and pretending otherwise would anchor people on a number it
   /// made up.
+  /// The lines added up, live, beside the total the contractor typed.
+  ///
+  /// Shown rather than enforced. A contractor may legitimately quote a round
+  /// number that is not the sum of their own estimate, and refusing the write
+  /// over a rounding difference would be a form nobody can submit; saying the
+  /// two disagree is the honest move, and the card says the same thing to the
+  /// customer.
+  Widget _breakdownTotalRow() {
+    num parse(TextEditingController c) =>
+        num.tryParse(c.text.trim().replaceAll(',', '')) ?? 0;
+    final num sum = parse(labourController) +
+        parse(materialsCostController) +
+        parse(equipmentController) +
+        parse(otherCostController);
+    if (sum <= 0) return const SizedBox.shrink();
+
+    final num stated = parse(priceController);
+    final bool disagrees = stated > 0 && (sum - stated).abs() > 1;
+
+    return Padding(
+      padding: EdgeInsets.only(top: 8.h),
+      child: Row(
+        children: <Widget>[
+          Icon(disagrees ? Icons.error_outline : Icons.functions,
+              size: 15.r,
+              color: disagrees ? const Color(0xFFB3261E) : Colors.black45),
+          SizedBox(width: 6.w),
+          Expanded(
+            child: Text(
+              disagrees
+                  ? 'مجموع البنود ${sum.toInt()} ريال، والمبلغ المعلن '
+                      '${stated.toInt()} ريال'
+                  : 'مجموع البنود ${sum.toInt()} ريال',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 11.5.r,
+                color: disagrees ? const Color(0xFFB3261E) : Colors.black54,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Three states, like the materials selector beside it, and for the same
+  /// reason: «لم يحدد» has to stay distinguishable from «غير شامل الضريبة»,
+  /// because one is silence and the other is a claim.
+  Widget _vatSelector() {
+    return Row(
+      children: <Widget>[
+        for (final QuoteVat option in QuoteVat.values) ...<Widget>[
+          Expanded(
+            child: GestureDetector(
+              onTap: sending ? null : () => onVatChanged(option),
+              child: Container(
+                padding: EdgeInsets.symmetric(vertical: 9.h, horizontal: 4.w),
+                decoration: BoxDecoration(
+                  color: option == vat ? MyStyles.c2 : Colors.white,
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+                child: Text(
+                  option == QuoteVat.unspecified ? 'لم يحدد' : option.label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.r,
+                    fontWeight: FontWeight.w600,
+                    color: option == vat ? Colors.white : Colors.black54,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (option != QuoteVat.values.last) SizedBox(width: 6.w),
+        ],
+      ],
+    );
+  }
+
   Widget _historyHint() {
     final BidHistory h = history!;
     return Container(

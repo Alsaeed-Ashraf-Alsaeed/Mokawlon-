@@ -46,6 +46,8 @@ class QuoteSummary {
     required this.highestPrice,
     required this.averagePrice,
     required this.shortestDurationDays,
+    this.vatMixed = false,
+    this.breakdownCount = 0,
   });
 
   /// Every **live** offer on the project, priced or not. Withdrawn and
@@ -61,6 +63,20 @@ class QuoteSummary {
 
   /// `0` when nobody stated a duration.
   final int shortestDurationDays;
+
+  /// Whether the live priced offers disagree about VAT.
+  ///
+  /// The summary bar's numbers are payable figures, so they are already
+  /// comparable — but the customer is looking at the raw prices on the cards
+  /// beside them, and if some include VAT and some do not, the cards are not
+  /// telling them the same kind of thing. Saying so is cheaper than making
+  /// them work it out.
+  final bool vatMixed;
+
+  /// How many live offers broke their price down. The «قارن البنود» affordance
+  /// appears at two, matching [isComparable]: one breakdown is not a
+  /// comparison.
+  final int breakdownCount;
 
   /// Whether there is enough here to be worth showing a comparison bar.
   ///
@@ -98,6 +114,8 @@ class QuoteSummary {
     int quoted = 0;
     int shortest = 0;
     int live = 0;
+    int breakdowns = 0;
+    final Set<QuoteVat> vats = <QuoteVat>{};
 
     for (final ServiceApplication application in applications) {
       // Withdrawn, rejected and lapsed offers are history. Any of them setting
@@ -106,12 +124,18 @@ class QuoteSummary {
       if (!application.isActionableAt(at)) continue;
       live++;
       if (application.hasPrice) {
-        final num price = application.price;
+        // `payablePrice`, not `price`. Two offers are only comparable once VAT
+        // is on the same side of both of them: 100,000 excluding it and 110,000
+        // including it are the same money, and a range built from the raw
+        // figures reports a spread that does not exist.
+        final num price = application.payablePrice;
         if (quoted == 0 || price < lowest) lowest = price;
         if (price > highest) highest = price;
         sum += price;
         quoted++;
+        vats.add(application.vat);
       }
+      if (application.hasBreakdown) breakdowns++;
       if (application.hasDuration) {
         final int days = application.durationDays;
         if (shortest == 0 || days < shortest) shortest = days;
@@ -127,6 +151,12 @@ class QuoteSummary {
       // already poisoned an `orderBy` in this codebase once.
       averagePrice: quoted == 0 ? 0 : sum / quoted,
       shortestDurationDays: shortest,
+      // Only a *disagreement* counts. Every offer saying `unspecified` — which
+      // is the whole back catalogue — is not a mixture, it is a platform that
+      // never asked.
+      vatMixed:
+          vats.where((QuoteVat v) => v != QuoteVat.unspecified).length > 1,
+      breakdownCount: breakdowns,
     );
   }
 }
@@ -170,8 +200,12 @@ List<ServiceApplication> sortApplications(
     switch (sort) {
       case QuoteSort.cheapest:
         if (a.hasPrice != b.hasPrice) return a.hasPrice ? -1 : 1;
-        if (a.hasPrice && a.price != b.price) {
-          return a.price.compareTo(b.price);
+        // Ranked on what the customer pays, not on what was typed. Ordering on
+        // the raw figure puts a VAT-exclusive offer above a VAT-inclusive one
+        // that costs the same and prints «الأقل سعراً» on it — a badge that
+        // lies, on the one screen where the number is the whole point.
+        if (a.hasPrice && a.payablePrice != b.payablePrice) {
+          return a.payablePrice.compareTo(b.payablePrice);
         }
         break;
       case QuoteSort.fastest:

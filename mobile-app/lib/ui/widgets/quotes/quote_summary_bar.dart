@@ -29,6 +29,11 @@ class QuoteSummaryBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!summary.isComparable) return const SizedBox.shrink();
+    // The figures below are payable amounts, so they are already comparable —
+    // but the reader is looking at the raw prices on the cards beside them, and
+    // if some include VAT and some do not, the cards are not saying the same
+    // kind of thing. Cheaper to say so than to make them work it out.
+
 
     // Only mentioned when it is true, and phrased as information rather than as
     // a complaint about the contractors who asked to see the site first.
@@ -93,6 +98,15 @@ class QuoteSummaryBar extends StatelessWidget {
               unpriced == 1
                   ? 'عرض واحد بسعر بعد المعاينة'
                   : '$unpriced عروض بسعر بعد المعاينة',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
+            ),
+          ],
+          if (summary.vatMixed) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              'بعض العروض شاملة الضريبة وبعضها غير شاملة — الأرقام أعلاه '
+              'محسوبة شاملة',
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
             ),

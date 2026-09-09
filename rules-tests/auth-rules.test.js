@@ -470,6 +470,33 @@ test('a bid cannot carry a price outside the rules\' range', async () => {
     .set({...bid, price: 12000, durationDays: 14, validDays: 7, materials: 'included'}));
 });
 
+test('an itemised quote writes, and its lines are bounded', async () => {
+  const svc = `users/${OWNER}/askedServices/2026-02-05`;
+  const bid = {
+    contractorPhone: OTHER, contractorName: 'مقاول', message: 'عرضي',
+    status: 'pending', price: 100000,
+  };
+  const at = (id) => asOther().doc(`${svc}/applications/${id}`);
+
+  // ALLOW first — an over-large validator errors rather than denies, and a
+  // suite of denials passes just as happily against a rule refusing everything.
+  await assertSucceeds(at(OTHER).set({
+    ...bid,
+    costLabour: 45000, costMaterials: 40000, costEquipment: 12000,
+    costOther: 3000, vat: 'excluded', vatRate: 15,
+  }));
+  // And every offer in production, which carries none of it.
+  await assertSucceeds(at(OTHER).set(bid));
+
+  await assertFails(at(OTHER).set({...bid, costLabour: -1}));
+  await assertFails(at(OTHER).set({...bid, costMaterials: 100000001}));
+  await assertFails(at(OTHER).set({...bid, vat: 'maybe'}));
+  // 15% is the Saudi standard rate and the ceiling; a contractor cannot invent
+  // a higher one and call it tax.
+  await assertFails(at(OTHER).set({...bid, vat: 'excluded', vatRate: 16}));
+  await assertFails(at(OTHER).set({...bid, vatRate: -1}));
+});
+
 test('no client may write the hire index, whichever side they are', async () => {
   // `OffersList` accepts an offer and deliberately does NOT write this; the
   // Flutter path that used to try was removed because it could only ever be

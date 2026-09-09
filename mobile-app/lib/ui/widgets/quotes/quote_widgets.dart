@@ -114,10 +114,88 @@ class QuoteLine extends StatelessWidget {
             if (application.materials != QuoteMaterials.unspecified)
               _chip(Icons.inventory_2_outlined,
                   application.materials.shortLabel),
+            if (application.vat != QuoteVat.unspecified)
+              _chip(Icons.receipt_long_outlined, application.vat.label),
             if (application.validUntil != null) _validityChip(),
           ],
         ),
+        // The number the customer actually pays, said out loud, but only when
+        // it differs from the headline. Repeating an identical figure under
+        // every inclusive offer would just make the reader check whether the
+        // two agreed.
+        if (application.hasPrice &&
+            application.payablePrice != application.price) ...<Widget>[
+          SizedBox(height: 6.h),
+          Text(
+            'الإجمالي شامل الضريبة '
+            '${formatRiyals(application.payablePrice)}',
+            style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary),
+          ),
+        ],
+        if (application.hasBreakdown) ...<Widget>[
+          SizedBox(height: 8.h),
+          _breakdown(),
+        ],
       ],
+    );
+  }
+
+  /// The four lines, when the contractor gave them.
+  ///
+  /// This is the whole point of asking: two totals that differ by 30% stop
+  /// being a mystery once one of them says «مواد 80,000» and the other says
+  /// «مواد 55,000». A line of zero is omitted rather than printed — it means
+  /// "not broken out", not "free".
+  Widget _breakdown() {
+    final List<List<Object>> lines = <List<Object>>[
+      <Object>['المصنعية', application.costLabour],
+      <Object>['المواد', application.costMaterials],
+      <Object>['المعدات', application.costEquipment],
+      <Object>['أخرى', application.costOther],
+    ].where((List<Object> l) => (l[1] as num) > 0).toList();
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (final List<Object> line in lines)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 2.h),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(line[0] as String,
+                        style: TextStyle(
+                            fontSize: 11.5.r, color: AppTheme.textFaint)),
+                  ),
+                  Text(formatRiyals(line[1] as num),
+                      style: TextStyle(
+                          fontSize: 11.5.r,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87)),
+                ],
+              ),
+            ),
+          // Said, not enforced. A contractor may quote a round number that is
+          // not the sum of their own estimate, and denying the write over a
+          // rounding difference would be a form nobody can submit — but the
+          // customer should not have to add it up to notice.
+          if (!application.breakdownMatchesPrice) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              'مجموع البنود ${formatRiyals(application.breakdownTotal)} '
+              'ويختلف عن المبلغ المعلن',
+              style: TextStyle(
+                  fontSize: 11.r, color: const Color(0xFFB3261E)),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

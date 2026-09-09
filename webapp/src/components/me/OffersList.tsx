@@ -31,6 +31,12 @@ import { agoLabel } from "@/lib/models/time";
 import { parseStamp } from "@/lib/models/askedService";
 import {
   MATERIALS_LABEL,
+  VAT_LABEL,
+  breakdownMatchesPrice,
+  breakdownTotal,
+  hasBreakdown,
+  payablePrice,
+  vatMixed,
   STATUS_LABEL,
   commission,
   hasPrice,
@@ -70,6 +76,10 @@ export function OffersList({
   // makes the badge flicker on any re-render that happens to cross a boundary.
   const [now] = useState(() => Date.now());
   const floor = lowestPrice(offers, now);
+  // The prices on the cards are raw figures; the badge is a payable one. When
+  // the offers disagree about VAT, the cards are not saying the same kind of
+  // thing, and the reader should not have to work that out.
+  const mixedVat = vatMixed(offers, now);
   const anyApproved = offers.some((o) => o.status === "approved");
 
   const path = (contractorPhone: string) =>
@@ -153,13 +163,26 @@ export function OffersList({
         </p>
       )}
 
+      {mixedVat && (
+        <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
+          بعض العروض شاملة الضريبة وبعضها غير شاملة. شارة «الأقل سعراً» محسوبة
+          على المبلغ المدفوع فعلياً، لا على الرقم المعلن.
+        </p>
+      )}
+
       <ul className="flex flex-col gap-4">
         {offers.map((o) => {
           const actionable = isActionableAt(o, now);
           const expired = isExpiredAt(o, now);
           const until = validUntil(o);
           const cheapest =
-            floor !== null && hasPrice(o) && o.price === floor && actionable;
+            // `payablePrice`, because `floor` is one: a VAT-exclusive 100,000
+            // and a VAT-inclusive 110,000 are the same money, and comparing raw
+            // figures puts this badge on the dearer offer.
+            floor !== null &&
+            hasPrice(o) &&
+            payablePrice(o) === floor &&
+            actionable;
           const working = busy === o.contractorPhone;
 
           return (
@@ -221,6 +244,20 @@ export function OffersList({
                     <dt className="sr-only">المواد</dt>
                     <dd>{MATERIALS_LABEL[o.materials]}</dd>
                   </div>
+                  {o.vat !== "unspecified" && (
+                    <div className="flex gap-1.5">
+                      <dt className="sr-only">الضريبة</dt>
+                      <dd>{VAT_LABEL[o.vat]}</dd>
+                    </div>
+                  )}
+                  {hasPrice(o) && payablePrice(o) !== o.price && (
+                    <div className="flex gap-1.5">
+                      <dt>شامل الضريبة</dt>
+                      <dd className="font-semibold tabular-nums text-accent">
+                        {payablePrice(o).toLocaleString("en-US")} ريال
+                      </dd>
+                    </div>
+                  )}
                   {hasPrice(o) && (
                     <div className="flex gap-1.5">
                       <dt>عمولة مقاولون (١٪)</dt>
@@ -228,6 +265,38 @@ export function OffersList({
                         {Math.round(commission(o)).toLocaleString("en-US")} ريال
                       </dd>
                     </div>
+                  )}
+                </dl>
+              )}
+
+              {hasBreakdown(o) && (
+                // The whole point of asking: two totals that differ by 30% stop
+                // being a mystery once one says «مواد ٨٠٬٠٠٠» and the other
+                // «مواد ٥٥٬٠٠٠». A zero line is omitted — it means "not broken
+                // out", not "free".
+                <dl className="mt-3 rounded-xl bg-surface px-4 py-3 text-sm">
+                  {(
+                    [
+                      ["المصنعية", o.costLabour],
+                      ["المواد", o.costMaterials],
+                      ["المعدات", o.costEquipment],
+                      ["أخرى", o.costOther],
+                    ] as [string, number][]
+                  )
+                    .filter(([, v]) => v > 0)
+                    .map(([lbl, v]) => (
+                      <div key={lbl} className="flex justify-between py-0.5">
+                        <dt className="text-ink-faint">{lbl}</dt>
+                        <dd className="font-medium tabular-nums">
+                          {v.toLocaleString("en-US")} ريال
+                        </dd>
+                      </div>
+                    ))}
+                  {!breakdownMatchesPrice(o) && (
+                    <p className="mt-2 text-sm text-red-700">
+                      مجموع البنود {breakdownTotal(o).toLocaleString("en-US")} ريال
+                      ويختلف عن المبلغ المعلن
+                    </p>
                   )}
                 </dl>
               )}

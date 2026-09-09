@@ -112,6 +112,54 @@ enum QuoteMaterials {
   }
 }
 
+/// Whether the quoted price includes Saudi VAT.
+///
+/// Three states, mirroring [QuoteMaterials] deliberately — same `.name`
+/// persistence, same "legacy and unknown read as unspecified" rule. And
+/// `unspecified` is the honest reading of every offer already in production:
+/// the contractor did not say, and inventing an answer for them would change
+/// what their number means.
+///
+/// It matters because it is the difference between two quotes being comparable
+/// and only looking comparable. VAT is 15% in Saudi Arabia, so a 100,000 offer
+/// excluding it and a 110,000 offer including it cost the customer within a few
+/// hundred riyals of each other — and ranking on the raw figure puts the first
+/// on top and prints «الأقل سعراً» on it. See [ServiceApplication.payablePrice].
+enum QuoteVat {
+  unspecified,
+  excluded,
+  included;
+
+  String get label {
+    switch (this) {
+      case QuoteVat.unspecified:
+        return 'الضريبة غير محددة';
+      case QuoteVat.excluded:
+        return 'غير شامل الضريبة';
+      case QuoteVat.included:
+        return 'شامل الضريبة';
+    }
+  }
+}
+
+QuoteVat _vatFrom(dynamic value) {
+  final String raw = asString(value).trim();
+  for (final QuoteVat vat in QuoteVat.values) {
+    if (vat.name == raw) return vat;
+  }
+  return QuoteVat.unspecified;
+}
+
+/// The Saudi standard rate. A ceiling here rather than a constant on the model,
+/// because the stored `vatRate` is what the contractor typed and this bounds it.
+const num kMaxVatRate = 15;
+
+/// What a rate of `0` means when VAT is excluded: the standard rate, because a
+/// contractor who ticked «غير شامل الضريبة» and left the rate blank meant the
+/// ordinary one, and treating it as zero would make their offer look cheaper
+/// than the one that spelled it out.
+const num kDefaultVatRate = 15;
+
 QuoteMaterials _materialsFrom(dynamic value) {
   final String raw = asString(value).trim();
   for (final QuoteMaterials materials in QuoteMaterials.values) {
@@ -177,6 +225,12 @@ class ServiceApplication {
     this.visitAt = '',
     this.visitStatus = SiteVisitStatus.none,
     this.visitProposedBy = '',
+    this.costLabour = 0,
+    this.costMaterials = 0,
+    this.costEquipment = 0,
+    this.costOther = 0,
+    this.vat = QuoteVat.unspecified,
+    this.vatRate = 0,
   });
 
   final String contractorPhone;
@@ -201,6 +255,34 @@ class ServiceApplication {
 
   /// Working days the contractor expects to need. `0` means unstated.
   final int durationDays;
+
+  /// The quote, broken into the four lines a customer can actually argue with.
+  ///
+  /// Four named numbers rather than a list, and the reason is the rules:
+  /// `firestore.rules` cannot iterate a list, so a list of lines would be
+  /// unvalidatable at the boundary, while four fields are bounded by the
+  /// `isNumberInRange` helper that already exists. The categories are a closed
+  /// set — anything else is `costOther`.
+  ///
+  /// **Advisory, not authoritative.** [price] remains the number the customer
+  /// compares, sorts by and is billed commission on; these explain it. The form
+  /// derives [price] from them as the contractor types, which is why they
+  /// normally agree, but a contractor may override the total and a legacy offer
+  /// has none of this at all. Where they disagree, [breakdownMatchesPrice] is
+  /// false and the card says so rather than silently preferring one.
+  ///
+  /// `0` means "not broken out", never "free".
+  final num costLabour;
+  final num costMaterials;
+  final num costEquipment;
+  final num costOther;
+
+  /// Whether [price] includes VAT. See [QuoteVat].
+  final QuoteVat vat;
+
+  /// The rate the contractor stated, 0–[kMaxVatRate]. `0` with
+  /// [QuoteVat.excluded] means [kDefaultVatRate].
+  final num vatRate;
 
   /// Whether [price] covers materials. See [QuoteMaterials].
   final QuoteMaterials materials;
@@ -350,6 +432,52 @@ class ServiceApplication {
   bool get hasQuote =>
       hasPrice || hasDuration || materials != QuoteMaterials.unspecified;
 
+  /// The four lines, summed. `0` when none were given.
+  num get breakdownTotal =>
+      costLabour + costMaterials + costEquipment + costOther;
+
+  /// Whether the contractor broke the price down at all.
+  bool get hasBreakdown => breakdownTotal > 0;
+
+  /// Whether the lines add up to the stated total, within one riyal.
+  ///
+  /// Rounding is real — a contractor typing round thousands and a VAT line
+  /// computed from them will not always land exactly — so this is a tolerance
+  /// rather than an equality, and it is a *display* decision. The rules do not
+  /// enforce the arithmetic: it would cost expressions, break on rounding, and
+  /// deny legacy merges, and the honest failure is a note on the card rather
+  /// than a write the contractor cannot explain.
+  bool get breakdownMatchesPrice =>
+      !hasBreakdown || !hasPrice || (breakdownTotal - price).abs() <= 1;
+
+  /// The rate to reckon with: what was stated, or the standard rate when VAT
+  /// was excluded and no rate given.
+  num get effectiveVatRate =>
+      vat == QuoteVat.excluded && vatRate <= 0 ? kDefaultVatRate : vatRate;
+
+  /// What the customer actually pays — the number two offers must be compared
+  /// on.
+  ///
+  /// **This, not [price], is what ranking uses.** A 100,000 offer marked
+  /// «غير شامل الضريبة» and a 110,000 marked «شامل الضريبة» cost within a few
+  /// hundred riyals of each other; ordering on the raw figure puts the first on
+  /// top and prints «الأقل سعراً» on it, which is a badge that lies.
+  ///
+  /// Derived, never stored: [price] is what the contractor typed and must stay
+  /// exactly that, and a second stored number is a second number to disagree.
+  /// An unpriced offer stays unpriced — `0` here still means «بعد المعاينة» and
+  /// must never sort cheapest.
+  num get payablePrice {
+    if (!hasPrice) return 0;
+    if (vat != QuoteVat.excluded) return price;
+    // Rounded to the riyal. `100000 * 1.15` is 114999.99999999999 in binary
+    // floating point, and that number would reach the summary bar, the badge
+    // and the sort — where it is both wrong to read and, worse, unstable: two
+    // offers that should tie would order arbitrarily. Riyals are what this app
+    // stores and prints everywhere else, so the riyal is the unit to settle on.
+    return (price * (1 + effectiveVatRate / 100)).round();
+  }
+
   /// The platform's 1% on this offer, or `0` when it carries no price.
   ///
   /// Shown to both sides once an offer is accepted, so the commission stops
@@ -374,6 +502,12 @@ class ServiceApplication {
         'visitAt': visitAt,
         'visitStatus': visitStatus.name,
         'visitProposedBy': visitProposedBy,
+        'costLabour': costLabour,
+        'costMaterials': costMaterials,
+        'costEquipment': costEquipment,
+        'costOther': costOther,
+        'vat': vat.name,
+        'vatRate': vatRate,
       };
 
   /// Tolerates missing and wrong-typed fields — one malformed application must
@@ -408,6 +542,15 @@ class ServiceApplication {
       visitAt: asString(json['visitAt']),
       visitStatus: _visitStatusFrom(json['visitStatus']),
       visitProposedBy: asString(json['visitProposedBy']),
+      // Clamped like every other money field here: these arrive from a client
+      // with no Firebase Auth, and a negative line would flow into a total the
+      // customer reads as a discount.
+      costLabour: _money(json['costLabour']),
+      costMaterials: _money(json['costMaterials']),
+      costEquipment: _money(json['costEquipment']),
+      costOther: _money(json['costOther']),
+      vat: _vatFrom(json['vat']),
+      vatRate: _rate(asNum(json['vatRate'])),
     );
   }
 }
@@ -418,4 +561,17 @@ int _validDays(num raw) {
   return raw > kMaxQuoteDurationDays
       ? kMaxQuoteDurationDays
       : raw.toInt();
+}
+
+/// One breakdown line as the app will trust it: finite, non-negative, capped.
+num _money(dynamic value) {
+  final num parsed = asNum(value);
+  if (parsed <= 0) return 0;
+  return parsed > kMaxQuotePrice ? kMaxQuotePrice : parsed;
+}
+
+/// A VAT rate the app will trust: 0..[kMaxVatRate].
+num _rate(num value) {
+  if (value <= 0) return 0;
+  return value > kMaxVatRate ? kMaxVatRate : value;
 }

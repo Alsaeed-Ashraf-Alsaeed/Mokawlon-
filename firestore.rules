@@ -870,6 +870,24 @@ service cloud.firestore {
                         && isString('visitProposedBy', 20)
                         && isOneOf('visitStatus',
                              ['none', 'proposed', 'confirmed', 'declined'])
+                        // The itemised quote. Four named numbers rather than a
+                        // list because rules cannot iterate a list, so a list
+                        // of lines would be unvalidatable here — and `price`
+                        // stays the authoritative total, so these only ever
+                        // explain it.
+                        //
+                        // The arithmetic is NOT checked. Summing a map costs
+                        // expressions, breaks on rounding, and would deny every
+                        // legacy merge; the client derives the total as the
+                        // contractor types and the card says so when the two
+                        // disagree, which is the honest failure.
+                        && isNumberInRange('costLabour', 0, 100000000)
+                        && isNumberInRange('costMaterials', 0, 100000000)
+                        && isNumberInRange('costEquipment', 0, 100000000)
+                        && isNumberInRange('costOther', 0, 100000000)
+                        && isOneOf('vat',
+                             ['unspecified', 'excluded', 'included'])
+                        && isNumberInRange('vatRate', 0, 15)
                         // An offer starts as an offer.
                         && request.resource.data.status == 'pending';
 
@@ -887,6 +905,24 @@ service cloud.firestore {
                         && isString('visitProposedBy', 20)
                         && isOneOf('visitStatus',
                              ['none', 'proposed', 'confirmed', 'declined'])
+                        // The itemised quote. Four named numbers rather than a
+                        // list because rules cannot iterate a list, so a list
+                        // of lines would be unvalidatable here — and `price`
+                        // stays the authoritative total, so these only ever
+                        // explain it.
+                        //
+                        // The arithmetic is NOT checked. Summing a map costs
+                        // expressions, breaks on rounding, and would deny every
+                        // legacy merge; the client derives the total as the
+                        // contractor types and the card says so when the two
+                        // disagree, which is the honest failure.
+                        && isNumberInRange('costLabour', 0, 100000000)
+                        && isNumberInRange('costMaterials', 0, 100000000)
+                        && isNumberInRange('costEquipment', 0, 100000000)
+                        && isNumberInRange('costOther', 0, 100000000)
+                        && isOneOf('vat',
+                             ['unspecified', 'excluded', 'included'])
+                        && isNumberInRange('vatRate', 0, 15)
                         && request.resource.data.status in
                              ['pending', 'approved', 'rejected', 'withdrawn']
                         // Only the project's owner accepts or rejects. A

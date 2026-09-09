@@ -73,7 +73,41 @@ export interface Application {
   visitAt: string;
   visitStatus: SiteVisitStatus;
   visitProposedBy: string;
+  /** The quote's four lines. `0` means "not broken out", never "free". Four
+   *  named numbers rather than a list because `firestore.rules` cannot iterate
+   *  a list, so a list of lines would be unvalidatable at the boundary. */
+  costLabour: number;
+  costMaterials: number;
+  costEquipment: number;
+  costOther: number;
+  vat: QuoteVat;
+  /** 0–15. `0` with `excluded` means the standard rate. */
+  vatRate: number;
 }
+
+/**
+ * Whether the quoted price includes Saudi VAT.
+ *
+ * Three states, mirroring `QuoteMaterials` deliberately. `unspecified` is the
+ * honest reading of every offer in production: the contractor did not say.
+ *
+ * It is the difference between two quotes being comparable and only looking
+ * comparable — see `payablePrice`.
+ */
+export type QuoteVat = "unspecified" | "excluded" | "included";
+
+export const VAT_LABEL: Record<QuoteVat, string> = {
+  unspecified: "الضريبة غير محددة",
+  excluded: "غير شامل الضريبة",
+  included: "شامل الضريبة",
+};
+
+/** The Saudi standard rate, and what `0` means when VAT is excluded — a
+ *  contractor who ticked «غير شامل الضريبة» and left the rate blank meant the
+ *  ordinary one, and reading it as zero would make their offer look cheaper
+ *  than the one that spelled it out. */
+export const DEFAULT_VAT_RATE = 15;
+export const MAX_VAT_RATE = 15;
 
 const STATUSES: ApplicationStatus[] = [
   "pending",
@@ -89,6 +123,15 @@ const statusFrom = (raw: unknown): ApplicationStatus =>
 
 const materialsFrom = (raw: unknown): QuoteMaterials =>
   raw === "included" || raw === "excluded" ? raw : "unspecified";
+
+const vatFrom = (raw: unknown): QuoteVat =>
+  raw === "included" || raw === "excluded" ? raw : "unspecified";
+
+/** One money line as the site will trust it: finite, non-negative, capped. */
+const money = (raw: unknown): number => {
+  const n = asNum(raw);
+  return n <= 0 ? 0 : Math.min(n, MAX_QUOTE_PRICE);
+};
 
 const visitStatusFrom = (raw: unknown): SiteVisitStatus =>
   raw === "proposed" || raw === "confirmed" || raw === "declined"
@@ -130,6 +173,12 @@ export function applicationFromJson(
     visitAt: asString(json.visitAt),
     visitStatus: visitStatusFrom(json.visitStatus),
     visitProposedBy: asString(json.visitProposedBy),
+    costLabour: money(json.costLabour),
+    costMaterials: money(json.costMaterials),
+    costEquipment: money(json.costEquipment),
+    costOther: money(json.costOther),
+    vat: vatFrom(json.vat),
+    vatRate: Math.min(Math.max(asNum(json.vatRate), 0), MAX_VAT_RATE),
   };
 }
 
@@ -201,6 +250,63 @@ export function lowestPrice(
 ): number | null {
   const prices = offers
     .filter((a) => isActionableAt(a, now) && hasPrice(a))
-    .map((a) => a.price);
+    // `payablePrice`, not `price` — see below. The badge is the one place the
+    // number is the whole point, so it is the one place it must not lie.
+    .map((a) => payablePrice(a));
   return prices.length ? Math.min(...prices) : null;
+}
+
+/** The four lines, summed. `0` when none were given. */
+export const breakdownTotal = (a: Application): number =>
+  a.costLabour + a.costMaterials + a.costEquipment + a.costOther;
+
+export const hasBreakdown = (a: Application): boolean => breakdownTotal(a) > 0;
+
+/** Whether the lines add up to the stated total, within one riyal.
+ *
+ *  A tolerance rather than an equality, because rounding is real. And a display
+ *  decision: the rules do not enforce the arithmetic — it would cost
+ *  expressions, break on rounding, and deny legacy merges — so a mismatch is a
+ *  note on the card rather than a write nobody can explain. */
+export const breakdownMatchesPrice = (a: Application): boolean =>
+  !hasBreakdown(a) || !hasPrice(a) || Math.abs(breakdownTotal(a) - a.price) <= 1;
+
+export const effectiveVatRate = (a: Application): number =>
+  a.vat === "excluded" && a.vatRate <= 0 ? DEFAULT_VAT_RATE : a.vatRate;
+
+/**
+ * What the customer actually pays — the number two offers must be compared on.
+ *
+ * A 100,000 offer marked «غير شامل الضريبة» and a 110,000 marked «شامل الضريبة»
+ * cost within a few hundred riyals of each other; ordering on the raw figure
+ * puts the first on top and prints «الأقل سعراً» on it.
+ *
+ * Derived, never stored: `price` is what the contractor typed and must stay
+ * exactly that. An unpriced offer stays unpriced — `0` still means «بعد
+ * المعاينة» and must never sort cheapest. KEEP IN SYNC with
+ * `ServiceApplication.payablePrice` in the Dart.
+ */
+export function payablePrice(a: Application): number {
+  if (!hasPrice(a)) return 0;
+  if (a.vat !== "excluded") return a.price;
+  // Rounded to the riyal, as the Dart does. `100000 * 1.15` is
+  // 114999.99999999999 in binary floating point, and that number would reach
+  // the badge and the sort — where it is wrong to read and, worse, unstable:
+  // two offers that should tie would order arbitrarily.
+  return Math.round(a.price * (1 + effectiveVatRate(a) / 100));
+}
+
+/** Whether these offers disagree about VAT — every offer saying `unspecified`
+ *  is not a mixture, it is a platform that never asked. */
+export function vatMixed(
+  offers: Application[],
+  now: number = Date.now(),
+): boolean {
+  const stated = new Set(
+    offers
+      .filter((a) => isActionableAt(a, now) && hasPrice(a))
+      .map((a) => a.vat)
+      .filter((v) => v !== "unspecified"),
+  );
+  return stated.size > 1;
 }

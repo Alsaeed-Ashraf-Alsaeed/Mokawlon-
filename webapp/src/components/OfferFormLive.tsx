@@ -34,6 +34,8 @@ import { useSession } from "@/lib/auth/useSession";
 import { keepDigits } from "@/lib/digits";
 import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
 import {
+  VAT_LABEL,
+  type QuoteVat,
   MATERIALS_LABEL,
   MAX_OFFER_MESSAGE,
   MAX_QUOTE_DURATION_DAYS,
@@ -74,6 +76,11 @@ export function OfferFormLive({
   const [durationDays, setDurationDays] = useState("");
   const [validDays, setValidDays] = useState("");
   const [materials, setMaterials] = useState<QuoteMaterials>("unspecified");
+  const [vat, setVat] = useState<QuoteVat>("unspecified");
+  const [costLabour, setCostLabour] = useState("");
+  const [costMaterials, setCostMaterials] = useState("");
+  const [costEquipment, setCostEquipment] = useState("");
+  const [costOther, setCostOther] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -120,6 +127,12 @@ export function OfferFormLive({
           setDurationDays(a.durationDays > 0 ? String(a.durationDays) : "");
           setValidDays(a.validDays > 0 ? String(a.validDays) : "");
           setMaterials(a.materials);
+          setVat(a.vat);
+          const money = (n: number) => (n > 0 ? String(n) : "");
+          setCostLabour(money(a.costLabour));
+          setCostMaterials(money(a.costMaterials));
+          setCostEquipment(money(a.costEquipment));
+          setCostOther(money(a.costOther));
         } else {
           const d = readBidDefaults();
           setMessage(d.message);
@@ -150,6 +163,13 @@ export function OfferFormLive({
 
   const trimmed = message.trim();
   const priceNum = Number(price || 0);
+  /** One breakdown line as a number the rules will accept. */
+  const line = (raw: string) => {
+    const n = Number(raw || 0);
+    return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_QUOTE_PRICE) : 0;
+  };
+  const linesTotal =
+    line(costLabour) + line(costMaterials) + line(costEquipment) + line(costOther);
   const durationNum = Number(durationDays || 0);
   const validNum = Number(validDays || 0);
 
@@ -201,6 +221,15 @@ export function OfferFormLive({
           durationDays: durationNum > 0 ? Math.trunc(durationNum) : 0,
           materials,
           validDays: validNum > 0 ? Math.trunc(validNum) : 0,
+          // Four named numbers, not a list: `firestore.rules` cannot iterate a
+          // list, so a list of lines would be unvalidatable at the boundary.
+          // `price` above stays the authoritative total; these explain it.
+          costLabour: line(costLabour),
+          costMaterials: line(costMaterials),
+          costEquipment: line(costEquipment),
+          costOther: line(costOther),
+          vat,
+          vatRate: 0,
           projectSummary,
           projectLocation,
           customerName,
@@ -326,6 +355,64 @@ export function OfferFormLive({
             ))}
           </select>
         </div>
+        <div>
+          <label className={label} htmlFor="offer-vat">
+            الضريبة
+          </label>
+          <select
+            id="offer-vat"
+            value={vat}
+            onChange={(e) => setVat(e.target.value as QuoteVat)}
+            className={`${field} mt-1.5`}
+          >
+            {(Object.keys(VAT_LABEL) as QuoteVat[]).map((v) => (
+              <option key={v} value={v}>
+                {v === "unspecified" ? "لم يحدد" : VAT_LABEL[v]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <fieldset className="sm:col-span-2">
+          <legend className={label}>تفصيل التكلفة (اختياري)</legend>
+          <p className="mb-2 mt-1 text-sm text-ink-faint">
+            العميل يقارن رقمك برقم غيرك. التفصيل يشرح الفرق بدل أن يخمّنه.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            {([
+              ["المصنعية", costLabour, setCostLabour],
+              ["المواد", costMaterials, setCostMaterials],
+              ["المعدات", costEquipment, setCostEquipment],
+              ["أخرى", costOther, setCostOther],
+            ] as [string, string, (v: string) => void][]).map(([lbl, v, set]) => (
+              <label key={lbl} className="block">
+                <span className="mb-1 block text-sm text-ink-muted">{lbl}</span>
+                <input
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={v}
+                  onChange={(e) => set(e.target.value.replace(/[^\d]/g, ""))}
+                  className={field}
+                />
+              </label>
+            ))}
+          </div>
+          {linesTotal > 0 && (
+            // Said, not enforced. A contractor may quote a round number that is
+            // not the sum of their own estimate, and refusing the write over a
+            // rounding difference would be a form nobody can submit.
+            <p
+              className={`mt-2 text-sm ${
+                priceNum > 0 && Math.abs(linesTotal - priceNum) > 1
+                  ? "text-red-700"
+                  : "text-ink-faint"
+              }`}
+            >
+              {priceNum > 0 && Math.abs(linesTotal - priceNum) > 1
+                ? `مجموع البنود ${linesTotal.toLocaleString("en")} ريال، والمبلغ المعلن ${priceNum.toLocaleString("en")} ريال`
+                : `مجموع البنود ${linesTotal.toLocaleString("en")} ريال`}
+            </p>
+          )}
+        </fieldset>
         <div>
           <label className={label} htmlFor="offer-valid">
             السعر محفوظ لمدة (أيام) — 0 مفتوح

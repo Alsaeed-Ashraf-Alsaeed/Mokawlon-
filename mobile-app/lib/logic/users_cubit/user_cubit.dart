@@ -1036,6 +1036,12 @@ class UsersCubit extends Cubit<UserStates> {
     int durationDays = 0,
     QuoteMaterials materials = QuoteMaterials.unspecified,
     int validDays = 0,
+    num costLabour = 0,
+    num costMaterials = 0,
+    num costEquipment = 0,
+    num costOther = 0,
+    QuoteVat vat = QuoteVat.unspecified,
+    num vatRate = 0,
   }) async {
     final UserModel? me = currentUserModel;
     if (me == null) {
@@ -1108,6 +1114,15 @@ class UsersCubit extends Cubit<UserStates> {
       projectSummary: _excerpt(askedService.serviceDetails),
       projectLocation: askedService.location,
       customerName: askedService.customerName,
+      // Clamped here too, for the same reason the price is: this is the last
+      // place these are ordinary Dart before they become a document other
+      // people make decisions against.
+      costLabour: _safeMoney(costLabour),
+      costMaterials: _safeMoney(costMaterials),
+      costEquipment: _safeMoney(costEquipment),
+      costOther: _safeMoney(costOther),
+      vat: vat,
+      vatRate: vatRate <= 0 ? 0 : (vatRate > kMaxVatRate ? kMaxVatRate : vatRate),
     );
 
     final bool isNew = await usersFirestore.applyToAskedService(
@@ -2379,4 +2394,11 @@ class UsersCubit extends Cubit<UserStates> {
       return false;
     }
   }
+}
+
+/// One money figure the cubit will hand to Firestore: finite, non-negative,
+/// capped at the same ceiling `firestore.rules` enforces.
+num _safeMoney(num value) {
+  if (!value.isFinite || value <= 0) return 0;
+  return value > kMaxQuotePrice ? kMaxQuotePrice : value;
 }
