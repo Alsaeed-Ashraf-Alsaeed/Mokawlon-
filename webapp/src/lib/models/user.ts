@@ -82,6 +82,22 @@ export interface UserModel {
   verificationStatus: VerificationStatus;
   verifiedAt: string;
   verificationNote: string;
+
+  /**
+   * النفاذ الوطني الموحد — whether the state has asserted who this account
+   * belongs to (المادة الثامنة/٢).
+   *
+   * Server-owned: `firestore.rules` refuses it from every client, so a badge
+   * here means the Nafath callback wrote it and nothing else could have. That
+   * asymmetry is the entire reason it is worth rendering.
+   *
+   * A boolean and nothing more. رقم الهوية itself lives in
+   * `users/{phone}/private/identity`, which no client may read — this document
+   * is `allow read: if true`, and a national ID on it would be a national ID
+   * published to the open internet.
+   */
+  nafathVerified: boolean;
+  nafathVerifiedAt: string;
 }
 
 export function userFromJson(
@@ -124,6 +140,8 @@ export function userFromJson(
     verificationStatus: verificationStatusFrom(e.verificationStatus),
     verifiedAt: asString(e.verifiedAt),
     verificationNote: asString(e.verificationNote),
+    nafathVerified: asBool(e.nafathVerified),
+    nafathVerifiedAt: asString(e.nafathVerifiedAt),
   };
 }
 

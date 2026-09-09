@@ -39,6 +39,7 @@ export const ME_SECTIONS: MeSection[] = [
   { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "الصور التي حفظتها لمشروعك", icon: "image", group: "work" },
 
   { href: "/me/profile", title: "ملفي", body: "بياناتك، تخصصاتك، ومدينتك", icon: "user", group: "account" },
+  { href: "/me/nafath", title: "توثيق الهوية عبر النفاذ", body: "التحقق من هويتك عبر النفاذ الوطني الموحد", icon: "shield", group: "account" },
   { href: "/me/verification", title: "توثيق الحساب", body: "أرسل وثائقك للحصول على علامة التوثيق", icon: "badge", group: "account" },
   { href: "/me/notifications", title: "الإشعارات", body: "كل ما وصلك", icon: "bell", group: "account" },
   { href: "/me/settings", title: "الإعدادات", body: "الإشعارات وإعدادات عروض الأسعار", icon: "cog", group: "account" },

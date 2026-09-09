@@ -1,0 +1,221 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * النفاذ الوطني الموحد, on the browser side.
+ *
+ * Three things live here, and the reason they are together is that they are the
+ * three the app has to agree with word for word: the Arabic copy, when the
+ * prompt may be shown, and what each server refusal means.
+ *
+ * The Dart half is `mobile-app/lib/data/nafath/nafath_gate.dart`. KEEP THE TWO
+ * IN SYNC — `AGENTS.md` requires the same screens, the same validation and the
+ * same Arabic on both, and a verification that reads differently depending on
+ * which one somebody opened is the failure that rule exists to prevent.
+ */
+
+/** Whether publishing a property currently requires verification. */
+export interface NafathGate {
+  /** `/config/nafath.requiredForPublishers`. Absent or false ⇒ publishing is
+   *  untouched, which is how it ships. */
+  requiredForPublishers: boolean;
+}
+
+export const GATE_OFF: NafathGate = { requiredForPublishers: false };
+
+/**
+ * Reads the gate from a `/config/nafath` document.
+ *
+ * PURE, and separated from the fetch on purpose — `app_version_gate.dart` does
+ * the same, and for the same reason: every malformed shape is then testable
+ * without a network.
+ *
+ * Every failure path returns "off". A document we cannot read must not be able
+ * to stop every publisher on the platform, and off is the state the feature
+ * ships in.
+ */
+export function gateFrom(data: unknown): NafathGate {
+  if (!data || typeof data !== "object") return GATE_OFF;
+  const raw = (data as Record<string, unknown>).requiredForPublishers;
+  return { requiredForPublishers: raw === true };
+}
+
+// ------------------------------------------------------------------- copy
+
+/**
+ * What the banner, the prompt and the publish gate say.
+ *
+ * Two states, because saying "you must verify to publish" while the gate is off
+ * would be the product lying about itself — and the gate is off today and will
+ * be until Elm/TCC issue credentials.
+ */
+export function nafathCopy(gate: NafathGate) {
+  return gate.requiredForPublishers
+    ? {
+        title: "التوثيق عبر النفاذ الوطني مطلوب",
+        body:
+          "تشترط الهيئة العامة للعقار توثيق هوية كل من ينشر إعلاناً عقارياً عبر " +
+          "النفاذ الوطني الموحد. وثّق هويتك مرة واحدة لتتمكن من النشر.",
+        cta: "وثّق هويتك عبر النفاذ",
+        blocked:
+          "لا يمكن نشر إعلان عقاري قبل توثيق هويتك عبر النفاذ الوطني الموحد.",
+      }
+    : {
+        title: "وثّق هويتك عبر النفاذ الوطني",
+        body:
+          "التوثيق عبر النفاذ الوطني الموحد يضيف علامة موثّق إلى حسابك، " +
+          "ويؤهلك لنشر الإعلانات العقارية عندما يبدأ العمل به.",
+        cta: "وثّق هويتك عبر النفاذ",
+        blocked: "",
+      };
+}
+
+/**
+ * The server's refusal vocabulary, in Arabic.
+ *
+ * The strings on the left are what `nafathStart` puts in the `HttpsError`
+ * message and what `nafathCallback` puts in `?nafath=`. Transcribed rather than
+ * imported because the function and the browser do not share a module — the
+ * same arrangement `OtpErrorCode` already has in `lib/auth/otp.ts`.
+ */
+export const NAFATH_MESSAGE: Record<string, string> = {
+  ok: "تم توثيق هويتك عبر النفاذ الوطني بنجاح.",
+
+  // Not configured is the honest state today, and will be until the
+  // credentials exist. It must not read like a fault on the user's side.
+  not_configured:
+    "خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.",
+  too_many_attempts: "حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.",
+
+  unknown_state: "انتهت جلسة التوثيق. ابدأ من جديد.",
+  state_used: "تم استخدام هذه الجلسة من قبل. ابدأ من جديد.",
+  state_expired: "انتهت مهلة التوثيق. ابدأ من جديد.",
+  nonce_mismatch: "تعذر التحقق من جلسة التوثيق. ابدأ من جديد.",
+  bad_request: "طلب غير مكتمل.",
+  bad_code: "تعذر التحقق من استجابة النفاذ.",
+
+  // The claims came back but carried nothing we could read as رقم الهوية.
+  no_identity: "لم نستلم رقم هوية صالحاً من النفاذ الوطني.",
+
+  // One identity, one account — the case the reverse index exists for.
+  identity_taken:
+    "هذه الهوية موثقة على حساب آخر. لا يمكن توثيق أكثر من حساب بهوية واحدة.",
+
+  error: "تعذر إكمال التوثيق. حاول مرة أخرى.",
+};
+
+export function nafathMessage(code: string | null | undefined): string {
+  if (!code) return "";
+  return NAFATH_MESSAGE[code] ?? NAFATH_MESSAGE.error;
+}
+
+// -------------------------------------------------------------- the prompt
+
+/**
+ * Whether the post-sign-in prompt should appear.
+ *
+ * PURE. The dismissal is deliberately **device-local** rather than a field on
+ * `users/{phone}`: it is a display preference, not a security fact, and putting
+ * it on the user document would mean widening an update rule that is currently
+ * narrow for good reason. Re-asking on a new device is correct behaviour.
+ *
+ * Note what dismissing does NOT do: the banner and the red dot stay. The prompt
+ * is the introduction, not the reminder.
+ */
+export function shouldPrompt(args: {
+  verified: boolean;
+  dismissedForever: boolean;
+  dismissedThisSession: boolean;
+}): boolean {
+  if (args.verified) return false;
+  if (args.dismissedForever) return false;
+  if (args.dismissedThisSession) return false;
+  return true;
+}
+
+const foreverKey = (phone: string) => `nafathPromptOff|${phone}`;
+const sessionKey = (phone: string) => `nafathPromptSkipped|${phone}`;
+
+/** Reads both dismissals. Storage can throw — a private window, or a browser
+ *  set to block site data — and a prompt is never worth an exception. */
+export function readDismissal(phone: string): {
+  dismissedForever: boolean;
+  dismissedThisSession: boolean;
+} {
+  try {
+    return {
+      dismissedForever: localStorage.getItem(foreverKey(phone)) === "1",
+      dismissedThisSession: sessionStorage.getItem(sessionKey(phone)) === "1",
+    };
+  } catch {
+    return { dismissedForever: false, dismissedThisSession: false };
+  }
+}
+
+/** «تخطٍّ الآن» — gone until the next sign-in. */
+export function dismissForSession(phone: string): void {
+  try {
+    sessionStorage.setItem(sessionKey(phone), "1");
+  } catch {
+    /* nothing to do; the prompt simply appears again */
+  }
+}
+
+/** «لا تظهر هذه الرسالة مرة أخرى» — gone on this device. */
+export function dismissForever(phone: string): void {
+  try {
+    localStorage.setItem(foreverKey(phone), "1");
+  } catch {
+    /* as above */
+  }
+}
+
+// ----------------------------------------------------------------- the dot
+
+/**
+ * A display-only cookie carrying whether this account holds the badge.
+ *
+ * The header (`AccountMenu`) draws the red dot, and it is on **every** page
+ * including the static ones. It deliberately holds no Firebase — reading the
+ * badge from Firestore there would pull the 668 KB SDK into pages that never
+ * touch a database, which is the exact regression the `mokawlon_uid` cookie
+ * exists to prevent. So the badge travels the same way, under the same terms:
+ *
+ * **It carries no authority.** Forging it gets you a header without a dot.
+ * Every decision that matters — the banner, the prompt, the publish gate — is
+ * made from `users/{phone}.nafathVerified` server-side or by `firestore.rules`.
+ *
+ * Three states, and the third is the one worth naming: absent means *unknown*,
+ * not *unverified*. A session minted before this cookie existed must not be
+ * accused of being unverified, so absent draws nothing.
+ */
+export const NAFATH_COOKIE = "mokawlon_nafath";
+
+/** PURE. `"0"` — and only `"0"` — is a dot. */
+export function dotFromCookie(raw: string | null | undefined): boolean {
+  return raw === "0";
+}
+
+/** Reads {@link NAFATH_COOKIE} out of a `document.cookie` string. */
+export function nafathCookieValue(jar: string): string | null {
+  const m = jar.match(/(?:^|;\s*)mokawlon_nafath=([^;]*)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+/**
+ * Updates the cookie from the browser, after a verification succeeds.
+ *
+ * The cookie is written at sign-in, so without this a freshly verified user
+ * keeps the dot until their next sign-in — 14 days of the product telling them
+ * they have not done the thing they just did.
+ */
+export function markNafathCookie(verified: boolean): void {
+  try {
+    const secure = location.protocol === "https:" ? "; secure" : "";
+    document.cookie =
+      `${NAFATH_COOKIE}=${verified ? "1" : "0"}; path=/; max-age=1209600` +
+      `; samesite=lax${secure}`;
+  } catch {
+    /* the dot is cosmetic; never let it throw into a render */
+  }
+}

@@ -13,6 +13,10 @@ import {
   ME_GROUP_ORDER,
   ME_SECTIONS,
 } from "@/components/me/sections";
+import { adminDb } from "@/lib/firebase/admin";
+import { asBool } from "@/lib/models/parse";
+import { GATE_OFF, gateFrom } from "@/lib/nafath";
+import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
 
 /**
  * The signed-in hub.
@@ -29,6 +33,18 @@ export default async function MePage() {
   if (!phone) redirect("/login?next=%2Fme");
 
   const me = await getContractor(phone);
+
+  // النفاذ: the badge comes off the account document this page already needed,
+  // so the banner, the dot and the prompt cost no extra read. The gate costs
+  // one, and only on the two screens whose wording depends on it.
+  const [userSnap, gateSnap] = await Promise.all([
+    adminDb().collection("users").doc(phone).get(),
+    adminDb().doc("config/nafath").get().catch(() => null),
+  ]);
+  const nafathVerified = asBool(
+    (userSnap.data() as Record<string, unknown> | undefined)?.nafathVerified,
+  );
+  const nafathGate = gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF;
 
   // The control is drawn from the list; the rules decide whether it lands.
   // Never the other way round — see moderators.ts.
@@ -54,6 +70,11 @@ export default async function MePage() {
       <p className="text-sm text-ink-faint">
         <span dir="ltr">{phone}</span>
       </p>
+
+      <div className="mt-6">
+        <NafathBanner verified={nafathVerified} gate={nafathGate} />
+      </div>
+      <NafathPrompt phone={phone} verified={nafathVerified} gate={nafathGate} />
 
       <div className="mt-8 space-y-10">
         {ME_GROUP_ORDER.map((group) => (

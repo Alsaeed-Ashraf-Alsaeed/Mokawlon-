@@ -3,7 +3,8 @@
 // المؤلف: السيد بدير
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { adminAuth } from "@/lib/firebase/admin";
+import { adminAuth, adminDb } from "@/lib/firebase/admin";
+import { NAFATH_COOKIE } from "@/lib/nafath";
 
 /**
  * Turns a Firebase ID token into an HTTP-only session cookie, and back again.
@@ -41,6 +42,16 @@ export const SESSION_COOKIE = "mokawlon_session";
  * the static, server-rendered ones that never touch Firestore.
  */
 export const UID_COOKIE = "mokawlon_uid";
+
+/**
+ * The same arrangement for the النفاذ badge — see `NAFATH_COOKIE` in
+ * `@/lib/nafath` for why the header cannot read it from Firestore, and why
+ * forging it buys nothing but the absence of a red dot.
+ *
+ * Costs exactly one document read, at sign-in, on a path that has already spent
+ * two round trips verifying a token. A read on every page render would not have
+ * been worth a dot.
+ */
 
 export async function POST(request: Request) {
   let idToken: unknown;
@@ -82,6 +93,20 @@ export async function POST(request: Request) {
     // Deliberately readable: it is display state, not a credential.
     jar.set(UID_COOKIE, decoded.uid, { ...options, httpOnly: false });
 
+    // A failed read leaves the cookie unset, and unset means "unknown" rather
+    // than "unverified" — so a Firestore hiccup cannot put a red dot on an
+    // account that has done nothing wrong. Sign-in must not fail over a dot.
+    try {
+      const snap = await adminDb().collection("users").doc(decoded.uid).get();
+      const verified = snap.data()?.nafathVerified === true;
+      jar.set(NAFATH_COOKIE, verified ? "1" : "0", {
+        ...options,
+        httpOnly: false,
+      });
+    } catch (e) {
+      console.error("nafath badge cookie", e);
+    }
+
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "invalid_token" }, { status: 401 });
@@ -100,5 +125,6 @@ export async function DELETE(request: Request) {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
   jar.delete(UID_COOKIE);
+  jar.delete(NAFATH_COOKIE);
   return NextResponse.json({ ok: true });
 }

@@ -6,6 +6,7 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
+import { dotFromCookie, nafathCookieValue } from "@/lib/nafath";
 
 /**
  * The header's account area.
@@ -60,6 +61,17 @@ export function AccountMenu() {
   );
 
   const phone = ready ? readUid() : "";
+  // النفاذ: unverified accounts carry a dot here, the site's answer to the
+  // app's bottom-tab dot. Read from the same cookie jar as the phone — see
+  // `NAFATH_COOKIE`. Absent means unknown, and unknown draws nothing.
+  const nafathDot =
+    ready && phone
+      ? dotFromCookie(
+          nafathCookieValue(
+            typeof document === "undefined" ? "" : document.cookie,
+          ),
+        )
+      : false;
 
   // Nothing is drawn until the cookie has been read. Showing "دخول" and
   // swapping it a moment later reads as having been logged out.
@@ -102,9 +114,16 @@ export function AccountMenu() {
     <div className="flex shrink-0 items-center gap-1">
       <Link
         href="/me"
-        className="rounded-xl px-3.5 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
+        className="relative rounded-xl px-3.5 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
       >
         حسابي
+        {nafathDot && (
+          <span
+            className="absolute end-2 top-1.5 block h-2 w-2 rounded-full bg-danger"
+            role="img"
+            aria-label="هويتك غير موثقة عبر النفاذ الوطني"
+          />
+        )}
       </Link>
       <button
         type="button"

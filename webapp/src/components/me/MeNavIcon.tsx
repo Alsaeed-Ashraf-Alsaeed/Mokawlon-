@@ -87,6 +87,13 @@ export function MeNavIcon({ icon, size = 17 }: { icon: string; size?: number }) 
           <path d="m9 12 2.2 2.2L15.4 10" />
         </svg>
       );
+    case "shield":
+      return (
+        <svg {...c}>
+          <path d="M12 3l7 2.6v5.6c0 4.3-2.9 7.6-7 8.8-4.1-1.2-7-4.5-7-8.8V5.6z" />
+          <path d="m9 12 2.2 2.2L15.4 10" />
+        </svg>
+      );
     case "bell":
       return (
         <svg {...c}>

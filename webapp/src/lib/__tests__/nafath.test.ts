@@ -1,0 +1,149 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { describe, it, expect } from "vitest";
+import {
+  GATE_OFF,
+  NAFATH_MESSAGE,
+  gateFrom,
+  nafathCopy,
+  nafathMessage,
+  shouldPrompt,
+  dotFromCookie,
+  nafathCookieValue,
+} from "@/lib/nafath";
+
+/**
+ * The pure half of النفاذ الوطني الموحد on the browser side.
+ *
+ * `gateFrom` is the one with teeth: it decides whether publishing a property is
+ * blocked, and it is read from a document the client does not control. Every
+ * unreadable shape has to answer "off" — nobody carries `nafathVerified` yet,
+ * so a gate that switched itself on would refuse every publisher on the
+ * platform.
+ */
+describe("the publish gate", () => {
+  it("is off for anything that is not an explicit true", () => {
+    for (const shape of [
+      undefined, null, {}, [], "true", 1,
+      { requiredForPublishers: false },
+      { requiredForPublishers: "true" },   // a string is not a boolean
+      { requiredForPublishers: 1 },
+      { requiredForPublishers: null },
+      { RequiredForPublishers: true },     // wrong case, wrong field
+    ]) {
+      expect(gateFrom(shape), JSON.stringify(shape)).toEqual(GATE_OFF);
+    }
+  });
+
+  it("is on only for the exact field, exactly true", () => {
+    expect(gateFrom({ requiredForPublishers: true })).toEqual({
+      requiredForPublishers: true,
+    });
+  });
+});
+
+describe("the copy", () => {
+  it("does not claim publishing is blocked while the gate is off", () => {
+    // The gate is off today and stays off until Elm/TCC issue credentials.
+    // Telling a seller they cannot publish would be the product lying.
+    const off = nafathCopy(GATE_OFF);
+    expect(off.blocked).toBe("");
+    expect(off.title).not.toContain("مطلوب");
+  });
+
+  it("says plainly that it is required once the gate is on", () => {
+    const on = nafathCopy({ requiredForPublishers: true });
+    expect(on.title).toContain("مطلوب");
+    expect(on.blocked).not.toBe("");
+  });
+
+  it("offers the same call to action either way", () => {
+    expect(nafathCopy(GATE_OFF).cta).toBe(
+      nafathCopy({ requiredForPublishers: true }).cta,
+    );
+  });
+});
+
+describe("the server's refusals", () => {
+  it("reads not-configured as our problem, not the user's", () => {
+    // It is the honest state until the credentials exist, and it must not
+    // read like the person did something wrong.
+    const text = nafathMessage("not_configured");
+    expect(text).toContain("غير متاحة");
+    expect(text).not.toContain("خطأ");
+  });
+
+  it("names the one-identity-one-account case specifically", () => {
+    expect(nafathMessage("identity_taken")).toContain("حساب آخر");
+  });
+
+  it("falls back rather than showing a raw code", () => {
+    expect(nafathMessage("something_new")).toBe(nafathMessage("error"));
+    expect(nafathMessage("")).toBe("");
+    expect(nafathMessage(null)).toBe("");
+  });
+
+  it("has Arabic for every code the server can send", () => {
+    // Transcribed from `functions/index.js`. A code with no entry would reach a
+    // user as the generic fallback and hide what actually happened — so the
+    // assertion is that each one is a KEY, not merely that it renders. `error`
+    // is itself the fallback, which is why "differs from the fallback" would be
+    // the wrong test.
+    for (const code of [
+      "ok", "not_configured", "too_many_attempts", "unknown_state",
+      "state_used", "state_expired", "nonce_mismatch", "bad_request",
+      "bad_code", "no_identity", "identity_taken", "error",
+    ]) {
+      expect(NAFATH_MESSAGE, code).toHaveProperty(code);
+      expect(nafathMessage(code).length, code).toBeGreaterThan(10);
+    }
+  });
+});
+
+describe("when the prompt appears", () => {
+  const base = {
+    verified: false,
+    dismissedForever: false,
+    dismissedThisSession: false,
+  };
+
+  it("appears for an unverified account that has not dismissed it", () => {
+    expect(shouldPrompt(base)).toBe(true);
+  });
+
+  it("never appears once verified, whatever was dismissed", () => {
+    expect(shouldPrompt({ ...base, verified: true })).toBe(false);
+  });
+
+  it("respects «تخطٍّ الآن» and «لا تظهر مرة أخرى» alike", () => {
+    expect(shouldPrompt({ ...base, dismissedThisSession: true })).toBe(false);
+    expect(shouldPrompt({ ...base, dismissedForever: true })).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------ the header dot
+
+describe("the badge cookie", () => {
+  it("only ever draws a dot for an explicit no", () => {
+    // The state that matters is the third one. A session minted before this
+    // cookie existed carries no value, and telling that user they are
+    // unverified when we have not looked is worse than telling them nothing.
+    expect(dotFromCookie("0")).toBe(true);
+    expect(dotFromCookie("1")).toBe(false);
+    expect(dotFromCookie(null)).toBe(false);
+    expect(dotFromCookie(undefined)).toBe(false);
+    expect(dotFromCookie("")).toBe(false);
+    expect(dotFromCookie("false")).toBe(false);
+  });
+
+  it("finds its own cookie and not one whose name merely ends the same way", () => {
+    expect(nafathCookieValue("mokawlon_nafath=0")).toBe("0");
+    expect(nafathCookieValue("a=1; mokawlon_nafath=1; b=2")).toBe("1");
+    expect(nafathCookieValue("")).toBe(null);
+    expect(nafathCookieValue("mokawlon_uid=%2B966500000001")).toBe(null);
+    // `not_mokawlon_nafath` must not satisfy the match — the boundary is why
+    // the pattern anchors on start-or-semicolon rather than searching loosely.
+    expect(nafathCookieValue("not_mokawlon_nafath=0")).toBe(null);
+  });
+});

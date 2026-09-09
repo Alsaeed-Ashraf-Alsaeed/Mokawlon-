@@ -8,6 +8,9 @@ import { getProperty } from "@/lib/data/properties";
 import { adminDb } from "@/lib/firebase/admin";
 import { MeShell } from "@/components/me/MeShell";
 import { PropertyForm } from "@/components/properties/PropertyForm";
+import { NafathBanner, NafathPublishBlock } from "@/components/me/NafathNotice";
+import { asBool } from "@/lib/models/parse";
+import { GATE_OFF, gateFrom } from "@/lib/nafath";
 
 export const dynamic = "force-dynamic";
 
@@ -34,14 +37,31 @@ export default async function NewPropertyPage({
     existing && digits(existing.ownerPhone) === digits(phone) ? existing : null;
 
   const me = await getContractor(phone);
+
+  // النفاذ: the user document was already read here whenever the author has no
+  // contractor profile; now it is read always, because the badge lives on it
+  // and this is the one screen whose outcome depends on it. The gate is the
+  // second read, and it is confined to this screen and `/me/nafath` — the 99%
+  // of sessions that never open the composer pay for neither.
+  const [userSnap, gateSnap] = await Promise.all([
+    adminDb().collection("users").doc(phone).get(),
+    adminDb().doc("config/nafath").get().catch(() => null),
+  ]);
+  const v = (userSnap.data() ?? {}) as Record<string, unknown>;
+  const nafathVerified = asBool(v.nafathVerified);
+  const nafathGate = gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF;
+
   let name = me?.name ?? "";
   let image = me?.imageUrl ?? "";
   if (!me) {
-    const snap = await adminDb().collection("users").doc(phone).get();
-    const v = (snap.data() ?? {}) as Record<string, unknown>;
     name = typeof v.name === "string" ? v.name : "";
     image = typeof v.imageUrl === "string" ? v.imageUrl : "";
   }
+
+  // Refused before the form is drawn, and refused again by `firestore.rules`
+  // for anyone who skips the page. This check is courtesy; that one is the
+  // enforcement.
+  const blocked = nafathGate.requiredForPublishers && !nafathVerified;
 
   return (
     <MeShell
@@ -49,12 +69,19 @@ export default async function NewPropertyPage({
       lede="يُراجع كل إعلان قبل نشره، ويشترط النظام رقم ترخيص إعلان من الهيئة العامة للعقار لكل إعلان (عدا إعلانات «مطلوب»)."
     >
       <div>
+        {blocked ? (
+          <NafathPublishBlock gate={nafathGate} />
+        ) : (
+        <>
+        <NafathBanner verified={nafathVerified} gate={nafathGate} />
         <PropertyForm
           phone={phone}
           ownerName={name}
           ownerImageUrl={image}
           existing={editable ?? undefined}
         />
+        </>
+        )}
       </div>
     </MeShell>
   );
