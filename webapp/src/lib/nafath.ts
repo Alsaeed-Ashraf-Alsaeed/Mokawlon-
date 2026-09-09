@@ -126,6 +126,35 @@ export function nafathMessage(code: string | null | undefined): string {
   return NAFATH_MESSAGE[code] ?? NAFATH_MESSAGE.error;
 }
 
+/**
+ * Turns a callable's failure into one of {@link NAFATH_MESSAGE}'s codes.
+ *
+ * The interesting case is `functions/not-found`: the callable is not deployed.
+ * That is the same fact as `not_configured` from the user's side, and it is
+ * what a device actually showed before the functions went out. It must NOT
+ * fall through to «حاول مرة أخرى» — retrying a function that does not exist
+ * cannot work, and telling somebody to retry is the product blaming them for
+ * our own unfinished state.
+ *
+ * PURE, so the mapping is testable without a Firebase.
+ */
+export function startFailureCode(err: {
+  message?: string;
+  code?: string;
+} | null | undefined): string {
+  const message = err?.message ?? "";
+  if (message && message in NAFATH_MESSAGE) return message;
+
+  const code = err?.code ?? "";
+  // `httpsCallable` prefixes the class with `functions/`.
+  const bare = code.replace(/^functions\//, "");
+  if (bare === "not-found" || bare === "failed-precondition") {
+    return "not_configured";
+  }
+  if (bare === "resource-exhausted") return "too_many_attempts";
+  return "error";
+}
+
 // -------------------------------------------------------------- the prompt
 
 /**

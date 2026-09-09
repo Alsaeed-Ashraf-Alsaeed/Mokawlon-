@@ -216,8 +216,28 @@ then, guessing would be worse than asking.
 | `rules-tests/nafath-provider.test.js` (16) | **the mock cannot run without `NAFATH_ALLOW_MOCK`**; single-use, expiring transactions; claim mapping; the identity HMAC; the authorize URL |
 | `rules-tests/nafath-writes.test.js` (6) | the callback's WRITES against a real Firestore: the badge is a boolean on the account, the number reaches only the private subtree, the HMAC index holds neither, one identity cannot take a second account, and re-running it is idempotent. It transcribes the write step rather than importing it — importing would pull 26 triggers and a secrets binding into a rules test — so the last case greps `nafathCallback` for every field asserted, and fails when it drifts |
 | `rules-tests/properties.test.js` (6 of 53) | the gate, both directions |
-| `webapp/src/lib/__tests__/nafath.test.ts` (15) | `gateFrom` off for everything but `true`; the two copy states; the cookie's three states; the strict badge |
+| `webapp/src/lib/__tests__/nafath.test.ts` (19) | `gateFrom` off for everything but `true`; the two copy states; the cookie's three states; the strict badge; and that a callable which is **not deployed** reads as «غير متاحة حالياً» rather than «حاول مرة أخرى» |
 | `mobile-app/test/nafath_gate_test.dart` (17) | the same decisions in Dart, plus that the badge never appears in `toJson` and the national ID never reaches the model |
+
+## Walked through on a device
+
+9 September 2026, `Small_Phone`, debug build, gate off. The prompt appears after
+sign-in with the invitation wording; its CTA opens `/nafath`; the profile
+carries the amber banner above the existing «توثيق الحساب» card; the «حسابي»
+tab carries the red dot; and the composer shows the banner on step 1 with the
+form still usable. «تخطٍّ الآن» silences the prompt and it returns on the next
+run, which is what it promises.
+
+Pressing «وثّق هويتك عبر النفاذ» surfaced a real defect: with the functions not
+yet deployed, the callable answered `not-found` and both clients fell through to
+«تعذر إكمال التوثيق. حاول مرة أخرى» — telling somebody to retry a function that
+does not exist. `not-found` now maps to `not_configured` in both, which is the
+honest sentence and the one the screen shows today.
+
+**Not walked through:** the gate-ON path. Turning `requiredForPublishers` on in
+production would refuse every publisher on the platform, so it is covered by
+`properties.test.js` and by unit tests on both copy functions, and by nothing
+clicked.
 
 ## Outstanding
 

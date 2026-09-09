@@ -22,6 +22,88 @@ class FunctionsApi {
   FirebaseFunctions get _functions =>
       _injected ?? FirebaseFunctions.instanceFor(region: region);
 
+  // -------------------------------------------------- the payment plan
+  //
+  // `stages` is server-owned. A security rule cannot look inside a list, so
+  // the transition matrix in `plan_widgets.dart` could only ever decide which
+  // button to draw — never whether the write was allowed. It ran on the
+  // devices of the two people with a reason to cheat: a contractor could mark
+  // their own work approved and paid, and a customer could walk the whole
+  // schedule through alone.
+  //
+  // These three are the only writers now, and `firestore.rules` refuses
+  // `stages` from every client in both directions. They also end the
+  // whole-array rewrite the app did on every move, which reverted whatever the
+  // other party had advanced since this device last read the plan.
+
+  /// Moves one stage. The server decides whether this caller may.
+  ///
+  /// Returns the stage's new status. Throws [FirebaseFunctionsException] with
+  /// `permission-denied` when the move is not this party's to make.
+  Future<String> moveProjectStage({
+    required String customerPhone,
+    required String serviceDate,
+    required String stageId,
+    required String next,
+    String? note,
+    List<String>? photos,
+  }) async {
+    final HttpsCallable callable = _functions.httpsCallable('moveProjectStage');
+    final HttpsCallableResult<dynamic> result = await callable.call(
+      <String, dynamic>{
+        'customerPhone': customerPhone,
+        'serviceDate': serviceDate,
+        'stageId': stageId,
+        'next': next,
+        if (note != null) 'note': note,
+        if (photos != null && photos.isNotEmpty) 'photos': photos,
+      },
+    );
+    final dynamic data = result.data;
+    return data is Map && data['status'] is String
+        ? data['status'] as String
+        : next;
+  }
+
+  /// Creates the plan, or saves the customer's edit of its shape.
+  ///
+  /// Sends only what the customer may assert — title, amount, due date, order.
+  /// Each stage's status, note and evidence photographs are kept server-side,
+  /// matched by id, so an edit cannot smuggle a status change through.
+  Future<void> savePlanStages({
+    required String customerPhone,
+    required String serviceDate,
+    required List<Map<String, dynamic>> stages,
+  }) async {
+    final HttpsCallable callable = _functions.httpsCallable('savePlanStages');
+    await callable.call(<String, dynamic>{
+      'customerPhone': customerPhone,
+      'serviceDate': serviceDate,
+      'stages': stages,
+    });
+  }
+
+  /// Attaches the contractor's evidence to a stage.
+  ///
+  /// Separate from the move because the upload finishes before the submit
+  /// button is pressed, and a photograph that uploaded and never attached is
+  /// worse than no photograph.
+  Future<void> attachStagePhotos({
+    required String customerPhone,
+    required String serviceDate,
+    required String stageId,
+    required List<String> photos,
+  }) async {
+    final HttpsCallable callable =
+        _functions.httpsCallable('attachStagePhotos');
+    await callable.call(<String, dynamic>{
+      'customerPhone': customerPhone,
+      'serviceDate': serviceDate,
+      'stageId': stageId,
+      'photos': photos,
+    });
+  }
+
   /// Deletes the signed-in account through the server, completely.
   ///
   /// The server walk is the only one that can finish the job:
@@ -140,7 +222,14 @@ class FunctionsApi {
       if (e.code == 'resource-exhausted') {
         throw const NafathStartFailure('too_many_attempts');
       }
-      if (e.code == 'failed-precondition') {
+      // `failed-precondition` is the server saying the provider is not set up.
+      // `not-found` is the callable not being there at all — which is the same
+      // fact from the user's side, and the one that was actually observed on a
+      // device before the functions were deployed. Both must read as "we have
+      // not finished the integration", not as «حاول مرة أخرى»: retrying a
+      // function that does not exist cannot work, and telling somebody to do it
+      // is the app blaming them for our own state.
+      if (e.code == 'failed-precondition' || e.code == 'not-found') {
         throw const NafathStartFailure('not_configured');
       }
       throw const NafathStartFailure('error');

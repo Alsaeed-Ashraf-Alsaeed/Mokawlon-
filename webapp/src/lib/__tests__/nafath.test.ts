@@ -12,6 +12,7 @@ import {
   dotFromCookie,
   nafathCookieValue,
   badgeFrom,
+  startFailureCode,
 } from "@/lib/nafath";
 
 /**
@@ -163,5 +164,48 @@ describe("the badge", () => {
     for (const raw of ["true", "True", 1, -1, {}, [], "1", null, undefined]) {
       expect(badgeFrom(raw), JSON.stringify(raw)).toBe(false);
     }
+  });
+});
+
+// ------------------------------------------------------- refusals from start
+
+describe("what a failed nafathStart says", () => {
+  it("treats a missing callable as an unfinished integration, not a retry", () => {
+    // Observed on a device before the functions were deployed: the app said
+    // «حاول مرة أخرى» for a callable that did not exist. Retrying cannot work,
+    // and telling somebody to retry blames them for our own state.
+    expect(startFailureCode({ code: "functions/not-found" })).toBe(
+      "not_configured",
+    );
+    expect(startFailureCode({ code: "not-found" })).toBe("not_configured");
+    expect(startFailureCode({ code: "functions/failed-precondition" })).toBe(
+      "not_configured",
+    );
+  });
+
+  it("passes the server's own code through when there is one", () => {
+    // `HttpsError`'s message is where the function puts the real reason.
+    expect(startFailureCode({ message: "identity_taken" })).toBe(
+      "identity_taken",
+    );
+    expect(startFailureCode({ message: "too_many_attempts" })).toBe(
+      "too_many_attempts",
+    );
+    // A message that is not one of ours is not a code — fall to the class.
+    expect(
+      startFailureCode({ message: "INTERNAL", code: "functions/internal" }),
+    ).toBe("error");
+  });
+
+  it("tells exhaustion apart, because the window refills on its own", () => {
+    expect(startFailureCode({ code: "functions/resource-exhausted" })).toBe(
+      "too_many_attempts",
+    );
+  });
+
+  it("has an answer for nothing at all", () => {
+    expect(startFailureCode(null)).toBe("error");
+    expect(startFailureCode(undefined)).toBe("error");
+    expect(startFailureCode({})).toBe("error");
   });
 });

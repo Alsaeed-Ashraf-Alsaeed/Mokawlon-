@@ -21,8 +21,10 @@ import {
   markNafathCookie,
   nafathCopy,
   nafathMessage,
+  startFailureCode,
   type NafathGate,
 } from "@/lib/nafath";
+
 
 /** Matches `TRIGGER_REGION` in `functions/index.js`. */
 const REGION = "us-central1";
@@ -64,7 +66,7 @@ export function NafathPanel({
       window.location.assign(data.authorizeUrl);
     } catch (e) {
       const err = e as FunctionsError;
-      setError(nafathMessage(err?.message ?? err?.code ?? "error"));
+      setError(nafathMessage(startFailureCode(err)));
       setBusy(false);
     }
   }
