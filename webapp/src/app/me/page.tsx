@@ -14,8 +14,7 @@ import {
   ME_SECTIONS,
 } from "@/components/me/sections";
 import { adminDb } from "@/lib/firebase/admin";
-import { asBool } from "@/lib/models/parse";
-import { GATE_OFF, gateFrom } from "@/lib/nafath";
+import { GATE_OFF, badgeFrom, gateFrom } from "@/lib/nafath";
 import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
 
 /**
@@ -41,7 +40,7 @@ export default async function MePage() {
     adminDb().collection("users").doc(phone).get(),
     adminDb().doc("config/nafath").get().catch(() => null),
   ]);
-  const nafathVerified = asBool(
+  const nafathVerified = badgeFrom(
     (userSnap.data() as Record<string, unknown> | undefined)?.nafathVerified,
   );
   const nafathGate = gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF;

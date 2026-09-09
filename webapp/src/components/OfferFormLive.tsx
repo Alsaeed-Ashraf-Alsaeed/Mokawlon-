@@ -37,6 +37,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
+import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { ContractorRoundActions } from "@/components/offers/ContractorRoundActions";
 import { useSession } from "@/lib/auth/useSession";
 import { keepDigits } from "@/lib/digits";
@@ -400,6 +401,21 @@ export function OfferFormLive({
               ? "لم يُقبل عرضك السابق. يمكنك تقديم عرض جديد."
               : "عرضك مسحوب. يمكنك تقديمه من جديد."}
         </p>
+      )}
+
+      {/* المعاينة, the contractor's half. The three visit fields were written
+          back untouched by this form to satisfy the create rule, under a note
+          saying a visit is arranged from the app — so a contractor working in
+          a browser could neither propose one nor see that the customer had.
+          Only once an offer is on file: there is nothing to attach a visit to
+          before that. */}
+      {existing && phone && (
+        <SiteVisitCard
+          offer={existing}
+          myPhone={phone}
+          customerPhone={customerPhone}
+          serviceDate={serviceDate}
+        />
       )}
 
       {existing && hasNegotiation(existing) && (

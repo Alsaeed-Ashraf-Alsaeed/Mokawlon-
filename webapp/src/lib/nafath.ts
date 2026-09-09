@@ -40,6 +40,23 @@ export function gateFrom(data: unknown): NafathGate {
   return { requiredForPublishers: raw === true };
 }
 
+/**
+ * Reads the badge off a `users/{phone}` document.
+ *
+ * `=== true`, NOT `asBool`. The lenient parse is right for a field somebody
+ * might type into the Firebase console; this one is the flag that lets an
+ * account publish a regulated property advertisement, it is only ever written
+ * as a real boolean by `nafathCallback`, and `firestore.rules` reads it as
+ * `data.nafathVerified == true`. A client that granted the badge for the
+ * STRING `"true"` would show a verified badge on an account the rules refuse —
+ * the product claiming the state vouched for somebody it did not.
+ *
+ * The Dart half does the same, in `UserModel.fromJson`.
+ */
+export function badgeFrom(raw: unknown): boolean {
+  return raw === true;
+}
+
 // ------------------------------------------------------------------- copy
 
 /**

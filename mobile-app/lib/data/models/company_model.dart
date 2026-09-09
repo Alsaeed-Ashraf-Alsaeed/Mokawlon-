@@ -257,7 +257,14 @@ class UserModel {
       verificationStatus: verificationStatusFrom(e['verificationStatus']),
       verifiedAt: asString(e['verifiedAt']),
       verificationNote: asString(e['verificationNote']),
-      nafathVerified: asBool(e['nafathVerified']),
+      // `== true`, NOT `asBool`. The lenient parse is right for a field a
+      // human might type into the Firebase console; this one is the flag that
+      // lets an account publish a regulated property advertisement, and it is
+      // only ever written as a real boolean by `nafathCallback`. Anything else
+      // in that field is a malformed document, not a badge — which is exactly
+      // how `firestore.rules` (`data.nafathVerified == true`) and the web half
+      // (`raw === true`) read it.
+      nafathVerified: e['nafathVerified'] == true,
       nafathVerifiedAt: asString(e['nafathVerifiedAt']),
     );
   }

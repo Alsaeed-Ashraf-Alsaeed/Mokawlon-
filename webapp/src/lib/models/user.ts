@@ -16,6 +16,7 @@ import {
   asString,
   asStringList,
 } from "./parse";
+import { badgeFrom } from "@/lib/nafath";
 
 /** `mobile-app/lib/data/models/verification.dart`. */
 export type VerificationStatus =
@@ -140,7 +141,9 @@ export function userFromJson(
     verificationStatus: verificationStatusFrom(e.verificationStatus),
     verifiedAt: asString(e.verifiedAt),
     verificationNote: asString(e.verificationNote),
-    nafathVerified: asBool(e.nafathVerified),
+    // `badgeFrom`, not `asBool` — see its doc. This one grants the right to
+    // publish a regulated advertisement, so only a real boolean counts.
+    nafathVerified: badgeFrom(e.nafathVerified),
     nafathVerifiedAt: asString(e.nafathVerifiedAt),
   };
 }

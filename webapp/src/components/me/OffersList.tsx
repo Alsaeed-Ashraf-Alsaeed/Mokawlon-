@@ -34,6 +34,7 @@ import { useRouter } from "next/navigation";
 import { doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
+import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
 import { safeImageUrl } from "@/lib/safe";
 import {
@@ -325,6 +326,20 @@ export function OffersList({
               )}
 
               <NegotiationThread offer={o} viewerIsCustomer />
+
+              {/* المعاينة. The fields have always been in the model and the
+                  rules, and the app has always driven them — the site wrote
+                  them back untouched and showed nothing, so a visit the
+                  contractor proposed from their phone was invisible to the
+                  customer in the browser, and no answer could be given. */}
+              {actionable && (
+                <SiteVisitCard
+                  offer={o}
+                  myPhone={customerPhone}
+                  customerPhone={customerPhone}
+                  serviceDate={serviceDate}
+                />
+              )}
 
               {canCounter(o) && actionable && (
                 <CounterOfferForm

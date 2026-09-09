@@ -11,6 +11,7 @@ import {
   shouldPrompt,
   dotFromCookie,
   nafathCookieValue,
+  badgeFrom,
 } from "@/lib/nafath";
 
 /**
@@ -145,5 +146,22 @@ describe("the badge cookie", () => {
     // `not_mokawlon_nafath` must not satisfy the match — the boundary is why
     // the pattern anchors on start-or-semicolon rather than searching loosely.
     expect(nafathCookieValue("not_mokawlon_nafath=0")).toBe(null);
+  });
+});
+
+// ----------------------------------------------------------------- the badge
+
+describe("the badge", () => {
+  it("is granted only by a real boolean true", () => {
+    // The lenient `asBool` would grant it for the STRING "true" and for any
+    // non-zero number. This flag is what lets an account publish a regulated
+    // property advertisement, and `firestore.rules` reads it as
+    // `data.nafathVerified == true` — a client that were more generous would
+    // show a verified badge on an account the rules refuse, which is the
+    // product claiming the state vouched for somebody it did not.
+    expect(badgeFrom(true)).toBe(true);
+    for (const raw of ["true", "True", 1, -1, {}, [], "1", null, undefined]) {
+      expect(badgeFrom(raw), JSON.stringify(raw)).toBe(false);
+    }
   });
 });

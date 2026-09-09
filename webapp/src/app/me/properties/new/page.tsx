@@ -9,8 +9,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { MeShell } from "@/components/me/MeShell";
 import { PropertyForm } from "@/components/properties/PropertyForm";
 import { NafathBanner, NafathPublishBlock } from "@/components/me/NafathNotice";
-import { asBool } from "@/lib/models/parse";
-import { GATE_OFF, gateFrom } from "@/lib/nafath";
+import { GATE_OFF, badgeFrom, gateFrom } from "@/lib/nafath";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +47,7 @@ export default async function NewPropertyPage({
     adminDb().doc("config/nafath").get().catch(() => null),
   ]);
   const v = (userSnap.data() ?? {}) as Record<string, unknown>;
-  const nafathVerified = asBool(v.nafathVerified);
+  const nafathVerified = badgeFrom(v.nafathVerified);
   const nafathGate = gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF;
 
   let name = me?.name ?? "";
