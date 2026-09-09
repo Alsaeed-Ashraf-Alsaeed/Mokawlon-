@@ -11,6 +11,7 @@ import {
   STATUS_LABEL,
   type AskedServiceModel,
 } from "@/lib/models/askedService";
+import { READINESS_LABEL, requestCompleteness } from "@/lib/models/completeness";
 
 /**
  * One project request on the board, matching `_AskedServiceCard` in
@@ -31,6 +32,9 @@ export function RequestCard({
   const posted = postedLabel(request);
   const open = request.status === "open";
 
+  // Free: this card already holds the whole document.
+  const { readiness } = requestCompleteness(request);
+
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
@@ -49,6 +53,16 @@ export function RequestCard({
           {!open && (
             <span className="shrink-0 rounded-full bg-black/5 px-2.5 py-1 text-xs text-ink-faint">
               {STATUS_LABEL[request.status]}
+            </span>
+          )}
+          {open && readiness === "quotable" && (
+            // Only the top bucket earns a chip here. «مختصر» is true of most of
+            // the back catalogue, and a board where two rows in three carry a
+            // grey "this one is thin" label is a board that reads as broken
+            // rather than one that reads as informative — the detail page says
+            // it in full, where the contractor is actually deciding.
+            <span className="shrink-0 rounded-full bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">
+              {READINESS_LABEL.quotable}
             </span>
           )}
         </div>

@@ -7,6 +7,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { myRequests } from "@/lib/data/me";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { requestSlugFor } from "@/lib/models/askedService";
+import { READINESS_LABEL } from "@/lib/models/completeness";
 import { Reveal } from "@/components/motion/Reveal";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +63,19 @@ export default async function MyRequestsPage() {
                       {STATUS_LABEL[r.status] ?? (r.isOpen ? "مفتوح" : "مغلق")}
                     </span>
                   </div>
+
+                  {r.isOpen && r.readiness !== "quotable" && (
+                    // The owner's own list is the one place the thin buckets
+                    // earn their space: this is the person who can fix it, and
+                    // the link goes straight to the form that asks.
+                    <Link
+                      href={`/me/requests/${requestSlugFor(r.date)}/edit?enrich=1`}
+                      className="mt-2 inline-block text-sm text-accent underline"
+                    >
+                      {READINESS_LABEL[r.readiness]} — أكمل التفاصيل لتصلك أسعار
+                      بدل «السعر بعد المعاينة»
+                    </Link>
+                  )}
 
                   {r.services.length > 0 && (
                     <ul className="mt-2 flex flex-wrap gap-1.5">

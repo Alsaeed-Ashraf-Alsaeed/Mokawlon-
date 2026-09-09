@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import "server-only";
+import { askedServiceFromJson } from "@/lib/models/askedService";
+import { requestCompleteness, type RequestReadiness } from "@/lib/models/completeness";
 
 /**
  * Server-side reads of one signed-in user's own data.
@@ -112,9 +114,19 @@ export interface RequestRow {
   views: number;
   services: string[];
   isUrgent: boolean;
+  /** Which of the three readiness buckets this request is in.
+   *
+   *  Computed HERE rather than shipped as raw fields: the projection exists to
+   *  keep the payload small, and `specs` on fifty requests is a lot of bytes to
+   *  send a browser so it can derive one word. The read cost is unchanged
+   *  either way — the documents are already fetched. */
+  readiness: RequestReadiness;
 }
 
 function requestRow(id: string, v: Record<string, unknown>): RequestRow {
+  // The full model, only to score it. Nothing else here needs it, and none of
+  // it is returned.
+  const full = askedServiceFromJson(v, { id });
   const services = Array.isArray(v.services)
     ? v.services.filter((s): s is string => typeof s === "string" && s.trim() !== "")
     : [];
@@ -130,6 +142,7 @@ function requestRow(id: string, v: Record<string, unknown>): RequestRow {
     applicationsCount: typeof v.applicationsCount === "number" ? v.applicationsCount : 0,
     views: typeof v.views === "number" ? v.views : 0,
     services,
+    readiness: requestCompleteness(full).readiness,
     isUrgent: v.isUrgent === true,
   };
 }
