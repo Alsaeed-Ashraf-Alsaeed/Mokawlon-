@@ -142,8 +142,18 @@ export const LISTING_GROUPS: ListingGroupInfo[] =
     "family": "materials"
   },
   {
+    "key": "buildingSystems",
+    "label": "أنظمة المباني",
+    "family": "materials"
+  },
+  {
     "key": "heavyEquipment",
     "label": "المعدات الثقيلة",
+    "family": "equipment"
+  },
+  {
+    "key": "plantEquipment",
+    "label": "معدات الإنتاج والرصف",
     "family": "equipment"
   },
   {
@@ -1310,6 +1320,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "masonry",
     "fields": [
       {
+        "key": "precastKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "بردورات",
+          "مناهل وغرف تفتيش",
+          "بلاطات ودرج",
+          "أعمدة وكمرات",
+          "جدران سابقة الصب",
+          "هوردي وبلوك أسقف",
+          "مواسير خرسانية",
+          "مصدات ومنشآت طرق",
+          "خزانات وبيارات",
+          "أخرى"
+        ]
+      },
+      {
         "key": "dimensions",
         "label": "المقاس",
         "kind": "text"
@@ -1828,6 +1855,22 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "سكراب وخردة معادن",
     "group": "metals",
     "fields": [
+      {
+        "key": "scrapKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "حديد خردة",
+          "ألمنيوم",
+          "نحاس",
+          "ستانلس",
+          "رصاص",
+          "بطاريات",
+          "كابلات",
+          "مخلفات معدنية مختلطة",
+          "أخرى"
+        ]
+      },
       {
         "key": "gradeText",
         "label": "الدرجة أو الرتبة",
@@ -2446,6 +2489,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "60 دقيقة",
           "90 دقيقة",
           "120 دقيقة",
+          "180 دقيقة",
+          "240 دقيقة",
           "أخرى"
         ]
       }
@@ -2467,6 +2512,25 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "دهانات",
     "group": "finishes",
     "fields": [
+      {
+        "key": "paintKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "دهان داخلي",
+          "دهان خارجي",
+          "أساس (برايمر)",
+          "معجون",
+          "دهان حديد",
+          "دهان خشب",
+          "إيبوكسي أرضيات",
+          "عازل حراري عاكس",
+          "دهان ديكوري",
+          "ورنيش ولاكيه",
+          "دهان خطوط ومواقف",
+          "أخرى"
+        ]
+      },
       {
         "key": "baseType",
         "label": "الأساس",
@@ -2542,6 +2606,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "finishes",
     "fields": [
       {
+        "key": "cabinetKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "مطبخ خشب",
+          "مطبخ ألمنيوم",
+          "مطبخ بولي لاك",
+          "مطبخ أكريليك",
+          "مطبخ ستانلس",
+          "خزائن ملابس",
+          "أسطح كوريان",
+          "أسطح جرانيت",
+          "وحدات حمام",
+          "أخرى"
+        ]
+      },
+      {
         "key": "dimensions",
         "label": "المقاس",
         "kind": "text"
@@ -2570,6 +2651,22 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "باركيه وفينيل وموكيت",
     "group": "finishes",
     "fields": [
+      {
+        "key": "floorCoverKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "باركيه HDF",
+          "باركيه خشب طبيعي",
+          "فينيل SPC",
+          "فينيل LVT",
+          "موكيت",
+          "عشب صناعي",
+          "أرضيات رياضية",
+          "أرضيات مطاطية",
+          "أخرى"
+        ]
+      },
       {
         "key": "dimensions",
         "label": "المقاس",
@@ -2653,6 +2750,24 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "sanitary",
     "fields": [
       {
+        "key": "sanitaryKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "كرسي إفرنجي",
+          "كرسي عربي",
+          "مغسلة",
+          "بانيو",
+          "قاعدة دش",
+          "بيديه",
+          "مبولة",
+          "خزان طرد",
+          "مقعد ومستلزمات",
+          "طقم كامل",
+          "أخرى"
+        ]
+      },
+      {
         "key": "colour",
         "label": "اللون",
         "kind": "text"
@@ -2686,6 +2801,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "خلاطات وإكسسوارات",
     "group": "sanitary",
     "fields": [
+      {
+        "key": "mixerKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "خلاط مغسلة",
+          "خلاط مطبخ",
+          "خلاط بانيو",
+          "خلاط دش",
+          "دش مطري",
+          "شطاف",
+          "محبس زاوية",
+          "صفايات وسيفون",
+          "إكسسوارات حمام",
+          "أخرى"
+        ]
+      },
       {
         "key": "colour",
         "label": "اللون",
@@ -2894,6 +3026,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "pipes",
     "fields": [
       {
+        "key": "valveKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "محبس كروي (بول)",
+          "محبس بوابة (جيت)",
+          "محبس فراشة",
+          "محبس عدم رجوع",
+          "محبس تخفيض ضغط",
+          "محبس عوامة",
+          "محبس أمان",
+          "محبس هواء",
+          "عداد مياه",
+          "أخرى"
+        ]
+      },
+      {
         "key": "diameterMm",
         "label": "القطر",
         "kind": "decimal",
@@ -2993,6 +3142,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "electrical",
     "fields": [
       {
+        "key": "boardKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "لوحة توزيع منزلية",
+          "لوحة توزيع رئيسية",
+          "قاطع مصغّر (MCB)",
+          "قاطع تسريب (RCD)",
+          "قاطع مقولب (MCCB)",
+          "قاطع هوائي (ACB)",
+          "كونتاكتور",
+          "محول كهربائي",
+          "مثبت جهد",
+          "أخرى"
+        ]
+      },
+      {
         "key": "sasoCertified",
         "label": "مطابق للمواصفة السعودية (SASO)",
         "kind": "boolean"
@@ -3016,6 +3182,24 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "إنارة وكشافات",
     "group": "electrical",
     "fields": [
+      {
+        "key": "lightingKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "سبوت لايت",
+          "بانل / نجف مسطح",
+          "كشاف فيضي",
+          "إنارة شوارع",
+          "أعمدة إنارة",
+          "شريط ليد",
+          "نجف وثريات",
+          "إنارة حدائق",
+          "إنارة طوارئ",
+          "إنارة صناعية (هاي باي)",
+          "أخرى"
+        ]
+      },
       {
         "key": "powerWatt",
         "label": "القدرة",
@@ -3114,6 +3298,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "أنظمة طاقة شمسية",
     "group": "electrical",
     "fields": [
+      {
+        "key": "solarKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "ألواح شمسية",
+          "إنفرتر",
+          "بطاريات تخزين",
+          "منظم شحن",
+          "هياكل تثبيت",
+          "نظام متكامل (أوف جريد)",
+          "نظام متصل بالشبكة (أون جريد)",
+          "سخان شمسي",
+          "إنارة شمسية",
+          "أخرى"
+        ]
+      },
       {
         "key": "powerSource",
         "label": "مصدر الطاقة",
@@ -3330,6 +3531,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "زجاج وألواح",
     "group": "openings",
     "fields": [
+      {
+        "key": "glassKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "زجاج عادي",
+          "سيكوريت (مقسّى)",
+          "دبل جلاس",
+          "لامينيت",
+          "عاكس",
+          "مزخرف",
+          "مرايا",
+          "زجاج مقاوم للحريق",
+          "بلوك زجاجي",
+          "أخرى"
+        ]
+      },
       {
         "key": "thicknessMm",
         "label": "السماكة",
@@ -3955,7 +4173,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
   {
     "key": "crusherScreen",
     "label": "كسارات وغرابيل",
-    "group": "heavyEquipment",
+    "group": "plantEquipment",
     "fields": [
       {
         "key": "enginePowerHp",
@@ -4033,7 +4251,7 @@ export const LISTING_TYPES: ListingTypeSpec[] =
   {
     "key": "batchPlant",
     "label": "محطة خلط خرسانة",
-    "group": "heavyEquipment",
+    "group": "plantEquipment",
     "fields": [
       {
         "key": "enginePowerHp",
@@ -4823,7 +5041,21 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "concreteMixer",
     "label": "خلاطة خرسانة (موقع)",
     "group": "siteEquipment",
-    "fields": [],
+    "fields": [
+      {
+        "key": "siteMixerKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "خلاطة كفة",
+          "خلاطة طبلة",
+          "خلاطة مونة ولياسة",
+          "مضخة لياسة",
+          "مضخة خرسانة أرضية",
+          "أخرى"
+        ]
+      }
+    ],
     "units": [
       "قطعة",
       "يوم",
@@ -4844,7 +5076,24 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "weldingMachine",
     "label": "ماكينة لحام",
     "group": "siteEquipment",
-    "fields": [],
+    "fields": [
+      {
+        "key": "weldingMachineKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "ماكينة قوس كهربائي (آرك)",
+          "MIG",
+          "TIG",
+          "لحام نقطي",
+          "لحام أنابيب",
+          "قطع بلازما",
+          "قطع أكسي أسيتيلين",
+          "ماكينة لحام بمولد",
+          "أخرى"
+        ]
+      }
+    ],
     "units": [
       "قطعة",
       "يوم",
@@ -4909,6 +5158,21 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "siteEquipment",
     "fields": [
       {
+        "key": "cabinKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "مكتب موقع",
+          "سكن عمال",
+          "دورات مياه متنقلة",
+          "مستودع متنقل",
+          "حاوية مجهزة",
+          "عيادة أو مطبخ ميداني",
+          "برج حراسة",
+          "أخرى"
+        ]
+      },
+      {
         "key": "dimensions",
         "label": "المقاس",
         "kind": "text"
@@ -4934,7 +5198,23 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "surveyEquipment",
     "label": "أجهزة مساحة",
     "group": "siteEquipment",
-    "fields": [],
+    "fields": [
+      {
+        "key": "surveyKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "محطة رصد متكاملة (توتال ستيشن)",
+          "ميزان أوتوماتيكي",
+          "ليزر خطوط",
+          "ليزر دوّار",
+          "جهاز GPS مساحي",
+          "أجهزة فحص خرسانة",
+          "كاميرا حرارية",
+          "أخرى"
+        ]
+      }
+    ],
     "units": [
       "قطعة",
       "يوم",
@@ -5080,6 +5360,24 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "group": "tools",
     "fields": [
       {
+        "key": "powerToolKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "شنيور / دريل",
+          "مفك كهربائي",
+          "صاروخ قص وتجليخ",
+          "منشار دائري",
+          "منشار أركت",
+          "راوتر",
+          "مسدس مسامير",
+          "خلاط دهان ومونة",
+          "مكنسة ورشة",
+          "هزاز خرسانة",
+          "أخرى"
+        ]
+      },
+      {
         "key": "powerSource",
         "label": "مصدر الطاقة",
         "kind": "choice",
@@ -5156,7 +5454,27 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "handTool",
     "label": "عدد يدوية",
     "group": "tools",
-    "fields": [],
+    "fields": [
+      {
+        "key": "handToolKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "عدد قياس",
+          "مفكات ومفاتيح",
+          "كماشات وزرديات",
+          "مطارق وأزاميل",
+          "عدد بناء ولياسة",
+          "عدد سباكة",
+          "عدد كهرباء",
+          "عدد نجارة",
+          "عدد دهان",
+          "صناديق وحقائب عدة",
+          "سلالم ومناشير يدوية",
+          "أخرى"
+        ]
+      }
+    ],
     "units": [
       "قطعة",
       "طقم",
@@ -5575,6 +5893,1882 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "label": "جنازير ومجموعة سفلية",
     "group": "spareParts",
     "fields": [
+      {
+        "key": "partNumber",
+        "label": "رقم القطعة",
+        "kind": "text"
+      },
+      {
+        "key": "fitsBrand",
+        "label": "تناسب ماركة",
+        "kind": "text"
+      },
+      {
+        "key": "fitsModel",
+        "label": "تناسب موديل",
+        "kind": "text"
+      },
+      {
+        "key": "partGrade",
+        "label": "نوع القطعة",
+        "kind": "choice",
+        "options": [
+          "أصلية (وكالة)",
+          "تجارية",
+          "مستعملة",
+          "مجدّدة",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "testedWorking",
+        "label": "مفحوصة وتعمل",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "طقم",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "constructionChemicals",
+    "label": "كيماويات ومضافات الخرسانة",
+    "group": "binders",
+    "fields": [
+      {
+        "key": "chemicalKind",
+        "label": "نوع المادة",
+        "kind": "choice",
+        "options": [
+          "ملدن ومخفض ماء",
+          "ملدن فائق",
+          "مؤخر شك",
+          "معجل شك",
+          "مادة معالجة (كيورنج)",
+          "رابط خرساني (بوندنج)",
+          "جراوت غير منكمش",
+          "إيبوكسي تثبيت ولصق",
+          "مانع تسرب (سيلانت)",
+          "مادة ترميم خرسانة",
+          "مانع صدأ حديد",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "baseType",
+        "label": "الأساس",
+        "kind": "choice",
+        "options": [
+          "مائي",
+          "زيتي",
+          "أكريليك",
+          "إيبوكسي",
+          "بولي يوريثين",
+          "بيتوميني",
+          "إسمنتي",
+          "سيليكوني",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "packageVolumeL",
+        "label": "حجم العبوة",
+        "kind": "decimal",
+        "unit": "لتر",
+        "min": 0,
+        "max": 10000
+      },
+      {
+        "key": "coveragePerUnit",
+        "label": "التغطية للوحدة",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 0,
+        "max": 100000
+      },
+      {
+        "key": "colour",
+        "label": "اللون",
+        "kind": "text"
+      },
+      {
+        "key": "batchDate",
+        "label": "تاريخ الإنتاج أو التشغيلة",
+        "kind": "text"
+      },
+      {
+        "key": "shelfLifeMonths",
+        "label": "مدة الصلاحية المتبقية",
+        "kind": "integer",
+        "unit": "شهر",
+        "min": 0,
+        "max": 240
+      },
+      {
+        "key": "saberCert",
+        "label": "رقم شهادة المطابقة (سابر)",
+        "kind": "text"
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "لتر",
+      "علبة",
+      "جالون",
+      "كيس",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "shadesCanopies",
+    "label": "مظلات وسواتر",
+    "group": "metals",
+    "fields": [
+      {
+        "key": "shadeKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "مظلات سيارات",
+          "مظلات مسابح",
+          "مظلات مدارس",
+          "سواتر خصوصية",
+          "برجولات",
+          "مظلات حدائق",
+          "مظلات مساجد",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "shadeMaterial",
+        "label": "الخامة",
+        "kind": "choice",
+        "options": [
+          "قماش PVC",
+          "بولي إيثيلين",
+          "ساندوتش بانل",
+          "حديد مجلفن",
+          "خشب بلاستيكي (WPC)",
+          "ألمنيوم",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "areaM2",
+        "label": "المساحة",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "colour",
+        "label": "اللون",
+        "kind": "text"
+      },
+      {
+        "key": "installationIncluded",
+        "label": "السعر شامل التركيب",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "متر مربع",
+      "قطعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "steelStructure",
+    "label": "هناجر ومنشآت معدنية",
+    "group": "metals",
+    "fields": [
+      {
+        "key": "structureKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "هنجر",
+          "مستودع",
+          "ورشة",
+          "حظيرة",
+          "مبنى معدني سابق التصنيع",
+          "برج أو صاري",
+          "مدرجات ومنصات",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "spanM",
+        "label": "البحر (العرض)",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "eaveHeightM",
+        "label": "ارتفاع الكتف",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "areaM2",
+        "label": "المساحة",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "gradeText",
+        "label": "الدرجة أو الرتبة",
+        "kind": "text"
+      },
+      {
+        "key": "installationIncluded",
+        "label": "السعر شامل التركيب",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "متر مربع",
+      "طن",
+      "قطعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "asphaltMix",
+    "label": "أسفلت وخلطات إسفلتية",
+    "group": "aggregates",
+    "fields": [
+      {
+        "key": "asphaltLayer",
+        "label": "الطبقة",
+        "kind": "choice",
+        "options": [
+          "طبقة أساس (بيس كورس)",
+          "طبقة رابطة (بايندر)",
+          "طبقة سطحية (ويرنق)",
+          "خلطة باردة",
+          "بريم كوت",
+          "تاك كوت",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "bitumenGrade",
+        "label": "درجة البيتومين",
+        "kind": "choice",
+        "options": [
+          "60/70",
+          "40/50",
+          "80/100",
+          "PG 64-16",
+          "PG 70-10",
+          "بيتومين معدّل بالمطاط",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "nominalSizeMm",
+        "label": "المقاس الاسمي",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 500
+      },
+      {
+        "key": "minLoadTon",
+        "label": "أقل كمية للتوريد",
+        "kind": "decimal",
+        "unit": "طن",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "طن",
+      "متر مكعب",
+      "وجبة نقل",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "acousticInsulation",
+    "label": "عزل صوتي",
+    "group": "insulation",
+    "fields": [
+      {
+        "key": "acousticKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "ألواح صوف صخري",
+          "ألواح صوف زجاجي",
+          "إسفنج عازل للصوت",
+          "ألواح خشبية مثقبة",
+          "جبس بورد صوتي",
+          "عازل مطاطي للأرضيات",
+          "أبواب ونوافذ صوتية",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "nrcRating",
+        "label": "معامل امتصاص الصوت (NRC)",
+        "kind": "decimal",
+        "min": 0,
+        "max": 1
+      },
+      {
+        "key": "thicknessMm",
+        "label": "السماكة",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "density",
+        "label": "الكثافة",
+        "kind": "decimal",
+        "unit": "كجم/م³",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "متر مربع",
+      "كرتون",
+      "قطعة",
+      "لفة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "fireproofing",
+    "label": "مواد مقاومة الحريق",
+    "group": "insulation",
+    "fields": [
+      {
+        "key": "fireproofKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "دهان منتفخ (إنتوماسنت)",
+          "رش إسمنتي",
+          "ألواح حماية إنشائية",
+          "مانع انتشار حريق (فاير ستوب)",
+          "رغوة مقاومة للحريق",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "fireRating",
+        "label": "مقاومة الحريق",
+        "kind": "choice",
+        "options": [
+          "غير مصنّف",
+          "30 دقيقة",
+          "60 دقيقة",
+          "90 دقيقة",
+          "120 دقيقة",
+          "180 دقيقة",
+          "240 دقيقة",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "thicknessMm",
+        "label": "السماكة",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "saberCert",
+        "label": "رقم شهادة المطابقة (سابر)",
+        "kind": "text"
+      }
+    ],
+    "units": [
+      "لتر",
+      "كيس",
+      "متر مربع",
+      "علبة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "waterHeater",
+    "label": "سخانات مياه",
+    "group": "sanitary",
+    "fields": [
+      {
+        "key": "heaterKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "كهربائي",
+          "فوري (تدفق)",
+          "شمسي",
+          "غاز",
+          "مضخة حرارية",
+          "مركزي",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "tankCapacityL",
+        "label": "السعة",
+        "kind": "decimal",
+        "unit": "لتر",
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "powerWatt",
+        "label": "القدرة",
+        "kind": "decimal",
+        "unit": "واط",
+        "min": 0,
+        "max": 100000
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "طقم",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "electricalConduit",
+    "label": "مواسير وعلب كهرباء",
+    "group": "electrical",
+    "fields": [
+      {
+        "key": "conduitKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "مواسير PVC",
+          "مواسير مرنة (فلكسبل)",
+          "مواسير حديد (IMC / GRC)",
+          "علب وصلات",
+          "علب مفاتيح",
+          "مجاري كابلات (تراي)",
+          "دكت أرضي",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "diameterMm",
+        "label": "القطر",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "colour",
+        "label": "اللون",
+        "kind": "text"
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "متر طولي",
+      "قطعة",
+      "لفة",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "curtainWall",
+    "label": "واجهات زجاجية (كيرتن وول)",
+    "group": "openings",
+    "fields": [
+      {
+        "key": "facadeSystem",
+        "label": "النظام",
+        "kind": "choice",
+        "options": [
+          "ستيك (Stick)",
+          "يونيتايزد",
+          "سبايدر",
+          "شبه يونيتايزد",
+          "ألمنيوم كومبوزيت",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "glazing",
+        "label": "الزجاج",
+        "kind": "choice",
+        "options": [
+          "مفرد",
+          "دبل جلاس",
+          "سيكوريت",
+          "لامينيت",
+          "عاكس",
+          "مقاوم للحريق",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "thicknessMm",
+        "label": "السماكة",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "colour",
+        "label": "اللون",
+        "kind": "text"
+      },
+      {
+        "key": "areaM2",
+        "label": "المساحة",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "installationIncluded",
+        "label": "السعر شامل التركيب",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "متر مربع",
+      "قطعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "automaticDoor",
+    "label": "أبواب وبوابات أوتوماتيكية",
+    "group": "openings",
+    "fields": [
+      {
+        "key": "autoDoorKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "باب انزلاقي زجاجي",
+          "باب دوّار",
+          "بوابة انزلاقية",
+          "بوابة مفصلية",
+          "باب قطاعي (سكشنال)",
+          "شتر رول أب",
+          "حاجز مواقف (بوم)",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "motorBrand",
+        "label": "ماركة الموتور",
+        "kind": "text"
+      },
+      {
+        "key": "dimensions",
+        "label": "المقاس",
+        "kind": "text"
+      },
+      {
+        "key": "colour",
+        "label": "اللون",
+        "kind": "text"
+      },
+      {
+        "key": "installationIncluded",
+        "label": "السعر شامل التركيب",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "طقم",
+      "متر مربع",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "suspendedCeiling",
+    "label": "أسقف مستعارة",
+    "group": "finishes",
+    "fields": [
+      {
+        "key": "ceilingKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "ألواح جبس (تايل)",
+          "صوف معدني",
+          "ألمنيوم كليب إن",
+          "شرائح ألمنيوم",
+          "أسقف مثقبة",
+          "خشب",
+          "PVC",
+          "ستريتش",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "gridIncluded",
+        "label": "الشاسيه (الجريد) مشمول",
+        "kind": "boolean"
+      },
+      {
+        "key": "dimensions",
+        "label": "المقاس",
+        "kind": "text"
+      },
+      {
+        "key": "thicknessMm",
+        "label": "السماكة",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "colour",
+        "label": "اللون",
+        "kind": "text"
+      },
+      {
+        "key": "fireRating",
+        "label": "مقاومة الحريق",
+        "kind": "choice",
+        "options": [
+          "غير مصنّف",
+          "30 دقيقة",
+          "60 دقيقة",
+          "90 دقيقة",
+          "120 دقيقة",
+          "180 دقيقة",
+          "240 دقيقة",
+          "أخرى"
+        ]
+      }
+    ],
+    "units": [
+      "متر مربع",
+      "كرتون",
+      "قطعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "wallCovering",
+    "label": "ورق جدران وديكورات",
+    "group": "finishes",
+    "fields": [
+      {
+        "key": "wallCoverKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "ورق جدران",
+          "فوم لاصق",
+          "ألواح WPC",
+          "ألواح جدارية PVC",
+          "حجر صناعي (ستون بوند)",
+          "قماش جداري",
+          "ديكورات جبسية",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "rollWidthCm",
+        "label": "عرض اللفة",
+        "kind": "decimal",
+        "unit": "سم",
+        "min": 0,
+        "max": 500
+      },
+      {
+        "key": "areaPerRoll",
+        "label": "المساحة في اللفة",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 0,
+        "max": 500
+      },
+      {
+        "key": "colour",
+        "label": "اللون",
+        "kind": "text"
+      },
+      {
+        "key": "thicknessMm",
+        "label": "السماكة",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      }
+    ],
+    "units": [
+      "لفة",
+      "متر مربع",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "elevator",
+    "label": "مصاعد وسلالم كهربائية",
+    "group": "buildingSystems",
+    "fields": [
+      {
+        "key": "elevatorKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "مصعد ركاب",
+          "مصعد بضائع",
+          "مصعد بانورامي",
+          "مصعد طعام",
+          "مصعد سيارات",
+          "مصعد منزلي",
+          "سلم كهربائي",
+          "ممشى متحرك",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "personCapacity",
+        "label": "عدد الأشخاص",
+        "kind": "integer",
+        "min": 1,
+        "max": 100
+      },
+      {
+        "key": "stopsCount",
+        "label": "عدد الوقفات",
+        "kind": "integer",
+        "min": 1,
+        "max": 200
+      },
+      {
+        "key": "speedMps",
+        "label": "السرعة",
+        "kind": "decimal",
+        "unit": "م/ث",
+        "min": 0,
+        "max": 20
+      },
+      {
+        "key": "driveSystem",
+        "label": "نظام الحركة",
+        "kind": "choice",
+        "options": [
+          "جر بتروس (Traction)",
+          "هيدروليكي",
+          "بدون غرفة ماكينة (MRL)",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "capacityTons",
+        "label": "الحمولة",
+        "kind": "decimal",
+        "unit": "طن",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "installationIncluded",
+        "label": "السعر شامل التركيب",
+        "kind": "boolean"
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "hvacDuct",
+    "label": "دكت ومجاري هواء",
+    "group": "buildingSystems",
+    "fields": [
+      {
+        "key": "ductKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "دكت جلفنة",
+          "دكت ألمنيوم",
+          "دكت معزول مسبقاً",
+          "دكت مرن",
+          "مخارج وشبكات هواء",
+          "دامبرات",
+          "صناديق VAV",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "gaugeMm",
+        "label": "سماكة الصاج",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 50
+      },
+      {
+        "key": "ductInsulated",
+        "label": "معزول",
+        "kind": "boolean"
+      },
+      {
+        "key": "dimensions",
+        "label": "المقاس",
+        "kind": "text"
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "متر مربع",
+      "متر طولي",
+      "قطعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "securitySystem",
+    "label": "أنظمة مراقبة وأمن",
+    "group": "buildingSystems",
+    "fields": [
+      {
+        "key": "securityKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "كاميرات مراقبة",
+          "أجهزة تسجيل (DVR / NVR)",
+          "أنظمة دخول (أكسس كنترول)",
+          "إنتركم",
+          "بوابات تفتيش",
+          "أجهزة بصمة وحضور",
+          "أنظمة إنذار سرقة",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "cameraResolution",
+        "label": "الدقة",
+        "kind": "choice",
+        "options": [
+          "2 ميجابكسل",
+          "4 ميجابكسل",
+          "5 ميجابكسل",
+          "8 ميجابكسل (4K)",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "ipRating",
+        "label": "درجة الحماية",
+        "kind": "choice",
+        "options": [
+          "IP20",
+          "IP44",
+          "IP54",
+          "IP65",
+          "IP66",
+          "IP67",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "طقم",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "fireSystem",
+    "label": "أنظمة إنذار وإطفاء الحريق",
+    "group": "buildingSystems",
+    "fields": [
+      {
+        "key": "fireSystemKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "لوحة إنذار حريق",
+          "كواشف دخان وحرارة",
+          "أجراس وفلاشرات",
+          "شبكة رشاشات (سبرنكلر)",
+          "صناديق ولفات خراطيم",
+          "مضخات حريق",
+          "نظام غازي (FM200)",
+          "نظام إطفاء مطابخ",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "approvalBody",
+        "label": "جهة الاعتماد",
+        "kind": "choice",
+        "options": [
+          "الدفاع المدني",
+          "UL",
+          "FM",
+          "EN",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "طقم",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "pilingRig",
+    "label": "حفارة أوتاد (بايل رج)",
+    "group": "heavyEquipment",
+    "fields": [
+      {
+        "key": "pilingKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "حفر دوراني (روتاري)",
+          "دق (إمباكت)",
+          "اهتزازي (فايبرو)",
+          "ميكرو بايل",
+          "جدران استنادية (دياف رام)",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "maxPileDiameterMm",
+        "label": "أقصى قطر وتد",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "maxPileDepthM",
+        "label": "أقصى عمق",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "enginePowerHp",
+        "label": "قدرة المحرك",
+        "kind": "decimal",
+        "unit": "حصان",
+        "min": 0,
+        "max": 10000
+      },
+      {
+        "key": "operatingWeightTon",
+        "label": "وزن التشغيل",
+        "kind": "decimal",
+        "unit": "طن",
+        "min": 0,
+        "max": 2000
+      },
+      {
+        "key": "driveType",
+        "label": "نوع الجر",
+        "kind": "choice",
+        "options": [
+          "عجل",
+          "جنزير",
+          "ثابت",
+          "مقطورة",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "cabinAc",
+        "label": "كابينة مكيفة",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "يوم",
+      "ساعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "monthlyRent",
+      "weeklyRent",
+      "withOperator",
+      "sale",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "asphaltPlant",
+    "label": "محطة خلط أسفلت",
+    "group": "plantEquipment",
+    "fields": [
+      {
+        "key": "plantOutputTph",
+        "label": "الإنتاجية",
+        "kind": "decimal",
+        "unit": "طن/ساعة",
+        "min": 0,
+        "max": 2000
+      },
+      {
+        "key": "plantMobility",
+        "label": "قابلية النقل",
+        "kind": "choice",
+        "options": [
+          "ثابتة",
+          "متنقلة",
+          "شبه متنقلة",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "enginePowerHp",
+        "label": "قدرة المحرك",
+        "kind": "decimal",
+        "unit": "حصان",
+        "min": 0,
+        "max": 10000
+      }
+    ],
+    "units": [
+      "قطعة",
+      "يوم",
+      "ساعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "monthlyRent",
+      "weeklyRent",
+      "withOperator",
+      "sale",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "asphaltPaver",
+    "label": "فرادة أسفلت وكاشطة",
+    "group": "plantEquipment",
+    "fields": [
+      {
+        "key": "paverKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "فرادة أسفلت",
+          "كاشطة (ميلنج)",
+          "فرادة خرسانة",
+          "موزع بيتومين",
+          "رشاشة تاك كوت",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "pavingWidthM",
+        "label": "عرض الفرش",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 30
+      },
+      {
+        "key": "enginePowerHp",
+        "label": "قدرة المحرك",
+        "kind": "decimal",
+        "unit": "حصان",
+        "min": 0,
+        "max": 10000
+      },
+      {
+        "key": "operatingWeightTon",
+        "label": "وزن التشغيل",
+        "kind": "decimal",
+        "unit": "طن",
+        "min": 0,
+        "max": 2000
+      },
+      {
+        "key": "driveType",
+        "label": "نوع الجر",
+        "kind": "choice",
+        "options": [
+          "عجل",
+          "جنزير",
+          "ثابت",
+          "مقطورة",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "cabinAc",
+        "label": "كابينة مكيفة",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "يوم",
+      "ساعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "sale",
+      "wantedRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "gantryCrane",
+    "label": "رافعة جسرية وأوناش ثابتة",
+    "group": "liftingEquipment",
+    "fields": [
+      {
+        "key": "gantryKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "كرين جسري (أوفرهيد)",
+          "كرين بوابي (جانتري)",
+          "نصف بوابي",
+          "ذراع دوّار (جِب)",
+          "ونش سلسلة",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "spanM",
+        "label": "البحر (العرض)",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "capacityTons",
+        "label": "الحمولة",
+        "kind": "decimal",
+        "unit": "طن",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "reachMeters",
+        "label": "أقصى ارتفاع أو وصول",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 500
+      },
+      {
+        "key": "installationIncluded",
+        "label": "السعر شامل التركيب",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "يوم",
+      "ساعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "monthlyRent",
+      "weeklyRent",
+      "sale",
+      "wantedRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "rebarMachine",
+    "label": "مكائن قص وثني حديد",
+    "group": "siteEquipment",
+    "fields": [
+      {
+        "key": "rebarMachineKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "قصافة حديد",
+          "ثنّاية حديد",
+          "قص وثني مدمج",
+          "ماكينة كانات أوتوماتيكية",
+          "ماكينة لحام شبك",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "maxBarDiameterMm",
+        "label": "أقصى قطر سيخ",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 100
+      }
+    ],
+    "units": [
+      "قطعة",
+      "يوم",
+      "ساعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "sale",
+      "wantedRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "fuelTanker",
+    "label": "صهريج وقود",
+    "group": "transport",
+    "fields": [
+      {
+        "key": "fuelKind",
+        "label": "المحمول",
+        "kind": "choice",
+        "options": [
+          "ديزل",
+          "بنزين",
+          "زيوت",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "hasPumpMeter",
+        "label": "مزوّد بمضخة وعداد",
+        "kind": "boolean"
+      },
+      {
+        "key": "tankCapacityL",
+        "label": "السعة",
+        "kind": "decimal",
+        "unit": "لتر",
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "capacityTons",
+        "label": "الحمولة",
+        "kind": "decimal",
+        "unit": "طن",
+        "min": 0,
+        "max": 5000
+      }
+    ],
+    "units": [
+      "قطعة",
+      "يوم",
+      "ساعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "sale",
+      "wantedRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "vacuumTruck",
+    "label": "وايت شفط ونظافة",
+    "group": "transport",
+    "fields": [
+      {
+        "key": "vacuumKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "شفط بيارات",
+          "شفط ومياه (كومبو)",
+          "تسليك بضغط الماء (جيتنق)",
+          "شفط صناعي",
+          "كاسحة شوارع",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "tankCapacityL",
+        "label": "السعة",
+        "kind": "decimal",
+        "unit": "لتر",
+        "min": 0,
+        "max": 1000000
+      },
+      {
+        "key": "capacityTons",
+        "label": "الحمولة",
+        "kind": "decimal",
+        "unit": "طن",
+        "min": 0,
+        "max": 5000
+      }
+    ],
+    "units": [
+      "قطعة",
+      "يوم",
+      "ساعة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "sale",
+      "wantedRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "timberFormwork",
+    "label": "شدة خشبية وطبالي",
+    "group": "shoring",
+    "fields": [
+      {
+        "key": "timberFormKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "طبالي جاهزة",
+          "ألواح كونتر",
+          "عوارض خشبية (H20)",
+          "مربعات ولوايح",
+          "شدة أسقف خشبية",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "reuseCycles",
+        "label": "عدد مرات الاستخدام المتوقعة",
+        "kind": "integer",
+        "min": 0,
+        "max": 500
+      },
+      {
+        "key": "dimensions",
+        "label": "المقاس",
+        "kind": "text"
+      },
+      {
+        "key": "thicknessMm",
+        "label": "السماكة",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      }
+    ],
+    "units": [
+      "قطعة",
+      "متر مربع",
+      "طبلية",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "monthlyRent",
+      "weeklyRent",
+      "sale",
+      "wantedRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "trenchShoring",
+    "label": "تدعيم حفريات",
+    "group": "shoring",
+    "fields": [
+      {
+        "key": "shoringKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "صناديق تدعيم (تريش بوكس)",
+          "ألواح شيت بايل",
+          "دعامات هيدروليكية",
+          "أنظمة كتف (سولدير بايل)",
+          "شدة جدران حفر",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "maxDepthM",
+        "label": "أقصى عمق",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "dimensions",
+        "label": "المقاس",
+        "kind": "text"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "متر مربع",
+      "متر طولي",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "monthlyRent",
+      "weeklyRent",
+      "sale",
+      "wantedRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "weldingConsumables",
+    "label": "مستهلكات لحام وغازات",
+    "group": "tools",
+    "fields": [
+      {
+        "key": "weldConsumableKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "إلكترود (بواري)",
+          "سلك لحام MIG",
+          "سلك لحام TIG",
+          "فلكس",
+          "أسطوانة أكسجين",
+          "أسطوانة أسيتيلين",
+          "أسطوانة أرجون",
+          "أسطوانة ثاني أكسيد الكربون",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "cylinderFilled",
+        "label": "الأسطوانة معبأة",
+        "kind": "boolean"
+      },
+      {
+        "key": "diameterMm",
+        "label": "القطر",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "gradeText",
+        "label": "الدرجة أو الرتبة",
+        "kind": "text"
+      }
+    ],
+    "units": [
+      "كيلوجرام",
+      "قطعة",
+      "كرتون",
+      "علبة",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "abrasivesBits",
+    "label": "أقراص قص وتجليخ ولقم",
+    "group": "tools",
+    "fields": [
+      {
+        "key": "abrasiveKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "قرص قص حديد",
+          "قرص قص رخام وبلاط",
+          "قرص تجليخ",
+          "قرص ألماس",
+          "لقمة خرسانة (شنيور)",
+          "لقمة حديد وخشب",
+          "ريش منشار",
+          "ورق صنفرة",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "fitsMachine",
+        "label": "تناسب ماكينة",
+        "kind": "text"
+      },
+      {
+        "key": "diameterMm",
+        "label": "القطر",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "thicknessMm",
+        "label": "السماكة",
+        "kind": "decimal",
+        "unit": "مم",
+        "min": 0,
+        "max": 5000
+      }
+    ],
+    "units": [
+      "قطعة",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "fallProtection",
+    "label": "معدات العمل على ارتفاع",
+    "group": "safety",
+    "fields": [
+      {
+        "key": "fallProtectionKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "حزام أمان كامل",
+          "حبل صدمة (لانيارد)",
+          "خط حياة أفقي",
+          "خط حياة رأسي",
+          "نقاط تثبيت",
+          "شبك حماية",
+          "حواجز حافة",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "safetyStandard",
+        "label": "المواصفة",
+        "kind": "choice",
+        "options": [
+          "EN 361",
+          "EN 354",
+          "ANSI Z359",
+          "OSHA",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "sasoCertified",
+        "label": "مطابق للمواصفة السعودية (SASO)",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "طقم",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "dailyRent",
+      "weeklyRent",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "electricalParts",
+    "label": "بطاريات وكهرباء المعدات",
+    "group": "spareParts",
+    "fields": [
+      {
+        "key": "elecPartKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "بطارية",
+          "دينمو (ألترنيتر)",
+          "مارش (سلف)",
+          "كمبيوتر (ECU)",
+          "حساسات",
+          "ضفيرة أسلاك",
+          "أخرى"
+        ],
+        "required": true
+      },
+      {
+        "key": "partNumber",
+        "label": "رقم القطعة",
+        "kind": "text"
+      },
+      {
+        "key": "fitsBrand",
+        "label": "تناسب ماركة",
+        "kind": "text"
+      },
+      {
+        "key": "fitsModel",
+        "label": "تناسب موديل",
+        "kind": "text"
+      },
+      {
+        "key": "partGrade",
+        "label": "نوع القطعة",
+        "kind": "choice",
+        "options": [
+          "أصلية (وكالة)",
+          "تجارية",
+          "مستعملة",
+          "مجدّدة",
+          "أخرى"
+        ]
+      },
+      {
+        "key": "testedWorking",
+        "label": "مفحوصة وتعمل",
+        "kind": "boolean"
+      }
+    ],
+    "units": [
+      "قطعة",
+      "طقم",
+      "كرتون",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "wantedBuy"
+    ]
+  },
+  {
+    "key": "transmissionParts",
+    "label": "قطع نقل الحركة والفرامل",
+    "group": "spareParts",
+    "fields": [
+      {
+        "key": "drivePartKind",
+        "label": "النوع",
+        "kind": "choice",
+        "options": [
+          "جيربوكس",
+          "دفرنس",
+          "عكس (كلتش)",
+          "كردان",
+          "محاور (أكسل)",
+          "فرامل",
+          "أخرى"
+        ],
+        "required": true
+      },
       {
         "key": "partNumber",
         "label": "رقم القطعة",
@@ -6660,6 +8854,96 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "key": "otherMiscSpareParts",
     "label": "أخرى",
     "group": "miscSpareParts",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherBuildingSystems",
+    "label": "أخرى",
+    "group": "buildingSystems",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherPlantEquipment",
+    "label": "أخرى",
+    "group": "plantEquipment",
     "fields": [
       {
         "key": "otherKind",

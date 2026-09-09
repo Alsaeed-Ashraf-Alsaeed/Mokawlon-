@@ -7,8 +7,8 @@ approved listings appear on the home feed, on the `/marketplace` board and on a
 detail page. Sellers are individuals and merchants alike, treated identically.
 
 Source of truth for the catalogue (families → groups → types → questions):
-`mobile-app/lib/data/marketplace/listing_schema.dart` — **114 types in 25
-groups across 5 families**, of which 25 types and 5 groups are the «أخرى»
+`mobile-app/lib/data/marketplace/listing_schema.dart` — **146 types in 27
+groups across 5 families**, of which 27 types and 5 groups are the «أخرى»
 escape hatches: one per group, one group per family, and an `other` family for
 what fits none of the four. Every list of choices in the catalogue offers
 «أخرى» too, except «الحالة» and «نطاق التوصيل» — those two fold onto indexed
@@ -18,6 +18,17 @@ the filter that asked it. Mirrored to
 `node tools/generate_listing_schema.mjs` and pinned by the drift test in
 `webapp/src/lib/__tests__/listing.test.ts`. The Dart-parsing half of that
 generator is shared with the property catalogue's in `tools/lib/dart_catalogue.mjs`.
+
+Two ceilings govern the shape, and neither errors when crossed — they just
+lose listings quietly, so both are pinned by tests:
+
+* **Ten types per group.** A group is never stored; a group filter expands to
+  an `in` over its leaf keys, sliced at ten in `listings_firestore.dart` and in
+  `categoryKeys`. An eleventh type is simply never returned by its own group's
+  filter. `heavyEquipment` hit ten, which is why `plantEquipment` was split out
+  of it — safe, because only the type key is stored.
+* **Sixty spec entries per form**, the `specs` cap in `firestore.rules`. The
+  worst composition today is `towerCrane` under a monthly hire, at 39.
 
 ## 0. What this replaces, and why the whole thing was rebuilt
 
