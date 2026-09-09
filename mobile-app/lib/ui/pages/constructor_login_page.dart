@@ -481,7 +481,22 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
         context: context,
         userModel: userModel,
       )
-          .timeout(const Duration(seconds: 7), onTimeout: () {
+          // A backstop, not a deadline.
+          //
+          // What this awaits has its own budget already: 30s for the
+          // `requestOtp` post, and on the SMS route up to 45s more for
+          // Firebase to call back — about 75s in the worst legitimate case.
+          //
+          // This was 7s, which is shorter than the send it was guarding, so it
+          // fired on perfectly healthy sign-ins. `Future.timeout` does not
+          // cancel what it stops awaiting, so the code was still on its way
+          // while the user was told their internet was weak, and the OTP screen
+          // — pushed from inside `verifyPhoneNumber2` — appeared long after
+          // they had given up, or never, if the page was gone by then.
+          //
+          // iOS never had a chance at 7s: with no silent push delivered, Phone
+          // Auth falls back to reCAPTCHA, and that path alone outlasts it.
+          .timeout(const Duration(seconds: 90), onTimeout: () {
         if (mounted) showAlertToast('تحقق من قوة شبكة الإنترنت', context);
       });
       if (!mounted) return;

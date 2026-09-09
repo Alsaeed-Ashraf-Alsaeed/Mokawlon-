@@ -305,9 +305,16 @@ class AuthCubit extends Cubit<AuthStates> {
         await OtpApi.requestOtp(phone, channel: channel);
 
     // The call takes seconds and every caller can be popped while it is in
-    // flight — constructor_login_page even races it against a 7s timeout.
-    // Touching a dead context here throws instead of showing the toast.
-    if (!context.mounted) return;
+    // flight. Touching a dead context here throws instead of showing the toast.
+    //
+    // Logged rather than swallowed: this path shows the user nothing at all —
+    // no toast, no OTP screen — so "I pressed send and nothing happened" is
+    // exactly what it looks like from outside, and without a line here there is
+    // no way to tell it apart from a send that was never made.
+    if (!context.mounted) {
+      debugPrint('AuthCubit: context gone before requestOtp answered.');
+      return;
+    }
 
     // Previously the send result was discarded, so a failed send still pushed
     // the OTP page and the user waited for a code that never arrived. The
@@ -327,7 +334,10 @@ class AuthCubit extends Cubit<AuthStates> {
     if (result.mode != OtpMode.firebase) _sms.reset();
     if (result.mode == OtpMode.firebase) {
       final SmsSendResult sent = await _sms.send(phone);
-      if (!context.mounted) return;
+      if (!context.mounted) {
+        debugPrint('AuthCubit: context gone during the Firebase SMS send.');
+        return;
+      }
       final String? failure = _smsFailureMessage(sent);
       if (failure != null) {
         showAlertToast(failure, context);
