@@ -107,11 +107,28 @@ test('a new project is pending and off the board', async () => {
   await assertSucceeds(ref(as(AUTHOR)).set(newProject()));
 });
 
-test('nobody can create a project that is already published', async () => {
-  // The whole feature, stated once: without this rule the composer decides
-  // whether its own project is public, which is not a review at all.
-  await assertFails(
+test('the legacy shape is still accepted, deliberately, for now', async () => {
+  // Build 1.4.0+32 — the one on people's phones — writes this, because it
+  // predates the review queue. Refusing it would break every «انشر طلبك» in
+  // the shipped app for as long as App Store review takes. See
+  // `createStatusOk` in the rules: the second disjunct is a dated door, and
+  // this test is what will fail loudly when somebody closes it, which is the
+  // point at which it should be replaced by the assertFails below.
+  await assertSucceeds(
     ref(as(AUTHOR)).set(newProject({status: 'open', isOpen: true})));
+});
+
+test('a status that is neither shape is refused', async () => {
+  // The door is exactly two shapes wide. Nothing may arrive already approved
+  // under a third spelling, and nothing may claim a verdict it has not had.
+  await assertFails(
+    ref(as(AUTHOR)).set(newProject({status: 'rejected', isOpen: false})));
+  await assertFails(
+    ref(as(AUTHOR)).set(newProject({status: 'inProgress', isOpen: false})));
+  // And the two halves must agree: pending-but-listed is the worst of both,
+  // invisible in the queue and visible on the board.
+  await assertFails(
+    ref(as(AUTHOR)).set(newProject({status: 'open', isOpen: false})));
 });
 
 test('pending and isOpen must agree on create', async () => {

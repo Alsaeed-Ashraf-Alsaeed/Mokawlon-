@@ -353,6 +353,39 @@ service cloud.firestore {
       return resource.data.get('status', '') in ['pending', 'rejected'];
     }
 
+    /// The status a NEW project may be created with.
+    ///
+    /// ## This is a two-phase rollout, and phase two is not done
+    ///
+    /// The rule that belongs here is the first disjunct alone: a project is
+    /// born `pending` and off every board. The second disjunct is a temporary
+    /// door held open for **the app builds already on people's phones**.
+    ///
+    /// Build 1.4.0+32 — the one in the App Store and on Google Play while this
+    /// is written — writes `status: 'open', isOpen: true` on create, because it
+    /// predates the review queue. Deploying the strict rule before that build
+    /// is replaced does not degrade those users, it BREAKS them: every «انشر
+    /// طلبك» in the shipped app fails, and App Store review takes days.
+    ///
+    /// So during the window both shapes are accepted. The site and any new
+    /// build write `pending` and go through review; old builds publish
+    /// immediately, exactly as they do today. That is not enforcement, and it
+    /// is not meant to be — it is *no worse than the status quo* for old
+    /// clients while being correct for everyone else, which is the most a rule
+    /// can do about software it cannot update.
+    ///
+    /// **REMOVE THE SECOND DISJUNCT** once build 33 is live on both stores and
+    /// the 1.4.0+32 install base has drained. Until then a hostile client can
+    /// still publish a project unreviewed by claiming the legacy shape, which
+    /// is precisely the hole this whole change exists to close.
+    function createStatusOk() {
+      return (request.resource.data.status == 'pending'
+              && request.resource.data.isOpen == false)
+          // TEMPORARY — see above. Delete with build 33.
+          || (request.resource.data.status == 'open'
+              && request.resource.data.isOpen == true);
+    }
+
     /// What an owner's edit may do to the review verdict — which is nothing
     /// that could publish it.
     ///
@@ -1007,8 +1040,7 @@ service cloud.firestore {
         // written together, always, and disagreeing is how a project would be
         // approved on one screen and invisible on another.
         allow create: if isOwner(phone) && sizeOk()
-                      && request.resource.data.status == 'pending'
-                      && request.resource.data.isOpen == false
+                      && createStatusOk()
                       && isString('serviceDetails', 4000)
                       && isString('customerName', 120)
                       && locationOk()
