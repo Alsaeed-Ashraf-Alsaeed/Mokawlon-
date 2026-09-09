@@ -11,6 +11,9 @@ import { db } from "@/lib/firebase/client";
 import { ImagePicker } from "@/components/ImagePicker";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { MODERATOR_PHONES } from "@/lib/auth/moderators";
+import { listingSubmitted } from "@/lib/notifications/events";
+import { notifyMany } from "@/lib/notifications/send";
 import { PLACES, placeTagsFor, regionOf } from "@/lib/cities";
 import {
   LISTING_GROUPS,
@@ -257,8 +260,10 @@ export function ListingForm({
     };
 
     try {
+      let id: string;
       if (existing) {
-        await updateDoc(doc(db, "listings", existing.id), {
+        id = existing.id;
+        await updateDoc(doc(db, "listings", id), {
           ...data,
           reviewNote: "",
           reviewedAt: "",
@@ -267,9 +272,22 @@ export function ListingForm({
       } else {
         // `views` and the review fields are absent on purpose: the create rule
         // refuses the write if any of them is present.
-        const id = doc(collection(db, "listings")).id;
+        id = doc(collection(db, "listings")).id;
         await setDoc(doc(db, "listings", id), data);
       }
+
+      // Same doorbell, same reason, as the property form: an edit resets
+      // `status` to pending, so it re-enters the queue and has to ring. The
+      // decision is `onListingDecided`'s to announce.
+      void notifyMany(
+        MODERATOR_PHONES,
+        listingSubmitted({
+          listingId: id,
+          title: title.trim(),
+          ownerName: data.ownerName,
+          ownerPhone: phone,
+        }),
+      );
       router.push("/me/goods");
       router.refresh();
     } catch (err) {

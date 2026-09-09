@@ -540,10 +540,25 @@ class UsersFirestore {
     if (request.contractorPhone.isEmpty) {
       throw ArgumentError('A verification request needs a phone.');
     }
+    // Merged, and that is load-bearing for a RESUBMISSION after a rejection.
+    //
+    // The trigger mirrors its findings onto this same document
+    // (`registryOutcome`, `documentMatches`, `registryName`,
+    // `documentScanNote`), and a moderator's verdict adds `decidedBy`,
+    // `decidedAt` and `note`. A non-merging `set` dropped every one of them,
+    // and dropping a key counts as changing it — so
+    // `diff(resource.data).affectedKeys().hasOnly([the seven submission
+    // fields])` in `firestore.rules` refused the write. A contractor who was
+    // turned down could never submit again: the form reported
+    // permission-denied for ever, on the one path back.
+    //
+    // Merging changes only the seven the rule names. `status` returns to
+    // `pending`, which is what puts the request back in the queue, and the
+    // trigger overwrites its own evidence fields on the re-scan.
     await dB
         .collection('verificationRequests')
         .doc(request.contractorPhone)
-        .set(request.toJson());
+        .set(request.toJson(), SetOptions(merge: true));
   }
 
   /// Marks one of a seller's listings sold, or puts it back on sale.
@@ -676,13 +691,30 @@ class UsersFirestore {
     });
   }
 
+  /// Files a new project — **pending**, and off every board until an admin
+  /// passes it.
+  ///
+  /// The status is forced here rather than trusted from the model, exactly as
+  /// `PropertiesFirestore.add` forces it: the composer builds an
+  /// [AskedService] from form fields and there is no reason for a form to be
+  /// the thing that decides whether its own project is published.
+  /// `firestore.rules` refuses anything else on create, so this is the client
+  /// agreeing with the rule rather than the rule catching the client.
+  ///
+  /// `isOpen` goes with it, false, because that is the field the board's
+  /// `where` actually reads — see [paginateAskedServices].
   Future addAskedService(AskedService askedService) async {
+    final Map<String, dynamic> data = askedService.toJson();
+    data['status'] = AskedServiceStatus.pending.name;
+    data['isOpen'] = false;
+    data['reviewNote'] = '';
+    data['reviewedAt'] = '';
     await dB
         .collection('users')
         .doc(askedService.customerPhone)
         .collection('askedServices')
         .doc(askedService.date)
-        .set(askedService.toJson());
+        .set(data);
   }
 
   /// One page of the newest asked services, optionally narrowed to open or
@@ -747,14 +779,90 @@ class UsersFirestore {
       },
     );
 
-    if (filter == AskedServiceFilter.all || openOnly) return page;
+    // `open` is already correct at the server: a pending project is written
+    // `isOpen: false`, so the `where` above never returns one. `all` and
+    // `closed` fall through to the post-filter below, which is what keeps an
+    // unreviewed project off the board — it used to surface under «مغلق»,
+    // described as something it is not.
+    if (openOnly) return page;
 
     return page.withDocs(page.docs.where((DocumentSnapshot doc) {
       final Object? data = doc.data();
       final bool isOpen =
           data is Map ? asBool(data['isOpen'], fallback: true) : true;
-      return filter.matches(isOpen);
+      final AskedServiceStatus status = data is Map
+          ? _statusOf(data['status'], isOpen: isOpen)
+          : AskedServiceStatus.open;
+      return filter.matchesPublicly(isOpen, status);
     }).toList());
+  }
+
+  /// One page of projects in [status], newest first — the admin queue.
+  ///
+  /// A `status ASC, date DESC` collection-group index serves it, which is the
+  /// same shape as the board's own `isOpen ASC, date DESC` and costs the same:
+  /// one equality and the ordering. No post-filter, because a queue that has
+  /// to read past what it is not showing is a queue that bills for other
+  /// people's projects.
+  ///
+  /// The cursor key carries the status: a walk through المرفوضة and a walk
+  /// through قيد المراجعة are two different queries, and sharing one cursor
+  /// would start the second partway down a list it never read.
+  Future<QueryPage> paginateProjectsForReview({
+    required AskedServiceStatus status,
+    bool reset = false,
+  }) {
+    return _paginate(
+      cursorKey: 'projectReview|${status.name}',
+      reset: reset,
+      buildQuery: () => dB
+          .collectionGroup('askedServices')
+          .where('status', isEqualTo: status.name)
+          .orderBy('date', descending: true),
+    );
+  }
+
+  /// Records an admin's decision on a project — and only the decision.
+  ///
+  /// Four fields, written together and merged, exactly as
+  /// `PropertiesFirestore.review` does: `status` is the verdict, `isOpen` is
+  /// what the board's `where` reads and is derived from it so the two can never
+  /// disagree, `reviewNote` is the reason the owner will read, and `reviewedAt`
+  /// is when. Nothing else is touched — `firestore.rules` refuses a moderator
+  /// write that also edits the project it is approving.
+  Future<void> reviewAskedService({
+    required String customerPhone,
+    required String date,
+    required AskedServiceStatus status,
+    String reviewNote = '',
+  }) async {
+    await dB
+        .collection('users')
+        .doc(customerPhone)
+        .collection('askedServices')
+        .doc(date)
+        .set(
+      <String, dynamic>{
+        'status': status.name,
+        'isOpen': status.isPublished,
+        'reviewNote': reviewNote,
+        'reviewedAt': DateTime.now().toString(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// A stored `status` as the enum, falling back the way the model does.
+  ///
+  /// Absent means the back catalogue, written before the review queue existed;
+  /// those are already published and must keep reading as such — see
+  /// `_statusFrom` in the model, whose fallback this mirrors.
+  static AskedServiceStatus _statusOf(Object? raw, {required bool isOpen}) {
+    final String name = raw is String ? raw.trim() : '';
+    for (final AskedServiceStatus status in AskedServiceStatus.values) {
+      if (status.name == name) return status;
+    }
+    return isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed;
   }
 
   /// One page of **this user's own** requests, newest first.
@@ -1229,13 +1337,28 @@ class UsersFirestore {
   /// model the caller built from the loaded copy, and a full overwrite from a
   /// stale copy would rewind them. Merging also leaves any field a newer build
   /// wrote and this one does not know about exactly where it is.
+  /// The owner's edit.
+  ///
+  /// A project the queue has not passed goes back into it — the admin approved
+  /// (or is about to approve) a particular description, and an edit is a
+  /// different one. A project already **on** the board stays on it: by then it
+  /// has offers against it and a contractor mid-negotiation, and taking it down
+  /// to re-read a changed sentence costs more than it protects. That asymmetry
+  /// is the whole policy, and `firestore.rules` enforces the same split.
   Future<void> updateAskedService(AskedService askedService) async {
+    final Map<String, dynamic> data = askedService.toJson();
+    if (askedService.status.awaitingReview) {
+      data['status'] = AskedServiceStatus.pending.name;
+      data['isOpen'] = false;
+      // The reason described the version being replaced.
+      data['reviewNote'] = '';
+    }
     await dB
         .collection('users')
         .doc(askedService.customerPhone)
         .collection('askedServices')
         .doc(askedService.date)
-        .set(askedService.toJson(), SetOptions(merge: true));
+        .set(data, SetOptions(merge: true));
   }
 
   Future removeGood(GoodModel goodModel) async {

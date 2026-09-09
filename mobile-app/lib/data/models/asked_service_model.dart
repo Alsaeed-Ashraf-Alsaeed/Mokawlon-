@@ -28,6 +28,16 @@ enum AskedServiceFilter {
         return !isOpen;
     }
   }
+
+  /// The same question, asked of a document that also carries a [status].
+  ///
+  /// Every one of these listings is the PUBLIC board, and a project waiting on
+  /// an admin — or turned down by one — belongs on none of them. `open` is safe
+  /// without this because a pending project is written `isOpen: false`; `all`
+  /// and `closed` are not, and «مغلق» is exactly where an unreviewed project
+  /// would have surfaced, described as something it is not.
+  bool matchesPublicly(bool isOpen, AskedServiceStatus status) =>
+      !status.awaitingReview && matches(isOpen);
 }
 
 /// Where a request stands in its life: published, being worked, finished, or
@@ -53,13 +63,28 @@ enum AskedServiceFilter {
 /// * [closed] — the owner took the request down without hiring through the app
 ///   ("تم العثور على مقاول"). Reopenable, exactly as before.
 enum AskedServiceStatus {
+  /// Waiting on an admin. Where every new project starts.
+  ///
+  /// A project is free text, photos, a budget and a phone number, published to
+  /// every contractor in the Kingdom — the same exposure a property listing
+  /// has, and property listings have been reviewed before publication since
+  /// they existed. `isOpen` is written `false` alongside it, which is the field
+  /// the board's `where` actually reads, so a pending project is off every feed
+  /// rather than merely labelled.
+  pending,
   open,
   inProgress,
   completed,
-  closed;
+  closed,
+
+  /// Turned down, with [AskedService.reviewNote] saying why. The owner edits
+  /// and resubmits, which puts it back to [pending].
+  rejected;
 
   String get label {
     switch (this) {
+      case AskedServiceStatus.pending:
+        return 'قيد المراجعة';
       case AskedServiceStatus.open:
         return 'مفتوح';
       case AskedServiceStatus.inProgress:
@@ -68,8 +93,19 @@ enum AskedServiceStatus {
         return 'مكتمل';
       case AskedServiceStatus.closed:
         return 'مغلق';
+      case AskedServiceStatus.rejected:
+        return 'مرفوض';
     }
   }
+
+  /// Whether the project is on the public board. Exactly [open], and the one
+  /// place that answer is written down — `isOpen` is derived from it on every
+  /// write so the label and the indexed flag cannot disagree.
+  bool get isPublished => this == AskedServiceStatus.open;
+
+  /// Whether an admin still has to look at it.
+  bool get awaitingReview =>
+      this == AskedServiceStatus.pending || this == AskedServiceStatus.rejected;
 }
 
 AskedServiceStatus _statusFrom(dynamic value, {required bool isOpen}) {
@@ -80,7 +116,9 @@ AskedServiceStatus _statusFrom(dynamic value, {required bool isOpen}) {
   // No status field — every document written before the lifecycle existed —
   // or an unrecognised one from a newer build: fall back to what the boolean
   // has always meant, so the production backlog keeps reading exactly as it
-  // did.
+  // did. Never [AskedServiceStatus.pending]: the back catalogue is already
+  // published, and reading it as pending would unpublish the whole board on
+  // the day this ships.
   return isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed;
 }
 
@@ -107,6 +145,18 @@ class AskedService {
   /// [AskedServiceStatus.completed].
   String completedAt;
 
+  /// Why an admin turned this project down, in their words.
+  ///
+  /// Shown to the owner and to nobody else — a rejected project is not on the
+  /// board, so there is no one else to show it to. Cleared when the owner
+  /// resubmits: a reason left standing beside a corrected project is a note
+  /// about a version that no longer exists.
+  String reviewNote;
+
+  /// When the decision was taken, as the same ISO-ish stamp everything else
+  /// here uses. Empty until a decision exists.
+  String reviewedAt;
+
   /// Whether the request is still accepting contractors.
   ///
   /// Now derived from [status]: only an [AskedServiceStatus.open] request takes
@@ -114,7 +164,7 @@ class AskedService {
   /// than a closed one. Kept as a property (with a setter) because the open /
   /// closed vocabulary is what the feed filters, the cards and every older
   /// document speak.
-  bool get isOpen => status == AskedServiceStatus.open;
+  bool get isOpen => status.isPublished;
 
   /// What to show for this request's city.
   ///
@@ -132,6 +182,10 @@ class AskedService {
   /// [AskedServiceStatus.closed]. Lifecycle transitions (hired, finished) set
   /// [status] directly and never come through here.
   set isOpen(bool value) {
+    // A project the queue has not passed cannot be opened by its owner
+    // flipping a switch. `firestore.rules` refuses that write anyway; refusing
+    // it here is the same rule said early enough for the UI to stay honest.
+    if (value && status.awaitingReview) return;
     status = value ? AskedServiceStatus.open : AskedServiceStatus.closed;
   }
 
@@ -283,6 +337,8 @@ class AskedService {
     bool isOpen = true,
     AskedServiceStatus? status,
     this.completedAt = '',
+    this.reviewNote = '',
+    this.reviewedAt = '',
     this.applicationsCount = 0,
     this.views = 0,
     List<String>? services,
@@ -450,6 +506,8 @@ class AskedService {
       'isOpen': isOpen,
       'status': status.name,
       'completedAt': completedAt,
+      'reviewNote': reviewNote,
+      'reviewedAt': reviewedAt,
       'applicationsCount': applicationsCount,
       'views': views,
       'services': services,
@@ -487,6 +545,8 @@ class AskedService {
       status: _statusFrom(e['status'],
           isOpen: asBool(e['isOpen'], fallback: true)),
       completedAt: asString(e['completedAt']),
+      reviewNote: asString(e['reviewNote']),
+      reviewedAt: asString(e['reviewedAt']),
       applicationsCount: asNum(e['applicationsCount']).toInt(),
       views: asNum(e['views']).toInt(),
       // Anything that is not a non-empty string is dropped rather than

@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../../data.dart';
+import '../places.dart';
 import '../arabic_text.dart';
 import '../properties/property_schema.dart';
 import 'asked_service_model.dart' show AskedService;
@@ -312,9 +313,19 @@ class Property {
     final String place = city.trim();
     if (place.isEmpty) return const <String>[];
     final String group = AllCities.regionOf(place);
-    return group.isEmpty || group == place
-        ? <String>[place]
-        : <String>[place, group];
+    final String neighbourhood = Districts.tag(place, district);
+    return <String>[
+      // The city stays first: `fetchSimilar` reads it as the exact-city tag.
+      place,
+      if (group.isNotEmpty && group != place) group,
+      // The district, qualified by its city — see [Districts.tag] for why an
+      // unqualified name here would make حي الرياض in الجبيل answer a search
+      // for the capital. Absent when the author picked no district, or picked
+      // one the vocabulary does not list.
+      if (neighbourhood.isNotEmpty &&
+          Districts.isDistrictOf(place, district))
+        neighbourhood,
+    ];
   }
 
   String get callablePhone =>

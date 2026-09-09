@@ -8,6 +8,11 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import Image from "next/image";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
+import {
+  sponsoredAdApproved,
+  sponsoredAdRejected,
+} from "@/lib/notifications/events";
+import { notify } from "@/lib/notifications/send";
 import { AD_LIMITS, type SponsoredAd } from "@/lib/models/sponsoredAd";
 import { safeImageUrl } from "@/lib/safe";
 import { riyadhStamp } from "@/lib/models/askedService";
@@ -39,6 +44,30 @@ export function AdQueue({ initial, me }: { initial: SponsoredAd[]; me: string })
         reviewedAt: riyadhStamp(),
         reviewedBy: me,
       });
+      // Sponsored ads are the ONE decision queue with no server-side trigger
+      // behind it — properties have `onPropertyDecided` and marketplace
+      // listings have `onListingDecided`, both of which notify the author
+      // whichever front end the moderator used. This queue has to do it
+      // itself, or an author's ad is approved or refused in silence.
+      //
+      // The row carries the author and the title; there is no read here. The
+      // event deliberately has no `actorPhone` — a verdict is the platform's,
+      // not a person's — which is why `firestore.rules` admits it under
+      // `isModerator()`, the same elevation this decision already required.
+      const decided = rows.find((x) => x.id === id);
+      if (decided) {
+        void notify(
+          decided.publisherPhone,
+          status === "approved"
+            ? sponsoredAdApproved({ adId: id, title: decided.title })
+            : sponsoredAdRejected({
+                adId: id,
+                title: decided.title,
+                reason: notes[id] ?? "",
+              }),
+        );
+      }
+
       setRows((r) => r.filter((x) => x.id !== id));
     } catch {
       setError("تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف");

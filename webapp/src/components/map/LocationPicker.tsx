@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as GLMap, Marker as GLMarker } from "mapbox-gl";
 import { DEFAULT_CENTER, MAP_STYLE, loadMapboxGL } from "@/lib/mapbox/gl";
 import {
@@ -13,7 +13,32 @@ import {
   type PlaceSuggestion,
 } from "@/lib/mapbox/searchBox";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
+import { placeCentreFor } from "@/lib/cities";
 import { Spinner } from "@/components/Busy";
+
+/**
+ * How much room the map gets, and how the two buttons step through it.
+ *
+ * A 288px map inside a scrolling form is a porthole: at the zoom that shows a
+ * whole city you can see about eight blocks, so placing a pin meant panning
+ * blind, and most authors gave up and published without one — which is the
+ * single field whose absence is invisible on the finished listing. So the map
+ * starts taller, grows to most of the viewport, and at the last step leaves the
+ * form entirely and takes the screen.
+ *
+ * `full` is a real overlay rather than a very tall box: past about 80vh a map
+ * inside a document is worse than a small one, because the controls at its top
+ * and the confirm at its bottom are never on screen together.
+ */
+type MapSize = "regular" | "large" | "full";
+
+const SIZES: MapSize[] = ["regular", "large", "full"];
+
+const SIZE_CLASS: Record<MapSize, string> = {
+  regular: "h-[22rem] sm:h-[26rem]",
+  large: "h-[34rem] sm:h-[40rem]",
+  full: "h-full",
+};
 
 /** What the picker reports: the pin, plus whatever Mapbox knew about the
  *  place so the form can prefill the city and district. */
@@ -45,12 +70,18 @@ export interface PickedLocation {
 export function LocationPicker({
   lat,
   lng,
+  city = "",
+  district = "",
   disabled = false,
   required = false,
   onChange,
 }: {
   lat: number | null;
   lng: number | null;
+  /** The place the author picked above. The camera follows it — see the effect
+   *  that flies to it, and `placeCentreFor` for how a centre is resolved. */
+  city?: string;
+  district?: string;
   disabled?: boolean;
   /** Marks the field and explains why an unset pin will block the submit. */
   required?: boolean;
@@ -73,6 +104,8 @@ export function LocationPicker({
   });
 
   const [ready, setReady] = useState(false);
+  /** How much room the map gets. See `SIZES` and the note on `grow`. */
+  const [size, setSize] = useState<MapSize>("regular");
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<PlaceSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
@@ -140,6 +173,71 @@ export function LocationPicker({
     if (!m || !mk || !insideKingdom(lat, lng)) return;
     mk.setLngLat([lng as number, lat as number]).addTo(m);
   }, [lat, lng]);
+
+  // The pin the author has already placed wins over the city they picked: it
+  // is the more precise of the two answers, and flying away from it because a
+  // select above changed would throw away work. Held in a ref rather than read
+  // from props so the fly-to effect does not re-run when the pin moves — the
+  // effect is about the *city* changing, and re-running it on every drag would
+  // yank the camera back to the city centre mid-drag.
+  const hasPinRef = useRef(false);
+  useEffect(() => {
+    hasPinRef.current = insideKingdom(lat, lng);
+  }, [lat, lng]);
+
+  // ---- follow the chosen place -------------------------------------------
+  //
+  // The whole reason the map is on this step is that most plots here have no
+  // address. Opening on Riyadh for an author in جازان meant a thousand
+  // kilometres of panning before the map was any use at all, so it goes where
+  // they said they are as soon as they say it.
+  useEffect(() => {
+    if (!ready || hasPinRef.current) return;
+    const centre = placeCentreFor(city, district);
+    if (!centre) return;
+    map.current?.flyTo({
+      center: [centre[1], centre[0]],
+      zoom: centre[2],
+      duration: 1200,
+      essential: true,
+    });
+  }, [city, district, ready]);
+
+  // ---- room to work ------------------------------------------------------
+  //
+  // Mapbox sizes its canvas from the container it was built in and does not
+  // watch it, so every step has to tell it. Deferred a frame: the class change
+  // has to be laid out before `resize` can measure anything but the old box.
+  useEffect(() => {
+    if (!ready) return;
+    const t = window.setTimeout(() => map.current?.resize(), 60);
+    return () => window.clearTimeout(t);
+  }, [size, ready]);
+
+  // Escape leaves the full-screen map. A map that has taken the whole screen
+  // and cannot be dismissed by the key every other overlay answers to is a
+  // trap, and the author is mid-form behind it.
+  useEffect(() => {
+    if (size !== "full") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSize("large");
+    };
+    window.addEventListener("keydown", onKey);
+    // The page behind must not scroll under an overlay that covers it.
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [size]);
+
+  const step = useCallback((by: 1 | -1) => {
+    setSize((current) => {
+      const next = SIZES.indexOf(current) + by;
+      return SIZES[Math.min(SIZES.length - 1, Math.max(0, next))];
+    });
+  }, []);
 
   // ---- search ------------------------------------------------------------
   useEffect(() => {
@@ -270,37 +368,132 @@ export function LocationPicker({
         )}
       </div>
 
-      <div className="relative mt-3 overflow-hidden rounded-2xl border border-line">
-        <div ref={container} className="h-72 w-full bg-ground sm:h-80" />
-        {!ready && (
-          <div className="absolute inset-0 grid place-items-center bg-ground text-sm text-ink-faint">
-            جارٍ تحميل الخريطة…
+      {/* The map, and the frame it lives in.
+
+          At `full` the frame leaves the document flow and becomes an overlay,
+          so the wrapper carries both arrangements and the map element itself is
+          never unmounted between them — a remount would drop every tile, the
+          camera and the marker, which is exactly what the author is in the
+          middle of using. */}
+      <div
+        className={
+          size === "full"
+            ? "fixed inset-0 z-50 flex flex-col bg-ground p-3 sm:p-4"
+            : "mt-3"
+        }
+      >
+        {size === "full" && (
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <p className="text-sm font-bold">
+              حدّد موقع العقار{city ? ` في ${city}` : ""}
+            </p>
+            <button
+              type="button"
+              onClick={() => setSize("large")}
+              className="btn btn-primary px-5 py-2 text-sm"
+            >
+              تم
+            </button>
           </div>
         )}
-        <button
-          type="button"
-          onClick={locateMe}
-          disabled={disabled || locating || !ready}
-          className="absolute end-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs font-semibold text-accent shadow-soft backdrop-blur-sm transition-colors duration-fast hover:border-accent/50 disabled:opacity-60"
+
+        <div
+          className={`relative overflow-hidden rounded-2xl border border-line ${
+            size === "full" ? "min-h-0 flex-1" : ""
+          }`}
         >
-          {locating ? (
-            <Spinner className="size-3.5" />
-          ) : (
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-              <circle cx="12" cy="12" r="8" />
-            </svg>
+          <div
+            ref={container}
+            className={`w-full bg-ground ${SIZE_CLASS[size]}`}
+          />
+          {!ready && (
+            <div className="absolute inset-0 grid place-items-center bg-ground text-sm text-ink-faint">
+              جارٍ تحميل الخريطة…
+            </div>
           )}
-          موقعي الحالي
-        </button>
+
+          <button
+            type="button"
+            onClick={locateMe}
+            disabled={disabled || locating || !ready}
+            className="absolute end-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs font-semibold text-accent shadow-soft backdrop-blur-sm transition-colors duration-fast hover:border-accent/50 disabled:opacity-60"
+          >
+            {locating ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                <circle cx="12" cy="12" r="8" />
+              </svg>
+            )}
+            موقعي الحالي
+          </button>
+
+          {/* Grow / shrink. A pair rather than one toggle: three steps means
+              «تكبير» has somewhere to go from the middle one, and a single
+              button would have to guess which way the author wanted. */}
+          <div className="absolute bottom-3 end-3 flex items-center gap-1.5 rounded-full border border-line bg-surface/95 p-1 shadow-soft backdrop-blur-sm">
+            <SizeButton
+              label="تصغير الخريطة"
+              onClick={() => step(-1)}
+              disabled={size === "regular"}
+            >
+              <path d="M9 3v6H3M15 21v-6h6" />
+            </SizeButton>
+            <span aria-hidden="true" className="h-4 w-px bg-line/70" />
+            <SizeButton
+              label={size === "large" ? "ملء الشاشة" : "تكبير الخريطة"}
+              onClick={() => step(1)}
+              disabled={size === "full"}
+            >
+              <path d="M3 9V3h6M21 15v6h-6" />
+            </SizeButton>
+          </div>
+        </div>
+
+        {size === "full" && (
+          <p className="mt-2 shrink-0 text-center text-xs text-ink-faint">
+            اضغط على الخريطة لوضع الدبوس · Esc للخروج
+          </p>
+        )}
       </div>
 
-      <p className="mt-2 text-xs leading-relaxed text-ink-faint">
-        {hasPin
-          ? "تم تحديد الموقع — اسحب الدبوس لتعديله بدقة."
-          : "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات."}
-      </p>
+      {size !== "full" && (
+        <p className="mt-2 text-xs leading-relaxed text-ink-faint">
+          {hasPin
+            ? "تم تحديد الموقع — اسحب الدبوس لتعديله بدقة، أو كبّر الخريطة لضبطه."
+            : "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات."}
+        </p>
+      )}
     </div>
+  );
+}
+
+/** One of the two size controls: same box, same icon grammar, different arrows. */
+function SizeButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      className="grid size-8 place-items-center rounded-full text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-ink-muted"
+    >
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        {children}
+      </svg>
+    </button>
   );
 }

@@ -230,11 +230,14 @@ test('a listing cannot file itself under a place its city is not', async () => {
   // `placeTags` is what a region filter reads, so a listing that could tag
   // itself anywhere would appear in every region in the Kingdom. Rules cannot
   // compute regionOf, so they pin the half that matters: the city must be in
-  // the list, and the list is capped at two.
+  // the list, and the list holds at most two PLACES.
   await assertFails(as(AUTHOR).doc('properties/p1')
     .set(newProperty({city: 'أبها', placeTags: ['الرياض', 'عسير']})));
   await assertFails(as(AUTHOR).doc('properties/p2')
     .set(newProperty({placeTags: []})));
+  // Three place names is still refused. The array grew to three entries for
+  // the حي, and the third entry may only be a district tag — otherwise raising
+  // the cap would have bought back the freedom the cap existed to remove.
   await assertFails(as(AUTHOR).doc('properties/p3')
     .set(newProperty({city: 'أبها', placeTags: ['أبها', 'عسير', 'الرياض']})));
 });
@@ -242,6 +245,17 @@ test('a listing cannot file itself under a place its city is not', async () => {
 test('a city plus its region is the shape that is allowed', async () => {
   await assertSucceeds(as(AUTHOR).doc('properties/p1')
     .set(newProperty({city: 'الدرعية', placeTags: ['الدرعية', 'الرياض']})));
+});
+
+test('a city, its region and a district tag is the third shape', async () => {
+  // What `placeTagsFor('الرياض', 'النرجس')` writes. The district is qualified
+  // by its city because حي الرياض is in الجبيل, and an unqualified 'الرياض'
+  // stored as a district would answer every search for the capital.
+  await assertSucceeds(as(AUTHOR).doc('properties/p2').set(newProperty({
+    city: 'الدرعية',
+    district: 'الطريف',
+    placeTags: ['الدرعية', 'الرياض', 'd:الدرعية:الطريف'],
+  })));
 });
 
 test('an oversized specs map is refused', async () => {

@@ -21,7 +21,8 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { LoadMore } from "@/components/layout/LoadMore";
+import { AppendList, type MorePage } from "@/components/layout/AppendList";
+import { withCursor } from "@/lib/cursorUrl";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { jsonLdScript } from "@/lib/safe";
 import { faqJsonLd } from "@/lib/seo";
@@ -168,6 +169,37 @@ export default async function MarketplacePage({
     return s ? `/marketplace?${s}` : "/marketplace";
   };
 
+  // The action's own base URL, as a STRING — see `withCursor`.
+  const baseHref = qs({ after: undefined });
+
+  /** One more page, appended — see `AppendList`. Closes over the filters this
+   *  render already parsed, so what arrives cannot come from a different query
+   *  than what is already on screen. */
+  async function loadMore(cursor: string): Promise<MorePage> {
+    "use server";
+    const page = await listListingsCached({
+      offerGroup,
+      place: sp.city,
+      category,
+      condition,
+      brand: sp.brand,
+      deliveryOnly: sp.delivery === "1",
+      qtyMin: posInt(sp.qmin, 100_000_000),
+      priceMin: posInt(sp.pmin, 100_000_000_000),
+      priceMax: posInt(sp.pmax, 100_000_000_000),
+      postedAfter,
+      sort,
+      cursor,
+    });
+    return {
+      rows: page.listings.map((l, i) => (
+        <ListingCard key={l.id} listing={l} index={i} />
+      )),
+      next: page.nextCursor,
+      href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
+    };
+  }
+
   const filtered = Boolean(
     sp.city || sp.category || sp.condition || sp.brand || sp.delivery ||
     sp.qmin || sp.pmin || sp.pmax || postedAfter || sort !== "newest",
@@ -287,14 +319,18 @@ export default async function MarketplacePage({
               }
             />
           ) : (
-            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <AppendList
+              listClassName="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+              initialNext={nextCursor}
+              initialHref={nextCursor ? qs({ after: nextCursor }) : null}
+              load={loadMore}
+              endLabel="وصلت إلى آخر العروض المطابقة"
+            >
               {listings.map((l, i) => (
                 <ListingCard key={l.id} listing={l} index={i} />
               ))}
-            </ul>
+            </AppendList>
           )}
-
-          {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
         </div>
 
         {/* The families, as a way in. Four words that mean something to a

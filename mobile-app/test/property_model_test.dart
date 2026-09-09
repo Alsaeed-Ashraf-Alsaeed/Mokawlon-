@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/places.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 
 /// Tests for قسم العقارات — the model half.
@@ -248,24 +250,49 @@ void main() {
 
   group('placeTags — the region filter', () {
     test('a city carries itself and the region it sits in', () {
-      final Property p =
-          Property.fromJson(raw(overrides: {'city': 'الدرعية'}), id: 'p');
-      // Filtering الرياض must reach Diriyah: they are the same place to the
-      // two people who mean it.
-      expect(p.placeTags, <String>['الدرعية', 'الرياض']);
+      // `الطريف` is a listed district of الدرعية, so all three rungs ride the
+      // one array — which is what lets a single `array-contains` answer a
+      // region, a city or a حي at the same cost.
+      final Property p = Property.fromJson(
+          raw(overrides: {'city': 'الدرعية', 'district': 'الطريف'}), id: 'p');
+      expect(p.placeTags,
+          <String>['الدرعية', 'الرياض', 'd:الدرعية:الطريف']);
     });
 
     test('a region carries only itself — the widening is ONE-WAY', () {
       // The opposite direction would make every city filter return its whole
-      // region, which is the opposite complaint.
-      final Property p =
-          Property.fromJson(raw(overrides: {'city': 'الرياض'}), id: 'p');
-      expect(p.placeTags, <String>['الرياض']);
+      // region, which is the opposite complaint. The حي tag rides along and
+      // widens nothing: it can only ever be matched by a filter that named
+      // that exact district of that exact city.
+      final Property p = Property.fromJson(
+          raw(overrides: {'city': 'الرياض'}), id: 'p');
+      expect(p.placeTags, <String>['الرياض', 'd:الرياض:النرجس']);
+    });
+
+    test('the district tag is qualified by its city', () {
+      // حي الرياض is a real district of الجبيل. Unqualified, it would be
+      // returned by every search for the capital — which is why the tag
+      // carries the city it belongs to and a `d:` prefix that cannot be
+      // mistaken for a place name.
+      final Property p = Property.fromJson(
+          raw(overrides: {'city': 'الجبيل', 'district': 'الرياض'}), id: 'p');
+      expect(p.placeTags, isNot(contains('الرياض')));
+      expect(p.placeTags, contains('d:الجبيل:الرياض'));
+    });
+
+    test('a district the vocabulary does not list is not tagged', () {
+      // Otherwise an edit whose city changed leaves a tag no picker can
+      // produce and no filter will ever return — a listing filed under a
+      // spelling that exists nowhere.
+      final Property p = Property.fromJson(
+          raw(overrides: {'city': 'جدة', 'district': 'النرجس'}), id: 'p');
+      expect(p.placeTags, <String>['جدة', 'مكـة المكرمة']);
     });
 
     test('an unlisted or empty city degrades without throwing', () {
       expect(
-          Property.fromJson(raw(overrides: {'city': 'مدينة غير مدرجة'}), id: 'p')
+          Property.fromJson(
+                  raw(overrides: {'city': 'مدينة غير مدرجة'}), id: 'p')
               .placeTags,
           <String>['مدينة غير مدرجة']);
       expect(Property.fromJson(raw(overrides: {'city': ''}), id: 'p').placeTags,
@@ -273,6 +300,8 @@ void main() {
     });
 
     test('toJson writes placeTags and a region derived from the city', () {
+      // النرجس is not a district of أبها, so the fixture's حي drops out and the
+      // array is the two-place shape.
       final Map<String, dynamic> json =
           Property.fromJson(raw(overrides: {'city': 'أبها'}), id: 'p').toJson();
       expect(json['placeTags'], <String>['أبها', 'عسير']);
@@ -287,6 +316,20 @@ void main() {
           .toJson();
       expect(json['region'], 'عسير');
       expect(json['placeTags'], isNot(contains('الرياض')));
+    });
+
+    test('placeTags never exceeds the three the rules allow', () {
+      // `firestore.rules` caps the array at three and pins the third to a
+      // district tag. A fourth entry would be refused at write time, silently,
+      // by a rule this test is the early warning for.
+      for (final String city in AllCities.places) {
+        for (final String district in <String>['', ...Districts.of(city)]) {
+          final Property p = Property.fromJson(
+              raw(overrides: {'city': city, 'district': district}), id: 'p');
+          expect(p.placeTags.length, lessThanOrEqualTo(3), reason: city);
+          expect(p.placeTags.first, city, reason: city);
+        }
+      }
     });
 
     test('every region stays inside the array-contains + in ceiling', () {

@@ -20,6 +20,13 @@
  * written here. `users/{customer}/hires` is `allow write: if false` to every
  * client; `onApplicationApproved` writes it from the approval, which is a fact
  * the customer cannot author.
+ *
+ * ## Telling people is part of the decision
+ *
+ * A hire nobody is told about is not a hire. Both branches announce themselves
+ * exactly as `approveApplicationFromCubit` does — the winner first, the rivals
+ * in one batch after — so a contractor learns they won on their phone whether
+ * the customer decided here or in the app.
  */
 import { useState } from "react";
 import Image from "next/image";
@@ -29,6 +36,11 @@ import { db } from "@/lib/firebase/client";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
 import { safeImageUrl } from "@/lib/safe";
+import {
+  applicationApproved,
+  applicationRejected,
+} from "@/lib/notifications/events";
+import { notify, notifyMany } from "@/lib/notifications/send";
 import { agoLabel } from "@/lib/models/time";
 import { parseStamp } from "@/lib/models/askedService";
 import {
@@ -88,6 +100,12 @@ export function OffersList({
   const mixedVat = vatMixed(offers, now);
   const anyApproved = offers.some((o) => o.status === "approved");
 
+  // The customer's own name, for the notifications below. Read off an offer
+  // rather than fetched: every offer carries it, denormalised by the form that
+  // filed it, so this costs nothing. Blank falls back to «أحد المستخدمين» in
+  // the catalogue, which is the same thing the app does.
+  const customerName = offers.find((o) => o.customerName)?.customerName ?? "";
+
   const path = (contractorPhone: string) =>
     doc(
       db,
@@ -130,6 +148,31 @@ export function OffersList({
         { merge: true },
       );
       await batch.commit();
+
+      // After the batch, never before: the decision is the record and the
+      // notifications are best-effort follow-ons that cannot throw. One write
+      // each, and each one reaches the contractor's phone through
+      // `onNotificationCreated`.
+      void notify(
+        chosen.contractorPhone,
+        applicationApproved({ customerName, customerPhone, serviceDate }),
+      );
+      const losers = offers
+        .filter(
+          (o) =>
+            o.contractorPhone &&
+            o.contractorPhone !== chosen.contractorPhone &&
+            o.status === "pending",
+        )
+        .map((o) => o.contractorPhone);
+      if (losers.length > 0) {
+        void notifyMany(
+          losers,
+          applicationRejected({ customerName, customerPhone, serviceDate }),
+          { exclude: customerPhone },
+        );
+      }
+
       router.refresh();
     } catch {
       setError("تعذر قبول العرض. حدّث الصفحة وحاول مرة أخرى.");
@@ -145,6 +188,12 @@ export function OffersList({
       const batch = writeBatch(db);
       batch.set(path(offer.contractorPhone), { status: "rejected" }, { merge: true });
       await batch.commit();
+
+      void notify(
+        offer.contractorPhone,
+        applicationRejected({ customerName, customerPhone, serviceDate }),
+      );
+
       router.refresh();
     } catch {
       setError("تعذر رفض العرض");

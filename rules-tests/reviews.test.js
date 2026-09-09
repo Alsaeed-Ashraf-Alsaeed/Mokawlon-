@@ -183,8 +183,30 @@ test("a contractor's FIRST completed job, on a document with no jobsDone key", a
   // accounts lack the field. Reading `resource.data.jobsDone` when it is absent
   // is an evaluation error, which denies — so without its own branch this
   // denies every contractor's first job.
+  //
+  // The hire is seeded because the rule now demands one: a completed job may
+  // only be recorded by the customer who hired them. An account written before
+  // `jobsDone` existed still has a hire the moment somebody hires it.
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(`users/${CUST}/hires/${LEGACY}`).set({
+      contractorPhone: LEGACY, serviceDate: PROJ, serviceDates: [PROJ],
+      contractorName: 'مقاول قديم', projectSummary: 'تأسيس', hiredAt: 'd',
+    });
+  });
   await assertSucceeds(as(CUST).doc(`users/${LEGACY}`)
     .update({jobsDone: ['job1']}));
+});
+
+test('only the customer who hired them can record a completed job', async () => {
+  // `signedIn()` was the whole floor here, fenced only by shape — one key, a
+  // list that grows by exactly one. That let ANY account append to ANY
+  // contractor's «أعمال منجزة», one call at a time, and the directory sorts
+  // and ranks on that number. OTHER never hired WORK, so OTHER may not.
+  await assertFails(as(OTHER).doc(`users/${WORK}`)
+    .update({jobsDone: ['forged']}));
+  // Nor may a contractor inflate their own.
+  await assertFails(as(WORK).doc(`users/${WORK}`)
+    .update({jobsDone: ['self']}));
 });
 
 test('the jobsDone opening cannot be used for anything else', async () => {
@@ -339,6 +361,29 @@ test('only the project owner approves an offer', async () => {
   await assertSucceeds(as(CUST).doc(app).set({status: 'approved'}, {merge: true}));
   // And cannot be walked back by the contractor once accepted.
   await assertFails(as(WORK).doc(app).set({status: 'pending'}, {merge: true}));
+});
+
+test('a customer cannot file an offer on a contractor\'s behalf', async () => {
+  // The whole review gate hangs off this one clause. When `allow create` also
+  // admitted `isOwner(phone)`, the request owner could invent an offer from
+  // any contractor in the directory, approve their own invention, and let
+  // `onApplicationApproved` write the `hires` record that entitles them to
+  // review that contractor — permanently, and once per date they made up.
+  // `hires` is `allow write: if false` to stop exactly this; the route ran
+  // around it through the trigger.
+  const victim = '+966500000099';
+  const forged = `users/${CUST}/askedServices/${PROJ}/applications/${victim}`;
+  await assertFails(as(CUST).doc(forged).set({
+    contractorPhone: victim, contractorName: 'ضحية', contractorImageUrl: '',
+    message: 'عرض ملفق', date: 'd', status: 'pending', price: 1000,
+    durationDays: 10, materials: 'included', validDays: 0,
+  }));
+  // And the contractor named in the path still files their own, as before.
+  await assertSucceeds(as(victim).doc(forged).set({
+    contractorPhone: victim, contractorName: 'مقاول', contractorImageUrl: '',
+    message: 'عرضي', date: 'd', status: 'pending', price: 1000,
+    durationDays: 10, materials: 'included', validDays: 0,
+  }));
 });
 
 test('either side may arrange the site visit', async () => {

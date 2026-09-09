@@ -2002,7 +2002,23 @@ exports.onListingDecided = onDocumentWritten(
   },
 );
 
-/// A new project -> an inbox row for every contractor whose trades match it.
+/// A project's lifecycle status, read the way both front ends read it.
+///
+/// A document with no `status` field is the back catalogue — written before the
+/// review queue existed, published on creation — and derives its status from
+/// `isOpen` exactly as `_statusFrom` in the Dart and `statusFrom` in the
+/// TypeScript do. Getting this wrong in one direction re-announces every
+/// project ever posted; in the other it silently stops announcing new ones.
+function statusOf(project) {
+  const raw = typeof project.status === 'string' ? project.status.trim() : '';
+  const known = ['pending', 'open', 'inProgress', 'completed', 'closed',
+    'rejected'];
+  if (known.includes(raw)) return raw;
+  return project.isOpen === false ? 'closed' : 'open';
+}
+
+/// An **approved** project -> an inbox row for every contractor whose trades
+/// match it.
 ///
 /// This is what makes the trade categories on a project worth collecting. A
 /// category on its own only helps a contractor who already happened to open the
@@ -2029,16 +2045,37 @@ exports.onListingDecided = onDocumentWritten(
 /// app — so blocks, dead-token pruning and the payload shape all keep working
 /// exactly once, in one place. Pushing directly from here would duplicate that
 /// logic and let the two drift.
-exports.onAskedServiceCreated = onDocumentCreated(
+/// ## Why it fires on approval rather than on creation
+///
+/// A project is now written `pending` and is on no board until a moderator
+/// passes it. Fanning out on create would send up to twenty-five contractors to
+/// a project none of them can see — a push notification for a page that shows
+/// nothing, which is worse than no notification.
+///
+/// So the trigger is `onDocumentWritten` and the guard below is an **edge**:
+/// not-open before, open after. That is what makes it fire exactly once. A
+/// moderator re-saving an approved project, an owner editing one, a customer
+/// closing and reopening — none of those cross the edge, so none of them
+/// re-notify. `onDocumentCreated`, which this replaces, could not express that.
+exports.onAskedServiceCreated = onDocumentWritten(
   {
     document: 'users/{phone}/askedServices/{serviceDate}',
     region: TRIGGER_REGION,
   },
   async (event) => {
-    const snapshot = event.data;
-    if (!snapshot) return;
+    const before = event.data?.before?.data() || null;
+    const after = event.data?.after?.data() || null;
+    if (!after) return;
 
-    const project = snapshot.data() || {};
+    // The edge. `statusOf` reads the back catalogue the way both front ends do
+    // — no `status` field means a project written before the review queue
+    // existed, which was published on creation and is treated as already open,
+    // so a rules deploy cannot re-announce the entire history of the platform.
+    const wasOpen = before ? statusOf(before) === 'open' : false;
+    const isOpen = statusOf(after) === 'open';
+    if (!isOpen || wasOpen) return;
+
+    const project = after;
     const customerPhone = event.params.phone;
     const serviceDate = event.params.serviceDate;
 
@@ -3472,6 +3509,19 @@ exports.deleteAccount = onCall(
           deadline, counters);
       }
 
+      // The marketplace listings, which are the third top-level collection
+      // keyed by this account's phone and were the one this sweep forgot.
+      // `listings` is `allow read: if true` — the marketplace board is public
+      // and guests are its audience — so until this ran, "delete my account"
+      // left the seller's name, photo and phone on a page anybody could open,
+      // permanently. Same failure as `properties` above, on a surface that is
+      // just as public, and it fails Guideline 5.1.1(v) the same way.
+      if (done) {
+        done = await purgeQuery(
+          db.collection('listings').where('ownerPhone', '==', phone),
+          deadline, counters);
+      }
+
       // Same shape, same reason: the home-screen ad strip is the one surface
       // shown to people who did not go looking, and it carried a deleted
       // account's name, photo and contact number until this sweep existed.
@@ -3670,7 +3720,20 @@ const {riyadhStamp} = require('./complaints');
 /// A ceiling rather than a full sweep: this runs every hour, so a backlog
 /// drains over a few passes, and a single run can never turn a bad query into
 /// an unbounded write.
-const RETIRE_BATCH = 300;
+///
+/// The number is bounded by the WRITE limit, not by the read: each listing
+/// costs up to TWO operations in the batch below — the `update` that retires
+/// it, plus the `set` that files the notice in its owner's inbox — and a
+/// Firestore batch commits at most 500. At 300 a pass with more than 250
+/// owned listings built 600 operations, and the commit failed as a whole: not
+/// a partial sweep, but nothing retired at all, silently, every hour, with the
+/// backlog that caused it still there the next hour. The one failure mode this
+/// ceiling existed to prevent, arriving through the write side instead.
+///
+/// 200 leaves headroom for a third write per listing before the arithmetic
+/// needs revisiting, and 200 an hour still drains far faster than licences
+/// expire.
+const RETIRE_BATCH = 200;
 
 /// Retires listings whose advertisement licence has expired.
 ///

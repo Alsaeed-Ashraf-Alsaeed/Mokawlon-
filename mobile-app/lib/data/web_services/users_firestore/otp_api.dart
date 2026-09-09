@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'dart:convert';
 
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:http/http.dart' as http;
 
 /// How the server wants this number verified.
@@ -79,12 +80,35 @@ class OtpApi {
   static const String _baseUrl =
       'https://us-central1-mokawlon-2c4da.cloudfunctions.net';
 
+  /// `{'X-Firebase-AppCheck': token}`, or empty when there is none to send.
+  ///
+  /// `appCheckOk` in `functions/index.js` reads this header off the three OTP
+  /// endpoints, and the SDK does not attach it to a hand-written `http.post`
+  /// the way it does to Firestore and callables — so these requests have never
+  /// carried a token, and the day `APPCHECK_ENFORCE=true` is set every sign-in
+  /// on iOS and Android would be refused at once. SECURITY.md stages that
+  /// switch; this is the half that has to ship before it is flipped.
+  ///
+  /// Fails open and never throws: with enforcement off an absent token is
+  /// fine, and with it on a mint failure belongs in the console's metrics
+  /// rather than in a sign-in the user cannot retry.
+  static Future<Map<String, String>> _appCheckHeader() async {
+    try {
+      final String? token = await FirebaseAppCheck.instance.getToken();
+      if (token == null || token.isEmpty) return const <String, String>{};
+      return <String, String>{'X-Firebase-AppCheck': token};
+    } catch (_) {
+      return const <String, String>{};
+    }
+  }
+
   static Future<OtpApiResult> _post(String path, Map<String, String> body) async {
     try {
+      final Map<String, String> appCheck = await _appCheckHeader();
       final response = await http
           .post(
             Uri.parse('$_baseUrl/$path'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {'Content-Type': 'application/json', ...appCheck},
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 30));

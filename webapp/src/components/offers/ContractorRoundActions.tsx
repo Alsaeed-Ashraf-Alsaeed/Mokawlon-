@@ -14,6 +14,11 @@ import {
   type RoundKind,
 } from "@/lib/models/application";
 import { riyadhStamp } from "@/lib/models/askedService";
+import {
+  counterOfferProposed,
+  counterOfferSettled,
+} from "@/lib/notifications/events";
+import { notify } from "@/lib/notifications/send";
 
 /**
  * The contractor's half of a negotiation, on the site.
@@ -90,6 +95,28 @@ export function ContractorRoundActions({
         },
         { merge: true },
       );
+      // The customer is the side that now owes a reply — or the side whose
+      // number was just taken or refused. The three kinds map onto two events
+      // exactly as `fileQuoteRound` in `user_cubit.dart` maps them.
+      void notify(
+        customerPhone,
+        kind === "counter"
+          ? counterOfferProposed({
+              byName: offer.contractorName,
+              byPhone: offer.contractorPhone,
+              customerPhone,
+              serviceDate,
+              price: amount,
+            })
+          : counterOfferSettled({
+              accepted: kind === "accepted",
+              byName: offer.contractorName,
+              byPhone: offer.contractorPhone,
+              customerPhone,
+              serviceDate,
+            }),
+      );
+
       setCountering(false);
       setNote("");
       onDone();

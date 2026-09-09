@@ -127,6 +127,29 @@ describe('status reading', () => {
     assert.strictEqual(wathq.looksActive(''), undefined);
     assert.strictEqual(wathq.looksActive(null), undefined);
   });
+
+  test('an UNREADABLE status is unknown too, even carrying نشط', () => {
+    // The same principle as above, for the shapes the real service is most
+    // likely to send. `statusPaths` reaches a nested object through its bare
+    // `'status'` fallback, and `String({…})` is '[object Object]' — which
+    // matches no active word and used to read as a refusal. A contractor whose
+    // registration is live must not be rejected because we could not parse the
+    // field naming it live.
+    assert.strictEqual(wathq.looksActive({id: 1, nameAr: 'نشط'}), undefined);
+    assert.strictEqual(wathq.looksActive([{name: 'نشط'}]), undefined);
+    assert.strictEqual(wathq.looksActive(1), undefined);
+    assert.strictEqual(wathq.looksActive(0), undefined);
+  });
+});
+
+describe('rejection policy', () => {
+  test('a 404 is not believed until the endpoint is confirmed', () => {
+    // `crPath` is a documented guess. A wrong one answers 404 for every
+    // contractor alive, so trusting 404 by default turns a misconfiguration
+    // into a wave of automatic rejections — the one failure the file's policy
+    // forbids outright.
+    assert.strictEqual(wathq.DEFAULT_CONFIG.trustNotFound, false);
+  });
 });
 
 describe('tolerant field lookup', () => {

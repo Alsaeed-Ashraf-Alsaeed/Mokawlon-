@@ -10,6 +10,7 @@ import { getRequestByDate } from "@/lib/data/requests";
 import {
   budgetLabel,
   locationLabel,
+  awaitingReview,
   parseRequestSlug,
   requestSlugFor,
   postedLabel,
@@ -82,6 +83,13 @@ export default async function RequestPage({ params }: Params) {
   const { slug } = await params;
   const request = await load(slug);
   if (!request) notFound();
+  // A project waiting on an admin, or turned down by one, has no public page.
+  // The board already excludes it; without this the URL — which is only the
+  // date, and so guessable — would still render the description, the photos and
+  // the budget of something nobody has reviewed. 404 rather than a notice: to
+  // everyone but its owner it does not exist yet, and its owner reads it on
+  // «طلباتي».
+  if (awaitingReview(request.status)) notFound();
 
   const budget = budgetLabel(request);
 

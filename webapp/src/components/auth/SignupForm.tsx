@@ -15,6 +15,8 @@ import { PLACES } from "@/lib/cities";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { welcome } from "@/lib/notifications/events";
+import { notify } from "@/lib/notifications/send";
 import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
 
@@ -171,6 +173,13 @@ export function SignupForm() {
         quoteResponses: 0,
         quoteResponseMinutes: 0,
       });
+
+      // The one event a user receives about their own action, and it earns
+      // that: it is what proves notifications work at all. Written to their own
+      // inbox — `firestore.rules` admits it under `isOwner` — so it is waiting
+      // in the bell whether they carry on here or open the app next, and it
+      // reaches their phone the moment they grant permission there.
+      void notify(phone, welcome({ name: name.trim(), isCustomer: !contractor }));
 
       router.replace("/me/profile");
     } catch {

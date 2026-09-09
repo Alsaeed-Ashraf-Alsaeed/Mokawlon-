@@ -73,6 +73,7 @@ export function ChatRoom({
   otherName,
   initial,
   initialUnread,
+  myNameRepair = "",
 }: {
   chatId: string;
   me: string;
@@ -82,6 +83,10 @@ export function ChatRoom({
   /** My unread count as the server read it with the thread. Lets the open
    *  skip the "clear my counter" write when there is nothing to clear. */
   initialUnread: number;
+  /** My own display name, passed ONLY when the thread is missing it — see the
+   *  note in `me/chats/[id]/page.tsx`. Folded into the next message's batch so
+   *  the push the other side receives is titled with a name. */
+  myNameRepair?: string;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initial);
   const [text, setText] = useState("");
@@ -151,6 +156,9 @@ export function ChatRoom({
         doc(db, "chats", chatId),
         {
           participants: [me, other],
+          // Only when it is missing — see `myNameRepair`. `merge: true` means
+          // this adds the one key and leaves the other party's alone.
+          ...(myNameRepair ? { participantNames: { [me]: myNameRepair } } : {}),
           // A photo with a caption previews as the caption: the words are what
           // the sender chose to say, and the glyph only stands in when there
           // are none.

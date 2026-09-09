@@ -43,6 +43,7 @@ class PropertiesBoardState extends PropertiesStates {
     required this.offerGroup,
     required this.completed,
     this.city = '',
+    this.district = '',
     this.typeFilter = '',
     this.since = kAnyTime,
     this.loadingMore = false,
@@ -57,6 +58,10 @@ class PropertiesBoardState extends PropertiesStates {
   /// widget rather than rendered under the wrong heading.
   final PropertyOfferGroup offerGroup;
   final String city;
+
+  /// A حي of [city], or `''` for all of them. Carried for the same reason the
+  /// city is: the chip repaints from the state, not from a local field.
+  final String district;
 
   /// A `kPropertyTypes` key, a `PropertyGroup.name`, or `''` for everything.
   final String typeFilter;

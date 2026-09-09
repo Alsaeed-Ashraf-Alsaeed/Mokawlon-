@@ -7,9 +7,18 @@ import {
   PLACES,
   REGIONS,
   cityMatches,
+  citiesOf,
+  districtTag,
+  districtsOf,
   filterSpellingsFor,
+  hasDistricts,
+  isDistrictOf,
   isPlace,
   isRegion,
+  placeCentre,
+  placeCentreFor,
+  placeFilterTag,
+  placeTagsFor,
   spellingsOf,
   withCityFilter,
 } from "@/lib/cities";
@@ -220,5 +229,91 @@ describe("region filtering end to end", () => {
     expect(cityMatches("الرياض", "الدرعية")).toBe(false);
     // Nor across regions.
     expect(cityMatches("جدة", "الرياض")).toBe(false);
+  });
+});
+
+describe("the district rung", () => {
+  it("offers the region's own seat first among its cities", () => {
+    // الرياض names the province and its capital, and the vocabulary has one
+    // string for the pair. Without the seat, somebody in Riyadh proper picks
+    // the region and is offered twenty governorates, none of which is home.
+    expect(citiesOf("الرياض")[0]).toBe("الرياض");
+    expect(citiesOf("الرياض")).toContain("الدرعية");
+    expect(citiesOf("الدرعية")).toEqual([]);
+  });
+
+  it("only lists districts for cities that have them", () => {
+    expect(districtsOf("الرياض")).toContain("النرجس");
+    expect(hasDistricts("الرياض")).toBe(true);
+    // A finished answer, not a gap: the cascade stops at the city.
+    expect(districtsOf("رماح")).toEqual([]);
+    expect(hasDistricts("رماح")).toBe(false);
+  });
+
+  it("folds a variant spelling before looking the districts up", () => {
+    expect(districtsOf("جده")).toEqual(districtsOf("جدة"));
+  });
+
+  it("qualifies a district tag by its city", () => {
+    // The whole reason the tag is not just the name: حي الرياض is in الجبيل,
+    // and an unqualified tag would answer every search for the capital.
+    expect(districtTag("الجبيل", "الرياض")).toBe("d:الجبيل:الرياض");
+    expect(districtTag("الرياض", "النرجس")).not.toBe(
+      districtTag("جدة", "النرجس"),
+    );
+    expect(districtTag("الرياض", "")).toBe("");
+    expect(districtTag("", "النرجس")).toBe("");
+  });
+
+  it("writes the district into placeTags alongside the city and region", () => {
+    expect(placeTagsFor("الدرعية", "الطريف")).toEqual([
+      "الدرعية",
+      "الرياض",
+      "d:الدرعية:الطريف",
+    ]);
+    // The city stays first — `similarProperties` reads it as the exact-city tag.
+    expect(placeTagsFor("الرياض", "النرجس")[0]).toBe("الرياض");
+  });
+
+  it("refuses a district the city does not list", () => {
+    // Otherwise an edit that changed its city leaves a tag no filter produces.
+    expect(placeTagsFor("جدة", "النرجس")).toEqual(["جدة", "مكـة المكرمة"]);
+    expect(isDistrictOf("جدة", "النرجس")).toBe(false);
+  });
+
+  it("narrows to one tag, never both", () => {
+    // `array-contains` takes a single value, and a district filter that also
+    // matched its city would be a city filter with extra steps.
+    expect(placeFilterTag("الرياض", "النرجس")).toBe("d:الرياض:النرجس");
+    expect(placeFilterTag("الرياض")).toBe("الرياض");
+    expect(placeFilterTag("الرياض", "لا يوجد")).toBe("الرياض");
+  });
+});
+
+describe("where a place is", () => {
+  it("gives a city its own frame", () => {
+    const [lat, lng, zoom] = placeCentre("جدة")!;
+    expect(lat).toBeCloseTo(21.49, 1);
+    expect(lng).toBeCloseTo(39.19, 1);
+    expect(zoom).toBeGreaterThan(9);
+  });
+
+  it("falls back to the region for a city with no centre of its own", () => {
+    // A wide frame is a good answer; an invented coordinate is not.
+    expect(placeCentre("رماح")).toEqual(placeCentre("الرياض"));
+  });
+
+  it("says nothing rather than Riyadh when it knows nothing", () => {
+    // The difference between leaving the camera alone and flying it across
+    // the Kingdom for no reason.
+    expect(placeCentre("")).toBeNull();
+    expect(placeCentre("الكل")).toBeNull();
+  });
+
+  it("closes in when a district is named", () => {
+    const city = placeCentreFor("الرياض")!;
+    const district = placeCentreFor("الرياض", "النرجس")!;
+    expect(district[0]).toBe(city[0]);
+    expect(district[2]).toBeGreaterThan(city[2]);
   });
 });

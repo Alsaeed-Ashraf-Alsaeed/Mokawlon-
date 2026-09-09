@@ -9,8 +9,10 @@ import '../../../data/models/property_model.dart';
 import '../../../logic/properties_cubit/properties_cubit.dart';
 import '../../../logic/properties_cubit/properties_states.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
+import '../../../shared.dart';
 import '../../pages/property_page.dart';
 import '../../pages/properties_page.dart';
+import '../../pages/property_form_page.dart';
 import '../home/animations.dart';
 import '../home/home_style.dart';
 import '../home/section_header.dart';
@@ -130,6 +132,37 @@ void openPropertiesBoard(BuildContext context) {
           BlocProvider<UsersCubit>.value(value: users),
         ],
         child: const PropertiesPage(),
+      ),
+    ),
+  );
+}
+
+/// Pushes the publish form with the cubits carried across.
+///
+/// Lives beside [openPropertiesBoard] rather than in each caller because
+/// «أضف عقارك» is now offered from three places — the board's own compose
+/// button, the home feed's opening panel, and the empty state — and three
+/// copies of the sign-in check is three chances for one of them to skip it.
+void openPropertyComposer(BuildContext context) {
+  final PropertiesCubit properties = context.read<PropertiesCubit>();
+  final UsersCubit users = context.read<UsersCubit>();
+  if (properties.phone.isEmpty) {
+    showAlertToast('سجّل الدخول لنشر إعلان عقاري', context);
+    return;
+  }
+  final user = users.currentUserModel;
+  if (user == null) {
+    showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
+    return;
+  }
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (BuildContext ctx) => MultiBlocProvider(
+        providers: <BlocProvider<dynamic>>[
+          BlocProvider<PropertiesCubit>.value(value: properties),
+          BlocProvider<UsersCubit>.value(value: users),
+        ],
+        child: PropertyFormPage(user: user, cubit: users),
       ),
     ),
   );

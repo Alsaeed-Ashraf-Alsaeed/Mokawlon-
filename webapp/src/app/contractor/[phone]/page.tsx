@@ -25,6 +25,7 @@ import {
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
 import { ShareButton } from "@/components/ShareButton";
+import { ContactLead } from "@/components/ContactLead";
 import { ContractorCard } from "@/components/ContractorCard";
 import { listContractorsCached } from "@/lib/data/contractors";
 import { ogImages } from "@/lib/og";
@@ -354,7 +355,11 @@ export default async function ContractorPage({ params }: Params) {
                 hourly ISR render and never loads the Firebase SDK for a
                 crawler. See `ReviewForm`. */}
             <ReviewForm subjectPhone={worker.phone} subjectName={worker.name} />
-            <Reviews reviews={reviews} subjectPhone={worker.phone} />
+            <Reviews
+              reviews={reviews}
+              subjectPhone={worker.phone}
+              subjectName={worker.name}
+            />
           </Section>
         </div>
 
@@ -386,20 +391,31 @@ export default async function ContractorPage({ params }: Params) {
                 does better than the app — it works for a visitor who has
                 never installed it. */}
             <div className="mt-6 space-y-2.5">
-              <a href={`tel:${worker.phone}`} className="btn btn-primary w-full">
-                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M6.3 3.5h3l1.5 4-2 1.4a12.5 12.5 0 0 0 6.3 6.3l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 4.3 5.7a2 2 0 0 1 2-2.2z" />
-                </svg>
-                اتصال
-              </a>
-              <a
-                href={`https://wa.me/${worker.phone.replace(/\D/g, "")}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-outline w-full"
+              {/* Both channels inside one `ContactLead`, and nothing else:
+                  opening the dialler or WhatsApp tells the contractor a lead
+                  came in — once per visit, whichever they tapped — while the
+                  chat button below has its own notification
+                  (`onChatMessageCreated`) and the save heart is not a contact
+                  at all. The links are untouched and are not delayed by it. */}
+              <ContactLead
+                target={{ kind: "worker", ownerPhone: worker.phone }}
+                className="space-y-2.5"
               >
-                واتساب
-              </a>
+                <a href={`tel:${worker.phone}`} className="btn btn-primary w-full">
+                  <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6.3 3.5h3l1.5 4-2 1.4a12.5 12.5 0 0 0 6.3 6.3l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 4.3 5.7a2 2 0 0 1 2-2.2z" />
+                  </svg>
+                  اتصال
+                </a>
+                <a
+                  href={`https://wa.me/${worker.phone.replace(/\D/g, "")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline w-full"
+                >
+                  واتساب
+                </a>
+              </ContactLead>
               <StartChatButton
                 otherPhone={worker.phone}
                 otherName={worker.name || worker.phone}

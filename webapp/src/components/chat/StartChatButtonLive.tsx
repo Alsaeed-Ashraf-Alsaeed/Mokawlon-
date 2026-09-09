@@ -5,7 +5,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { threadIdFor } from "@/lib/models/chat";
 import { useSession } from "@/lib/auth/useSession";
@@ -62,16 +62,33 @@ export function StartChatButtonLive({
       const chatId = threadIdFor(phone, otherPhone);
       const ref = doc(db, "chats", chatId);
 
-      // The signed-in user's own display name is not to hand here, and the
-      // thread only needs it for the *other* party's list. An empty string
-      // falls back to the phone number in `displayName`, which is what the app
-      // shows for a participant whose name it has not learned yet.
+      // BOTH names, exactly as `ChatFirestore.openThread` writes them.
+      //
+      // Only the other party's used to be written, on the reasoning that the
+      // thread needs it for their list. It needs the sender's too, and not
+      // only for the app's own chat list: `onChatMessageCreated` titles the
+      // PUSH with `participantNames[senderPhone]`, so every message sent from
+      // a thread opened here arrived on the recipient's phone titled «رسالة
+      // جديدة» instead of the sender's name — for the life of the thread, on
+      // Android and iOS both.
+      //
+      // One document read, once, and only when a thread is actually being
+      // created. The app has this in memory; the browser does not.
+      let myName = "";
+      try {
+        const me = await getDoc(doc(db, "users", phone));
+        myName = String(me.get("name") ?? me.get("userName") ?? "");
+      } catch {
+        // Blank is what this wrote before, and `displayName` still falls back
+        // to the phone number. A failed read must not stop a conversation.
+      }
+
       await runTransaction(db, async (tx) => {
         const existing = await tx.get(ref);
         if (existing.exists()) return;
         tx.set(ref, {
           participants: [phone, otherPhone],
-          participantNames: { [otherPhone]: otherName },
+          participantNames: { [phone]: myName, [otherPhone]: otherName },
           lastMessageText: "",
           lastMessageAt: serverTimestamp(),
           lastMessageSender: "",

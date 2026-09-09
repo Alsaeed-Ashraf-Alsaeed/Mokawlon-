@@ -11,7 +11,8 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { LoadMore } from "@/components/layout/LoadMore";
+import { AppendList, type MorePage } from "@/components/layout/AppendList";
+import { withCursor } from "@/lib/cursorUrl";
 import { CtaBand } from "@/components/layout/CtaBand";
 
 /**
@@ -139,6 +140,47 @@ export default async function ContractorsPage({
     return s ? `/contractors?${s}` : "/contractors";
   };
 
+  // The action's own base URL, as a STRING.
+  //
+  // A Server Function may only close over serialisable values, and `qs` is a
+  // function defined in this component — capturing it throws at render for the
+  // whole board. So the URL is built here, where `qs` lives, and the cursor is
+  // put on it by `withCursor`, which is a module import rather than captured
+  // state.
+  const baseHref = qs({ after: undefined });
+
+  /**
+   * One more page, appended rather than navigated to — see `AppendList`.
+   *
+   * Defined here, inside the component, so it closes over the filters this
+   * render already parsed: the same service, the same city, the same order.
+   * A separate action module would have to re-parse the query string, and a
+   * second parser is a second chance to disagree with the first — the page
+   * would then be showing rows from one query and loading rows from another.
+   *
+   * Costs exactly what following the link cost: one page of documents, through
+   * the same cache, for the cursor the link was carrying.
+   */
+  async function loadMore(cursor: string): Promise<MorePage> {
+    "use server";
+    const page = await listContractorsCached({
+      service: service ?? null,
+      location: city ?? null,
+      byRating,
+      verifiedOnly,
+      minRating,
+      joinedAfter,
+      cursor,
+    });
+    return {
+      rows: page.workers.map((w, i) => (
+        <ContractorCard key={w.phone} worker={w} index={i} />
+      )),
+      next: page.nextCursor,
+      href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
+    };
+  }
+
   const filtered = Boolean(service || city || verifiedOnly || minRating !== null || joinedAfter);
   // Only the facets that *name* something change the heading. A rating floor,
   // a joined-since window or the verified toggle narrow the list without giving
@@ -236,14 +278,18 @@ export default async function ContractorsPage({
               }
             />
           ) : (
-            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <AppendList
+              listClassName="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
+              initialNext={nextCursor}
+              initialHref={nextCursor ? qs({ after: nextCursor }) : null}
+              load={loadMore}
+              endLabel="وصلت إلى آخر المقاولين المطابقين"
+            >
               {workers.map((w, i) => (
                 <ContractorCard key={w.phone} worker={w} index={i} />
               ))}
-            </ul>
+            </AppendList>
           )}
-
-          {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
         </div>
       </Container>
 

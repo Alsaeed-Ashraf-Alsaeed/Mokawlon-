@@ -23,6 +23,13 @@ import {
 } from "@/lib/models/projectPlan";
 import { riyadhStamp } from "@/lib/models/askedService";
 import { keepDigits } from "@/lib/digits";
+import {
+  planProposed,
+  stageApproved,
+  stagePaid,
+  stageSubmitted,
+} from "@/lib/notifications/events";
+import { notify } from "@/lib/notifications/send";
 
 /**
  * The staged payment plan, shared by the customer and the approved contractor.
@@ -47,8 +54,15 @@ export function PlanBoard({
   serviceDate: string;
   initial: ProjectPlan | null;
   viewer: string;
-  /** The winning offer's schedule, when there is no plan yet. */
-  seed?: { stages: SeedStage[]; trade: string; total: number } | null;
+  /** The winning offer's schedule — and who filed it — when there is no plan
+   *  yet. See [SeedStage]. */
+  seed?: {
+    stages: SeedStage[];
+    trade: string;
+    total: number;
+    contractorPhone: string;
+    contractorName: string;
+  } | null;
 }) {
   const [plan, setPlan] = useState<ProjectPlan | null>(initial);
   const [total, setTotal] = useState("");
@@ -65,7 +79,12 @@ export function PlanBoard({
         ? "contractor"
         : "observer";
 
-  async function write(next: ProjectPlan) {
+  /// Saves the plan, and says whether it landed.
+  ///
+  /// The boolean is what the notifications below hang on: this swallows its
+  /// own error to show a message, so a caller that assumed success would
+  /// announce a stage approval that was refused.
+  async function write(next: ProjectPlan): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
@@ -100,6 +119,7 @@ export function PlanBoard({
         { merge: true },
       );
       setPlan(next);
+      return true;
     } catch (e) {
       const code = (e as { code?: string }).code ?? "";
       setError(
@@ -107,6 +127,7 @@ export function PlanBoard({
           ? "تعذر الحفظ: تأكد من أنك مسجل الدخول"
           : "تعذر الحفظ، برجاء المحاولة مرة أخرى",
       );
+      return false;
     } finally {
       setBusy(false);
     }
@@ -114,9 +135,16 @@ export function PlanBoard({
 
   async function create() {
     const value = Number(keepDigits(total));
-    await write({
-      contractorPhone: "",
-      contractorName: "",
+    // The approved contractor, carried in from the offer the page already read.
+    //
+    // It used to be written blank, and that was not only a missing name: `role`
+    // above resolves "contractor" by matching the viewer against this field, so
+    // a plan created on the site made the contractor an OBSERVER of their own
+    // project in the app — no start, no submit, nothing. It is also the address
+    // the notification below needs; there is no second read for either.
+    const saved = await write({
+      contractorPhone: seed?.contractorPhone ?? "",
+      contractorName: seed?.contractorName ?? "",
       createdAt: riyadhStamp(),
       // In order of how much the customer already agreed to: the milestones
       // the winning offer proposed, then the schedule customary for its trade,
@@ -136,6 +164,15 @@ export function PlanBoard({
             }))
           : stagesForTrade(seed?.trade ?? "", value > 0 ? value : (seed?.total ?? 0)),
     });
+
+    // A plan is a question — «هذه المراحل والدفعات، توافق؟» — and one the
+    // contractor cannot answer until they know it exists. `isFirstDraft` is
+    // true here by construction: this branch only runs when there is no plan.
+    if (!saved) return;
+    void notify(
+      seed?.contractorPhone,
+      planProposed({ isFirstDraft: true, customerPhone, serviceDate }),
+    );
   }
 
   async function move(stage: ProjectStage, next: StageStatus) {
@@ -146,7 +183,7 @@ export function PlanBoard({
       moveFor(role, stage.status)?.next === next ||
       (canReject(role, stage.status) && next === "inProgress");
     if (!plan || !allowed) return;
-    await write({
+    const saved = await write({
       ...plan,
       stages: plan.stages.map((s) =>
         s.id === stage.id
@@ -154,6 +191,38 @@ export function PlanBoard({
           : s,
       ),
     });
+
+    // Every move on this board is news for the other party, and it is the news
+    // this product is least able to leave to chance: a stage waiting on an
+    // approval, and a payment confirmed, are both money. Same events, same
+    // copy, as `project_plan_cubit.dart`.
+    //
+    // `inProgress` — a contractor starting work, or a customer sending a stage
+    // back — is deliberately silent, exactly as it is in the app: the first is
+    // not a decision anybody waits on, and the second is followed by a
+    // conversation rather than a notification.
+    if (!saved) return;
+    if (next === "submitted") {
+      void notify(
+        customerPhone,
+        stageSubmitted({
+          stageTitle: stage.title,
+          contractorPhone: plan.contractorPhone,
+          customerPhone,
+          serviceDate,
+        }),
+      );
+    } else if (next === "approved") {
+      void notify(
+        plan.contractorPhone,
+        stageApproved({ stageTitle: stage.title, customerPhone, serviceDate }),
+      );
+    } else if (next === "paid") {
+      void notify(
+        plan.contractorPhone,
+        stagePaid({ stageTitle: stage.title, customerPhone, serviceDate }),
+      );
+    }
   }
 
   /// The customer setting a deadline on a stage.

@@ -11,7 +11,10 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/shared.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/pages/request_form_page.dart';
+import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -622,6 +625,7 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool underReview = askedService.status.awaitingReview;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -638,6 +642,10 @@ class _RequestCard extends StatelessWidget {
             );
           },
         ),
+        // The review verdict, and only on the owner's own list — a project
+        // waiting on an admin or turned down by one is on no board, so there is
+        // nobody else to tell.
+        if (isMine && underReview) _reviewNotice(context),
         // The owner can close the project straight from the list — closing it
         // is what stops the applications once they have chosen someone. Not
         // drawn once the lifecycle has taken over (hired / finished): those
@@ -651,7 +659,148 @@ class _RequestCard extends StatelessWidget {
               compact: true,
             ),
           ),
+        // Edit and delete, on the screen the owner actually manages their
+        // projects from. The board's own cards have carried both since
+        // `asked_services_page.dart` shipped them; «طلباتي» had neither, so the
+        // one list built for managing projects was the one list that could not.
+        if (isMine) _ownerActions(context),
       ],
     );
+  }
+
+  Widget _reviewNotice(BuildContext context) {
+    final bool rejected = askedService.status == AskedServiceStatus.rejected;
+    final String note = askedService.reviewNote.trim();
+    return Container(
+      margin: EdgeInsets.only(top: 8.h),
+      padding: EdgeInsets.all(10.r),
+      decoration: BoxDecoration(
+        color: rejected ? const Color(0xFFFDEDED) : const Color(0xFFFFF4E5),
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Text(
+        rejected
+            ? (note.isEmpty
+                ? 'تم رفض المشروع. عدّله وأعد إرساله.'
+                : 'سبب الرفض: $note — عدّل مشروعك وأعد إرساله.')
+            : 'مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة.',
+        textAlign: TextAlign.right,
+        textDirection: TextDirection.rtl,
+        style: TextStyle(
+          fontSize: 12.r,
+          height: 1.6,
+          color: rejected ? const Color(0xFF7A1F1A) : const Color(0xFF7A4A00),
+        ),
+      ),
+    );
+  }
+
+  Widget _ownerActions(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(top: 8.h),
+      child: Row(
+        children: <Widget>[
+          _action(
+            context,
+            label: askedService.status.awaitingReview
+                ? 'تعديل وإعادة الإرسال'
+                : 'تعديل',
+            icon: Icons.edit_outlined,
+            colour: AppTheme.accent,
+            onTap: () => _edit(context),
+          ),
+          SizedBox(width: 8.w),
+          _action(
+            context,
+            label: 'حذف',
+            icon: Icons.delete_outline,
+            colour: Colors.red.shade700,
+            onTap: () => _delete(context),
+          ),
+          const Spacer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _action(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required Color colour,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8.r),
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 15.r, color: colour),
+            SizedBox(width: 5.w),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.r,
+                color: colour,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The whole composer, not a one-field dialog.
+  ///
+  /// The board's edit control opens a box that changes the description and
+  /// nothing else, which is the wrong shape for a project whose budget, trades,
+  /// photos and brief are all things somebody might have got wrong. Editing a
+  /// project the queue has not passed also has to put it back in the queue, and
+  /// only the composer's own write path does that.
+  Future<void> _edit(BuildContext context) async {
+    final UserModel? me = usersCubit.currentUserModel;
+    if (me == null) {
+      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext ctx) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: RequestFormPage(
+            cubit: usersCubit,
+            user: me,
+            existing: askedService,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final int offers = askedService.applicationsCount;
+    final bool confirmed = await showConfirmDialog(
+      context,
+      title: 'حذف المشروع',
+      // The offers are named, because deleting throws away work other people
+      // did and they should be told before rather than after.
+      message: offers > 0
+          ? 'على هذا المشروع $offers عرضاً. سيتم حذفه نهائياً ولا يمكن التراجع.'
+          : 'سيتم حذف المشروع نهائياً ولا يمكن التراجع.',
+      confirmText: 'حذف نهائي',
+      confirmColor: Colors.red.shade700,
+    );
+    if (!confirmed || !context.mounted) return;
+    final bool ok = await usersCubit.deleteAskedService(askedService);
+    if (!context.mounted) return;
+    if (ok) {
+      showDoneToast('تم حذف المشروع', context);
+    } else {
+      showAlertToast('تعذر حذف المشروع، حاول مرة أخرى', context);
+    }
   }
 }

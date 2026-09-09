@@ -114,6 +114,9 @@ export interface RequestRow {
   views: number;
   services: string[];
   isUrgent: boolean;
+  /** Why an admin turned it down. Only ever non-empty on the owner's own list —
+   *  a rejected project is on no board, so there is nobody else to tell. */
+  reviewNote: string;
   /** Which of the three readiness buckets this request is in.
    *
    *  Computed HERE rather than shipped as raw fields: the projection exists to
@@ -144,6 +147,7 @@ function requestRow(id: string, v: Record<string, unknown>): RequestRow {
     services,
     readiness: requestCompleteness(full).readiness,
     isUrgent: v.isUrgent === true,
+    reviewNote: typeof v.reviewNote === "string" ? v.reviewNote : "",
   };
 }
 

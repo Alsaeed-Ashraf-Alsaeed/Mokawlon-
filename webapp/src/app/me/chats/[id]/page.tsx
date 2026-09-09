@@ -44,6 +44,21 @@ export default async function ChatRoomPage({ params }: Params) {
     .map((d) => messageFromJson(d.data() as Record<string, unknown>, d.id))
     .reverse();
 
+  // Threads opened by an older build of this site recorded only the OTHER
+  // party's name, and `onChatMessageCreated` titles the push with
+  // `participantNames[senderPhone]` — so every message this user sends in such
+  // a thread reaches the other phone titled «رسالة جديدة» rather than their
+  // name. `StartChatButtonLive` no longer creates threads that way; this is
+  // what repairs the ones already out there.
+  //
+  // One read, only when the name is actually missing, and it rides into the
+  // next message's existing batch rather than costing a write of its own.
+  let myNameRepair = "";
+  if (!thread.participantNames[phone]) {
+    const me = await adminDb().collection("users").doc(phone).get();
+    myNameRepair = String(me.get("name") ?? me.get("userName") ?? "");
+  }
+
   return (
     <MeShell
       title={displayName(thread, other) || other}
@@ -61,6 +76,7 @@ export default async function ChatRoomPage({ params }: Params) {
         otherName={displayName(thread, other) || other}
         initial={initial}
         initialUnread={thread.unread[phone] ?? 0}
+        myNameRepair={myNameRepair}
       />
     </MeShell>
   );

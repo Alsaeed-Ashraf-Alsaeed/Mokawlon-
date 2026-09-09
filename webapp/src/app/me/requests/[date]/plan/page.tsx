@@ -49,7 +49,13 @@ export default async function PlanPage({ params }: Params) {
   // compared it against rivals, and accepting it agreed to it. Making them
   // re-enter it would also throw away the per-milestone descriptions, which are
   // the only thing that made the bid comparable in the first place.
-  let seed: { stages: SeedStage[]; trade: string; total: number } | null = null;
+  let seed: {
+    stages: SeedStage[];
+    trade: string;
+    total: number;
+    contractorPhone: string;
+    contractorName: string;
+  } | null = null;
   if (!plan) {
     const offers = await adminDb()
       .collection("users").doc(phone)
@@ -81,6 +87,12 @@ export default async function PlanPage({ params }: Params) {
           ? services[0]
           : "",
         total: a.price,
+        // Who won. The board stamps this onto the plan it creates — without it
+        // the contractor is an observer of their own project — and addresses
+        // the «خطة دفعات جديدة» notification to it. The offer is already read
+        // here, so both cost nothing.
+        contractorPhone: a.contractorPhone,
+        contractorName: a.contractorName,
       };
     }
   }

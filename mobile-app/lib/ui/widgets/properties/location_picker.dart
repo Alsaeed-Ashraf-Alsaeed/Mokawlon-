@@ -9,10 +9,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../data/models/asked_service_model.dart' show AskedService;
+import '../../../data/places.dart';
 import '../../../data/properties/maps_config.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
-import '../city_picker.dart';
+import '../place_picker.dart';
 import '../custom_textformfield.dart';
 import 'pin_map.dart';
 
@@ -64,11 +65,17 @@ class _PlaceSuggestion {
 
 /// The location step of the property form.
 ///
-/// The city comes from [CityField] and **only** from it — the `AllCities`
+/// The city AND the حي come from [PlaceField] and only from it. The
 /// vocabulary is append-only and every filter compares by equality, so a
-/// city string geocoded out of Google would file the listing under a
-/// spelling no filter returns. What Places search fills is the *pin* and the
-/// *district*, which are free-form by design.
+/// place string geocoded out of Mapbox would file the listing under a spelling
+/// no filter returns.
+///
+/// The district used to be a free-text box, and that was the same defect the
+/// city field was fixed for one level down: «النرجس», «حي النرجس» and «النرجس »
+/// are three districts to an equality filter and one district to the person
+/// typing them. What the address search fills now is the *pin* — and a
+/// district only when the suggestion's neighbourhood is one the vocabulary
+/// actually lists.
 class PropertyLocationPicker extends StatefulWidget {
   const PropertyLocationPicker({
     super.key,
@@ -93,8 +100,6 @@ class PropertyLocationPicker extends StatefulWidget {
 }
 
 class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
-  late final TextEditingController _district =
-      TextEditingController(text: widget.value.district);
   late final TextEditingController _mapsUrl =
       TextEditingController(text: widget.value.locationUrl);
   final TextEditingController _search = TextEditingController();
@@ -106,7 +111,6 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   @override
   void dispose() {
     _debounce?.cancel();
-    _district.dispose();
     _mapsUrl.dispose();
     _search.dispose();
     super.dispose();
@@ -202,8 +206,15 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     return '';
   }
 
-  /// Applies a chosen suggestion: the pin, and the district when the author
-  /// has not typed one of their own.
+  /// Applies a chosen suggestion: the pin, and the حي when the geocoder named
+  /// one the vocabulary actually lists.
+  ///
+  /// The name used to be written through verbatim, which is how a `placeTags`
+  /// entry no filter can produce got there — Mapbox's idea of a neighbourhood
+  /// is a caption, and the district is a vocabulary now. Anything it does not
+  /// match is dropped rather than stored: the author still has [PlaceField],
+  /// and a listing filed under a spelling no picker offers is a listing the
+  /// district filter can never return.
   void _pickSuggestion(_PlaceSuggestion suggestion) {
     FocusScope.of(context).unfocus();
     setState(() {
@@ -211,9 +222,9 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       _search.text = suggestion.description;
       widget.value.lat = suggestion.lat;
       widget.value.lng = suggestion.lng;
-      if (_district.text.trim().isEmpty && suggestion.district.isNotEmpty) {
-        _district.text = suggestion.district;
-        widget.value.district = suggestion.district;
+      if (widget.value.district.trim().isEmpty &&
+          Districts.isDistrictOf(widget.value.city, suggestion.district)) {
+        widget.value.district = suggestion.district.trim();
       }
     });
     _emit();
@@ -226,30 +237,21 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        CityField(
-          value: widget.value.city,
+        PlaceField(
+          value: PlaceSelection(
+            city: widget.value.city,
+            district: widget.value.district,
+          ),
           enabled: widget.enabled,
-          label: 'المدينة',
-          onChanged: (String city) {
-            setState(() => widget.value.city = city);
+          label: 'الموقع',
+          hint: 'اختر المنطقة ثم المدينة ثم الحي',
+          onChanged: (PlaceSelection picked) {
+            setState(() {
+              widget.value.city = picked.city;
+              widget.value.district = picked.district;
+            });
             _emit();
           },
-        ),
-        SizedBox(height: 16.h),
-        _label('الحي', 'يظهر على الإعلان بجانب المدينة'),
-        SizedBox(height: 8.h),
-        CustomField(
-          width: double.infinity,
-          height: 52.h,
-          maxLength: 60,
-          controller: _district,
-          enabled: widget.enabled,
-          hint: 'مثال: النرجس',
-          onChanged: (String text) {
-            widget.value.district = text.trim();
-            _emit();
-          },
-          onTap: () => adjustCursor(_district, setState),
         ),
         if (MapsConfig.placesConfigured) ...<Widget>[
           SizedBox(height: 16.h),
@@ -271,6 +273,12 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           PinMap(
             lat: widget.value.lat,
             lng: widget.value.lng,
+            // The camera follows the place picked above. Without it the map
+            // opened on الرياض for everybody, so an author in جازان had a
+            // thousand kilometres of panning between them and their own plot —
+            // which is most of why so few listings carried a pin at all.
+            city: widget.value.city,
+            district: widget.value.district,
             enabled: widget.enabled,
             onPinned: (double lat, double lng) {
               setState(() {

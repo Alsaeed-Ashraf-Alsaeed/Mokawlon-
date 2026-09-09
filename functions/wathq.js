@@ -96,6 +96,19 @@ const DEFAULT_CONFIG = {
   /// Master switch, independent of the key. Lets registry checking be turned
   /// off in the console during an incident without touching the secret.
   enabled: true,
+  /// Whether a 404 from the registry may be believed as "no such registration".
+  ///
+  /// Off until the endpoint above has been confirmed against the real service,
+  /// because the two are indistinguishable from here: a wrong `crPath` — and
+  /// `crPath` is a guess, as the header says — answers 404 for *every*
+  /// contractor, and a trusted 404 auto-rejects each one with «لا يوجد سجل
+  /// تجاري بهذا الرقم». That is the failure this file's policy forbids: a
+  /// contractor refused because our integration was misconfigured. While it is
+  /// off, a 404 escalates to human review like any other unreadable answer.
+  ///
+  /// Turn it on in `serverConfig/wathq` once a known-good CR number returns a
+  /// 200 through this path.
+  trustNotFound: false,
 };
 
 /// Read fresh on every submission, deliberately **not** cached.
@@ -295,7 +308,22 @@ function pick(source, paths) {
 
 function looksActive(status, activeWords = DEFAULT_CONFIG.activeWords) {
   if (typeof status === 'boolean') return status;
-  const text = String(status || '').toLowerCase();
+  // Only a string can be matched against the vocabulary below, and anything
+  // else is *unknown* rather than inactive.
+  //
+  // This used to be `String(status || '')`, which quietly decided the two
+  // shapes Wathq is most likely to actually return. A nested status —
+  // `{"status":{"id":1,"nameAr":"نشط"}}`, which `statusPaths` reaches through
+  // its bare `'status'` fallback — stringified to '[object Object]'; a numeric
+  // code stringified to '1'. Neither contains an active word, so both came
+  // back `false`, and `false` here is an automatic rejection. A contractor
+  // with a live registration was refused because we could not read the field.
+  //
+  // The remedy for a shape we cannot read is the one the file's failure policy
+  // already states: send it to a human, and add the real path to
+  // `statusPaths` in the console once it is known.
+  if (typeof status !== 'string') return undefined;
+  const text = status.toLowerCase();
   // Absent is *unknown*, never "inactive". This distinction decides whether a
   // contractor is auto-rejected, so it must not be collapsed.
   if (!text) return undefined;
@@ -344,7 +372,15 @@ async function lookupCommercialRegistration(crNumber, appName, config) {
   }
 
   if (response.status === 404) {
-    return {outcome: Outcome.NOT_FOUND, detail: 'registry returned 404'};
+    // Believed only once the endpoint has been proved against the real
+    // service. An unconfirmed `crPath` returns 404 for every contractor alive,
+    // and a trusted 404 turns that into a wave of automatic rejections.
+    return settings.trustNotFound
+      ? {outcome: Outcome.NOT_FOUND, detail: 'registry returned 404'}
+      : {
+        outcome: Outcome.UNAVAILABLE,
+        detail: '404 not trusted until crPath is confirmed',
+      };
   }
   if (!response.ok) {
     // 401/403 means our key is wrong — our problem, not the contractor's.

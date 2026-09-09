@@ -19,16 +19,24 @@ import { useRouter } from "next/navigation";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { useSession } from "@/lib/auth/useSession";
+import { reviewReplied } from "@/lib/notifications/events";
+import { notify } from "@/lib/notifications/send";
 
 /** `firestore.rules`: `reply.size() > 0 && reply.size() <= 300`. */
 const MAX_REPLY = 300;
 
 export function ReviewReplyLive({
   subjectPhone,
+  subjectName,
   reviewId,
+  raterPhone,
 }: {
   subjectPhone: string;
+  /** The replying contractor's own name, for the notification body. */
+  subjectName: string;
   reviewId: string;
+  /** Who wrote the review — the one person waiting on this answer. */
+  raterPhone: string;
 }) {
   const router = useRouter();
   const { phone, loading } = useSession();
@@ -51,6 +59,20 @@ export function ReviewReplyLive({
         reply: reply.slice(0, MAX_REPLY),
         replyDate: new Date().toISOString().replace("T", " ").replace("Z", ""),
       });
+
+      // The reviewer is the one person waiting on this. Without it a customer
+      // who writes a review and gets answered a week later has no way to find
+      // out short of reopening the profile — the gap `reviewReplied` was added
+      // to the catalogue to close.
+      void notify(
+        raterPhone,
+        reviewReplied({
+          contractorName: subjectName,
+          contractorPhone: subjectPhone,
+          reply,
+        }),
+      );
+
       router.refresh();
     } catch {
       setError("تعذر نشر الرد. الرد مسموح مرة واحدة فقط.");

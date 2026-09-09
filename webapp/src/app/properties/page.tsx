@@ -13,7 +13,8 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { LoadMore } from "@/components/layout/LoadMore";
+import { AppendList, type MorePage } from "@/components/layout/AppendList";
+import { withCursor } from "@/lib/cursorUrl";
 import { CtaBand } from "@/components/layout/CtaBand";
 import {
   OFFER_GROUP_LABEL,
@@ -50,6 +51,7 @@ import { jsonLdScript } from "@/lib/safe";
 type Search = Promise<{
   offer?: string;
   city?: string;
+  district?: string;
   type?: string;
   since?: string;
   sort?: string;
@@ -158,7 +160,7 @@ export default async function PropertiesPage({
 }: {
   searchParams: Search;
 }) {
-  const { offer, city, type, since, sort, pmin, pmax, amin, amax, rooms, baths, after } =
+  const { offer, city, district, type, since, sort, pmin, pmax, amin, amax, rooms, baths, after } =
     await searchParams;
   const postedAfter = sinceDate(since);
   const order = sortFrom(sort);
@@ -175,6 +177,7 @@ export default async function PropertiesPage({
   const { properties, nextCursor } = await listPropertiesCached({
     offerGroup,
     place: city ?? undefined,
+    district: district ?? undefined,
     type: typeParamToKey(type),
     postedAfter,
     sort: order,
@@ -186,6 +189,10 @@ export default async function PropertiesPage({
     const p = new URLSearchParams();
     if (offer) p.set("offer", offer);
     if (city) p.set("city", city);
+    // Only alongside a city. A district on its own names nothing the query can
+    // narrow, and left in the URL it would survive a change of city as a
+    // filter describing a place that does not exist.
+    if (city && district) p.set("district", district);
     if (type) p.set("type", type);
     if (postedAfter) p.set("since", since as string);
     if (order !== "newest") p.set("sort", order);
@@ -199,6 +206,35 @@ export default async function PropertiesPage({
     const s = p.toString();
     return s ? `/properties?${s}` : "/properties";
   };
+
+  // The action's own base URL, as a STRING — see `withCursor`. Capturing `qs`
+  // itself is not allowed: a Server Function may only close over serialisable
+  // values, and it is a function.
+  const baseHref = qs({ after: undefined });
+
+  /** One more page, appended — see `AppendList`. Closes over the filters this
+   *  render already parsed, so the rows that arrive cannot come from a
+   *  different query than the rows above them. */
+  async function loadMore(cursor: string): Promise<MorePage> {
+    "use server";
+    const page = await listPropertiesCached({
+      offerGroup,
+      place: city ?? undefined,
+      district: district ?? undefined,
+      type: typeParamToKey(type),
+      postedAfter,
+      sort: order,
+      ...ranges,
+      cursor,
+    });
+    return {
+      rows: page.properties.map((p, i) => (
+        <PropertyCard key={p.id} property={p} index={i} />
+      )),
+      next: page.nextCursor,
+      href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
+    };
+  }
 
   const typeOptions = [
     ...PROPERTY_GROUPS.map((g) => g.label),
@@ -217,7 +253,7 @@ export default async function PropertiesPage({
     .slice(0, 24);
 
   const refined = Object.values(ranges).some((v) => v !== null) || order !== "newest";
-  const filtered = Boolean(city || type || postedAfter) || refined;
+  const filtered = Boolean(city || district || type || postedAfter) || refined;
 
   // The ItemList goes on the canonical view only. A filtered or paged view
   // points its canonical at the board above it, so markup here would describe
@@ -360,14 +396,18 @@ export default async function PropertiesPage({
               }
             />
           ) : (
-            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <AppendList
+              listClassName="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+              initialNext={nextCursor}
+              initialHref={nextCursor ? qs({ after: nextCursor }) : null}
+              load={loadMore}
+              endLabel="وصلت إلى آخر الإعلانات المطابقة"
+            >
               {properties.map((p, i) => (
                 <PropertyCard key={p.id} property={p} index={i} />
               ))}
-            </ul>
+            </AppendList>
           )}
-
-          {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
         </div>
       </Container>
 

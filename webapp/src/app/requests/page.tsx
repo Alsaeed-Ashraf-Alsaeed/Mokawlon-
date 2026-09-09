@@ -15,7 +15,8 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { LoadMore } from "@/components/layout/LoadMore";
+import { AppendList, type MorePage } from "@/components/layout/AppendList";
+import { withCursor } from "@/lib/cursorUrl";
 import { CtaBand } from "@/components/layout/CtaBand";
 
 /**
@@ -81,6 +82,29 @@ export default async function RequestsPage({
     const s = p.toString();
     return s ? `/requests?${s}` : "/requests";
   };
+
+  // The action's own base URL, as a STRING — see `withCursor`.
+  const baseHref = qs({ after: undefined });
+
+  /** One more page, appended — see `AppendList`. Closes over the filters this
+   *  render already parsed. */
+  async function loadMore(cursor: string): Promise<MorePage> {
+    "use server";
+    const page = await listRequestsCached({
+      service: service ?? null,
+      location: city ?? null,
+      status: showAll ? "any" : "open",
+      postedAfter,
+      cursor,
+    });
+    return {
+      rows: page.requests.map((r, i) => (
+        <RequestCard key={r.date} request={r} index={i} />
+      )),
+      next: page.nextCursor,
+      href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
+    };
+  }
 
   const filtered = Boolean(service || city || postedAfter);
 
@@ -184,7 +208,13 @@ export default async function RequestsPage({
                 }
               />
             ) : (
-              <ul className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+              <AppendList
+                listClassName="grid grid-cols-1 gap-6 xl:grid-cols-2"
+                initialNext={nextCursor}
+                initialHref={nextCursor ? qs({ after: nextCursor }) : null}
+                load={loadMore}
+                endLabel="وصلت إلى آخر المشاريع المطابقة"
+              >
                 {/* Keyed by date alone, not by owner. React keys are serialised
                     into the streaming payload embedded in the HTML, so
                     `phone:date` here would publish the very numbers
@@ -194,10 +224,8 @@ export default async function RequestsPage({
                 {requests.map((r, i) => (
                   <RequestCard key={r.date} request={r} index={i} />
                 ))}
-              </ul>
+              </AppendList>
             )}
-
-            {nextCursor && <LoadMore href={qs({ after: nextCursor })} />}
           </div>
 
           <aside className="lg:sticky lg:top-[calc(var(--header-h)+5.5rem)] lg:self-start">

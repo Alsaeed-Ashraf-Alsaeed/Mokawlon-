@@ -65,6 +65,41 @@ export const firebaseApp: FirebaseApp = getApps().length
  * `isTokenAutoRefreshEnabled` because a token lives about an hour and a
  * contractor leaves the tab open for longer than that.
  */
+/**
+ * The live App Check instance, kept so `appCheckHeader` can mint a token.
+ *
+ * The SDK attaches App Check to Firestore, Storage and callable functions on
+ * its own. It does NOT attach it to a hand-written `fetch`, and the OTP
+ * endpoints are `onRequest` HTTP functions called with `fetch` — so without
+ * the header below they arrive with no token at all, and the day
+ * `APPCHECK_ENFORCE=true` is set, every sign-in on this site stops working.
+ * That is precisely the "turning enforcement on first is how you take the
+ * site down" failure the note above warns about, and the header is the half
+ * that was missing.
+ */
+let appCheckInstance: unknown = null;
+
+/**
+ * `{"X-Firebase-AppCheck": token}`, or `{}` when there is nothing to send.
+ *
+ * Fails open on purpose: with enforcement off an absent token is fine, and
+ * with it on a refusal belongs in the console's metrics rather than as a
+ * sign-in the user cannot retry. Never throws.
+ */
+export async function appCheckHeader(): Promise<Record<string, string>> {
+  if (!appCheckInstance) return {};
+  try {
+    const { getToken } = await import("firebase/app-check");
+    const { token } = await getToken(
+      appCheckInstance as Parameters<typeof getToken>[0],
+      false,
+    );
+    return token ? { "X-Firebase-AppCheck": token } : {};
+  } catch {
+    return {};
+  }
+}
+
 function startAppCheck(app: FirebaseApp): void {
   const siteKey = process.env.NEXT_PUBLIC_APPCHECK_SITE_KEY;
   if (!siteKey || typeof window === "undefined") return;
@@ -75,7 +110,7 @@ function startAppCheck(app: FirebaseApp): void {
   void import("firebase/app-check").then(
     ({ initializeAppCheck, ReCaptchaEnterpriseProvider }) => {
       try {
-        initializeAppCheck(app, {
+        appCheckInstance = initializeAppCheck(app, {
           provider: new ReCaptchaEnterpriseProvider(siteKey),
           isTokenAutoRefreshEnabled: true,
         });

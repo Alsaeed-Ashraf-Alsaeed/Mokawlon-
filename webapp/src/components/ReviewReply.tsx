@@ -16,7 +16,12 @@ const Live = dynamic(
   { ssr: false },
 );
 
-export function ReviewReply(props: { subjectPhone: string; reviewId: string }) {
+export function ReviewReply(props: {
+  subjectPhone: string;
+  subjectName: string;
+  reviewId: string;
+  raterPhone: string;
+}) {
   const uid = useUidCookie();
   if (!uid || uid !== props.subjectPhone) return null;
   return <Live {...props} />;

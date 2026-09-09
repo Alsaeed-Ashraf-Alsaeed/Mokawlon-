@@ -36,7 +36,7 @@ import {
 } from "@/lib/models/property";
 import { typeSpec, PROPERTY_TYPES } from "@/lib/generated/propertySchema";
 import { asNum, asString } from "@/lib/models/parse";
-import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
+import { ALL_CITIES_SENTINEL, canonicalCity, placeFilterTag } from "@/lib/cities";
 import { cachedListing } from "./cached";
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -80,6 +80,12 @@ export interface PropertiesOptions {
   offerGroup?: OfferGroup;
   /** A city or a region — `placeTags` answers both. */
   place?: string;
+  /** A district of `place`, narrowing it one more rung. Written into the same
+   *  `placeTags` array as a `d:city:district` tag, so it costs the same one
+   *  `array-contains` the city costs and needs no new index. Ignored when it is
+   *  not a listed district of `place` — a hand-edited URL must not produce a
+   *  filter the picker could never have set. */
+  district?: string;
   /** A catalogue type key, or a `PropertyGroup` key for a whole group. */
   type?: string;
   /** Only listings posted at or after this `date` string — see `lib/since.ts`.
@@ -133,6 +139,7 @@ export async function listProperties(
   const {
     offerGroup = "sale",
     place,
+    district,
     type,
     postedAfter = null,
     sort = "newest",
@@ -155,7 +162,10 @@ export async function listProperties(
     .where("offerGroup", "==", offerGroup);
   const narrowed = canonicalCity(place);
   if (narrowed && narrowed !== ALL_CITIES_SENTINEL) {
-    q = q.where("placeTags", "array-contains", narrowed);
+    // One tag, never two: `array-contains` takes a single value, and narrowing
+    // is the whole point — a district filter that also matched its city would
+    // be a city filter with extra steps.
+    q = q.where("placeTags", "array-contains", placeFilterTag(narrowed, district));
   }
   const keys = typeKeys(type);
   if (keys.length === 1) q = q.where("propertyType", "==", keys[0]);

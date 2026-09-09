@@ -14,6 +14,7 @@ import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { TradeIcon } from "@/components/TradeIcon";
 import { PropertySearch } from "@/components/properties/PropertySearch";
+import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
 import { PropertyGroupIcon } from "@/components/properties/PropertyGroupIcon";
 import { Container } from "@/components/layout/Container";
 import { Section } from "@/components/layout/Section";
@@ -150,6 +151,17 @@ export default async function Home() {
           <p className="mt-5 text-sm text-ink-faint">
             مجاناً · بدون عمولة · يُراجَع الإعلان خلال 24 ساعة
           </p>
+
+          {/* The film. It sits under the two actions rather than beside them
+              because the hero's arrangement is settled — the search field is
+              the widest thing here and stays that way — and because this is
+              what «اعرض عقارك، واعثر على عقارك القادم» looks like: the country,
+              then the city, then the district, then the room. Decorative,
+              deferred, and skipped entirely on a phone that says it would
+              rather not; see `PropertyFlyover`. */}
+          <div className="mx-auto mt-12 max-w-5xl">
+            <PropertyFlyover />
+          </div>
 
           {/* The trust strip, closing the band. Three figures with rules
               between them rather than three cards: a card implies something to

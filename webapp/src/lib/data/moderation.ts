@@ -312,6 +312,8 @@ export interface QueueCounts {
   verifications: number;
   ads: number;
   properties: number;
+  /** Projects waiting on an admin before they reach any board. */
+  projects: number;
   /** Open complaints — every state the published five-day commitment is still
    *  running against, matching exactly what the queue page lists. */
   complaints: number;
@@ -323,6 +325,7 @@ const NO_COUNTS: QueueCounts = {
   verifications: 0,
   ads: 0,
   properties: 0,
+  projects: 0,
   complaints: 0,
   listings: 0,
 };
@@ -331,11 +334,18 @@ export async function queueCounts(viewer: string | null): Promise<QueueCounts> {
   await assertModerator(viewer);
   if (!configured()) return NO_COUNTS;
   const db = adminDb();
-  const [r, v, a, p, c, l] = await Promise.all([
+  const [r, v, a, p, pr, c, l] = await Promise.all([
     db.collection("reports").where("status", "==", "pending").count().get(),
     db.collection("verificationRequests").where("status", "==", "pending").count().get(),
     db.collection("sponsoredAds").where("status", "==", "pending").count().get(),
     db.collection("properties").where("status", "==", "pending").count().get(),
+    // A collection group, unlike the five around it: projects live under
+    // `users/{phone}/askedServices`. Served by the same `status ASC, date DESC`
+    // index the queue itself uses — `count()` reads the index, not the
+    // documents, so a hub with a hundred pending projects costs what a hub with
+    // one costs.
+    db.collectionGroup("askedServices")
+      .where("status", "==", "pending").count().get(),
     db.collection("complaints")
       .where("status", "in",
         ["received", "inReview", "awaitingComplainant", "appealed"])
@@ -348,6 +358,7 @@ export async function queueCounts(viewer: string | null): Promise<QueueCounts> {
     verifications: asNum(v.data().count),
     ads: asNum(a.data().count),
     properties: asNum(p.data().count),
+    projects: asNum(pr.data().count),
     complaints: asNum(c.data().count),
     listings: asNum(l.data().count),
   };

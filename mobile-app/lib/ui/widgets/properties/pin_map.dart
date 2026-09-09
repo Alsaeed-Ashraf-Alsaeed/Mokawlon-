@@ -11,8 +11,21 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     hide Settings, Size;
 
+import '../../../data/places.dart';
 import '../../../data/properties/maps_config.dart';
 import '../../../styles/app_theme.dart';
+
+/// How much room the map gets inside the form.
+///
+/// A 220dp map is a porthole: at the zoom that shows a whole city you can see
+/// about eight blocks, so placing a pin meant panning blind, and most authors
+/// gave up and published without one — the single field whose absence is
+/// invisible on the finished listing. [regular] is now taller than that map
+/// ever was, [large] gives it most of the screen, and past those two the
+/// «ملء الشاشة» button leaves the form entirely: a map bigger than the page it
+/// sits in is worse than a small one, because its controls and the field under
+/// it are never on screen together.
+enum PinMapSize { regular, large }
 
 /// A map with one pin the author places by hand.
 ///
@@ -33,14 +46,34 @@ class PinMap extends StatefulWidget {
     required this.lng,
     required this.enabled,
     required this.onPinned,
+    this.city = '',
+    this.district = '',
     this.height,
+    this.fullScreen = false,
+    this.mapKey = 'property-pin-map',
   });
 
   final double? lat;
   final double? lng;
   final bool enabled;
   final void Function(double lat, double lng) onPinned;
+
+  /// The place picked above. The camera follows it whenever the author has not
+  /// already placed a pin — see [_followPlace].
+  final String city;
+  final String district;
+
   final double? height;
+
+  /// Drawn as the whole page rather than as a field inside a form: it fills
+  /// its parent, drops the size controls, and never rounds its corners.
+  final bool fullScreen;
+
+  /// Distinguishes this map's `MapWidget` from any other alive at the same
+  /// time. The full-screen route builds a second one while the form's is still
+  /// mounted behind it, and two `MapWidget`s under one key is a platform view
+  /// collision, not a Flutter one — it fails as a blank surface.
+  final String mapKey;
 
   @override
   State<PinMap> createState() => _PinMapState();
@@ -48,11 +81,23 @@ class PinMap extends StatefulWidget {
 
 class _PinMapState extends State<PinMap> {
   /// The camera this map opens on — see the note at its use.
+  ///
+  /// The pin wins when there is one; otherwise the city picked above, and only
+  /// then the Kingdom. Opening on the Kingdom for an author who has already
+  /// said they are in جازان is a thousand kilometres of panning asked of them
+  /// for nothing.
   late final CameraViewportState _opening = CameraViewportState(
     center: _center,
-    zoom: _hasPin ? 15 : 4.6,
+    zoom: _hasPin ? 15 : (_placeCentre?.zoom ?? 4.6),
     pitch: 0,
   );
+
+  /// How much room the map has been given. Inline only — «ملء الشاشة» is a
+  /// route, not a third size, for the reason on [PinMapSize].
+  PinMapSize _size = PinMapSize.regular;
+
+  PlaceCentre? get _placeCentre =>
+      PlaceCentres.forCityDistrict(widget.city, widget.district);
 
   MapboxMap? _map;
   PointAnnotationManager? _pins;
@@ -61,11 +106,18 @@ class _PinMapState extends State<PinMap> {
 
   bool get _hasPin => MapsConfig.insideKingdom(widget.lat, widget.lng);
 
-  Point get _center => _hasPin
-      ? Point(coordinates: Position(widget.lng!, widget.lat!))
-      : Point(
-          coordinates: Position(MapsConfig.defaultLng, MapsConfig.defaultLat),
-        );
+  Point get _center {
+    if (_hasPin) {
+      return Point(coordinates: Position(widget.lng!, widget.lat!));
+    }
+    final PlaceCentre? centre = _placeCentre;
+    if (centre != null) {
+      return Point(coordinates: Position(centre.lng, centre.lat));
+    }
+    return Point(
+      coordinates: Position(MapsConfig.defaultLng, MapsConfig.defaultLat),
+    );
+  }
 
   @override
   void didUpdateWidget(PinMap old) {
@@ -75,6 +127,29 @@ class _PinMapState extends State<PinMap> {
     if (old.lat != widget.lat || old.lng != widget.lng) {
       _syncPin(recentre: true);
     }
+    if (old.city != widget.city || old.district != widget.district) {
+      _followPlace();
+    }
+  }
+
+  /// Flies to the place picked above.
+  ///
+  /// The pin wins: it is the more precise of the two answers, and flying away
+  /// from one the author has already placed because a picker above changed
+  /// would throw their work away. So this only ever moves a camera that has
+  /// nothing better to show.
+  Future<void> _followPlace() async {
+    final MapboxMap? map = _map;
+    if (map == null || _hasPin) return;
+    final PlaceCentre? centre = _placeCentre;
+    if (centre == null) return;
+    await map.flyTo(
+      CameraOptions(
+        center: Point(coordinates: Position(centre.lng, centre.lat)),
+        zoom: centre.zoom,
+      ),
+      MapAnimationOptions(duration: 1100),
+    );
   }
 
   Future<void> _onMapCreated(MapboxMap map) async {
@@ -199,12 +274,46 @@ class _PinMapState extends State<PinMap> {
     return bytes!.buffer.asUint8List();
   }
 
+  /// The height this map gets, before the size controls have been touched.
+  ///
+  /// `220.h` — what the map was — is a porthole. `320.h` is the smallest box
+  /// in which a city at street zoom shows enough context to aim at, and it
+  /// still leaves the fields above and below it on screen together.
+  double get _inlineHeight {
+    if (widget.height != null) return widget.height!;
+    return _size == PinMapSize.large ? 460.h : 320.h;
+  }
+
+  void _step(int by) {
+    final int next = _size.index + by;
+    if (next < 0 || next >= PinMapSize.values.length) return;
+    setState(() => _size = PinMapSize.values[next]);
+  }
+
+  /// The map as the whole page.
+  ///
+  /// A route rather than a taller box, because a map bigger than the form it
+  /// is inside cannot show its own controls and the field under it at the same
+  /// time. The pin travels out through the same [PinMap.onPinned] the inline
+  /// map uses, so nothing has to be handed back on pop.
+  Future<void> _openFullScreen() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (BuildContext ctx) => _FullScreenPinMap(source: widget),
+      ),
+    );
+    // The pin may have moved out there. Re-centre on it so the small map is
+    // not still showing where the author used to think the plot was.
+    if (mounted) await _syncPin(recentre: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     // Two reasons there may be no map: no token, or a GPU too old for the
-    // Maps SDK's renderer. Either way the step still works — the city picker,
-    // the district field, the address search and the paste-a-link flow carry
-    // it — so this is an absence, not an error state.
+    // Maps SDK's renderer. Either way the step still works — the place picker,
+    // the address search and the paste-a-link flow carry it — so this is an
+    // absence, not an error state.
     //
     // On the GPU case this is not cosmetic: the manifest deliberately relaxes
     // the SDK's required `uses-feature` so Play keeps listing the app for
@@ -212,52 +321,201 @@ class _PinMapState extends State<PinMap> {
     // constructing a MapWidget and crashing.
     if (!MapsConfig.canRenderMaps) return const SizedBox.shrink();
 
+    final Widget map = Stack(
+      children: <Widget>[
+        MapWidget(
+          key: ValueKey<String>(widget.mapKey),
+          styleUri: MapsConfig.styleUri,
+          onMapCreated: _onMapCreated,
+          onStyleLoadedListener: _onStyleLoaded,
+          // Built once in the initialiser, never in `build`.
+          //
+          // `MapWidget` re-applies `viewport` whenever it is not `==` the
+          // previous build's, and `CameraViewportState` does not override
+          // `==`. A literal here would therefore be a new object on every
+          // rebuild, snapping the camera back to the opening view each
+          // time the author typed in the field above — and undoing the
+          // `flyTo` in [_syncPin] the moment it landed.
+          viewport: _opening,
+        ),
+        if (!widget.fullScreen) _sizeControls(),
+        Positioned(
+          bottom: 8.h,
+          right: 8.w,
+          left: 8.w,
+          child: IgnorePointer(
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: .92),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Text(
+                _hasPin
+                    ? 'اضغط في مكان آخر لنقل الدبوس'
+                    : 'اضغط على الخريطة لتحديد موقع العقار',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (widget.fullScreen) return map;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(14.r),
-      child: SizedBox(
-        height: widget.height ?? 220.h,
-        child: Stack(
-          children: <Widget>[
-            MapWidget(
-              key: const ValueKey<String>('property-pin-map'),
-              styleUri: MapsConfig.styleUri,
-              onMapCreated: _onMapCreated,
-              onStyleLoadedListener: _onStyleLoaded,
-              // Built once in [initState], never in `build`.
-              //
-              // `MapWidget` re-applies `viewport` whenever it is not `==` the
-              // previous build's, and `CameraViewportState` does not override
-              // `==`. A literal here would therefore be a new object on every
-              // rebuild, snapping the camera back to the opening view each
-              // time the author typed in the field above — and undoing the
-              // `flyTo` in [_syncPin] the moment it landed.
-              viewport: _opening,
-            ),
-            Positioned(
-              bottom: 8.h,
-              right: 8.w,
-              left: 8.w,
-              child: IgnorePointer(
-                child: Container(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: .92),
-                    borderRadius: BorderRadius.circular(10.r),
-                  ),
-                  child: Text(
-                    _hasPin
-                        ? 'اضغط في مكان آخر لنقل الدبوس'
-                        : 'اضغط على الخريطة لتحديد موقع العقار',
-                    textAlign: TextAlign.center,
-                    style:
-                        TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
-                  ),
-                ),
-              ),
+      // Animated, so growing the map reads as the map growing rather than as
+      // the form jumping — the fields below it move either way.
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        child: SizedBox(height: _inlineHeight, child: map),
+      ),
+    );
+  }
+
+  /// Shrink, grow, and out to the whole screen.
+  ///
+  /// A pair rather than one toggle: with two inline sizes «تصغير» has somewhere
+  /// to go from the larger one, and a single button would have to guess which
+  /// way the author wanted.
+  Widget _sizeControls() {
+    return Positioned(
+      top: 8.h,
+      left: 8.w,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: .94),
+          borderRadius: BorderRadius.circular(24.r),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .12),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
+        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 2.h),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _sizeButton(
+              icon: Icons.close_fullscreen,
+              tooltip: 'تصغير الخريطة',
+              enabled: _size != PinMapSize.regular,
+              onTap: () => _step(-1),
+            ),
+            _sizeButton(
+              icon: Icons.open_in_full,
+              tooltip: 'تكبير الخريطة',
+              enabled: _size != PinMapSize.large,
+              onTap: () => _step(1),
+            ),
+            Container(
+              width: 1,
+              height: 18.h,
+              color: Colors.black12,
+            ),
+            _sizeButton(
+              icon: Icons.fullscreen,
+              tooltip: 'ملء الشاشة',
+              enabled: true,
+              onTap: _openFullScreen,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sizeButton({
+    required IconData icon,
+    required String tooltip,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return IconButton(
+      icon: Icon(icon, size: 18.r),
+      color: AppTheme.accent,
+      disabledColor: Colors.black26,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      constraints: BoxConstraints(minWidth: 36.w, minHeight: 34.h),
+      padding: EdgeInsets.zero,
+      onPressed: enabled ? onTap : null,
+    );
+  }
+}
+
+/// The map as its own page.
+///
+/// It builds a second [PinMap] rather than reparenting the first: a
+/// `MapWidget` is a platform view, and moving one between routes tears its
+/// surface down and back up anyway. A distinct [PinMap.mapKey] is what keeps
+/// the two from colliding while both are alive.
+class _FullScreenPinMap extends StatefulWidget {
+  const _FullScreenPinMap({required this.source});
+
+  final PinMap source;
+
+  @override
+  State<_FullScreenPinMap> createState() => _FullScreenPinMapState();
+}
+
+class _FullScreenPinMapState extends State<_FullScreenPinMap> {
+  late double? _lat = widget.source.lat;
+  late double? _lng = widget.source.lng;
+
+  @override
+  Widget build(BuildContext context) {
+    final String where = widget.source.district.trim().isNotEmpty
+        ? '${widget.source.district} — ${widget.source.city}'
+        : widget.source.city;
+
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppBar(
+        backgroundColor: AppTheme.surface,
+        elevation: 0.5,
+        foregroundColor: AppTheme.textPrimary,
+        title: Text(
+          where.trim().isEmpty ? 'موقع العقار' : 'موقع العقار في $where',
+          style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(
+              'تم',
+              style: TextStyle(
+                fontSize: 15.r,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.accent,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: PinMap(
+        lat: _lat,
+        lng: _lng,
+        city: widget.source.city,
+        district: widget.source.district,
+        enabled: widget.source.enabled,
+        fullScreen: true,
+        mapKey: '${widget.source.mapKey}-full',
+        onPinned: (double lat, double lng) {
+          // Kept here too, so this map redraws its own marker; the form's copy
+          // is updated through the same callback in the same breath.
+          setState(() {
+            _lat = lat;
+            _lng = lng;
+          });
+          widget.source.onPinned(lat, lng);
+        },
       ),
     );
   }

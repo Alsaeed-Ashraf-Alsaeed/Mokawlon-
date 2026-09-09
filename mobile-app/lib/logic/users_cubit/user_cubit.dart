@@ -2121,26 +2121,32 @@ class UsersCubit extends Cubit<UserStates> {
   Future uploadAskedService(
       AskedService askedService, BuildContext context) async {
     await usersFirestore.addAskedService(askedService);
-    // Telling matching contractors is the `onAskedServiceCreated` Cloud
-    // Function's job, triggered by the write above. It used to happen here, and
-    // the customer paid for it: up to five queries and twenty-five writes on
-    // their device before they could put their phone down. Moving it server-side
-    // took the app's most expensive user action off the critical path entirely.
+    // Telling matching contractors is a Cloud Function's job, and it now fires
+    // on APPROVAL rather than on this write — see `onAskedServiceReviewed` in
+    // `functions/index.js`. Notifying on create would have sent every matching
+    // contractor to a project no admin had passed and no board would show them.
     //
-    // Deliberately not a fallback. Doing it in both places would notify every
-    // matching contractor twice.
-    askedServices.add(askedService);
-    askedServices.sort(
-      (b, a) => a.date.compareTo(b.date),
-    );
-    // "طلباتي" reads its own collection, so a freshly published request has to
-    // be mirrored into it too or the customer publishes and sees nothing.
+    // It used to happen on the device, and the customer paid for it: up to five
+    // queries and twenty-five writes before they could put their phone down.
+    // Deliberately not a fallback here either — doing it in both places would
+    // notify every matching contractor twice.
+    // NOT mirrored into `askedServices`, which is the public browse feed.
+    //
+    // It used to be, and that was correct while publishing was instant. A
+    // project now lands `pending` and is on nobody's feed until an admin passes
+    // it — putting it in the local feed list would show the author their own
+    // unreviewed project among everyone else's live ones, and every other
+    // device would disagree.
+    //
+    // "طلباتي" reads its own collection, so it IS mirrored there, or the
+    // customer submits and sees nothing at all.
+    askedService.status = AskedServiceStatus.pending;
     myAskedServices.add(askedService);
     myAskedServices.sort((b, a) => a.date.compareTo(b.date));
-    if (context.mounted) showDoneToast('تم نشر الطلب', context);
+    if (context.mounted) {
+      showDoneToast('تم إرسال المشروع للمراجعة، وينشر خلال 24 ساعة', context);
+    }
 
-    _safeEmit(CustomersAskedServices(askedServices, _completedFor(_currentAskedServicesKey),
-        filter: askedServicesFilter));
     _emitMyAskedServices();
   }
 
@@ -2316,6 +2322,113 @@ class UsersCubit extends Cubit<UserStates> {
   /// Applicants are told, because they priced against what this just changed.
   /// That notification is best-effort — a failed inbox row is not a reason to
   /// report a saved edit as failed.
+  // ------------------------------------------------------- project review
+
+  /// The admin queue's own list and cursor — see [ProjectsForReview].
+  List<AskedService> projectsForReview = <AskedService>[];
+  AskedServiceStatus projectReviewStatus = AskedServiceStatus.pending;
+  bool _projectReviewCompleted = false;
+  bool _loadingProjectReview = false;
+
+  /// One page of projects awaiting (or refused by) review.
+  ///
+  /// Guarded against re-entry the way every list here is: a second call while
+  /// one is in flight would walk the cursor twice and bill for a page nobody
+  /// sees. Switching bucket resets — a cursor is a position in one ordered
+  /// result set, and carrying it into another starts partway down a list it
+  /// never read.
+  Future<void> loadProjectsForReview({
+    AskedServiceStatus? status,
+    bool reset = false,
+    bool more = false,
+  }) async {
+    final bool switched = status != null && status != projectReviewStatus;
+    if (status != null) projectReviewStatus = status;
+    if (_loadingProjectReview) return;
+
+    final bool restart = reset || switched || !more;
+    if (restart) {
+      _projectReviewCompleted = false;
+      projectsForReview = <AskedService>[];
+    }
+    if (_projectReviewCompleted && more) return;
+
+    _loadingProjectReview = true;
+    _safeEmit(ProjectsForReview(
+      projectsForReview,
+      _projectReviewCompleted,
+      status: projectReviewStatus,
+      loading: restart,
+      loadingMore: more,
+    ));
+
+    String? error;
+    try {
+      final QueryPage page = await usersFirestore.paginateProjectsForReview(
+        status: projectReviewStatus,
+        reset: restart,
+      );
+      final List<AskedService> parsed = <AskedService>[];
+      for (final DocumentSnapshot doc in page.docs) {
+        final Object? data = doc.data();
+        if (data is! Map) continue;
+        final AskedService project = AskedService.fromJson(data);
+        // The owner is the PARENT document's id, not the payload: the payload's
+        // own `customerPhone` predates the rule that checks it, and the review
+        // write has to address the right subcollection.
+        final String owner = doc.reference.parent.parent?.id ?? '';
+        if (owner.isNotEmpty) project.customerPhone = owner;
+        parsed.add(project);
+      }
+      projectsForReview.addAll(parsed);
+      _projectReviewCompleted = page.exhausted;
+    } catch (e, st) {
+      _logError('loadProjectsForReview', e, st);
+      error = 'تعذر تحميل قائمة المراجعة';
+    } finally {
+      _loadingProjectReview = false;
+      _safeEmit(ProjectsForReview(
+        projectsForReview,
+        _projectReviewCompleted,
+        status: projectReviewStatus,
+        error: error,
+      ));
+    }
+  }
+
+  /// Approves or refuses one project, and drops it out of the queue on screen.
+  ///
+  /// Removed locally rather than re-fetched: the row has just left the bucket
+  /// being shown, and re-reading the page to learn that would bill for the
+  /// whole page to remove one row from it.
+  Future<bool> reviewProject({
+    required AskedService project,
+    required AskedServiceStatus status,
+    String reviewNote = '',
+  }) async {
+    try {
+      await usersFirestore.reviewAskedService(
+        customerPhone: project.customerPhone,
+        date: project.date,
+        status: status,
+        reviewNote: reviewNote,
+      );
+      project.status = status;
+      project.reviewNote = reviewNote;
+      projectsForReview.removeWhere((AskedService p) =>
+          p.date == project.date && p.customerPhone == project.customerPhone);
+      _safeEmit(ProjectsForReview(
+        projectsForReview,
+        _projectReviewCompleted,
+        status: projectReviewStatus,
+      ));
+      return true;
+    } catch (e, st) {
+      _logError('reviewProject', e, st);
+      return false;
+    }
+  }
+
   Future<bool> updateAskedServiceFromCubit(
     AskedService edited,
     BuildContext context,

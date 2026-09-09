@@ -13,6 +13,8 @@ import {
   type Application,
 } from "@/lib/models/application";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { counterOfferProposed } from "@/lib/notifications/events";
+import { notify } from "@/lib/notifications/send";
 
 /**
  * The customer putting a number back to a contractor.
@@ -85,6 +87,20 @@ export function CounterOfferForm({
         },
         { merge: true },
       );
+      // A counter is a question with a number in it, and the side that now owes
+      // a reply is the contractor. Same event, same copy, as `fileQuoteRound`
+      // in `user_cubit.dart`.
+      void notify(
+        offer.contractorPhone,
+        counterOfferProposed({
+          byName: offer.customerName,
+          byPhone: customerPhone,
+          customerPhone,
+          serviceDate,
+          price: n,
+        }),
+      );
+
       setOpen(false);
       setNote("");
       onDone();

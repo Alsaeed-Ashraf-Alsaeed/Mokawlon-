@@ -10,14 +10,11 @@ import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
-import '../../logic/users_cubit/user_cubit.dart';
-import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/city_picker.dart';
+import '../widgets/place_picker.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
-import 'property_form_page.dart';
 import 'properties_map_page.dart';
 import '../../data/posted_since.dart';
 
@@ -530,18 +527,33 @@ class _PropertiesPageState extends State<PropertiesPage> {
   }
 
   Widget _filterRow(PropertiesCubit cubit) {
-    final String cityLabel =
-        cubit.boardCity.isEmpty ? 'كل المدن' : cubit.boardCity;
+    // The حي wins the chip when there is one: it is the rung the reader is
+    // checking, and «الرياض» on a board narrowed to النرجس is a chip that
+    // understates the filter it represents.
+    final String cityLabel = cubit.boardCity.isEmpty
+        ? 'كل المناطق'
+        : cubit.boardDistrict.isEmpty
+            ? cubit.boardCity
+            : '${cubit.boardDistrict} — ${cubit.boardCity}';
     final String typeLabel = _typeFilterLabel(cubit.boardTypeFilter);
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
       child: Row(
         children: <Widget>[
           Expanded(child: _filterChip(Icons.place_outlined, cityLabel, () async {
-            final String? picked =
-                await showCityPicker(context, selected: cubit.boardCity);
+            // المنطقة ← المدينة ← الحي, all picked. `includeAll` is what puts
+            // the rows that widen back out into the sheet; without them
+            // somebody who picked a city is stuck with one.
+            final PlaceSelection? picked = await showPlacePicker(
+              context,
+              selected: PlaceSelection(
+                city: cubit.boardCity,
+                district: cubit.boardDistrict,
+              ),
+              includeAll: true,
+            );
             if (picked != null) {
-              cubit.loadBoard(city: picked == 'الكل' ? '' : picked);
+              cubit.loadBoard(city: picked.city, district: picked.district);
             }
           })),
           SizedBox(width: 8.w),
@@ -894,28 +906,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
 
   // ----------------------------------------------------------------- compose
 
-  void _openComposer() {
-    final PropertiesCubit properties = context.read<PropertiesCubit>();
-    if (properties.phone.isEmpty) {
-      showAlertToast('سجّل الدخول لنشر إعلان عقاري', context);
-      return;
-    }
-    final UsersCubit users = context.read<UsersCubit>();
-    final user = users.currentUserModel;
-    if (user == null) {
-      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext ctx) => MultiBlocProvider(
-          providers: [
-            BlocProvider<PropertiesCubit>.value(value: properties),
-            BlocProvider<UsersCubit>.value(value: users),
-          ],
-          child: PropertyFormPage(user: user, cubit: users),
-        ),
-      ),
-    );
-  }
+  /// Shared with the home feed's opening panel — see [openPropertyComposer].
+  /// One sign-in check, in one place, for every «أضف عقارك» in the app.
+  void _openComposer() => openPropertyComposer(context);
 }

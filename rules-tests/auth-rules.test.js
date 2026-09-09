@@ -203,10 +203,15 @@ test('shortlists, block list and ideabooks are readable by their owner alone', a
 });
 
 /** A request as the catalogue publishes one. */
+// A project as it is actually created now: `pending` and off every board
+// until an admin passes it. `firestore.rules` refuses any other status on
+// create — see `project-review.test.js`, which is where that gate is proven in
+// both directions. Here it is just the shape the canary below has to write.
 const brief = (over = {}) => ({
   customerName: 'سعيد', customerPhone: OWNER, serviceDetails: 'ترميم حمام',
-  date: '2026-09-09', location: 'الرياض', isOpen: true, status: 'open',
-  completedAt: '', applicationsCount: 0, views: 0,
+  date: '2026-09-09', location: 'الرياض', isOpen: false, status: 'pending',
+  completedAt: '', reviewNote: '', reviewedAt: '',
+  applicationsCount: 0, views: 0,
   services: ['سباك', 'مبلط'], budgetMin: 0, budgetMax: 0,
   images: [], inspirationImages: [], isUrgent: false, locationUrl: '',
   projectType: 'bathroom', contractScope: 'supplyAndInstall',
@@ -239,6 +244,41 @@ test('THE ALLOW CANARY: a full brief writes, and a 50-entry specs map is stored'
   await assertSucceeds(svc('2026-09-09').update({
     specs: {bathroomCount: 3}, projectType: 'renovation',
   }));
+});
+
+test('the requests sweep is bounded, and guests can still browse', async () => {
+  // These documents sit at `users/{customerPhone}/askedServices/{date}` and
+  // carry `customerName` and `location`, so an UNBOUNDED collection group read
+  // is a bulk export of every customer's phone, name and city. The site is
+  // careful about exactly this — `requestSlugFor` is the date, never the phone
+  // — so the rule was giving away what the site withholds.
+  //
+  // The allow cases matter as much as the denials: a guest in the app holds no
+  // session at all (`_continueAsGuest` never signs in), so if this rule ever
+  // starts demanding one, the requests board goes blank for every guest and
+  // nothing in a suite of denials would notice.
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(`users/${OWNER}/askedServices/2026-03-03`)
+      .set({customerPhone: OWNER, customerName: 'عميل', serviceDetails: 'x',
+        date: '2026-03-03', location: 'الرياض', isOpen: true});
+  });
+
+  // A signed-out guest still reads one request by path, and still pages the
+  // board at the app's own page size.
+  await assertSucceeds(
+    anon().doc(`users/${OWNER}/askedServices/2026-03-03`).get());
+  await assertSucceeds(
+    anon().collectionGroup('askedServices').limit(15).get());
+  await assertSucceeds(
+    anon().collectionGroup('askedServices').limit(50).get());
+
+  // But not the whole collection at once, and not a page past the ceiling.
+  await assertFails(anon().collectionGroup('askedServices').get());
+  await assertFails(
+    anon().collectionGroup('askedServices').limit(500).get());
+  // Signing in buys no extra reach here — the bound is on the query, not the
+  // caller, so a registered scraper is held to the same page size.
+  await assertFails(asOther().collectionGroup('askedServices').get());
 });
 
 test('THE ONE THAT MATTERS: an offer can still be filed against a request that '
@@ -350,6 +390,15 @@ test('a payment plan is the customer\'s and the named contractor\'s, nobody else
   // incoming write.
   await assertFails(third.doc(plan).set(
     {contractorPhone: '+966500000003', stages: []}, {merge: true}));
+
+  // READING it is the same pair. It used to be `allow read: if true`, so every
+  // staged payment agreement — amounts, notes, the contractor's name — was
+  // world-readable at a path derived from the public requests board, which is
+  // the same derivation the create cases above exist to stop.
+  await assertSucceeds(asOwner().doc(plan).get());
+  await assertSucceeds(asOther().doc(plan).get());
+  await assertFails(third.doc(plan).get());
+  await assertFails(anon().doc(plan).get());
 });
 
 test('an account cannot rewrite its sort key, pad its trades, or stringify its role', async () => {

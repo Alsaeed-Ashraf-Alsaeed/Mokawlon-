@@ -80,6 +80,11 @@ beforeEach(async () => {
     statusPaths: ['status.name', 'status'],
     activeWords: ['نشط', 'active'],
     enabled: true,
+    // The endpoint below is this file's own server, so it is confirmed by
+    // construction and a 404 from it really does mean "no such registration".
+    // In production this stays false until a known-good CR number has returned
+    // a 200 through the real path — see `DEFAULT_CONFIG.trustNotFound`.
+    trustNotFound: true,
   });
 });
 
@@ -159,6 +164,23 @@ describe('Wathq decisions', () => {
     const user = await decision();
     assert.strictEqual(user.verificationStatus, 'rejected');
     assert.match(user.verificationNote, /لا يوجد سجل/);
+  });
+
+  test('a 404 from an UNCONFIRMED endpoint never rejects anybody', async () => {
+    // `crPath` ships as a documented guess, and a wrong one answers 404 for
+    // every contractor alive. Believing that would auto-reject the entire
+    // intake with «لا يوجد سجل تجاري بهذا الرقم» the first time the key is
+    // set — a contractor refused because our integration was misconfigured,
+    // which the failure policy forbids. Unconfirmed, it escalates instead.
+    await db.doc('serverConfig/wathq')
+      .set({trustNotFound: false}, {merge: true});
+    reply = {status: 404, body: {}};
+    await seedContractor();
+    await submit();
+
+    const user = await decision();
+    assert.strictEqual(user.verificationStatus, 'pending');
+    assert.strictEqual((await requestDoc()).registryOutcome, 'unavailable');
   });
 
   test('an inactive registration = REJECTED', async () => {

@@ -385,6 +385,25 @@ class AllCities {
   static bool isRegion(String? value) =>
       regions.containsKey((value ?? '').trim());
 
+  /// The city rung of the cascade for [region]: the region's own seat first,
+  /// then its governorates.
+  ///
+  /// The seat is the region *entry itself*. الرياض names both a province and
+  /// the city inside it, and [cities] has one string for the pair — which is
+  /// not sloppiness, it is what the 451 accounts and every listing filed
+  /// before the governorates existed actually hold. So the picker offers it as
+  /// the first city rather than leaving somebody in Riyadh proper with twenty
+  /// governorates and no way to say where they are.
+  ///
+  /// Empty for anything that is not a region, so a caller can ask without
+  /// checking first.
+  static List<String> citiesOf(String? region) {
+    final String key = (region ?? '').trim();
+    final List<String>? inner = regions[key];
+    if (inner == null) return const <String>[];
+    return <String>[key, ...inner];
+  }
+
   /// The region [value] belongs to: the region itself when [value] is one,
   /// the containing region when it is a city, and `''` when neither.
   ///

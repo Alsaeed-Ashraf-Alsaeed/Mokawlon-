@@ -12,12 +12,18 @@ import 'package:real_state/styles/my_style.dart';
 /// The colour and icon a lifecycle state renders as, defined once so the pill
 /// here and the chip on `ProjectCard` cannot drift apart.
 ///
+/// * قيد المراجعة — amber: written, waiting on an admin, on nobody's feed.
+/// * مرفوض — red: turned down, with the reason on the owner's own card.
 /// * مفتوح — green: live, come and bid.
 /// * قيد التنفيذ — blue: taken, somebody is building it.
 /// * مكتمل — teal with a check: finished, this is the state reviews hang off.
 /// * مغلق — grey: off the market without a hire.
 Color askedServiceStatusColor(AskedServiceStatus status) {
   switch (status) {
+    case AskedServiceStatus.pending:
+      return const Color(0xFFB26A00);
+    case AskedServiceStatus.rejected:
+      return const Color(0xFFB3261E);
     case AskedServiceStatus.open:
       return const Color(0xFF2E7D32);
     case AskedServiceStatus.inProgress:
@@ -31,6 +37,10 @@ Color askedServiceStatusColor(AskedServiceStatus status) {
 
 IconData askedServiceStatusIcon(AskedServiceStatus status) {
   switch (status) {
+    case AskedServiceStatus.pending:
+      return Icons.hourglass_top_outlined;
+    case AskedServiceStatus.rejected:
+      return Icons.block_outlined;
     case AskedServiceStatus.open:
       return Icons.lock_open;
     case AskedServiceStatus.inProgress:
@@ -216,6 +226,12 @@ class _AskedServiceStatusToggleState extends State<AskedServiceStatusToggle> {
     // quietly un-hire or un-finish a project with one tap. Those transitions
     // belong to the accept and completion flows in `ApplicationsSection`.
     if (widget.askedService.isInProgress || widget.askedService.isCompleted) {
+      return const SizedBox.shrink();
+    }
+    // Nothing to open or close while an admin still has the project. The
+    // rules refuse the write either way; drawing the button would be offering
+    // an action that cannot succeed.
+    if (widget.askedService.status.awaitingReview) {
       return const SizedBox.shrink();
     }
 

@@ -16,6 +16,7 @@
  * both the app and the site must not be told two different things by the same
  * failure.
  */
+import { appCheckHeader } from "@/lib/firebase/client";
 
 /** The server's `error` strings, from `functions/index.js`. */
 export type OtpErrorCode =
@@ -85,10 +86,18 @@ function endpoint(name: "requestOtp" | "verifyOtp"): string {
 
 async function post(url: string, body: unknown): Promise<OtpResult> {
   let res: Response;
+  // `appCheckOk` in `functions/index.js` reads `x-firebase-appcheck` off these
+  // requests, and the SDK does not attach it to a hand-written `fetch` the way
+  // it does to Firestore and callables. Without this the endpoints have never
+  // received a token from the site, so `APPCHECK_ENFORCE=true` — the console
+  // switch SECURITY.md stages — would refuse every sign-in here on the day it
+  // was flipped. Resolves to `{}` and never throws when App Check is not
+  // configured, so a deploy without a site key behaves exactly as before.
+  const appCheck = await appCheckHeader();
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...appCheck },
       body: JSON.stringify(body),
     });
   } catch {

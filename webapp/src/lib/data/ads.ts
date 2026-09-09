@@ -78,6 +78,24 @@ export async function myAds(phone: string): Promise<SponsoredAd[]> {
   return snap.docs.map((d) => adFromJson(d.data() as Record<string, unknown>, d.id));
 }
 
+/**
+ * One of my ads, by id, or `null`.
+ *
+ * Scoped to the caller's own phone rather than fetched by id alone: the page
+ * that renders it is the edit form, and a document you can rewrite should never
+ * be one you reached by editing a URL.
+ */
+export async function myAd(
+  phone: string,
+  id: string,
+): Promise<SponsoredAd | null> {
+  if (!configured() || !phone || !id) return null;
+  const doc = await adminDb().collection("sponsoredAds").doc(id).get();
+  if (!doc.exists) return null;
+  const ad = adFromJson(doc.data() as Record<string, unknown>, doc.id);
+  return ad.publisherPhone === phone ? ad : null;
+}
+
 /** For the moderation queue. Ordered on `(status ASC, date DESC)`, so a full
  *  page is the newest ones rather than an arbitrary slice — see `liveAds`. */
 export async function adsByStatus(status: string, limit = 50): Promise<SponsoredAd[]> {

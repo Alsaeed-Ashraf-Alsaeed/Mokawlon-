@@ -19,6 +19,7 @@ import {
   CITY_ALIASES_UNLISTED,
   canonicalCity,
 } from "@/lib/generated/cityAliases";
+import { CENTRES, DISTRICTS, type Centre } from "@/lib/generated/places";
 
 export { canonicalCity };
 
@@ -262,11 +263,22 @@ export function regionOf(value: string | null | undefined): string {
  * الدرعية" and "in الرياض" — see the note on `placeTags` in
  * `mobile-app/lib/data/models/property_model.dart`.
  */
-export function placeTagsFor(city: string | null | undefined): string[] {
+export function placeTagsFor(
+  city: string | null | undefined,
+  district?: string | null,
+): string[] {
   const canonical = canonicalCity(city);
   if (!canonical || canonical === ALL_CITIES_SENTINEL) return [];
   const region = regionOf(canonical);
-  return region && region !== canonical ? [canonical, region] : [canonical];
+  const neighbourhood = isDistrictOf(canonical, district)
+    ? districtTag(canonical, district)
+    : "";
+  return [
+    // The city stays first: `similarProperties` reads it as the exact-city tag.
+    canonical,
+    ...(region && region !== canonical ? [region] : []),
+    ...(neighbourhood ? [neighbourhood] : []),
+  ];
 }
 
 /**
@@ -334,4 +346,127 @@ export function cityMatches(
   const values = filterSpellingsFor(filter);
   if (values.length === 0) return true;
   return values.includes(canonicalCity(stored));
+}
+
+/* ---------------------------------------------------------------------------
+ * The district rung
+ *
+ * `REGIONS` gave the vocabulary two levels and the product asked for three. A
+ * city filter over الرياض is a filter over seven million people; the district
+ * is where a search actually lands, and it was a free-text box — so «النرجس»,
+ * «حي النرجس» and «النرجس » were three districts to an equality filter and one
+ * to the person typing them. Now it is picked, from `DISTRICTS`, exactly as the
+ * city is picked from `CITIES`.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The city rung for `region`: the region's own seat first, then its
+ * governorates.
+ *
+ * The seat is the region entry itself — الرياض names both the province and the
+ * city, and the vocabulary has one string for the pair because that is what the
+ * stored documents hold. Mirrors `AllCities.citiesOf`.
+ */
+export function citiesOf(region: string | null | undefined): string[] {
+  const key = canonicalCity(region);
+  const inner = REGIONS[key];
+  return inner ? [key, ...inner] : [];
+}
+
+/** The districts of `city`, or `[]` when the vocabulary lists none. Empty is a
+ *  finished answer: the cascade simply stops at the city. */
+export function districtsOf(city: string | null | undefined): string[] {
+  return DISTRICTS[canonicalCity(city)] ?? [];
+}
+
+/** Whether the cascade has a district rung for `city`. */
+export const hasDistricts = (city: string | null | undefined): boolean =>
+  districtsOf(city).length > 0;
+
+/** Whether `district` is a listed district of `city`. */
+export function isDistrictOf(
+  city: string | null | undefined,
+  district: string | null | undefined,
+): boolean {
+  const d = (district ?? "").trim();
+  return d.length > 0 && districtsOf(city).includes(d);
+}
+
+/**
+ * The indexed tag a district is filed and filtered under.
+ *
+ * **Qualified by its city, and it has to be.** District names repeat across the
+ * Kingdom — حي الرياض is in الجبيل, حي العزيزية is in nine cities — and
+ * `placeTags` is one flat `array-contains` field shared with the city and
+ * region tags. An unqualified 'الرياض' written as a district of الجبيل would be
+ * returned by every search for the capital. Mirrors `Districts.tag`.
+ */
+export function districtTag(
+  city: string | null | undefined,
+  district: string | null | undefined,
+): string {
+  const c = canonicalCity(city);
+  const d = (district ?? "").trim();
+  return c && d ? `d:${c}:${d}` : "";
+}
+
+/**
+ * The `placeTags` value that answers a filter for `city` narrowed to
+ * `district`, or the city's own tag when no district is asked for.
+ *
+ * One value, never a list: the board sends `array-contains`, and narrowing is
+ * the whole point — a district filter that also matched its city would be a
+ * city filter with extra steps.
+ */
+export function placeFilterTag(
+  city: string | null | undefined,
+  district?: string | null,
+): string {
+  const tag = districtTag(city, district);
+  if (tag && isDistrictOf(city, district)) return tag;
+  return canonicalCity(city);
+}
+
+/* ---------------------------------------------------------------------------
+ * Where a place is
+ * ------------------------------------------------------------------------- */
+
+export type { Centre };
+
+/** Riyadh at national zoom — where a camera with nothing better opens. */
+export const DEFAULT_CENTRE: Centre = [24.7136, 46.6753, 5.2];
+
+/**
+ * The camera for a place, degrading one rung at a time: an unlisted city falls
+ * back to its region's frame. `null` for "nowhere in particular", which a
+ * caller must read as "leave the camera alone" rather than "fly to Riyadh".
+ * Mirrors `PlaceCentres.of`.
+ */
+export function placeCentre(place: string | null | undefined): Centre | null {
+  const value = canonicalCity(place);
+  if (!value || value === ALL_CITIES_SENTINEL) return null;
+  const exact = CENTRES[value];
+  if (exact) return exact;
+  const region = regionOf(value);
+  if (!region || region === value) return null;
+  return CENTRES[region] ?? null;
+}
+
+/**
+ * The camera for a city narrowed to one of its districts.
+ *
+ * There is no per-district coordinate table and there should not be: 500 hand
+ * entered centres would rot, and being one district out is worse than being one
+ * city in. The city's centre at district zoom puts the author one small pan
+ * from their plot instead of one search. Mirrors
+ * `PlaceCentres.forCityDistrict`.
+ */
+export function placeCentreFor(
+  city: string | null | undefined,
+  district?: string | null,
+): Centre | null {
+  const centre = placeCentre(city);
+  if (!centre) return null;
+  if (!(district ?? "").trim()) return centre;
+  return [centre[0], centre[1], 13.2];
 }

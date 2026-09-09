@@ -8,7 +8,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Spinner } from "@/components/Busy";
 import { beginNav, endNav } from "@/lib/navProgress";
 import { keepDigits } from "@/lib/digits";
-import { PLACES } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 
 /**
  * The board's filters, as one collapsible bar.
@@ -51,7 +51,7 @@ const SINCE = [
 const COUNTS = ["1", "2", "3", "4", "5", "6"] as const;
 
 /** The params this bar owns — what "clear" clears and what the badge counts. */
-const OWNED = ["city", "type", "since", "sort", "pmin", "pmax", "amin", "amax", "rooms", "baths"] as const;
+const OWNED = ["city", "district", "type", "since", "sort", "pmin", "pmax", "amin", "amax", "rooms", "baths"] as const;
 
 export function PropertyFilters({
   basePath,
@@ -172,14 +172,32 @@ export function PropertyFilters({
 
       {open && (
         <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3 border-t border-line/60 pt-3 sm:grid-cols-3 xl:grid-cols-6">
-          <label className="min-w-0">
-            <span className={legend}>المدينة</span>
-            <select className={box} value={search.get("city") ?? ""} disabled={pending}
-              onChange={(e) => set("city", e.target.value)}>
-              <option value="">كل المدن</option>
-              {PLACES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </label>
+          {/* Three rungs, so it takes the width of three. المنطقة ← المدينة ←
+              الحي replaced one flat select of 139 places that stopped at a city
+              of seven million people — see `PlaceCascade`. */}
+          <div className="col-span-2 min-w-0 sm:col-span-3 xl:col-span-3">
+            <PlaceCascade
+              mode="filter"
+              disabled={pending}
+              selectClassName={box}
+              labelClassName={legend}
+              value={{
+                city: search.get("city") ?? "",
+                district: search.get("district") ?? "",
+              }}
+              onChange={(next) => {
+                // One push for both, not two: setting them separately would
+                // fire a navigation on a URL that still carries the old
+                // district under the new city, and bill a read for it.
+                const p = new URLSearchParams(search);
+                if (next.city) p.set("city", next.city);
+                else p.delete("city");
+                if (next.city && next.district) p.set("district", next.district);
+                else p.delete("district");
+                push(p);
+              }}
+            />
+          </div>
 
           <label className="min-w-0">
             <span className={legend}>نوع العقار</span>

@@ -75,6 +75,7 @@ class _WorkersPageState extends State<WorkersPage> {
   }
 
   Future<void> paginateAccordingToServiceAndLocation() async {
+    _arriving = <String>{};
     await usersCubit.paginateAllWorkersByServiceAndLocation(
         service: widget.job, location: _location, reset: true);
   }
@@ -138,16 +139,35 @@ class _WorkersPageState extends State<WorkersPage> {
     _loadMore();
   }
 
+  /// The contractors that arrived in the last page, so only they animate in.
+  ///
+  /// «عرض المزيد» adds to the list; it does not replace it. So the rows already
+  /// on screen must stay exactly where they are and exactly as they look —
+  /// re-running the entrance over the whole list would make an append read as a
+  /// reload, which is the behaviour this replaced. Keyed by phone rather than
+  /// by index because the name search filters the loaded pages, and an index
+  /// watermark shifts under it.
+  Set<String> _arriving = <String>{};
+
   Future<void> _loadMore() async {
     if (wasPaginating) return;
     wasPaginating = true;
     if (mounted) setState(() {});
+    final Set<String> before =
+        workers.map((UserModel w) => w.phone).toSet();
     try {
       await usersCubit.paginateAllWorkersByServiceAndLocation(
           service: widget.job, location: _location);
     } finally {
       wasPaginating = false;
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {
+          _arriving = usersCubit.workers
+              .map((UserModel w) => w.phone)
+              .where((String phone) => !before.contains(phone))
+              .toSet();
+        });
+      }
     }
   }
 
@@ -191,6 +211,8 @@ class _WorkersPageState extends State<WorkersPage> {
       wasPaginatingAccordingToLocation = true;
       _completed = false;
       _hasError = false;
+      // A new filter replaces the list; nothing in it is "arriving".
+      _arriving = <String>{};
     });
 
     await usersCubit.paginateAllWorkersByServiceAndLocation(
@@ -289,8 +311,20 @@ class _WorkersPageState extends State<WorkersPage> {
                           endLabel: 'لا يوجد مقاولون آخرون',
                         );
                       }
-                      return ContractorCard(
-                        worker: visible[idx],
+                      final UserModel worker = visible[idx];
+                      // Only the rows that just arrived animate. Their stagger
+                      // counts from the first of them, not from the top of the
+                      // list — otherwise page four would open with a two-second
+                      // delay before its first row appeared.
+                      final bool arriving = _arriving.contains(worker.phone);
+                      final int arrivalIndex = arriving
+                          ? visible
+                              .take(idx)
+                              .where((UserModel w) => _arriving.contains(w.phone))
+                              .length
+                          : 0;
+                      final Widget card = ContractorCard(
+                        worker: worker,
                         // Opens for a guest too.
                         //
                         // It used to answer every guest with "الرجاء تسجيل
@@ -319,11 +353,22 @@ class _WorkersPageState extends State<WorkersPage> {
                         onTap: () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (ctx) =>
-                                  EachWorkerPage(worker: visible[idx]),
+                              builder: (ctx) => EachWorkerPage(worker: worker),
                             ),
                           );
                         },
+                      );
+                      if (!arriving) return card;
+                      // Keyed by phone so the entrance belongs to this
+                      // contractor rather than to this row position: without
+                      // the key the ListView would hand the animation state of
+                      // row 24 to whoever lands at row 24 next, and a row that
+                      // has already settled would replay it on scroll-back.
+                      return EntranceAnimation(
+                        key: ValueKey<String>('arrive-${worker.phone}'),
+                        index: arrivalIndex,
+                        horizontal: false,
+                        child: card,
                       );
                     },
                   );

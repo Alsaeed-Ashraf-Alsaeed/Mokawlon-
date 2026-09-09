@@ -126,6 +126,38 @@ class MyAskedServices extends UserStates with PaginationErrorState {
   });
 }
 
+/// The admin review queue for projects.
+///
+/// Its own state and its own list, for the same reason [MyAskedServices] is
+/// separate from [CustomersAskedServices]: the queue walks a different query
+/// with a different cursor, and sharing either with the feed would have the two
+/// re-paging each other.
+class ProjectsForReview extends UserStates with PaginationErrorState {
+  ProjectsForReview(
+    this.projects,
+    this.completed, {
+    this.error,
+    this.status = AskedServiceStatus.pending,
+    this.loading = false,
+    this.loadingMore = false,
+  });
+
+  final List<AskedService> projects;
+  final bool completed;
+
+  @override
+  final String? error;
+
+  /// Which bucket is being shown — قيد المراجعة or المرفوضة. Carried on the
+  /// state so the filter chips repaint from it rather than from a local field.
+  final AskedServiceStatus status;
+
+  final bool loading;
+  final bool loadingMore;
+
+  bool get isEmpty => projects.isEmpty;
+}
+
 class UserUpdated extends UserStates {
   bool updated = false;
 

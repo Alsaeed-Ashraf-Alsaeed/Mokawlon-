@@ -82,7 +82,17 @@ export function VerificationForm({
         documentPath: path,
         // A client may only ever ask; the trigger decides.
         status: "pending",
-      });
+      },
+      // Merged, and that is load-bearing for a RESUBMISSION after a rejection
+      // — the same fix as `submitVerification` in `users_firestore.dart`.
+      //
+      // The trigger mirrors its findings onto this document, and a moderator's
+      // verdict adds `decidedBy`, `decidedAt` and `note`. A non-merging write
+      // dropped all of them, and a dropped key counts as a changed one, so
+      // `affectedKeys().hasOnly([the seven submission fields])` in
+      // `firestore.rules` refused it. A rejected contractor could never submit
+      // again, on either platform.
+      { merge: true });
       setSent(true);
     } catch (e) {
       const code = (e as { code?: string }).code ?? "";

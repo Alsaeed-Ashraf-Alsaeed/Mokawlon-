@@ -20,6 +20,7 @@ import 'package:real_state/ui/widgets/home/recently_viewed.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/ui/widgets/properties/property_flyover.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
@@ -142,6 +143,18 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           // never seen one this line costs a zero-height box. See
           // [SponsoredStrip].
           const SponsoredStrip(),
+          // The opening panel: the country, then the district, then the room —
+          // and the two things this platform is for, on top of it.
+          //
+          // Above the listings rather than inside them, because it is not a
+          // listing: it says what the product *is* to somebody who has just
+          // installed it and is looking at a feed of other people's ads. The
+          // website's hero does the same job with Mapbox; this one is painted,
+          // for the reasons on [PropertyFlyover].
+          PropertyFlyover(
+            onPublish: () => openPropertyComposer(context),
+            onBrowse: () => openPropertiesBoard(context),
+          ),
           // قسم العقارات — directly below the sponsored ads, by design: the
           // ads are placements, the listings are the first content section.
           // Collapses with its header when there is nothing approved yet.

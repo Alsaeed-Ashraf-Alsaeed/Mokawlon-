@@ -35,6 +35,8 @@ import { ContractorRoundActions } from "@/components/offers/ContractorRoundActio
 import { useSession } from "@/lib/auth/useSession";
 import { keepDigits } from "@/lib/digits";
 import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
+import { applicationFiled, offerWithdrawn } from "@/lib/notifications/events";
+import { notify } from "@/lib/notifications/send";
 import {
   MAX_PROPOSED_STAGES,
   VAT_LABEL,
@@ -224,9 +226,9 @@ export function OfferFormLive({
       // A merging `set` carrying `status: 'pending'`, exactly as
       // `applyToAskedService` does — which is why the update rule tolerates a
       // contractor moving their own offer back to pending after a rejection.
-      await setDoc(
-        ref,
-        {
+      // Hoisted so the local state below can be rebuilt from exactly what was
+      // written, rather than synthesised from a partial object.
+      const payload = {
           contractorPhone: phone,
           contractorName,
           contractorImageUrl,
@@ -261,15 +263,52 @@ export function OfferFormLive({
           visitAt: existing?.visitAt ?? "",
           visitStatus: existing?.visitStatus ?? "none",
           visitProposedBy: existing?.visitProposedBy ?? "",
-        },
-        { merge: true },
-      );
+      };
+
+      await setDoc(ref, payload, { merge: true });
 
       // `applicationsCount` is bumped by the trigger, not from here — a client
       // increment on somebody else's project document is a write the rules do
       // not allow, and the count would drift on every re-quote anyway.
+
+      // Only a genuinely NEW offer is announced, matching `applyToAskedService`
+      // in `user_cubit.dart`: re-filing edits the same document (its id is the
+      // contractor's phone), and pushing "عرض جديد" every time a contractor
+      // fixes a typo would train the customer to ignore the one that matters.
+      //
+      // After the write and never awaited into the result: the offer is on file
+      // either way, and `notify` cannot throw.
+      if (!existing) {
+        void notify(
+          customerPhone,
+          applicationFiled({
+            contractorName,
+            contractorPhone: phone,
+            customerPhone,
+            serviceDate,
+            price: priceNum > 0 ? priceNum : 0,
+          }),
+        );
+      }
+
       setDone(existing ? "تم تحديث عرضك" : "تم إرسال عرضك");
-      setExisting({ ...(existing ?? ({} as Application)), message: trimmed } as Application);
+      // Rebuilt through the same parser the loader uses, from the fields that
+      // were just written. Casting a partial object to `Application` instead
+      // left `rounds` undefined on a FIRST offer, and the very next render
+      // calls `hasNegotiation(existing)` — `undefined.length` — so the write
+      // succeeded and the page died in the error boundary, telling the
+      // contractor their offer had failed. `rounds` and `negotiation` are
+      // carried over because the merging set above does not write them.
+      setExisting(
+        applicationFromJson(
+          {
+            ...payload,
+            rounds: existing?.rounds ?? [],
+            negotiation: existing?.negotiation ?? "none",
+          },
+          phone,
+        ),
+      );
       router.refresh();
     } catch {
       setError("تعذر إرسال العرض. تأكد من تسجيل دخولك وحاول مرة أخرى.");
@@ -279,12 +318,30 @@ export function OfferFormLive({
   }
 
   async function withdraw() {
-    if (!ref || !existing) return;
+    // `phone` is checked as well as `ref` — the notification below needs the
+    // contractor's own number, and narrowing it from `ref` alone is something
+    // the compiler cannot do.
+    if (!ref || !existing || !phone) return;
     if (!window.confirm("سيتم سحب عرضك من هذا المشروع. متابعة؟")) return;
     setBusy(true);
     setError(null);
     try {
       await setDoc(ref, { status: "withdrawn" }, { merge: true });
+
+      // The customer may have been about to accept this price; finding out by
+      // refreshing a list is how a marketplace loses their trust. The name is
+      // whatever the offer was filed under — it is already on the document, so
+      // this costs no read.
+      void notify(
+        customerPhone,
+        offerWithdrawn({
+          contractorName: existing.contractorName,
+          contractorPhone: phone,
+          customerPhone,
+          serviceDate,
+        }),
+      );
+
       setExisting({ ...existing, status: "withdrawn" });
       setDone("تم سحب عرضك");
       router.refresh();

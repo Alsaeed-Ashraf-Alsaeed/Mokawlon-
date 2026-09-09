@@ -13,6 +13,7 @@ import '../widgets/moderator_elevation.dart';
 import 'complaints_admin_page.dart';
 import 'reports_admin_page.dart';
 import 'listings_admin_page.dart';
+import 'projects_admin_page.dart';
 import 'properties_admin_page.dart';
 import 'sponsored_admin_page.dart';
 import 'verification_admin_page.dart';
@@ -81,6 +82,16 @@ class AdminHubPage extends StatelessWidget {
               title: 'العقارات',
               subtitle: 'مراجعة واعتماد إعلانات العقارات قبل نشرها',
               page: const PropertiesAdminPage(),
+            ),
+            // Projects sit beside properties because they are the same job:
+            // both are user-written content published to strangers, and both
+            // now wait for an admin before they are.
+            _door(
+              context,
+              icon: Icons.work_outline,
+              title: 'المشاريع',
+              subtitle: 'مراجعة واعتماد طلبات العملاء قبل نشرها',
+              page: const ProjectsAdminPage(),
             ),
             _door(
               context,

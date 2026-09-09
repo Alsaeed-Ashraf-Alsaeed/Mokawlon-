@@ -40,9 +40,20 @@ import {
   type AdvertiserRole,
   type Property,
 } from "@/lib/models/property";
-import { PLACES, canonicalCity, isPlace, placeTagsFor, regionOf } from "@/lib/cities";
+import {
+  canonicalCity,
+  districtsOf,
+  isDistrictOf,
+  isPlace,
+  placeTagsFor,
+  regionOf,
+} from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { ImagePicker } from "@/components/ImagePicker";
 import { riyadhStamp } from "@/lib/models/askedService";
+import { MODERATOR_PHONES } from "@/lib/auth/moderators";
+import { propertySubmitted } from "@/lib/notifications/events";
+import { notifyMany } from "@/lib/notifications/send";
 import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
@@ -127,7 +138,13 @@ export function PropertyForm({
   function validate(): string | null {
     if (!typeKey || !spec) return "اختر نوع العقار";
     if (!offer) return "اختر نوع العرض";
-    if (!city || !PLACES.includes(city)) return "اختر المدينة من القائمة";
+    if (!city || !isPlace(city)) return "اختر المنطقة والمدينة من القائمة";
+    // A district that is not one of the city's listed ones cannot have come
+    // from the picker — it is a stale value left over from an edit whose city
+    // changed, and stored it would be a `placeTags` entry no filter produces.
+    if (district && !isDistrictOf(city, district)) {
+      return `اختر حياً من أحياء ${city}`;
+    }
     for (const f of fields) {
       const v = specs[f.key];
       const missing =
@@ -242,7 +259,10 @@ export function PropertyForm({
         // city is not in; `firestore.rules` pins `city in placeTags`.
         region: regionOf(city),
         city,
-        placeTags: placeTagsFor(city),
+        // The district rides the same array — one `array-contains` answers
+        // region, city and حي, so the finest filter on the board costs exactly
+        // what the coarsest one costs and needs no index of its own.
+        placeTags: placeTagsFor(city, district),
         district: district.trim(),
         locationUrl: locationUrl.trim(),
         // The pin. `null` never reaches Firestore — the rules only check the
@@ -270,17 +290,34 @@ export function PropertyForm({
         // written on create: the rules require their absence. On edit the
         // review fields are cleared explicitly below.
       };
+      let id: string;
       if (existing) {
-        await updateDoc(doc(db, "properties", existing.id), {
+        id = existing.id;
+        await updateDoc(doc(db, "properties", id), {
           ...data,
           reviewNote: "",
           reviewedAt: "",
           reviewedBy: "",
         });
       } else {
-        const id = doc(collection(db, "properties")).id;
+        id = doc(collection(db, "properties")).id;
         await setDoc(doc(db, "properties", id), data);
       }
+
+      // The review queue's doorbell, on an edit as well as a create: the write
+      // above puts `status` back to `pending` either way, so an edit IS a
+      // resubmission and the app rings for both (`resubmit` in
+      // `properties_cubit.dart`). The DECISION on it is announced server-side
+      // by `onPropertyDecided`, which is why only this half is here.
+      void notifyMany(
+        MODERATOR_PHONES,
+        propertySubmitted({
+          propertyId: id,
+          title: title.trim(),
+          ownerName,
+          ownerPhone: phone,
+        }),
+      );
       router.replace("/me/properties");
     } catch (e) {
       const code = (e as { code?: string }).code;
@@ -404,41 +441,28 @@ export function PropertyForm({
       {/* 2 — الموقع */}
       <section className={section}>
         <StepHeading n={stepNo(1)}>الموقع</StepHeading>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className={label} htmlFor="prop-city">
-              المدينة
-            </label>
-            <select
-              id="prop-city"
-              className={input}
-              value={city}
-              disabled={busy}
-              onChange={(e) => setCity(e.target.value)}
-            >
-              <option value="">اختر المدينة</option>
-              {PLACES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className={label} htmlFor="prop-district">
-              الحي
-            </label>
-            <input
-              id="prop-district"
-              className={input}
-              value={district}
-              disabled={busy}
-              maxLength={PROPERTY_LIMITS.district}
-              placeholder="مثال: النرجس"
-              onChange={(e) => setDistrict(e.target.value)}
-            />
-          </div>
-        </div>
+        {/* Picked, never typed — all three rungs. The district was a free-text
+            box, which is the same defect the city field was fixed for one level
+            down: «النرجس», «حي النرجس» and «النرجس » are three districts to an
+            equality filter and one to the person typing them, so a listing
+            filed under a typo is invisible to the search that wants it. */}
+        <PlaceCascade
+          mode="form"
+          className="mt-3"
+          disabled={busy}
+          selectClassName={input}
+          labelClassName={label}
+          value={{ city, district }}
+          onChange={(next) => {
+            setCity(next.city);
+            setDistrict(next.district);
+          }}
+        />
+        {city && districtsOf(city).length > 0 && !district && (
+          <p className="mt-2 text-xs text-ink-faint">
+            الحي اختياري — لكنه أكثر ما يبحث به المشترون داخل {city}.
+          </p>
+        )}
         <div className="mt-3">
           <label className={label} htmlFor="prop-maps">
             رابط الموقع من الخرائط{" "}
@@ -461,6 +485,12 @@ export function PropertyForm({
         <LocationPicker
           lat={lat}
           lng={lng}
+          // The camera follows the city the author just picked. Without this
+          // the map sat on Riyadh while somebody in جازان scrolled a thousand
+          // kilometres by hand to find their own plot — which is why so few
+          // listings carried a pin at all.
+          city={city}
+          district={district}
           required={!isWanted}
           disabled={busy}
           onChange={(picked) => {
@@ -475,8 +505,15 @@ export function PropertyForm({
               const known = canonicalCity(picked.place);
               if (!city && isPlace(known)) setCity(known);
             }
+            // Mapbox's neighbourhood is accepted only when it IS one of the
+            // city's listed districts. It used to be written through verbatim,
+            // which is how a `placeTags` entry no filter can produce got there
+            // — the district is a vocabulary now, not a caption.
             if (picked.neighborhood && !district) {
-              setDistrict(picked.neighborhood.slice(0, PROPERTY_LIMITS.district));
+              const target = picked.place ? canonicalCity(picked.place) : city;
+              if (isDistrictOf(target, picked.neighborhood)) {
+                setDistrict(picked.neighborhood.trim());
+              }
             }
           }}
         />

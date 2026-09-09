@@ -6,16 +6,20 @@ import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { myRequests } from "@/lib/data/me";
 import { MeShell, Empty } from "@/components/me/MeShell";
-import { requestSlugFor } from "@/lib/models/askedService";
+import { awaitingReview, requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
+import { MyRequestActions } from "@/components/me/MyRequestActions";
 import { READINESS_LABEL } from "@/lib/models/completeness";
 import { Reveal } from "@/components/motion/Reveal";
 
 export const dynamic = "force-dynamic";
 
 const STATUS_LABEL: Record<string, string> = {
+  pending: "قيد المراجعة",
   open: "مفتوح",
+  inProgress: "قيد التنفيذ",
   closed: "مغلق",
   completed: "مكتمل",
+  rejected: "مرفوض",
   cancelled: "ملغي",
 };
 
@@ -55,14 +59,37 @@ export default async function MyRequestsPage() {
                     </p>
                     <span
                       className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
-                        r.isOpen
-                          ? "bg-accent-soft text-accent"
-                          : "bg-black/5 text-ink-faint"
+                        r.status === "rejected"
+                          ? "bg-red-50 text-red-800"
+                          : r.status === "pending"
+                            ? "bg-amber-50 text-amber-800"
+                            : r.isOpen
+                              ? "bg-accent-soft text-accent"
+                              : "bg-black/5 text-ink-faint"
                       }`}
                     >
                       {STATUS_LABEL[r.status] ?? (r.isOpen ? "مفتوح" : "مغلق")}
                     </span>
                   </div>
+
+                  {/* The review verdict, and only on the owner's own list —
+                      a project waiting on an admin or turned down by one is on
+                      no board, so there is nobody else to tell. */}
+                  {awaitingReview(r.status as AskedServiceStatus) && (
+                    <p
+                      className={`mt-3 rounded-card p-3 text-[13px] leading-relaxed ${
+                        r.status === "rejected"
+                          ? "bg-red-50 text-red-900"
+                          : "bg-amber-50 text-amber-900"
+                      }`}
+                    >
+                      {r.status === "rejected"
+                        ? r.reviewNote
+                          ? `سبب الرفض: ${r.reviewNote} — عدّل مشروعك وأعد إرساله.`
+                          : "تم رفض المشروع. عدّله وأعد إرساله."
+                        : "مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة."}
+                    </p>
+                  )}
 
                   {r.isOpen && r.readiness !== "quotable" && (
                     // The owner's own list is the one place the thin buckets
@@ -134,6 +161,18 @@ export default async function MyRequestsPage() {
                     >
                       خطة الدفعات
                     </Link>
+                  </div>
+
+                  {/* Edit, close and delete. The app has had all three on a
+                      project card since `asked_services_page.dart` shipped
+                      them; the site had none. */}
+                  <div className="mt-3 border-t border-line/60 pt-3">
+                    <MyRequestActions
+                      phone={phone}
+                      date={r.date}
+                      status={r.status as AskedServiceStatus}
+                      applicationsCount={r.applicationsCount}
+                    />
                   </div>
                 </div>
               </Reveal>

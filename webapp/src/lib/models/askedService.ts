@@ -32,25 +32,43 @@ import {
  * it down without hiring through the app.
  */
 export type AskedServiceStatus =
+  | "pending"
   | "open"
   | "inProgress"
   | "completed"
-  | "closed";
+  | "closed"
+  | "rejected";
 
 const STATUSES: AskedServiceStatus[] = [
+  "pending",
   "open",
   "inProgress",
   "completed",
   "closed",
+  "rejected",
 ];
 
 /** `AskedServiceStatus.label` in the Dart. */
 export const STATUS_LABEL: Record<AskedServiceStatus, string> = {
+  pending: "قيد المراجعة",
   open: "مفتوح",
   inProgress: "قيد التنفيذ",
   completed: "مكتمل",
   closed: "مغلق",
+  rejected: "مرفوض",
 };
+
+/**
+ * Whether an admin still has to look at this project.
+ *
+ * A project is free text, photos, a budget and a phone number, published to
+ * every contractor in the Kingdom — the same exposure a property listing has,
+ * and property listings have been reviewed before publication since they
+ * existed. `pending` is where every new project starts and `rejected` is where
+ * a refused one waits for its owner; neither is on any board.
+ */
+export const awaitingReview = (s: AskedServiceStatus): boolean =>
+  s === "pending" || s === "rejected";
 
 /**
  * `_statusFrom`. A document with no `status` field — everything written before
@@ -60,6 +78,8 @@ export const STATUS_LABEL: Record<AskedServiceStatus, string> = {
 function statusFrom(v: unknown, isOpen: boolean): AskedServiceStatus {
   const raw = asString(v).trim() as AskedServiceStatus;
   if (STATUSES.includes(raw)) return raw;
+  // Never `pending`: the back catalogue is already published, and reading it as
+  // pending would unpublish the whole board on the day the review queue ships.
   return isOpen ? "open" : "closed";
 }
 
@@ -80,6 +100,12 @@ export interface AskedServiceModel {
   location: string;
   status: AskedServiceStatus;
   completedAt: string;
+  /** Why an admin turned the project down, in their words. Shown to the owner
+   *  and to nobody else — a rejected project is not on the board, so there is
+   *  no one else to show it to. Cleared when the owner resubmits. */
+  reviewNote: string;
+  /** When the decision was taken. Empty until one exists. */
+  reviewedAt: string;
   applicationsCount: number;
   views: number;
   services: string[];
@@ -167,6 +193,8 @@ export function askedServiceFromJson(
     // [locationLabel] to render it.
     location,
     status: statusFrom(e.status, isOpen),
+    reviewNote: asString(e.reviewNote),
+    reviewedAt: asString(e.reviewedAt),
     completedAt: asString(e.completedAt),
     applicationsCount: Math.trunc(asNum(e.applicationsCount)),
     views: Math.trunc(asNum(e.views)),

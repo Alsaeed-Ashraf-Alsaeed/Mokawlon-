@@ -32,6 +32,7 @@ export default async function AdminHub() {
     verifications: 0,
     ads: 0,
     properties: 0,
+    projects: 0,
     complaints: 0,
     listings: 0,
   };
@@ -55,6 +56,9 @@ export default async function AdminHub() {
     { href: "/admin/verification", title: "طلبات التوثيق", count: counts.verifications },
     { href: "/admin/ads", title: "الإعلانات الممولة", count: counts.ads },
     { href: "/admin/properties", title: "العقارات", count: counts.properties },
+    // Beside properties because it is the same job: both are user-written
+    // content published to strangers, and both now wait for an admin first.
+    { href: "/admin/projects", title: "المشاريع", count: counts.projects },
     { href: "/admin/listings", title: "السوق", count: counts.listings },
   ];
 

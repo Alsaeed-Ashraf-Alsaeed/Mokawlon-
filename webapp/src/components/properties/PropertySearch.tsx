@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, useEffect } from "react";
 import { beginNav, endNav } from "@/lib/navProgress";
 import { Spinner } from "@/components/Busy";
-import { PLACES } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import {
   OFFER_GROUP_LABEL,
   PROPERTY_GROUPS,
@@ -42,7 +42,7 @@ export function PropertySearch() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [offer, setOffer] = useState<string>("sale");
-  const [city, setCity] = useState("");
+  const [place, setPlace] = useState({ city: "", district: "" });
   const [type, setType] = useState("");
 
   useEffect(() => {
@@ -61,7 +61,9 @@ export function PropertySearch() {
     const p = new URLSearchParams();
     // `sale` is the board's own default, so it never needs to be in the URL.
     if (offer && offer !== "sale") p.set("offer", offer);
-    if (city) p.set("city", city);
+    if (place.city) p.set("city", place.city);
+    // Only alongside a city — a district on its own narrows nothing.
+    if (place.city && place.district) p.set("district", place.district);
     if (type) p.set("type", type);
     const qs = p.toString();
     startTransition(() => router.push(qs ? `/properties?${qs}` : "/properties"));
@@ -101,25 +103,22 @@ export function PropertySearch() {
         ))}
       </div>
 
+      {/* المنطقة ← المدينة ← الحي, on its own row above the type and the
+          button. Three selects will not share a line with a fourth control and
+          a submit on any phone, and the hero is the widest thing on the page
+          precisely so this fits. */}
+      <div className="mt-2.5 px-1.5">
+        <PlaceCascade
+          mode="filter"
+          value={place}
+          onChange={setPlace}
+          names={{ city: "city", district: "district" }}
+          selectClassName="w-full appearance-none rounded-xl border border-line bg-ground px-3 py-2.5 text-[15px] font-medium text-ink outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-60"
+          labelClassName="mb-1 block text-[11px] font-bold text-ink-faint"
+        />
+      </div>
+
       <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-stretch">
-        <Field label="المدينة">
-          <select
-            name="city"
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            className="w-full appearance-none bg-transparent pe-6 text-[15px] font-medium text-ink outline-none"
-          >
-            <option value="">كل المدن</option>
-            {PLACES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <span aria-hidden="true" className="hidden w-px self-stretch bg-line/70 sm:block" />
-
         <Field label="نوع العقار">
           <select
             name="type"

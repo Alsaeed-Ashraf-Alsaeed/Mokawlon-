@@ -9,6 +9,7 @@ import { AdCard } from "@/components/AdCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { AD_STATUS_LABEL } from "@/lib/models/sponsoredAd";
 import { Notice } from "@/components/me/Notice";
+import { MyAdActions } from "@/components/me/MyAdActions";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +56,15 @@ export default async function MyAdsPage() {
       ) : (
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {ads.map((a, i) => (
-            <AdCard key={a.id} ad={a} index={i} showStatus />
+            <li key={a.id} className="flex flex-col gap-3">
+              {/* `AdCard` renders its own `<li>`, so it is wrapped in a plain
+                  list rather than nested — the actions belong to the row, not
+                  inside the card, which is a link. */}
+              <ul>
+                <AdCard ad={a} index={i} showStatus />
+              </ul>
+              <MyAdActions ad={a} />
+            </li>
           ))}
         </ul>
       )}

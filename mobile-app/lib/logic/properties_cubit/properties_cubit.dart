@@ -76,6 +76,14 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// one `array-contains` over `placeTags`. Empty means every place.
   String boardCity = '';
 
+  /// One rung finer: a حي of [boardCity], through the same one
+  /// `array-contains`. Empty means every district of that city.
+  ///
+  /// Reset whenever [boardCity] changes — a حي from الرياض left standing under
+  /// a newly chosen جازان is a filter describing a place that does not exist,
+  /// and the chip above would not show it.
+  String boardDistrict = '';
+
   /// A `kPropertyTypes` key, a `PropertyGroup.name`, or `''` for everything.
   String boardTypeFilter = '';
 
@@ -259,6 +267,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       properties: visibleBoard,
       offerGroup: boardOfferGroup,
       city: boardCity,
+      district: boardDistrict,
       typeFilter: boardTypeFilter,
       since: boardSince,
       completed: boardCompleted,
@@ -277,6 +286,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   Future<void> loadBoard({
     PropertyOfferGroup? offerGroup,
     String? city,
+    String? district,
     String? typeFilter,
     PostedSince? since,
     PropertySort? sort,
@@ -299,6 +309,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     // returns — see the `finally` below.
     final bool filterChanged = (offerGroup != null && offerGroup != boardOfferGroup) ||
         (city != null && city != boardCity) ||
+        (district != null && district != boardDistrict) ||
         (typeFilter != null && typeFilter != boardTypeFilter) ||
         (since != null && since != boardSince) ||
         (sort != null && sort != boardSort) ||
@@ -306,7 +317,15 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         (priceMax != null && priceMax != boardPriceMax) ||
         (clearPrice && (boardPriceMin != null || boardPriceMax != null));
     if (offerGroup != null) boardOfferGroup = offerGroup;
-    if (city != null) boardCity = city == 'الكل' ? '' : city;
+    if (city != null) {
+      final String next = city == 'الكل' ? '' : city;
+      // The district belongs to the city above it. Changing one without
+      // clearing the other is how a filter comes to name a place that does not
+      // exist — and the board would simply return nothing, silently.
+      if (next != boardCity) boardDistrict = '';
+      boardCity = next;
+    }
+    if (district != null) boardDistrict = district;
     if (typeFilter != null) boardTypeFilter = typeFilter;
     if (since != null) boardSince = since;
     if (sort != null) boardSort = sort;
@@ -352,6 +371,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       final PropertiesPage page = await _properties.fetchBoard(
         offerGroup: boardOfferGroup,
         place: boardCity,
+        district: boardDistrict,
         propertyTypes: _boardTypeKeys,
         postedAfter: boardSince.cutoff,
         sort: boardSort,

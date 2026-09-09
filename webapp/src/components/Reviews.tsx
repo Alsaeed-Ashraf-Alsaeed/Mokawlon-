@@ -23,9 +23,13 @@ import { ReviewReply } from "@/components/ReviewReply";
 export function Reviews({
   reviews,
   subjectPhone,
+  subjectName,
 }: {
   reviews: Review[];
   subjectPhone: string;
+  /** The reviewed contractor's name — carried down so a reply can say who it
+   *  is from without a second read. */
+  subjectName: string;
 }) {
   if (reviews.length === 0) {
     return (
@@ -76,7 +80,12 @@ export function Reviews({
             ) : (
               // The right of reply, offered only to the reviewed party — and
               // only while it is unused, because the rules allow exactly one.
-              <ReviewReply subjectPhone={subjectPhone} reviewId={r.id} />
+              <ReviewReply
+                subjectPhone={subjectPhone}
+                subjectName={subjectName}
+                reviewId={r.id}
+                raterPhone={r.raterPhone}
+              />
             )}
           </li>
         );

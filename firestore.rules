@@ -335,6 +335,53 @@ service cloud.firestore {
           && isBoundedMap('specs', 50);
     }
 
+    // ---------------------------------------------------------------- review
+    //
+    // A project is published to every contractor in the Kingdom — free text,
+    // photos, a budget and a phone number — so it is reviewed before it lands,
+    // exactly as a property listing is. These two say which side of that line
+    // the stored document is on.
+
+    /// Whether the STORED project is still waiting on an admin, or was turned
+    /// down by one.
+    ///
+    /// Absent `status` means the whole back catalogue, written before this
+    /// queue existed. Those are already published and stay published: treating
+    /// them as pending would unpublish every project on the platform in one
+    /// deploy.
+    function awaitingReview() {
+      return resource.data.get('status', '') in ['pending', 'rejected'];
+    }
+
+    /// What an owner's edit may do to the review verdict — which is nothing
+    /// that could publish it.
+    ///
+    /// Two cases, and the asymmetry between them is the whole policy:
+    ///
+    ///  * a project the queue has not passed goes back INTO the queue. The
+    ///    admin approved, or refused, a particular description, and this is a
+    ///    different one. The old rejection reason is cleared with it: a reason
+    ///    left standing beside a corrected project is a note about a version
+    ///    that no longer exists.
+    ///  * a project already ON the board stays on it. By then it has offers
+    ///    against it and a contractor mid-negotiation, and taking it down to
+    ///    re-read a changed sentence costs more than it protects. A property
+    ///    re-enters review on an edit because its REGA licence is
+    ///    per-advertisement; a project has no such document behind it.
+    ///
+    /// Neither branch lets the owner write 'open' or 'rejected' onto a project
+    /// the queue still holds, which is the one thing this exists to stop.
+    function ownerReviewOk() {
+      return awaitingReview()
+          ? (request.resource.data.status == 'pending'
+             && request.resource.data.isOpen == false
+             && request.resource.data.get('reviewNote', '') == '')
+          : (!(request.resource.data.get('status', '') in
+                 ['pending', 'rejected'])
+             && request.resource.data.get('reviewNote', '') ==
+                resource.data.get('reviewNote', ''));
+    }
+
     // Counters the client bumps with FieldValue.increment. A write may only
     // move them forward, and only by one, so nobody can set a project to a
     // million views or rewind a rival's applicant count.
@@ -448,6 +495,24 @@ service cloud.firestore {
           || hireCovers(get(/databases/$(database)/documents/users/$(subject)/hires/$(request.auth.uid)));
     }
 
+    /// Did the caller hire this contractor at all — never mind which job.
+    ///
+    /// The tenth lookup in this file, and the first one added since the count
+    /// was written down. `jobsDone` needs it and `hiredTogether` cannot serve:
+    /// that helper asks whether a hire covers `request.resource.data
+    /// .projectDate`, which only a review document carries, so against a
+    /// `jobsDone` update it reads an absent field and raises an evaluation
+    /// error rather than answering.
+    ///
+    /// One `exists()` rather than two `get()`s, and only one direction, because
+    /// `recordCompletedJob` is always written BY the customer ON the
+    /// contractor — the index under the customer is the one that exists.
+    /// It guards a write that happens once per completed project, which is the
+    /// rarest write in the app.
+    function hasHired(subject) {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)/hires/$(subject));
+    }
+
     // ------------------------------------------------------ collection groups
     //
     // The home feed runs `collectionGroup('askedServices')` and the materials
@@ -467,7 +532,32 @@ service cloud.firestore {
     // `users/{phone}/...` paths below, which is where the shape checks live —
     // a recursive wildcard granting writes would bypass all of them.
     match /{path=**}/askedServices/{serviceDate} {
-      allow read: if true;
+      // One document by path stays public: the board is public by design, and
+      // a guest browsing the app holds no session at all (`_continueAsGuest`
+      // in `welcome_screen.dart` never signs in), so `signedIn()` here would
+      // black out the requests board for every guest.
+      allow get: if true;
+
+      // The SWEEP is bounded, which the plain `allow read: if true` was not.
+      // These documents live at `users/{customerPhone}/askedServices/{date}`
+      // and carry `customerName` and `location`, so one unbounded collection
+      // group query was a bulk export of every customer in the Kingdom —
+      // name, city, and phone number, the last one straight off the parent id.
+      // The site is careful about exactly this (`requestSlugFor` is the date,
+      // never the phone, so no public URL carries one); the rule was handing
+      // out what the site withholds.
+      //
+      // 50 is triple the app's own page size (`pageSize = 15` in
+      // `users_firestore.dart`) and the site never reaches this rule at all —
+      // `webapp/src/lib/data/requests.ts` is `server-only` and reads through
+      // the Admin SDK, which bypasses rules. A query with no limit has no
+      // `request.query.limit` to compare, so it is denied, which is the point.
+      //
+      // This raises the cost of a bulk scrape; it does not make one
+      // impossible, since a patient client can still page. Putting the phone
+      // somewhere other than the document path is the fix that would, and it
+      // is a schema change rather than a rule change.
+      allow list: if request.query.limit <= 50;
     }
 
     match /{path=**}/goods/{goodDate} {
@@ -635,6 +725,16 @@ service cloud.firestore {
                         // profile edit.
                         && serverOwnedOnUpdate('assessments')
                         && serverOwnedOnUpdate('comments')
+                        // «أعمال منجزة», which the directory ranks on. Written
+                        // by the CUSTOMER through the `jobsDone` branch further
+                        // down, never by the account it counts — so on this
+                        // branch, the owner's own edit, it is server-owned like
+                        // the rating aggregates above it. `userListsBounded`
+                        // only ever capped its LENGTH, which left a contractor
+                        // free to author the whole list about themselves: the
+                        // same inflation the branch below now proves a hire
+                        // for, reached through the profile editor instead.
+                        && serverOwnedOnUpdate('jobsDone')
                         && isBool('isAvailable')
                         && isString('name', 120)
                         && locationOk()
@@ -659,6 +759,22 @@ service cloud.firestore {
                     // document that lacks it is an evaluation error, which
                     // denies. Without this, every contractor's FIRST completed
                     // job fails.
+                    //
+                    // `signedIn()` alone was the floor, and the shape checks
+                    // were the whole fence: any account could append one entry
+                    // to any contractor's completed-jobs list, one call at a
+                    // time, and «أعمال منجزة» is a number the directory sorts
+                    // and ranks on. `hasHired` closes it with the proof
+                    // the writer necessarily has — the same `hires` record
+                    // that entitles this customer to review this contractor,
+                    // because it is the same entitlement: you may record the
+                    // job you hired them for, and no other.
+                    //
+                    // It is a billed lookup on a write that happens once per
+                    // completed project — rarer than anything else in this file
+                    // that reads — and it is the cheapest correct proof
+                    // available, because neither the customer's phone nor the
+                    // hire is anywhere in this document or its path.
                     || (signedIn()
                         && sizeOk()
                         && request.resource.data.diff(resource.data)
@@ -671,7 +787,8 @@ service cloud.firestore {
                                 && request.resource.data.jobsDone
                                      .hasAll(resource.data.jobsDone)
                                 && request.resource.data.jobsDone.size()
-                                     == resource.data.jobsDone.size() + 1)));
+                                     == resource.data.jobsDone.size() + 1))
+                        && hasHired(phone));
 
       // Account deletion is a real feature and Guideline 5.1.1(v) requires it,
       // so it stays allowed to the account's owner.
@@ -876,7 +993,22 @@ service cloud.firestore {
         // separate field on purpose: they say the opposite of what `images`
         // says — the target rather than the site — and merging them would give
         // a contractor a gallery they cannot read.
+        //
+        // **A new project is born `pending` and off the board.** Projects are
+        // free-text descriptions of work, with photos, a budget and a phone
+        // number behind them, published to every contractor in the Kingdom —
+        // the same exposure a property listing has, which has been reviewed
+        // before publication since it existed. This is that rule, applied to
+        // the other half of the marketplace.
+        //
+        // `isOpen` is the field the board's `where` actually reads (see
+        // `paginateAskedServices`), so pinning it false here is what keeps a
+        // pending project off every feed. `status` is the label; the two are
+        // written together, always, and disagreeing is how a project would be
+        // approved on one screen and invisible on another.
         allow create: if isOwner(phone) && sizeOk()
+                      && request.resource.data.status == 'pending'
+                      && request.resource.data.isOpen == false
                       && isString('serviceDetails', 4000)
                       && isString('customerName', 120)
                       && locationOk()
@@ -932,7 +1064,23 @@ service cloud.firestore {
         // photos, the lifecycle flags, and now the brief. The full battery runs
         // here and nowhere else, so its cost is paid by the one write a day
         // that is an edit rather than by every offer and every page view.
+        // The owner's edit: the text, the trades, the budget, the photos, the
+        // lifecycle flags, and the brief. The full battery runs here and
+        // nowhere else, so its cost is paid by the one write a day that is an
+        // edit rather than by every offer and every page view.
+        //
+        // ONE clause, not two, and that is a cost decision rather than a
+        // stylistic one. Firestore evaluates at most 1,000 expressions per
+        // request and a rule that exceeds it ERRORS — which still refuses the
+        // write, and which a denial test still passes, so the ceiling is
+        // silent until it is a bug. This battery is already the most expensive
+        // thing in the file (see the note on the counter clause above);
+        // spelling the pending case out as a second `allow update` doubled it
+        // and put the *denial* paths over the limit in the emulator. So the
+        // review condition folds into [ownerReviewOk] instead, which is a
+        // handful of expressions rather than a second copy of everything.
         allow update: if isOwner(phone) && sizeOk()
+                      && ownerReviewOk()
                       && isString('serviceDetails', 4000)
                       && isString('customerName', 120)
                       // Checked on create since it was written, but not here,
@@ -949,6 +1097,23 @@ service cloud.firestore {
                       && briefOk()
                       && counterMovesForward('applicationsCount')
                       && counterMovesForward('views');
+
+        // The admin's decision, and nothing else.
+        //
+        // Four fields, and `hasOnly` is what makes it a decision rather than an
+        // edit: a moderator approving a project must not be able to rewrite
+        // what they are approving in the same write.
+        allow update: if isModerator()
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys()
+                           .hasOnly(['status', 'isOpen', 'reviewNote',
+                                     'reviewedAt'])
+                      && request.resource.data.status in
+                           ['pending', 'open', 'rejected']
+                      && request.resource.data.get('isOpen', false) ==
+                           (request.resource.data.status == 'open')
+                      && isString('reviewNote', 500)
+                      && isString('reviewedAt', 40);
 
         // The owner, or a moderator acting on a report. See `isModerator` —
         // `asked_services_page.dart` draws the delete control for both, and
@@ -986,7 +1151,26 @@ service cloud.firestore {
           // `visitAt` is an ISO-8601 string and `visitProposedBy` a phone; both
           // optional, because every offer filed before the site visit existed
           // carries neither.
-          allow create: if (isOwner(contractorPhone) || isOwner(phone))
+          //
+          // Create belongs to the contractor ALONE, and the customer is not on
+          // this line on purpose. Letting the request owner create an
+          // application re-opened the exact hole the split above exists to
+          // close, by a longer route: the customer files an application in
+          // their own request naming any contractor in the directory, updates
+          // it to `approved` (which `allow update` does let them do), and
+          // `onApplicationApproved` writes `users/{them}/hires/{victim}` from
+          // the path parameters without ever asking whether that contractor
+          // applied. `hires` is `allow write: if false` precisely so a client
+          // cannot forge one — this was the client forging one through the
+          // trigger, and it bought a permanent, undeletable right to review
+          // any contractor, unlimited times, by inventing project dates.
+          //
+          // Nothing legitimate needs it. Both clients file offers as the
+          // contractor (`applyToAskedService` in Dart, `OfferFormLive` on the
+          // site), and every customer-side write — approve, reject, counter —
+          // is a merging `set` onto an application that already exists, which
+          // is an update here, not a create.
+          allow create: if isOwner(contractorPhone)
                         && sizeOk()
                         && looksLikePhone(contractorPhone)
                         && isString('message', 1000)
@@ -1124,7 +1308,25 @@ service cloud.firestore {
         // truncates on read — both parties render the truncated value whatever
         // was written.
         match /plan/{planId} {
-          allow read: if true;
+          // The two parties, and nobody else. This was `if true`, which made
+          // every staged payment agreement in the database world-readable to
+          // signed-out visitors — stage amounts, the notes each side wrote
+          // against them, and the contractor's name — at a path anyone can
+          // derive from the public requests board, which the update rule below
+          // already worries about in as many words.
+          //
+          // Nothing legitimate loses a read. The site never reaches this rule:
+          // `me/requests/[date]/plan/page.tsx` goes through the Admin SDK,
+          // scoped to the session's own phone. In the app the only readers are
+          // `fetchPlan`'s two callers — the customer whose phone is in the
+          // path, and the contractor the stored document names, which is the
+          // same pair `allow update` already recognises.
+          //
+          // `get()` with a default rather than `resource.data.contractorPhone`
+          // so a plan written before that field existed denies cleanly instead
+          // of raising an evaluation error.
+          allow read: if isOwner(phone)
+                      || isOwner(resource.data.get('contractorPhone', ''));
 
           // The customer drafts it (`savePlan`) naming the contractor; the
           // contractor accepts and moves stages on it. On update the
@@ -1568,7 +1770,21 @@ service cloud.firestore {
           // themselves into every region in the Kingdom.
           && request.resource.data.placeTags is list
           && request.resource.data.placeTags.size() >= 1
-          && request.resource.data.placeTags.size() <= 2
+          // Three now, not two: the حي rides the same array as the city and the
+          // region, so one `array-contains` answers all three rungs of the
+          // location filter and the finest one costs what the coarsest costs.
+          // The district tag is qualified — `d:<city>:<district>` — because
+          // حي الرياض is in الجبيل and an unqualified name would answer every
+          // search for the capital. See `Districts.tag`.
+          && request.resource.data.placeTags.size() <= 3
+          // The third entry may only ever be a district tag. Rules cannot
+          // compute `regionOf`, so the cap is what stops a listing tagging
+          // itself into every region in the Kingdom — raising it to 3 without
+          // this would have bought back exactly the freedom the cap existed to
+          // remove. A `d:` tag is not a place name and no picker can produce a
+          // query for a made-up one, so the worst it can carry is noise.
+          && (request.resource.data.placeTags.size() < 3
+              || request.resource.data.placeTags[2].matches('d:.*'))
           && request.resource.data.city in request.resource.data.placeTags
           && request.resource.data.locationUrl is string
           && request.resource.data.locationUrl.size() <= 500
@@ -2226,7 +2442,21 @@ service cloud.firestore {
           // region in the Kingdom.
           && request.resource.data.placeTags is list
           && request.resource.data.placeTags.size() >= 1
-          && request.resource.data.placeTags.size() <= 2
+          // Three now, not two: the حي rides the same array as the city and the
+          // region, so one `array-contains` answers all three rungs of the
+          // location filter and the finest one costs what the coarsest costs.
+          // The district tag is qualified — `d:<city>:<district>` — because
+          // حي الرياض is in الجبيل and an unqualified name would answer every
+          // search for the capital. See `Districts.tag`.
+          && request.resource.data.placeTags.size() <= 3
+          // The third entry may only ever be a district tag. Rules cannot
+          // compute `regionOf`, so the cap is what stops a listing tagging
+          // itself into every region in the Kingdom — raising it to 3 without
+          // this would have bought back exactly the freedom the cap existed to
+          // remove. A `d:` tag is not a place name and no picker can produce a
+          // query for a made-up one, so the worst it can carry is noise.
+          && (request.resource.data.placeTags.size() < 3
+              || request.resource.data.placeTags[2].matches('d:.*'))
           && request.resource.data.city in request.resource.data.placeTags
           // The pin, when present, must sit inside the Kingdom's bounding box.
           && isNumberInRange('lat', 15, 33)

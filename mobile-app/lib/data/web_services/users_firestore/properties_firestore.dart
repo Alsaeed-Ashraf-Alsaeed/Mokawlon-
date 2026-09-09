@@ -4,6 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../data.dart';
+import '../../places.dart';
 import '../../models/property_model.dart';
 import '../../properties/property_schema.dart';
 
@@ -102,9 +103,14 @@ class PropertiesFirestore {
   /// One page of the public board, newest first.
   ///
   /// [offerGroup] is required by the query design (see the class doc);
-  /// [place] and [propertyTypes] narrow further. [place] may be a city OR a
-  /// region — `array-contains` over `placeTags` answers both, so picking عسير
-  /// reaches a listing filed under أبها. [propertyTypes] carries one type key
+  /// [place], [district] and [propertyTypes] narrow further. [place] may be a
+  /// city OR a region — `array-contains` over `placeTags` answers both, so
+  /// picking عسير reaches a listing filed under أبها. [district] narrows one
+  /// rung further through the SAME array and the same one clause, so the
+  /// finest filter on the board costs exactly what the coarsest one costs and
+  /// needs no index of its own. A district that is not one of [place]'s listed
+  /// ones is ignored rather than searched for: it can only be a stale value
+  /// left over from a filter whose city has since changed. [propertyTypes] carries one type key
   /// or one group's whole key list — never more than 13, inside Firestore's
   /// 30-combination ceiling alongside the place clause, which costs one.
   ///
@@ -125,6 +131,7 @@ class PropertiesFirestore {
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,
     String place = '',
+    String district = '',
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
@@ -140,7 +147,18 @@ class PropertiesFirestore {
     // than a search for a city literally named الكل.
     final String? narrowed = AllCities.placeOrNull(place);
     if (narrowed != null) {
-      query = query.where('placeTags', arrayContains: narrowed);
+      // ONE tag, never two. `arrayContains` takes a single value, and
+      // narrowing is the whole point — a حي filter that also matched its city
+      // would be a city filter with extra steps. The district tag is qualified
+      // by its city (see [Districts.tag]) because حي الرياض is in الجبيل and an
+      // unqualified name would answer every search for the capital.
+      final String districtTag = Districts.tag(narrowed, district);
+      query = query.where(
+        'placeTags',
+        arrayContains: Districts.isDistrictOf(narrowed, district)
+            ? districtTag
+            : narrowed,
+      );
     }
     if (propertyTypes.length == 1) {
       query = query.where('propertyType', isEqualTo: propertyTypes.first);

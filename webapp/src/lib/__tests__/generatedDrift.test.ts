@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CITIES } from "@/lib/generated/geo";
-import { REGIONS } from "@/lib/cities";
+import { CENTRES, DISTRICTS } from "@/lib/generated/places";
+import { PLACES, REGIONS } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
 
 /**
@@ -110,5 +111,84 @@ describe("cities.ts REGIONS", () => {
 
     expect(Object.keys(parsed)).toHaveLength(13);
     expect(REGIONS).toEqual(parsed);
+  });
+});
+
+describe("generated/places.ts", () => {
+  const dart = () => readFileSync(repo("mobile-app/lib/data/places.dart"), "utf8");
+
+  /** A `Map<String, List<String>>` literal, as the Dart declares it. */
+  function dartMapOfLists(source: string, declaration: string) {
+    const start = source.indexOf(declaration);
+    expect(start).toBeGreaterThan(0);
+    const block = source.slice(start, source.indexOf("\n  };", start));
+    const parsed: Record<string, string[]> = {};
+    let current: string | null = null;
+    for (const raw of block.split("\n")) {
+      const line = raw.replace(/\/\/.*$/, "").trim();
+      const open = /^'(.+)': <String>\[$/.exec(line);
+      if (open) {
+        current = open[1];
+        parsed[current] = [];
+        continue;
+      }
+      if (line === "],") {
+        current = null;
+        continue;
+      }
+      const entry = /^'(.+)',$/.exec(line);
+      if (entry && current) parsed[current].push(entry[1]);
+    }
+    return parsed;
+  }
+
+  it("holds exactly Districts.byCity, in order", () => {
+    // Same stakes as the city list one level down: a district the app can
+    // offer and the site cannot is a listing filed under a value the site's
+    // picker can never produce, and so a listing the site's finest filter
+    // cannot return.
+    expect(DISTRICTS).toEqual(
+      dartMapOfLists(dart(), "static const Map<String, List<String>> byCity"),
+    );
+  });
+
+  it("keys every district list on a real city", () => {
+    // A key that is not an `AllCities.cities` entry is unreachable: no cascade
+    // can ever select the city that would open it.
+    for (const city of Object.keys(DISTRICTS)) {
+      expect(PLACES, `district list keyed on unknown city ${city}`).toContain(city);
+    }
+  });
+
+  it("keys every centre on a real place", () => {
+    for (const place of Object.keys(CENTRES)) {
+      expect(PLACES, `centre keyed on unknown place ${place}`).toContain(place);
+    }
+  });
+
+  it("holds exactly PlaceCentres.byPlace", () => {
+    const source = dart();
+    const start = source.indexOf("static const Map<String, PlaceCentre> byPlace");
+    expect(start).toBeGreaterThan(0);
+    const block = source.slice(start, source.indexOf("\n  };", start));
+    const parsed: Record<string, [number, number, number]> = {};
+    for (const raw of block.split("\n")) {
+      const line = raw.replace(/\/\/.*$/, "").trim();
+      const m = /^'(.+)': PlaceCentre\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\),$/.exec(line);
+      if (m) parsed[m[1]] = [Number(m[2]), Number(m[3]), Number(m[4])];
+    }
+    expect(Object.keys(parsed).length).toBeGreaterThan(100);
+    expect(CENTRES).toEqual(parsed);
+  });
+
+  it("puts every centre inside the Kingdom's box", () => {
+    // The same box `firestore.rules` refuses a pin outside of. A centre outside
+    // it would fly the composer's camera somewhere no listing can be filed.
+    for (const [place, [lat, lng]] of Object.entries(CENTRES)) {
+      expect(lat, place).toBeGreaterThanOrEqual(15);
+      expect(lat, place).toBeLessThanOrEqual(33);
+      expect(lng, place).toBeGreaterThanOrEqual(34);
+      expect(lng, place).toBeLessThanOrEqual(56);
+    }
   });
 });

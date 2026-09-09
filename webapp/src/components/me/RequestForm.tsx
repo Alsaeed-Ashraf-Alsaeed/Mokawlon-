@@ -20,8 +20,11 @@ import {
 } from "@/lib/prefs";
 import { collection as fbCollection, getDocs, limit as fbLimit, orderBy, query } from "firebase/firestore";
 import { TRADES } from "@/lib/generated/services";
+import { requestEdited } from "@/lib/notifications/events";
+import { notifyMany } from "@/lib/notifications/send";
 import {
   askedServiceFromJson,
+  awaitingReview,
   isOpen as requestIsOpen,
   MAX_REQUEST_IMAGES,
   riyadhStamp,
@@ -319,8 +322,22 @@ export function RequestForm({
           location: city,
           // Written together so they cannot disagree, exactly as the Dart's
           // `toJson` writes them.
-          isOpen: existing ? existing.status === "open" : true,
-          status: existing?.status ?? "open",
+          //
+          // A NEW project is born `pending` and off every board until an admin
+          // passes it — `firestore.rules` refuses any other status on create.
+          // An edit to a project the queue has not passed puts it back in the
+          // queue, with the old rejection reason cleared: the admin approved,
+          // or refused, a particular description, and this is a different one.
+          // A project already ON the board stays on it, because by then it has
+          // offers against it and a contractor mid-negotiation, and taking it
+          // down to re-read a changed sentence costs more than it protects.
+          isOpen: existing ? existing.status === "open" : false,
+          status: existing
+            ? (awaitingReview(existing.status) ? "pending" : existing.status)
+            : "pending",
+          ...(existing && !awaitingReview(existing.status)
+            ? {}
+            : { reviewNote: "" }),
           completedAt: existing?.completedAt ?? "",
           applicationsCount: existing?.applicationsCount ?? 0,
           views: existing?.views ?? 0,
@@ -340,6 +357,17 @@ export function RequestForm({
         // rewind them. It also leaves any field a newer build wrote in place.
         { merge: true },
       );
+      // Everyone who already priced an offer against the old text.
+      //
+      // Only on an EDIT — a new request is fanned out to matching contractors
+      // by `onAskedServiceCreated`, server-side, and announcing it twice would
+      // be two notifications for one project. And only when the request has
+      // applicants: `applicationsCount` is already on the loaded copy, so the
+      // common case (an edit nobody has bid on yet) costs no query at all.
+      if (existing && existing.applicationsCount > 0) {
+        void announceEdit(stamp);
+      }
+
       clearRequestDraft(phone);
       router.push("/me/requests");
       router.refresh();
@@ -354,6 +382,32 @@ export function RequestForm({
       // In a `finally`: a throw that leaves `busy` true is a form nobody can
       // submit and nobody can explain.
       setBusy(false);
+    }
+  }
+
+  /// Tells the applicants the brief they bid on has moved.
+  ///
+  /// One bounded query plus one write each, which is what `_notifyApplicants`
+  /// in `user_cubit.dart` spends and for the same reason: an edited request is
+  /// a material change to something they already committed to, not a cosmetic
+  /// one. Reserved for exactly that — never attached to a view or a counter.
+  ///
+  /// Never throws: the edit is saved either way.
+  async function announceEdit(stamp: string) {
+    try {
+      const applicants = await getDocs(
+        query(
+          fbCollection(db, "users", phone, "askedServices", stamp, "applications"),
+          fbLimit(50),
+        ),
+      );
+      await notifyMany(
+        applicants.docs.map((d) => d.id),
+        requestEdited({ customerName, customerPhone: phone, serviceDate: stamp }),
+      );
+    } catch {
+      // A notification that could not be sent is not a reason to report a
+      // saved edit as failed.
     }
   }
 

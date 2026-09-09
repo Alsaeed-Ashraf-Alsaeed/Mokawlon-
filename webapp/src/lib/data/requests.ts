@@ -34,6 +34,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { cachedListing } from "@/lib/data/cached";
 import {
   askedServiceFromJson,
+  awaitingReview,
   isOpen as requestIsOpen,
   type AskedServiceModel,
   type AskedServiceStatus,
@@ -110,6 +111,15 @@ const matchesService = (r: AskedServiceModel, service: string): boolean =>
 
 function matches(r: AskedServiceModel, opts: RequestsOptions): boolean {
   const status = opts.status === undefined ? "open" : opts.status;
+  // Nothing unreviewed reaches a public listing, whatever else was asked for.
+  //
+  // `open` is safe without this — a pending project is written `isOpen: false`,
+  // so the indexed filter never returns one — but `any` is not, and `any` is
+  // what the owner-facing counts and the «كل الطلبات» view pass. It surfaced
+  // under مغلق, described as something it is not. The owner's own list reads
+  // through `myRequests`, which is a different query and deliberately shows
+  // both.
+  if (awaitingReview(r.status)) return false;
   // `open` is served by the query now (see `openIsIndexed`), so re-testing it
   // here is free but redundant; every OTHER status is still a post-filter,
   // because `isOpen` is a boolean and cannot distinguish inProgress from
@@ -330,3 +340,47 @@ export async function allOpenRequestDates(max = 2000): Promise<string[]> {
  * contractor who arrives after a job closes has wasted the trip. See `./cached`.
  */
 export const listRequestsCached = cachedListing("listRequests", listRequests, 900);
+
+/* ---------------------------------------------------------------------------
+ * The review queue
+ * ------------------------------------------------------------------------- */
+
+/** How many rows one queue page shows. Matches the property queue's ceiling —
+ *  a queue longer than this has a staffing problem, not a paging one. */
+export const REVIEW_QUEUE_LIMIT = 50;
+
+/** One project, as the queue needs it: the model plus who owns it. */
+export interface ReviewRow extends AskedServiceModel {
+  /** The parent document's id. Authoritative — the payload's own
+   *  `customerPhone` predates the rule that checks it, and the decision write
+   *  has to address the right subcollection. */
+  ownerPhone: string;
+}
+
+/**
+ * Projects in one review state, newest first.
+ *
+ * Served by the `status ASC, date DESC` collection-group index — the same shape
+ * as the board's own `isOpen ASC, date DESC`, and the same cost: one equality
+ * and the ordering, with no post-filter. A queue that reads past what it is not
+ * showing is a queue that bills for other people's projects.
+ *
+ * Read with the Admin SDK, which bypasses `firestore.rules` — so the caller
+ * must have proved they are a moderator first. Every /admin page does that
+ * twice: once as a redirect for the reader, once as this check for the data.
+ */
+export async function projectsForReview(
+  status: Extract<AskedServiceStatus, "pending" | "rejected">,
+): Promise<ReviewRow[]> {
+  if (!configured()) return [];
+  const snap = await adminDb()
+    .collectionGroup("askedServices")
+    .where("status", "==", status)
+    .orderBy("date", "desc")
+    .limit(REVIEW_QUEUE_LIMIT)
+    .get();
+  return snap.docs.map((d) => ({
+    ...askedServiceFromJson(d.data() as Record<string, unknown>, { id: d.id }),
+    ownerPhone: d.ref.parent.parent?.id ?? "",
+  }));
+}
