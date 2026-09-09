@@ -19,7 +19,7 @@ import '../../logic/listings_cubit/listings_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/city_picker.dart';
+import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
@@ -37,6 +37,12 @@ class _Limits {
   static const int titleMin = 5;
   static const int description = 2000;
   static const int contact = 20;
+
+  /// Kept although nothing types into the حي any more: it is the ceiling
+  /// `firestore.rules` still enforces on the stored field, and the number the
+  /// site's `LISTING_LIMITS.district` mirrors. Deleting it here would leave the
+  /// rule as the only place the number is written down.
+  // ignore: unused_field
   static const int district = 60;
   static const int brand = 40;
   static const int model = 40;
@@ -494,7 +500,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       region: AllCities.regionOf(_city),
       city: _city,
       district: _district.text.trim(),
-      placeTags: listingPlaceTags(_city),
+      placeTags: listingPlaceTags(_city, _district.text.trim()),
       locationUrl: existing?.locationUrl ?? '',
       // Derived from «نطاق التوصيل», never asked separately — see the note on
       // `deliveryAvailable` in `webapp/src/components/me/ListingForm.tsx`,
@@ -1085,60 +1091,23 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   Widget _stepLocationAndContact() {
     return _stepBody(<Widget>[
-      _label('المدينة', 'أين يمكن استلام المعروض'),
-      SizedBox(height: 8.h),
-      InkWell(
-        borderRadius: BorderRadius.circular(14.r),
-        onTap: _busy
-            ? null
-            : () async {
-                final String? picked =
-                    await showCityPicker(context, selected: _city);
-                // The picker offers 'الكل' only as a filter value; a listing
-                // cannot be located in it.
-                if (picked != null && AllCities.isPlace(picked)) {
-                  setState(() => _city = picked);
-                }
-              },
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-          decoration: BoxDecoration(
-            color: AppTheme.card,
-            borderRadius: BorderRadius.circular(14.r),
-            border: Border.all(color: AppTheme.border),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(Icons.place_outlined, size: 18.r, color: AppTheme.accent),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: Text(
-                  _city.isEmpty ? 'اختر المدينة' : _city,
-                  style: TextStyle(
-                    fontSize: 13.r,
-                    color: _city.isEmpty
-                        ? AppTheme.textFaint
-                        : AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-              Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 20.r, color: AppTheme.textFaint),
-            ],
-          ),
-        ),
-      ),
-      SizedBox(height: 14.h),
-      _label('الحي أو الموقع', 'اختياري'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: _Limits.district,
-        controller: _district,
+      // المنطقة ← المدينة ← الحي, all picked. The حي was a free-text box, and a
+      // listing filed under «المستودعات — طريق الخرج» is invisible to every
+      // filter — the same defect the city field was fixed for, one level down.
+      PlaceField(
+        value: PlaceSelection(city: _city, district: _district.text.trim()),
         enabled: !_busy,
-        hint: 'مثال: المستودعات — طريق الخرج',
-        onTap: () => adjustCursor(_district, setState),
+        label: 'الموقع',
+        hint: 'اختر المنطقة ثم المدينة ثم الحي',
+        onChanged: (PlaceSelection picked) {
+          // The picker never offers 'الكل' as a place, but the guard stays:
+          // this is the value the marketplace filters compare by equality.
+          if (!AllCities.isPlace(picked.city)) return;
+          setState(() {
+            _city = picked.city;
+            _district.text = picked.district;
+          });
+        },
       ),
       SizedBox(height: 18.h),
       _label('رقم التواصل', 'الرقم الذي يصلك عليه المشترون'),

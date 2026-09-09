@@ -21,7 +21,7 @@ import "server-only";
  */
 import { adminDb } from "@/lib/firebase/admin";
 import { asNum, asString } from "@/lib/models/parse";
-import { ALL_CITIES_SENTINEL, canonicalCity } from "@/lib/cities";
+import { ALL_CITIES_SENTINEL, canonicalCity, placeFilterTag } from "@/lib/cities";
 import { typesInGroup } from "@/lib/generated/listingSchema";
 import {
   type Listing,
@@ -44,6 +44,12 @@ export interface ListingsOptions {
   offerGroup?: ListingOfferGroup;
   /** A city, a region, or a catalogue GROUP key — see `categoryKeys`. */
   place?: string;
+  /** A district of `place`, narrowing it one more rung. Written into the same
+   *  `placeTags` array as a `d:city:district` tag, so it costs the same one
+   *  `array-contains` the city costs and needs no new index. Ignored when it is
+   *  not a listed district of `place` — a hand-edited URL must not produce a
+   *  filter the picker could never have set. */
+  district?: string;
   category?: string;
   condition?: ListingCondition;
   brand?: string;
@@ -92,6 +98,7 @@ export async function listListings(
   const {
     offerGroup = "sale",
     place,
+    district,
     category,
     condition,
     brand,
@@ -117,7 +124,10 @@ export async function listListings(
 
   const narrowed = canonicalCity(place);
   if (narrowed && narrowed !== ALL_CITIES_SENTINEL) {
-    q = q.where("placeTags", "array-contains", narrowed);
+    // One tag, never two: `array-contains` takes a single value, and narrowing
+    // is the whole point — a district filter that also matched its city would
+    // be a city filter with extra steps.
+    q = q.where("placeTags", "array-contains", placeFilterTag(narrowed, district));
   }
 
   const keys = categoryKeys(category);

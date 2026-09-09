@@ -15,7 +15,7 @@ import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/city_picker.dart';
+import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/home/remote_image.dart';
@@ -333,11 +333,14 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                     setState(() => _trades = next),
               ),
               SizedBox(height: 18.h),
-              CityField(
-                value: _location,
+              // المنطقة ← المدينة. An ad stores a city and no حي.
+              PlaceField(
+                value: PlaceSelection(city: _location),
                 enabled: !_busy,
                 label: 'المدينة',
-                onChanged: (String city) => setState(() => _location = city),
+                districts: false,
+                onChanged: (PlaceSelection picked) =>
+                    setState(() => _location = picked.city),
               ),
               SizedBox(height: 18.h),
               _label('السعر أو الميزانية', 'اختياري'),

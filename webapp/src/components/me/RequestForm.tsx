@@ -10,7 +10,8 @@ import { collection, doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { ImagePicker } from "@/components/ImagePicker";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
-import { PLACES } from "@/lib/cities";
+import { isPlace } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import {
@@ -216,7 +217,7 @@ export function RequestForm({
     const specProblem = validateProjectSpecs(spec, scope, specs);
     if (specProblem) return specProblem;
 
-    if (!city) return "اختر مدينة المشروع";
+    if (!city || !isPlace(city)) return "اختر منطقة ومدينة المشروع من القائمة";
     if (locationUrl.trim() && !isMapsUrl(locationUrl.trim())) {
       return "رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل";
     }
@@ -551,21 +552,17 @@ export function RequestForm({
           <StepHeading n={stepNo()}>{sections[1].title}</StepHeading>
 
           <div className="mt-4">
-            <Field label="مدينة المشروع" required>
-              <select
-                className={input}
-                value={city}
-                disabled={busy}
-                onChange={(e) => setCity(e.target.value)}
-              >
-                <option value="">—</option>
-                {PLACES.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            {/* المنطقة ← المدينة, picked. No third rung: a project stores a
+                city and no حي, and offering one would collect an answer
+                nothing reads. */}
+            <PlaceCascade
+              mode="form"
+              districts={false}
+              disabled={busy}
+              selectClassName={input}
+              value={{ city, district: "" }}
+              onChange={(next) => setCity(next.city)}
+            />
           </div>
 
           <div className="mt-4">

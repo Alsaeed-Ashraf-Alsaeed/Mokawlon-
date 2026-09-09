@@ -10,7 +10,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
-import 'package:real_state/ui/widgets/city_picker.dart';
+import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
@@ -476,21 +476,26 @@ class _WorkersPageState extends State<WorkersPage> {
     );
   }
 
-  /// The searchable sheet, instead of a bare DropdownButton listing every
-  /// region with no way to search.
+  /// المنطقة ← المدينة, drilled down rather than searched flat.
+  ///
+  /// The sheet this replaces offered all 139 places as one list, in which
+  /// الدرعية and الرياض sat as peers a hundred rows apart — you could only find
+  /// your own city if you already knew where the list had put it. No third
+  /// rung: an account stores a city and no حي, so offering one would narrow to
+  /// a field the documents do not carry.
   Future<void> _pickCity() async {
-    final String? picked = await showCityPicker(
+    final PlaceSelection? picked = await showPlacePicker(
       context,
-      selected: _location ?? 'الكل',
-      // Without this the sheet has no 'الكل' row, so the `picked == 'الكل'`
-      // branch below was unreachable and the city filter, once set, could
-      // never be widened again.
+      selected: PlaceSelection(city: _location ?? ''),
+      // Without this the sheet has no widening rows, so a city filter once set
+      // could never be cleared again.
       includeAll: true,
+      districts: false,
     );
     if (picked == null || !mounted) return;
 
     setState(() {
-      _location = AllCities.placeOrNull(picked);
+      _location = AllCities.placeOrNull(picked.city);
       wasPaginatingAccordingToLocation = true;
       _completed = false;
       _hasError = false;

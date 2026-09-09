@@ -14,7 +14,7 @@ import '../../logic/auth_cubit/auth_states.dart';
 import '../../shared.dart';
 import '../../styles/my_style.dart';
 import '../widgets/auth/auth_widgets.dart';
-import '../widgets/city_picker.dart';
+import '../widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/otp_channel_picker.dart';
 
 /// Customer ("طالب خدمة") registration.
@@ -129,14 +129,19 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                   setState(() => _nameError = _validateName(val)),
             ),
             SizedBox(height: 18.h),
-            CityField(
+            // المنطقة ← المدينة. No حي rung: an account stores a city and
+            // nothing finer, and every city filter in the product compares
+            // this value by equality.
+            PlaceField(
+              label: 'المدينة',
               hint: 'اختر مكان الإقامة',
-              value: locationController.text,
+              value: PlaceSelection(city: locationController.text),
               enabled: !wasSignig,
               error: _cityError,
-              onChanged: (city) => setState(() {
-                locationController.text = city;
-                _cityError = _validateCity(city);
+              districts: false,
+              onChanged: (PlaceSelection picked) => setState(() {
+                locationController.text = picked.city;
+                _cityError = _validateCity(picked.city);
               }),
             ),
             SizedBox(height: 18.h),

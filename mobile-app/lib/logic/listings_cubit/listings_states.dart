@@ -44,6 +44,7 @@ class ListingsBoardState extends ListingsStates {
     required this.offerGroup,
     required this.completed,
     this.city = '',
+    this.district = '',
     this.categoryFilter = '',
     this.condition,
     this.since = kAnyTime,
@@ -60,6 +61,10 @@ class ListingsBoardState extends ListingsStates {
   /// widget rather than rendered under the wrong heading.
   final ListingOfferGroup offerGroup;
   final String city;
+
+  /// A حي of [city], or `''` for all of them. Carried for the same reason the
+  /// city is: the chip repaints from the state, not from a local field.
+  final String district;
 
   /// A group key, a leaf key, or empty. The board expands a group to its
   /// leaves before querying, because only the leaf is stored.

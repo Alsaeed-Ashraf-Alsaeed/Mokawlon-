@@ -12,7 +12,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../main.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/city_picker.dart';
+import '../widgets/place_picker.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/home_style.dart';
@@ -402,14 +402,17 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
     return InkWell(
       borderRadius: BorderRadius.circular(14.r),
       onTap: () async {
-        final String? picked = await showCityPicker(
+        // المنطقة ← المدينة. An idea is filed under the contractor's own
+        // city, which is a city and nothing finer.
+        final PlaceSelection? picked = await showPlacePicker(
           context,
-          selected: _city,
+          selected: PlaceSelection(city: _city),
           // Without it the sheet has no entry that clears the filter.
           includeAll: true,
+          districts: false,
         );
         if (picked == null) return;
-        await _applyFilters(city: picked);
+        await _applyFilters(city: picked.city);
       },
       child: Container(
         height: 42.h,

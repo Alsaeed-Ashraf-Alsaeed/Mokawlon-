@@ -13,7 +13,7 @@ import '../../logic/listings_cubit/listings_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/city_picker.dart';
+import '../widgets/place_picker.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/marketplace/listing_card.dart';
 import 'listing_form_page.dart';
@@ -365,17 +365,35 @@ class _MarketplacePageState extends State<MarketplacePage> {
   }
 
   Widget _filterRow(ListingsCubit cubit) {
-    final String cityLabel =
-        cubit.boardCity.isEmpty ? 'كل المدن' : cubit.boardCity;
+    // The حي wins the chip when there is one: it is the rung the reader is
+    // checking, and «الرياض» on a board narrowed to النرجس understates the
+    // filter it represents.
+    final String cityLabel = cubit.boardCity.isEmpty
+        ? 'كل المناطق'
+        : cubit.boardDistrict.isEmpty
+            ? cubit.boardCity
+            : '${cubit.boardDistrict} — ${cubit.boardCity}';
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
       child: Row(
         children: <Widget>[
           Expanded(
             child: _filterChip(Icons.place_outlined, cityLabel, () async {
-              final String? picked =
-                  await showCityPicker(context, selected: cubit.boardCity);
-              if (picked != null) cubit.loadBoard(city: picked);
+              // المنطقة ← المدينة ← الحي. A listing DOES carry a حي and writes
+              // it into `placeTags`, so the third rung is real here — unlike
+              // the contractor directory or the projects board, whose
+              // documents store a city and nothing finer.
+              final PlaceSelection? picked = await showPlacePicker(
+                context,
+                selected: PlaceSelection(
+                  city: cubit.boardCity,
+                  district: cubit.boardDistrict,
+                ),
+                includeAll: true,
+              );
+              if (picked != null) {
+                cubit.loadBoard(city: picked.city, district: picked.district);
+              }
             }),
           ),
           SizedBox(width: 8.w),

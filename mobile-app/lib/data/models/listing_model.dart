@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../../data.dart';
+import '../places.dart';
 import '../marketplace/listing_schema.dart';
 import 'json_parsing.dart';
 
@@ -272,13 +273,23 @@ bool deliveryAvailableFor(ListingDeliveryScope scope) =>
 ///
 /// `firestore.rules` additionally pins `city in placeTags`, so a listing
 /// cannot claim to be somewhere it is not.
-List<String> listingPlaceTags(String city) {
+List<String> listingPlaceTags(String city, [String district = '']) {
   final String place = city.trim();
   if (place.isEmpty) return const <String>[];
   final String region = AllCities.regionOf(place);
-  return region.isEmpty || region == place
-      ? <String>[place]
-      : <String>[place, region];
+  final String neighbourhood = Districts.tag(place, district);
+  return <String>[
+    // The city stays first, as it does for a property: it is the exact-city tag
+    // every lookalike query reads.
+    place,
+    if (region.isNotEmpty && region != place) region,
+    // The حي, qualified by its city — see [Districts.tag] for why an
+    // unqualified name here would make حي الرياض in الجبيل answer a search for
+    // the capital. Absent when the seller picked no district, or picked one the
+    // vocabulary does not list.
+    if (neighbourhood.isNotEmpty && Districts.isDistrictOf(place, district))
+      neighbourhood,
+  ];
 }
 
 class Listing {

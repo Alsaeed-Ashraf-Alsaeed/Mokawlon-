@@ -13,7 +13,7 @@ import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
-import 'package:real_state/ui/widgets/city_picker.dart';
+import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
@@ -637,15 +637,17 @@ class _ProfilePageState extends State<ProfilePage> {
     }
 
     final String current = user.location.trim();
-    final String? picked = await showCityPicker(
+    // المنطقة ← المدينة, and no `includeAll`: 'الكل' clears a filter, it is
+    // not somewhere to live. No حي rung either — an account stores a city.
+    final PlaceSelection? picked = await showPlacePicker(
       context,
-      // No `includeAll`: 'الكل' clears a filter, it is not somewhere to live.
-      selected: current.isEmpty ? null : current,
+      selected: current.isEmpty ? null : PlaceSelection(city: current),
+      districts: false,
     );
-    if (!mounted || picked == null || picked == current) return;
+    if (!mounted || picked == null || picked.city == current) return;
 
     await usersCubit.updateLocationFromCubit(
-      location: picked,
+      location: picked.city,
       phone: widget.phone,
       context: context,
     );

@@ -12,6 +12,7 @@ import { requestOtp, verifyOtp } from "@/lib/auth/otp";
 import { signIn } from "@/lib/auth/session";
 import { composePhone, validateCity, validateName, validatePhone, SAUDI } from "@/lib/phone";
 import { PLACES } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { TRADES } from "@/lib/generated/services";
 import { riyadhStamp } from "@/lib/models/askedService";
@@ -305,21 +306,18 @@ export function SignupForm() {
         </label>
       )}
 
-      <label className="block">
+      {/* المنطقة ← المدينة, replacing one flat select of 139 places. No حي
+          rung: an account stores a city and nothing finer, and every city
+          filter in the product compares this value by equality. */}
+      <div>
         <span className="mb-1.5 block font-medium">المدينة</span>
-        <select
-          value={city}
-          onChange={(e) => setCity(e.target.value)}
-          className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
-        >
-          <option value="">اختر المدينة</option>
-          {PLACES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-      </label>
+        <PlaceCascade
+          mode="form"
+          districts={false}
+          value={{ city: city, district: "" }}
+          onChange={(next) => setCity(next.city)}
+        />
+      </div>
 
       <div>
         <span className="mb-1.5 block font-medium">رقم الجوال</span>

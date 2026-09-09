@@ -18,7 +18,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
-import '../widgets/city_picker.dart';
+import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
@@ -542,15 +542,20 @@ class _RequestFormPageState extends State<RequestFormPage> {
   /// back to something unmatchable.
   Future<String> _resolveCity() async {
     if (AllCities.isPlace(_city)) return _city;
-    final String? picked = await showCityPicker(context);
-    if (picked == null || !mounted) return '';
+    // No حي rung: a project stores a city and nothing finer, so offering one
+    // would collect an answer nothing reads.
+    final PlaceSelection? picked =
+        await showPlacePicker(context, districts: false);
+    if (picked == null || !AllCities.isPlace(picked.city) || !mounted) {
+      return '';
+    }
     await widget.cubit.updateLocationFromCubit(
-      location: picked,
+      location: picked.city,
       phone: widget.user.phone,
       context: context,
     );
-    if (mounted) setState(() => _city = picked);
-    return picked;
+    if (mounted) setState(() => _city = picked.city);
+    return picked.city;
   }
 
   Future<bool?> _confirm({
@@ -1001,10 +1006,19 @@ class _RequestFormPageState extends State<RequestFormPage> {
         onTap: _busy
             ? null
             : () async {
-                final String? picked = await showCityPicker(context);
-                if (picked != null && mounted) {
+                // المنطقة ← المدينة, drilled down rather than searched flat.
+                // The list this replaces held all 139 places as peers, so
+                // الدرعية and الرياض sat a hundred rows apart.
+                final PlaceSelection? picked = await showPlacePicker(
+                  context,
+                  selected: PlaceSelection(city: _city),
+                  districts: false,
+                );
+                if (picked != null &&
+                    AllCities.isPlace(picked.city) &&
+                    mounted) {
                   setState(() {
-                    _city = picked;
+                    _city = picked.city;
                     _error = null;
                   });
                 }

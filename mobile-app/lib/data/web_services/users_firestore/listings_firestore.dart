@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../data.dart';
 import '../../marketplace/listing_schema.dart';
+import '../../places.dart';
 import '../../models/listing_model.dart';
 
 /// One page of listings plus the cursor for the next one.
@@ -65,7 +66,9 @@ class ListingsPage {
 /// instead of forty-five. Then optionally a place and a category.
 ///
 /// The place is matched with `array-contains` over [Listing.placeTags], one
-/// clause that answers both a city and its region. The category is one leaf
+/// clause that answers a region, a city OR a حي — the district rides the same
+/// array as a qualified `d:<city>:<district>` tag, so the finest filter costs
+/// exactly what the coarsest costs and needs no index of its own. The category is one leaf
 /// key, or a whole group's keys via `whereIn` — capped at ten rather than
 /// Firestore's thirty, because an `in` beside an `array-contains` runs one
 /// query per value and a materials group has more leaves than a property group
@@ -116,6 +119,7 @@ class ListingsFirestore {
   Future<ListingsPage> fetchBoard({
     required ListingOfferGroup offerGroup,
     String place = '',
+    String district = '',
     List<String> categories = const <String>[],
     String? postedAfter,
     ListingSort sort = ListingSort.newest,
@@ -132,7 +136,17 @@ class ListingsFirestore {
     // search for a city literally named الكل.
     final String? narrowed = AllCities.placeOrNull(place);
     if (narrowed != null) {
-      query = query.where('placeTags', arrayContains: narrowed);
+      // ONE tag, never two. `arrayContains` takes a single value, and narrowing
+      // is the whole point — a حي filter that also matched its city would be a
+      // city filter with extra steps. The district tag is qualified by its city
+      // (see [Districts.tag]) because حي الرياض is in الجبيل, and an
+      // unqualified name would answer every search for the capital.
+      query = query.where(
+        'placeTags',
+        arrayContains: Districts.isDistrictOf(narrowed, district)
+            ? Districts.tag(narrowed, district)
+            : narrowed,
+      );
     }
 
     if (categories.length == 1) {

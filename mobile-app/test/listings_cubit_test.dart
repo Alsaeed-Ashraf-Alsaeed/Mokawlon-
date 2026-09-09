@@ -428,6 +428,7 @@ class _FakeListings implements ListingsFirestore {
   Future<ListingsPage> fetchBoard({
     required ListingOfferGroup offerGroup,
     String place = '',
+    String district = '',
     List<String> categories = const <String>[],
     String? postedAfter,
     ListingSort sort = ListingSort.newest,

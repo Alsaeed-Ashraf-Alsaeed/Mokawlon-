@@ -82,6 +82,15 @@ Future<PlaceSelection?> showPlacePicker(
   /// المناطق, كل مدن المنطقة, كل الأحياء. Without it a person who picked a
   /// city has no way back to the unfiltered list short of leaving the page.
   bool includeAll = false,
+
+  /// Whether to offer the third rung at all.
+  ///
+  /// Off for anything the database stores a city for and no حي — a
+  /// contractor's account, a project, a goods listing. Offering a district
+  /// there would let somebody narrow a search to a field the documents do not
+  /// carry, which returns nothing and reads as a broken filter rather than as
+  /// an empty one.
+  bool districts = true,
 }) {
   return showModalBottomSheet<PlaceSelection>(
     context: context,
@@ -90,6 +99,7 @@ Future<PlaceSelection?> showPlacePicker(
     builder: (_) => _PlaceSheet(
       selected: selected ?? const PlaceSelection(),
       includeAll: includeAll,
+      districts: districts,
     ),
   );
 }
@@ -97,10 +107,15 @@ Future<PlaceSelection?> showPlacePicker(
 enum _Stage { region, city, district }
 
 class _PlaceSheet extends StatefulWidget {
-  const _PlaceSheet({required this.selected, required this.includeAll});
+  const _PlaceSheet({
+    required this.selected,
+    required this.includeAll,
+    required this.districts,
+  });
 
   final PlaceSelection selected;
   final bool includeAll;
+  final bool districts;
 
   @override
   State<_PlaceSheet> createState() => _PlaceSheetState();
@@ -120,10 +135,15 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   /// Someone reopening the picker to change their حي should not have to walk
   /// the province and the city again to get back to the rung they came for.
   _Stage _openingStage() {
-    if (_city.isNotEmpty && Districts.has(_city)) return _Stage.district;
+    if (widget.districts && _city.isNotEmpty && Districts.has(_city)) {
+      return _Stage.district;
+    }
     if (_region.isNotEmpty) return _Stage.city;
     return _Stage.region;
   }
+
+  /// Whether [city] opens a third rung on THIS sheet.
+  bool _hasDistricts(String city) => widget.districts && Districts.has(city);
 
   @override
   void dispose() {
@@ -177,7 +197,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
         break;
       case _Stage.city:
         setState(() => _city = value);
-        if (Districts.has(value)) {
+        if (_hasDistricts(value)) {
           _goto(_Stage.district);
         } else {
           // No third rung for this city — the city IS the answer.
@@ -292,7 +312,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
                         final bool seat =
                             _stage == _Stage.city && value == _region;
                         final bool opensAnother = _stage == _Stage.region ||
-                            (_stage == _Stage.city && Districts.has(value));
+                            (_stage == _Stage.city && _hasDistricts(value));
                         return _row(
                           seat ? '$value (المدينة)' : value,
                           selected: _isSelected(value),
@@ -491,6 +511,7 @@ class PlaceField extends StatelessWidget {
     this.error,
     this.enabled = true,
     this.includeAll = false,
+    this.districts = true,
   });
 
   final PlaceSelection value;
@@ -500,6 +521,9 @@ class PlaceField extends StatelessWidget {
   final String? error;
   final bool enabled;
   final bool includeAll;
+
+  /// See [showPlacePicker.districts].
+  final bool districts;
 
   @override
   Widget build(BuildContext context) {
@@ -527,6 +551,7 @@ class PlaceField extends StatelessWidget {
                     context,
                     selected: empty ? null : value,
                     includeAll: includeAll,
+                    districts: districts,
                   );
                   if (picked != null) onChanged(picked);
                 }

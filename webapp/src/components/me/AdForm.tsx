@@ -9,6 +9,7 @@ import Image from "next/image";
 import { collection, doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { PLACES } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { validateCity } from "@/lib/phone";
 import { TRADES } from "@/lib/generated/services";
 import {
@@ -265,21 +266,16 @@ export function AdForm({
           />
         </label>
 
-        <label className="mt-4 block">
+        {/* المنطقة ← المدينة. An ad stores a city and no حي. */}
+        <div className="mt-4">
           <span className="mb-1.5 block font-medium">المدينة</span>
-          <select
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
-          >
-            <option value="">اختر المدينة</option>
-            {PLACES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
+          <PlaceCascade
+            mode="form"
+            districts={false}
+            value={{ city: location, district: "" }}
+            onChange={(next) => setLocation(next.city)}
+          />
+        </div>
 
         <label className="mt-4 block">
           <span className="mb-1.5 block font-medium">رقم التواصل</span>

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { PLACES } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { TRADES } from "@/lib/generated/services";
 import { validateCity, validateName } from "@/lib/phone";
 import { completenessOf } from "@/lib/models/completeness";
@@ -155,19 +156,14 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
           />
         </Field>
 
+        {/* المنطقة ← المدينة. No حي rung: an account stores a city. */}
         <Field label="المدينة">
-          <select
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
-          >
-            <option value="">اختر المدينة</option>
-            {PLACES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <PlaceCascade
+            mode="form"
+            districts={false}
+            value={{ city: location, district: "" }}
+            onChange={(next) => setLocation(next.city)}
+          />
         </Field>
 
         {!user.wasCustomer && (

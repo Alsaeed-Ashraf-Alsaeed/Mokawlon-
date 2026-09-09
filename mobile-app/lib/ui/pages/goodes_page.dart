@@ -12,7 +12,7 @@ import 'package:real_state/main.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
-import 'package:real_state/ui/widgets/city_picker.dart';
+import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/good_card.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -696,16 +696,19 @@ class _GoodsPageState extends State<GoodsPage> {
     );
   }
 
+  /// المنطقة ← المدينة. No third rung: a goods listing under
+  /// `users/{phone}/goods` stores a city and no حي.
   Future<void> _pickCity() async {
-    final String? picked = await showCityPicker(
+    final PlaceSelection? picked = await showPlacePicker(
       context,
-      selected: dropDownValue ?? 'الكل',
+      selected: PlaceSelection(city: dropDownValue ?? ''),
       includeAll: true,
+      districts: false,
     );
     if (picked == null || !mounted) return;
 
     setState(() {
-      dropDownValue = AllCities.placeOrNull(picked);
+      dropDownValue = AllCities.placeOrNull(picked.city);
       wasLocationFiltering = true;
       _completed = false;
       _hasError = false;

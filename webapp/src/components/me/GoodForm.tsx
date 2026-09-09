@@ -34,6 +34,7 @@ import { useRouter } from "next/navigation";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { PLACES } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { validateCity } from "@/lib/phone";
 import { ImagePicker } from "@/components/ImagePicker";
 import { riyadhStamp } from "@/lib/models/askedService";
@@ -176,23 +177,16 @@ export function GoodForm({
         </div>
 
         <div>
-          <label className={label} htmlFor="good-city">
-            المدينة
-          </label>
-          <select
-            id="good-city"
-            required
-            value={location ?? ""}
-            onChange={(e) => setLocation(e.target.value)}
-            className={`${field} mt-1.5`}
-          >
-            <option value="">اختر المدينة</option>
-            {PLACES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <span className={label}>المدينة</span>
+          {/* المنطقة ← المدينة. A goods listing under `users/{phone}/goods`
+              stores a city and no حي — unlike a `listings` document, which
+              does. */}
+          <PlaceCascade
+            mode="form"
+            districts={false}
+            value={{ city: (location ?? ""), district: "" }}
+            onChange={(next) => setLocation(next.city)}
+          />
         </div>
 
         <div>

@@ -95,6 +95,12 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   String boardCity = '';
 
+  /// One rung finer: a حي of [boardCity], through the same one
+  /// `array-contains`. Empty means every district of that city. Reset whenever
+  /// [boardCity] changes — a حي from الرياض left standing under a newly chosen
+  /// جازان is a filter describing a place that does not exist.
+  String boardDistrict = '';
+
   /// A `kListingTypes` key, a `ListingGroup.name`, or `''` for everything.
   String boardCategory = '';
 
@@ -229,6 +235,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       listings: board.where(_visible).toList(),
       offerGroup: boardOfferGroup,
       city: boardCity,
+      district: boardDistrict,
       categoryFilter: boardCategory,
       condition: boardCondition,
       since: boardSince,
@@ -263,6 +270,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   Future<void> loadBoard({
     ListingOfferGroup? offerGroup,
     String? city,
+    String? district,
     String? category,
     ListingCondition? condition,
     bool clearCondition = false,
@@ -282,6 +290,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     final bool filterChanged =
         (offerGroup != null && offerGroup != boardOfferGroup) ||
             (city != null && _normalisedCity(city) != boardCity) ||
+            (district != null && district != boardDistrict) ||
             (category != null && category != boardCategory) ||
             (condition != null && condition != boardCondition) ||
             (clearCondition && boardCondition != null) ||
@@ -292,7 +301,14 @@ class ListingsCubit extends Cubit<ListingsStates> {
             (clearPrice && (boardPriceMin != null || boardPriceMax != null));
 
     if (offerGroup != null) boardOfferGroup = offerGroup;
-    if (city != null) boardCity = _normalisedCity(city);
+    if (city != null) {
+      final String next = _normalisedCity(city);
+      // The حي belongs to the city above it: changing one without clearing the
+      // other silently returns nothing.
+      if (next != boardCity) boardDistrict = '';
+      boardCity = next;
+    }
+    if (district != null) boardDistrict = district;
     if (category != null) boardCategory = category;
     if (clearCondition) boardCondition = null;
     if (condition != null) boardCondition = condition;
@@ -336,6 +352,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       final ListingsPage page = await _listings.fetchBoard(
         offerGroup: boardOfferGroup,
         place: boardCity,
+        district: boardDistrict,
         categories: _boardCategoryKeys,
         // The date window rides a composite index that already exists — `date`
         // is the ordering, so a range on it is free. Under a price sort `date`

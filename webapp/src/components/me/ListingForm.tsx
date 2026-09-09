@@ -14,7 +14,8 @@ import { riyadhStamp } from "@/lib/models/askedService";
 import { MODERATOR_PHONES } from "@/lib/auth/moderators";
 import { listingSubmitted } from "@/lib/notifications/events";
 import { notifyMany } from "@/lib/notifications/send";
-import { PLACES, placeTagsFor, regionOf } from "@/lib/cities";
+import { isDistrictOf, isPlace, placeTagsFor, regionOf } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import {
   LISTING_GROUPS,
   LISTING_FAMILY_LABEL,
@@ -173,7 +174,13 @@ export function ListingForm({
       if (mo > q) return "أقل كمية للطلب أكبر من الكمية المتوفرة";
     }
 
-    if (!city) return "اختر المدينة";
+    if (!city || !isPlace(city)) return "اختر المنطقة والمدينة من القائمة";
+    // A حي that is not one of the city's listed ones cannot have come from the
+    // picker — it is a stale value left over from an edit whose city changed,
+    // and stored it would be a `placeTags` entry no filter produces.
+    if (district && !isDistrictOf(city, district)) {
+      return `اختر حياً من أحياء ${city}`;
+    }
     if (title.trim().length < LISTING_LIMITS.titleMin) {
       return `العنوان قصير جداً — ${LISTING_LIMITS.titleMin} أحرف على الأقل`;
     }
@@ -242,7 +249,10 @@ export function ListingForm({
       region: regionOf(city),
       city,
       district: district.trim(),
-      placeTags: placeTagsFor(city),
+      // The حي rides the same array as the city and the region, so one
+      // `array-contains` answers all three rungs of the marketplace's place
+      // filter at the cost of the coarsest one.
+      placeTags: placeTagsFor(city, district),
       locationUrl: "",
       deliveryAvailable,
       deliveryScope,
@@ -542,24 +552,23 @@ export function ListingForm({
         <section>
           <StepHeading n={stepNo()}>الموقع والتواصل</StepHeading>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <Field label="المدينة" required>
-              <select
-                className={input}
-                value={city}
+            {/* المنطقة ← المدينة ← الحي, picked. The حي was a free-text box
+                here too, and a listing filed under «حي النرجس» is invisible to
+                a filter for «النرجس» — the same defect the city field was
+                fixed for, one level down. Spans both columns because it is
+                three controls, not one. */}
+            <div className="sm:col-span-2">
+              <PlaceCascade
+                mode="form"
                 disabled={busy}
-                onChange={(e) => setCity(e.target.value)}
-              >
-                <option value="">—</option>
-                {PLACES.map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="الحي">
-              <input className={input} maxLength={LISTING_LIMITS.district}
-                value={district} disabled={busy}
-                onChange={(e) => setDistrict(e.target.value)} />
-            </Field>
+                selectClassName={input}
+                value={{ city, district }}
+                onChange={(next) => {
+                  setCity(next.city);
+                  setDistrict(next.district);
+                }}
+              />
+            </div>
             <Field label="رقم التواصل" required>
               <input className={input} dir="ltr" type="tel"
                 maxLength={LISTING_LIMITS.contact}

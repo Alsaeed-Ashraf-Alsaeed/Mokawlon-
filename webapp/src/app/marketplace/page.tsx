@@ -13,7 +13,7 @@ import {
   OFFER_GROUP_LABEL,
 } from "@/lib/generated/listingSchema";
 import { ListingCard } from "@/components/ListingCard";
-import { PLACES } from "@/lib/cities";
+import { PlaceFilter } from "@/components/PlaceFilter";
 import { FilterSelect } from "@/components/FilterSelect";
 import { SinceSelect } from "@/components/SinceSelect";
 import { sinceDate } from "@/lib/since";
@@ -48,6 +48,7 @@ export const revalidate = 900;
 type Search = Promise<{
   offer?: string;
   city?: string;
+  district?: string;
   category?: string;
   condition?: string;
   brand?: string;
@@ -144,6 +145,7 @@ export default async function MarketplacePage({
   const { listings, nextCursor } = await listListingsCached({
     offerGroup,
     place: sp.city,
+    district: sp.district,
     category,
     condition,
     brand: sp.brand,
@@ -180,6 +182,7 @@ export default async function MarketplacePage({
     const page = await listListingsCached({
       offerGroup,
       place: sp.city,
+      district: sp.district,
       category,
       condition,
       brand: sp.brand,
@@ -201,7 +204,7 @@ export default async function MarketplacePage({
   }
 
   const filtered = Boolean(
-    sp.city || sp.category || sp.condition || sp.brand || sp.delivery ||
+    sp.city || sp.district || sp.category || sp.condition || sp.brand || sp.delivery ||
     sp.qmin || sp.pmin || sp.pmax || postedAfter || sort !== "newest",
   );
 
@@ -274,12 +277,12 @@ export default async function MarketplacePage({
               label="القسم"
               basePath="/marketplace"
             />
-            <FilterSelect
-              param="city"
-              options={PLACES}
-              allLabel="كل المدن"
-              label="المدينة"
+            {/* المنطقة ← المدينة ← الحي. A listing DOES carry a district and
+                writes it into `placeTags`, so the third rung is real here. */}
+            <PlaceFilter
               basePath="/marketplace"
+              districts
+              className="min-w-0 flex-1"
             />
             <FilterSelect
               param="condition"

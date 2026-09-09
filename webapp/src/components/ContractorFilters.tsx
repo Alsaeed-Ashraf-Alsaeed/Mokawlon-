@@ -5,7 +5,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
-import { PLACES } from "@/lib/cities";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { TRADES } from "@/lib/generated/services";
 import { Spinner } from "@/components/Busy";
 import { beginNav, endNav } from "@/lib/navProgress";
@@ -130,25 +130,27 @@ export function ContractorFilters({
           </select>
         </label>
 
-        <label className="min-w-0">
-          <span className="sr-only">المدينة</span>
-          <select
-            className={box}
-            value={city ?? ""}
+        {/* A div, not a label: `PlaceCascade` renders a labelled control per
+            rung, and a `<label>` wrapping two of them names neither. */}
+        <div className="min-w-0">
+          {/* المنطقة ← المدينة, replacing one flat select of 139 places in
+              which الدرعية and الرياض sat as peers a hundred rows apart. No
+              third rung: an account stores a city and no حي.
+
+              The sentinel «الكل» is not offered by the cascade at all — it is a
+              filter value in the app's own picker and not a place, and 451
+              accounts hold it as their location because a form once offered
+              it. Here «كل المناطق» clears the filter instead, which is what
+              those people meant. */}
+          <PlaceCascade
+            mode="filter"
+            districts={false}
             disabled={pending}
-            onChange={(e) => set({ city: e.target.value || undefined })}
-          >
-            <option value="">كل المدن</option>
-            {/* Index 0 of CITIES is the sentinel "الكل", which is a filter value
-                in the app's own picker and not a place — 451 accounts store it
-                as their location. Offering it here would read as a city. */}
-            {PLACES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
+            selectClassName={box}
+            value={{ city: city ?? "", district: "" }}
+            onChange={(next) => set({ city: next.city || undefined })}
+          />
+        </div>
 
         {ratingOffered && (
           <label className="min-w-0">

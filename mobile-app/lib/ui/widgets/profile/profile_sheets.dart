@@ -17,7 +17,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
-import 'package:real_state/ui/widgets/city_picker.dart';
+import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
@@ -483,15 +483,17 @@ Future<String?> _ensureCity(
   final String current = user.location.trim();
   if (AllCities.isPlace(current)) return current;
 
-  final String? picked = await showCityPicker(context);
-  if (picked == null || !context.mounted) return null;
+  // المنطقة ← المدينة. An account stores a city and nothing finer.
+  final PlaceSelection? picked =
+      await showPlacePicker(context, districts: false);
+  if (picked == null || picked.isEmpty || !context.mounted) return null;
 
   await cubit.updateLocationFromCubit(
-    location: picked,
+    location: picked.city,
     phone: user.phone,
     context: context,
   );
-  return picked;
+  return picked.city;
 }
 
 // ---------------------------------------------------------------- add good

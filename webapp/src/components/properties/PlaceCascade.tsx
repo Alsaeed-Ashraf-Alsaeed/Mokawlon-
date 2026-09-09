@@ -70,6 +70,7 @@ export function PlaceCascade({
   onChange,
   disabled = false,
   mode = "filter",
+  districts = true,
   names,
   className = "",
   selectClassName,
@@ -80,6 +81,15 @@ export function PlaceCascade({
   disabled?: boolean;
   /** `filter` offers "everything" at each rung; `form` asks for a choice. */
   mode?: "filter" | "form";
+  /**
+   * Whether to offer the third rung at all.
+   *
+   * Off for anything the database stores a city for and no حي: a contractor's
+   * account, a project, a goods listing. Offering a district there would let
+   * somebody narrow a search to a field the documents do not carry, which
+   * returns nothing and reads as a broken filter rather than as an empty one.
+   */
+  districts?: boolean;
   /** Field names, for a form that must survive with scripting off. */
   names?: { city: string; district: string };
   className?: string;
@@ -100,7 +110,8 @@ export function PlaceCascade({
   const cityPicked = value.city && (!filtering || !isRegion(value.city));
 
   const cityOptions = region ? citiesOf(region) : [];
-  const districtOptions = cityPicked ? districtsOf(value.city) : [];
+  const districtOptions =
+    districts && cityPicked ? districtsOf(value.city) : [];
 
   function pickRegion(next: string) {
     // Everything below resets. Keeping a district from الرياض under a newly
@@ -124,7 +135,11 @@ export function PlaceCascade({
 
   return (
     <div className={className}>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div
+        className={`grid grid-cols-1 gap-3 ${
+          districts ? "sm:grid-cols-3" : "sm:grid-cols-2"
+        }`}
+      >
         <label className="min-w-0">
           <span className={lab}>المنطقة</span>
           <select
@@ -171,6 +186,7 @@ export function PlaceCascade({
           </select>
         </label>
 
+        {districts && (
         <label className="min-w-0">
           <span className={lab}>الحي</span>
           <select
@@ -197,6 +213,7 @@ export function PlaceCascade({
             ))}
           </select>
         </label>
+        )}
       </div>
 
       {/* Said once, under the row, rather than as three hint lines. The rungs
@@ -207,7 +224,11 @@ export function PlaceCascade({
           {cityPicked
             ? value.district
               ? `البحث في حي ${value.district} — ${value.city}`
-              : `البحث في ${value.city}${hasDistricts(value.city) ? " — اختر حياً لتضييق النتائج" : ""}`
+              : `البحث في ${value.city}${
+                  districts && hasDistricts(value.city)
+                    ? " — اختر حياً لتضييق النتائج"
+                    : ""
+                }`
             : `البحث في منطقة ${region} وكل مدنها`}
         </p>
       )}

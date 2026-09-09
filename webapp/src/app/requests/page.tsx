@@ -7,7 +7,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { listRequestsCached } from "@/lib/data/requests";
 import { RequestCard } from "@/components/RequestCard";
 import { TOP_TRADES, TRADES } from "@/lib/generated/services";
-import { PLACES } from "@/lib/cities";
+import { PlaceFilter } from "@/components/PlaceFilter";
 import { FilterSelect } from "@/components/FilterSelect";
 import { SinceSelect } from "@/components/SinceSelect";
 import { sinceDate } from "@/lib/since";
@@ -145,13 +145,10 @@ export default async function RequestsPage({
                 label="التخصص"
                 basePath="/requests"
               />
-              <FilterSelect
-                param="city"
-                options={PLACES}
-                allLabel="كل المدن"
-                label="المدينة"
-                basePath="/requests"
-              />
+              {/* المنطقة ← المدينة. No third rung: a project stores a city
+                  and no حي, so offering one would narrow to a field the
+                  documents do not carry. */}
+              <PlaceFilter basePath="/requests" className="min-w-0 flex-1" />
               <SinceSelect basePath="/requests" />
             </div>
           </Toolbar>
