@@ -17,7 +17,46 @@ const admin = require('firebase-admin');
 // meant the attempt counter never incremented and `MAX_VERIFY_ATTEMPTS` never
 // bit. This entry point resolves identically in both environments.
 const {FieldValue, AggregateField} = require('firebase-admin/firestore');
+const {setGlobalOptions} = require('firebase-functions/v2');
 const wathq = require('./wathq');
+
+// ------------------------------------------------------------- concurrency
+//
+// A ceiling on every function in this deployment, and it is not a tuning knob.
+//
+// ## What went wrong without it
+//
+// A 2nd-gen function is a Cloud Run service, and Cloud Run reserves
+// `maxInstances × cpu` against a per-project, per-region CPU quota when it
+// creates a revision. Firebase's default `maxInstances` is 100. Twenty-six
+// functions at 100 each is 2,600 instances' worth of reservation — and a
+// deploy briefly doubles it for each service being replaced, because the old
+// revision is still there while the new one starts.
+//
+// That is what "Quota exceeded for total allowable CPU per project per
+// region" meant on the 9 September 2026 deploy: six functions failed to
+// update, kept serving their previous revision, and the deploy reported
+// errors it could do nothing about. Nothing was down — but nothing new landed
+// in those six either, which is the worse half, because a partial deploy is
+// the state where the code and the running system disagree silently.
+//
+// ## Why 10 is the right number and not a compromise
+//
+// Nothing here needs a hundred. The busiest handlers are the OTP endpoints, a
+// sub-second request each, and `onAskedServiceCreated`, which fans one project
+// out to at most 25 contractors in a batch. Ten concurrent instances is a
+// large multiple of anything this product has ever done.
+//
+// It is also the cost constraint at the top of AGENTS.md, applied where it had
+// not been: an unbounded ceiling means a bug or a burst bills for a hundred
+// containers instead of queueing behind ten. `onNotificationCreated` already
+// carried this reasoning and its own `maxInstances: 10` — this is that same
+// judgement, applied to the other twenty-five rather than to the one that
+// happened to get reviewed.
+//
+// Set BEFORE any function is defined, which is what makes it apply to all of
+// them — including the complaints handlers, whose factory runs far below.
+setGlobalOptions({maxInstances: 10});
 const {withCityFilter} = require('./city_aliases');
 
 admin.initializeApp();
