@@ -92,10 +92,30 @@ void main() {
         'bad_code',
         'no_identity',
         'identity_taken',
+        // `nafathStart` throws this when it cannot open a transaction. It was
+        // missing from both vocabularies and fell through to the generic
+        // fallback, which happened to give the right advice by accident.
+        'start_failed',
+        // Not a failure at all — the user pressed «إلغاء».
+        'cancelled',
         'error',
       ]) {
         expect(kNafathMessages, contains(code));
         expect(kNafathMessages[code], isNotEmpty);
+      }
+    });
+
+    test('a cancel is not drawn as a failure, and a refusal is', () {
+      // «إلغاء» is a choice. Reporting it in red is the product announcing a
+      // failure at the moment it did what it was told.
+      expect(isNafathFailure('cancelled'), isFalse);
+      expect(isNafathFailure('ok'), isFalse);
+      expect(isNafathFailure(null), isFalse);
+      expect(isNafathFailure(''), isFalse);
+      for (final String bad in <String>[
+        'identity_taken', 'not_configured', 'state_expired', 'error',
+      ]) {
+        expect(isNafathFailure(bad), isTrue, reason: bad);
       }
     });
 

@@ -2338,6 +2338,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // `match /serverConfig/{document}` above matches DOCUMENTS at that level
+    // and nothing beneath them, so the per-account Nafath start counters at
+    // `serverConfig/nafathStarts/accounts/{uid}` would fall through to the
+    // catch-all at the bottom of this file. That denies too — but a rate limit
+    // whose closure depends on a rule three hundred lines away is one refactor
+    // from being readable, and reading it tells you how often an account has
+    // tried to verify.
+    match /serverConfig/{document}/{sub=**} {
+      allow read, write: if false;
+    }
+
     // ------------------------------------------------ النفاذ الوطني الموحد
     //
     // The two collections the Nafath callback keeps. Both are stated here

@@ -59,8 +59,18 @@ export default async function NewPropertyPage({
 
   // Refused before the form is drawn, and refused again by `firestore.rules`
   // for anyone who skips the page. This check is courtesy; that one is the
-  // enforcement.
-  const blocked = nafathGate.requiredForPublishers && !nafathVerified;
+  // enforcement — so it must not be STRICTER than the enforcement.
+  //
+  // `!editable` is the whole of that. `publisherIdentityOk()` guards
+  // `properties` **create** and nothing else, deliberately: whether advertisers
+  // who already published must be retired or grandfathered is REGA's call, not
+  // ours (`TODO.md` task 75), and create-only means the default is
+  // grandfathered. Blocking here on an edit would answer that question by
+  // accident, in the strictest direction — and `?edit=` is also the RENEW
+  // flow, so it would leave an unverified advertiser unable to renew a licence
+  // that had lapsed while still being told the listing is theirs.
+  const blocked =
+    !editable && nafathGate.requiredForPublishers && !nafathVerified;
 
   return (
     <MeShell

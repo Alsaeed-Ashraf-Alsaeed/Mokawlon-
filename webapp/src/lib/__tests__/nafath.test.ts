@@ -13,6 +13,7 @@ import {
   nafathCookieValue,
   badgeFrom,
   startFailureCode,
+  isNafathFailure,
 } from "@/lib/nafath";
 
 /**
@@ -207,5 +208,41 @@ describe("what a failed nafathStart says", () => {
     expect(startFailureCode(null)).toBe("error");
     expect(startFailureCode(undefined)).toBe("error");
     expect(startFailureCode({})).toBe("error");
+  });
+});
+
+describe("what counts as a failure", () => {
+  it("does not report a cancel as one", () => {
+    // «إلغاء» is a choice. Drawing it in red is the product announcing a
+    // failure at the moment it did what it was told.
+    expect(isNafathFailure("cancelled")).toBe(false);
+    expect(isNafathFailure("ok")).toBe(false);
+    expect(isNafathFailure(null)).toBe(false);
+    expect(isNafathFailure("")).toBe(false);
+  });
+
+  it("reports everything else as one", () => {
+    for (const code of [
+      "identity_taken",
+      "not_configured",
+      "state_expired",
+      "no_identity",
+      "start_failed",
+      "error",
+      "something_unknown",
+    ]) {
+      expect(isNafathFailure(code), code).toBe(true);
+    }
+  });
+
+  it("has Arabic for every code the functions actually throw", () => {
+    // `start_failed` is thrown by `nafathStart` and was missing from both
+    // vocabularies; `cancelled` comes from the consent screen's own cancel
+    // link. Both fell through to the generic fallback, and for `cancelled`
+    // that fallback was wrong rather than merely vague.
+    for (const code of ["start_failed", "cancelled"]) {
+      expect(NAFATH_MESSAGE).toHaveProperty(code);
+      expect(NAFATH_MESSAGE[code].length).toBeGreaterThan(0);
+    }
   });
 });

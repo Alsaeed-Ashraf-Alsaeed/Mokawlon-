@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { getFunctions, httpsCallable, type FunctionsError } from "firebase/functions";
 import { firebaseApp } from "@/lib/firebase/client";
 import {
+  isNafathFailure,
   markNafathCookie,
   nafathCopy,
   nafathMessage,
@@ -93,8 +94,16 @@ export function NafathPanel({
       <p className="font-semibold text-ink">{copy.title}</p>
       <p className="mt-2 text-sm leading-7 text-ink-muted">{copy.body}</p>
 
+      {/* «إلغاء» is a choice, not a fault. Drawing it in red would be the
+          product reporting a failure at the moment it did what it was told. */}
       {outcome && outcome !== "ok" && (
-        <p className="mt-4 rounded-xl bg-danger/10 px-4 py-3 text-sm text-danger">
+        <p
+          className={
+            isNafathFailure(outcome)
+              ? "mt-4 rounded-xl bg-danger/10 px-4 py-3 text-sm text-danger"
+              : "mt-4 rounded-xl bg-ink/5 px-4 py-3 text-sm text-ink-muted"
+          }
+        >
           {nafathMessage(outcome)}
         </p>
       )}

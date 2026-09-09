@@ -4,8 +4,8 @@
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { asBool, asString } from "@/lib/models/parse";
-import { gateFrom, GATE_OFF } from "@/lib/nafath";
+import { asString } from "@/lib/models/parse";
+import { badgeFrom, gateFrom, GATE_OFF } from "@/lib/nafath";
 import { NafathPanel } from "@/components/me/NafathPanel";
 import { MeShell } from "@/components/me/MeShell";
 
@@ -45,7 +45,7 @@ export default async function NafathPage({
       lede="النفاذ الوطني الموحد هو الوسيلة التي تعتمدها الجهات الحكومية للتحقق من الهوية."
     >
       <NafathPanel
-        verified={asBool(v.nafathVerified)}
+        verified={badgeFrom(v.nafathVerified)}
         verifiedAt={asString(v.nafathVerifiedAt)}
         gate={gate}
         outcome={(await searchParams).nafath}

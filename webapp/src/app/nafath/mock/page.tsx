@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { notFound } from "next/navigation";
 import { MockConsent } from "./MockConsent";
 
 /**
@@ -15,8 +16,23 @@ import { MockConsent } from "./MockConsent";
  *
  * It is styled plainly and says what it is, in Arabic and in English, because a
  * convincing imitation of a government identity screen is the wrong thing to
- * have on the open internet — and this route is reachable whether or not the
- * mock provider is enabled.
+ * have on the open internet.
+ *
+ * ## Why it 404s unless `NAFATH_ALLOW_MOCK` is set
+ *
+ * Saying what it is was not enough. This page cannot grant anything — the
+ * callback refuses a state it did not issue — so the risk was never technical.
+ * It is that a page headed «محاكاة النفاذ الوطني» sits on mokawlon.com while
+ * the Authority is reviewing this platform for, among other things, whether it
+ * integrates with النفاذ at all. Nobody reading it in that context is obliged
+ * to read the disclaimer first.
+ *
+ * The gate is deliberately **the same environment variable the server uses**
+ * (`providerFor` in `functions/nafath.js`). One name, one meaning on both
+ * sides: the mock exists only where somebody has explicitly permitted it, and
+ * production permits it nowhere. It is read on the server, so it is a plain
+ * environment variable rather than a `NEXT_PUBLIC_` one — nothing about the
+ * mock should be legible from a shipped bundle.
  */
 export const dynamic = "force-dynamic";
 
@@ -30,6 +46,12 @@ export default async function NafathMockPage({
 }: {
   searchParams: Promise<{ state?: string; nonce?: string }>;
 }) {
+  // Not `!== "1"`: any value is permission, matching `providerFor`'s
+  // `env.NAFATH_ALLOW_MOCK` truthiness check exactly. Two guards that agree on
+  // when the mock exists but disagree on what counts as "yes" is worse than
+  // one.
+  if (!process.env.NAFATH_ALLOW_MOCK) notFound();
+
   const { state = "", nonce = "" } = await searchParams;
   return <MockConsent state={state} nonce={nonce} />;
 }

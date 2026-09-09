@@ -169,10 +169,21 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   /// True when this account would be refused by `publisherIdentityOk()`.
   ///
   /// The rule gates EVERY create, «مطلوب» included, so this must too — a client
-  /// check that is narrower than the rule sends somebody through five steps to
-  /// be refused by the server at the end.
+  /// check narrower than the rule sends somebody through five steps to be
+  /// refused by the server at the end.
+  ///
+  /// And it must not be WIDER either, which is what `!_isEditing` is for.
+  /// `publisherIdentityOk()` guards `properties` **create** and nothing else,
+  /// deliberately: whether advertisers who already published must be retired or
+  /// grandfathered is REGA's call (`TODO.md` task 75), and create-only means
+  /// the default is grandfathered. Blocking an edit would answer that question
+  /// by accident, in the strictest direction — and editing is also how a lapsed
+  /// licence is RENEWED, so it would strand an unverified advertiser with a
+  /// listing they can neither renew nor correct.
   bool get _nafathBlocks =>
-      _nafathGate.requiredForPublishers && !widget.user.nafathVerified;
+      !_isEditing &&
+      _nafathGate.requiredForPublishers &&
+      !widget.user.nafathVerified;
 
   @override
   void initState() {

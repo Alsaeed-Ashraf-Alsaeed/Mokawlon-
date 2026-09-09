@@ -214,6 +214,7 @@ then, guessing would be worse than asking.
 |---|---|
 | `rules-tests/nafath.test.js` (8) | both collections refuse read and write to owner, stranger and elevated moderator; the gate still ships off |
 | `rules-tests/nafath-provider.test.js` (16) | **the mock cannot run without `NAFATH_ALLOW_MOCK`**; single-use, expiring transactions; claim mapping; the identity HMAC; the authorize URL |
+| `rules-tests/nafath-parity.test.js` (3) | that the app and the site say the same Arabic, word for word — both the twelve refusal codes and the two copy states. Reads both source files, because Dart and TypeScript share no module. Mutation-tested: changing one Arabic string in the Dart makes it fail |
 | `rules-tests/nafath-writes.test.js` (6) | the callback's WRITES against a real Firestore: the badge is a boolean on the account, the number reaches only the private subtree, the HMAC index holds neither, one identity cannot take a second account, and re-running it is idempotent. It transcribes the write step rather than importing it — importing would pull 26 triggers and a secrets binding into a rules test — so the last case greps `nafathCallback` for every field asserted, and fails when it drifts |
 | `rules-tests/properties.test.js` (6 of 53) | the gate, both directions |
 | `webapp/src/lib/__tests__/nafath.test.ts` (19) | `gateFrom` off for everything but `true`; the two copy states; the cookie's three states; the strict badge; and that a callable which is **not deployed** reads as «غير متاحة حالياً» rather than «حاول مرة أخرى» |
@@ -238,6 +239,64 @@ honest sentence and the one the screen shows today.
 production would refuse every publisher on the platform, so it is covered by
 `properties.test.js` and by unit tests on both copy functions, and by nothing
 clicked.
+
+## Audited 10 September 2026 — what it found
+
+A full read of the server, the rules and both clients. Eight defects, all
+fixed in the same change except the two marked *go-live*, which are written
+down at `exchangeNafathCode` rather than built against a guessed protocol.
+
+1. **Both clients blocked EDITING, and the rules only block creating.**
+   The worst of them. `publisherIdentityOk()` guards `properties` create and
+   nothing else, because whether existing advertisers are retired or
+   grandfathered is REGA's call (task 75) — create-only means the default is
+   grandfathered. Both composers blocked unconditionally, which would have
+   answered that question by accident and in the strictest direction the day
+   the gate turned on. `?edit=` is also the **renew** flow, so an unverified
+   advertiser would have been left unable to renew a lapsed licence.
+2. **The start counter was one document for the whole platform.** Copied from
+   `chargeTotpAttempt`, whose callers are two moderator numbers and which
+   deletes each entry when it is done. Here every account can start a
+   verification and nothing is ever deleted, so the document grew by a key per
+   account until Firestore's 1 MiB ceiling — around twenty thousand accounts —
+   after which the limit would fail open and stop working *silently*. Until
+   then every start contended on that one document. Now one document per
+   account, under `serverConfig/nafathStarts/accounts/{uid}`, with its own rule.
+3. **A malformed index row granted a badge without binding the identity.**
+   `snap.data().phone` on a row with no `phone` returned `undefined`, which is
+   falsy, so the callback read "not taken", skipped the refusal *and* skipped
+   the write. The badge landed with the identity unbound, leaving the same
+   number free to take another account later.
+4. **`/me/nafath` still parsed the badge with the lenient `asBool`** — the one
+   page whose entire job is to say whether you are verified.
+5. **A deliberate cancel was drawn as an error.** `/nafath/mock`'s «إلغاء»
+   sends `?nafath=cancelled`, which was in neither vocabulary and fell through
+   to «تعذر إكمال التوثيق. حاول مرة أخرى» in red — the product reporting a
+   failure at the moment it did what it was told.
+6. **`start_failed` had no Arabic either.** `nafathStart` throws it when it
+   cannot open a transaction. The fallback happened to give the right advice by
+   accident; now it says so on purpose.
+7. **The mock consent screen was reachable on mokawlon.com.** It could never
+   grant anything, so the risk was never technical: a page headed «محاكاة
+   النفاذ الوطني» on the production domain, while the Authority is reviewing
+   this platform for whether it integrates with النفاذ at all, is not something
+   a disclaimer fixes. It now 404s unless `NAFATH_ALLOW_MOCK` is set — the same
+   environment variable, with the same meaning, that gates the mock on the
+   server.
+8. *(go-live)* **The nonce is issued, stored, and never checked**, and
+   *(go-live)* **`nationalIdClaims` still falls back to `sub` and `id`.** See
+   the block comment at `exchangeNafathCode`.
+
+Two things the audit **confirmed** rather than faulted: the copy is identical
+in both clients word for word — now pinned by `nafath-parity.test.js`, which
+was mutation-tested to prove it actually catches a difference — and no client
+write path to `nafathVerified` exists anywhere in either front end.
+
+One thing worth knowing before the mock walkthrough: **the mock derives the
+national ID from the uid** (`1` + the last nine digits), so two accounts can
+never assert the same identity through it. One-identity-one-account cannot be
+demonstrated by running the mock twice; it is covered directly in
+`nafath-writes.test.js` instead.
 
 ## Outstanding
 

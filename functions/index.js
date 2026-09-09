@@ -4305,7 +4305,29 @@ const NAFATH_TXN = 'nafathTransactions';
 const NAFATH_IDS = 'nafathIdentities';
 
 const NAFATH_MAX_STARTS_PER_DAY = 20;
-const NAFATH_STARTS_DOC = 'serverConfig/nafathStarts';
+
+/// One document per account, NOT one document with a field per account.
+///
+/// `chargeTotpAttempt` uses the second shape and is right to: its callers are
+/// the two moderator numbers, and it DELETES the entry on a successful
+/// elevation, so that document holds at most a couple of keys.
+///
+/// Copying it here would have been wrong in both halves. Every account on the
+/// platform can start a verification, and nothing ever removes an entry — so
+/// the single document grows by one key per account forever, until it meets
+/// Firestore's 1 MiB ceiling (order of twenty thousand accounts) and every
+/// write to it begins to fail. It fails open, which means the rate limit would
+/// stop working SILENTLY, in the logs only, which is the worst way for a limit
+/// to break. And until then, every start on the platform would contend on one
+/// document against Firestore's roughly one-write-per-second per-document
+/// ceiling.
+///
+/// A document per account has neither problem, costs the same one read and one
+/// write, and each is naturally scoped to the account it meters. The
+/// subcollection sits under `serverConfig`, which is `allow read, write: if
+/// false`, and is stated explicitly in the rules rather than left to the
+/// catch-all.
+const NAFATH_STARTS = 'serverConfig/nafathStarts/accounts';
 
 /// Meters how often one account may begin a verification.
 ///
@@ -4317,16 +4339,17 @@ const NAFATH_STARTS_DOC = 'serverConfig/nafathStarts';
 /// verification because Firestore blinked is the worse of the two failures,
 /// since the account then cannot publish at all.
 async function chargeNafathStart(uid, now) {
-  const ref = db.doc(NAFATH_STARTS_DOC);
+  const ref = db.collection(NAFATH_STARTS).doc(uid);
   const day = new Date(now).toISOString().slice(0, 10);
   try {
     return await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      const all = (snap.exists && snap.data()) || {};
-      const mine = all[uid] || {};
+      const mine = (snap.exists && snap.data()) || {};
+      // A new day resets the count rather than accumulating one, so the
+      // document stays two fields wide however long the account lives.
       const count = mine.day === day ? (mine.count || 0) : 0;
       if (count >= NAFATH_MAX_STARTS_PER_DAY) return {allowed: false};
-      tx.set(ref, {[uid]: {day, count: count + 1}}, {merge: true});
+      tx.set(ref, {day, count: count + 1}, {merge: true});
       return {allowed: true};
     });
   } catch (err) {
@@ -4478,9 +4501,14 @@ exports.nafathCallback = onRequest(
     try {
       const bound = await db.runTransaction(async (tx) => {
         const snap = await tx.get(idRef);
-        if (snap.exists && snap.data().phone !== uid) {
-          return snap.data().phone;
-        }
+        // The `|| 'unknown'` matters. A malformed row — one that exists with no
+        // `phone` — used to return `undefined` here, which is falsy, so the
+        // caller read it as "not taken", skipped the refusal AND skipped the
+        // `set` below. The badge was then granted with the identity left
+        // unbound, so the same number could take another account later. An
+        // unreadable row is a reason to stop, not to continue.
+        const held = snap.exists ? snap.data().phone : null;
+        if (snap.exists && held !== uid) return held || 'unknown';
         tx.set(idRef, {
           phone: uid,
           assertedAt: Date.now(),
@@ -4541,6 +4569,33 @@ exports.nafathCallback = onRequest(
 /// دليل الربط التقني. Every endpoint it touches comes from
 /// `serverConfig/nafath`, so correcting it is a console edit rather than a
 /// deploy.
+///
+/// ## TWO THINGS TO FINISH BEFORE THE REAL PROVIDER IS SWITCHED ON
+///
+/// Both are unbuildable today — writing them against a guessed protocol would
+/// produce code that looks finished and has never once run — so they are
+/// written down here instead of half-built.
+///
+///  1. **The nonce is issued and stored but never checked.** `nafathStart`
+///     mints one, puts it in the authorize URL and saves it on the
+///     transaction; `transactionUsable` can compare it and is called WITHOUT
+///     one. That is fine for `mock`, whose "code" IS the nonce, so the check
+///     happens by another name. It is not fine for `oidc`: the nonce exists to
+///     bind the returned `id_token` to this authorization request, and this
+///     function never looks at `id_token` at all — it takes the access token
+///     and calls userinfo. Replay is still closed by the single-use state, so
+///     this is a missing belt rather than missing braces, but `nonce_mismatch`
+///     is in both clients' Arabic today for a case that cannot arise. When the
+///     guide arrives: verify the `id_token` signature against the issuer's
+///     JWKS, check `aud`, `iss`, `exp` and `nonce`, and prefer its claims over
+///     userinfo's.
+///  2. **`nationalIdClaims` still ends with `sub` and `id`.** Those are
+///     fallbacks for a response shape nobody has documented to us, and
+///     `looksLikeNationalId` only checks that a value is ten digits — so a
+///     `sub` that happens to be a ten-digit internal identifier would be
+///     written into the field the product calls رقم الهوية AND used as the key
+///     that decides one-identity-one-account. Once the real claim name is
+///     known, cut the list down to it.
 async function exchangeNafathCode(config, code) {
   if (!code) throw new Error('no code');
 

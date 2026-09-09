@@ -163,6 +163,16 @@ const Map<String, String> kNafathMessages = <String, String>{
       'خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.',
   'too_many_attempts': 'حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.',
 
+  // `nafathStart` could not open a transaction — Firestore blinked. The one
+  // refusal on this list where trying again IS the right advice, so it says so
+  // rather than borrowing the "we have not finished the integration" wording.
+  'start_failed': 'تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.',
+
+  // The user pressed «إلغاء» on the consent screen. NOT an error, and showing
+  // one for a choice somebody made deliberately reads as the product failing
+  // at the moment it obeyed. See [isNafathFailure].
+  'cancelled': 'أُلغي التوثيق. يمكنك المحاولة متى شئت.',
+
   'unknown_state': 'انتهت جلسة التوثيق. ابدأ من جديد.',
   'state_used': 'تم استخدام هذه الجلسة من قبل. ابدأ من جديد.',
   'state_expired': 'انتهت مهلة التوثيق. ابدأ من جديد.',
@@ -179,6 +189,15 @@ const Map<String, String> kNafathMessages = <String, String>{
 
   'error': 'تعذر إكمال التوثيق. حاول مرة أخرى.',
 };
+
+/// Whether an outcome should be drawn as a failure.
+///
+/// `ok` and `cancelled` are the two that must not be: one succeeded and the
+/// other is what the user asked for. Everything else went wrong.
+bool isNafathFailure(String? code) {
+  if (code == null || code.isEmpty) return false;
+  return code != 'ok' && code != 'cancelled';
+}
 
 /// Turns a server code into Arabic. An unknown code is still an error, never a
 /// raw identifier put in front of somebody.
