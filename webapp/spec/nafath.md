@@ -214,6 +214,7 @@ then, guessing would be worse than asking.
 |---|---|
 | `rules-tests/nafath.test.js` (8) | both collections refuse read and write to owner, stranger and elevated moderator; the gate still ships off |
 | `rules-tests/nafath-provider.test.js` (16) | **the mock cannot run without `NAFATH_ALLOW_MOCK`**; single-use, expiring transactions; claim mapping; the identity HMAC; the authorize URL |
+| `rules-tests/nafath-writes.test.js` (6) | the callback's WRITES against a real Firestore: the badge is a boolean on the account, the number reaches only the private subtree, the HMAC index holds neither, one identity cannot take a second account, and re-running it is idempotent. It transcribes the write step rather than importing it — importing would pull 26 triggers and a secrets binding into a rules test — so the last case greps `nafathCallback` for every field asserted, and fails when it drifts |
 | `rules-tests/properties.test.js` (6 of 53) | the gate, both directions |
 | `webapp/src/lib/__tests__/nafath.test.ts` (15) | `gateFrom` off for everything but `true`; the two copy states; the cookie's three states; the strict badge |
 | `mobile-app/test/nafath_gate_test.dart` (17) | the same decisions in Dart, plus that the badge never appears in `toJson` and the national ID never reaches the model |

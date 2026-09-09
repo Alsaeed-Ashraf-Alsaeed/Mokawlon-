@@ -10,6 +10,8 @@ process.env.GCLOUD_PROJECT = 'mokawlon-nafath-e2e';
 
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 const admin = require('firebase-admin');
 const nafath = require('../functions/nafath');
 
@@ -105,4 +107,28 @@ test('a different identity on a different account is fine', async () => {
   assert.strictEqual(problem, null);
   const user = (await db.collection('users').doc(OTHER).get()).data();
   assert.strictEqual(user.nafathVerified, true);
+});
+
+test('and `land` above has not drifted from the callback it transcribes', () => {
+  // The weakness of transcribing rather than importing: this file could go on
+  // passing while `nafathCallback` writes something else entirely. Importing
+  // it would pull the whole functions app — 26 triggers and a secrets binding
+  // — into a rules test, so this is the cheap guard instead: every path and
+  // field asserted above must still appear in the function.
+  const source = fs.readFileSync(
+      path.resolve(__dirname, '../functions/index.js'), 'utf8');
+  const callback = source.slice(source.indexOf('exports.nafathCallback'));
+  assert.ok(callback.length > 0, 'nafathCallback must exist');
+
+  for (const token of [
+    'nafathVerified',
+    'nafathVerifiedAt',
+    'nationalId',
+    'assertedBy',
+    "'private'",
+    'identityKey',
+  ]) {
+    assert.ok(callback.includes(token),
+        `nafathCallback no longer mentions ${token} — this test is stale`);
+  }
 });
