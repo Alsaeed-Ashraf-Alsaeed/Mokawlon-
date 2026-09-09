@@ -357,6 +357,16 @@ export function QuoteRequestForm({
       inspirationImages: [] as string[],
       isUrgent,
       locationUrl: "",
+      // The funnel does not ask the catalogue's questions — it is four screens
+      // on purpose, and lengthening it is the one thing the completion figures
+      // in this file's header rule out. But the fields are written empty rather
+      // than left absent, because Firestore does not index a missing field: a
+      // request published here with no `projectType` key at all would be
+      // invisible to the board facet the moment one ships, and invisible
+      // silently. The customer is offered the full brief straight after this.
+      projectType: "",
+      contractScope: "",
+      specs: {} as Record<string, unknown>,
     });
 
     setStep("done");

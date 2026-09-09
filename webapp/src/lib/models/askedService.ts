@@ -16,6 +16,13 @@
 import { asBool, asList, asNum, asString } from "./parse";
 import { decodeSegment, safeMapsUrl } from "@/lib/safe";
 import { agoLabel } from "./time";
+import {
+  MAX_PROJECT_SPEC_ENTRIES,
+  projectScopeFrom,
+  projectTypeSpec,
+  type ProjectScope,
+  type ProjectTypeSpec,
+} from "@/lib/generated/projectSchema";
 
 /**
  * Where a request stands in its life. Persisted by name, never by index.
@@ -90,6 +97,18 @@ export interface AskedServiceModel {
   /** Already gated to known maps hosts. Empty when the stored value was not
    *  one, so nothing downstream has to remember to check. */
   locationUrl: string;
+  /** A `kProjectTypes` key, or `""` on every request written before the
+   *  catalogue existed. Top-level rather than inside `specs` because both front
+   *  ends must know which questions were asked before they can render the
+   *  answers. */
+  projectType: string;
+  /** A `ProjectScope` name, or `""` when unstated. The second axis: عظم بالمواد
+   *  and مصنعي are the same work under two different contracts. */
+  contractScope: string;
+  /** Answers keyed by `SpecField.key`. Flat, and bounded to
+   *  `MAX_PROJECT_SPEC_ENTRIES` by `firestore.rules`, which can size a map but
+   *  never look inside one. */
+  specs: Record<string, unknown>;
 }
 
 /** `_budget`: negatives read as unstated. They cannot be typed into the form,
@@ -103,6 +122,25 @@ const budget = (v: unknown): number => {
 /** Non-empty strings only, trimmed. Anything else is dropped rather than
  *  stringified — a stray number in `services` would render as a trade chip
  *  reading "3" and would never match a contractor. */
+/** The stored `specs`, as the site will trust it.
+ *
+ *  Anything that is not a plain object reads as no answers at all — every
+ *  document here is writable by any signed-in user, and an array where an
+ *  object belongs would otherwise reach `specs[field.key]` on somebody else's
+ *  screen. Nulls are dropped: a cleared answer is an absent one, and keeping it
+ *  would spend an entry against the rules' ceiling. Mirrors `_specsFrom` in
+ *  `asked_service_model.dart`. */
+const cleanSpecs = (v: unknown): Record<string, unknown> => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, value] of Object.entries(v as Record<string, unknown>)) {
+    if (value === null || value === undefined) continue;
+    if (Object.keys(out).length >= MAX_PROJECT_SPEC_ENTRIES) break;
+    out[k] = value;
+  }
+  return out;
+};
+
 const cleanList = (v: unknown, cap: number): string[] =>
   asList(v)
     .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
@@ -145,6 +183,12 @@ export function askedServiceFromJson(
     // maps host never enters the model. `safeMapsUrl` is the web's stricter
     // twin of `AskedService.mapsUrlOrEmpty` — it also rejects plain http.
     locationUrl: safeMapsUrl(asString(e.locationUrl)),
+    // Kept as stored, unknown keys included: a request written by a newer build
+    // must survive a round trip through an older one rather than losing the
+    // answers this build could not render.
+    projectType: asString(e.projectType).trim(),
+    contractScope: asString(e.contractScope).trim(),
+    specs: cleanSpecs(e.specs),
   };
 }
 
@@ -314,4 +358,24 @@ export function riyadhStamp(now = new Date()): string {
  *  too. */
 export function postedLabel(r: AskedServiceModel, now = new Date()): string | null {
   return agoLabel(requestDate(r), now);
+}
+
+/** This request's catalogue entry, or null when it names a type this build does
+ *  not know — and for the whole back catalogue, which names none. Mirrors
+ *  `AskedService.spec`. */
+export function specOf(r: AskedServiceModel): ProjectTypeSpec | null {
+  return projectTypeSpec(r.projectType);
+}
+
+/** The contract asked for, degrading to the scope whose questions are the
+ *  superset so an unrecognised value never hides answers actually given. */
+export function scopeOf(r: AskedServiceModel): ProjectScope {
+  return projectScopeFrom(r.contractScope);
+}
+
+/** Whether this request was posted through the catalogue at all. False for the
+ *  back catalogue, which is the honest reading: those are a paragraph and a
+ *  city, and a contractor opening one still has to phone. */
+export function hasBrief(r: AskedServiceModel): boolean {
+  return specOf(r) !== null;
 }

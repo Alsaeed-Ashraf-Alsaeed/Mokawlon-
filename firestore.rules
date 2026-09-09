@@ -222,6 +222,46 @@ service cloud.firestore {
               && request.resource.data[field].size() <= maxItems);
     }
 
+    // A bounded map. Optional, and sized rather than inspected, for the same
+    // reason `isBoundedList` is sized rather than typed: rules cannot iterate a
+    // map any more than a list.
+    //
+    // `is map` is not decoration. `size()` answers on a list too, so without it
+    // a fifty-element ARRAY would pass a check meant to bound a map, and reach
+    // `specs[field.key]` on somebody else's screen. The deep validation is
+    // `validateProjectSpecs` in the catalogue and the contractor reading the
+    // request; this is the ceiling that stops an unbounded payload.
+    function isBoundedMap(field, maxEntries) {
+      return !(field in request.resource.data)
+          || (request.resource.data[field] is map
+              && request.resource.data[field].size() <= maxEntries);
+    }
+
+    // The project brief: which of the fifteen catalogue types this request is,
+    // what the contract covers, and the answers to that pair's questions.
+    //
+    // All three are optional and all three are empty on every request written
+    // before the catalogue existed, so this must pass on the whole back
+    // catalogue and on a counter bump that mentions none of them.
+    //
+    // The keys are bounded but their VALUES are not inspected: `specs` holds
+    // whatever `kProjectTypes` asks for, which is numbers, booleans, strings
+    // and lists of strings depending on the question. `validateProjectSpecs` in
+    // `mobile-app/lib/data/projects/project_schema.dart` and its generated
+    // mirror are the deep check, on both clients, and the contractor reading
+    // the request is the last one. That is the same trade the property and
+    // marketplace catalogues make, and the reason the ceiling here is a count.
+    //
+    // 50 is `kMaxProjectSpecEntries`. KEEP THE TWO IN SYNC — the worst case the
+    // catalogue can ask today is 35, and a form that can ask more than the
+    // rules will store is a form whose last answers are refused at submit,
+    // after the customer has typed them.
+    function briefOk() {
+      return isString('projectType', 40)
+          && isString('contractScope', 40)
+          && isBoundedMap('specs', 50);
+    }
+
     // Counters the client bumps with FieldValue.increment. A write may only
     // move them forward, and only by one, so nobody can set a project to a
     // million views or rewind a rival's applicant count.
@@ -716,7 +756,8 @@ service cloud.firestore {
                       && isBoundedList('images', 6)
                       && isBoundedList('inspirationImages', 6)
                       && isNumberInRange('budgetMin', 0, 100000000)
-                      && isNumberInRange('budgetMax', 0, 100000000);
+                      && isNumberInRange('budgetMax', 0, 100000000)
+                      && briefOk();
 
         // Updates cover three legitimate cases: the owner editing the text or
         // the open/closed flag, a contractor's application bumping
@@ -732,26 +773,52 @@ service cloud.firestore {
         //
         // So: the owner may edit the request; anyone signed in may move the two
         // counters and nothing else.
-        allow update: if signedIn() && sizeOk()
+        // Split in two, and the split is the point.
+        //
+        // Firestore evaluates at most 1,000 expressions per request, and a rule
+        // that exceeds it ERRORS rather than denying — which still refuses the
+        // write, and which a denial test still passes. `propertyFieldsOk` hit
+        // exactly that (see the note above it) and the users block is already
+        // close enough to print the message under load. This block carried the
+        // whole field battery AND the counter path in one clause, so every
+        // contractor filing an offer paid for validation of a document they
+        // were not touching, and the brief's three new checks would have been
+        // three more on that path.
+        //
+        // So the counter clause comes first and is the cheap one. It matters
+        // more than it looks: `applyToAskedService` puts the application
+        // document and the `applicationsCount` increment in the SAME atomic
+        // `WriteBatch`, and a batch is all-or-nothing, so if this clause is
+        // wrong it does not merely stop the counter — NO CONTRACTOR CAN FILE AN
+        // OFFER AT ALL. `incrementAskedServiceViews` dies the same way.
+        allow update: if signedIn()
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys()
+                           .hasOnly(['applicationsCount', 'views'])
+                      && counterMovesForward('applicationsCount')
+                      && counterMovesForward('views');
+
+        // The owner editing the request: the text, the trades, the budget, the
+        // photos, the lifecycle flags, and now the brief. The full battery runs
+        // here and nowhere else, so its cost is paid by the one write a day
+        // that is an edit rather than by every offer and every page view.
+        allow update: if isOwner(phone) && sizeOk()
                       && isString('serviceDetails', 4000)
                       && isString('customerName', 120)
-                      && isBool('isUrgent')
                       // Checked on create since it was written, but not here,
                       // so the owner could rewrite the one field the whole
                       // board filters on to any type and any length.
                       && locationOk()
+                      && isBool('isUrgent')
                       && isString('locationUrl', 500)
                       && isBoundedList('services', 5)
                       && isBoundedList('images', 6)
                       && isBoundedList('inspirationImages', 6)
                       && isNumberInRange('budgetMin', 0, 100000000)
                       && isNumberInRange('budgetMax', 0, 100000000)
+                      && briefOk()
                       && counterMovesForward('applicationsCount')
-                      && counterMovesForward('views')
-                      && (isOwner(phone)
-                          || request.resource.data.diff(resource.data)
-                               .affectedKeys()
-                               .hasOnly(['applicationsCount', 'views']));
+                      && counterMovesForward('views');
 
         // The owner, or a moderator acting on a report. See `isModerator` —
         // `asked_services_page.dart` draws the delete control for both, and

@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../arabic_text.dart';
 import 'json_parsing.dart';
+import '../projects/project_schema.dart';
 
 /// Which requests a listing should show, driven by the الكل / المفتوحة /
 /// المغلقة selector on the asked-services page.
@@ -240,6 +241,38 @@ class AskedService {
   /// treated as absent.
   String locationUrl;
 
+  /// Which of the fifteen kinds of project this is — a key from
+  /// `kProjectTypes`, or `''` on every request written before the catalogue
+  /// existed.
+  ///
+  /// Top-level rather than in [specs] because both front ends must know *which
+  /// questions were asked* before they can render the stored answers, and
+  /// reading that out of the map would make the composition rule depend on data
+  /// inside the thing it composes. It is also the equality key a board facet
+  /// would filter on, once a backfill has run — see the standing warning in
+  /// `users_firestore.dart` about `where` on a field that has not had one.
+  String projectType;
+
+  /// What the contract covers — a [ProjectScope] name, or `''` when unstated.
+  ///
+  /// The second axis. عظم بالمواد and مصنعي are the same physical work under
+  /// two different contracts, and until this field nothing on the document
+  /// recorded which was meant, so two offers against one request could be
+  /// priced on different assumptions and still look comparable.
+  String contractScope;
+
+  /// The answers to this project's catalogue questions, keyed by
+  /// [SpecField.key].
+  ///
+  /// Flat, and bounded to [kMaxProjectSpecEntries] by `firestore.rules` — which
+  /// can size a map but can never look inside one, so a nested sub-map would be
+  /// an unbounded payload behind a passing check. Deep validation is
+  /// [validateProjectSpecs]'s job and the contractor's.
+  ///
+  /// Empty on every request written before this shipped, which is honest: those
+  /// requests genuinely answered none of it.
+  Map<String, dynamic> specs;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -259,6 +292,9 @@ class AskedService {
     List<String>? inspirationImages,
     this.isUrgent = false,
     this.locationUrl = '',
+    this.projectType = '',
+    this.contractScope = '',
+    Map<String, dynamic>? specs,
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
         services = services ?? <String>[],
@@ -273,10 +309,31 @@ class AskedService {
         // a request carrying more photos than the UI lays out.
         inspirationImages = <String>[
           ...(inspirationImages ?? const <String>[]).take(kMaxRequestImages),
-        ];
+        ],
+        // Capped here for the same reason the photo lists are: no construction
+        // path — an edit, a test, a document written by anyone at all — may
+        // produce a request whose specs the rules will refuse at submit.
+        specs = _boundedSpecs(specs);
 
   bool get isInProgress => status == AskedServiceStatus.inProgress;
   bool get isCompleted => status == AskedServiceStatus.completed;
+
+  /// This request's catalogue entry, or null when it names a type this build
+  /// does not know — a request written by a newer build, and every request
+  /// written before the catalogue existed.
+  ProjectTypeSpec? get spec => projectTypeSpec(projectType);
+
+  /// The contract this request is asking for, degrading to the scope whose
+  /// questions are the superset so an unrecognised value never hides answers
+  /// that were actually given.
+  ProjectScope get scope => projectScopeFrom(contractScope);
+
+  /// Whether this request was posted through the catalogue at all.
+  ///
+  /// False for the whole back catalogue, which is the honest reading: those
+  /// requests are a paragraph and a city, and a contractor opening one still
+  /// has to phone.
+  bool get hasBrief => spec != null;
 
   /// Whether there is anything to show in the gallery.
   bool get hasImages => images.isNotEmpty;
@@ -402,6 +459,9 @@ class AskedService {
       'inspirationImages': inspirationImages,
       'isUrgent': isUrgent,
       'locationUrl': locationUrl,
+      'projectType': projectType,
+      'contractScope': contractScope,
+      'specs': specs,
     };
   }
 
@@ -457,6 +517,12 @@ class AskedService {
       // Gated on the way in as well as at render, so nothing downstream can
       // forget: a URL that is not a known maps host never enters the model.
       locationUrl: mapsUrlOrEmpty(asString(e['locationUrl'])),
+      // Unknown keys are kept, not dropped: a request written by a newer
+      // build must survive a round trip through an older one rather than
+      // losing the answers that build could not render.
+      projectType: asString(e['projectType']).trim(),
+      contractScope: asString(e['contractScope']).trim(),
+      specs: _specsFrom(e['specs']),
     );
   }
 }
@@ -465,6 +531,35 @@ class AskedService {
 ///
 /// The ceiling matches `kMaxQuotePrice` on the offer side, so a budget and the
 /// quotes compared against it cannot live on different scales.
+/// The stored `specs`, as the app will trust it.
+///
+/// Anything that is not a map reads as no answers at all — this document is
+/// writable by any signed-in user, and a list where a map belongs would
+/// otherwise reach `specs[field.key]` and throw on somebody else's screen.
+/// Null values are dropped rather than kept: a cleared answer is an absent one,
+/// and keeping the null would spend an entry against the rules' ceiling.
+Map<String, dynamic> _specsFrom(dynamic value) {
+  if (value is! Map) return <String, dynamic>{};
+  return _boundedSpecs(<String, dynamic>{
+    for (final MapEntry<dynamic, dynamic> entry in value.entries)
+      if (entry.key is String && entry.value != null)
+        entry.key as String: entry.value,
+  });
+}
+
+/// [specs] truncated to what `firestore.rules` will store.
+Map<String, dynamic> _boundedSpecs(Map<String, dynamic>? specs) {
+  final Map<String, dynamic> given = specs ?? const <String, dynamic>{};
+  if (given.length <= kMaxProjectSpecEntries) {
+    return <String, dynamic>{...given};
+  }
+  return <String, dynamic>{
+    for (final MapEntry<String, dynamic> e
+        in given.entries.take(kMaxProjectSpecEntries))
+      e.key: e.value,
+  };
+}
+
 num _budget(dynamic value) {
   final num parsed = asNum(value);
   if (parsed <= 0) return 0;

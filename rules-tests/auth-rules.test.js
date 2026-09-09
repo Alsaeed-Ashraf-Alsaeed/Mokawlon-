@@ -183,6 +183,106 @@ test('shortlists, block list and ideabooks are readable by their owner alone', a
   }
 });
 
+/** A request as the catalogue publishes one. */
+const brief = (over = {}) => ({
+  customerName: 'سعيد', customerPhone: OWNER, serviceDetails: 'ترميم حمام',
+  date: '2026-09-09', location: 'الرياض', isOpen: true, status: 'open',
+  completedAt: '', applicationsCount: 0, views: 0,
+  services: ['سباك', 'مبلط'], budgetMin: 0, budgetMax: 0,
+  images: [], inspirationImages: [], isUrgent: false, locationUrl: '',
+  projectType: 'bathroom', contractScope: 'supplyAndInstall',
+  specs: {bathroomCount: 2, stripToSlab: true, accessRoad: 'شارع فرعي'},
+  ...over,
+});
+
+const specsOfSize = (n) => {
+  const m = {};
+  for (let i = 0; i < n; i++) m[`k${i}`] = i;
+  return m;
+};
+
+test('THE ALLOW CANARY: a full brief writes, and a 50-entry specs map is stored',
+    async () => {
+  // This test matters more than the denials beside it. Firestore evaluates at
+  // most 1,000 expressions per request and a rule that exceeds the budget
+  // ERRORS rather than denying — which still refuses the write, so a suite of
+  // denials passes just as happily against a rule that refuses everything.
+  // Only an allow case can tell the two apart.
+  const svc = (d) => asOwner().doc(`users/${OWNER}/askedServices/${d}`);
+  await assertSucceeds(svc('2026-09-09').set(brief()));
+  // The ceiling itself: kMaxProjectSpecEntries, exactly.
+  await assertSucceeds(svc('2026-09-10').set(brief({specs: specsOfSize(50)})));
+  // And the whole back catalogue, which names none of it.
+  await assertSucceeds(svc('2026-09-11').set(brief({
+    projectType: '', contractScope: '', specs: {},
+  })));
+  // The owner editing the brief afterwards.
+  await assertSucceeds(svc('2026-09-09').update({
+    specs: {bathroomCount: 3}, projectType: 'renovation',
+  }));
+});
+
+test('THE ONE THAT MATTERS: an offer can still be filed against a request that '
+    + 'carries a brief', async () => {
+  // `applyToAskedService` puts the application document and the
+  // `applicationsCount` increment in ONE atomic WriteBatch. A batch is
+  // all-or-nothing, so if the counter clause stops passing, this does not
+  // merely freeze a number — no contractor can file an offer at all. Splitting
+  // the update rule in two is exactly the change that could break it, so it is
+  // asserted against a request carrying the new fields.
+  const svc = `users/${OWNER}/askedServices/2026-09-09`;
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(svc).set(brief());
+  });
+  const db = asOther();
+  const batch = db.batch();
+  batch.set(db.doc(`${svc}/applications/${OTHER}`), {
+    contractorPhone: OTHER, contractorName: 'مقاول', message: 'عرضي',
+    status: 'pending', price: 12000,
+  });
+  batch.set(db.doc(svc), {applicationsCount: 1}, {merge: true});
+  await assertSucceeds(batch.commit());
+
+  // And a page view on a legacy request that has no brief at all.
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(`users/${OWNER}/askedServices/2020-01-01`)
+        .set({serviceDetails: 'قديم', customerName: 'ن'});
+  });
+  await assertSucceeds(
+      asOther().doc(`users/${OWNER}/askedServices/2020-01-01`).update({views: 1}));
+});
+
+test('a brief is shape-checked: the map is a map, and it is bounded', async () => {
+  const svc = (d) => asOwner().doc(`users/${OWNER}/askedServices/${d}`);
+  // `size()` answers on a list too, so without `is map` a fifty-element ARRAY
+  // would pass a check meant to bound a map — and reach `specs[field.key]` on
+  // somebody else's screen.
+  await assertFails(svc('d1').set(brief({specs: ['a', 'b']})));
+  await assertFails(svc('d2').set(brief({specs: 'nonsense'})));
+  await assertFails(svc('d3').set(brief({specs: specsOfSize(51)})));
+  await assertFails(svc('d4').set(brief({projectType: 42})));
+  await assertFails(svc('d5').set(brief({contractScope: {a: 1}})));
+  await assertFails(svc('d6').set(brief({projectType: 'x'.repeat(41)})));
+});
+
+test('a stranger cannot write a brief onto somebody else\'s request', async () => {
+  // The counter clause is `hasOnly(['applicationsCount','views'])`, so a
+  // non-owner reaching for anything else — including the new fields — falls
+  // through to the owner clause and is refused there.
+  const svc = `users/${OWNER}/askedServices/2026-09-09`;
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(svc).set(brief());
+  });
+  await assertFails(asOther().doc(svc).update({projectType: 'moving'}));
+  await assertFails(asOther().doc(svc).update({specs: {bathroomCount: 99}}));
+  await assertFails(asOther().doc(svc).update({contractScope: 'labourOnly'}));
+  await assertFails(asOther().doc(svc).update({serviceDetails: 'مختطف'}));
+  // Nor may they smuggle one alongside a legitimate counter bump.
+  await assertFails(
+      asOther().doc(svc).update({views: 1, projectType: 'moving'}));
+  await assertFails(anon().doc(svc).update({views: 1}));
+});
+
 test('a counter that does not exist yet cannot be born large', async () => {
   // `counterMovesForward` used to pass unconditionally when the stored
   // document lacked the field — every request written before the counters

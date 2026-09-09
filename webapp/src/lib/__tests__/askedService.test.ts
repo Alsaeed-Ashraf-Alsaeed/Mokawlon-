@@ -3,6 +3,9 @@
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
 import {
+  hasBrief,
+  scopeOf,
+  specOf,
   askedServiceFromJson,
   budgetLabel,
   locationLabel,
@@ -15,6 +18,7 @@ import {
   riyadhStamp,
   type AskedServiceModel,
 } from "@/lib/models/askedService";
+import { MAX_PROJECT_SPEC_ENTRIES } from "@/lib/generated/projectSchema";
 
 const base = (over: Partial<AskedServiceModel> = {}): AskedServiceModel => ({
   ...askedServiceFromJson({}, { id: "2026-01-02 03:04:05.000000", customerPhone: "+966500000000" }),
@@ -220,5 +224,88 @@ describe("parseStamp", () => {
     expect(parseStamp("")).toBeNull();
     expect(parseStamp(null)).toBeNull();
     expect(parseStamp("not a date")).toBeNull();
+  });
+});
+
+/**
+ * The three fields that turn a paragraph into a brief.
+ *
+ * The mirror of `mobile-app/test/asked_service_brief_test.dart`: every request
+ * in production predates all of this, and none of them may render differently,
+ * throw, or lose an answer on a round trip through a build that does not know
+ * the type they name.
+ */
+describe("the project brief", () => {
+  const bare = (extra: Record<string, unknown> = {}) =>
+    askedServiceFromJson(
+      {
+        customerName: "سعيد",
+        serviceDetails: "ترميم حمام",
+        location: "الرياض",
+        ...extra,
+      },
+      { id: "2026-09-09 01:00:00.000000", customerPhone: "+966500000001" },
+    );
+
+  it("a request written before the catalogue reads as a brief-less one", () => {
+    const r = bare();
+    expect(r.projectType).toBe("");
+    expect(r.contractScope).toBe("");
+    expect(r.specs).toEqual({});
+    expect(specOf(r)).toBeNull();
+    expect(hasBrief(r)).toBe(false);
+    // Not a crash and not a guess: the widest question set, so nothing hides.
+    expect(scopeOf(r)).toBe("supplyAndInstall");
+  });
+
+  it("a type this build does not know is kept, not dropped", () => {
+    // A request written by a newer build must survive a round trip through an
+    // older one. Rendering nothing is right; erasing the field is not, because
+    // the next write would send the erasure back to the server.
+    const r = bare({ projectType: "somethingNewer", specs: { unknownKey: "قيمة" } });
+    expect(r.projectType).toBe("somethingNewer");
+    expect(specOf(r)).toBeNull();
+    expect(r.specs.unknownKey).toBe("قيمة");
+  });
+
+  it("specs parsing fails closed", () => {
+    // Every document here is writable by any signed-in user, and an array
+    // reaching `specs[field.key]` breaks somebody else's screen.
+    expect(bare({ specs: ["a", "b"] }).specs).toEqual({});
+    expect(bare({ specs: "nonsense" }).specs).toEqual({});
+    expect(bare({ specs: 42 }).specs).toEqual({});
+    expect(bare({ specs: null }).specs).toEqual({});
+  });
+
+  it("nulls are dropped, so a cleared answer costs no entry", () => {
+    const r = bare({ specs: { propertyKind: "شقة", floors: null } });
+    expect("floors" in r.specs).toBe(false);
+    expect(r.specs.propertyKind).toBe("شقة");
+  });
+
+  it("a map larger than the rules will store is truncated, not refused", () => {
+    const huge: Record<string, unknown> = {};
+    for (let i = 0; i < MAX_PROJECT_SPEC_ENTRIES + 25; i++) huge[`k${i}`] = i;
+    expect(Object.keys(bare({ specs: huge }).specs).length).toBe(
+      MAX_PROJECT_SPEC_ENTRIES,
+    );
+  });
+
+  it("round-trips a brief, and agrees with the Dart on every default", () => {
+    const r = bare({
+      projectType: "bathroom",
+      contractScope: "labourOnly",
+      specs: { bathroomCount: 2, stripToSlab: true },
+    });
+    expect(specOf(r)?.key).toBe("bathroom");
+    expect(scopeOf(r)).toBe("labourOnly");
+    expect(hasBrief(r)).toBe(true);
+    expect(r.specs.bathroomCount).toBe(2);
+  });
+
+  it("a stored scope this build does not know degrades to the superset", () => {
+    const r = bare({ contractScope: "somethingNewer" });
+    expect(r.contractScope).toBe("somethingNewer");
+    expect(scopeOf(r)).toBe("supplyAndInstall");
   });
 });
