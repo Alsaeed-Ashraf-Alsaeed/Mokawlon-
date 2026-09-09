@@ -557,7 +557,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
     );
   }
 
-  /// Family → group → type, three levels, because eighty-nine types in one
+  /// Family → group → type, three levels, because a hundred-odd types in one
   /// flat wrap is not a picker anybody reads.
   Future<void> _pickCategory(ListingsCubit cubit) async {
     final String? picked = await showModalBottomSheet<String>(

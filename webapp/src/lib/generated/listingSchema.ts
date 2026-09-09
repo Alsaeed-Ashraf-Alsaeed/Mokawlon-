@@ -31,7 +31,7 @@ export interface SpecField {
 }
 
 /** materials | equipment | tools | spareParts — decides the question block. */
-export type ListingFamily = "materials" | "equipment" | "tools" | "spareParts";
+export type ListingFamily = "materials" | "equipment" | "tools" | "spareParts" | "other";
 
 export type ListingOfferGroupKey = "sale" | "rent" | "wanted";
 
@@ -68,7 +68,8 @@ export const LISTING_FAMILY_LABEL: Record<string, string> =
   "materials": "مواد بناء",
   "equipment": "معدات",
   "tools": "عدد وأدوات",
-  "spareParts": "قطع غيار"
+  "spareParts": "قطع غيار",
+  "other": "أخرى"
 };
 
 export const OFFER_GROUP_LABEL: Record<string, string> =
@@ -179,6 +180,31 @@ export const LISTING_GROUPS: ListingGroupInfo[] =
     "key": "spareParts",
     "label": "قطع الغيار والملحقات",
     "family": "spareParts"
+  },
+  {
+    "key": "miscMaterials",
+    "label": "مواد أخرى",
+    "family": "materials"
+  },
+  {
+    "key": "miscEquipment",
+    "label": "معدات أخرى",
+    "family": "equipment"
+  },
+  {
+    "key": "miscTools",
+    "label": "عدد وأدوات أخرى",
+    "family": "tools"
+  },
+  {
+    "key": "miscSpareParts",
+    "label": "قطع غيار أخرى",
+    "family": "spareParts"
+  },
+  {
+    "key": "miscGeneral",
+    "label": "غير مصنّف",
+    "family": "other"
   }
 ];
 
@@ -259,7 +285,8 @@ export const LISTING_UNITS: string[] =
   "طبلية",
   "وجبة نقل",
   "ساعة",
-  "يوم"
+  "يوم",
+  "وحدة"
 ];
 
 /** Asked of every listing, whatever it is and however it is offered. */
@@ -294,7 +321,8 @@ export const COMMON_FIELDS: SpecField[] =
       "موزّع / وكيل",
       "تاجر تجزئة",
       "مقاول",
-      "فرد"
+      "فرد",
+      "أخرى"
     ],
     "required": true
   },
@@ -308,7 +336,8 @@ export const COMMON_FIELDS: SpecField[] =
       "دفعة ومتبقي",
       "آجل 30 يوم",
       "آجل 60 يوم",
-      "حسب الاتفاق"
+      "حسب الاتفاق",
+      "أخرى"
     ]
   }
 ];
@@ -360,7 +389,8 @@ export const MACHINE_FIELDS: SpecField[] =
       "بنزين",
       "كهرباء",
       "هجين",
-      "يدوي"
+      "يدوي",
+      "أخرى"
     ]
   },
   {
@@ -386,7 +416,8 @@ export const MACHINE_FIELDS: SpecField[] =
       "صيانة دورية بالوكالة",
       "صيانة دورية بورشة",
       "تحتاج صيانة",
-      "غير معروف"
+      "غير معروف",
+      "أخرى"
     ]
   },
   {
@@ -398,7 +429,8 @@ export const MACHINE_FIELDS: SpecField[] =
       "فاتورة شراء",
       "بيان جمركي",
       "عقد",
-      "لا يوجد"
+      "لا يوجد",
+      "أخرى"
     ]
   }
 ];
@@ -414,7 +446,8 @@ export const SUPPLY_FIELDS: SpecField[] =
       "متوفر الآن",
       "متوفر حسب الطلب",
       "دفعة قادمة",
-      "كمية محدودة"
+      "كمية محدودة",
+      "أخرى"
     ],
     "required": true
   },
@@ -450,7 +483,8 @@ export const SUPPLY_FIELDS: SpecField[] =
     "options": [
       "على المشتري",
       "مشمول في السعر",
-      "مقابل رسوم إضافية"
+      "مقابل رسوم إضافية",
+      "أخرى"
     ]
   },
   {
@@ -482,7 +516,8 @@ export const RENT_FIELDS: SpecField[] =
     "options": [
       "بدون مشغل",
       "مع مشغل",
-      "الخياران متاحان"
+      "الخياران متاحان",
+      "أخرى"
     ],
     "required": true
   },
@@ -497,7 +532,8 @@ export const RENT_FIELDS: SpecField[] =
       "أسبوع",
       "شهر",
       "3 أشهر",
-      "مدة المشروع"
+      "مدة المشروع",
+      "أخرى"
     ],
     "required": true
   },
@@ -521,7 +557,8 @@ export const RENT_FIELDS: SpecField[] =
     "options": [
       "المؤجر",
       "المستأجر",
-      "مشمول في السعر"
+      "مشمول في السعر",
+      "أخرى"
     ]
   },
   {
@@ -530,7 +567,8 @@ export const RENT_FIELDS: SpecField[] =
     "kind": "choice",
     "options": [
       "المؤجر",
-      "المستأجر"
+      "المستأجر",
+      "أخرى"
     ]
   },
   {
@@ -540,7 +578,8 @@ export const RENT_FIELDS: SpecField[] =
     "options": [
       "على المؤجر (مشمول)",
       "على المستأجر",
-      "لا يوجد"
+      "لا يوجد",
+      "أخرى"
     ]
   },
   {
@@ -563,7 +602,8 @@ export const WANTED_FIELDS: SpecField[] =
       "توريد فقط",
       "توريد وتركيب",
       "تأجير",
-      "تأجير مع مشغل"
+      "تأجير مع مشغل",
+      "أخرى"
     ],
     "required": true
   },
@@ -602,7 +642,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أبيض",
           "مخلوط (بوزولاني)",
           "سريع التصلد",
-          "أسمنت آبار"
+          "أسمنت آبار",
+          "أخرى"
         ],
         "required": true
       },
@@ -615,7 +656,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "32.5R",
           "42.5N",
           "42.5R",
-          "52.5N"
+          "52.5N",
+          "أخرى"
         ]
       },
       {
@@ -625,7 +667,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "options": [
           "كيس",
           "سائب (بلك)",
-          "جامبو باج"
+          "جامبو باج",
+          "أخرى"
         ],
         "required": true
       },
@@ -666,14 +709,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "options": [
           "مستودع مغطى",
           "مظلل",
-          "مكشوف"
+          "مكشوف",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "كيس",
       "طبلية",
-      "طن"
+      "طن",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -699,7 +744,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "400 كجم/سم²",
           "450 كجم/سم²",
           "500 كجم/سم²",
-          "600 كجم/سم²"
+          "600 كجم/سم²",
+          "أخرى"
         ],
         "required": true
       },
@@ -722,7 +768,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "معجل شك",
           "ألياف",
           "مقاوم للماء",
-          "بدون"
+          "بدون",
+          "أخرى"
         ]
       },
       {
@@ -750,7 +797,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
       }
     ],
     "units": [
-      "متر مكعب"
+      "متر مكعب",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -799,7 +847,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "options": [
           "مستودع مغطى",
           "مظلل",
-          "مكشوف"
+          "مكشوف",
+          "أخرى"
         ]
       },
       {
@@ -811,7 +860,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "كيس",
       "طبلية",
-      "طن"
+      "طن",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -861,14 +911,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "options": [
           "مستودع مغطى",
           "مظلل",
-          "مكشوف"
+          "مكشوف",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "كيس",
       "طبلية",
-      "طن"
+      "طن",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -897,7 +949,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بيسكورس",
           "صبة مخلوط",
           "ركام مغسول",
-          "طرطشة"
+          "طرطشة",
+          "أخرى"
         ],
         "required": true
       },
@@ -936,7 +989,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مكعب",
       "طن",
-      "وجبة نقل"
+      "وجبة نقل",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -965,7 +1019,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بيسكورس",
           "صبة مخلوط",
           "ركام مغسول",
-          "طرطشة"
+          "طرطشة",
+          "أخرى"
         ],
         "required": true
       },
@@ -1004,7 +1059,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مكعب",
       "طن",
-      "وجبة نقل"
+      "وجبة نقل",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1033,7 +1089,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بيسكورس",
           "صبة مخلوط",
           "ركام مغسول",
-          "طرطشة"
+          "طرطشة",
+          "أخرى"
         ],
         "required": true
       },
@@ -1072,7 +1129,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مكعب",
       "طن",
-      "وجبة نقل"
+      "وجبة نقل",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1098,7 +1156,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بخار (أوتوكليف)",
           "سوبركس",
           "ديكوري",
-          "خرساني خفيف"
+          "خرساني خفيف",
+          "أخرى"
         ],
         "required": true
       },
@@ -1113,7 +1172,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "25 سم",
           "30 سم",
           "40 سم",
-          "مقاس خاص"
+          "مقاس خاص",
+          "أخرى"
         ],
         "required": true
       },
@@ -1156,7 +1216,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مصمت",
           "مفرغ فتحتين",
           "مفرغ 3 فتحات",
-          "هوردي"
+          "هوردي",
+          "أخرى"
         ]
       },
       {
@@ -1168,7 +1229,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طبلية",
-      "متر مربع"
+      "متر مربع",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1220,7 +1282,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مصمت",
           "مفرغ فتحتين",
           "مفرغ 3 فتحات",
-          "هوردي"
+          "هوردي",
+          "أخرى"
         ]
       },
       {
@@ -1232,7 +1295,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طبلية",
-      "متر مربع"
+      "متر مربع",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1284,7 +1348,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مصمت",
           "مفرغ فتحتين",
           "مفرغ 3 فتحات",
-          "هوردي"
+          "هوردي",
+          "أخرى"
         ]
       },
       {
@@ -1296,7 +1361,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طبلية",
-      "متر مربع"
+      "متر مربع",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1349,7 +1415,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مصمت",
           "مفرغ فتحتين",
           "مفرغ 3 فتحات",
-          "هوردي"
+          "هوردي",
+          "أخرى"
         ]
       },
       {
@@ -1369,7 +1436,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1391,7 +1459,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "Grade 60 (ASTM A615)",
           "Grade 75",
           "B500B",
-          "مقاوم للزلازل (Grade 60S)"
+          "مقاوم للزلازل (Grade 60S)",
+          "أخرى"
         ],
         "required": true
       },
@@ -1411,7 +1480,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "25 مم",
           "28 مم",
           "32 مم",
-          "40 مم"
+          "40 مم",
+          "أخرى"
         ],
         "required": true
       },
@@ -1423,7 +1493,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أسياخ 12 م",
           "أسياخ 6 م",
           "لفة (كويل)",
-          "مقصوص ومثني جاهز"
+          "مقصوص ومثني جاهز",
+          "أخرى"
         ],
         "required": true
       },
@@ -1462,7 +1533,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مجلفن",
           "مدهون",
           "مطلي",
-          "ستانلس"
+          "ستانلس",
+          "أخرى"
         ]
       },
       {
@@ -1484,7 +1556,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "طن",
       "قطعة",
-      "كيلوجرام"
+      "كيلوجرام",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1528,7 +1601,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مجلفن",
           "مدهون",
           "مطلي",
-          "ستانلس"
+          "ستانلس",
+          "أخرى"
         ]
       },
       {
@@ -1555,7 +1629,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طبلية",
-      "متر مربع"
+      "متر مربع",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1599,7 +1674,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مجلفن",
           "مدهون",
           "مطلي",
-          "ستانلس"
+          "ستانلس",
+          "أخرى"
         ]
       },
       {
@@ -1621,7 +1697,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "طن",
       "قطعة",
-      "كيلوجرام"
+      "كيلوجرام",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1642,7 +1719,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "options": [
           "بولي يوريثين",
           "بوليسترين",
-          "صوف صخري"
+          "صوف صخري",
+          "أخرى"
         ]
       },
       {
@@ -1667,7 +1745,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1711,7 +1790,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مجلفن",
           "مدهون",
           "مطلي",
-          "ستانلس"
+          "ستانلس",
+          "أخرى"
         ]
       },
       {
@@ -1733,7 +1813,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر طولي",
       "قطعة",
-      "لفة"
+      "لفة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1756,7 +1837,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "طن",
       "قطعة",
-      "كيلوجرام"
+      "كيلوجرام",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1781,7 +1863,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أكريليك",
           "إيبوكسي",
           "بنتونايت",
-          "ووتر ستوب"
+          "ووتر ستوب",
+          "أخرى"
         ],
         "required": true
       },
@@ -1796,7 +1879,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "خزانات مياه",
           "مسابح",
           "جدران استنادية",
-          "مواقف سيارات"
+          "مواقف سيارات",
+          "أخرى"
         ]
       },
       {
@@ -1816,7 +1900,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بولي يوريثين",
           "بيتوميني",
           "إسمنتي",
-          "سيليكوني"
+          "سيليكوني",
+          "أخرى"
         ]
       },
       {
@@ -1871,7 +1956,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
       "لتر",
       "علبة",
       "جالون",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1893,7 +1979,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بولي يوريثين رش",
           "صوف صخري",
           "صوف زجاجي",
-          "ألواح عاكسة"
+          "ألواح عاكسة",
+          "أخرى"
         ],
         "required": true
       },
@@ -1930,7 +2017,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -1980,7 +2068,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "options": [
           "مستودع مغطى",
           "مظلل",
-          "مكشوف"
+          "مكشوف",
+          "أخرى"
         ]
       },
       {
@@ -1992,7 +2081,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "كيس",
       "طبلية",
-      "طن"
+      "طن",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2014,7 +2104,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بورسلان",
           "بورسلان مزجج",
           "جرانيت صناعي",
-          "موزاييك"
+          "موزاييك",
+          "أخرى"
         ],
         "required": true
       },
@@ -2027,7 +2118,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "PEI 2",
           "PEI 3",
           "PEI 4",
-          "PEI 5"
+          "PEI 5",
+          "أخرى"
         ]
       },
       {
@@ -2067,7 +2159,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مشطوف",
           "خشن",
           "مضاد للانزلاق",
-          "مصقول"
+          "مصقول",
+          "أخرى"
         ]
       },
       {
@@ -2089,14 +2182,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "واجهات",
           "مسابح",
           "درج",
-          "مطابخ ودورات مياه"
+          "مطابخ ودورات مياه",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2146,7 +2241,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مشطوف",
           "خشن",
           "مضاد للانزلاق",
-          "مصقول"
+          "مصقول",
+          "أخرى"
         ]
       },
       {
@@ -2168,14 +2264,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "واجهات",
           "مسابح",
           "درج",
-          "مطابخ ودورات مياه"
+          "مطابخ ودورات مياه",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2226,7 +2324,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مشطوف",
           "خشن",
           "مضاد للانزلاق",
-          "مصقول"
+          "مصقول",
+          "أخرى"
         ]
       },
       {
@@ -2248,14 +2347,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "واجهات",
           "مسابح",
           "درج",
-          "مطابخ ودورات مياه"
+          "مطابخ ودورات مياه",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2280,7 +2381,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بلايوود",
           "MDF",
           "HDF",
-          "كونتر"
+          "كونتر",
+          "أخرى"
         ],
         "required": true
       },
@@ -2301,7 +2403,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طبلية",
-      "متر مربع"
+      "متر مربع",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2342,14 +2445,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "30 دقيقة",
           "60 دقيقة",
           "90 دقيقة",
-          "120 دقيقة"
+          "120 دقيقة",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2374,7 +2479,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بولي يوريثين",
           "بيتوميني",
           "إسمنتي",
-          "سيليكوني"
+          "سيليكوني",
+          "أخرى"
         ]
       },
       {
@@ -2421,7 +2527,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
       "لتر",
       "علبة",
       "جالون",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2448,7 +2555,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2499,7 +2607,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مشطوف",
           "خشن",
           "مضاد للانزلاق",
-          "مصقول"
+          "مصقول",
+          "أخرى"
         ]
       },
       {
@@ -2521,14 +2630,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "واجهات",
           "مسابح",
           "درج",
-          "مطابخ ودورات مياه"
+          "مطابخ ودورات مياه",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2560,7 +2671,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2588,7 +2700,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2620,7 +2733,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "فايبر جلاس",
           "حديد مجلفن",
           "ستانلس",
-          "خرساني"
+          "خرساني",
+          "أخرى"
         ]
       },
       {
@@ -2632,7 +2746,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2655,7 +2770,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بنزين",
           "كهرباء",
           "هجين",
-          "يدوي"
+          "يدوي",
+          "أخرى"
         ]
       },
       {
@@ -2670,7 +2786,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2698,7 +2815,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "نحاس",
           "دكتايل",
           "خرسانة",
-          "فايبر جلاس"
+          "فايبر جلاس",
+          "أخرى"
         ],
         "required": true
       },
@@ -2728,7 +2846,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "PN12.5",
           "PN16",
           "PN20",
-          "PN25"
+          "PN25",
+          "أخرى"
         ]
       },
       {
@@ -2742,7 +2861,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ري",
           "شبكات حريق",
           "تمديدات كهرباء",
-          "غاز"
+          "غاز",
+          "أخرى"
         ]
       },
       {
@@ -2759,7 +2879,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر طولي",
       "قطعة",
-      "لفة"
+      "لفة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2789,7 +2910,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2818,7 +2940,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
         "kind": "choice",
         "options": [
           "نحاس",
-          "ألمنيوم"
+          "ألمنيوم",
+          "أخرى"
         ]
       },
       {
@@ -2836,7 +2959,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "220 فولت",
           "380 فولت",
           "11 ك.ف",
-          "33 ك.ف"
+          "33 ك.ف",
+          "أخرى"
         ]
       },
       {
@@ -2853,7 +2977,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر طولي",
       "قطعة",
-      "لفة"
+      "لفة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2876,7 +3001,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2908,7 +3034,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "IP54",
           "IP65",
           "IP66",
-          "IP67"
+          "IP67",
+          "أخرى"
         ]
       },
       {
@@ -2925,7 +3052,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2949,7 +3077,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "كاسيت",
           "دولابي",
           "مركزي",
-          "صحراوي"
+          "صحراوي",
+          "أخرى"
         ],
         "required": true
       },
@@ -2970,7 +3099,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -2993,14 +3123,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بنزين",
           "كهرباء",
           "هجين",
-          "يدوي"
+          "يدوي",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -3032,7 +3164,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بنزين",
           "كهرباء",
           "هجين",
-          "يدوي"
+          "يدوي",
+          "أخرى"
         ]
       },
       {
@@ -3044,7 +3177,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3088,7 +3222,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -3124,7 +3259,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -3146,7 +3282,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ألمنيوم",
           "UPVC",
           "خشب",
-          "حديد"
+          "حديد",
+          "أخرى"
         ],
         "required": true
       },
@@ -3160,7 +3297,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "سيكوريت",
           "لامينيت",
           "عاكس",
-          "مقاوم للحريق"
+          "مقاوم للحريق",
+          "أخرى"
         ]
       },
       {
@@ -3177,7 +3315,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -3213,7 +3352,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "متر مربع",
       "كرتون",
-      "قطعة"
+      "قطعة",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -3239,7 +3379,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ثقيل (أكثر من 50 طن)",
           "ذراع طويل (Long Reach)",
           "هدم عالي (High Reach)",
-          "عجل"
+          "عجل",
+          "أخرى"
         ],
         "required": true
       },
@@ -3275,7 +3416,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3296,7 +3438,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       },
       {
@@ -3316,7 +3459,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3365,7 +3509,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3386,14 +3531,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3442,7 +3589,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3463,14 +3611,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3519,7 +3669,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3540,14 +3691,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3596,7 +3749,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3617,14 +3771,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3673,7 +3829,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3694,14 +3851,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3750,7 +3909,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3771,14 +3931,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3827,7 +3989,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3848,14 +4011,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "ريبر",
           "قاطع",
           "مثقاب أوجر",
-          "لا يوجد"
+          "لا يوجد",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "monthlyRent",
@@ -3882,7 +4047,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "monthlyRent",
@@ -3921,7 +4087,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -3948,7 +4115,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -3973,7 +4141,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أفقي الذراع (Hammerhead)",
           "مائل الذراع (Luffing)",
           "ذاتي التركيب",
-          "داخلي التسلق"
+          "داخلي التسلق",
+          "أخرى"
         ],
         "required": true
       },
@@ -4022,7 +4191,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -4049,7 +4219,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "monthlyRent",
@@ -4088,7 +4259,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -4115,7 +4287,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4156,7 +4329,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -4183,7 +4357,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4224,7 +4399,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -4251,7 +4427,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4292,7 +4469,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -4319,7 +4497,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4360,7 +4539,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "عجل",
           "جنزير",
           "ثابت",
-          "مقطورة"
+          "مقطورة",
+          "أخرى"
         ]
       },
       {
@@ -4387,7 +4567,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4424,7 +4605,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4453,7 +4635,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4478,7 +4661,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بوم (ذراع)",
           "ثابتة (لاين)",
           "مدمجة مع خلاطة",
-          "مضخة أرضية"
+          "مضخة أرضية",
+          "أخرى"
         ],
         "required": true
       },
@@ -4502,7 +4686,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4531,7 +4716,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4560,7 +4746,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4589,7 +4776,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4618,7 +4806,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4638,7 +4827,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4658,7 +4848,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4678,7 +4869,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4698,7 +4890,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4724,7 +4917,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4744,7 +4938,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "يوم",
-      "ساعة"
+      "ساعة",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -4770,7 +4965,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "كابلوك (Cuplock)",
           "رينجلوك",
           "أنبوب وكلبس",
-          "ألمنيوم"
+          "ألمنيوم",
+          "أخرى"
         ],
         "required": true
       },
@@ -4796,7 +4992,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "متر مربع",
-      "طقم"
+      "طقم",
+      "وحدة"
     ],
     "offerTypes": [
       "monthlyRent",
@@ -4820,7 +5017,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "شدة أعمدة",
           "شدة جدران",
           "شدة قواعد",
-          "شدة درج"
+          "شدة درج",
+          "أخرى"
         ],
         "required": true
       },
@@ -4838,7 +5036,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "متر مربع",
-      "طقم"
+      "طقم",
+      "وحدة"
     ],
     "offerTypes": [
       "monthlyRent",
@@ -4864,7 +5063,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     ],
     "units": [
       "قطعة",
-      "طقم"
+      "طقم",
+      "وحدة"
     ],
     "offerTypes": [
       "monthlyRent",
@@ -4888,14 +5088,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بنزين",
           "كهرباء",
           "هجين",
-          "يدوي"
+          "يدوي",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -4918,7 +5120,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مطرقة هدم (شيبينج)",
           "مطرقة كبيرة (Breaker)",
           "هوائية",
-          "هيدروليكية"
+          "هيدروليكية",
+          "أخرى"
         ],
         "required": true
       },
@@ -4931,14 +5134,16 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "بنزين",
           "كهرباء",
           "هجين",
-          "يدوي"
+          "يدوي",
+          "أخرى"
         ]
       }
     ],
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -4955,7 +5160,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -4980,7 +5186,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5004,7 +5211,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أحذية سلامة",
           "سترة عاكسة",
           "كمامة",
-          "واقي سمع"
+          "واقي سمع",
+          "أخرى"
         ]
       },
       {
@@ -5016,7 +5224,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5043,7 +5252,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5066,7 +5276,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5102,7 +5313,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أصلية (وكالة)",
           "تجارية",
           "مستعملة",
-          "مجدّدة"
+          "مجدّدة",
+          "أخرى"
         ]
       },
       {
@@ -5114,7 +5326,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "dailyRent",
@@ -5146,7 +5359,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "مصمت (Solid)",
           "شبه مصمت",
           "جنزير",
-          "جنط فقط"
+          "جنط فقط",
+          "أخرى"
         ],
         "required": true
       },
@@ -5181,7 +5395,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أصلية (وكالة)",
           "تجارية",
           "مستعملة",
-          "مجدّدة"
+          "مجدّدة",
+          "أخرى"
         ]
       },
       {
@@ -5193,7 +5408,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5230,7 +5446,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أصلية (وكالة)",
           "تجارية",
           "مستعملة",
-          "مجدّدة"
+          "مجدّدة",
+          "أخرى"
         ]
       },
       {
@@ -5242,7 +5459,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5278,7 +5496,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أصلية (وكالة)",
           "تجارية",
           "مستعملة",
-          "مجدّدة"
+          "مجدّدة",
+          "أخرى"
         ]
       },
       {
@@ -5290,7 +5509,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5327,7 +5547,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أصلية (وكالة)",
           "تجارية",
           "مستعملة",
-          "مجدّدة"
+          "مجدّدة",
+          "أخرى"
         ]
       },
       {
@@ -5339,7 +5560,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
@@ -5376,7 +5598,8 @@ export const LISTING_TYPES: ListingTypeSpec[] =
           "أصلية (وكالة)",
           "تجارية",
           "مستعملة",
-          "مجدّدة"
+          "مجدّدة",
+          "أخرى"
         ]
       },
       {
@@ -5388,13 +5611,1139 @@ export const LISTING_TYPES: ListingTypeSpec[] =
     "units": [
       "قطعة",
       "طقم",
-      "كرتون"
+      "كرتون",
+      "وحدة"
     ],
     "offerTypes": [
       "sale",
       "clearance",
       "exchange",
       "wantedBuy"
+    ]
+  },
+  {
+    "key": "otherBinders",
+    "label": "أخرى",
+    "group": "binders",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherMetals",
+    "label": "أخرى",
+    "group": "metals",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherMasonry",
+    "label": "أخرى",
+    "group": "masonry",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherAggregates",
+    "label": "أخرى",
+    "group": "aggregates",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherInsulation",
+    "label": "أخرى",
+    "group": "insulation",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherTiles",
+    "label": "أخرى",
+    "group": "tiles",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherSanitary",
+    "label": "أخرى",
+    "group": "sanitary",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherElectrical",
+    "label": "أخرى",
+    "group": "electrical",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherPipes",
+    "label": "أخرى",
+    "group": "pipes",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherOpenings",
+    "label": "أخرى",
+    "group": "openings",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherFinishes",
+    "label": "أخرى",
+    "group": "finishes",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherWood",
+    "label": "أخرى",
+    "group": "wood",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherHeavyEquipment",
+    "label": "أخرى",
+    "group": "heavyEquipment",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherLiftingEquipment",
+    "label": "أخرى",
+    "group": "liftingEquipment",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherSiteEquipment",
+    "label": "أخرى",
+    "group": "siteEquipment",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherTransport",
+    "label": "أخرى",
+    "group": "transport",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherShoring",
+    "label": "أخرى",
+    "group": "shoring",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherTools",
+    "label": "أخرى",
+    "group": "tools",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherSafety",
+    "label": "أخرى",
+    "group": "safety",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherSpareParts",
+    "label": "أخرى",
+    "group": "spareParts",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherMiscMaterials",
+    "label": "أخرى",
+    "group": "miscMaterials",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherMiscEquipment",
+    "label": "أخرى",
+    "group": "miscEquipment",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherMiscTools",
+    "label": "أخرى",
+    "group": "miscTools",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherMiscSpareParts",
+    "label": "أخرى",
+    "group": "miscSpareParts",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
+    ]
+  },
+  {
+    "key": "otherMiscGeneral",
+    "label": "أخرى",
+    "group": "miscGeneral",
+    "fields": [
+      {
+        "key": "otherKind",
+        "label": "حدد الصنف",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "units": [
+      "قطعة",
+      "كيس",
+      "طن",
+      "كيلوجرام",
+      "متر مكعب",
+      "متر مربع",
+      "متر طولي",
+      "لوح",
+      "لفة",
+      "لتر",
+      "جالون",
+      "علبة",
+      "كرتون",
+      "طقم",
+      "طبلية",
+      "وجبة نقل",
+      "ساعة",
+      "يوم",
+      "وحدة"
+    ],
+    "offerTypes": [
+      "sale",
+      "clearance",
+      "exchange",
+      "dailyRent",
+      "weeklyRent",
+      "monthlyRent",
+      "withOperator",
+      "wantedBuy",
+      "wantedRent"
     ]
   }
 ];

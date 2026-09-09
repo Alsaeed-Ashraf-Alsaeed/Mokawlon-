@@ -2183,7 +2183,9 @@ service cloud.firestore {
           // The catalogue leaf. The group is never stored — a group filter
           // expands to an `in` over its leaves, which keeps the category axis
           // to one indexed field. The key is not checked against the
-          // catalogue: rules cannot hold 89 of them.
+          // catalogue: rules cannot hold a hundred and fourteen of them, so a
+          // key outside the catalogue is written, and shows on the board as a
+          // listing whose type renders blank until the reviewer refuses it.
           && request.resource.data.category is string
           && request.resource.data.category.size() > 0
           && request.resource.data.category.size() <= 40

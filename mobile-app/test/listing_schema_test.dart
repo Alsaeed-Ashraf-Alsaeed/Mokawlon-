@@ -314,4 +314,90 @@ void main() {
         .fold<int>(0, (int a, int b) => a + b);
     expect(counted, kListingTypes.length);
   });
+
+  // ------------------------------------------------------------- «أخرى»
+  //
+  // The catalogue is a closed list, and a closed list needs a door at every
+  // level or the seller whose goods it has never heard of picks a wrong answer
+  // — which files their listing where nobody looks — or abandons the form.
+
+  test('every group offers an «أخرى» type, and it is the last one', () {
+    for (final ListingGroup group in ListingGroup.values) {
+      final List<ListingTypeSpec> types = typesInGroup(group);
+      expect(types, isNotEmpty,
+          reason: '${group.name} has no types and cannot be picked');
+      final Iterable<ListingTypeSpec> others =
+          types.where((ListingTypeSpec t) => t.label == 'أخرى');
+      expect(others.length, 1,
+          reason: '${group.name} must offer exactly one «أخرى»');
+      expect(types.last, others.first,
+          reason: '«أخرى» belongs at the end of ${group.name}, after the '
+              'types a seller should try first');
+      expect(others.first.fields.map((SpecField f) => f.key),
+          contains('otherKind'),
+          reason: '${others.first.key} must still make the seller name the '
+              'thing, or it reaches the queue unreadable');
+    }
+  });
+
+  test('every family can be reached, and every family has a way out', () {
+    for (final ListingFamily family in ListingFamily.values) {
+      final List<ListingGroup> groups = groupsInFamily(family);
+      expect(groups, isNotEmpty, reason: '${family.name} has no groups');
+      expect(family.label.trim(), isNotEmpty);
+    }
+  });
+
+  test('every list of choices offers «أخرى»', () {
+    // The two exceptions are the answers the board INDEXES rather than
+    // prints: `conditionFromOption` and `deliveryScopeFromOption` fold them
+    // onto stored enums, and an option with no fold is written as '' — a
+    // listing invisible to the very filter it answered. Both are exhaustive
+    // as they stand, so neither needs a door.
+    const Set<String> folded = <String>{'condition', 'deliveryScope'};
+    final Set<String> checked = <String>{};
+    for (final ListingTypeSpec spec in kListingTypes.values) {
+      for (final ListingOfferType offer in spec.offerTypes) {
+        for (final SpecField f in fieldsFor(spec, offer)) {
+          if (f.kind != SpecKind.choice && f.kind != SpecKind.multiChoice) {
+            continue;
+          }
+          checked.add(f.key);
+          if (folded.contains(f.key)) {
+            expect(f.options, isNot(contains('أخرى')),
+                reason: '${f.key} is folded onto a board enum; «أخرى» there '
+                    'stores an empty string');
+            continue;
+          }
+          expect(f.options, contains('أخرى'),
+              reason: '${f.key} (${spec.key}) offers no «أخرى»');
+        }
+      }
+    }
+    expect(checked, containsAll(folded));
+  });
+
+  test('every type can be sold in a unit that fits anything', () {
+    // The per-type unit lists are narrowed on purpose — cement in أكياس, rebar
+    // in أطنان — and a narrowing with no escape is a seller whose stock is
+    // counted in something else and who has to lie about it.
+    expect(kListingUnits, contains('وحدة'));
+    for (final ListingTypeSpec spec in kListingTypes.values) {
+      expect(spec.units, contains('وحدة'), reason: '${spec.key} narrows its '
+          'units with no generic one left');
+    }
+  });
+
+  test('no group has more leaves than a board filter can query', () {
+    // A group filter is not stored; it expands to an `in` over the group's
+    // leaf keys, sliced at ten in `listings_firestore.dart` and in the site's
+    // `categoryKeys` because an `in` beside an `array-contains` runs one query
+    // per value. An eleventh type is not an error anywhere — it is simply
+    // never returned by its own group's filter.
+    for (final ListingGroup group in ListingGroup.values) {
+      expect(typesInGroup(group).length, lessThanOrEqualTo(10),
+          reason: '${group.name} has more types than the board queries; '
+              'raise the slice in BOTH clients or split the group');
+    }
+  });
 }

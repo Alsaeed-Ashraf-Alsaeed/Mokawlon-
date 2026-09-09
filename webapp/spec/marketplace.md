@@ -7,8 +7,13 @@ approved listings appear on the home feed, on the `/marketplace` board and on a
 detail page. Sellers are individuals and merchants alike, treated identically.
 
 Source of truth for the catalogue (families → groups → types → questions):
-`mobile-app/lib/data/marketplace/listing_schema.dart` — **89 types in 20
-groups across 4 families** — mirrored to
+`mobile-app/lib/data/marketplace/listing_schema.dart` — **114 types in 25
+groups across 5 families**, of which 25 types and 5 groups are the «أخرى»
+escape hatches: one per group, one group per family, and an `other` family for
+what fits none of the four. Every list of choices in the catalogue offers
+«أخرى» too, except «الحالة» and «نطاق التوصيل» — those two fold onto indexed
+board enums, where an unfoldable answer is stored as `''` and disappears from
+the filter that asked it. Mirrored to
 `webapp/src/lib/generated/listingSchema.ts` by
 `node tools/generate_listing_schema.mjs` and pinned by the drift test in
 `webapp/src/lib/__tests__/listing.test.ts`. The Dart-parsing half of that

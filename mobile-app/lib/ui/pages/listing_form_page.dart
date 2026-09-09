@@ -751,10 +751,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
   Widget _stepTypeAndOffer() {
     final ListingTypeSpec? spec = _typeSpec;
     return _stepBody(<Widget>[
-      // Family first, then group, then type. Eighty-nine types in one flat
+      // Family first, then group, then type. A hundred-odd types in one flat
       // wrap is not a picker anybody reads, and the family is the question a
       // seller can answer without thinking: is this stuff, a machine, a tool
-      // or a part?
+      // or a part? «أخرى» is fifth and last, for the seller none of the four
+      // fits — without it that seller picks a wrong one, and a wrong family is
+      // a listing filed where nobody looks for it.
       _label('نوع المعروض'),
       SizedBox(height: 8.h),
       Wrap(

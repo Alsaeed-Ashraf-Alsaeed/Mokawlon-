@@ -350,8 +350,12 @@ String _footLine(Listing listing) {
   return parts.join(' · ');
 }
 
-/// The stand-in a family gets when there is no photograph. Four families, four
-/// icons — a crane and a bag of cement should not fall back to the same glyph.
+/// The stand-in a family gets when there is no photograph. A crane and a bag
+/// of cement should not fall back to the same glyph.
+///
+/// `other` and `null` share the materials box, which is the honest glyph for a
+/// thing nobody has classified — and the same one a listing from a newer build
+/// falls back to.
 IconData _familyIcon(ListingFamily? family) {
   switch (family) {
     case ListingFamily.equipment:
@@ -361,6 +365,7 @@ IconData _familyIcon(ListingFamily? family) {
     case ListingFamily.spareParts:
       return Icons.settings_outlined;
     case ListingFamily.materials:
+    case ListingFamily.other:
     case null:
       return Icons.inventory_2_outlined;
   }

@@ -262,6 +262,33 @@ describe("drift against the Dart catalogue", () => {
     for (const g of LISTING_GROUPS) expect(g.family, g.key).toBeTruthy();
   });
 
+  it("no two groups share a label", () => {
+    // The board writes the group's LABEL into ?category= and reads it back
+    // with `groupFrom`, a `find` over the labels — so two groups spelled the
+    // same means the second can never be filtered for, and its listings answer
+    // to the first's chip. It is also the React key of that filter's options.
+    //
+    // This is what «أخرى» costs at the group level: the four escape hatches
+    // are «مواد أخرى», «معدات أخرى», «عدد وأدوات أخرى», «قطع غيار أخرى» —
+    // never four repetitions of one word.
+    const seen = new Map<string, string>();
+    for (const g of LISTING_GROUPS) {
+      expect(seen.get(g.label), `${seen.get(g.label)} and ${g.key}`)
+        .toBeUndefined();
+      seen.set(g.label, g.key);
+    }
+  });
+
+  it("every group has a type, and the last one is its «أخرى»", () => {
+    for (const g of LISTING_GROUPS) {
+      const types = LISTING_TYPES.filter((t) => t.group === g.key);
+      expect(types.length, g.key).toBeGreaterThan(0);
+      expect(types[types.length - 1].label, g.key).toBe("أخرى");
+      // Sliced at ten by `categoryKeys`; an eleventh is silently unfilterable.
+      expect(types.length, g.key).toBeLessThanOrEqual(10);
+    }
+  });
+
   it("every offer's price unit survived the fall-through switch", () => {
     expect(offerInfo("dailyRent")?.priceUnitLabel).toBe("ريال / يوم");
     expect(offerInfo("monthlyRent")?.priceUnitLabel).toBe("ريال / شهر");
