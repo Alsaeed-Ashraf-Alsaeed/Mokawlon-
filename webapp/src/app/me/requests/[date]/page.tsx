@@ -7,6 +7,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { myRequest, requestOffers } from "@/lib/data/me";
 import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
+import { CompleteProject } from "@/components/me/CompleteProject";
 import { decodeSegment } from "@/lib/safe";
 import { requestSlugFor } from "@/lib/models/askedService";
 
@@ -98,6 +99,30 @@ export default async function MyRequestPage({ params }: Params) {
           requestIsOpen={request.isOpen}
         />
       </div>
+
+      {/* The exit from `inProgress`, which the site did not have. Accepting an
+          offer here writes `inProgress`, and until now nothing in `webapp/src`
+          ever wrote `completed` — so a project hired through the browser stayed
+          «قيد التنفيذ» permanently and never reached the contractor's completed
+          work. Shown only in that state, and only to the customer whose subtree
+          this is. */}
+      {request.status === "inProgress" && (
+        <CompleteProject
+          customerPhone={phone}
+          // Off the winning offer, where it is already denormalised —
+          // `RequestRow` is a deliberately narrow projection and does not
+          // carry it, and widening that projection to fill in a notification
+          // body would cost every row on «طلباتي» the extra bytes.
+          customerName={
+            offers.find((o) => o.status === "approved")?.customerName ?? ""
+          }
+          serviceDate={serviceDate}
+          serviceDetails={request.serviceDetails}
+          contractorPhone={
+            offers.find((o) => o.status === "approved")?.contractorPhone ?? ""
+          }
+        />
+      )}
     </MeShell>
   );
 }

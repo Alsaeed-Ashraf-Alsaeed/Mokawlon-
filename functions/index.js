@@ -19,6 +19,7 @@ const admin = require('firebase-admin');
 const {FieldValue, AggregateField} = require('firebase-admin/firestore');
 const {setGlobalOptions} = require('firebase-functions/v2');
 const wathq = require('./wathq');
+const nafath = require('./nafath');
 
 // ------------------------------------------------------------- concurrency
 //
@@ -529,16 +530,27 @@ async function sendWhatsAppTemplate(phone, code) {
   return payload;
 }
 
-/// The caller's address, as seen through Google's load balancer.
+/// The caller's address, as seen through Google's front end.
 ///
-/// `x-forwarded-for` is a comma-separated chain; the client is the first entry.
-/// It is caller-supplied and therefore spoofable, which is why this throttles
-/// rather than authorises — it raises the cost of a spray without pretending to
-/// be identity. App Check is what would make this an actual guarantee.
+/// `x-forwarded-for` is a comma-separated chain, and the entry to trust is the
+/// LAST one, not the first. These run on Cloud Run, which APPENDS the address
+/// it actually accepted the connection from; anything before it is whatever the
+/// caller chose to send.
+///
+/// Reading `[0]` meant the caller picked their own throttle key. Sending a
+/// different `X-Forwarded-For` on every request bought a fresh quota each time,
+/// so both OTP ceilings — the send one and `verifyOtp`'s guess one — counted
+/// per header value rather than per person: unmetered WhatsApp and SMS on
+/// somebody else's bill, and unmetered guesses at a six-digit code.
+///
+/// It is still a throttle rather than an identity, and App Check is what makes
+/// it a guarantee — but it is now a throttle the caller cannot simply opt out
+/// of.
 function callerIp(req) {
   const forwarded = req.headers && req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.length) {
-    return forwarded.split(',')[0].trim();
+    const chain = forwarded.split(',').map((p) => p.trim()).filter(Boolean);
+    if (chain.length) return chain[chain.length - 1];
   }
   return (req.ip || 'unknown').trim();
 }
@@ -1424,6 +1436,16 @@ function digitsFromOcr(text) {
   return out;
 }
 
+/// How long a contractor must wait before their submission buys another round
+/// of paid checks — one Cloud Vision OCR pass and one Wathq registry lookup.
+///
+/// Ten minutes is far longer than the two paid calls take and far shorter than
+/// a person fixing a rejected number, so no genuine resubmission ever meets it.
+/// What it stops is the same account resubmitting in a loop: `submittedAt` is
+/// necessarily the contractor's own field, and rewriting it was the entire cost
+/// of re-running both.
+const SCAN_COOLDOWN_MS = 10 * 60 * 1000;
+
 /// Constructed lazily, so a deploy that never scans anything does not require
 /// the Vision API to be enabled.
 let _vision;
@@ -1559,10 +1581,37 @@ exports.onVerificationRequestCreated = onDocumentWritten(
     let decided = problem ? 'rejected' : 'pending';
     let note = problem || 'تم استلام طلبك وهو قيد المراجعة';
 
+    // ------------------------------------------------- paid-work cooldown
+    //
+    // `submittedAt` is the contractor's own field — it has to be, it is what
+    // tells a genuine resubmission from this function's mirror write — and
+    // rewriting it was the whole cost of re-running BOTH paid calls below: a
+    // Cloud Vision OCR pass over the certificate and a Wathq registry lookup.
+    // No cache, no cooldown, no ceiling. One account could hold the button
+    // down on somebody else's invoice.
+    //
+    // A real resubmission is a person correcting a number, minutes apart at
+    // the very fastest. Anything quicker still lands in the queue and is still
+    // decided — by a moderator, without paying twice over for an answer about
+    // this same contractor that arrived a moment ago.
+    //
+    // `lastScanAt` is written by this function only. `firestore.rules` pins the
+    // contractor's update to the seven submission fields, so they cannot clear
+    // it to buy themselves a fresh allowance.
+    const previousScanAt = previous && typeof previous.lastScanAt === 'string'
+      ? Date.parse(previous.lastScanAt)
+      : NaN;
+    const mayPay = !Number.isFinite(previousScanAt) ||
+      (Date.now() - previousScanAt) >= SCAN_COOLDOWN_MS;
+    if (!mayPay) {
+      console.warn('onVerificationRequestCreated: scan cooldown, not paying',
+        {phone, sinceMs: Date.now() - previousScanAt});
+    }
+
     // Scanned only once the number's shape is already acceptable — there is no
     // point paying for OCR to corroborate a number that is malformed anyway.
     let scan = null;
-    if (!problem && request.documentPath) {
+    if (!problem && mayPay && request.documentPath) {
       scan = await scanDocument(request.documentPath, digits);
 
       if (scan.ok && !scan.matched) {
@@ -1582,6 +1631,7 @@ exports.onVerificationRequestCreated = onDocumentWritten(
     // commercial-registration endpoint knows nothing about.
     let registry = null;
     if (decided === 'pending' &&
+        mayPay &&
         document === 'commercialRegistration' &&
         wathq.isConfigured()) {
       // Settings come from `config/wathq` in Firestore — see wathq.js. The
@@ -1649,6 +1699,10 @@ exports.onVerificationRequestCreated = onDocumentWritten(
       registryOutcome: registry ? registry.outcome : 'notChecked',
       registryName: (registry && registry.registryName) || '',
       registryDetail: (registry && registry.detail) || '',
+      // Stamped only when money was actually spent, so a submission that
+      // arrived inside the cooldown does not extend it — otherwise a caller
+      // could keep the window open forever by resubmitting into it.
+      ...(mayPay ? {lastScanAt: new Date().toISOString()} : {}),
     }, {merge: true});
 
     // Tells the contractor. Goes through the inbox, so `onNotificationCreated`
@@ -3913,3 +3967,320 @@ exports.onPropertyReactivated = onDocumentWritten(
     });
   },
 );
+
+// ------------------------------------------------- النفاذ الوطني الموحد
+//
+// Two endpoints, and the split between them is the OIDC redirect: the browser
+// leaves us at `nafathStart` and comes back at `nafathCallback`, so the first
+// can require a signed-in caller and the second cannot.
+//
+// Neither ever signs anybody in. The account is already authenticated by phone
+// OTP; Nafath only asserts whose it is. See `nafath.js` for why it has to work
+// that way — every uid in this database is a phone number.
+
+/// Where a pending verification lives between the two endpoints.
+///
+/// `allow read, write: if false` in the rules. It holds a bearer token for
+/// "finish becoming verified", so a client that could read it could finish
+/// somebody else's.
+const NAFATH_TXN = 'nafathTransactions';
+
+/// One national ID, one account. Keyed by HMAC, never by the number.
+const NAFATH_IDS = 'nafathIdentities';
+
+const NAFATH_MAX_STARTS_PER_DAY = 20;
+const NAFATH_STARTS_DOC = 'serverConfig/nafathStarts';
+
+/// Meters how often one account may begin a verification.
+///
+/// Not a security boundary — the state token is — but an unmetered start is a
+/// free way to make us mint tokens and, once the real provider exists, to make
+/// us hammer a government endpoint on somebody else's quota.
+///
+/// Fails OPEN and logs, like `chargeTotpAttempt` and `checkIpQuota`: refusing a
+/// verification because Firestore blinked is the worse of the two failures,
+/// since the account then cannot publish at all.
+async function chargeNafathStart(uid, now) {
+  const ref = db.doc(NAFATH_STARTS_DOC);
+  const day = new Date(now).toISOString().slice(0, 10);
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const all = (snap.exists && snap.data()) || {};
+      const mine = all[uid] || {};
+      const count = mine.day === day ? (mine.count || 0) : 0;
+      if (count >= NAFATH_MAX_STARTS_PER_DAY) return {allowed: false};
+      tx.set(ref, {[uid]: {day, count: count + 1}}, {merge: true});
+      return {allowed: true};
+    });
+  } catch (err) {
+    console.error('chargeNafathStart failed, allowing',
+      {uid, detail: err.message});
+    return {allowed: true};
+  }
+}
+
+/// Begins a verification. Signed-in callers only, hence `onCall`.
+///
+/// Returns `{authorizeUrl}`. Every refusal is a machine-readable string in the
+/// `HttpsError` message, matched identically in both clients — the convention
+/// `elevateModerator` established.
+exports.nafathStart = onCall(
+  {region: TRIGGER_REGION, secrets: [nafath.NAFATH_CLIENT_SECRET]},
+  async (request) => {
+    const uid = request.auth && request.auth.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'sign-in required');
+
+    const config = await nafath.loadConfig(db);
+    const provider = nafath.providerFor(config, process.env);
+
+    // `none` covers every way this can be switched off: the master switch, an
+    // unconfigured real provider, and — the one that matters — a mock that the
+    // environment does not permit. It is deliberately indistinguishable from
+    // the outside, and deliberately loud in the logs.
+    if (provider === nafath.Provider.NONE) {
+      console.warn('nafathStart: refused, no usable provider',
+        {uid, configured: config.provider});
+      throw new HttpsError('failed-precondition', 'not_configured');
+    }
+    if (provider === nafath.Provider.OIDC && !nafath.secretConfigured()) {
+      console.warn('nafathStart: refused, oidc without a secret', {uid});
+      throw new HttpsError('failed-precondition', 'not_configured');
+    }
+
+    const now = Date.now();
+    const budget = await chargeNafathStart(uid, now);
+    if (!budget.allowed) {
+      throw new HttpsError('resource-exhausted', 'too_many_attempts');
+    }
+
+    const state = nafath.newToken();
+    const nonce = nafath.newToken();
+    try {
+      await db.collection(NAFATH_TXN).doc(state).set({
+        uid,
+        nonce,
+        provider,
+        used: false,
+        createdAt: now,
+        expiresAt: now + (config.transactionTtlMs || 600000),
+      });
+    } catch (err) {
+      console.error('nafathStart: could not open a transaction',
+        {uid, detail: err.message});
+      throw new HttpsError('internal', 'start_failed');
+    }
+
+    console.log('nafathStart', {uid, provider});
+    return {authorizeUrl: nafath.authorizeUrl(provider, config, {state, nonce})};
+  },
+);
+
+/// The redirect target. Anonymous by nature — the browser arrives here from
+/// Nafath, carrying nothing of ours but the state token.
+///
+/// Order matters and is the security of this endpoint:
+///   1. resolve the state, and mark it used BEFORE anything slow, so a replayed
+///      callback cannot verify twice while an exchange is in flight;
+///   2. exchange, then map the claims — refusing outright if they do not carry
+///      a usable identity, rather than writing half of one;
+///   3. enforce one-identity-one-account;
+///   4. only then write.
+exports.nafathCallback = onRequest(
+  {region: FUNCTIONS_REGION, cors: webOrigins(),
+    secrets: [nafath.NAFATH_CLIENT_SECRET, OTP_PEPPER]},
+  async (req, res) => {
+    const config = await nafath.loadConfig(db);
+    const back = (outcome) => {
+      const url = new URL(config.returnUrl || 'https://mokawlon.com/me/nafath');
+      url.searchParams.set('nafath', outcome);
+      res.redirect(302, url.toString());
+    };
+
+    const state = String((req.query && req.query.state) || '');
+    const code = String((req.query && req.query.code) || '');
+    if (!state) return back('bad_request');
+
+    const ref = db.collection(NAFATH_TXN).doc(state);
+    let txn;
+    try {
+      // Read and claim in one transaction: two callbacks arriving together must
+      // not both see `used: false`.
+      txn = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const data = snap.exists ? snap.data() : null;
+        const problem = nafath.transactionUsable(data, {now: Date.now()});
+        if (problem) return {problem};
+        tx.update(ref, {used: true, usedAt: Date.now()});
+        return {data};
+      });
+    } catch (err) {
+      console.error('nafathCallback: transaction lookup failed',
+        {detail: err.message});
+      return back('error');
+    }
+    if (txn.problem) {
+      console.warn('nafathCallback: refused', {problem: txn.problem});
+      return back(txn.problem);
+    }
+
+    const {uid, provider, nonce} = txn.data;
+
+    let claims;
+    try {
+      if (provider === nafath.Provider.MOCK) {
+        // The mock's "code" is the nonce we issued, echoed back by our own
+        // consent screen. It proves the browser went through the screen we
+        // sent it to; it is not a credential, and it never leaves this
+        // deployment. The identity it asserts is derived from the uid so two
+        // accounts cannot accidentally collide on one number in testing.
+        if (code !== nonce) return back('bad_code');
+        const digits = String(uid).replace(/\D/g, '').slice(-9).padStart(9, '0');
+        claims = {nationalId: `1${digits}`, fullNameAr: ''};
+      } else {
+        claims = await exchangeNafathCode(config, code);
+      }
+    } catch (err) {
+      console.error('nafathCallback: exchange failed',
+        {uid, provider, detail: err.message});
+      return back('error');
+    }
+
+    const identity = nafath.mapClaims(claims, config);
+    if (!identity) {
+      // A payload we cannot read is not an identity. Refusing is the only safe
+      // answer: writing a partial one would put something that is not رقم
+      // الهوية into the field the product calls رقم الهوية.
+      console.error('nafathCallback: claims carried no usable identity',
+        {uid, provider, keys: Object.keys(claims || {})});
+      return back('no_identity');
+    }
+
+    const idKey = nafath.identityKey(OTP_PEPPER.value(), identity.nationalId);
+    const idRef = db.collection(NAFATH_IDS).doc(idKey);
+
+    try {
+      const bound = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(idRef);
+        if (snap.exists && snap.data().phone !== uid) {
+          return snap.data().phone;
+        }
+        tx.set(idRef, {
+          phone: uid,
+          assertedAt: Date.now(),
+          assertedBy: provider,
+        }, {merge: true});
+        return null;
+      });
+
+      if (bound) {
+        // Somebody else already holds this identity. This is the case the index
+        // exists for: an account refused a licence registering again under
+        // another phone. Never overwrite — tell a human.
+        console.error('nafathCallback: identity already bound to another account',
+          {uid, alreadyPhone: bound});
+        await tellModeratorsAboutReusedIdentity(uid, idKey);
+        return back('identity_taken');
+      }
+    } catch (err) {
+      console.error('nafathCallback: identity index failed',
+        {uid, detail: err.message});
+      return back('error');
+    }
+
+    const stamp = riyadhStamp(new Date());
+    try {
+      // The badge on the public document, the number in the private subtree.
+      // `users/{phone}` is `allow read: if true`, so a national ID on it would
+      // be a national ID published to the open internet.
+      await db.collection('users').doc(uid).set({
+        nafathVerified: true,
+        nafathVerifiedAt: stamp,
+      }, {merge: true});
+
+      await db.collection('users').doc(uid)
+          .collection('private').doc('identity').set({
+            nationalId: identity.nationalId,
+            fullNameAr: identity.fullNameAr || '',
+            assertedAt: stamp,
+            // Which provider said so. A mock-granted badge stays queryable and
+            // sweepable the day real credentials land, instead of quietly
+            // becoming load-bearing.
+            assertedBy: provider,
+          }, {merge: true});
+    } catch (err) {
+      console.error('nafathCallback: could not record the verification',
+        {uid, detail: err.message});
+      return back('error');
+    }
+
+    console.log('nafathCallback: verified', {uid, provider});
+    return back('ok');
+  },
+);
+
+/// The OIDC token + userinfo exchange.
+///
+/// Untested against the real service, because nobody has sent us
+/// دليل الربط التقني. Every endpoint it touches comes from
+/// `serverConfig/nafath`, so correcting it is a console edit rather than a
+/// deploy.
+async function exchangeNafathCode(config, code) {
+  if (!code) throw new Error('no code');
+
+  const tokenRes = await fetch(nafath.joinUrl(config.issuer, config.tokenPath), {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: config.redirectUri,
+      client_id: config.clientId,
+      client_secret: nafath.NAFATH_CLIENT_SECRET.value(),
+    }).toString(),
+  });
+  if (!tokenRes.ok) {
+    throw new Error(`token endpoint ${tokenRes.status}`);
+  }
+  const token = await tokenRes.json();
+  if (!token.access_token) throw new Error('no access_token');
+
+  const infoRes = await fetch(nafath.joinUrl(config.issuer, config.userInfoPath), {
+    headers: {Authorization: `Bearer ${token.access_token}`},
+  });
+  if (!infoRes.ok) throw new Error(`userinfo ${infoRes.status}`);
+  return await infoRes.json();
+}
+
+/// Tells every moderator that one identity tried to verify two accounts.
+///
+/// An inbox row rather than a push, because `onNotificationCreated` turns a row
+/// into a push anyway and a row survives a phone that was off. Deterministic id
+/// so an Eventarc redelivery or a user retrying the redirect cannot fill the
+/// queue with the same incident — `.create()` refuses the replay and
+/// ALREADY_EXISTS is absorbed, the pattern `onVerificationRequestCreated` uses.
+///
+/// Deliberately names neither national ID nor the other account's number in the
+/// body: the row is world-readable to its recipient's device and the incident
+/// is enough to act on. The log line above carries the detail.
+async function tellModeratorsAboutReusedIdentity(uid, idKey) {
+  const id = `nafathReuse|${idKey}|${uid}`;
+  await Promise.all(MODERATOR_PHONES.map((phone) =>
+    db.collection('users').doc(phone).collection('notifications').doc(id)
+        .create({
+          type: 'system',
+          title: 'محاولة توثيق بهوية مستخدمة',
+          body: `حاول الحساب ${uid} التوثيق عبر النفاذ بهوية مرتبطة بحساب آخر.`,
+          read: false,
+          bySystem: true,
+          createdAt: FieldValue.serverTimestamp(),
+          targetType: 'worker',
+          targetId: uid,
+        })
+        .catch((err) => {
+          if (err.code !== 6) {
+            console.error('nafath reuse notice failed',
+              {phone, detail: err.message});
+          }
+        })));
+}

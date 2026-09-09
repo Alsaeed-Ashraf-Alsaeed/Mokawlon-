@@ -303,6 +303,28 @@ export const requestEdited = (a: {
   actorPhone: a.customerPhone,
 });
 
+/**
+ * The customer confirmed the project is finished. → the contractor.
+ *
+ * Ported from `NotificationEvents.projectCompleted` in
+ * `notification_events.dart`, wording included: the app has sent this since
+ * completion existed, and the site had no way to complete anything at all.
+ */
+export const projectCompleted = (a: {
+  customerName: string;
+  customerPhone: string;
+  serviceDate: string;
+}): NotificationEvent => ({
+  type: "requestUpdate",
+  title: "تم إنجاز المشروع",
+  body:
+    `أكد ${name(a.customerName)} إنجاز المشروع الذي عملت عليه، ` +
+    "وأضيف إلى أعمالك المنجزة",
+  targetId: composeTarget(a.customerPhone, a.serviceDate),
+  targetType: "request",
+  actorPhone: a.customerPhone,
+});
+
 // ===========================================================================
 // Staged payment plan
 // ===========================================================================

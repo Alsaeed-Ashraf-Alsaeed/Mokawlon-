@@ -6,6 +6,8 @@ import Image from "next/image";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 
+import { currentPhone } from "@/lib/auth/server";
+import { isModerator } from "@/lib/auth/moderators";
 import { getListing, getListingByLegacySlug } from "@/lib/data/listings";
 import {
   type Listing,
@@ -133,7 +135,24 @@ export default async function ListingPage({ params }: Params) {
   }
 
   const l = await load(slug);
-  if (!l || !isLive(l)) notFound();
+  if (!l) notFound();
+
+  // A listing that is not live stays hidden from the public — that part was
+  // right, and `generateMetadata` above keeps withholding the title either way.
+  // What was wrong is that it was hidden from the two people who need it most.
+  //
+  // Every card in «إعلاناتي» links here, and so does every row of the
+  // moderation queue. So a seller whose listing was refused, paused or is still
+  // awaiting review followed their own link to a 404, with no way to read the
+  // rejection note, and a moderator opening a pending listing to decide on it
+  // got the same 404 — on the page the decision is supposed to be made from.
+  //
+  // The viewer is resolved from the session, never from the URL, so this widens
+  // nothing for anybody else.
+  const viewer = await currentPhone();
+  const maySeeHidden =
+    !!viewer && (viewer === l.ownerPhone || isModerator(viewer));
+  if (!isLive(l) && !maySeeHidden) notFound();
 
   const specs = answeredSpecs(l);
   const spec = typeSpec(l.category);
@@ -168,6 +187,29 @@ export default async function ListingPage({ params }: Params) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
+
+      {/* Why this page is reachable at all when the listing is not public.
+          Without it the seller sees their own advert rendered normally and has
+          no way to tell it is invisible to everybody else — and the rejection
+          note, which is the only thing that says what to fix, was unreadable
+          from anywhere on the site. */}
+      {!isLive(l) && (
+        <Container width="wide" className="pt-7">
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-semibold">
+              {l.status === "rejected"
+                ? "هذا الإعلان مرفوض ولا يظهر للزوار"
+                : l.status === "pending"
+                  ? "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد"
+                  : "هذا الإعلان موقوف ولا يظهر للزوار"}
+            </p>
+            {l.reviewNote && <p className="mt-1">{l.reviewNote}</p>}
+            <p className="mt-1 text-amber-800">
+              تراه لأنك صاحب الإعلان أو أحد المشرفين.
+            </p>
+          </div>
+        </Container>
+      )}
 
       <Container width="wide" className="pt-7">
         <Breadcrumbs

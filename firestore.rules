@@ -2291,6 +2291,38 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ------------------------------------------------ النفاذ الوطني الموحد
+    //
+    // The two collections the Nafath callback keeps. Both are stated here
+    // rather than left to the catch-all at the bottom of this file, for the
+    // reason the private identity subtree gives: a collection that fails closed
+    // by accident is one refactor away from failing open.
+
+    // A verification in flight, between `nafathStart` and `nafathCallback`.
+    //
+    // The document id IS the state token, and that token is a bearer
+    // credential for "finish becoming verified". A client that could read this
+    // collection could finish somebody else's verification and take their
+    // badge; a client that could write it could mint one outright.
+    match /nafathTransactions/{state} {
+      allow read, write: if false;
+    }
+
+    // One national identity, one account.
+    //
+    // Nothing else stops a person refused a licence verifying again under
+    // another phone, which is the fraud المادة الثامنة/٢ exists to prevent. The
+    // id is an HMAC of رقم الهوية under the OTP pepper, never the number —
+    // otherwise this collection would be a list of national IDs, which is the
+    // thing `blankOrAbsent('nationalId')` refuses to allow anywhere readable.
+    //
+    // Closed in both directions. Its own owner cannot read it, exactly as with
+    // `users/{phone}/private/` — no screen shows an identity number, so nothing
+    // legitimate ever needs to.
+    match /nafathIdentities/{idHash} {
+      allow read, write: if false;
+    }
+
     // ------------------------------------------------------ market listings
     //
     // سوق المواد والمعدات. A top-level collection, unlike the

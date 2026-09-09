@@ -57,6 +57,23 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.release
+
+            // Shrinking was off, so every release shipped the whole unshrunk
+            // Java/Kotlin side of Firebase, Mapbox and the plugins. The people
+            // this app is built for are on mid-range Android hardware and
+            // Saudi mobile networks, and they were paying the difference on
+            // first download.
+            //
+            // `proguard-rules.pro` is the half that makes this safe: R8 breaks
+            // reflection, and Firebase's deserialiser and Mapbox's native
+            // bindings both find classes by name. A missing keep rule fails
+            // only in release, which is the build nobody runs while developing.
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile('proguard-android-optimize.txt'),
+                'proguard-rules.pro'
+            )
         }
     }
 

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  What Android may copy off this device, for API 31 and above.
+
+  `android:allowBackup="false"` in the manifest is not the whole answer on
+  modern Android: it turns off cloud backup, and device-to-device transfer
+  keeps running on its own rules. Both are declared here and both exclude
+  everything, so neither Google Drive nor a new phone's setup wizard carries
+  this app's data.
+
+  It matters because of what the app keeps locally. The Firebase session is a
+  token minted against a phone number that IS the uid every security rule
+  checks; `shared_preferences` holds the bid defaults and the cursor state; and
+  the plugins keep their own caches. None of it is data the product ever chose
+  to put on somebody else's hardware, and Auto Backup was putting all of it in
+  a Drive account by default, unencrypted-at-rest as far as this app is
+  concerned and restorable onto a device the account holder does not control.
+
+  `<exclude domain="root" />` covers the lot: an empty rule set would mean
+  "back everything up", so the exclusions are the content, not decoration.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+    </device-transfer>
+</data-extraction-rules>
