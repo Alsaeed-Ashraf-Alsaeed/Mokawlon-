@@ -17,7 +17,7 @@
  * Both are hidden the moment the badge exists, and both are read-only: the flag
  * is server-owned and nothing here can write it.
  */
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import {
   dismissForSession,
@@ -52,6 +52,24 @@ export function NafathBanner({
   );
 }
 
+/**
+ * Whether this is the client, and whether hydration has finished.
+ *
+ * The dismissal lives in browser storage, which the server cannot see. Reading
+ * it during the server render — or during hydration — would either flash the
+ * prompt at somebody who turned it off, or make the two renders disagree.
+ *
+ * `useSyncExternalStore` is how this codebase already answers that question:
+ * `AccountMenu` does the same for the sign-in cookie, and for the same reason.
+ * The alternative, an effect that calls `setState`, is a second render pass to
+ * discover something that was knowable at first client render — which is why
+ * `react-hooks/set-state-in-effect` treats it as an error rather than a style
+ * note.
+ */
+const subscribeToNothing = () => () => {};
+const onClient = () => true;
+const onServer = () => false;
+
 export function NafathPrompt({
   phone,
   verified,
@@ -61,24 +79,32 @@ export function NafathPrompt({
   verified: boolean;
   gate: NafathGate;
 }) {
-  // Rendered only after mount: the dismissal lives in browser storage, which
-  // the server cannot see, so deciding on the server would flash the prompt at
-  // somebody who has already turned it off.
-  const [open, setOpen] = useState(false);
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    onClient,
+    onServer,
+  );
   const [never, setNever] = useState(false);
+  /// Set by `close()` only. Storage is the durable record; this is what makes
+  /// the dialog disappear in the same frame it was dismissed.
+  const [closed, setClosed] = useState(false);
 
-  useEffect(() => {
-    const { dismissedForever, dismissedThisSession } = readDismissal(phone);
-    setOpen(shouldPrompt({ verified, dismissedForever, dismissedThisSession }));
-  }, [phone, verified]);
+  if (!hydrated || closed) return null;
 
-  if (!open) return null;
+  // Read during render rather than in an effect. It is a pure read of browser
+  // storage, wrapped in its own try/catch, and it only happens while the prompt
+  // could still be on screen.
+  const { dismissedForever, dismissedThisSession } = readDismissal(phone);
+  if (!shouldPrompt({ verified, dismissedForever, dismissedThisSession })) {
+    return null;
+  }
+
   const copy = nafathCopy(gate);
 
   function close() {
     if (never) dismissForever(phone);
     else dismissForSession(phone);
-    setOpen(false);
+    setClosed(true);
   }
 
   return (
