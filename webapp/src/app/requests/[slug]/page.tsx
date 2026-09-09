@@ -14,6 +14,8 @@ import {
   requestSlugFor,
   postedLabel,
   requestTitle,
+  scopeOf,
+  specOf,
   STATUS_LABEL,
   type AskedServiceModel,
 } from "@/lib/models/askedService";
@@ -21,6 +23,8 @@ import { safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
+import { READINESS_LABEL, requestCompleteness } from "@/lib/models/completeness";
+import { PROJECT_SCOPE_LABEL, sectionsFor } from "@/lib/generated/projectSchema";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { OfferForm } from "@/components/OfferForm";
 import { SaveToggle } from "@/components/SaveToggle";
@@ -80,6 +84,27 @@ export default async function RequestPage({ params }: Params) {
   if (!request) notFound();
 
   const budget = budgetLabel(request);
+
+  // Rendered from the catalogue, never by iterating the stored map: a key
+  // written by a newer build must show as nothing rather than as a latin
+  // identifier on a public page, and an answer whose question this build no
+  // longer asks is not a fact about this request any more.
+  const spec = specOf(request);
+  const brief = spec
+    ? {
+        typeLabel: spec.label,
+        scopeLabel: PROJECT_SCOPE_LABEL[scopeOf(request)],
+        sections: sectionsFor(spec, scopeOf(request))
+          .map((section) => ({
+            title: section.title,
+            rows: section.fields
+              .map((f) => ({ label: f.label, value: answerText(request.specs[f.key], f.unit) }))
+              .filter((r) => r.value !== ""),
+          }))
+          .filter((section) => section.rows.length > 0),
+      }
+    : null;
+  const readiness = requestCompleteness(request);
   const posted = postedLabel(request);
   const open = request.status === "open";
 
@@ -146,6 +171,31 @@ export default async function RequestPage({ params }: Params) {
             </DetailSection>
           )}
 
+          {brief && (
+            <DetailSection title="مواصفات المشروع">
+              <p className="mb-4 text-sm text-ink-faint">
+                {brief.typeLabel} · {brief.scopeLabel}
+              </p>
+              <div className="space-y-6">
+                {brief.sections.map((section) => (
+                  <div key={section.title}>
+                    <h3 className="mb-2 text-sm font-bold text-ink-muted">
+                      {section.title}
+                    </h3>
+                    <dl className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
+                      {section.rows.map((row) => (
+                        <div key={row.label} className="flex justify-between gap-4 border-b border-line/60 py-1.5">
+                          <dt className="text-sm text-ink-faint">{row.label}</dt>
+                          <dd className="text-sm font-medium text-ink">{row.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+              </div>
+            </DetailSection>
+          )}
+
           {request.services.length > 0 && (
             <DetailSection title="التخصصات المطلوبة">
               <ul className="flex flex-wrap gap-2">
@@ -193,6 +243,11 @@ export default async function RequestPage({ params }: Params) {
               {posted && <Fact label="نُشر" value={posted} />}
               {budget && <Fact label="الميزانية" value={budget} accent />}
               <Fact label="الحالة" value={STATUS_LABEL[request.status]} />
+              <Fact
+                label="اكتمال الطلب"
+                value={READINESS_LABEL[readiness.readiness]}
+                accent={readiness.readiness === "quotable"}
+              />
               {request.views > 0 && <Fact label="المشاهدات" value={`${request.views}`} />}
               {request.applicationsCount > 0 && (
                 <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
@@ -336,4 +391,17 @@ function Gallery({
       </ul>
     </DetailSection>
   );
+}
+
+/** One stored answer as a reader sees it, or "" when it was never given. */
+function answerText(value: unknown, unit?: string): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "boolean") return value ? "نعم" : "لا";
+  if (Array.isArray(value)) {
+    const parts = value.filter((v): v is string => typeof v === "string");
+    return parts.length > 0 ? parts.join("، ") : "";
+  }
+  const text = String(value).trim();
+  if (text === "") return "";
+  return unit ? `${text} ${unit}` : text;
 }

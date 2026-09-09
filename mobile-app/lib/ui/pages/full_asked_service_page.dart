@@ -21,6 +21,8 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../widgets/applications_section.dart';
+import '../../data/models/request_completeness.dart';
+import '../../data/projects/project_schema.dart';
 import '../widgets/profile/profile_sheets.dart';
 import '../widgets/asked_service_status.dart';
 import '../../data/models/content_report_model.dart';
@@ -201,6 +203,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               ),
               _addPhotosPrompt(),
               _scopeCard(),
+              _briefCard(),
+              _readinessCard(),
               ApplicationsSection(
                 askedService: widget.askedService,
                 // An approval or a completion down in the section moves the
@@ -625,6 +629,142 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
         ],
       ),
     );
+  }
+
+  /// The catalogue's answers, grouped exactly as the form asked them.
+  ///
+  /// Rendered from the schema, never by iterating the stored map: a key written
+  /// by a newer build must show as nothing rather than as a latin identifier on
+  /// somebody else's screen, and an answer to a question this build no longer
+  /// asks is not a fact about this request any more.
+  Widget _briefCard() {
+    final AskedService r = widget.askedService;
+    final ProjectTypeSpec? spec = r.spec;
+    if (spec == null) return const SizedBox.shrink();
+
+    final List<Widget> blocks = <Widget>[];
+    for (final SpecSection section in sectionsFor(spec, r.scope)) {
+      final List<Widget> rows = <Widget>[];
+      for (final SpecField field in section.fields) {
+        final String text = _answerText(r.specs[field.key], field.unit);
+        if (text.isEmpty) continue;
+        rows.add(Padding(
+          padding: EdgeInsets.symmetric(vertical: 4.h),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: Text(field.label,
+                    style: TextStyle(
+                        fontSize: 12.r, color: AppTheme.textFaint)),
+              ),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Text(text,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                        fontSize: 12.5.r,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87)),
+              ),
+            ],
+          ),
+        ));
+      }
+      if (rows.isEmpty) continue;
+      blocks.add(Padding(
+        padding: EdgeInsets.only(top: 12.h),
+        child: Text(section.title,
+            style: TextStyle(
+                fontSize: 12.r,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textSecondary)),
+      ));
+      blocks.addAll(rows);
+    }
+    if (blocks.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _cardHeading(Icons.fact_check_outlined, 'مواصفات المشروع'),
+          SizedBox(height: 4.h),
+          Text('${spec.label} · ${r.scope.label}',
+              style: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint)),
+          ...blocks,
+        ],
+      ),
+    );
+  }
+
+  /// How ready this request is to be priced.
+  ///
+  /// Derived, not stored — this page already holds the whole document, so it
+  /// costs nothing. The owner additionally gets the single most valuable thing
+  /// still missing, because "أكمل التفاصيل" with no subject is a nag and
+  /// naming the gap is an instruction.
+  Widget _readinessCard() {
+    final RequestCompleteness c =
+        RequestCompleteness.of(widget.askedService);
+    final bool isOwner =
+        usersCubit.currentUserModel?.phone == widget.askedService.customerPhone;
+    final bool quotable = c.readiness == RequestReadiness.quotable;
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            quotable ? Icons.verified_outlined : Icons.info_outline,
+            size: 18.r,
+            color: quotable ? AppTheme.accent : AppTheme.textFaint,
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(c.readiness.label,
+                    style: TextStyle(
+                        fontSize: 13.r,
+                        fontWeight: FontWeight.bold,
+                        color: quotable ? AppTheme.accent : Colors.black87)),
+                SizedBox(height: 2.h),
+                Text(
+                  isOwner && c.topGap != null
+                      ? '${c.topGap!.label}: ${c.topGap!.why}'
+                      : c.readiness.hint,
+                  style: TextStyle(
+                      fontSize: 11.5.r,
+                      height: 1.5,
+                      color: AppTheme.textFaint),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One stored answer as a reader sees it, or `''` when it was never given.
+  static String _answerText(Object? value, String? unit) {
+    if (value == null) return '';
+    if (value is bool) return value ? 'نعم' : 'لا';
+    if (value is List) {
+      final List<String> parts = value.whereType<String>().toList();
+      return parts.isEmpty ? '' : parts.join('، ');
+    }
+    final String text = value.toString().trim();
+    if (text.isEmpty) return '';
+    return unit == null ? text : '$text $unit';
   }
 
   // ------------------------------------------------------------------- owner
