@@ -1392,6 +1392,28 @@ service cloud.firestore {
           // approved and paid, and a customer could walk the whole schedule to
           // `paid` without the contractor ever touching it.
           //
+          // ⚠ DO NOT DEPLOY THIS BLOCK BEFORE THE FUNCTIONS, AND NOT BEFORE
+          // THE NEW APP BUILD HAS DRAINED. Same trap as `createStatusOk`, and
+          // for the same reason: build 1.4.0+32 is on the App Store and Google
+          // Play right now, and it writes `stages` straight from the client
+          // because it predates the three callables. The moment this rule
+          // lands, every «بدء التنفيذ», every «اعتماد الإنجاز» and every
+          // payment confirmation in the shipped app starts failing — and keeps
+          // failing for however long store review takes.
+          //
+          // There is no half-measure available here, which is what makes it
+          // worth writing down: a rule cannot look inside a list, so it cannot
+          // accept the old shape "only when the move is legitimate". It is
+          // binary — clients may write `stages`, or they may not.
+          //
+          // The order, therefore:
+          //   1. deploy functions (adds the three callables; breaks nothing —
+          //      the old rules still let old clients write, and new clients
+          //      call the callables);
+          //   2. ship the app build that uses them, and let 1.4.0+32 drain;
+          //   3. only then deploy this block.
+          // The site can go at step 1: its PlanBoard already calls them.
+          //
           // `moveProjectStage` and `savePlanStages` in `functions/index.js`
           // are the only writers now. Absent on create, unchanged on update —
           // which also ends the whole-array rewrite both clients were doing
