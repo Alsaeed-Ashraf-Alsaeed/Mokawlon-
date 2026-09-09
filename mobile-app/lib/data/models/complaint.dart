@@ -221,7 +221,9 @@ class TrackedComplaint {
     required this.timeline,
   });
 
-  /// The register's own number, e.g. `MK-2026-000123`.
+  /// The register's own number, e.g. `MK-2026-000123-K4QM` — year, sequence,
+  /// and four random characters. The token is half of the credential that
+  /// guards a case; see `formatCaseNumber` in `functions/complaints.js`.
   final String caseNumber;
 
   /// The registration date, Riyadh wall-clock, server-stamped.

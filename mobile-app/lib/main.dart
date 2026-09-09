@@ -4,9 +4,11 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/cupertino.dart'
     show CupertinoPageTransitionsBuilder;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -54,6 +56,40 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  // App Check: the attestation that says this request came from a build we
+  // published, rather than from a script holding the same public config.
+  //
+  // Every rule in `firestore.rules` authenticates a USER and stops there.
+  // Nothing establishes the CLIENT, which is why the per-address ceilings in
+  // `functions/index.js` say they "throttle rather than authorise" and name
+  // this as the thing that would make them a guarantee.
+  //
+  // ## Activated here, enforced nowhere yet, and that order matters
+  //
+  // Activating only means the SDK starts attaching a token. Requests are still
+  // answered without one until enforcement is switched on — in the Firebase
+  // console, and with `APPCHECK_ENFORCE=true` on the functions. Doing that
+  // before this build is in most people's hands would lock every user on an
+  // older binary out of sign-in at once, from an endpoint that has no
+  // fallback. See the rollout order in `functions/.env.example`.
+  //
+  // `androidDebugProvider`/`appleProvider: debug` in a debug build so a
+  // simulator, which has no App Attest and no Play Integrity, still gets a
+  // token — its debug secret is registered in the console per machine.
+  //
+  // Never allowed to throw. An unregistered app, a device that fails Play
+  // Integrity, an offline first launch: none of them is a reason the app
+  // should not start, because none of them stops a request today.
+  try {
+    await FirebaseAppCheck.instance.activate(
+      androidProvider:
+          kDebugMode ? AndroidProvider.debug : AndroidProvider.playIntegrity,
+      appleProvider: kDebugMode ? AppleProvider.debug : AppleProvider.appAttest,
+    );
+  } catch (e) {
+    debugPrint('App Check not activated: $e');
+  }
 
   // The Maps SDK reads its token from a process-wide slot rather than from a
   // widget, so it has to be set before the first [MapWidget] is built — not

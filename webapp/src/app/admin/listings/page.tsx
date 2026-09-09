@@ -3,11 +3,11 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { currentPhone } from "@/lib/auth/server";
+import { currentSession } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
 import { listingsByStatus } from "@/lib/data/listings";
 import { ListingQueue } from "@/components/admin/ListingQueue";
-import { AdminShell, NotAllowed } from "@/components/admin/AdminShell";
+import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +27,12 @@ const QUEUE_LIMIT = 100;
  * anyone else.
  */
 export default async function AdminListingsPage() {
-  const phone = await currentPhone();
+  const { phone, elevated } = await currentSession();
   if (!phone) redirect("/login?next=%2Fadmin%2Flistings");
   if (!isModerator(phone)) return <NotAllowed />;
+  // The second factor. A moderator whose phone number was taken over gets
+  // this screen and nothing behind it — see `ElevateForm`.
+  if (!elevated) return <NeedsElevationScreen />;
 
   const pending = await listingsByStatus("pending", QUEUE_LIMIT);
 

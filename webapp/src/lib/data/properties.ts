@@ -26,6 +26,7 @@ import "server-only";
  */
 import { adminDb } from "@/lib/firebase/admin";
 import { isModerator } from "@/lib/auth/moderators";
+import { currentSession } from "@/lib/auth/server";
 import {
   isLive,
   propertyFromJson,
@@ -256,7 +257,15 @@ export async function propertiesByStatus(
   status: PropertyStatus | "all",
   limit = QUEUE_LIMIT,
 ): Promise<Property[]> {
-  if (!isModerator(viewer)) throw new Error("not_a_moderator");
+  // Both factors, and read from the session rather than from the argument —
+  // see `assertModerator` in `moderation.ts` for why. The Admin SDK bypasses
+  // `firestore.rules`, so the step-up that guards this queue in the app is
+  // ours to enforce again here.
+  const { phone, elevated } = await currentSession();
+  if (!phone || !isModerator(phone) || phone !== viewer) {
+    throw new Error("not_a_moderator");
+  }
+  if (!elevated) throw new Error("elevation_required");
   if (!configured()) return [];
   let q: FirebaseFirestore.Query = col();
   if (status !== "all") q = q.where("status", "==", status);

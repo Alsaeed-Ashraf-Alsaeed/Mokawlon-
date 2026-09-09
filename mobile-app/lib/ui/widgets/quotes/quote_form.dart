@@ -432,6 +432,7 @@ class QuoteFormSheet extends StatelessWidget {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(10.r),
+              border: Border.all(color: Colors.black12),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -572,7 +573,13 @@ class QuoteFormSheet extends StatelessWidget {
         isDense: true,
         counterText: '',
         filled: true,
-        fillColor: MyStyles.c1,
+        // A light grey, and it took two passes on a device to get right. The
+        // sheet's own ground is `MyStyles.c1`, so filling these with that made
+        // them read as tinted blocks rather than inputs; filling them white put
+        // white fields on the white milestone card, which had no visible edge
+        // at all. The card stays white and the fields sit on it in grey, which
+        // is the only combination where both read as what they are.
+        fillColor: const Color(0xFFF1F3F1),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8.r),
           borderSide: BorderSide.none,

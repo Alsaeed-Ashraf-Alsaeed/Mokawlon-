@@ -19,6 +19,7 @@ import "server-only";
  */
 import { adminDb } from "@/lib/firebase/admin";
 import { isModerator } from "@/lib/auth/moderators";
+import { currentSession } from "@/lib/auth/server";
 import { asNum, asString } from "@/lib/models/parse";
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -39,8 +40,43 @@ export class NotAModerator extends Error {
   }
 }
 
-function assertModerator(phone: string | null) {
-  if (!isModerator(phone)) throw new NotAModerator();
+/**
+ * Thrown when the number is right but the second factor is not.
+ *
+ * Separate from {@link NotAModerator} because the two need different screens:
+ * one is "you are not allowed here", the other is "enter your code", and a
+ * moderator shown the first when they meant the second will reasonably think
+ * their access was removed.
+ */
+export class NeedsElevation extends Error {
+  constructor() {
+    super("elevation_required");
+  }
+}
+
+/**
+ * The guard, and it reads the session ITSELF rather than trusting the `viewer`
+ * it was handed.
+ *
+ * The callers all pass the phone they got from `currentPhone()`, so today the
+ * two agree — but a guard whose input is a parameter is a guard one careless
+ * caller away from being passed a phone nobody verified, and this one stands in
+ * front of complainants' national IDs and contractors' commercial
+ * registrations. Re-deriving from the cookie costs one already-cached
+ * verification and removes the question.
+ *
+ * `viewer` is still checked, so a page that thinks it is rendering for someone
+ * else fails loudly instead of quietly showing them somebody else's queue.
+ */
+async function assertModerator(viewer: string | null): Promise<void> {
+  const { phone, elevated } = await currentSession();
+  if (!phone || !isModerator(phone) || phone !== viewer) {
+    throw new NotAModerator();
+  }
+  // The second factor. `firestore.rules` requires it of the phone app; the
+  // Admin SDK meets no rule, so it is required here by hand or /admin is the
+  // way around it.
+  if (!elevated) throw new NeedsElevation();
 }
 
 export interface ReportRow {
@@ -62,7 +98,7 @@ export async function reports(
   viewer: string | null,
   status = "pending",
 ): Promise<ReportRow[]> {
-  assertModerator(viewer);
+  await assertModerator(viewer);
   if (!configured()) return [];
   // Ordered in the query, on the existing `(status ASC, createdAt DESC)` index.
   // An unordered `limit` is served in *document id* order, so sorting the
@@ -111,7 +147,7 @@ export async function verificationQueue(
   viewer: string | null,
   status = "pending",
 ): Promise<VerificationRow[]> {
-  assertModerator(viewer);
+  await assertModerator(viewer);
   if (!configured()) return [];
   // Oldest first, on the existing `(status ASC, submittedAt ASC)` index — both
   // halves of that matter. Ordering in the query stops the page being an
@@ -221,7 +257,7 @@ export async function complaints(
    */
   direction: "asc" | "desc" = "asc",
 ): Promise<ComplaintRow[]> {
-  assertModerator(viewer);
+  await assertModerator(viewer);
   if (!configured()) return [];
   const snap = await adminDb()
     .collection("complaints")
@@ -292,7 +328,7 @@ const NO_COUNTS: QueueCounts = {
 };
 
 export async function queueCounts(viewer: string | null): Promise<QueueCounts> {
-  assertModerator(viewer);
+  await assertModerator(viewer);
   if (!configured()) return NO_COUNTS;
   const db = adminDb();
   const [r, v, a, p, c, l] = await Promise.all([

@@ -15,7 +15,7 @@ import {
   paidTotal,
   planTotal,
   STAGE_STATUS_LABEL,
-  stagesForTotal,
+  stagesForTrade,
   type ProjectPlan,
   type ProjectStage,
   type PlanRole,
@@ -41,11 +41,14 @@ export function PlanBoard({
   serviceDate,
   initial,
   viewer,
+  seed,
 }: {
   customerPhone: string;
   serviceDate: string;
   initial: ProjectPlan | null;
   viewer: string;
+  /** The winning offer's schedule, when there is no plan yet. */
+  seed?: { stages: SeedStage[]; trade: string; total: number } | null;
 }) {
   const [plan, setPlan] = useState<ProjectPlan | null>(initial);
   const [total, setTotal] = useState("");
@@ -115,7 +118,23 @@ export function PlanBoard({
       contractorPhone: "",
       contractorName: "",
       createdAt: riyadhStamp(),
-      stages: value > 0 ? stagesForTotal(value) : stagesForTotal(0),
+      // In order of how much the customer already agreed to: the milestones
+      // the winning offer proposed, then the schedule customary for its trade,
+      // then the generic villa default. Each step down is a step further from
+      // something both sides have actually seen.
+      stages:
+        seed && seed.stages.length > 0
+          ? seed.stages.map((st) => ({
+              id: st.id,
+              title: st.title,
+              amount: st.amount,
+              status: "pending" as const,
+              updatedAt: "",
+              note: st.note,
+              dueAt: "",
+              photos: [],
+            }))
+          : stagesForTrade(seed?.trade ?? "", value > 0 ? value : (seed?.total ?? 0)),
     });
   }
 
@@ -345,4 +364,12 @@ export function PlanBoard({
       </p>
     </div>
   );
+}
+
+/** One milestone carried from the winning offer into a new plan. */
+export interface SeedStage {
+  id: string;
+  title: string;
+  amount: number;
+  note: string;
 }

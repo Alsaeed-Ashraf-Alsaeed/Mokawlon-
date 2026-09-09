@@ -30,6 +30,7 @@ class PlanEntryCard extends StatelessWidget {
     required this.contractorName,
     this.quotedTotal = 0,
     this.proposedStages = const <ProposedStage>[],
+    this.trade = '',
   }) : super(key: key);
 
   final AskedService askedService;
@@ -47,6 +48,10 @@ class PlanEntryCard extends StatelessWidget {
 
   /// Carried to the plan so a staged offer opens as its own schedule.
   final List<ProposedStage> proposedStages;
+
+  /// Carried for the same reason: a lump-sum offer opens on its trade's
+  /// customary schedule rather than a villa's.
+  final String trade;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +83,7 @@ class PlanEntryCard extends StatelessWidget {
                           ''),
                   quotedTotal: quotedTotal,
                   proposedStages: proposedStages,
+                  trade: trade,
                 ),
               ),
             );

@@ -3,11 +3,11 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { currentPhone } from "@/lib/auth/server";
+import { currentSession } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
 import { propertiesByStatus, QUEUE_LIMIT } from "@/lib/data/properties";
 import { PropertyQueue } from "@/components/admin/PropertyQueue";
-import { AdminShell, NotAllowed } from "@/components/admin/AdminShell";
+import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +23,12 @@ export const metadata: Metadata = {
  * are still refused by the rules for anyone else.
  */
 export default async function AdminPropertiesPage() {
-  const phone = await currentPhone();
+  const { phone, elevated } = await currentSession();
   if (!phone) redirect("/login?next=%2Fadmin%2Fproperties");
   if (!isModerator(phone)) return <NotAllowed />;
+  // The second factor. A moderator whose phone number was taken over gets
+  // this screen and nothing behind it — see `ElevateForm`.
+  if (!elevated) return <NeedsElevationScreen />;
 
   const pending = await propertiesByStatus(phone, "pending");
 

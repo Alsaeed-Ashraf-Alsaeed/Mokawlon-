@@ -709,7 +709,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
         label: 'رقم قيد الشكوى',
         controller: _caseNumber,
         maxLength: 40,
-        hint: 'MK-2026-000123',
+        hint: 'MK-2026-000123-K4QM',
         ltr: true,
       ),
       _field(

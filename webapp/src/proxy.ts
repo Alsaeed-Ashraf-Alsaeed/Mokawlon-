@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { NextResponse, type NextRequest } from "next/server";
+import { jsonLdScript } from "@/lib/safe";
+import { organizationJsonLd, webSiteJsonLd } from "@/lib/seo";
 
 /**
  * An anonymous request for a signed-in page turns around here, before a
@@ -71,26 +73,206 @@ async function legacyMarketplaceRedirect(request: NextRequest) {
   return NextResponse.redirect(to, 308);
 }
 
+/**
+ * The Content-Security-Policy, in two strengths, and the reason there are two.
+ *
+ * ## Why not one nonce policy for the whole site
+ *
+ * A nonce has to be different on every response, and a page whose HTML is
+ * different on every response cannot be cached. Fifteen routes here carry
+ * `export const revalidate` — the SEO landing pages, every listing detail
+ * page, the homepage — and ISR is what lets a 1 vCPU box in Riyadh serve a
+ * crawler sweep from a rendered file instead of re-rendering React for each
+ * hit. Nonce them and that cache is gone, on exactly the pages that get the
+ * most traffic and hold the least worth stealing.
+ *
+ * So the strong policy goes where it buys something and costs nothing:
+ * `/me` and `/admin` are already `force-dynamic` — every one of them verifies
+ * the session cookie against Identity Toolkit before it renders — so they were
+ * never cacheable, and they are the pages where injected script would be
+ * running with a moderator's session.
+ *
+ * ## What each one actually stops
+ *
+ * `'unsafe-inline'` in `script-src` means the public policy is not a
+ * script-injection defence at all; it pins `img-src`, `connect-src`,
+ * `frame-src` and `object-src`, which is where the attacker-controlled URLs go
+ * (`imageUrl`, `imagesUrl`, `locationUrl` — the rules bound their length and
+ * nothing else). That is worth having and it is not nothing, but it is not
+ * this.
+ *
+ * The signed-in policy drops `'unsafe-inline'` for a per-request nonce. Next
+ * finds the nonce by reading the CSP off the REQUEST headers and stamps it
+ * onto its own inline bootstrap and RSC-payload scripts; an injected
+ * `<script>` has no nonce and does not run.
+ *
+ * `'strict-dynamic'` is deliberately absent. It would make the host
+ * allowlists below inert and lean entirely on transitive trust, which is
+ * stricter and considerably easier to get wrong — Mapbox's RTL plugin and the
+ * gapi iframe both load themselves. `'self'` plus the nonce is the version
+ * whose failure modes are obvious.
+ */
+/**
+ * The signed-in tree: the routes that need a session, and — the same set, for
+ * the same reason — the routes that get the nonce.
+ *
+ * One list rather than two, because it is one property. These pages are
+ * `force-dynamic` BECAUSE they verify a session before rendering, they are
+ * therefore uncacheable, and a per-request nonce is free on a page that was
+ * always going to be built per request. A route that stops needing a session
+ * stops being dynamic and stops being worth noncing, all at once.
+ *
+ * If those ever come apart — a nonced public route, or a gated cacheable one —
+ * split this into two lists rather than adding a member to this one. Adding a
+ * path here to strengthen its policy would silently put it behind a login.
+ */
+const SIGNED_IN_ROUTES = ["/me", "/admin"];
+
+const isSignedInRoute = (pathname: string) =>
+  SIGNED_IN_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+
+/**
+ * The two `<script type="application/ld+json">` blocks in `app/layout.tsx`,
+ * as CSP hashes.
+ *
+ * They are in the ROOT layout, so they render on `/me` and `/admin` too, and
+ * under the nonce policy an un-nonced inline script is refused. Next only
+ * nonces its own scripts, not ours.
+ *
+ * Hashed rather than nonced because their content is constant —
+ * `organizationJsonLd()` and `webSiteJsonLd()` take no arguments — and a
+ * constant script has a constant hash. Nonce-ing them instead would mean
+ * calling `headers()` in the root layout, and a dynamic API in the root layout
+ * opts EVERY page into dynamic rendering, which is the ISR cache again.
+ *
+ * Computed here from the same two functions the layout renders, through the
+ * same `jsonLdScript`, so the hash cannot drift from the markup. Computed once
+ * per process and awaited on first use; `crypto.subtle` is async, which is why
+ * this is a promise rather than a constant.
+ */
+let layoutHashes: Promise<string[]> | null = null;
+
+async function sha256Csp(source: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(source),
+  );
+  let binary = "";
+  for (const b of new Uint8Array(digest)) binary += String.fromCharCode(b);
+  return `'sha256-${btoa(binary)}'`;
+}
+
+function layoutScriptHashes(): Promise<string[]> {
+  layoutHashes ??= Promise.all([
+    sha256Csp(jsonLdScript(organizationJsonLd())),
+    sha256Csp(jsonLdScript(webSiteJsonLd())),
+  ]);
+  return layoutHashes;
+}
+
+/** The directives both policies share — everything except `script-src`. */
+const SHARED_DIRECTIVES = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app",
+  "font-src 'self' data:",
+  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com",
+  "worker-src 'self' blob:",
+  "child-src 'self' blob:",
+  "frame-src 'self' https://*.firebaseapp.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "upgrade-insecure-requests",
+];
+
+/**
+ * The hosts both policies allow a script from.
+ *
+ * `apis.google.com`: the Firebase Auth SDK lazily pulls gapi for its iframe
+ * fallback on every page that touches auth. `api.mapbox.com`: exactly one
+ * file, the RTL text plugin Mapbox GL pulls into its worker so Arabic labels
+ * shape correctly. `'wasm-unsafe-eval'`: Mapbox GL v3 compiles a WebAssembly
+ * module for its rendering core on every style, not only the 3D ones its docs
+ * mention — without it the map constructs, logs a violation and never paints.
+ * It permits wasm alone; plain eval stays blocked.
+ */
+const SCRIPT_HOSTS =
+  "'self' 'wasm-unsafe-eval' https://apis.google.com https://api.mapbox.com";
+
+const DEV_EVAL = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
+
+async function cspFor(pathname: string, nonce: string | null): Promise<string> {
+  const scriptSrc = nonce
+    ? `script-src ${SCRIPT_HOSTS} 'nonce-${nonce}' ${(await layoutScriptHashes()).join(" ")}${DEV_EVAL}`
+    : `script-src ${SCRIPT_HOSTS} 'unsafe-inline'${DEV_EVAL}`;
+  return [scriptSrc, ...SHARED_DIRECTIVES].join("; ");
+}
+
+/**
+ * Applies the policy, and — on the nonced routes — hands the nonce to Next.
+ *
+ * Next reads the nonce off the `Content-Security-Policy` REQUEST header, which
+ * is why it is set on the request as well as the response. Without the request
+ * half, Next's own inline scripts go out un-nonced and the page renders blank
+ * under its own policy.
+ */
+async function withCsp(request: NextRequest, pathname: string) {
+  const nonce = isSignedInRoute(pathname)
+    ? Buffer.from(crypto.randomUUID()).toString("base64")
+    : null;
+  const csp = await cspFor(pathname, nonce);
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("Content-Security-Policy", csp);
+  if (nonce) requestHeaders.set("x-nonce", nonce);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  // The whole marketplace tree is matched, so it must be answered here — the
-  // clause below is the SIGNED-IN gate for /me and /admin, and falling into it
-  // sent every anonymous visitor on the public board to /login. Caught by the
-  // end-to-end sweep, which is the only place it would have shown: the unit
-  // tests do not exercise the proxy, and the board renders fine when you are
-  // signed in, which is how it is always looked at while being built.
-  if (pathname === "/marketplace" || pathname.startsWith("/marketplace/")) {
-    return (await legacyMarketplaceRedirect(request)) ?? NextResponse.next();
+  // ## Every branch below is now reached by EVERY route
+  //
+  // The matcher used to name three trees, so "not a marketplace path" could be
+  // taken to mean "/me or /admin" and the signed-in gate could be the fall-
+  // through. The matcher is the whole site now — the policy above has to reach
+  // every response — so that reasoning is gone and each branch says which
+  // paths it is for. Getting this wrong sends every anonymous visitor on the
+  // public board to /login, which is precisely what the old fall-through did
+  // once before.
+
+  // A 301 for the 624 live `/marketplace/{phone}__{date}` links. Returned
+  // before the policy is applied on purpose: a redirect carries no document,
+  // so there is nothing for a CSP to govern.
+  if (pathname.startsWith("/marketplace/")) {
+    const redirect = await legacyMarketplaceRedirect(request);
+    if (redirect) return redirect;
   }
 
-  if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
+  // The signed-in gate, for /me and /admin ONLY. Still not the authorisation
+  // layer — every one of those pages verifies the cookie server-side and
+  // redirects on its own. This skips the lambda for the case that cannot
+  // succeed.
+  if (isSignedInRoute(pathname) && !request.cookies.has(SESSION_COOKIE)) {
+    const login = new URL("/login", request.url);
+    login.searchParams.set("next", `${pathname}${search}`);
+    return NextResponse.redirect(login, 307);
+  }
 
-  const login = new URL("/login", request.url);
-  login.searchParams.set("next", `${pathname}${search}`);
-  return NextResponse.redirect(login, 307);
+  return withCsp(request, pathname);
 }
 
 export const config = {
-  matcher: ["/me/:path*", "/admin/:path*", "/marketplace/:path*"],
+  // Everything except the things that are not documents: Next's own static
+  // chunks and optimised images, the favicon, and any path with a file
+  // extension. A CSP on a JS chunk governs nothing and the header is pure
+  // bytes on every asset request.
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.[^/]+$).*)",
+  ],
 };

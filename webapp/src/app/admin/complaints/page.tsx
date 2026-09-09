@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { currentPhone } from "@/lib/auth/server";
+import { currentSession } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
 import {
   complaints,
@@ -13,7 +13,7 @@ import {
   OPEN_COMPLAINT_STATUSES,
   CLOSED_COMPLAINT_STATUSES,
 } from "@/lib/data/moderation";
-import { AdminShell, NotAllowed } from "@/components/admin/AdminShell";
+import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { ComplaintQueue } from "@/components/admin/ComplaintQueue";
 
 export const dynamic = "force-dynamic";
@@ -51,9 +51,12 @@ export default async function ComplaintsAdminPage({
 }: {
   searchParams: Promise<{ view?: string }>;
 }) {
-  const phone = await currentPhone();
+  const { phone, elevated } = await currentSession();
   if (!phone) redirect("/login?next=%2Fadmin%2Fcomplaints");
   if (!isModerator(phone)) return <NotAllowed />;
+  // The second factor. A moderator whose phone number was taken over gets
+  // this screen and nothing behind it — see `ElevateForm`.
+  if (!elevated) return <NeedsElevationScreen />;
 
   const { view } = await searchParams;
   const active = VIEWS.find((v) => v.key === view) ?? VIEWS[0];

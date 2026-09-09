@@ -37,6 +37,7 @@ class ProjectPlanPage extends StatelessWidget {
     this.viewerName = '',
     this.quotedTotal = 0,
     this.proposedStages = const <ProposedStage>[],
+    this.trade = '',
   }) : super(key: key);
 
   final String customerPhone;
@@ -62,6 +63,11 @@ class ProjectPlanPage extends StatelessWidget {
   /// The plan opens on these rather than on a generic schedule.
   final List<ProposedStage> proposedStages;
 
+  /// The project's first trade. Decides which customary schedule a LUMP-SUM
+  /// offer opens on — seeding a تشطيب job with «الأساسات والقواعد» is how a
+  /// plan stops being a record of anything.
+  final String trade;
+
   @override
   Widget build(BuildContext context) {
     // Created here so it is disposed with the route: a plan belongs to one
@@ -77,18 +83,24 @@ class ProjectPlanPage extends StatelessWidget {
         viewerName: viewerName,
       )..load(),
       child: _ProjectPlanView(
-          quotedTotal: quotedTotal, proposedStages: proposedStages),
+          quotedTotal: quotedTotal,
+          proposedStages: proposedStages,
+          trade: trade),
     );
   }
 }
 
 class _ProjectPlanView extends StatefulWidget {
   const _ProjectPlanView(
-      {Key? key, required this.quotedTotal, required this.proposedStages})
+      {Key? key,
+      required this.quotedTotal,
+      required this.proposedStages,
+      required this.trade})
       : super(key: key);
 
   final num quotedTotal;
   final List<ProposedStage> proposedStages;
+  final String trade;
 
   @override
   State<_ProjectPlanView> createState() => _ProjectPlanViewState();
@@ -124,7 +136,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
                     note: p.note,
                   ),
               ]
-            : ProjectPlan.stagesFromQuote(widget.quotedTotal));
+            : ProjectPlan.stagesForTrade(widget.trade, widget.quotedTotal));
 
     final List<ProjectStage>? edited =
         await Navigator.of(context).push<List<ProjectStage>>(

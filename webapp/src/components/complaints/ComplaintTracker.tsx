@@ -39,11 +39,16 @@ import {
  * Arabic rather than two dates the reader is left to subtract.
  *
  * **Both lookup fields are required, and that is a security property rather
- * than a form-design choice.** Case numbers are sequential (`MK-2026-000123`)
- * and the document id *is* the case number, so a lookup keyed on the number
- * alone would let anyone walk the register and read strangers' disputes. The
- * server answers "not found" identically for a case that does not exist and
- * one filed under a different phone.
+ * than a form-design choice.** The document id *is* the case number, so a
+ * lookup keyed on the number alone would let anyone walk the register and read
+ * strangers' disputes. The server answers "not found" identically for a case
+ * that does not exist and one filed under a different phone.
+ *
+ * The number itself carries four random characters after the sequence
+ * (`MK-2026-000123-K4QM`) precisely because the pair is the whole credential:
+ * a bare sequence made one half of it free, and this platform publishes phone
+ * numbers, which is most of the other half. See `formatCaseNumber` in
+ * `functions/complaints.js`.
  */
 
 const TONE_CLASS: Record<string, string> = {
@@ -107,7 +112,7 @@ export function ComplaintTracker() {
               onChange={(e) => setCaseNumber(toLatinDigits(e.target.value).toUpperCase())}
               dir="ltr"
               maxLength={40}
-              placeholder="MK-2026-000123"
+              placeholder="MK-2026-000123-K4QM"
               className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
           </label>

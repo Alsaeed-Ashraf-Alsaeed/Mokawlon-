@@ -231,7 +231,8 @@ export interface ComplaintDraft {
 
 export interface SubmitResult {
   success: boolean;
-  /** The register's own number, e.g. `MK-2026-000123`. Empty on failure. */
+  /** The register's own number, e.g. `MK-2026-000123-K4QM` — year, sequence,
+   *  and four random characters. Empty on failure. */
   caseNumber: string;
   /** The registration date, server-stamped in Riyadh time. */
   createdAt: string;

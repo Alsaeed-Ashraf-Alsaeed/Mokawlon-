@@ -4,10 +4,10 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { currentPhone } from "@/lib/auth/server";
+import { currentSession } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
 import { queueCounts, NotAModerator, type QueueCounts } from "@/lib/data/moderation";
-import { NotAllowed } from "@/components/admin/AdminShell";
+import { NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { Container } from "@/components/layout/Container";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +19,12 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminHub() {
-  const phone = await currentPhone();
+  const { phone, elevated } = await currentSession();
   if (!phone) redirect("/login?next=%2Fadmin");
   if (!isModerator(phone)) return <NotAllowed />;
+  // The second factor. A moderator whose phone number was taken over gets
+  // this screen and nothing behind it — see `ElevateForm`.
+  if (!elevated) return <NeedsElevationScreen />;
 
   let counts: QueueCounts = {
     reports: 0,

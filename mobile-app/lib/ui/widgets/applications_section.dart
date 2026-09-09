@@ -1437,6 +1437,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               contractorName: _mine!.contractorName,
               quotedTotal: _mine!.price,
               proposedStages: _mine!.proposedStages,
+              trade: widget.askedService.services.isEmpty
+                  ? ''
+                  : widget.askedService.services.first,
             ),
         ],
       ),
@@ -1514,6 +1517,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // accepted, instead of five empty fields.
               quotedTotal: _approvedApplication!.price,
               proposedStages: _approvedApplication!.proposedStages,
+              trade: widget.askedService.services.isEmpty
+                  ? ''
+                  : widget.askedService.services.first,
             ),
           ],
         ],

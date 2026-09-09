@@ -4,6 +4,7 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { ElevateForm } from "@/components/admin/ElevateForm";
 
 /**
  * The "not a moderator" state — a real state, not an empty list.
@@ -33,6 +34,40 @@ export function NotAllowed() {
         <Link href="/" className="btn btn-primary mt-7">
           العودة للرئيسية
         </Link>
+      </div>
+    </main>
+  );
+}
+
+/**
+ * The "you are a moderator, but you have not stepped up" state.
+ *
+ * A distinct screen from {@link NotAllowed} on purpose. The two mean opposite
+ * things to the person reading them — "this is not for you" versus "prove it is
+ * you" — and showing a moderator the first when they need the second reads as
+ * having lost access, which is exactly the sort of thing that gets worked
+ * around rather than done.
+ */
+export function NeedsElevationScreen() {
+  return (
+    <main className="grid min-h-[calc(100dvh-var(--header-h))] place-items-center px-5 py-20">
+      <div className="panel w-full max-w-md p-10 text-center shadow-lift">
+        <span
+          aria-hidden="true"
+          className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent"
+        >
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="4" y="10" width="16" height="11" rx="2.5" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+            <path d="M12 14v3" />
+          </svg>
+        </span>
+        <h1 className="mt-6 text-h2 font-bold">التحقق بخطوتين</h1>
+        <p className="mt-3 leading-relaxed text-ink-muted">
+          أدخل الرمز من تطبيق المصادقة للدخول إلى لوحة الإشراف. تنتهي صلاحية
+          الدخول بعد ١٢ ساعة.
+        </p>
+        <ElevateForm />
       </div>
     </main>
   );
