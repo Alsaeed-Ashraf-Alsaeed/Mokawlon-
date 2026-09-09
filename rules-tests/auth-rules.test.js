@@ -418,6 +418,37 @@ test('a payment plan is the customer\'s and the named contractor\'s, nobody else
   await assertFails(third.doc(plan).set(
     {contractorPhone: '+966500000003'}, {merge: true}));
 
+  // THE ALLOW CANARY for server-owned stages. `serverOwnedOnUpdate` passes
+  // when the field is absent from both sides OR present and equal — and every
+  // client write here is a MERGE, where `request.resource.data` is the RESULT
+  // of the merge, so a plan that already has stages carries them into the
+  // comparison untouched.
+  //
+  // If that reasoning were wrong, `acceptPlan`, `markRated` and
+  // `markJobRecorded` would all start failing on any plan that has stages —
+  // which is every real one — and no denial test would notice, because they
+  // would be failing closed. This is the case that tells the difference.
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(plan).set({
+      contractorPhone: OTHER,
+      contractorName: 'n',
+      stages: [{id: 's1', title: 'دفعة أولى', amount: 1000, status: 'pending'}],
+    });
+  });
+  // The contractor accepting the plan as it stands.
+  await assertSucceeds(asOther().doc(plan).set(
+    {acceptedByContractor: true, acceptedAt: 'd', updatedAt: 'd'},
+    {merge: true}));
+  // Either side recording that they have rated the other.
+  await assertSucceeds(asOwner().doc(plan).set(
+    {ratedByCustomer: true, updatedAt: 'd'}, {merge: true}));
+  await assertSucceeds(asOther().doc(plan).set(
+    {ratedByContractor: true, updatedAt: 'd'}, {merge: true}));
+  // And the stages are still untouchable while all of that works.
+  await assertFails(asOther().doc(plan).set(
+    {stages: [{id: 's1', title: 'دفعة أولى', amount: 1000, status: 'paid'}]},
+    {merge: true}));
+
   // READING it is the same pair. It used to be `allow read: if true`, so every
   // staged payment agreement — amounts, notes, the contractor's name — was
   // world-readable at a path derived from the public requests board, which is

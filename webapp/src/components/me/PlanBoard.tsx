@@ -161,19 +161,17 @@ export function PlanBoard({
           contractorName: next.contractorName,
           createdAt: next.createdAt,
           updatedAt: riyadhStamp(new Date()),
-          stages: next.stages.map((s) => ({
-            id: s.id,
-            title: s.title,
-            amount: s.amount,
-            status: s.status,
-            updatedAt: s.updatedAt,
-            note: s.note,
-            // Written back explicitly. This map is a whitelist, so a field
-            // omitted here is a field this page DELETES on every move — and
-            // `photos` is the contractor's evidence, attached from the app.
-            dueAt: s.dueAt,
-            photos: s.photos,
-          })),
+          // NO `stages`. They are server-owned, written only by
+          // `savePlanStages`, `moveProjectStage` and `attachStagePhotos`, and
+          // `firestore.rules` now refuses any client write that carries them —
+          // absent on create, unchanged on update. Sending them from here does
+          // not merely get ignored: it makes the whole write permission-denied,
+          // which would take plan creation on this site down with it.
+          //
+          // It also means the whitelist this map used to be is gone, and with
+          // it the bug it caused: every field omitted from it was deleted on
+          // every move, which is how a stage's note and the contractor's
+          // evidence photographs kept disappearing.
         },
         { merge: true },
       );
