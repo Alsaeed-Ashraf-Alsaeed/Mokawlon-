@@ -25,6 +25,7 @@ const assert = require('node:assert');
 const { test, before, after, beforeEach, describe } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
+const isolatedProject = require('./isolated-project');
 const {
   initializeTestEnvironment,
   assertSucceeds,
@@ -46,7 +47,7 @@ let testEnv, aliceDb, eveDb, anonDb;
 
 before(async () => {
   testEnv = await initializeTestEnvironment({
-    projectId: 'mokawlon-rules-chat',
+    projectId: isolatedProject('mokawlon-rules-chat'),
     firestore: {
       rules: fs.readFileSync(path.resolve(__dirname, '../firestore.rules'), 'utf8'),
       host: '127.0.0.1',

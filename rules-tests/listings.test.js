@@ -21,6 +21,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const isolatedProject = require('./isolated-project');
 const {
   initializeTestEnvironment,
   assertSucceeds,
@@ -35,7 +36,7 @@ let env;
 
 test.before(async () => {
   env = await initializeTestEnvironment({
-    projectId: 'mokawlon-rules-listings',
+    projectId: isolatedProject('mokawlon-rules-listings'),
     firestore: {
       host: '127.0.0.1',
       port: 8085,

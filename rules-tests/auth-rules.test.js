@@ -24,6 +24,7 @@ const {
 // server-timestamp sentinel has to come from the same SDK or the write is
 // rejected client-side before a rule ever sees it.
 const firebaseCompat = require('firebase/compat/app');
+const isolatedProject = require('./isolated-project');
 require('firebase/compat/firestore');
 const serverTimestamp = () =>
   firebaseCompat.default.firestore.FieldValue.serverTimestamp();
@@ -35,7 +36,7 @@ let env;
 
 test.before(async () => {
   env = await initializeTestEnvironment({
-    projectId: 'mokawlon-rules-auth',
+    projectId: isolatedProject('mokawlon-rules-auth'),
     firestore: {
       host: '127.0.0.1',
       port: 8085,

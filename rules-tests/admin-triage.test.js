@@ -15,6 +15,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const isolatedProject = require('./isolated-project');
 const {
   initializeTestEnvironment,
   assertSucceeds,
@@ -101,7 +102,7 @@ test.describe(`admin triage under ${VARIANT} rules`, () => {
 
     test.before(async () => {
       env = await initializeTestEnvironment({
-        projectId: `mokawlon-rules-admin-${VARIANT}`,
+        projectId: isolatedProject(`mokawlon-rules-admin-${VARIANT}`),
         firestore: {
           host: '127.0.0.1',
           port: 8085,
