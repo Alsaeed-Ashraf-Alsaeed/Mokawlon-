@@ -7,6 +7,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { getIdeabook } from "@/lib/data/ideas";
 import { IdeaTile } from "@/components/IdeaTile";
 import { MeShell, Empty } from "@/components/me/MeShell";
+import { MyIdeabookActions } from "@/components/me/MyIdeabookActions";
 import { decodeSegment } from "@/lib/safe";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,10 @@ export default async function IdeabookPage({ params }: Params) {
 
   return (
     <MeShell title={book.title || "دفتر أفكار"}>
+      {/* Rename and delete, which the app has carried in this screen's
+          overflow menu since it shipped and the site had nowhere at all. */}
+      <MyIdeabookActions phone={phone} book={book} compact />
+
       {book.items.length === 0 ? (
         <Empty
           text="هذا الدفتر فارغ"
@@ -37,7 +42,19 @@ export default async function IdeabookPage({ params }: Params) {
       ) : (
         <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {book.items.map((item, i) => (
-            <IdeaTile key={item.id} photo={item.photo} index={i} />
+            // `group` and `relative` are the tile's, so the remove button can
+            // sit on the photo and appear on hover or focus rather than
+            // occupying a row of its own under every image.
+            <li key={item.id} className="group relative">
+              <ul>
+                <IdeaTile photo={item.photo} index={i} />
+              </ul>
+              <MyIdeabookActions
+                phone={phone}
+                book={book}
+                removePhotoId={item.id}
+              />
+            </li>
           ))}
         </ul>
       )}

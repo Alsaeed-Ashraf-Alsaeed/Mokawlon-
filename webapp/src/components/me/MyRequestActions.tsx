@@ -10,13 +10,12 @@
  * ## Why this exists
  *
  * Everything else a person posts here already had them. A property has
- * `MyPropertyActions`, a marketplace listing has `MyListingActions`, a
- * goods listing has `MyGoodActions` — and the app has had delete and edit on
- * a project card since `asked_services_page.dart` shipped them. The site had
- * neither: «طلباتي» listed projects with links to their offers and their public
- * page, and no way to change or remove one. Somebody who mistyped their phone
- * number into a project description could read it on the board and do nothing
- * about it.
+ * `MyPropertyActions` and a marketplace listing has `MyListingActions` — and
+ * the app has had delete and edit on a project card since
+ * `asked_services_page.dart` shipped them. The site had neither: «طلباتي»
+ * listed projects with links to their offers and their public page, and no way
+ * to change or remove one. Somebody who mistyped their phone number into a
+ * project description could read it on the board and do nothing about it.
  *
  * ## What each write is
  *

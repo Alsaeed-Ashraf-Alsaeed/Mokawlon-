@@ -8,6 +8,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { myIdeabooks } from "@/lib/data/ideas";
 import { coverUrl, MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
 import { MeShell, Empty } from "@/components/me/MeShell";
+import { MyIdeabookActions } from "@/components/me/MyIdeabookActions";
 import { safeImageUrl } from "@/lib/safe";
 import { Reveal } from "@/components/motion/Reveal";
 
@@ -62,6 +63,10 @@ export default async function IdeabooksPage() {
                       </p>
                     </div>
                   </Link>
+                  {/* Under the card rather than on it: the card is a link, and
+                      a button inside a link is a tap target that swallows the
+                      one around it. */}
+                  <MyIdeabookActions phone={phone} book={b} />
                 </Reveal>
               </li>
             );
