@@ -178,7 +178,11 @@ export function ListingForm({
     // A مطلوب post advertises a need, not a thing, so it is exempt — the same
     // exemption `listingPhotosOk()` makes in the rules.
     if (!isWanted && images.length < MIN_LISTING_IMAGES) {
-      return `أضف ${MIN_LISTING_IMAGES} صورة على الأقل`;
+      // «صورة واحدة», not «1 صورة» — the numeral reads as machine Arabic, and
+      // the app says the same sentence. Still correct if the floor ever moves.
+      return MIN_LISTING_IMAGES === 1
+        ? "أضف صورة واحدة على الأقل"
+        : `أضف ${MIN_LISTING_IMAGES} صور على الأقل`;
     }
     return "";
   }
