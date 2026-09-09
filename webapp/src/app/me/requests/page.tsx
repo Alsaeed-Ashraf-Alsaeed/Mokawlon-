@@ -28,7 +28,7 @@ export default async function MyRequestsPage() {
     <MeShell
       title="طلباتي"
       action={
-        <Link href="/request-quote" className="btn btn-primary px-5 py-2.5 text-sm">
+        <Link href="/me/requests/new" className="btn btn-primary px-5 py-2.5 text-sm">
           طلب جديد
         </Link>
       }
@@ -37,7 +37,7 @@ export default async function MyRequestsPage() {
         <Empty
           text="لم تنشر أي مشروع بعد"
           cta={
-            <Link href="/request-quote" className="btn btn-primary">
+            <Link href="/me/requests/new" className="btn btn-primary">
               انشر مشروعاً واطلب عروض أسعار
             </Link>
           }

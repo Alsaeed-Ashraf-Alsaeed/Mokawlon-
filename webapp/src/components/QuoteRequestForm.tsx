@@ -99,6 +99,8 @@ export function QuoteRequestForm({
   budgetMax?: number;
 }) {
   const [step, setStep] = useState<Step>("trade");
+  /** The document id just written, so the done screen can offer to enrich it. */
+  const [publishedAt, setPublishedAt] = useState("");
   const [services, setServices] = useState<string[]>(
     initialService && TRADES.some((t) => t.label === initialService)
       ? [initialService]
@@ -335,6 +337,7 @@ export function QuoteRequestForm({
     }
 
     const stamp = riyadhStamp();
+    setPublishedAt(stamp);
     // Field for field with `AskedService.toJson`. `isOpen` and `status` say the
     // same thing in two vocabularies and are written together, because every
     // build before the lifecycle — and both feed filters — read the boolean.
@@ -388,19 +391,28 @@ export function QuoteRequestForm({
           وصل طلبك إلى مقاولين في {city} يعملون في {services[0]}. ستصلك عروضهم
           على رقمك، وعادةً خلال يوم إلى يومين.
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
+        {/* The lead is already captured — the four questions above are short
+            because the completion figures in this file's header say they have
+            to be, and nothing here changes that. What changes is that a
+            customer who has just invested four screens and a phone number is a
+            different person from the visitor who arrived: asking them for the
+            detail NOW, when abandoning costs nothing, is how a request stops
+            being a paragraph a contractor has to phone about. */}
+        <div className="mt-6 flex flex-col items-center gap-3">
           <Link
-            href="/requests"
+            href={`/me/requests/${encodeURIComponent(publishedAt)}/edit?enrich=1`}
             className="btn btn-primary"
           >
-            تصفح الطلبات
+            أضف تفاصيل مشروعك — عروض أدق خلال دقيقتين
           </Link>
-          <Link
-            href="/contractors"
-            className="btn btn-outline"
-          >
-            تصفح المقاولين
-          </Link>
+          <div className="flex flex-wrap justify-center gap-4 text-sm">
+            <Link href="/requests" className="text-accent underline">
+              تصفح الطلبات
+            </Link>
+            <Link href="/contractors" className="text-accent underline">
+              تصفح المقاولين
+            </Link>
+          </div>
         </div>
       </div>
     );
