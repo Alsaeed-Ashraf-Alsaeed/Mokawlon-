@@ -30,11 +30,16 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
+import { NegotiationThread } from "@/components/offers/NegotiationThread";
+import { ContractorRoundActions } from "@/components/offers/ContractorRoundActions";
 import { useSession } from "@/lib/auth/useSession";
 import { keepDigits } from "@/lib/digits";
 import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
 import {
   VAT_LABEL,
+  awaitingRoundFrom,
+  canCounter,
+  hasNegotiation,
   type QuoteVat,
   MATERIALS_LABEL,
   MAX_OFFER_MESSAGE,
@@ -290,6 +295,21 @@ export function OfferFormLive({
               ? "لم يُقبل عرضك السابق. يمكنك تقديم عرض جديد."
               : "عرضك مسحوب. يمكنك تقديمه من جديد."}
         </p>
+      )}
+
+      {existing && hasNegotiation(existing) && (
+        <div className="rounded-xl bg-white/10 p-1">
+          <NegotiationThread offer={existing} viewerIsCustomer={false} />
+          {awaitingRoundFrom(existing) === "contractor" &&
+            canCounter(existing) && (
+              <ContractorRoundActions
+                customerPhone={customerPhone}
+                serviceDate={serviceDate}
+                offer={existing}
+                onDone={() => router.refresh()}
+              />
+            )}
+        </div>
       )}
 
       <div>

@@ -45,6 +45,12 @@ export function CounterOfferForm({
   const [price, setPrice] = useState(
     standingPrice(offer) > 0 ? String(standingPrice(offer)) : "",
   );
+  // A counter that can only move the price is half a counter: «أقبل بالسعر
+  // لكن أحتاج أسبوعين إضافيين» is the commonest shape a real negotiation
+  // takes, and without this the only way to say it was to reject and re-quote.
+  const [days, setDays] = useState(
+    offer.durationDays > 0 ? String(offer.durationDays) : "",
+  );
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -71,7 +77,7 @@ export function CounterOfferForm({
             by: "customer",
             kind: "counter",
             price: n,
-            durationDays: 0,
+            durationDays: Number(days || 0),
             note: clampRoundNote(note),
             at: riyadhStamp(),
           }),
@@ -112,7 +118,7 @@ export function CounterOfferForm({
         متفرقة.
       </p>
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
-      <div className="mt-3 grid gap-3 sm:grid-cols-[10rem_1fr]">
+      <div className="mt-3 grid gap-3 sm:grid-cols-[9rem_9rem_1fr]">
         <input
           className={input}
           dir="ltr"
@@ -121,6 +127,16 @@ export function CounterOfferForm({
           disabled={busy}
           onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ""))}
           aria-label="السعر الذي تقترحه"
+        />
+        <input
+          className={input}
+          dir="ltr"
+          inputMode="numeric"
+          value={days}
+          disabled={busy}
+          onChange={(e) => setDays(e.target.value.replace(/[^\d]/g, ""))}
+          placeholder="المدة بالأيام (اختياري)"
+          aria-label="مدة التنفيذ بالأيام"
         />
         <input
           className={input}

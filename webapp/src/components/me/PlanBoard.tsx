@@ -6,8 +6,10 @@
 import { useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
+import { ImagePicker } from "@/components/ImagePicker";
 import {
   canReject,
+  MAX_STAGE_PHOTOS,
   isOverdueAt,
   moveFor,
   paidTotal,
@@ -135,6 +137,35 @@ export function PlanBoard({
     });
   }
 
+  /// The customer setting a deadline on a stage.
+  ///
+  /// A due date is part of what was agreed, so moving one after the contractor
+  /// accepted has to re-ask — `savePlan` in the app clears the acceptance for
+  /// exactly this. Here the plan document carries no acceptance flag the board
+  /// reads, so the honest thing is to say so before writing.
+  async function setDue(stage: ProjectStage, dueAt: string) {
+    if (!plan || role !== "customer") return;
+    await write({
+      ...plan,
+      stages: plan.stages.map((s) => (s.id === stage.id ? { ...s, dueAt } : s)),
+    });
+  }
+
+  /// The contractor attaching evidence to a stage they are submitting.
+  ///
+  /// Written straight onto the stage rather than bundled into the move, because
+  /// the upload finishes before the button is pressed and a photograph that
+  /// uploaded but never attached is worse than no photograph.
+  async function setPhotos(stage: ProjectStage, photos: string[]) {
+    if (!plan || role !== "contractor") return;
+    await write({
+      ...plan,
+      stages: plan.stages.map((s) =>
+        s.id === stage.id ? { ...s, photos: photos.slice(0, MAX_STAGE_PHOTOS) } : s,
+      ),
+    });
+  }
+
   if (!plan) {
     return (
       <div className="card mt-6 p-6">
@@ -245,6 +276,35 @@ export function PlanBoard({
                   ))}
                 </ul>
               )}
+
+              {role === "customer" && s.status !== "paid" && (
+                <label className="mt-3 flex items-center gap-2 text-sm text-ink-muted">
+                  <span className="shrink-0">الموعد</span>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    disabled={busy}
+                    value={s.dueAt ? s.dueAt.split(" ")[0].slice(0, 10) : ""}
+                    onChange={(e) => setDue(s, e.target.value)}
+                    className="rounded-xl border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-accent"
+                  />
+                </label>
+              )}
+
+              {role === "contractor" &&
+                (s.status === "inProgress" || s.status === "submitted") && (
+                  <div className="mt-3">
+                    <span className="mb-1 block text-sm text-ink-muted">
+                      صور الإنجاز — اختياري، وتبقى مرفقة بعد الاعتماد
+                    </span>
+                    <ImagePicker
+                      value={s.photos}
+                      onChange={(next) => void setPhotos(s, next)}
+                      max={MAX_STAGE_PHOTOS}
+                      disabled={busy}
+                    />
+                  </div>
+                )}
 
               {(forward || reject) && (
                 <div className="mt-3 flex flex-wrap gap-2">

@@ -277,3 +277,67 @@ export function saveMuted(muted: Set<NotificationChannel>): void {
   writeMuted(muted);
   notify();
 }
+
+/* ------------------------------------------------- the request form's draft */
+
+/**
+ * The unpublished project brief, kept while it is being written.
+ *
+ * The app has had this since the request sheet existed, and the reasoning in
+ * `RequestFormPage` applies just as hard here: a brief is the longest thing a
+ * customer ever composes in this product — six sections, up to thirty-five
+ * questions and photographs that took real time to upload — and in a browser a
+ * closed tab takes all of it with no confirmation. Losing that work teaches
+ * customers to write two-word requests, and two-word requests are the ones
+ * contractors cannot price.
+ *
+ * Keyed by phone so drafts cannot leak between accounts on a shared machine,
+ * and expired at seven days: restoring last month's half-written brief reads as
+ * the site inventing text. Wrapped like everything else here — `localStorage`
+ * throws outright in a private window, and a form that cannot save a draft must
+ * still be a form.
+ */
+const REQUEST_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+const requestDraftKey = (phone: string) => `requestFormDraft|${phone}`;
+
+export function readRequestDraft(phone: string): Record<string, unknown> | null {
+  if (!phone) return null;
+  try {
+    const raw = localStorage.getItem(requestDraftKey(phone));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number };
+    if (
+      typeof parsed?.savedAt !== "number" ||
+      Date.now() - parsed.savedAt > REQUEST_DRAFT_TTL_MS
+    ) {
+      localStorage.removeItem(requestDraftKey(phone));
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export function writeRequestDraft(
+  phone: string,
+  draft: Record<string, unknown>,
+): void {
+  if (!phone) return;
+  try {
+    localStorage.setItem(
+      requestDraftKey(phone),
+      JSON.stringify({ ...draft, savedAt: Date.now() }),
+    );
+  } catch {
+    // A draft that fails to persist must never break the form it shadows.
+  }
+}
+
+export function clearRequestDraft(phone: string): void {
+  if (!phone) return;
+  try {
+    localStorage.removeItem(requestDraftKey(phone));
+  } catch {}
+}

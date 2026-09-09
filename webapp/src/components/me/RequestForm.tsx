@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, doc, setDoc } from "firebase/firestore";
 
@@ -13,6 +13,12 @@ import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { PLACES } from "@/lib/cities";
 import { validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
+import {
+  clearRequestDraft,
+  readRequestDraft,
+  writeRequestDraft,
+} from "@/lib/prefs";
+import { collection as fbCollection, getDocs, limit as fbLimit, orderBy, query } from "firebase/firestore";
 import { TRADES } from "@/lib/generated/services";
 import {
   MAX_REQUEST_IMAGES,
@@ -99,9 +105,59 @@ export function RequestForm({
   const [details, setDetails] = useState(existing?.serviceDetails ?? "");
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
   const [showAllTrades, setShowAllTrades] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  /** Set once, so a restore cannot fight the customer's own typing. */
+  const restored = useRef(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Restore once, and never over an edit: `existing` is the stored document,
+  // and a stale draft writing over it would silently revert a saved request.
+  useEffect(() => {
+    if (existing || restored.current) return;
+    restored.current = true;
+    const d = readRequestDraft(phone);
+    if (!d) return;
+    // Deferred a tick on purpose. Restoring a draft is a dozen setters, and
+    // running them synchronously inside the effect makes React re-render
+    // through each one — the cascade the lint rule is named after. A draft is
+    // never urgent enough to pay for that.
+    queueMicrotask(() => {
+    const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
+    const arr = (k: string) =>
+      Array.isArray(d[k]) ? (d[k] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    if (typeof d.typeKey === "string" && PROJECT_TYPES[d.typeKey]) {
+      setTypeKey(d.typeKey);
+      setFamily(PROJECT_TYPES[d.typeKey].family);
+    }
+    if (typeof d.scope === "string") setScope(projectScopeFrom(d.scope));
+    if (d.specs && typeof d.specs === "object" && !Array.isArray(d.specs)) {
+      setSpecs(d.specs as Record<string, SpecValue>);
+    }
+    setCity(str("city"));
+    setLocationUrl(str("locationUrl"));
+    setBudgetMin(str("budgetMin"));
+    setBudgetMax(str("budgetMax"));
+    setServices(arr("services").slice(0, MAX_TRADES));
+    setIsUrgent(d.isUrgent === true);
+    setDetails(str("details"));
+    setImages(arr("images").slice(0, MAX_REQUEST_IMAGES));
+      setDraftRestored(true);
+    });
+  }, [existing, phone]);
+
+  // Saved on every change rather than on unload: `beforeunload` does not fire
+  // reliably on mobile Safari, which is where a lost tab actually happens.
+  useEffect(() => {
+    if (existing || !restored.current) return;
+    if (!typeKey && !details.trim() && images.length === 0) return;
+    writeRequestDraft(phone, {
+      typeKey, scope, specs, city, locationUrl,
+      budgetMin, budgetMax, services, isUrgent, details, images,
+    });
+  }, [existing, phone, typeKey, scope, specs, city, locationUrl,
+      budgetMin, budgetMax, services, isUrgent, details, images]);
 
   const spec = typeKey ? PROJECT_TYPES[typeKey] : undefined;
   const sections = useMemo(
@@ -203,6 +259,35 @@ export function RequestForm({
     setError("");
 
     const requests = collection(db, "users", phone, "askedServices");
+
+    // A warning, never a block — a customer may legitimately want two similar
+    // projects (two villas on the same plan), and the site is in no position to
+    // tell that from a double submit. One bounded read, on a new request only.
+    if (!existing) {
+      try {
+        const recent = await getDocs(
+          query(fbCollection(db, "users", phone, "askedServices"),
+                orderBy("date", "desc"), fbLimit(10)),
+        );
+        const collapse = (t: string) => t.replace(/\s+/g, " ").trim();
+        const mine = collapse(details);
+        const clash = recent.docs.some((d) => {
+          const v = d.data() as Record<string, unknown>;
+          const open = v.isOpen !== false;
+          return open && typeof v.serviceDetails === "string" &&
+            collapse(v.serviceDetails) === mine;
+        });
+        if (clash && !window.confirm(
+          "لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على طلبين " +
+          "ويربك المقاولين. هل تريد النشر على أي حال؟",
+        )) {
+          setBusy(false);
+          return;
+        }
+      } catch {
+        // A guard that could not run is not a reason to refuse the publish.
+      }
+    }
     const stamp = existing?.date ?? riyadhStamp();
 
     // Nulls stripped rather than stored: a cleared answer is an absent one, and
@@ -248,6 +333,7 @@ export function RequestForm({
         // rewind them. It also leaves any field a newer build wrote in place.
         { merge: true },
       );
+      clearRequestDraft(phone);
       router.push("/me/requests");
       router.refresh();
     } catch (err) {
@@ -287,6 +373,18 @@ export function RequestForm({
 
   return (
     <form onSubmit={submit} className="space-y-10">
+      {draftRestored && !error && (
+        <p className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
+          <span>استعدنا مسودة طلبك غير المنشور</span>
+          <button
+            type="button"
+            onClick={() => { clearRequestDraft(phone); setDraftRestored(false); }}
+            className="shrink-0 underline"
+          >
+            تجاهل
+          </button>
+        </p>
+      )}
       {enrich && !error && (
         <p className="rounded-xl border border-accent/30 bg-tint px-4 py-3 text-sm text-accent">
           كلما زادت التفاصيل، جاءتك أسعار بدل «السعر بعد المعاينة». تكفي دقيقتان.

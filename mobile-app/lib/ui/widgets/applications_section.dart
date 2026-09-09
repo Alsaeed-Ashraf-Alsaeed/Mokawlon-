@@ -274,7 +274,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await _load();
   }
 
-  /// The customer putting a number back to a contractor.
+  /// Either side putting a number back to the other.
+  ///
+  /// Used by the customer from a rival's offer card and by the contractor from
+  /// their own — the cubit reads which side is filing from the session, so this
+  /// sheet does not need to know and must not assume.
   ///
   /// A counter is a round, never a status change — which is what keeps the
   /// never-self-approve clause in `firestore.rules` untouched and leaves
@@ -283,6 +287,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final TextEditingController priceField = TextEditingController(
         text: application.standingPrice > 0
             ? application.standingPrice.round().toString()
+            : '');
+    final TextEditingController durationField = TextEditingController(
+        text: application.durationDays > 0
+            ? application.durationDays.toString()
             : '');
     final TextEditingController noteField = TextEditingController();
     String? sheetError;
@@ -337,6 +345,28 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     ),
                   ),
                   SizedBox(height: 10.h),
+                  // A counter that can only move the price is half a counter:
+                  // «أقبل بالسعر لكن أحتاج أسبوعين إضافيين» is the commonest
+                  // shape a real negotiation takes, and without this the only
+                  // way to say it was to reject and re-quote.
+                  TextField(
+                    controller: durationField,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: InputDecoration(
+                      hintText: 'مدة التنفيذ (اختياري)',
+                      suffixText: 'يوم',
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10.r),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 10.h),
                   TextField(
                     controller: noteField,
                     maxLines: 3,
@@ -375,12 +405,22 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         sending = true;
                         sheetError = null;
                       });
+                      final String rawDays = durationField.text.trim();
+                      final int days =
+                          rawDays.isEmpty ? 0 : (int.tryParse(rawDays) ?? -1);
+                      if (days < 0 || days > kMaxQuoteDurationDays) {
+                        setSheet(
+                            () => sheetError = 'اكتب مدة صحيحة بالأيام');
+                        return;
+                      }
+
                       final QuoteRound? filed =
                           await _usersCubit.fileQuoteRound(
                         askedService: widget.askedService,
                         application: application,
                         kind: RoundKind.counter,
                         price: price,
+                        durationDays: days,
                         note: noteField.text,
                       );
                       if (filed == null) {
@@ -404,6 +444,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
 
     priceField.dispose();
+    durationField.dispose();
     noteField.dispose();
     if (!mounted) return;
     // Re-read so the thread shows the round that was just filed. One document
@@ -1285,6 +1326,22 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                             ),
                           ),
                         ],
+                      ),
+                      // A negotiation with only two answers is not a
+                      // negotiation. The customer can propose a number, so the
+                      // contractor must be able to propose one back — otherwise
+                      // «لا أستطيع» is the only way to say "not at that price",
+                      // which ends an exchange that had somewhere left to go.
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: _roundBusyFor == _mine!.contractorPhone
+                              ? null
+                              : () => _openCounterSheet(_mine!),
+                          icon: Icon(Icons.swap_horiz, size: 16.r),
+                          label: Text('اقترح سعراً آخر',
+                              style: TextStyle(fontSize: 12.r)),
+                        ),
                       ),
                     ],
                   ],
