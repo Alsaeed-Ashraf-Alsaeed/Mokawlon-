@@ -267,12 +267,26 @@ export async function proxy(request: NextRequest) {
   return withCsp(request, pathname);
 }
 
+/**
+ * Everything except the things that are not documents.
+ *
+ * The asset endings are named EXPLICITLY. This used to exclude "any path with a
+ * file extension" — `.*\\.[^/]+$` — and every id in this product is a
+ * timestamp ending in microseconds, so `/requests/2026-09-04 09:15:22.418000`
+ * and all 624 legacy `/marketplace/{phone}__{date}` links read as assets and
+ * were skipped. They lost the CSP this matcher exists to deliver, and the
+ * legacy links lost their 301: they began serving «غير موجود» with a 200,
+ * which is a soft 404 and worse for search than a hard one.
+ *
+ * An allow-list cannot make that mistake again — a new dotted id is a document
+ * unless its ending is named below. It has to be one static string literal:
+ * Next parses this at build time and rejects an interpolated one.
+ *
+ * `proxyMatcher.test.ts` reads this exact literal out of the file and asserts
+ * both halves — documents run, assets do not.
+ */
 export const config = {
-  // Everything except the things that are not documents: Next's own static
-  // chunks and optimised images, the favicon, and any path with a file
-  // extension. A CSP on a JS chunk governs nothing and the header is pure
-  // bytes on every asset request.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.[^/]+$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:js|mjs|css|map|json|txt|xml|ico|png|jpg|jpeg|gif|svg|webp|avif|woff|woff2|ttf|otf|eot|mp4|webm|mp3|wav|pdf|zip|wasm)$).*)",
   ],
 };
