@@ -61,6 +61,24 @@
 		<true/>
 		<key>NSCameraUsageDescription</key>
 		<string>يستخدم مقاولون الكاميرا لتصوير أعمالك ومشاريعك المنجزة مباشرةً وإضافتها إلى ملفك الشخصي، ليتمكن العملاء من رؤية جودة عملك قبل التواصل معك.</string>
+		<!-- Required by Apple's static scan, not by any code in this app.
+	     ITMS-90683 rejects the upload without it: MapboxCommon and MapboxMaps
+	     both reference CLLocationManager, and the scan reads every embedded
+	     framework, not just the ones the app calls into.
+
+	     Nothing here ever asks for location. The map screens draw listing pins,
+	     and the location step in the listing form resolves an address through
+	     the Mapbox Geocoding API or takes a pin the user drags — see
+	     ui/widgets/properties/location_picker.dart. The location puck is never
+	     enabled, so CoreLocation is never touched and this prompt is never
+	     shown to anyone. The string is worded to say exactly that, because a
+	     reviewer who reads it should not come away expecting a feature that
+	     does not exist.
+
+	     Deliberately only the WhenInUse key: adding the Always variant would
+	     declare background location this app has even less claim to. -->
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>لا يطلب مقاولون موقعك الجغرافي ولا يستخدمه ولا يجمعه. تعرض شاشات الخرائط مواقع العقارات فقط، ويُحدَّد موقع إعلانك بالبحث عن العنوان أو بوضع علامة على الخريطة يدويًا. يظهر هذا الإذن لأن مكتبة الخرائط المدمجة تتضمّن واجهات الموقع الخاصة بالنظام.</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>
 		<string>يتيح لك مقاولون حفظ صور المشاريع والإعلانات في ألبوم الصور على جهازك، لترجع إليها أو تشاركها مع عملائك لاحقًا.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
