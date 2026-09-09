@@ -86,7 +86,12 @@ import { composePhone, SAUDI, validateName, validatePhone } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
 import { PLACES } from "@/lib/cities";
 import { TRADES, TOP_TRADES } from "@/lib/generated/services";
-import { MAX_REQUEST_IMAGES, riyadhStamp } from "@/lib/models/askedService";
+import {
+  askedServiceFromJson,
+  isOpen as requestIsOpen,
+  MAX_REQUEST_IMAGES,
+  riyadhStamp,
+} from "@/lib/models/askedService";
 import { ImagePicker } from "@/components/ImagePicker";
 import { uploadPublicImage } from "@/lib/uploadImage";
 import { keepDigits } from "@/lib/digits";
@@ -385,24 +390,33 @@ export function QuoteRequestForm({
   async function publish(customerName: string, hasAccount: boolean) {
     const requests = collection(db, "users", phone, "askedServices");
 
-    // The app refuses a duplicate for a reason worth repeating: two live
-    // projects collect two split sets of offers, and every contractor who bids
-    // on both has wasted an evening. Ten is enough to catch "I posted this last
-    // week and forgot" without paging a whole history.
+    // A warning, never a block. Two live projects collect two split sets of
+    // offers and every contractor who bids on both has wasted an evening — but
+    // a customer may legitimately want two similar projects (two villas on the
+    // same plan), and this form is in no position to tell that from a double
+    // submit. Ten is enough to catch "I posted this last week and forgot"
+    // without paging a whole history.
+    //
+    // Same guard, same copy and same escape hatch as `me/RequestForm.tsx` and
+    // `request_form_page.dart`. This form used to refuse outright, which left a
+    // customer building two identical villas unable to post the second at all.
     const typed = collapse(details);
     if (typed) {
       const recent = await getDocs(
         query(requests, orderBy("date", "desc"), fbLimit(10)),
       );
+      // Through the model, like `me/RequestForm.tsx`, so the two forms cannot
+      // drift on what "open" means.
       const duplicate = recent.docs.some((d) => {
-        const data = d.data();
-        const open = data.status
-          ? data.status === "open"
-          : data.isOpen !== false;
-        return open && collapse(String(data.serviceDetails ?? "")) === typed;
+        const parsed = askedServiceFromJson(
+          d.data() as Record<string, unknown>, { id: d.id },
+        );
+        return requestIsOpen(parsed) && collapse(parsed.serviceDetails) === typed;
       });
-      if (duplicate) {
-        setError("لديك طلب مفتوح بنفس التفاصيل");
+      if (duplicate && !window.confirm(
+        "لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على طلبين " +
+        "ويربك المقاولين. هل تريد النشر على أي حال؟",
+      )) {
         setStep("details");
         return;
       }

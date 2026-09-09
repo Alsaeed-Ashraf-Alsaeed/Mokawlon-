@@ -108,7 +108,22 @@ service firebase.storage {
       // Same split as `images/`, one step tighter: only the contractor whose
       // phone names the folder may upload into it. Nobody may delete one from
       // a client; `deleteAccount` removes them through the Admin SDK.
+      //
+      // Write-once, for the same reason `images/` is — `resource == null` is
+      // the create case, and without it the contractor could overwrite an
+      // object after a moderator had approved what was in it. That is worse
+      // here than it is on a photo: these are the papers a verification
+      // decision was made against, so a silently swapped object turns the
+      // approved evidence into whatever the subject later chose. REGA keeps
+      // the decision; the bucket has to keep what it was made about.
+      //
+      // Nothing legitimate needed the overwrite. Both uploaders mint a fresh
+      // id per upload — `crypto.randomUUID()` on the site,
+      // `_uniqueObjectId()` (microsecond stamp + salt) in the app — so neither
+      // has ever written the same path twice, and a resubmission after a
+      // rejection is a new object rather than a replacement.
       allow create, update: if request.auth != null
+                            && resource == null
                             && request.auth.uid == contractorPhone
                             && request.resource.size < 8 * 1024 * 1024
                             && request.resource.contentType.matches('image/.*');

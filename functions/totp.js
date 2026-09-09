@@ -126,7 +126,50 @@ function provisioningUri(secret, account, issuer = 'Mokawlon') {
   return `otpauth://totp/${label}?${params.toString()}`;
 }
 
+/// The guess budget for the second factor, and the window it refills over.
+///
+/// `verifyOtp` throttles the FIRST factor carefully — a cooldown, a daily cap,
+/// an IP quota and `MAX_VERIFY_ATTEMPTS`. The second factor had nothing. A TOTP
+/// is six digits and [verify] accepts the step either side, so three codes in a
+/// million are live at any instant; an attacker who has already taken over a
+/// moderator's number could keep calling until one landed. The second factor
+/// exists to survive exactly that takeover.
+///
+/// The window is a stamp that is compared, never a lockout that has to be
+/// lifted — a moderator who burns the budget waits it out, and nobody has to
+/// clear anything by hand. SECURITY.md calls the moderator second factor one of
+/// the two changes that can lock the maintainer out, which is why this heals
+/// itself.
+const MAX_ATTEMPTS = 5;
+const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Whether this guess may proceed, and what the counter should become.
+ *
+ * Pure, so the arithmetic can be tested without a Firestore: `prev` is whatever
+ * the attempts document holds for this moderator (`{}` when it holds nothing),
+ * and the caller writes `next` back inside its transaction.
+ *
+ * A window older than [ATTEMPT_WINDOW_MS] is not carried forward — it starts
+ * again at this guess rather than being cleared by anything.
+ */
+function budgetFor(prev, now = Date.now()) {
+  const mine = prev || {};
+  const fresh = typeof mine.windowStart === 'number' &&
+    now - mine.windowStart < ATTEMPT_WINDOW_MS;
+  const used = fresh ? mine.count || 0 : 0;
+
+  if (used >= MAX_ATTEMPTS) {
+    return {allowed: false, remaining: 0, next: null};
+  }
+  return {
+    allowed: true,
+    remaining: MAX_ATTEMPTS - (used + 1),
+    next: {count: used + 1, windowStart: fresh ? mine.windowStart : now},
+  };
+}
+
 module.exports = {
   generateSecret, base32Decode, codeFor, verify, provisioningUri,
-  STEP_SECONDS,
+  STEP_SECONDS, budgetFor, MAX_ATTEMPTS, ATTEMPT_WINDOW_MS,
 };

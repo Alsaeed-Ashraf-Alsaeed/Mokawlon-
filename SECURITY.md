@@ -43,6 +43,30 @@ Do it in this order:
    firebase deploy --only firestore:rules,storage --project mokawlon-2c4da
    ```
 
+### The code is rate-limited: five guesses per fifteen minutes
+
+`elevateModerator` charges an attempt against
+`serverConfig/moderatorTotpAttempts` **before** it compares the code, and clears
+the counter on success. Six digits with a ±1-step tolerance is three live codes
+in a million, so without this an attacker who had already taken over a
+moderator's number could brute-force the second factor in minutes — which is
+the one attack the second factor exists to survive.
+
+Two properties worth knowing before you debug a moderator who cannot get in:
+
+* **It refills, it does not lock.** The counter is a window stamp that is
+  compared, not a flag somebody has to clear. A moderator who burns five guesses
+  waits fifteen minutes; there is no state to reset and no support step. This is
+  deliberate — a hard lockout on the control described at the top of this file
+  is how the maintainer loses admin permanently.
+* **It fails open.** A Firestore error allows the attempt and logs
+  `chargeTotpAttempt failed, allowing`. An unmetered guess is exactly what
+  shipped before the limit existed, so a transient blip degrades to the old
+  behaviour rather than taking the admin queues down.
+
+Clearing a counter by hand is never necessary, but it is one delete:
+`serverConfig/moderatorTotpAttempts`, field named by the moderator's number.
+
 4. **Deploy the site**, so `/admin` can show the step-up screen.
 
 5. **Ship an app build.** Until one is live, the in-app moderation controls
@@ -85,6 +109,7 @@ one.
 | OTP pepper, WhatsApp token | Secret Manager (`firebase functions:secrets:set`) |
 | Service account JSON | `webapp/service-account.json`, gitignored; `/opt/mokawlon/` on the server, 600 |
 | Moderator TOTP secrets | `serverConfig/moderatorTotp`, denied to every client |
+| Moderator TOTP attempt counters | `serverConfig/moderatorTotpAttempts`, same |
 
 ### Outstanding: the Android signing key
 

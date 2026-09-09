@@ -21,6 +21,8 @@ import {
 import { collection as fbCollection, getDocs, limit as fbLimit, orderBy, query } from "firebase/firestore";
 import { TRADES } from "@/lib/generated/services";
 import {
+  askedServiceFromJson,
+  isOpen as requestIsOpen,
   MAX_REQUEST_IMAGES,
   riyadhStamp,
   type AskedServiceModel,
@@ -271,11 +273,16 @@ export function RequestForm({
         );
         const collapse = (t: string) => t.replace(/\s+/g, " ").trim();
         const mine = collapse(details);
+        // Through the model rather than reading `isOpen` raw: `status` is the
+        // field that carries the lifecycle, and a request closed as
+        // `inProgress` or `completed` is not one to warn about. Every writer
+        // sets both fields today, so reading `isOpen` alone happened to agree —
+        // but only until the first writer that sets `status` on its own.
         const clash = recent.docs.some((d) => {
           const v = d.data() as Record<string, unknown>;
-          const open = v.isOpen !== false;
-          return open && typeof v.serviceDetails === "string" &&
-            collapse(v.serviceDetails) === mine;
+          const parsed = askedServiceFromJson(v, { id: d.id });
+          return requestIsOpen(parsed) &&
+            collapse(parsed.serviceDetails) === mine;
         });
         if (clash && !window.confirm(
           "لديك طلب مفتوح بنفس التفاصيل. نشر طلب مكرر يوزّع العروض على طلبين " +

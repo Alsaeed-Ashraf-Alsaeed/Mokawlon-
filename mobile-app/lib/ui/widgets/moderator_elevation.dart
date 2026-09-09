@@ -78,6 +78,8 @@ class _ModeratorGateState extends State<ModeratorGate> {
       message = 'الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى';
     } else if (result == ModeratorElevation.notEnrolled) {
       message = 'لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد';
+    } else if (result == ModeratorElevation.tooManyAttempts) {
+      message = 'محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى';
     } else {
       message = 'تعذر التحقق، حاول مرة أخرى';
     }

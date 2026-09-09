@@ -131,6 +131,20 @@ describe('verification documents', () => {
     await assertSucceeds(uploadBytes(ref(mine, docPath), PNG, IMAGE));
   });
 
+  test('THE OTHER ONE THAT MATTERS: a certificate cannot be overwritten', async () => {
+    // The papers a verification decision was made against. Without
+    // `resource == null` the contractor could swap the object after approval,
+    // leaving the decision pointing at something a moderator never saw.
+    //
+    // Not even by the contractor who uploaded it — there is no legitimate
+    // caller, because both uploaders mint a fresh object id per upload and a
+    // resubmission is a new object rather than a replacement.
+    await seed(docPath);
+    await assertFails(uploadBytes(ref(mine, docPath), PNG, IMAGE));
+    const stranger = testEnv.authenticatedContext('+966500000002').storage();
+    await assertFails(uploadBytes(ref(stranger, docPath), PNG, IMAGE));
+  });
+
   test('nobody else can upload into a contractor\'s folder', async () => {
     await assertFails(uploadBytes(ref(storage, docPath), PNG, IMAGE));
     const other = testEnv.authenticatedContext('+966500000002').storage();
@@ -181,8 +195,12 @@ describe('verification documents', () => {
   });
 
   test('a non-image is refused here too', async () => {
+    // A path nothing above has written, so the content type is the only thing
+    // that can refuse this. Reusing `docPath` would pass on the write-once
+    // rule alone and stop testing what it says it tests.
     await assertFails(uploadBytes(
-      ref(mine, docPath), PNG, { contentType: 'application/pdf' }));
+      ref(mine, `verificationDocs/${PHONE}/fresh-for-contenttype.png`),
+      PNG, { contentType: 'application/pdf' }));
   });
 
   test('a certificate cannot be deleted from a client either', async () => {

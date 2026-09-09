@@ -109,7 +109,7 @@ The cheap shape is almost always the same one, and this repo already uses it:
   `count()`/`getCountFromServer()` only when a stored counter genuinely cannot
   work — it is cheaper than reading the docs, but a stored field is cheaper
   still.
-* **Bound every query.** All 17 `.limit(` calls in `mobile-app/lib` and 25 in
+* **Bound every query.** All 23 `.limit(` calls in `mobile-app/lib` and 47 in
   `webapp/src` are there on purpose. An unbounded query is a cost bug even when
   the collection is small today, because collections grow and the query does not
   get re-reviewed.
@@ -122,7 +122,7 @@ The cheap shape is almost always the same one, and this repo already uses it:
   document per row. N+1 in Firestore is N+1 invoices.
 * **Ask for the narrow thing.** Prefer a `where` the index can serve over
   reading a wider set and filtering in Dart or TypeScript, and add the composite
-  index (`firestore.indexes.json`, 17 of them so far) rather than working around
+  index (`firestore.indexes.json`, 57 of them so far) rather than working around
   its absence client-side.
 
 When there is more than one way to build the feature, the one that costs fewer
@@ -131,8 +131,9 @@ of a new screen is. If the cheap shape needs a schema change or a new trigger,
 that is the right amount of work — do it, rather than shipping the expensive
 query and leaving the bill running.
 
-Cloud Functions are billed too, and `functions/index.js` already carries 5
-`onDocumentWritten` and 4 `onDocumentCreated` triggers. A trigger that writes a
+Cloud Functions are billed too, and `functions/index.js` already carries 7
+`onDocumentWritten` and 4 `onDocumentCreated` triggers, with one more of each
+in `functions/complaints.js`. A trigger that writes a
 document which fires another trigger is how a small feature turns into a runaway
 loop, so check what your write wakes up before you add one.
 
@@ -145,14 +146,18 @@ written in the same change, and it must be the narrow rule — the specific
 fields, for the specific owner, in the specific state — never a broad `allow`
 that happens to make the screen work.
 
-`rules-tests/` exists for exactly this, and has 16 suites in it. Add cases for
+`rules-tests/` exists for exactly this, and has 19 suites in it. Add cases for
 what your feature allows *and* for what it must refuse, then run them. A rule
 change nobody wrote a denial test for is an untested rule.
 
 Rules cost money as well as safety: each `get()` or `exists()` inside a rule is
-a billed document read on every request it guards. There are 4 in
-`firestore.rules` today, which is a deliberate number — prefer a field on the
-document being written, or a custom auth claim, over a lookup on the hot path.
+a billed document read on every request it guards. There are 9 in
+`firestore.rules` today, and the number is meant to be argued with before it
+grows: two for `hires` coverage (the hire may be filed under either party), five
+across the Nafath config and claim, and two for chat thread membership. Prefer a
+field on the document being written, or a custom auth claim, over a lookup on
+the hot path — and if a tenth is genuinely the cheapest correct answer, say in
+the commit message why, so the next reader finds a decision rather than drift.
 
 ## Performance is the user's phone, not your laptop
 

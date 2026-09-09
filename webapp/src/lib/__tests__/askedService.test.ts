@@ -8,6 +8,7 @@ import {
   specOf,
   askedServiceFromJson,
   budgetLabel,
+  isOpen,
   locationLabel,
   parseRequestSlug,
   postedLabel,
@@ -42,6 +43,23 @@ describe("askedServiceFromJson", () => {
     expect(askedServiceFromJson({ isOpen: false, status: "archived" }).status).toBe(
       "closed",
     );
+  });
+
+  // The trap both request forms used to sit on: they read `isOpen` off the raw
+  // document and never looked at `status`, so a request closed by a writer that
+  // set only `status` would still have counted as an open duplicate and warned
+  // the customer off publishing. Both now route through this parser and
+  // `isOpen`, so the semantics live here and in exactly one place.
+  it("reads a status-only document as closed, with no isOpen to help", () => {
+    expect(askedServiceFromJson({ status: "completed" }).status).toBe("completed");
+    expect(isOpen(askedServiceFromJson({ status: "completed" }))).toBe(false);
+    expect(isOpen(askedServiceFromJson({ status: "inProgress" }))).toBe(false);
+    expect(isOpen(askedServiceFromJson({ status: "open" }))).toBe(true);
+    // The raw check the forms used to make would have said "open" for all three.
+    for (const status of ["completed", "inProgress", "open"]) {
+      const raw = { status } as Record<string, unknown>;
+      expect(raw.isOpen !== false).toBe(true);
+    }
   });
 
   it("treats a negative or absent budget as unstated", () => {

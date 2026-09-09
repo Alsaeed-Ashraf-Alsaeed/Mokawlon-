@@ -50,6 +50,11 @@ const MESSAGES: Record<string, string> = {
   "failed-precondition":
     "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل tools/enrol-moderator.mjs.",
   unauthenticated: "انتهت الجلسة، سجّل الدخول مرة أخرى",
+  // Five guesses per fifteen minutes, per moderator. Its own message rather
+  // than the generic one: the window refills on its own, so the moderator has
+  // to know to wait rather than to keep trying. See `totp.budgetFor`.
+  too_many_attempts: "محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى",
+  "resource-exhausted": "محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى",
 };
 
 export function ElevateForm() {

@@ -29,7 +29,7 @@
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, doc, getDocs, setDoc } from "firebase/firestore";
+import { collection, doc, getDocs, limit as fbLimit, query, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { useSession } from "@/lib/auth/useSession";
 import {
@@ -60,12 +60,20 @@ export function SaveToIdeabookLive({ photo }: { photo: IdeaPhoto }) {
   const [saved, setSaved] = useState<string | null>(null);
 
   // The books, read once when the sheet is first opened — not on page load, so
-  // a visitor who never saves anything pays nothing. Bounded at MAX_BOOKS by
-  // the app, and the query is capped regardless.
+  // a visitor who never saves anything pays nothing.
+  //
+  // Capped at MAX_BOOKS, which is also what this component enforces on create,
+  // so the cap bounds the read without ever truncating a list somebody
+  // legitimately built. The cap is client-side on both front ends — nothing in
+  // `firestore.rules` bounds the collection — so an unlimited query here is
+  // billable without limit. `ideabooks_firestore.dart:39` caps the same read at
+  // `kMaxIdeabooks`, which is the same 20.
   useEffect(() => {
     if (!open || !phone || books !== null) return;
     let live = true;
-    getDocs(collection(db, "users", phone, "ideabooks"))
+    getDocs(
+      query(collection(db, "users", phone, "ideabooks"), fbLimit(MAX_BOOKS)),
+    )
       .then((snap) => {
         if (!live) return;
         setBooks(

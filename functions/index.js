@@ -3032,6 +3032,59 @@ const TOTP_CONFIG_DOC = 'serverConfig/moderatorTotp';
 /// `request.time` on every single read and write.
 const MOD_ELEVATION_MS = 12 * 60 * 60 * 1000;
 
+/// Where wrong-code attempts are counted, per moderator.
+///
+/// A sibling of the secret rather than a field on it: this document is written
+/// on every failed guess, and the one holding the TOTP secrets should be read
+/// far more often than it is written. Both live under `serverConfig`, which
+/// `firestore.rules` denies to every client in both directions.
+const TOTP_ATTEMPTS_DOC = 'serverConfig/moderatorTotpAttempts';
+
+/// Charges one guess against `caller`'s budget, and says whether to allow it.
+///
+/// The arithmetic — five guesses per fifteen minutes, per moderator, in a
+/// window that refills rather than locking — lives in `totp.budgetFor`, which
+/// is pure and unit-tested. This wraps it in the transaction that makes the
+/// read-then-write atomic against a caller firing several guesses at once.
+///
+/// Returns `{allowed, remaining}`. Fails OPEN — a Firestore blip returns
+/// `allowed` and logs, rather than refusing an elevation and taking the admin
+/// queues down with it. That is the same call `callerIp` makes for the OTP
+/// throttle, and the failure it declines to cause is worse than the one it
+/// declines to prevent: an unmetered attempt is the behaviour that shipped
+/// before this function existed.
+async function chargeTotpAttempt(caller) {
+  const ref = db.doc(TOTP_ATTEMPTS_DOC);
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const all = (snap.exists && snap.data()) || {};
+      const decision = totp.budgetFor(all[caller]);
+      if (!decision.allowed) return {allowed: false, remaining: 0};
+
+      tx.set(ref, {[caller]: decision.next}, {merge: true});
+      return {allowed: true, remaining: decision.remaining};
+    });
+  } catch (err) {
+    console.error('chargeTotpAttempt failed, allowing',
+      {caller, detail: err.message});
+    return {allowed: true, remaining: -1};
+  }
+}
+
+/// Hands the budget back after a correct code, so a working moderator never
+/// carries yesterday's near-miss into today's window.
+async function clearTotpAttempts(caller) {
+  try {
+    await db.doc(TOTP_ATTEMPTS_DOC).set(
+      {[caller]: FieldValue.delete()}, {merge: true});
+  } catch (err) {
+    // Not worth failing an otherwise good elevation over: the window expires
+    // on its own within `totp.ATTEMPT_WINDOW_MS` regardless.
+    console.warn('clearTotpAttempts failed', {caller, detail: err.message});
+  }
+}
+
 exports.elevateModerator = onCall(
   {region: TRIGGER_REGION},
   async (request) => {
@@ -3060,10 +3113,22 @@ exports.elevateModerator = onCall(
       throw new HttpsError('failed-precondition', 'not_enrolled');
     }
 
+    // Charged BEFORE the comparison, so a guess costs its attempt whether or
+    // not it lands. Charging only on failure would let an attacker spend the
+    // budget on codes it never had to be right about.
+    const budget = await chargeTotpAttempt(caller);
+    if (!budget.allowed) {
+      console.warn('elevateModerator: refused, out of attempts', {caller});
+      throw new HttpsError('resource-exhausted', 'too_many_attempts');
+    }
+
     if (!totp.verify(secret, code)) {
-      console.warn('elevateModerator: wrong code', {caller});
+      console.warn('elevateModerator: wrong code',
+        {caller, attemptsRemaining: budget.remaining});
       throw new HttpsError('permission-denied', 'wrong_code');
     }
+
+    await clearTotpAttempts(caller);
 
     const modUntil = Math.floor((Date.now() + MOD_ELEVATION_MS) / 1000);
     try {

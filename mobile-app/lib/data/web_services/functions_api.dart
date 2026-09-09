@@ -79,6 +79,13 @@ class FunctionsApi {
       if (e.message == 'wrong_code' || e.code == 'permission-denied') {
         return ModeratorElevation.wrongCode;
       }
+      // Five guesses per fifteen minutes, per moderator. Told apart from a
+      // plain wrong code on purpose: the window refills on its own, so the
+      // moderator needs to know to wait rather than to keep trying — see
+      // `totp.budgetFor` and the note in SECURITY.md.
+      if (e.message == 'too_many_attempts' || e.code == 'resource-exhausted') {
+        return ModeratorElevation.tooManyAttempts;
+      }
       return ModeratorElevation.failed;
     } catch (_) {
       return ModeratorElevation.failed;
@@ -103,4 +110,4 @@ class FunctionsApi {
 /// `notEnrolled` is separate from `wrongCode` because only one of them is
 /// fixable by typing more carefully — the other needs
 /// `tools/enrol-moderator.mjs` run from a laptop.
-enum ModeratorElevation { ok, wrongCode, notEnrolled, failed }
+enum ModeratorElevation { ok, wrongCode, notEnrolled, tooManyAttempts, failed }

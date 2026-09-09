@@ -112,3 +112,62 @@ test('the provisioning URI is what an authenticator app expects', () => {
   assert.match(uri, /issuer=Mokawlon/);
   assert.match(uri, /period=30/);
 });
+
+/**
+ * The guess budget on the second factor.
+ *
+ * `verifyOtp` meters the first factor from four directions; until this existed
+ * the second had nothing, and six digits with a ±1-step tolerance is three live
+ * codes in a million — brute-forceable by anybody who had already taken over a
+ * moderator's number, which is the one attack the second factor is there to
+ * survive.
+ *
+ * The window refills rather than locking, on purpose: SECURITY.md counts the
+ * moderator second factor among the changes that can lock the maintainer out,
+ * so the worst this can do to a real moderator is cost them fifteen minutes.
+ */
+const {budgetFor, MAX_ATTEMPTS, ATTEMPT_WINDOW_MS} = totp;
+const T0 = 1_700_000_000_000;
+
+test('budget: opens a window on the first guess', () => {
+  const d = budgetFor(undefined, T0);
+  assert.equal(d.allowed, true);
+  assert.equal(d.remaining, MAX_ATTEMPTS - 1);
+  assert.deepEqual(d.next, {count: 1, windowStart: T0});
+});
+
+test('budget: spends exactly MAX_ATTEMPTS guesses, then refuses', () => {
+  let state;
+  for (let i = 1; i <= MAX_ATTEMPTS; i++) {
+    const d = budgetFor(state, T0 + i);
+    assert.equal(d.allowed, true, `guess ${i} should be allowed`);
+    assert.equal(d.remaining, MAX_ATTEMPTS - i);
+    state = d.next;
+    // The window is pinned to the FIRST guess, so the budget cannot be
+    // stretched by spacing guesses just inside it.
+    assert.equal(state.windowStart, T0 + 1);
+  }
+  const over = budgetFor(state, T0 + MAX_ATTEMPTS + 1);
+  assert.equal(over.allowed, false);
+  assert.equal(over.remaining, 0);
+  assert.equal(over.next, null, 'a refused guess must not be written back');
+});
+
+test('budget: refills once the window has passed, with no lockout to lift', () => {
+  let state;
+  for (let i = 0; i < MAX_ATTEMPTS; i++) state = budgetFor(state, T0).next;
+  assert.equal(budgetFor(state, T0 + ATTEMPT_WINDOW_MS - 1).allowed, false);
+
+  const after = budgetFor(state, T0 + ATTEMPT_WINDOW_MS);
+  assert.equal(after.allowed, true, 'the window must heal on its own');
+  assert.deepEqual(after.next, {count: 1, windowStart: T0 + ATTEMPT_WINDOW_MS});
+});
+
+test('budget: treats a junk or absent counter as a fresh window rather than throwing', () => {
+  for (const junk of [undefined, null, {}, {count: 'many'}, {windowStart: 'now'}]) {
+    const d = budgetFor(junk, T0);
+    assert.equal(d.allowed, true);
+    assert.equal(d.next.count, 1);
+    assert.equal(d.next.windowStart, T0);
+  }
+});

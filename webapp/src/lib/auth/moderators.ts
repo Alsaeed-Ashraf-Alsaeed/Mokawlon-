@@ -4,14 +4,18 @@
 /**
  * Who may moderate — the FIRST of two factors.
  *
- * ## This list now exists in FIVE places and they must not drift
+ * ## This list exists in FIVE places and they must not drift
  *
  *   mobile-app/lib/data.dart      `Moderators.phones`
  *   firestore.rules               `isModerator()`
- *   firestore.rules.previous      `isModerator()` (kept for rollback)
  *   storage.rules                 `verificationDocs/` read
  *   functions/index.js            `MODERATOR_PHONES`
  *   here
+ *
+ * A sixth used to be listed — `firestore.rules.previous`, a tracked copy of the
+ * permissive ruleset kept to roll back to. It was deleted on purpose; see
+ * `rules-tests/README.md`. Do not go looking for it, and do not recreate it to
+ * satisfy this comment.
  *
  * ## And being on it is no longer sufficient
  *
