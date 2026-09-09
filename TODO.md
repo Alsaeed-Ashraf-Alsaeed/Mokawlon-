@@ -142,7 +142,12 @@ it is `rega-evidence/domain-registrar.pdf`.
 
 ### SAIP — modify before uploading
 
-- [ ] **27.** 🤖 Add copyright + author headers to every source file
+- [x] **27.** 🤖 ~~Add copyright + author headers to every source file~~ ✅
+      462 of 463 source files carry it (`.dart`, `.ts`, `.tsx`, `.js` across
+      `mobile-app/lib`, `webapp/src` and `functions`, excluding generated
+      mirrors). The one exception is `mobile-app/lib/firebase_options.dart`,
+      which the FlutterFire CLI regenerates and would overwrite — deliberately
+      left alone
 - [x] **28.** 🤖 ~~Work 1 PDF — the Flutter app~~ ✅ `saip/work1-flutter-app.pdf`
       — 201 files, 72,372 lines, 1,003 pages
 - [x] **29.** 🤖 ~~Work 2 PDF — web + backend~~ ✅
@@ -182,11 +187,19 @@ it is `rega-evidence/domain-registrar.pdf`.
       moderator could only work the register from a browser. Now first in the
       hub, with open/closed halves, the action picker, and closed cases shown
       as records
-- [x] **44.** 🤖 ~~Build the app release~~ ✅ **build 30** (1.2.6+30) —
-      `mobile-app/build/app/outputs/bundle/release/app-release.aab`, 96 MB,
-      signed. Carries the complaints register, the moderators' queue, the new
-      terms and the second admin number
-- [ ] **45.** 👤 Submit to Google Play and the App Store
+- [x] **44.** 🤖 ~~Build the app release~~ ✅ **superseded by build 31.**
+      Build 30 (1.2.6+30) was built and signed but never uploaded, and it
+      predates the marketplace rebuild — uploading it now would ship the old
+      goods sheet
+- [x] **44b.** 🤖 ~~Build 31~~ ✅ **build 31** (1.3.0+31) —
+      `mobile-app/build/app/outputs/bundle/release/app-release.aab`, 100.8 MB,
+      signed with the UPLOAD key, `versionCode=31` / `versionName=1.3.0`
+      verified inside the bundle with `aapt2`. Carries everything build 30 had
+      plus the whole marketplace rebuild: the 89-type catalogue, the five-step
+      publish stepper, the board with its filters, the detail page, «عروضي»
+      and the review queue. Minor version bumped, not patch — this is a new
+      section, not a fix
+- [ ] **45.** 👤 Submit **build 31** to Google Play and the App Store
 
 ---
 
