@@ -26,7 +26,10 @@ export interface MeSection {
 
 export const ME_SECTIONS: MeSection[] = [
   { href: "/me/properties", title: "عقاراتي", body: "إعلاناتك العقارية وحالة مراجعتها", icon: "home", group: "listings" },
-  { href: "/me/goods", title: "إعلاناتي في السوق", body: "ما تعرضه في سوق المواد", icon: "box", group: "listings" },
+  // One name for this page everywhere: the nav said «إعلاناتي في السوق»,
+  // the page heading said «عروضي في السوق», and the app's tile said just
+  // «عروضي» — which collided with the quotes tile beside it.
+  { href: "/me/goods", title: "عروضي في السوق", body: "ما تعرضه في سوق المواد", icon: "box", group: "listings" },
   { href: "/me/ads", title: "إعلاناتي الممولة", body: "الإعلانات التي نشرتها وحالتها", icon: "megaphone", group: "listings" },
 
   { href: "/me/requests", title: "طلباتي", body: "المشاريع التي نشرتها والعروض عليها", icon: "clipboard", group: "work" },

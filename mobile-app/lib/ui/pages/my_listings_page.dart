@@ -68,7 +68,7 @@ class _MyListingsPageState extends State<MyListingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'عروضي'),
+      appBar: AppTheme.appBar(context, 'عروضي في السوق'),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'addMyListing',
         backgroundColor: AppTheme.accent,

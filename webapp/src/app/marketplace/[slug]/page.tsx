@@ -43,6 +43,17 @@ type Params = { params: Promise<{ slug: string }> };
 const load = cache(async (slug: string) => getListing(slug));
 
 /**
+ * Catalogue answers the facts block above has already shown.
+ *
+ * These three are asked once, in `specs`, and then LIFTED onto the document so
+ * the board can filter on them — `condition` and `deliveryScope` drive two of
+ * its filters, and `vatIncluded` is a fact read off the price. Replaying them
+ * below as well printed «الحالة: جديد» twice on the same page. The Dart half
+ * is `_liftedToFacts` in `mobile-app/lib/ui/pages/listing_page.dart`.
+ */
+const LIFTED_TO_FACTS = new Set(["condition", "deliveryScope", "vatIncluded"]);
+
+/**
  * Every answer this listing actually gave, in the order the form asked.
  *
  * Iterates `fieldsFor()`, NOT `Object.keys(specs)`. Four consequences, each
@@ -63,6 +74,7 @@ function answeredSpecs(l: Listing): { field: SpecField; value: string }[] {
   if (!spec) return [];
   const rows: { field: SpecField; value: string }[] = [];
   for (const field of fieldsFor(spec, l.offerType)) {
+    if (LIFTED_TO_FACTS.has(field.key)) continue;
     const raw = l.specs[field.key];
     if (raw === null || raw === undefined) continue;
     if (typeof raw === "boolean") {

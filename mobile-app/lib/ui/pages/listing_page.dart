@@ -376,6 +376,19 @@ class _ListingPageState extends State<ListingPage> {
     );
   }
 
+  /// Catalogue answers that the facts grid above has already shown.
+  ///
+  /// These three are asked once, in `specs`, and then LIFTED onto the document
+  /// so the board can filter on them — `condition` and `deliveryScope` drive
+  /// two of the board's filters, and `vatIncluded` is a fact a buyer reads off
+  /// the price. Replaying them here as well printed «الحالة: جديد» twice on
+  /// the same screen, a few centimetres apart.
+  static const Set<String> _liftedToFacts = <String>{
+    'condition',
+    'deliveryScope',
+    'vatIncluded',
+  };
+
   /// The answered questions, in the catalogue's own order.
   List<MapEntry<SpecField, String>> _answeredSpecs() {
     final ListingTypeSpec? spec = listing.spec;
@@ -383,6 +396,7 @@ class _ListingPageState extends State<ListingPage> {
     final List<MapEntry<SpecField, String>> rows =
         <MapEntry<SpecField, String>>[];
     for (final SpecField field in fieldsFor(spec, listing.offerType)) {
+      if (_liftedToFacts.contains(field.key)) continue;
       final dynamic value = listing.specs[field.key];
       if (value == null) continue;
       String label;

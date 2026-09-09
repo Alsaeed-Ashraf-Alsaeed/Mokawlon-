@@ -184,7 +184,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
     _description = TextEditingController(text: existing?.description ?? '');
     _brand = TextEditingController(text: existing?.brand ?? '');
     _model = TextEditingController(text: existing?.model ?? '');
-    _contact = TextEditingController(text: existing?.contactPhone ?? '');
+    // Pre-filled with the signed-in number, as `ListingForm.tsx` does. It was
+    // empty here, so an app seller retyped a number the app already knew while
+    // a web seller did not.
+    _contact = TextEditingController(
+        text: existing?.contactPhone ?? _sessionPhone);
     _district = TextEditingController(text: existing?.district ?? '');
     _quantity = TextEditingController(
         text: existing == null || existing.quantity <= 0
@@ -395,7 +399,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
               'الأقل';
         }
         if (!_isWanted && _images.length < kMinListingImages) {
-          return 'أضف $kMinListingImages صورة على الأقل توضح المعروض';
+          return kMinListingImages == 1
+              ? 'أضف صورة واحدة على الأقل توضح المعروض'
+              : 'أضف $kMinListingImages صور على الأقل توضح المعروض';
         }
         // The same Guideline 1.2 gate every public field passes through.
         final String? obscene = ContentFilter.rejectionReasonForAll(<String?>[
@@ -1212,8 +1218,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
         SizedBox(height: 18.h),
         _label(
           'صور المعروض',
-          '$kMinListingImages صورة على الأقل وحتى $kMaxListingImages — '
-              'صور واضحة تسرّع اعتماد العرض',
+          '${kMinListingImages == 1 ? 'صورة واحدة' : '$kMinListingImages صور'} '
+              'على الأقل وحتى $kMaxListingImages — صور واضحة تسرّع اعتماد '
+              'العرض',
         ),
         SizedBox(height: 8.h),
         SitePhotoPicker(

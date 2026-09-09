@@ -424,7 +424,12 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
         if (!isGuestUser)
           ProfileTile(
-            title: 'عروضي',
+            // «عروضي في السوق», not «عروضي». There is already a tile called
+            // «عروضي» four rows above — the quotes this account has put on
+            // other people's projects — and the two sat adjacent in the same
+            // list meaning entirely different things. The site's page has
+            // carried the longer name all along; the app's tile did not.
+            title: 'عروضي في السوق',
             value: 'أدر عروضك في السوق وتابع مراجعتها',
             icon: Icons.inventory_2_outlined,
             onTap: _openMyListings,
