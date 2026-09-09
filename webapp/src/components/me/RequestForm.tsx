@@ -12,6 +12,7 @@ import { ImagePicker } from "@/components/ImagePicker";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { PLACES } from "@/lib/cities";
 import { validateProjectSpecs } from "@/lib/models/projectBrief";
+import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import { TRADES } from "@/lib/generated/services";
 import {
   MAX_REQUEST_IMAGES,
@@ -176,6 +177,14 @@ export function RequestForm({
     if (wordCount(details) < 3) {
       return "لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات";
     }
+    // Guideline 1.2, and the same gate `RequestFormPage._validateStep` applies.
+    // Every free-text answer, not only the description: a catalogue `text`
+    // field is as publishable as the paragraph under it.
+    const freeText = [details, ...Object.values(specs).filter(
+      (v): v is string => typeof v === "string",
+    )];
+    const obscene = rejectionReasonForAll(freeText);
+    if (obscene) return obscene;
     return "";
   }
 

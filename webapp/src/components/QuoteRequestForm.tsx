@@ -55,6 +55,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { requestOtp, verifyOtp } from "@/lib/auth/otp";
+import { rejectionReason } from "@/lib/moderation/contentFilter";
 import { signIn } from "@/lib/auth/session";
 import { composePhone, SAUDI, validateName, validatePhone } from "@/lib/phone";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
@@ -175,6 +176,15 @@ export function QuoteRequestForm({
 
   const goPhone = async () => {
     setError(null);
+    // Guideline 1.2, at the last screen before the request is written. The app
+    // has always applied this and the site never did, so the same account
+    // posting the same paragraph was filtered on a phone and unfiltered in a
+    // browser.
+    const obscene = rejectionReason(details);
+    if (obscene) {
+      setError(obscene);
+      return;
+    }
     // Already proven on this pass — the duplicate guard sent the visitor back
     // to edit, not to a second code. `authedName` is the name on file, or ""
     // for an account still waiting on the name step.
