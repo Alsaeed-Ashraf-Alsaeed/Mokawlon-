@@ -12,7 +12,9 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/project_plan/plan_share.dart';
+import '../../logic/users_cubit/user_cubit.dart';
 import '../widgets/project_plan/plan_widgets.dart';
+import '../widgets/request/site_photos.dart';
 import 'project_plan_editor_page.dart';
 
 /// The shared payment schedule for one project.
@@ -158,6 +160,20 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     );
   }
 
+  /// Photographs of the finished stage, or null when the contractor backed out.
+  ///
+  /// An empty list is a legitimate answer and is NOT a cancellation — the two
+  /// are different, and conflating them would make a submission impossible on a
+  /// site with no signal.
+  Future<List<String>?> _askForEvidence() {
+    return showDialog<List<String>>(
+      context: context,
+      builder: (BuildContext ctx) => _StageEvidencePrompt(
+        cubit: context.read<UsersCubit>(),
+      ),
+    );
+  }
+
   Future<void> _confirmAndAdvance(
     ProjectPlanCubit cubit,
     ProjectStage stage,
@@ -208,7 +224,23 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
       note = entered;
     }
 
-    final bool ok = await cubit.advanceStage(stage, next, note: note);
+    // Evidence, and only on the submission.
+    //
+    // This is what turns «بانتظار اعتماد العميل» from a claim into something
+    // the customer can check — a contractor two hundred kilometres away
+    // submitting a stage and a customer approving it on trust is the
+    // arrangement this plan exists to replace. Optional, because plenty of
+    // stages are a delivery note rather than a photograph, and because a
+    // contractor with no signal on site still has to be able to submit.
+    List<String> photos = const <String>[];
+    if (next == StageStatus.submitted) {
+      final List<String>? picked = await _askForEvidence();
+      if (!mounted) return;
+      photos = picked ?? const <String>[];
+    }
+
+    final bool ok =
+        await cubit.advanceStage(stage, next, note: note, photos: photos);
     if (!mounted || !ok) return;
     showDoneToast('تم تحديث المرحلة', context);
   }
@@ -549,6 +581,66 @@ class _StageNotePromptState extends State<_StageNotePrompt> {
             onPressed: () =>
                 Navigator.of(context).pop(_controller.text.trim()),
             child: Text('متابعة', style: TextStyle(color: AppTheme.accent)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Attaches up to [ProjectStage.maxStagePhotos] photographs to a submission.
+class _StageEvidencePrompt extends StatefulWidget {
+  const _StageEvidencePrompt({required this.cubit});
+
+  final UsersCubit cubit;
+
+  @override
+  State<_StageEvidencePrompt> createState() => _StageEvidencePromptState();
+}
+
+class _StageEvidencePromptState extends State<_StageEvidencePrompt> {
+  List<String> _photos = <String>[];
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: Text('صور الإنجاز',
+            style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'اختياري — صورة واحدة تغني العميل عن السؤال، وتبقى مرفقة '
+                'بالمرحلة بعد اعتمادها',
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 11.5.r, color: Colors.black54),
+              ),
+              SizedBox(height: 10.h),
+              SitePhotoPicker(
+                cubit: widget.cubit,
+                urls: _photos,
+                maxImages: ProjectStage.maxStagePhotos,
+                onChanged: (List<String> next) =>
+                    setState(() => _photos = next),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('إلغاء',
+                style: TextStyle(color: AppTheme.textSecondary)),
+          ),
+          TextButton(
+            // An empty list is a real answer, not a cancellation.
+            onPressed: () => Navigator.of(context).pop(_photos),
+            child: Text('تأكيد الإنجاز',
+                style: TextStyle(color: AppTheme.accent)),
           ),
         ],
       ),

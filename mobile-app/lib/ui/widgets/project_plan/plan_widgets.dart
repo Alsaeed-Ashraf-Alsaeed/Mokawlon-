@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/project_plan_model.dart';
 import '../../../styles/app_theme.dart';
+import '../request/site_photos.dart';
 
 /// Groups an integer amount into thousands: `12000` -> `'12,000'`.
 ///
@@ -294,6 +295,50 @@ class StageTile extends StatelessWidget {
   final bool busy;
   final void Function(StageStatus next) onAdvance;
 
+  /// The photographs attached when the stage was submitted.
+  ///
+  /// Rendered for both parties and kept after approval, because the record is
+  /// the point: a stage that was approved on the strength of three photographs
+  /// should still be able to show them when somebody asks in three months.
+  Widget _evidenceStrip() {
+    if (!stage.hasPhotos) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(top: 8.h),
+      child: SitePhotoStrip(
+        urls: stage.photos,
+        singleLabel: 'صورة إنجاز',
+        pluralLabel: 'صور الإنجاز',
+        icon: Icons.photo_camera_outlined,
+      ),
+    );
+  }
+
+  /// When this stage is due, and whether it has slipped.
+  Widget _dueLine() {
+    final DateTime? due = stage.dueDate;
+    if (due == null) return const SizedBox.shrink();
+    final bool late = stage.isOverdueAt(DateTime.now());
+    return Padding(
+      padding: EdgeInsets.only(top: 6.h),
+      child: Row(
+        children: <Widget>[
+          Icon(late ? Icons.event_busy_outlined : Icons.event_outlined,
+              size: 13.r,
+              color: late ? const Color(0xFFB3261E) : AppTheme.textFaint),
+          SizedBox(width: 6.w),
+          Text(
+            late
+                ? 'تأخرت عن ${stage.dueAt.split(' ').first}'
+                : 'الموعد ${stage.dueAt.split(' ').first}',
+            style: TextStyle(
+                fontSize: 11.r,
+                color: late ? const Color(0xFFB3261E) : AppTheme.textFaint),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// What was said on the last move, when anything was.
   ///
   /// Sits under the status rather than beside it: it is the sentence that
@@ -457,7 +502,9 @@ class StageTile extends StatelessWidget {
               ),
             ],
           ),
+          _dueLine(),
           _noteLine(),
+          _evidenceStrip(),
           if (action != null || _canReject) ...<Widget>[
             SizedBox(height: 12.h),
             Row(

@@ -33,6 +33,7 @@ class _FakePlanFirestore extends ProjectPlanFirestore {
     required String stageId,
     required StageStatus next,
     String note = '',
+    List<String> photos = const <String>[],
   }) async {
     calls.add('updateStage:${next.name}');
     return DateTime.now().toString();

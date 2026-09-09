@@ -41,13 +41,24 @@ class _StageDraft {
     required this.id,
     required String title,
     required num amount,
+    this.dueAt = '',
+    List<String>? photos,
   })  : titleController = TextEditingController(text: title),
-        amountController =
-            TextEditingController(text: amount > 0 ? amount.round().toString() : '');
+        amountController = TextEditingController(
+            text: amount > 0 ? amount.round().toString() : ''),
+        photos = <String>[...?photos];
 
   final String id;
   final TextEditingController titleController;
   final TextEditingController amountController;
+
+  /// Editable, but not through a controller: it comes from a date picker, and
+  /// a free-text date field is a field people put "بعد رمضان" into.
+  String dueAt;
+
+  /// Carried through the editor untouched. The contractor attaches these when
+  /// they submit; an amount edit must not drop them.
+  final List<String> photos;
 
   void dispose() {
     titleController.dispose();
@@ -72,6 +83,8 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
         id: stage.id,
         title: stage.title,
         amount: stage.amount,
+        dueAt: stage.dueAt,
+        photos: stage.photos,
       ));
     }
     _nextId = _drafts.length;
@@ -127,7 +140,13 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
         setState(() => _error = 'اكتب مبلغًا صحيحًا لكل مرحلة');
         return;
       }
-      stages.add(ProjectStage(id: draft.id, title: title, amount: amount));
+      stages.add(ProjectStage(
+        id: draft.id,
+        title: title,
+        amount: amount,
+        dueAt: draft.dueAt,
+        photos: draft.photos,
+      ));
     }
 
     if (stages.isEmpty) {

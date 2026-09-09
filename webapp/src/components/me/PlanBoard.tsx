@@ -8,6 +8,7 @@ import { doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import {
   canReject,
+  isOverdueAt,
   moveFor,
   paidTotal,
   planTotal,
@@ -84,6 +85,11 @@ export function PlanBoard({
             status: s.status,
             updatedAt: s.updatedAt,
             note: s.note,
+            // Written back explicitly. This map is a whitelist, so a field
+            // omitted here is a field this page DELETES on every move — and
+            // `photos` is the contractor's evidence, attached from the app.
+            dueAt: s.dueAt,
+            photos: s.photos,
           })),
         },
         { merge: true },
@@ -210,7 +216,35 @@ export function PlanBoard({
                 </span>
               </div>
 
+              {s.dueAt && (
+                <p
+                  className={`mt-1 text-sm ${
+                    isOverdueAt(s, new Date()) ? "text-red-700" : "text-ink-faint"
+                  }`}
+                >
+                  {isOverdueAt(s, new Date()) ? "تأخرت عن " : "الموعد "}
+                  {s.dueAt.split(" ")[0]}
+                </p>
+              )}
               {s.note && <p className="mt-2 text-sm text-ink-muted">{s.note}</p>}
+              {s.photos.length > 0 && (
+                // Kept after approval on purpose: a stage approved on the
+                // strength of three photographs should still be able to show
+                // them when somebody asks in three months.
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {s.photos.map((url) => (
+                    <li key={url}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt="صورة إنجاز المرحلة"
+                        loading="lazy"
+                        className="size-20 rounded-lg object-cover"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               {(forward || reject) && (
                 <div className="mt-3 flex flex-wrap gap-2">

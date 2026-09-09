@@ -49,7 +49,22 @@ export interface ProjectStage {
   status: StageStatus;
   updatedAt: string;
   note: string;
+  /** ISO-8601, or "" when unset. Display and ordering only — nothing queries
+   *  it, and there is deliberately no scheduled job watching for late stages:
+   *  that would be an unbounded daily scan for a badge this page computes for
+   *  free. */
+  dueAt: string;
+  /** Up to `MAX_STAGE_PHOTOS` photographs of the finished work. Attached when
+   *  the stage is submitted and then carried forward unchanged — unlike `note`,
+   *  which each move overwrites. If they followed the note, the customer's
+   *  approval would delete the contractor's evidence at the moment it starts to
+   *  matter. */
+  photos: string[];
 }
+
+/** Three, not six. A stage is one piece of work, and the point is a check
+ *  rather than a gallery. KEEP IN SYNC with `ProjectStage.maxStagePhotos`. */
+export const MAX_STAGE_PHOTOS = 3;
 
 export interface ProjectPlan {
   contractorPhone: string;
@@ -72,6 +87,13 @@ export function stageFromJson(e: Record<string, unknown>): ProjectStage {
     status: statusFrom(e.status),
     updatedAt: asString(e.updatedAt),
     note: clampNote(asString(e.note)),
+    dueAt: asString(e.dueAt),
+    // Capped and type-filtered here because the rules cannot look inside a
+    // stage at all — they can only bound the `stages` list itself.
+    photos: (Array.isArray(e.photos) ? e.photos : [])
+      .filter((x): x is string => typeof x === "string" && x.trim() !== "")
+      .map((x) => x.trim())
+      .slice(0, MAX_STAGE_PHOTOS),
   };
 }
 
@@ -160,7 +182,90 @@ export function defaultStages(): ProjectStage[] {
     status: "pending" as StageStatus,
     updatedAt: "",
     note: "",
+    dueAt: "",
+    photos: [],
   }));
+}
+
+/**
+ * Stage schedules by trade. KEEP IN SYNC with `_tradeTitles` / `_tradeWeights`
+ * in `mobile-app/lib/data/models/project_plan_model.dart`.
+ *
+ * The default below is the Saudi residential shell-to-handover schedule, and
+ * seeding a تشطيب or a صيانة job with «الأساسات والقواعد» is how a plan stops
+ * being a record of anything.
+ */
+const TRADE_TITLES: Record<string, string[]> = {
+  "تشطيب": ["التمديدات والمليس", "البلاط والأرضيات", "الدهانات والجبس", "الأبواب والتركيبات", "التسليم النهائي"],
+  "كهربائي": ["التمديدات", "التأسيس والعلب", "التركيب والتشغيل", "الاختبار والتسليم"],
+  "سباك": ["التمديدات", "الاختبار والضغط", "تركيب الأطقم", "التسليم النهائي"],
+  "مبلط": ["التجهيز والتسوية", "التبليط", "اللحام والتنظيف والتسليم"],
+  "صيانة و تشغيل": ["المعاينة والتشخيص", "الإصلاح", "التشغيل والتسليم"],
+  "نقل عفش": ["الفك والتغليف", "النقل", "التركيب والتسليم"],
+};
+
+const TRADE_WEIGHTS: Record<string, number[]> = {
+  "تشطيب": [20, 25, 25, 20, 10],
+  "كهربائي": [30, 25, 30, 15],
+  "سباك": [30, 20, 35, 15],
+  "مبلط": [20, 55, 25],
+  "صيانة و تشغيل": [20, 55, 25],
+  "نقل عفش": [30, 40, 30],
+};
+
+/**
+ * The schedule to open on for `trade`, with `total` distributed across it.
+ *
+ * Every unknown trade falls back to the villa default, and that is not a gap:
+ * `jobs` is append-only free text with 1,234 distinct strings in production, so
+ * a lookup here must tolerate a miss. Compared trimmed, because that list has an
+ * entry with a leading space.
+ */
+export function stagesForTrade(trade: string, total: number): ProjectStage[] {
+  const key = trade.trim();
+  const titles = TRADE_TITLES[key];
+  const weights = TRADE_WEIGHTS[key];
+  if (!titles || !weights) return stagesForTotal(total);
+  return distribute(titles, weights, total);
+}
+
+function distribute(titles: string[], weights: number[], total: number): ProjectStage[] {
+  const stages: ProjectStage[] = titles.map((title, i) => ({
+    id: `s${i + 1}`,
+    title,
+    amount: 0,
+    status: "pending" as StageStatus,
+    updatedAt: "",
+    note: "",
+    dueAt: "",
+    photos: [],
+  }));
+  if (!Number.isFinite(total) || total <= 0) return stages;
+
+  let assigned = 0;
+  stages.forEach((s, i) => {
+    s.amount = Math.round((total * weights[i]) / 100);
+    assigned += s.amount;
+  });
+  const remainder = Math.round(total) - assigned;
+  if (remainder !== 0) {
+    let largest = 0;
+    stages.forEach((s, i) => {
+      if (s.amount > stages[largest].amount) largest = i;
+    });
+    stages[largest].amount += remainder;
+  }
+  return stages;
+}
+
+/** Whether a stage is late at `now`. An approved or paid stage is never late:
+ *  the work is done, and colouring it red for having taken longer than planned
+ *  is a complaint, not information. */
+export function isOverdueAt(s: ProjectStage, now: Date): boolean {
+  if (!s.dueAt.trim()) return false;
+  if (s.status === "approved" || s.status === "paid") return false;
+  const due = new Date(s.dueAt);
+  return !Number.isNaN(due.getTime()) && now > due;
 }
 
 /**
@@ -172,6 +277,12 @@ export function defaultStages(): ProjectStage[] {
  */
 export function stagesForTotal(total: number): ProjectStage[] {
   const stages = defaultStages();
+  // Guarded, as the Dart's `_distribute` is. Without this a NaN total — which
+  // `asNum` can hand back from a corrupt stored price — produced five stages
+  // whose amounts were all NaN, and a NaN in this document is a plan total the
+  // customer reads as blank and a `planTotal` that poisons every sum built on
+  // it. A corrupt price may cost the pre-fill; it may not cost the plan.
+  if (!Number.isFinite(total) || total <= 0) return stages;
   let assigned = 0;
   stages.forEach((s, i) => {
     s.amount = Math.round((total * DEFAULT_WEIGHTS[i]) / 100);

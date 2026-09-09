@@ -200,6 +200,7 @@ class ProjectPlanFirestore {
     required String stageId,
     required StageStatus next,
     String note = '',
+    List<String> photos = const <String>[],
   }) async {
     final DocumentReference<Map<String, dynamic>> ref =
         _planRef(customerPhone: customerPhone, serviceDate: serviceDate);
@@ -237,6 +238,19 @@ class ProjectPlanFirestore {
       // clears whatever the previous move left, rather than leaving last
       // month's sentence sitting under this month's status.
       target.note = note;
+
+      // Evidence behaves the OPPOSITE way to the note, and the difference is
+      // load-bearing: photographs are attached when the contractor submits the
+      // stage and are then carried forward unchanged. If they followed the
+      // note's overwrite-on-every-move rule, the customer's approval — the very
+      // next move — would delete the contractor's evidence at the exact moment
+      // it starts to matter, and the paid stage would end up with nothing
+      // behind it at all.
+      if (photos.isNotEmpty) {
+        target.photos = <String>[
+          ...photos.take(ProjectStage.maxStagePhotos),
+        ];
+      }
 
       transaction.update(ref, <String, dynamic>{
         'stages':

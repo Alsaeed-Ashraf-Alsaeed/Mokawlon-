@@ -293,6 +293,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     ProjectStage stage,
     StageStatus next, {
     String note = '',
+    List<String> photos = const <String>[],
   }) async {
     final ProjectPlanStates current = state;
     if (current is! ProjectPlanReady) return false;
@@ -312,12 +313,17 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
         stageId: stage.id,
         next: next,
         note: note,
+        photos: photos,
       );
       if (isClosed) return true;
 
       stage.status = next;
       stage.updatedAt = at;
       stage.note = note;
+      // Mirrors the transaction: attached on submission, carried forward after.
+      if (photos.isNotEmpty) {
+        stage.photos = <String>[...photos.take(ProjectStage.maxStagePhotos)];
+      }
       emit(ProjectPlanReady(plan: plan));
 
       // The last stage going paid is the moment the job is actually finished,
@@ -586,7 +592,13 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     for (int i = 0; i < a.length; i++) {
       if (a[i].id != b[i].id ||
           a[i].title != b[i].title ||
-          a[i].amount != b[i].amount) {
+          a[i].amount != b[i].amount ||
+          // A deadline is part of what was agreed, not a note about it. Moving
+          // one after the contractor accepted changes the deal exactly as
+          // changing an amount does, so it clears the acceptance and asks
+          // again — anything else lets a customer quietly bring a date forward
+          // on work somebody has already priced and committed to.
+          a[i].dueAt != b[i].dueAt) {
         return true;
       }
     }

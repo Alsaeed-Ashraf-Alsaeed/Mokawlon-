@@ -76,7 +76,9 @@ class ProjectStage {
     this.status = StageStatus.pending,
     this.updatedAt = '',
     this.note = '',
-  });
+    this.dueAt = '',
+    List<String>? photos,
+  }) : photos = <String>[...(photos ?? const <String>[]).take(maxStagePhotos)];
 
   /// Stable identifier, so reordering or renaming a stage never moves the
   /// status of another one onto it.
@@ -108,8 +110,49 @@ class ProjectStage {
   /// document on purpose. Legacy stages read as empty.
   String note;
 
+  /// When this stage is due, as an ISO-8601 date string. `''` when unset.
+  ///
+  /// Display and ordering only: nothing queries it, and there is deliberately
+  /// **no scheduled function** watching for late stages. That would be an
+  /// unbounded scan over a growing collection, billed every day forever, to
+  /// produce a badge the open page computes for free.
+  String dueAt;
+
+  /// Up to [maxStagePhotos] photographs of the finished work.
+  ///
+  /// This is what turns «بانتظار اعتماد العميل» from a claim into something the
+  /// customer can check. A contractor two hundred kilometres away submitting a
+  /// stage and a customer approving it on trust is the arrangement this plan
+  /// exists to replace.
+  ///
+  /// Attached when a stage moves to [StageStatus.submitted], and then **carried
+  /// forward unchanged** — unlike [note], which each move overwrites. If they
+  /// followed the note, the customer's approval would delete the contractor's
+  /// evidence at the exact moment it starts to matter.
+  List<String> photos;
+
+  /// Three, not six. A stage is one piece of work, and the point is a check
+  /// rather than a gallery.
+  static const int maxStagePhotos = 3;
+
   /// Cap on [note]. Matched in `firestore.rules`.
   static const int maxNoteLength = 280;
+
+  /// The due date as a date, or null when unset or unparseable.
+  DateTime? get dueDate => dueAt.trim().isEmpty ? null : DateTime.tryParse(dueAt);
+
+  /// Whether this stage is late at [now].
+  ///
+  /// An approved or paid stage is never late: the work is done, and colouring
+  /// a finished stage red for having taken a week longer than planned is a
+  /// complaint, not information.
+  bool isOverdueAt(DateTime now) {
+    final DateTime? due = dueDate;
+    if (due == null || isApproved) return false;
+    return now.isAfter(due);
+  }
+
+  bool get hasPhotos => photos.isNotEmpty;
 
   bool get isPaid => status == StageStatus.paid;
   bool get isApproved => status == StageStatus.approved || isPaid;
@@ -137,6 +180,8 @@ class ProjectStage {
         'status': status.name,
         'updatedAt': updatedAt,
         'note': note,
+        'dueAt': dueAt,
+        'photos': photos,
       };
 
   factory ProjectStage.fromJson(Map<dynamic, dynamic> json) {
@@ -150,10 +195,17 @@ class ProjectStage {
       // writable by anyone, and an unbounded note would be rendered inside a
       // card on both parties' screens.
       note: _clampNote(asString(json['note'])),
+      dueAt: asString(json['dueAt']),
+      // Capped and type-filtered here because the rules cannot look inside a
+      // stage at all — they can only bound the `stages` list itself.
+      photos: <String>[
+        for (final dynamic raw in asList(json['photos']))
+          if (raw is String && raw.trim().isNotEmpty) raw.trim(),
+      ],
     );
   }
 
-  ProjectStage copyWith({String? title, num? amount}) {
+  ProjectStage copyWith({String? title, num? amount, String? dueAt}) {
     return ProjectStage(
       id: id,
       title: title ?? this.title,
@@ -161,6 +213,8 @@ class ProjectStage {
       status: status,
       updatedAt: updatedAt,
       note: note,
+      dueAt: dueAt ?? this.dueAt,
+      photos: photos,
     );
   }
 }
@@ -264,6 +318,82 @@ class ProjectPlan {
   /// are never written to Firestore without the customer pressing save.
   static const List<int> _defaultWeights = <int>[5, 15, 40, 30, 10];
 
+  /// Stage schedules by trade, for the work whose staging is not a villa's.
+  ///
+  /// The five-stage default below is the Saudi residential shell-to-handover
+  /// schedule, and seeding a تشطيب or a صيانة job with «الأساسات والقواعد» is
+  /// how a plan stops being a record of anything. These are the customary
+  /// shapes for the trades that come up most.
+  ///
+  /// **Flat parallel lists on purpose.** Titles and weights are separate
+  /// `List<String>` / `List<int>` rather than a nested structure, so the web
+  /// mirror's existing drift parser can pin them without new machinery.
+  ///
+  /// Append-only in spirit: a trade added here changes what a NEW plan opens
+  /// on, never what a stored one holds. Every weight list sums to 100, and a
+  /// test asserts it — a list that does not is a plan whose parts do not add up
+  /// to the price both sides agreed.
+  static const Map<String, List<String>> _tradeTitles =
+      <String, List<String>>{
+    'تشطيب': <String>[
+      'التمديدات والمليس',
+      'البلاط والأرضيات',
+      'الدهانات والجبس',
+      'الأبواب والتركيبات',
+      'التسليم النهائي',
+    ],
+    'كهربائي': <String>[
+      'التمديدات',
+      'التأسيس والعلب',
+      'التركيب والتشغيل',
+      'الاختبار والتسليم',
+    ],
+    'سباك': <String>[
+      'التمديدات',
+      'الاختبار والضغط',
+      'تركيب الأطقم',
+      'التسليم النهائي',
+    ],
+    'مبلط': <String>[
+      'التجهيز والتسوية',
+      'التبليط',
+      'اللحام والتنظيف والتسليم',
+    ],
+    'صيانة و تشغيل': <String>[
+      'المعاينة والتشخيص',
+      'الإصلاح',
+      'التشغيل والتسليم',
+    ],
+    'نقل عفش': <String>[
+      'الفك والتغليف',
+      'النقل',
+      'التركيب والتسليم',
+    ],
+  };
+
+  static const Map<String, List<int>> _tradeWeights = <String, List<int>>{
+    'تشطيب': <int>[20, 25, 25, 20, 10],
+    'كهربائي': <int>[30, 25, 30, 15],
+    'سباك': <int>[30, 20, 35, 15],
+    'مبلط': <int>[20, 55, 25],
+    'صيانة و تشغيل': <int>[20, 55, 25],
+    'نقل عفش': <int>[30, 40, 30],
+  };
+
+  /// The schedule to open on for [trade], with [total] distributed across it.
+  ///
+  /// **Every unknown trade falls back to the villa default**, and that is not a
+  /// gap — `jobs` is append-only free text with over eighty entries and 1,234
+  /// distinct strings in production, so a lookup here must tolerate a miss.
+  /// Compared trimmed, because that list has an entry with a leading space.
+  static List<ProjectStage> stagesForTrade(String trade, num total) {
+    final String key = trade.trim();
+    final List<String>? titles = _tradeTitles[key];
+    final List<int>? weights = _tradeWeights[key];
+    if (titles == null || weights == null) return stagesFromQuote(total);
+    return _distribute(titles, weights, total);
+  }
+
   /// The default schedule offered when a customer starts a plan from scratch.
   /// Amounts are left at zero for the customer to fill in.
   static List<ProjectStage> defaultStages() {
@@ -296,18 +426,30 @@ class ProjectPlan {
   /// customer looking at a plan whose total is a few riyals off the price they
   /// accepted — small enough to look like a bug and big enough to be argued
   /// about.
-  static List<ProjectStage> stagesFromQuote(num total) {
-    if (!total.isFinite || total <= 0) return defaultStages();
+  static List<ProjectStage> stagesFromQuote(num total) =>
+      _distribute(_defaultTitles, _defaultWeights, total);
 
-    final List<ProjectStage> stages = defaultStages();
+  /// [titles] as stages, with [total] shared out by [weights].
+  ///
+  /// The rounding remainder goes onto the largest stage so the parts always sum
+  /// to exactly [total]. Spreading it, or dropping it, leaves the customer
+  /// looking at a plan a few riyals off the price they accepted — small enough
+  /// to look like a bug and big enough to be argued about.
+  static List<ProjectStage> _distribute(
+      List<String> titles, List<int> weights, num total) {
+    final List<ProjectStage> stages = <ProjectStage>[
+      for (int i = 0; i < titles.length; i++)
+        ProjectStage(id: 's${i + 1}', title: titles[i], amount: 0),
+    ];
+    if (!total.isFinite || total <= 0) return stages;
+
     int assigned = 0;
     int largestIndex = 0;
-
     for (int i = 0; i < stages.length; i++) {
-      final int amount = (total * _defaultWeights[i] / 100).round();
+      final int amount = (total * weights[i] / 100).round();
       stages[i] = stages[i].copyWith(amount: amount);
       assigned += amount;
-      if (_defaultWeights[i] > _defaultWeights[largestIndex]) largestIndex = i;
+      if (weights[i] > weights[largestIndex]) largestIndex = i;
     }
 
     final int remainder = total.round() - assigned;
@@ -316,7 +458,6 @@ class ProjectPlan {
       stages[largestIndex] =
           largest.copyWith(amount: largest.amount + remainder);
     }
-
     return stages;
   }
 
