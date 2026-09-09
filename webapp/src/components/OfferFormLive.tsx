@@ -36,7 +36,10 @@ import { useSession } from "@/lib/auth/useSession";
 import { keepDigits } from "@/lib/digits";
 import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
 import {
+  MAX_PROPOSED_STAGES,
   VAT_LABEL,
+  clampRoundNote,
+  type ProposedStage,
   awaitingRoundFrom,
   canCounter,
   hasNegotiation,
@@ -86,6 +89,11 @@ export function OfferFormLive({
   const [costMaterials, setCostMaterials] = useState("");
   const [costEquipment, setCostEquipment] = useState("");
   const [costOther, setCostOther] = useState("");
+  // Lump sum, or milestones. Two genuinely different bids: a lump sum answers
+  // «كم؟», a staged bid answers «كم، ومتى، وعلى ماذا» — and it is the schedule
+  // the payment plan opens on if this offer wins, so writing it here means not
+  // writing it twice.
+  const [stages, setStages] = useState<ProposedStage[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -138,6 +146,7 @@ export function OfferFormLive({
           setCostMaterials(money(a.costMaterials));
           setCostEquipment(money(a.costEquipment));
           setCostOther(money(a.costOther));
+          setStages(a.proposedStages);
         } else {
           const d = readBidDefaults();
           setMessage(d.message);
@@ -173,6 +182,8 @@ export function OfferFormLive({
     const n = Number(raw || 0);
     return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_QUOTE_PRICE) : 0;
   };
+  const stagedSum = stages.reduce((n, st) => n + st.amount, 0);
+  const stagedDays = stages.reduce((n, st) => n + st.durationDays, 0);
   const linesTotal =
     line(costLabour) + line(costMaterials) + line(costEquipment) + line(costOther);
   const durationNum = Number(durationDays || 0);
@@ -235,6 +246,13 @@ export function OfferFormLive({
           costOther: line(costOther),
           vat,
           vatRate: 0,
+          proposedStages: stages.map((st, i) => ({
+            id: st.id || `p${i + 1}`,
+            title: st.title.trim(),
+            amount: st.amount,
+            durationDays: st.durationDays,
+            note: clampRoundNote(st.note),
+          })),
           projectSummary,
           projectLocation,
           customerName,
@@ -431,6 +449,112 @@ export function OfferFormLive({
                 ? `مجموع البنود ${linesTotal.toLocaleString("en")} ريال، والمبلغ المعلن ${priceNum.toLocaleString("en")} ريال`
                 : `مجموع البنود ${linesTotal.toLocaleString("en")} ريال`}
             </p>
+          )}
+        </fieldset>
+        <fieldset className="sm:col-span-2">
+          <legend className={label}>طريقة العرض</legend>
+          <div className="mt-2 flex gap-2">
+            {([["عرض إجمالي", false], ["عرض على مراحل", true]] as [string, boolean][]).map(
+              ([lbl, on]) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  aria-pressed={(stages.length > 0) === on}
+                  onClick={() =>
+                    setStages(on ? [{ id: "p1", title: "", amount: 0, durationDays: 0, note: "" }] : [])
+                  }
+                  className={`rounded-pill px-4 py-2 text-sm font-medium ${
+                    (stages.length > 0) === on
+                      ? "bg-white text-accent"
+                      : "border border-white/30 text-white/80"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ),
+            )}
+          </div>
+
+          {stages.map((st, i) => (
+            <div key={i} className="mt-3 rounded-xl border border-white/20 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-white">المرحلة {i + 1}</span>
+                {stages.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setStages(stages.filter((_, j) => j !== i))}
+                    className="text-sm text-white/70 underline"
+                  >
+                    حذف
+                  </button>
+                )}
+              </div>
+              <input
+                className={`${field} mt-2`}
+                value={st.title}
+                placeholder="اسم المرحلة"
+                onChange={(e) =>
+                  setStages(stages.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))
+                }
+              />
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <input
+                  className={field}
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={st.amount > 0 ? String(st.amount) : ""}
+                  placeholder="السعر"
+                  onChange={(e) =>
+                    setStages(stages.map((x, j) =>
+                      j === i ? { ...x, amount: Number(e.target.value.replace(/[^\d]/g, "") || 0) } : x))
+                  }
+                />
+                <input
+                  className={field}
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={st.durationDays > 0 ? String(st.durationDays) : ""}
+                  placeholder="المدة بالأيام"
+                  onChange={(e) =>
+                    setStages(stages.map((x, j) =>
+                      j === i ? { ...x, durationDays: Number(e.target.value.replace(/[^\d]/g, "") || 0) } : x))
+                  }
+                />
+              </div>
+              <input
+                className={`${field} mt-2`}
+                value={st.note}
+                maxLength={280}
+                placeholder="ماذا تشمل هذه المرحلة؟"
+                onChange={(e) =>
+                  setStages(stages.map((x, j) => (j === i ? { ...x, note: e.target.value } : x)))
+                }
+              />
+            </div>
+          ))}
+
+          {stages.length > 0 && (
+            <div className="mt-3 flex items-center justify-between text-sm text-white/80">
+              {stages.length < MAX_PROPOSED_STAGES ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStages([...stages, {
+                      id: `p${stages.length + 1}`, title: "", amount: 0, durationDays: 0, note: "",
+                    }])
+                  }
+                  className="underline"
+                >
+                  أضف مرحلة
+                </button>
+              ) : <span />}
+              {stagedSum > 0 && (
+                <span>
+                  المجموع {stagedSum.toLocaleString("en-US")} ريال
+                  {stagedDays > 0 ? ` · ${stagedDays} يوم` : ""}
+                </span>
+              )}
+            </div>
           )}
         </fieldset>
         <div>

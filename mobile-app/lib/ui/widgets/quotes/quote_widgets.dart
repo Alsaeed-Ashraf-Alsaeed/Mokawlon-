@@ -136,7 +136,91 @@ class QuoteLine extends StatelessWidget {
           SizedBox(height: 8.h),
           _breakdown(),
         ],
+        if (application.isStaged) ...<Widget>[
+          SizedBox(height: 8.h),
+          _proposedStages(),
+        ],
       ],
+    );
+  }
+
+  /// The milestones this offer proposes, when it is a staged bid.
+  ///
+  /// This is what makes two staged offers comparable — and it is the schedule
+  /// the payment plan opens on if this one wins, so the customer is reading the
+  /// thing they will actually be paying against rather than a summary of it.
+  Widget _proposedStages() {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.list_alt_outlined, size: 14.r, color: AppTheme.accent),
+              SizedBox(width: 6.w),
+              Text('عرض على ${application.proposedStages.length} مراحل',
+                  style: TextStyle(
+                      fontSize: 11.5.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.accent)),
+            ],
+          ),
+          for (final ProposedStage stage in application.proposedStages)
+            Padding(
+              padding: EdgeInsets.only(top: 6.h),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(stage.title,
+                            style: TextStyle(
+                                fontSize: 11.5.r,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black87)),
+                      ),
+                      if (stage.durationDays > 0) ...<Widget>[
+                        Text('${stage.durationDays} يوم',
+                            style: TextStyle(
+                                fontSize: 10.5.r, color: AppTheme.textFaint)),
+                        SizedBox(width: 8.w),
+                      ],
+                      if (stage.amount > 0)
+                        Text(formatRiyals(stage.amount),
+                            style: TextStyle(
+                                fontSize: 11.5.r,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.accent)),
+                    ],
+                  ),
+                  if (stage.note.isNotEmpty) ...<Widget>[
+                    SizedBox(height: 2.h),
+                    Text(stage.note,
+                        style: TextStyle(
+                            fontSize: 10.5.r,
+                            height: 1.4,
+                            color: AppTheme.textSecondary)),
+                  ],
+                ],
+              ),
+            ),
+          // Said, not enforced — the same call the cost breakdown makes.
+          if (!application.stagedMatchesPrice) ...<Widget>[
+            SizedBox(height: 6.h),
+            Text(
+              'مجموع المراحل ${formatRiyals(application.stagedTotal)} '
+              'ويختلف عن المبلغ المعلن',
+              style: TextStyle(fontSize: 10.5.r, color: const Color(0xFFB3261E)),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

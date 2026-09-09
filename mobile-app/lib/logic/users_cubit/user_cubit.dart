@@ -1042,6 +1042,7 @@ class UsersCubit extends Cubit<UserStates> {
     num costOther = 0,
     QuoteVat vat = QuoteVat.unspecified,
     num vatRate = 0,
+    List<ProposedStage> proposedStages = const <ProposedStage>[],
   }) async {
     final UserModel? me = currentUserModel;
     if (me == null) {
@@ -1123,6 +1124,7 @@ class UsersCubit extends Cubit<UserStates> {
       costOther: _safeMoney(costOther),
       vat: vat,
       vatRate: vatRate <= 0 ? 0 : (vatRate > kMaxVatRate ? kMaxVatRate : vatRate),
+      proposedStages: proposedStages,
     );
 
     final bool isNew = await usersFirestore.applyToAskedService(

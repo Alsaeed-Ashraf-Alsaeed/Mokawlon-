@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/project_plan_model.dart';
+import '../../data/models/service_application_model.dart';
 import '../../logic/project_plan_cubit/project_plan_cubit.dart';
 import '../../logic/project_plan_cubit/project_plan_states.dart';
 import '../../shared.dart';
@@ -35,6 +36,7 @@ class ProjectPlanPage extends StatelessWidget {
     required this.viewerPhone,
     this.viewerName = '',
     this.quotedTotal = 0,
+    this.proposedStages = const <ProposedStage>[],
   }) : super(key: key);
 
   final String customerPhone;
@@ -56,6 +58,10 @@ class ProjectPlanPage extends StatelessWidget {
   /// and nothing derived from a quote may reach in and rewrite it.
   final num quotedTotal;
 
+  /// The milestones the accepted offer proposed, when it was a staged bid.
+  /// The plan opens on these rather than on a generic schedule.
+  final List<ProposedStage> proposedStages;
+
   @override
   Widget build(BuildContext context) {
     // Created here so it is disposed with the route: a plan belongs to one
@@ -70,16 +76,19 @@ class ProjectPlanPage extends StatelessWidget {
         viewerPhone: viewerPhone,
         viewerName: viewerName,
       )..load(),
-      child: _ProjectPlanView(quotedTotal: quotedTotal),
+      child: _ProjectPlanView(
+          quotedTotal: quotedTotal, proposedStages: proposedStages),
     );
   }
 }
 
 class _ProjectPlanView extends StatefulWidget {
-  const _ProjectPlanView({Key? key, required this.quotedTotal})
+  const _ProjectPlanView(
+      {Key? key, required this.quotedTotal, required this.proposedStages})
       : super(key: key);
 
   final num quotedTotal;
+  final List<ProposedStage> proposedStages;
 
   @override
   State<_ProjectPlanView> createState() => _ProjectPlanViewState();
@@ -98,9 +107,24 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     // Only ever a pre-fill of an editable form: `stagesFromQuote` is not
     // reached once a plan exists, and nothing is written until the customer
     // presses save.
-    final List<ProjectStage> initial = plan == null
-        ? ProjectPlan.stagesFromQuote(widget.quotedTotal)
-        : plan.stages;
+    // A staged offer already IS a schedule — the contractor wrote it, the
+    // customer compared it against rival schedules, and accepting it agreed to
+    // it. Making them retype it into a generic five-stage template would be
+    // asking them to re-agree something they already agreed, and would quietly
+    // lose the per-milestone descriptions that made the bid comparable.
+    final List<ProjectStage> initial = plan != null
+        ? plan.stages
+        : (widget.proposedStages.isNotEmpty
+            ? <ProjectStage>[
+                for (final ProposedStage p in widget.proposedStages)
+                  ProjectStage(
+                    id: p.id,
+                    title: p.title,
+                    amount: p.amount,
+                    note: p.note,
+                  ),
+              ]
+            : ProjectPlan.stagesFromQuote(widget.quotedTotal));
 
     final List<ProjectStage>? edited =
         await Navigator.of(context).push<List<ProjectStage>>(

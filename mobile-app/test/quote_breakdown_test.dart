@@ -208,4 +208,87 @@ void main() {
       expect(ranked.first.price, 50000);
     });
   });
+
+  group('staged bids', () {
+    ServiceApplication staged(List<ProposedStage> stages, {num price = 0}) =>
+        ServiceApplication(
+          contractorPhone: '+966500000002',
+          contractorName: 'مقاول',
+          contractorImageUrl: '',
+          message: 'عرضي',
+          date: '2026-09-09 01:00:00.000000',
+          price: price,
+          proposedStages: stages,
+        );
+
+    test('a lump-sum offer is not staged; a staged one sums and times', () {
+      expect(offer(price: 100000).isStaged, isFalse);
+
+      final ServiceApplication a = staged(<ProposedStage>[
+        ProposedStage(
+            id: 'p1', title: 'الأساسات', amount: 40000, durationDays: 20,
+            note: 'حفر وصب قواعد ورقاب أعمدة'),
+        ProposedStage(
+            id: 'p2', title: 'العظم', amount: 60000, durationDays: 45),
+      ], price: 100000);
+      expect(a.isStaged, isTrue);
+      expect(a.stagedTotal, 100000);
+      expect(a.stagedDurationDays, 65);
+      expect(a.stagedMatchesPrice, isTrue);
+      expect(a.proposedStages.first.note, 'حفر وصب قواعد ورقاب أعمدة');
+    });
+
+    test('a mismatch is reported, not refused', () {
+      // A contractor may quote a round number that is not the sum of their own
+      // schedule, and denying the write over it is a form nobody can submit.
+      expect(
+          staged(<ProposedStage>[
+            ProposedStage(id: 'p1', title: 'الأساسات', amount: 40000),
+          ], price: 100000).stagedMatchesPrice,
+          isFalse);
+      // A lump sum never reads as mismatched.
+      expect(offer(price: 100000).stagedMatchesPrice, isTrue);
+    });
+
+    test('the list is capped and junk elements dropped', () {
+      expect(
+          staged(<ProposedStage>[
+            for (int i = 0; i < kMaxProposedStages + 5; i++)
+              ProposedStage(id: 'p$i', title: 'م'),
+          ]).proposedStages.length,
+          kMaxProposedStages);
+
+      final ServiceApplication parsed =
+          ServiceApplication.fromJson(<String, dynamic>{
+        'proposedStages': <dynamic>['nonsense', 7, <String, dynamic>{'title': 'الأساسات'}],
+      });
+      expect(parsed.proposedStages.length, 1);
+      expect(parsed.proposedStages.first.title, 'الأساسات');
+    });
+
+    test('each milestone clamps its own money and days', () {
+      final ProposedStage p = ProposedStage.fromJson(<String, dynamic>{
+        'title': 'م', 'amount': -5, 'durationDays': 99999,
+        'note': 'ن' * 400,
+      });
+      expect(p.amount, 0);
+      expect(p.durationDays, kMaxQuoteDurationDays);
+      expect(p.note.length, ProposedStage.maxNoteLength);
+    });
+
+    test('a legacy offer is a lump sum, and round-trips as one', () {
+      final ServiceApplication a =
+          ServiceApplication.fromJson(<String, dynamic>{'price': 500});
+      expect(a.proposedStages, isEmpty);
+      expect(a.isStaged, isFalse);
+
+      final ServiceApplication b = ServiceApplication.fromJson(
+          staged(<ProposedStage>[
+            ProposedStage(id: 'p1', title: 'الأساسات', amount: 1, durationDays: 2, note: 'ن'),
+          ]).toJson());
+      expect(b.proposedStages.single.title, 'الأساسات');
+      expect(b.proposedStages.single.durationDays, 2);
+      expect(b.proposedStages.single.note, 'ن');
+    });
+  });
 }

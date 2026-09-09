@@ -3,7 +3,12 @@
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
 import {
+  MAX_PROPOSED_STAGES,
   applicationFromJson,
+  isStaged,
+  stagedDurationDays,
+  stagedMatchesPrice,
+  stagedTotal,
   awaitingRoundFrom,
   canCounter,
   clampRoundNote,
@@ -198,5 +203,52 @@ describe("rounds", () => {
     expect(canCounter(offer({ status: "withdrawn" }))).toBe(false);
     // A rejected offer may still be re-quoted.
     expect(canCounter(offer({ status: "rejected" }))).toBe(true);
+  });
+});
+
+describe("staged bids", () => {
+  const stage = (over: Record<string, unknown> = {}) => ({
+    id: "p1", title: "الأساسات", amount: 40000, durationDays: 20,
+    note: "حفر وصب قواعد ورقاب أعمدة", ...over,
+  });
+
+  it("a lump sum is not staged; a staged bid sums and times", () => {
+    expect(isStaged(offer({ price: 100000 }))).toBe(false);
+    const a = offer({
+      price: 100000,
+      proposedStages: [stage(), stage({ id: "p2", title: "العظم", amount: 60000, durationDays: 45 })],
+    });
+    expect(isStaged(a)).toBe(true);
+    expect(stagedTotal(a)).toBe(100000);
+    expect(stagedDurationDays(a)).toBe(65);
+    expect(stagedMatchesPrice(a)).toBe(true);
+    expect(a.proposedStages[0].note).toBe("حفر وصب قواعد ورقاب أعمدة");
+  });
+
+  it("a mismatch is reported, not refused", () => {
+    expect(stagedMatchesPrice(offer({ price: 100000, proposedStages: [stage()] }))).toBe(false);
+    expect(stagedMatchesPrice(offer({ price: 100000 }))).toBe(true);
+  });
+
+  it("the list is capped and junk elements dropped", () => {
+    const many = offer({
+      proposedStages: Array.from({ length: 20 }, (_, i) => stage({ id: `p${i}` })),
+    });
+    expect(many.proposedStages).toHaveLength(MAX_PROPOSED_STAGES);
+    const junk = offer({ proposedStages: ["nonsense", 7, null, stage()] });
+    expect(junk.proposedStages).toHaveLength(1);
+  });
+
+  it("each milestone clamps its own money, days and note", () => {
+    const a = offer({
+      proposedStages: [stage({ amount: -5, durationDays: 99999, note: "ن".repeat(400) })],
+    });
+    expect(a.proposedStages[0].amount).toBe(0);
+    expect(a.proposedStages[0].durationDays).toBe(3650);
+    expect(a.proposedStages[0].note.length).toBe(280);
+  });
+
+  it("a legacy offer is a lump sum", () => {
+    expect(offer({ price: 500 }).proposedStages).toEqual([]);
   });
 });

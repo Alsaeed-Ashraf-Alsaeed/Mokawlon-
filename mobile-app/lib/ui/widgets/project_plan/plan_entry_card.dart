@@ -10,6 +10,7 @@ import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../main.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/project_plan_page.dart';
+import '../../../data/models/service_application_model.dart';
 
 /// The door into the payment schedule, shown on a project once the customer has
 /// approved a contractor.
@@ -28,6 +29,7 @@ class PlanEntryCard extends StatelessWidget {
     required this.contractorPhone,
     required this.contractorName,
     this.quotedTotal = 0,
+    this.proposedStages = const <ProposedStage>[],
   }) : super(key: key);
 
   final AskedService askedService;
@@ -42,6 +44,9 @@ class PlanEntryCard extends StatelessWidget {
   /// plan editor the first time the plan is drafted; it is never written to
   /// Firestore on its own, and it never overwrites a plan that exists.
   final num quotedTotal;
+
+  /// Carried to the plan so a staged offer opens as its own schedule.
+  final List<ProposedStage> proposedStages;
 
   @override
   Widget build(BuildContext context) {
@@ -72,6 +77,7 @@ class PlanEntryCard extends StatelessWidget {
                       : (context.read<UsersCubit>().currentUserModel?.name ??
                           ''),
                   quotedTotal: quotedTotal,
+                  proposedStages: proposedStages,
                 ),
               ),
             );

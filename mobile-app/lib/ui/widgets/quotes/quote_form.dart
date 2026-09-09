@@ -42,6 +42,8 @@ class QuoteFormSheet extends StatelessWidget {
     required this.otherCostController,
     required this.vat,
     required this.onVatChanged,
+    required this.stages,
+    required this.onStagesChanged,
     required this.onSubmit,
     required this.sending,
     this.error,
@@ -73,6 +75,13 @@ class QuoteFormSheet extends StatelessWidget {
   /// side of both.
   final QuoteVat vat;
   final ValueChanged<QuoteVat> onVatChanged;
+
+  /// The milestones this bid offers to work in, or empty for a lump sum.
+  ///
+  /// Held by the caller, like every other field here — this sheet is rebuilt by
+  /// a `StatefulBuilder` on every keystroke and owns nothing.
+  final List<ProposedStage> stages;
+  final ValueChanged<List<ProposedStage>> onStagesChanged;
   final VoidCallback onSubmit;
   final bool sending;
   final String? error;
@@ -199,6 +208,12 @@ class QuoteFormSheet extends StatelessWidget {
                 maxLength: 9,
               ),
               _breakdownTotalRow(),
+
+              SizedBox(height: 18.h),
+              _label('طريقة العرض'),
+              SizedBox(height: 6.h),
+              _stagedToggle(),
+              if (stages.isNotEmpty) _stagesEditor(),
 
               SizedBox(height: 14.h),
               _label('رسالتك للعميل'),
@@ -341,6 +356,228 @@ class QuoteFormSheet extends StatelessWidget {
       ],
     );
   }
+
+  /// Lump sum, or milestones.
+  ///
+  /// Two genuinely different bids, not a presentation choice. A lump sum
+  /// answers «كم؟»; a staged bid answers «كم، ومتى، وعلى ماذا» — and a customer
+  /// holding two lump sums for a villa is comparing two guesses about what is
+  /// included. It is also the schedule the payment plan opens on if this offer
+  /// wins, so a contractor who writes it here does not write it twice.
+  Widget _stagedToggle() {
+    final bool staged = stages.isNotEmpty;
+    return Row(
+      children: <Widget>[
+        for (final bool option in <bool>[false, true]) ...<Widget>[
+          Expanded(
+            child: GestureDetector(
+              onTap: sending
+                  ? null
+                  : () => onStagesChanged(option
+                      ? <ProposedStage>[_blankStage(0)]
+                      : <ProposedStage>[]),
+              child: Container(
+                padding: EdgeInsets.symmetric(vertical: 9.h),
+                decoration: BoxDecoration(
+                  color: staged == option ? MyStyles.c2 : Colors.white,
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+                child: Text(
+                  option ? 'عرض على مراحل' : 'عرض إجمالي',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.5.r,
+                    fontWeight: FontWeight.w600,
+                    color: staged == option ? Colors.white : Colors.black54,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (!option) SizedBox(width: 6.w),
+        ],
+      ],
+    );
+  }
+
+  static ProposedStage _blankStage(int index) => ProposedStage(
+        id: 'p${index + 1}',
+        title: '',
+      );
+
+  /// One row per milestone: what it is, what it costs, how long it takes, and
+  /// what it covers. The description is the field that makes two staged bids
+  /// comparable — «الأساسات» against «الأساسات» tells the customer nothing.
+  Widget _stagesEditor() {
+    num total = 0;
+    int days = 0;
+    for (final ProposedStage s in stages) {
+      total += s.amount;
+      days += s.durationDays;
+    }
+
+    void replace(int i, ProposedStage next) {
+      final List<ProposedStage> out = <ProposedStage>[...stages];
+      out[i] = next;
+      onStagesChanged(out);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (int i = 0; i < stages.length; i++)
+          Container(
+            margin: EdgeInsets.only(top: 10.h),
+            padding: EdgeInsets.all(10.r),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10.r),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Text('المرحلة ${i + 1}',
+                        style: TextStyle(
+                            fontSize: 11.5.r,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black54)),
+                    const Spacer(),
+                    if (stages.length > 1)
+                      GestureDetector(
+                        onTap: sending
+                            ? null
+                            : () => onStagesChanged(<ProposedStage>[
+                                  for (int j = 0; j < stages.length; j++)
+                                    if (j != i) stages[j],
+                                ]),
+                        child: Icon(Icons.close,
+                            size: 16.r, color: Colors.black38),
+                      ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                TextFormField(
+                  initialValue: stages[i].title,
+                  enabled: !sending,
+                  textAlign: TextAlign.right,
+                  decoration: _stageField('اسم المرحلة'),
+                  onChanged: (String v) => replace(
+                      i,
+                      ProposedStage(
+                          id: stages[i].id,
+                          title: v,
+                          amount: stages[i].amount,
+                          durationDays: stages[i].durationDays,
+                          note: stages[i].note)),
+                ),
+                SizedBox(height: 6.h),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextFormField(
+                        initialValue:
+                            stages[i].amount > 0 ? '${stages[i].amount.round()}' : '',
+                        enabled: !sending,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: <TextInputFormatter>[
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: _stageField('السعر'),
+                        onChanged: (String v) => replace(
+                            i,
+                            ProposedStage(
+                                id: stages[i].id,
+                                title: stages[i].title,
+                                amount: num.tryParse(v) ?? 0,
+                                durationDays: stages[i].durationDays,
+                                note: stages[i].note)),
+                      ),
+                    ),
+                    SizedBox(width: 6.w),
+                    Expanded(
+                      child: TextFormField(
+                        initialValue: stages[i].durationDays > 0
+                            ? '${stages[i].durationDays}'
+                            : '',
+                        enabled: !sending,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: <TextInputFormatter>[
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: _stageField('المدة بالأيام'),
+                        onChanged: (String v) => replace(
+                            i,
+                            ProposedStage(
+                                id: stages[i].id,
+                                title: stages[i].title,
+                                amount: stages[i].amount,
+                                durationDays: int.tryParse(v) ?? 0,
+                                note: stages[i].note)),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                TextFormField(
+                  initialValue: stages[i].note,
+                  enabled: !sending,
+                  maxLines: 2,
+                  maxLength: ProposedStage.maxNoteLength,
+                  textAlign: TextAlign.right,
+                  decoration: _stageField('ماذا تشمل هذه المرحلة؟'),
+                  onChanged: (String v) => replace(
+                      i,
+                      ProposedStage(
+                          id: stages[i].id,
+                          title: stages[i].title,
+                          amount: stages[i].amount,
+                          durationDays: stages[i].durationDays,
+                          note: v)),
+                ),
+              ],
+            ),
+          ),
+        SizedBox(height: 8.h),
+        Row(
+          children: <Widget>[
+            if (stages.length < kMaxProposedStages)
+              TextButton.icon(
+                onPressed: sending
+                    ? null
+                    : () => onStagesChanged(<ProposedStage>[
+                          ...stages,
+                          _blankStage(stages.length),
+                        ]),
+                icon: Icon(Icons.add, size: 16.r),
+                label: Text('أضف مرحلة', style: TextStyle(fontSize: 12.r)),
+              ),
+            const Spacer(),
+            if (total > 0)
+              Text(
+                'المجموع ${total.round()} ريال'
+                '${days > 0 ? ' · $days يوم' : ''}',
+                style: TextStyle(fontSize: 11.5.r, color: Colors.black54),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  InputDecoration _stageField(String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: 11.r, color: Colors.black38),
+        isDense: true,
+        counterText: '',
+        filled: true,
+        fillColor: MyStyles.c1,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8.r),
+          borderSide: BorderSide.none,
+        ),
+      );
 
   Widget _historyHint() {
     final BidHistory h = history!;

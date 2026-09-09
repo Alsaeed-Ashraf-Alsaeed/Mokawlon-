@@ -94,6 +94,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   final TextEditingController _equipmentController = TextEditingController();
   final TextEditingController _otherCostController = TextEditingController();
   QuoteVat _vat = QuoteVat.unspecified;
+  List<ProposedStage> _stages = <ProposedStage>[];
 
   /// Which offer is mid-round, so two taps cannot file two.
   String? _roundBusyFor;
@@ -478,6 +479,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // is registered for it on every job — so it comes from their defaults on a
     // new offer, and from the offer itself on an edit.
     _vat = _mine?.vat ?? defaults.vat;
+    _stages = <ProposedStage>[...?_mine?.proposedStages];
 
     bool sending = false;
     bool submitted = false;
@@ -507,6 +509,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             vat: _vat,
             onVatChanged: (QuoteVat value) =>
                 setSheetState(() => _vat = value),
+            stages: _stages,
+            onStagesChanged: (List<ProposedStage> next) =>
+                setSheetState(() => _stages = next),
             error: formError,
             sending: sending,
             // Whatever "عروضي" has already paged in. Absent until they have
@@ -571,6 +576,16 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 return;
               }
 
+              // A milestone with no name is a row the contractor started and
+              // did not finish, and it would reach the customer as «مرحلة».
+              for (final ProposedStage stage in _stages) {
+                if (stage.title.trim().isEmpty) {
+                  setSheetState(
+                      () => formError = 'اكتب اسمًا لكل مرحلة في عرضك');
+                  return;
+                }
+              }
+
               setSheetState(() {
                 sending = true;
                 formError = null;
@@ -588,6 +603,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   costEquipment: equipment,
                   costOther: other,
                   vat: _vat,
+                  proposedStages: _stages,
                 );
                 submitted = true;
                 if (!sheetContext.mounted) return;
@@ -1420,6 +1436,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               contractorPhone: _mine!.contractorPhone,
               contractorName: _mine!.contractorName,
               quotedTotal: _mine!.price,
+              proposedStages: _mine!.proposedStages,
             ),
         ],
       ),
@@ -1496,6 +1513,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // Seeds the payment schedule with the price the customer just
               // accepted, instead of five empty fields.
               quotedTotal: _approvedApplication!.price,
+              proposedStages: _approvedApplication!.proposedStages,
             ),
           ],
         ],

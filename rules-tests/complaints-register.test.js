@@ -111,10 +111,13 @@ describe('the complaints register', () => {
     assert.equal(status, 200);
     assert.equal(body.success, true);
 
-    // `MK-2026-000001`: speakable, year-scoped, sequential. A complainant
-    // reads this out to a call centre or types it into a REGA form.
-    assert.match(body.caseNumber, new RegExp(`^MK-${year()}-\\d{6}$`));
-    assert.equal(body.caseNumber, `MK-${year()}-000001`);
+    // `MK-2026-000001-K4QM`: speakable, year-scoped, sequential — and then
+    // four random characters. A complainant reads this out to a call centre or
+    // types it into a REGA form, which is why the token alphabet has no `I`,
+    // `O`, `0` or `1` in it.
+    assert.match(body.caseNumber,
+      new RegExp(`^MK-${year()}-\\d{6}-[A-HJ-NP-Z2-9]{4}$`));
+    assert.ok(body.caseNumber.startsWith(`MK-${year()}-000001-`));
 
     // The registration date REGA asked for, server-stamped in Riyadh time and
     // never client-supplied.
@@ -140,8 +143,28 @@ describe('the complaints register', () => {
   test('numbers run in sequence', async () => {
     const a = await submit();
     const b = await submit();
-    assert.equal(a.body.caseNumber, `MK-${year()}-000001`);
-    assert.equal(b.body.caseNumber, `MK-${year()}-000002`);
+    assert.ok(a.body.caseNumber.startsWith(`MK-${year()}-000001-`));
+    assert.ok(b.body.caseNumber.startsWith(`MK-${year()}-000002-`));
+  });
+
+  test('THE ONE THAT MATTERS: the number is not derivable from the sequence', async () => {
+    // `openCase` authenticates every read and every state change on a case —
+    // track, respond, appeal, WITHDRAW — on (case number, complainant phone)
+    // and nothing else. A pure sequence made one half free, and this platform
+    // publishes the other half: `users/{phone}` is keyed by a phone number and
+    // the sitemap lists thousands of them. So the token is what stops somebody
+    // walking `MK-2026-000001` upwards against a list of known numbers and
+    // reading — or withdrawing — other people's complaints.
+    const a = await submit();
+    const b = await submit();
+    const tokenOf = (n) => n.split('-')[3];
+    assert.notEqual(tokenOf(a.body.caseNumber), tokenOf(b.body.caseNumber),
+      'two cases filed back to back must not share a token');
+
+    // And the sequential form of a real case number is not a case number.
+    const guessed = a.body.caseNumber.replace(/-[A-HJ-NP-Z2-9]{4}$/, '');
+    const { status } = await track(guessed, COMPLAINANT_LOCAL);
+    assert.equal(status, 404);
   });
 
   test('concurrent filings never share a number', async () => {
@@ -241,7 +264,10 @@ describe('the complaints register', () => {
   test('a refused complaint burns no case number', async () => {
     await submit({ details: 'قصيرة' });
     const { body } = await submit();
-    assert.equal(body.caseNumber, `MK-${year()}-000001`);
+    // The sequence is what must not advance; the token after it is random by
+    // design, so this asserts the prefix rather than the whole number.
+    assert.ok(body.caseNumber.startsWith(`MK-${year()}-000001-`),
+      `expected sequence 000001, got ${body.caseNumber}`);
   });
 
   test('GET is not a way in', async () => {

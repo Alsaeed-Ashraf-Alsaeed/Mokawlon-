@@ -150,6 +150,84 @@ QuoteVat _vatFrom(dynamic value) {
   return QuoteVat.unspecified;
 }
 
+/// How many milestones a contractor may propose with one offer.
+///
+/// Twelve. A bid broken into more than that is a schedule, not a bid, and the
+/// plan it becomes caps at thirty anyway — the customer can add to it once the
+/// work is theirs.
+const int kMaxProposedStages = 12;
+
+/// One milestone a contractor is offering to do the work in.
+///
+/// The other way to bid. A lump sum answers «كم؟» and nothing else; a customer
+/// comparing two lump sums for a villa is comparing two guesses about what is
+/// included. A staged bid answers «كم، ومتى، وعلى ماذا» — and it is the same
+/// shape the payment plan takes after the handshake, so an accepted staged
+/// offer seeds `plan/agreement` directly instead of the customer retyping a
+/// schedule the contractor already wrote.
+///
+/// Stored as a list inside the offer document, not a subcollection: an offer is
+/// read on the customer's busiest screen and a subcollection would cost a read
+/// per milestone per offer. `firestore.rules` can bound the list's length and
+/// nothing else, so every field here is typed and clamped in [fromJson].
+class ProposedStage {
+  ProposedStage({
+    required this.id,
+    required this.title,
+    this.amount = 0,
+    this.durationDays = 0,
+    this.note = '',
+  });
+
+  /// Stable, so the plan seeded from this keeps its identity if the contractor
+  /// reorders a later revision.
+  final String id;
+
+  final String title;
+
+  /// Saudi riyals for this milestone. `0` means the contractor did not price
+  /// this one separately — the same first-class "unstated" the offer's own
+  /// price uses, never "free".
+  final num amount;
+
+  /// Working days for this milestone alone. `0` means unstated.
+  final int durationDays;
+
+  /// What this milestone covers, in the contractor's words. This is the field
+  /// that makes two staged bids comparable: «الأساسات» against «الأساسات» tells
+  /// the customer nothing, and «حفر وصب قواعد ورقاب أعمدة» tells them what they
+  /// are paying for.
+  final String note;
+
+  static const int maxNoteLength = 280;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title,
+        'amount': amount,
+        'durationDays': durationDays,
+        'note': note,
+      };
+
+  factory ProposedStage.fromJson(Map<dynamic, dynamic> json) {
+    final num rawAmount = asNum(json['amount']);
+    final num rawDays = asNum(json['durationDays']);
+    return ProposedStage(
+      id: asNonEmptyString(json['id'], fallback: asString(json['title'])),
+      title: asNonEmptyString(json['title'], fallback: 'مرحلة'),
+      amount: rawAmount <= 0
+          ? 0
+          : (rawAmount > kMaxQuotePrice ? kMaxQuotePrice : rawAmount),
+      durationDays: rawDays <= 0
+          ? 0
+          : (rawDays > kMaxQuoteDurationDays
+              ? kMaxQuoteDurationDays
+              : rawDays.toInt()),
+      note: clampRoundNote(asString(json['note'])),
+    );
+  }
+}
+
 /// How many rounds one negotiation may run to.
 ///
 /// Eight, and the cap is the feature working rather than a limit on it: a
@@ -366,7 +444,12 @@ class ServiceApplication {
     this.vatRate = 0,
     List<QuoteRound>? rounds,
     this.negotiation = NegotiationStatus.none,
-  }) : rounds = <QuoteRound>[
+    List<ProposedStage>? proposedStages,
+  })  : proposedStages = <ProposedStage>[
+          ...(proposedStages ?? const <ProposedStage>[])
+              .take(kMaxProposedStages),
+        ],
+        rounds = <QuoteRound>[
           ...(rounds ?? const <QuoteRound>[]).take(kMaxQuoteRounds),
         ];
 
@@ -430,6 +513,10 @@ class ServiceApplication {
   /// Where the haggling stands, denormalised so a card can say so without
   /// walking [rounds].
   final NegotiationStatus negotiation;
+
+  /// The milestones this offer proposes doing the work in, or empty for a lump
+  /// sum. See [ProposedStage].
+  final List<ProposedStage> proposedStages;
 
   /// Whether [price] covers materials. See [QuoteMaterials].
   final QuoteMaterials materials;
@@ -579,6 +666,22 @@ class ServiceApplication {
   bool get hasQuote =>
       hasPrice || hasDuration || materials != QuoteMaterials.unspecified;
 
+  /// Whether this offer is broken into milestones rather than a lump sum.
+  bool get isStaged => proposedStages.isNotEmpty;
+
+  /// The milestones added up. `0` when none carry a figure.
+  num get stagedTotal =>
+      proposedStages.fold<num>(0, (num n, ProposedStage s) => n + s.amount);
+
+  /// The longest the staged work runs, when every milestone named a duration.
+  int get stagedDurationDays =>
+      proposedStages.fold<int>(0, (int n, ProposedStage s) => n + s.durationDays);
+
+  /// Whether the milestones add up to the stated total, within one riyal.
+  /// Said on the card, never enforced — the same call the cost breakdown makes.
+  bool get stagedMatchesPrice =>
+      !isStaged || !hasPrice || (stagedTotal - price).abs() <= 1;
+
   /// The last move, or null when nobody has haggled.
   QuoteRound? get latestRound => rounds.isEmpty ? null : rounds.last;
 
@@ -689,6 +792,9 @@ class ServiceApplication {
           for (final QuoteRound round in rounds) round.toJson(),
         ],
         'negotiation': negotiation.name,
+        'proposedStages': <Map<String, dynamic>>[
+          for (final ProposedStage s in proposedStages) s.toJson(),
+        ],
       };
 
   /// Tolerates missing and wrong-typed fields — one malformed application must
@@ -740,6 +846,10 @@ class ServiceApplication {
           if (raw is Map) QuoteRound.fromJson(raw),
       ],
       negotiation: _negotiationFrom(json['negotiation']),
+      proposedStages: <ProposedStage>[
+        for (final dynamic raw in asList(json['proposedStages']))
+          if (raw is Map) ProposedStage.fromJson(raw),
+      ],
     );
   }
 }

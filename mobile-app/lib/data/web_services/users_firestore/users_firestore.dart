@@ -187,14 +187,26 @@ class UsersFirestore {
     return QueryPage(docs, exhausted: cursor.exhausted);
   }
 
+  /// Whether an account already exists for [phone].
+  ///
+  /// A document read, not a query, and both halves of that matter.
+  ///
+  /// The phone IS the document id — `users/+9665…`, the same string
+  /// `request.auth.uid` carries — so asking the collection to find the one
+  /// document whose `phone` field equals its own id was always a query for
+  /// something we could address directly. One read instead of a query, and no
+  /// index.
+  ///
+  /// It also has to be a `get`, because `firestore.rules` no longer allows a
+  /// client to `list` this collection unless every document the query returns
+  /// is a contractor. This is the one caller that listed it unfiltered, and a
+  /// customer signing in would have been denied. The site has always done it
+  /// this way (`SignupForm.tsx`); this brings the app into step.
   Future<bool> checkUserExistance(String phone) async {
-    QuerySnapshot querySnapshot = await dB
-        .collection('users')
-        .where('phone', isEqualTo: phone)
-        .limit(1)
-        .get();
+    final DocumentSnapshot<Map<String, dynamic>> snapshot =
+        await dB.collection('users').doc(phone).get();
 
-    return querySnapshot.docs.isNotEmpty;
+    return snapshot.exists;
   }
 
   /// Writes the account document at signup.

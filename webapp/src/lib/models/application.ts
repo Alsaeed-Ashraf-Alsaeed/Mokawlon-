@@ -86,6 +86,8 @@ export interface Application {
   /** The negotiation, oldest first. Empty on every offer nobody haggled over. */
   rounds: QuoteRound[];
   negotiation: NegotiationStatus;
+  /** The milestones this offer proposes, or empty for a lump sum. */
+  proposedStages: ProposedStage[];
 }
 
 /**
@@ -113,6 +115,32 @@ export const VAT_LABEL: Record<QuoteVat, string> = {
  *  feature working rather than a limit on it: a price that has moved four
  *  times each way is two people who should be talking. */
 export const MAX_QUOTE_ROUNDS = 8;
+
+/** How many milestones a contractor may propose with one offer. Twelve: a bid
+ *  broken into more than that is a schedule, not a bid. */
+export const MAX_PROPOSED_STAGES = 12;
+
+/**
+ * One milestone a contractor is offering to do the work in.
+ *
+ * The other way to bid. A lump sum answers «كم؟» and nothing else, and a
+ * customer comparing two lump sums for a villa is comparing two guesses about
+ * what is included. A staged bid answers «كم، ومتى، وعلى ماذا» — and it is the
+ * same shape the payment plan takes after the handshake, so an accepted staged
+ * offer seeds `plan/agreement` instead of the customer retyping a schedule the
+ * contractor already wrote.
+ */
+export interface ProposedStage {
+  id: string;
+  title: string;
+  /** `0` means not priced separately — never "free". */
+  amount: number;
+  /** Working days for this milestone alone. `0` means unstated. */
+  durationDays: number;
+  /** What it covers, in the contractor's words — the field that makes two
+   *  staged bids comparable. */
+  note: string;
+}
 
 export type RoundBy = "customer" | "contractor";
 /** Deliberately NOT a status: a round never touches `status`, which is what
@@ -195,6 +223,30 @@ function roundsFrom(raw: unknown): QuoteRound[] {
   return out;
 }
 
+/** Anything that is not an object is dropped: the rules bound this list's
+ *  LENGTH and nothing else. */
+function proposedStagesFrom(raw: unknown): ProposedStage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProposedStage[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const title = asString(r.title) || "مرحلة";
+    const amount = asNum(r.amount);
+    const days = asNum(r.durationDays);
+    out.push({
+      id: asString(r.id) || title,
+      title,
+      amount: amount <= 0 ? 0 : Math.min(amount, MAX_QUOTE_PRICE),
+      durationDays:
+        days <= 0 ? 0 : Math.min(Math.trunc(days), MAX_QUOTE_DURATION_DAYS),
+      note: clampRoundNote(asString(r.note)),
+    });
+    if (out.length >= MAX_PROPOSED_STAGES) break;
+  }
+  return out;
+}
+
 const vatFrom = (raw: unknown): QuoteVat =>
   raw === "included" || raw === "excluded" ? raw : "unspecified";
 
@@ -252,6 +304,7 @@ export function applicationFromJson(
     vatRate: Math.min(Math.max(asNum(json.vatRate), 0), MAX_VAT_RATE),
     rounds: roundsFrom(json.rounds),
     negotiation: negotiationFrom(json.negotiation),
+    proposedStages: proposedStagesFrom(json.proposedStages),
   };
 }
 
@@ -410,3 +463,18 @@ export function standingPrice(a: Application): number {
   }
   return a.price;
 }
+
+/** Whether this offer is broken into milestones rather than a lump sum. */
+export const isStaged = (a: Application): boolean => a.proposedStages.length > 0;
+
+/** The milestones added up. `0` when none carry a figure. */
+export const stagedTotal = (a: Application): number =>
+  a.proposedStages.reduce((n, s) => n + s.amount, 0);
+
+export const stagedDurationDays = (a: Application): number =>
+  a.proposedStages.reduce((n, s) => n + s.durationDays, 0);
+
+/** Whether the milestones add up to the stated total, within one riyal. Said on
+ *  the card, never enforced — the same call the cost breakdown makes. */
+export const stagedMatchesPrice = (a: Application): boolean =>
+  !isStaged(a) || !hasPrice(a) || Math.abs(stagedTotal(a) - a.price) <= 1;

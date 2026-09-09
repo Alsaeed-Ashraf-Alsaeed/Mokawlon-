@@ -38,6 +38,9 @@ import {
   breakdownTotal,
   canCounter,
   hasBreakdown,
+  isStaged,
+  stagedMatchesPrice,
+  stagedTotal,
   payablePrice,
   vatMixed,
   STATUS_LABEL,
@@ -281,6 +284,45 @@ export function OffersList({
                   offer={o}
                   onDone={() => router.refresh()}
                 />
+              )}
+
+              {isStaged(o) && (
+                // The schedule the payment plan opens on if this offer wins, so
+                // the customer is comparing the thing they will actually pay
+                // against rather than a summary of it.
+                <div className="mt-3 rounded-xl bg-tint px-4 py-3">
+                  <p className="text-sm font-bold text-accent">
+                    عرض على {o.proposedStages.length} مراحل
+                  </p>
+                  <ol className="mt-2 space-y-2">
+                    {o.proposedStages.map((st, i) => (
+                      <li key={`${st.id}-${i}`}>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                          <span className="font-semibold text-ink">{st.title}</span>
+                          <span className="flex items-baseline gap-3">
+                            {st.durationDays > 0 && (
+                              <span className="text-ink-faint">{st.durationDays} يوم</span>
+                            )}
+                            {st.amount > 0 && (
+                              <span className="font-bold tabular-nums text-accent">
+                                {st.amount.toLocaleString("en-US")} ريال
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        {st.note && (
+                          <p className="text-sm text-ink-muted">{st.note}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  {!stagedMatchesPrice(o) && (
+                    <p className="mt-2 text-sm text-red-700">
+                      مجموع المراحل {stagedTotal(o).toLocaleString("en-US")} ريال
+                      ويختلف عن المبلغ المعلن
+                    </p>
+                  )}
+                </div>
               )}
 
               {hasBreakdown(o) && (

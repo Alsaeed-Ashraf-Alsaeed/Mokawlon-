@@ -204,6 +204,25 @@ service cloud.firestore {
               && request.resource.data[field] == resource.data[field]);
     }
 
+    // A field that may never carry a VALUE on this document, from anyone.
+    //
+    // Stronger than `serverOwned*`, and the difference matters for exactly one
+    // class of value: personal data on a document whose read rule is
+    // `if true`. `serverOwned*` stops a client AUTHORING a field; it does not
+    // stop the field EXISTING, and a world-readable document does not care who
+    // wrote the value it publishes.
+    //
+    // Empty passes, and that is deliberate rather than a loophole. `''` is not
+    // personal data, and refusing it outright would bring down every profile
+    // edit on an account that already carries the key — `request.resource.data`
+    // is the whole post-write document, so a one-field `update()` presents
+    // every field the document already had. Turning a privacy defect into a
+    // profile nobody can edit is not a fix.
+    function blankOrAbsent(field) {
+      return !(field in request.resource.data)
+          || request.resource.data[field] == '';
+    }
+
     // A boolean, when present. Optional: legacy documents predate the field,
     // and a merge write that does not mention it must still pass.
     function isBool(field) {
@@ -445,7 +464,52 @@ service cloud.firestore {
     // The whole directory is public to read: browsing contractors is the point
     // of the app and happens before anyone signs in.
     match /users/{phone} {
-      allow read: if true;
+      // ## `get` is open. `list` is not, and the split is the whole rule.
+      //
+      // A guest browsing the directory is the product, so a targeted read of
+      // one account stays open to everyone: it is what renders a contractor
+      // page, and what both front ends use to resolve the other party's name
+      // and photo in a chat, an application or a review.
+      //
+      // `read: if true` also granted `list`, and that is a different thing.
+      // One collection holds both sides of the marketplace — `wasCustomer`
+      // true is a CUSTOMER, someone who came here to have a wall built and
+      // never asked to be in a directory — so an open `list` published their
+      // name, city, photo and phone number (the document id) as a bulk,
+      // downloadable feed, to anyone, signed out. That is not browsing; it is
+      // a customer database with a public endpoint, and it is the shape a
+      // scraper wants.
+      //
+      // The rule is checked against EVERY document a query returns, so a query
+      // that could reach a customer fails whole rather than leaking a row.
+      // Both front ends already ask the only question a stranger has any
+      // business asking — `where('wasCustomer', isEqualTo: false)`, in
+      // `paginateAllWorkers`, `searchWorkers` and their web twins — so nothing
+      // legitimate changes. The one caller that did not was
+      // `checkUserExistance`, which listed the collection to ask whether one
+      // phone had an account; it is a `doc(phone).get()` now, which is the
+      // same answer for one document read instead of a query, and is what the
+      // site already did.
+      //
+      // Written as an `in` test and a field access, NOT as
+      // `resource.data.get('wasCustomer', false)`. That form reads correctly
+      // and does not work: against the emulator it returned the DEFAULT even
+      // for a document that carries the key, so `== false` was true for every
+      // customer in the collection and the rule admitted exactly what it was
+      // written to refuse. It passed review and failed the test, which is why
+      // the test seeds `wasCustomer: true` and lists rather than trusting the
+      // expression to mean what it says.
+      //
+      // The `in` guard is what a bare `resource.data.wasCustomer` needs:
+      // accounts predating the field would make the access an evaluation
+      // error. An error denies, so the guard changes no outcome — it just
+      // says so on purpose. Those accounts are absent from the directory
+      // anyway; `where('wasCustomer', isEqualTo: false)` does not return a
+      // document that lacks the field.
+      allow get: if true;
+      allow list: if ('wasCustomer' in resource.data
+                      && resource.data.wasCustomer == false)
+                  || isModerator();
 
       // A new account must at least carry the phone it is keyed by, so the
       // documents stay addressable and the client's parsing holds.
@@ -470,7 +534,17 @@ service cloud.firestore {
                     // asserted it.
                     && serverOwnedOnCreate('nafathVerified', false)
                     && serverOwnedOnCreate('nafathVerifiedAt', '')
-                    && serverOwnedOnCreate('nationalId', '')
+                    // NOT `serverOwnedOnCreate`, and not an oversight — see
+                    // `blankOrAbsent()` and the `private` subcollection below.
+                    // This document is `allow read: if true`, so a national ID
+                    // on it is a national ID published to the open internet
+                    // whoever wrote it. Server-owning the field would have
+                    // made it unforgeable and world-readable at once, which
+                    // answers the wrong question. It belongs in
+                    // `users/{phone}/private/identity`, which no client may
+                    // read — and the Nafath callback must write it THERE, not
+                    // here, even though the Admin SDK could write it here.
+                    && blankOrAbsent('nationalId')
                     // An account is created with no reputation. These pass on
                     // ABSENCE and on the initial value, and deny an explicit
                     // null — which is what `UserModel.toJson` sends for
@@ -505,7 +579,9 @@ service cloud.firestore {
                         // forge, and the only writer is the Nafath callback.
                         && serverOwnedOnUpdate('nafathVerified')
                         && serverOwnedOnUpdate('nafathVerifiedAt')
-                        && serverOwnedOnUpdate('nationalId')
+                        // Valueless, not merely frozen. See the note on
+                        // create.
+                        && blankOrAbsent('nationalId')
                         // The reputation aggregates. Written only by
                         // `onReviewWritten` through the Admin SDK, which
                         // bypasses rules — so nobody can hand themselves five
@@ -919,6 +995,12 @@ service cloud.firestore {
                         // `QuoteRound.fromJson`, on both clients, which is the
                         // same division of labour `ProjectStage` accepts.
                         && isBoundedList('rounds', 8)
+                        // Milestones the contractor is offering to work in, or
+                        // absent for a lump-sum bid. Length only: the rules
+                        // cannot look inside an element, so each milestone's
+                        // title, amount, duration and description are typed and
+                        // clamped in `ProposedStage.fromJson` on both clients.
+                        && isBoundedList('proposedStages', 12)
                         && isOneOf('negotiation',
                              ['none', 'countered', 'agreed', 'declined'])
                         // An offer starts as an offer.
@@ -962,6 +1044,12 @@ service cloud.firestore {
                         // `QuoteRound.fromJson`, on both clients, which is the
                         // same division of labour `ProjectStage` accepts.
                         && isBoundedList('rounds', 8)
+                        // Milestones the contractor is offering to work in, or
+                        // absent for a lump-sum bid. Length only: the rules
+                        // cannot look inside an element, so each milestone's
+                        // title, amount, duration and description are typed and
+                        // clamped in `ProposedStage.fromJson` on both clients.
+                        && isBoundedList('proposedStages', 12)
                         && isOneOf('negotiation',
                              ['none', 'countered', 'agreed', 'declined'])
                         && request.resource.data.status in
@@ -1101,6 +1189,29 @@ service cloud.firestore {
                           || request.resource.data.actorPhone == request.auth.uid
                           || isModerator())
                       && sizeOk()
+                      // The marker that separates a row this rule admitted
+                      // from one the Admin SDK wrote, and it is what makes the
+                      // per-actor ceiling in `onNotificationCreated` possible.
+                      //
+                      // That trigger pushes whatever lands here to the
+                      // recipient's devices, and signing the row stops
+                      // impersonation but not volume: a signed-in account
+                      // could write into every inbox in the directory with a
+                      // title and body of its choosing, correctly attributed
+                      // to itself, and have each one delivered as a device
+                      // notification. Attribution is not much comfort when the
+                      // message says the reader's account is suspended.
+                      //
+                      // So client rows are metered and server rows are not,
+                      // and the two have to be told apart. `actorPhone` cannot
+                      // do it — `onAskedServiceCreated` fans one project out
+                      // to 25 contractors under the CUSTOMER's number, and
+                      // `onReviewWritten` writes under the rater's — so
+                      // metering on that alone would throttle exactly the
+                      // people using the product properly. This is the
+                      // distinction instead, and it is only worth anything
+                      // because a client may not write it.
+                      && !('bySystem' in request.resource.data)
                       && isString('title', 200)
                       && isString('body', 1000)
                       // The shape checks from `firestore.rules`, kept in step.
@@ -1163,6 +1274,33 @@ service cloud.firestore {
       // new device. Who somebody has hidden is theirs to know: the client
       // reads its own list back at sign-in (`moderation_firestore.dart`), and
       // `hasBlocked` in the functions reads it through the Admin SDK.
+      // ------------------------------------------------ private identity
+      //
+      // Where a national ID goes, and the reason `absent('nationalId')` guards
+      // the parent document rather than merely freezing the field.
+      //
+      // `users/{phone}` is `allow read: if true` — the directory is the
+      // product, and a contractor's name, city, trades and rating are meant to
+      // be read by a guest who never signs in. رقم الهوية is not. Under
+      // `serverOwnedOnCreate` the field would have been unforgeable and
+      // world-readable at the same time, which answers the wrong question:
+      // nobody was going to forge their own national ID onto their own public
+      // profile, and everybody could have read everyone else's.
+      //
+      // So the Nafath callback writes `{nationalId, assertedAt}` here through
+      // the Admin SDK, and `nafathVerified` — a boolean badge, and the only
+      // part any screen renders — stays on the public document. Closed to
+      // every client in both directions: nothing in either front end reads an
+      // identity number back, including its owner's, because no screen shows
+      // one.
+      //
+      // Stated explicitly rather than left to the catch-all at the bottom of
+      // this file, because a subcollection that fails closed by accident is
+      // one refactor away from failing open.
+      match /private/{docId} {
+        allow read, write: if false;
+      }
+
       match /blocked/{blockedPhone} {
         allow read: if isOwner(phone);
 

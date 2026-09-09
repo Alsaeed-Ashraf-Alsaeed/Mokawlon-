@@ -122,6 +122,25 @@ test('THE ONE THAT MATTERS: a stranger cannot write into an inbox under no name 
   await assertFails(inbox('x3').set(notification({actorPhone: OWNER})));
 });
 
+test('THE OTHER ONE THAT MATTERS: a client cannot pass itself off as the server', async () => {
+  // `bySystem` is what `onNotificationCreated` reads to decide whether a row is
+  // exempt from the per-actor daily push ceiling. It is only worth anything
+  // because no client may write it — if one could, the ceiling would be
+  // opt-out, and the account spraying inboxes is exactly the one that would
+  // opt out.
+  await assertFails(
+    asOther().doc(`users/${OWNER}/notifications/sys1`)
+      .set(notification({actorPhone: OTHER, bySystem: true})));
+  // Not even set to false, and not even by the inbox's own owner: the rule is
+  // on the key's presence, so there is no value a client can send.
+  await assertFails(
+    asOther().doc(`users/${OWNER}/notifications/sys2`)
+      .set(notification({actorPhone: OTHER, bySystem: false})));
+  await assertFails(
+    asOwner().doc(`users/${OWNER}/notifications/sys3`)
+      .set(notification({type: 'system', bySystem: true})));
+});
+
 test('the owner may write their own inbox (the welcome notice), with no actor', async () => {
   await assertSucceeds(
     asOwner().doc(`users/${OWNER}/notifications/welcome`)
@@ -495,6 +514,20 @@ test('an itemised quote writes, and its lines are bounded', async () => {
   // a higher one and call it tax.
   await assertFails(at(OTHER).set({...bid, vat: 'excluded', vatRate: 16}));
   await assertFails(at(OTHER).set({...bid, vatRate: -1}));
+
+  // A staged bid: the other way to offer. Twelve is the cap; thirteen is a
+  // schedule rather than a bid, and the rules bound the LENGTH because they
+  // cannot see inside an element at all.
+  const milestone = (i) => ({
+    id: `p${i}`, title: 'مرحلة', amount: 1000, durationDays: 5, note: 'وصف',
+  });
+  await assertSucceeds(at(OTHER).set({
+    ...bid, proposedStages: [milestone(1), milestone(2)],
+  }));
+  await assertFails(at(OTHER).set({
+    ...bid,
+    proposedStages: Array.from({length: 13}, (_, i) => milestone(i)),
+  }));
 });
 
 test('a negotiation may grow, and may not be edited away', async () => {
@@ -627,6 +660,90 @@ test('nor grant either to themselves later', async () => {
     .update({nafathVerified: true}));
   await assertFails(asOwner().doc(`users/${OWNER}`)
     .update({nationalId: '1012345678'}));
+});
+
+// The guard on `nationalId` is `blankOrAbsent`, not `serverOwned`, and the
+// difference is the point: `users/{phone}` is `allow read: if true`, so a
+// national ID that sits there is published whoever wrote it. Server-owning it
+// would have made it unforgeable and world-readable at the same time.
+
+test('THE ONE THAT MATTERS: no value for nationalId ever lands on the public document', async () => {
+  // Not "the owner cannot set it" — NOBODY can, because the document is world
+  // -readable and the field is رقم الهوية.
+  await assertFails(asOwner().doc(`users/${OWNER}`)
+    .set({...account, nationalId: '1012345678'}));
+  await env.withSecurityRulesDisabled((c) => c.firestore()
+    .doc(`users/${OWNER}`).set(account));
+  await assertFails(asOwner().doc(`users/${OWNER}`)
+    .update({nationalId: '1012345678'}));
+});
+
+test('an empty one passes, so an account already carrying the key stays editable', async () => {
+  // `request.resource.data` is the whole post-write document, so a one-field
+  // `update()` presents every key the document already had. Refusing `''`
+  // outright would make every such account permanently uneditable — a worse
+  // bug than the one being fixed.
+  await env.withSecurityRulesDisabled((c) => c.firestore()
+    .doc(`users/${OWNER}`).set({...account, nationalId: ''}));
+  await assertSucceeds(asOwner().doc(`users/${OWNER}`)
+    .update({name: 'اسم جديد'}));
+});
+
+test('and the private subtree it belongs in is closed to its own owner', async () => {
+  // Where the Nafath callback writes it instead, through the Admin SDK. No
+  // screen in either front end renders an identity number, including to the
+  // person it identifies, so there is nothing to open it for.
+  await env.withSecurityRulesDisabled((c) => c.firestore()
+    .doc(`users/${OWNER}/private/identity`).set({nationalId: '1012345678'}));
+  await assertFails(asOwner().doc(`users/${OWNER}/private/identity`).get());
+  await assertFails(anon().doc(`users/${OWNER}/private/identity`).get());
+  await assertFails(asOwner().doc(`users/${OWNER}/private/identity`)
+    .set({nationalId: '2012345678'}));
+});
+
+// ------------------------------------------------------- directory listing
+//
+// `read: if true` granted `list` as well as `get`, and one collection holds
+// both sides of the marketplace. That made every CUSTOMER's name, city, photo
+// and phone number (the document id) a bulk downloadable feed for anyone,
+// signed out.
+
+test('a guest may still read one account', async () => {
+  await env.withSecurityRulesDisabled((c) => c.firestore()
+    .doc(`users/${OWNER}`).set({...account, wasCustomer: true}));
+  // Targeted reads stay open — this is what renders a contractor page, and
+  // what resolves the other party's name in a chat.
+  await assertSucceeds(anon().doc(`users/${OWNER}`).get());
+});
+
+test('THE ONE THAT MATTERS: nobody can list the customers', async () => {
+  await env.withSecurityRulesDisabled(async (c) => {
+    // One handle, two writes. A second `c.firestore()` on the same context
+    // re-enters an app that has already been started, and the SDK refuses to
+    // re-apply its settings — which surfaces as a failed-precondition that
+    // looks nothing like a rules failure.
+    const db = c.firestore();
+    await db.doc(`users/${OWNER}`).set({...account, wasCustomer: true});
+    await db.doc(`users/${OTHER}`)
+      .set({phone: OTHER, name: 'y', wasCustomer: true});
+  });
+  const guest = anon();
+  const signedIn = asOwner();
+  await assertFails(guest.collection('users').get());
+  await assertFails(signedIn.collection('users').get());
+  await assertFails(guest.collection('users')
+    .where('wasCustomer', '==', true).get());
+});
+
+test('but the contractor directory still paginates, signed out', async () => {
+  // `paginateAllWorkers` and `searchWorkers` in both front ends. If this ever
+  // fails, the directory goes blank for every guest at once.
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(`users/${OTHER}`)
+      .set({phone: OTHER, name: 'y', wasCustomer: false, date: '2026-01-01'});
+  });
+  await assertSucceeds(anon().collection('users')
+    .where('wasCustomer', '==', false).orderBy('date', 'desc').limit(20).get());
 });
 
 test('an ordinary profile edit still works alongside them', async () => {

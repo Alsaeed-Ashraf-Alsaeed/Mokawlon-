@@ -94,6 +94,26 @@ describe('public images', () => {
       uploadBytes(ref(mine, 'images/big.png'), big, IMAGE));
   });
 
+  test('THE OTHER ONE THAT MATTERS: nobody can overwrite somebody else\'s photo', async () => {
+    // `allow create, update: if request.auth != null` granted the overwrite to
+    // every account in the product, and an object id is not a secret — it sits
+    // in the download URL that every profile photo and listing renders. So any
+    // signed-in stranger could replace any image in the product with anything
+    // under 8 MB that called itself an image.
+    //
+    // Nothing legitimate ever needed it: both uploaders mint a fresh id per
+    // upload and write the object `immutable`, so `images/{id}` is write-once.
+    await seed('images/victim.png');
+    const stranger = testEnv.authenticatedContext('+966500000002').storage();
+    await assertFails(
+      uploadBytes(ref(stranger, 'images/victim.png'), PNG, IMAGE));
+    // Not even the session that could have uploaded it in the first place —
+    // there is no record of who did, so there is no owner to make an exception
+    // for.
+    await assertFails(
+      uploadBytes(ref(mine, 'images/victim.png'), PNG, IMAGE));
+  });
+
   test('THE ONE THAT MATTERS: nobody can delete a photo from a client', async () => {
     // `allow write: if request.resource == null || ...` — the null branch IS
     // the delete case, and it let anyone, signed out, empty the bucket.
