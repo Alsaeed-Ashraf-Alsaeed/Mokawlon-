@@ -30,17 +30,42 @@ service firebase.storage {
     // Writes need a session and are bounded by size and content type, so a
     // junk upload has a name on it and is cheap to absorb. `write` used to be
     // granted with `request.resource == null` as an alternative — which is the
-    // DELETE case, and made every object here deletable by anyone. Create and
-    // update carry the shape check; delete is denied outright, and nothing on
-    // a client ever needed it.
+    // DELETE case, and made every object here deletable by anyone.
+    //
+    // ## Create only. Not update, and the difference is the whole rule.
+    //
+    // These objects are immutable by construction: every uploader on both
+    // front ends mints a fresh id per upload — `crypto.randomUUID()` in
+    // `webapp/src/lib/uploadImage.ts`, `_uniqueObjectId()` in
+    // `mobile-app/lib/.../firebase_storage.dart` — and both write them with
+    // `cacheControl: immutable`. Nothing has ever overwritten one.
+    //
+    // But `update` was granted to `request.auth != null` with no ownership
+    // check, and an object's id is not a secret: it sits in plain sight inside
+    // the download URL every profile photo, listing and ad renders. So any
+    // account at all could overwrite any image in the product — someone else's
+    // profile picture, every photo on a property listing — with anything under
+    // 8 MB that a content-type header called an image. There is no ownership
+    // to check against either, because nothing here records who uploaded what.
+    //
+    // Refusing a write to a path that already holds an object costs nothing (no
+    // writer ever needed it) and closes the whole class. An `images/{id}` path
+    // is write-once, for good.
+    //
+    // `resource == null` is what expresses that, and the explicit form is
+    // load-bearing: splitting `create` from `update` does NOT do it here.
+    // Storage matched an overwrite as `create` — the emulator let a stranger
+    // replace a seeded object with `allow update: if false` in force, which is
+    // what `storage.test.js` now pins. Firestore's create/update split does not
+    // carry over to a bucket; the existence check does.
     match /images/{objectId} {
       allow read: if true;
 
-      allow create, update: if request.auth != null
-                            && request.resource.size < 8 * 1024 * 1024
-                            && request.resource.contentType.matches('image/.*');
-
-      allow delete: if false;
+      allow write: if request.auth != null
+                   && resource == null
+                   && request.resource != null
+                   && request.resource.size < 8 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
     }
 
     // Verification documents: commercial registrations and freelance
@@ -58,15 +83,27 @@ service firebase.storage {
     // download URL carries a token that works regardless of what is written
     // here, so persisting one would hand out exactly the access this denies.
     match /verificationDocs/{contractorPhone}/{objectId} {
-      // The two moderators, and nobody else. The in-app triage screen has to
-      // show the document a decision is being made about; the list mirrors
-      // `Moderators.phones` in `lib/data.dart` and `isModerator()` in the
-      // Firestore rules — KEEP THE THREE IN SYNC. Everyone else stays denied:
-      // these are the contractor's business identity papers, and object names
-      // are enumerable by anyone who can list a bucket.
+      // The moderators, with a live second factor, and nobody else.
+      //
+      // The in-app triage screen has to show the document a decision is being
+      // made about; the list mirrors `Moderators.phones` in `lib/data.dart`
+      // and `isModerator()` in the Firestore rules — KEEP THE THREE IN SYNC.
+      // Everyone else stays denied: these are the contractor's business
+      // identity papers, and object names are enumerable by anyone who can
+      // list a bucket.
+      //
+      // `modUntil` is the same second factor `firestore.rules` requires, and
+      // it has to be required HERE TOO or this prefix becomes the way around
+      // it — the commercial registrations are most of what the verification
+      // queue shows, so a phone-number takeover that could still read them
+      // would have taken most of the prize. See the long note above
+      // `isModerator()` in `firestore.rules`.
       allow read: if request.auth != null
                   && request.auth.uid in ['+966559020008', '+966539783865',
-                                          '+393802027466'];
+                                          '+393802027466']
+                  && 'modUntil' in request.auth.token
+                  && request.auth.token.modUntil * 1000
+                     > request.time.toMillis();
 
       // Same split as `images/`, one step tighter: only the contractor whose
       // phone names the folder may upload into it. Nobody may delete one from
@@ -91,8 +128,9 @@ service firebase.storage {
     // was filed under — a pairing `storage.rules` cannot express, and which is
     // the only reason a signed-out complainant can attach anything at all.
     // Moderators read these through the Admin SDK on the server, which bypasses
-    // this file; object names here are `complaintEvidence/MK-YYYY-NNNNNN/1.jpg`
-    // and so are enumerable by anyone who can guess a case number.
+    // this file; object names here are
+    // `complaintEvidence/MK-YYYY-NNNNNN-TTTT/1.jpg`, and the four random
+    // characters at the end are what stop a case number being walked.
     match /complaintEvidence/{caseNumber}/{file} {
       allow read, write: if false;
     }

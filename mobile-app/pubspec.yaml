@@ -89,6 +89,7 @@ dependencies:
   # verified against api.mapbox.com/downloads/v2 before this was adopted.
   mapbox_maps_flutter: ^2.30.0
   latlong2: ^0.9.1
+  firebase_app_check: ^0.2.2
 
 
 dependency_overrides:

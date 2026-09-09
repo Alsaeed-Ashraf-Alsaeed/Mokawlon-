@@ -9,6 +9,7 @@ import { isModerator } from "@/lib/auth/moderators";
 import {
   complaints,
   NotAModerator,
+  NeedsElevation,
   QUEUE_LIMIT,
   OPEN_COMPLAINT_STATUSES,
   CLOSED_COMPLAINT_STATUSES,
@@ -72,6 +73,7 @@ export default async function ComplaintsAdminPage({
       active.desc ? "desc" : "asc",
     );
   } catch (e) {
+    if (e instanceof NeedsElevation) return <NeedsElevationScreen />;
     if (e instanceof NotAModerator) return <NotAllowed />;
     throw e;
   }

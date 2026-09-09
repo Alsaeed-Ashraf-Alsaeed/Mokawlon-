@@ -157,6 +157,29 @@ describe('verification documents', () => {
       getBytes(ref(storage, 'verificationDocs/+966500000002/cr.png')));
   });
 
+  test('a moderator reads one only after stepping up', async () => {
+    // `storage.rules` requires the same `modUntil` claim `firestore.rules`
+    // does, and it has to: commercial registrations are most of what the
+    // verification queue shows, so a prefix that a phone-number takeover could
+    // still read would have handed over most of the prize.
+    await seed(docPath);
+    const swapped = testEnv.authenticatedContext('+966559020008').storage();
+    await assertFails(getBytes(ref(swapped, docPath)));
+
+    const elevated = testEnv.authenticatedContext('+966559020008', {
+      modUntil: Math.floor(Date.now() / 1000) + 3600,
+    }).storage();
+    await assertSucceeds(getBytes(ref(elevated, docPath)));
+  });
+
+  test('and an expired elevation reads nothing', async () => {
+    await seed(docPath);
+    const stale = testEnv.authenticatedContext('+966559020008', {
+      modUntil: Math.floor(Date.now() / 1000) - 60,
+    }).storage();
+    await assertFails(getBytes(ref(stale, docPath)));
+  });
+
   test('a non-image is refused here too', async () => {
     await assertFails(uploadBytes(
       ref(mine, docPath), PNG, { contentType: 'application/pdf' }));

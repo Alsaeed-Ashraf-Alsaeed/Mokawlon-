@@ -55,7 +55,19 @@ test.beforeEach(async () => { await env.clearFirestore(); });
  * can be: the collection has no back catalogue, so requiring a session there
  * cannot deny a write from a build that predates sign-in.
  */
-const as = (phone) => env.authenticatedContext(phone).firestore();
+// A moderator's context now needs the second factor as well as the number.
+//
+// `isModerator()` in `firestore.rules` requires a live `modUntil` claim, which
+// `elevateModerator` writes after checking a TOTP code — so a token carrying
+// only the phone number is a moderator who has not stepped up, and the rules
+// refuse it. Attached here so the existing tests keep asking what they were
+// written to ask ("may a moderator do X"); the un-elevated case is tested on
+// its own, by name, rather than by every test accidentally.
+const ELEVATED = { modUntil: Math.floor(Date.now() / 1000) + 3600 };
+
+const as = (phone) =>
+  env.authenticatedContext(
+    phone, phone === ADMIN ? ELEVATED : undefined).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
 /** The author, who is who the app publishes as. */

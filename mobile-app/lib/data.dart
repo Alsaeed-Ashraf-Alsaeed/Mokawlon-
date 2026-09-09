@@ -1,6 +1,9 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 /// Every value a location filter can hold.
 ///
 /// **Append-only.** Accounts and listings store one of these strings verbatim,
@@ -779,8 +782,25 @@ List<String> jobs = [
 ///
 /// It lives here because the same two literals were pasted inline into
 /// asked_services_page and goodes_page, so revoking an admin meant remembering
-/// both call sites. Real moderation needs Auth plus a custom claim checked in
-/// firestore.rules.
+/// both call sites.
+///
+/// ## The list is the FIRST factor, and on its own it is not enough
+///
+/// This file used to end with "real moderation needs Auth plus a custom claim
+/// checked in firestore.rules". That is now what happens. A uid here is a phone
+/// number and the only proof of a phone number in this product is a code sent
+/// to it, so being on this list and holding the SIM was the entire admin
+/// surface: the complaints register with every complainant's name, phone and
+/// national ID, contractors' commercial registrations, and the takedown
+/// controls over everyone's content.
+///
+/// `isModerator()` in `firestore.rules` now also requires a live `modUntil`
+/// claim, which `elevateModerator` writes after checking a TOTP code against a
+/// secret no client can read. [contains] still decides what to DRAW; [elevated]
+/// is what decides whether the write lands, and the two are deliberately
+/// separate — a control drawn for someone who has not stepped up would simply
+/// fail, and a control hidden from a moderator who has looks like lost access.
+/// Both call sites want [canModerate].
 class Moderators {
   static const List<String> phones = <String>[
     '+966559020008',
@@ -791,4 +811,99 @@ class Moderators {
 
   static bool contains(String? phone) =>
       phone != null && phones.contains(phone);
+
+  /// Both factors: on the list, and stepped up.
+  ///
+  /// This is the one to gate a moderator control on. The elevation half lives
+  /// in [ModeratorSession], which caches it — the claim is only readable
+  /// asynchronously (`getIdTokenResult`) and widgets need an answer while they
+  /// build.
+  static bool canModerate(String? phone) =>
+      contains(phone) && ModeratorSession.instance.isElevated;
+}
+
+/// The `modUntil` claim, cached so a widget can ask synchronously.
+///
+/// ## Why it is cached rather than read on the spot
+///
+/// The claim lives in the ID token, which is what `firestore.rules` actually
+/// inspects — but `firebase_auth` only exposes claims through
+/// `getIdTokenResult()`, which is a `Future`. A `build()` cannot await, and a
+/// `FutureBuilder` around every moderator control would flash the un-elevated
+/// state on every rebuild.
+///
+/// So the value is read once per sign-in and again whenever the token changes,
+/// and held here. `idTokenChanges` covers the automatic hourly refresh, and
+/// [refresh] is called explicitly after a successful step-up.
+///
+/// ## The cache can only ever be WRONG IN THE SAFE DIRECTION
+///
+/// It is a UI hint, never the authority: the authority is `isModerator()` in
+/// `firestore.rules`, which reads the token the request actually carries. A
+/// stale `true` here draws a button whose write the server then refuses; a
+/// stale `false` hides a button. Neither grants anything, which is what makes
+/// caching it acceptable at all.
+class ModeratorSession {
+  ModeratorSession._();
+
+  static final ModeratorSession instance = ModeratorSession._();
+
+  int _modUntilSeconds = 0;
+
+  /// Whether an elevation is live right now. Compared against the clock on
+  /// every call, so it lapses on its own without anything having to clear it.
+  bool get isElevated =>
+      _modUntilSeconds * 1000 > DateTime.now().millisecondsSinceEpoch;
+
+  /// Starts following the signed-in user's token.
+  ///
+  /// `idTokenChanges` rather than `authStateChanges`: the claim arrives on a
+  /// token REFRESH, not on a sign-in, and only the former fires for that.
+  void watch(FirebaseAuth auth) {
+    auth.idTokenChanges().listen((User? user) async {
+      if (user == null) {
+        _modUntilSeconds = 0;
+        return;
+      }
+      await refresh(user: user);
+    });
+  }
+
+  /// Re-reads the claim. [force] asks Firebase for a new token first, which is
+  /// what a just-elevated session needs.
+  Future<void> refresh({User? user, bool force = false}) async {
+    final User? u = user ?? FirebaseAuth.instance.currentUser;
+    if (u == null) {
+      _modUntilSeconds = 0;
+      return;
+    }
+    try {
+      final IdTokenResult token = await u.getIdTokenResult(force);
+      final Object? until = token.claims?['modUntil'];
+      _modUntilSeconds = until is num ? until.toInt() : 0;
+    } catch (_) {
+      // Offline, or the token could not be refreshed. Falling back to "not
+      // elevated" hides controls that would have failed anyway.
+      _modUntilSeconds = 0;
+    }
+  }
+
+  /// Forgets the elevation — on sign-out, and after a failed refresh.
+  void clear() => _modUntilSeconds = 0;
+
+  /// A test seam.
+  ///
+  /// The real value comes from a signed ID token, which a widget test has no
+  /// way to mint — so without this every test of a moderator control would
+  /// have to stand up Firebase Auth. Set it, exercise the control, and the
+  /// cubits and widgets see exactly what they would see after a real step-up.
+  ///
+  /// Deliberately NOT a back door: nothing outside a test calls it, and setting
+  /// it grants nothing anyway. `firestore.rules` reads the TOKEN, so a device
+  /// that flipped this to true would draw the buttons and have every write
+  /// refused — which is the whole reason the authority lives in the rules and
+  /// not in the client.
+  @visibleForTesting
+  set elevatedUntilForTest(DateTime? when) => _modUntilSeconds =
+      when == null ? 0 : when.millisecondsSinceEpoch ~/ 1000;
 }

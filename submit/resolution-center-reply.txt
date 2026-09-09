@@ -26,7 +26,7 @@ Tap الدخول كزائر (Continue as guest) on the first screen:
 
 4. THE FULL TRANSACTION, WITH THE DEMO ACCOUNTS
 
-  Code for both accounts: 410927
+  Code for both accounts: <<DEMO CODE — paste from functions/.env before sending>>
   CUSTOMER    +20 (Egypt) 1555767012
   CONTRACTOR  +20 (Egypt) 1555767011
 

@@ -147,7 +147,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   bool _watchingBlocks = false;
 
-  bool get isAdmin => Moderators.contains(phone.isEmpty ? null : phone);
+  bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
 
   bool get _stripIsFresh {
     final DateTime? loadedAt = _stripLoadedAt;

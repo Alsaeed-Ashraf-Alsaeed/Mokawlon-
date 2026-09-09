@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -68,6 +69,17 @@ SponsoredAd _ad({
 }
 
 void main() {
+
+  // A moderator now needs two factors: the phone number, and a live `modUntil`
+  // claim written by `elevateModerator` after a TOTP check. `Moderators
+  // .canModerate` — which every admin control reads — requires both, so a test
+  // exercising an admin control has to stand the second one up. See
+  // `ModeratorSession` in `lib/data.dart`.
+  setUp(() {
+    ModeratorSession.instance.elevatedUntilForTest =
+        DateTime.now().add(const Duration(hours: 1));
+  });
+  tearDown(() => ModeratorSession.instance.elevatedUntilForTest = null);
   // `userPhone` and `isGuestUser` are app-wide globals that these screens read
   // to decide whose ad this is. Restored after every test so one case cannot
   // leak an identity into the next.

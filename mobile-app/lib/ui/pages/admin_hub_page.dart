@@ -9,6 +9,7 @@ import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/moderator_elevation.dart';
 import 'complaints_admin_page.dart';
 import 'reports_admin_page.dart';
 import 'listings_admin_page.dart';
@@ -53,6 +54,13 @@ class AdminHubPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The second factor, in front of every door at once rather than on each of
+    // them. Nothing behind this renders — or reads — until a TOTP code has been
+    // accepted; see `ModeratorGate`.
+    return ModeratorGate(child: _hub(context));
+  }
+
+  Widget _hub(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'الإدارة', showBack: false),

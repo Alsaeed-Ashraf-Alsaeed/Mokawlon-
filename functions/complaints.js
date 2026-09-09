@@ -66,6 +66,11 @@
 // ---------------------------------------------------------------- vocabulary
 
 /** Where the register lives, and the per-year counter that numbers it. */
+// `randomInt` for the case-number token — see `formatCaseNumber`. The token
+// is half of the credential that guards every complaint, so it comes from
+// the CSPRNG rather than `Math.random`.
+const crypto = require('node:crypto');
+
 const COMPLAINTS_COLLECTION = 'complaints';
 const COMPLAINT_COUNTERS = 'complaintCounters';
 
@@ -416,8 +421,56 @@ const looksLikeEmail = (value) =>
 /** A Saudi national ID or iqama: ten digits. Optional throughout. */
 const looksLikeNationalId = (value) => /^[12]\d{9}$/.test(value);
 
+/**
+ * The unguessable half of a case number.
+ *
+ * Four characters from an alphabet with no `I`, `O`, `0` or `1` in it, because
+ * a complainant reads this number off a WhatsApp message and types it into a
+ * form, and `MK-2026-000123-I0` is a support call waiting to happen.
+ *
+ * 32^4 is about a million.
+ */
+const CASE_TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CASE_TOKEN_LENGTH = 4;
+
+const caseToken = () => Array.from(
+  {length: CASE_TOKEN_LENGTH},
+  () => CASE_TOKEN_ALPHABET[crypto.randomInt(0, CASE_TOKEN_ALPHABET.length)],
+).join('');
+
+/**
+ * `MK-2026-000123-K4QM` — year, sequence, and four random characters.
+ *
+ * ## Why the sequence alone was not enough
+ *
+ * The case number is half of the credential. `openCase` authenticates every
+ * read and every state change on a case — `trackComplaint`, `respondToComplaint`
+ * , `appealComplaint`, `withdrawComplaint`, `attachComplaintEvidence` — on the
+ * pair (case number, complainant phone) and nothing else, because a complaints
+ * channel that demands an account is not a complaints channel.
+ *
+ * A pure sequence makes one half of that pair free: `MK-2026-000001` upwards,
+ * and the register is small. The other half is not much harder, because this
+ * platform publishes phone numbers — `users/{phone}` is keyed by one and reads
+ * openly, and the sitemap lists thousands of contractors. So the pair reduced
+ * to guessing which of a few thousand known numbers filed which of a few
+ * hundred known case numbers, against a 200-a-day-per-address meter and a
+ * rotating address. What that buys is somebody else's complaint — its subject
+ * and its whole account of the dispute — and, worse, `withdrawComplaint`,
+ * which closes it.
+ *
+ * The token restores the asymmetry. It is not a session and it is not meant to
+ * be one; it is what makes the number of the case something the complainant
+ * was told and nobody else can derive.
+ *
+ * ## Existing numbers keep working
+ *
+ * `findCase` looks a case up by document id, so every case registered before
+ * this keeps resolving under the number its complainant was given. Nothing
+ * migrates and nothing is reissued. Only new cases get a token.
+ */
 const formatCaseNumber = (year, seq) =>
-  `MK-${year}-${String(seq).padStart(6, '0')}`;
+  `MK-${year}-${String(seq).padStart(6, '0')}-${caseToken()}`;
 
 module.exports = {
   COMPLAINTS_COLLECTION,

@@ -5,7 +5,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentSession } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
-import { reports, NotAModerator, QUEUE_LIMIT } from "@/lib/data/moderation";
+import { reports, NotAModerator,
+  NeedsElevation, QUEUE_LIMIT } from "@/lib/data/moderation";
 import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { ReportQueue } from "@/components/admin/ReportQueue";
 
@@ -26,6 +27,7 @@ export default async function ReportsPage() {
   try {
     rows = await reports(phone);
   } catch (e) {
+    if (e instanceof NeedsElevation) return <NeedsElevationScreen />;
     if (e instanceof NotAModerator) return <NotAllowed />;
     throw e;
   }

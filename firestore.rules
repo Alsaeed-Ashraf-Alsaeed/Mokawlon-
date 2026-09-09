@@ -152,10 +152,39 @@ service cloud.firestore {
     // moderators hold the delete controls on listings and requests, and both
     // call sites (`asked_services_page.dart`, `goodes_page.dart`) reach a
     // `delete()` on another user's subtree.
+    // ## Two factors, and the second one is why this function has a body
+    //
+    // The list below is the FIRST factor and it is unchanged. What it could
+    // never be is sufficient, because a uid here is a phone number and the only
+    // proof of a phone number in this product is a code sent to it. One SIM
+    // swap, or one WhatsApp account takeover, and the attacker is a moderator:
+    // the complaints register — every complainant's name, phone, national ID
+    // and their written account of a dispute — the verification queue with
+    // contractors' commercial registrations, and the takedown controls on
+    // everybody's content. That is not a theoretical attack on a phone-keyed
+    // identity; it is THE attack on one.
+    //
+    // `modUntil` is the second factor's residue. `elevateModerator` — a
+    // callable in `functions/index.js` — checks a TOTP code against a secret
+    // held in `serverConfig`, which this file denies to every client in both
+    // directions, and writes an absolute expiry into the caller's custom
+    // claims. Someone holding the SIM gets a session. They do not get this.
+    //
+    // An absolute timestamp rather than a boolean, so it lapses by itself with
+    // nothing to revoke and no cleanup job: this comparison runs on every read
+    // and write, and twelve hours after the code was entered it simply stops
+    // being true.
+    //
+    // KEEP IN SYNC with `isElevated()` in `functions/index.js` and the
+    // `elevated` check in `webapp/src/lib/auth/moderators.ts`. The rules gate
+    // what a client may do; those gate the two things no rule can see — the
+    // Admin SDK reads behind `/admin`, and `deleteReview`.
     function isModerator() {
       return signedIn()
           && request.auth.uid in ['+966559020008', '+966539783865',
-                                  '+393802027466'];
+                                  '+393802027466']
+          && 'modUntil' in request.auth.token
+          && request.auth.token.modUntil * 1000 > request.time.toMillis();
     }
 
     // The "يرد عادةً خلال ..." counters. Both optional — every account written

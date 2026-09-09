@@ -111,7 +111,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// one edit. See that class for how much this is worth under each ruleset —
   /// under the deployed `firestore.rules` it only decides whether the app draws
   /// the panel; under `firestore.rules.next` the write itself is refused.
-  bool get isAdmin => Moderators.contains(phone.isEmpty ? null : phone);
+  bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
 
   bool get _stripIsFresh {
     final DateTime? loadedAt = _stripLoadedAt;

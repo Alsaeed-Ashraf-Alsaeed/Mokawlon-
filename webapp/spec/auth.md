@@ -696,7 +696,8 @@ There is no client-side journey any more. `+201555767011` (contractor) and
 `+201555767012` (customer) are ordinary numbers as far as this app is concerned,
 and signing into one is Journey 2, unmodified. The only difference is on the
 server: `DEFAULT_DEMO_ACCOUNTS` in `functions/index.js` maps both to the fixed
-code `410927`, which `requestOtp` arms without sending a WhatsApp message and
+code held in `functions/.env` (`DEMO_ACCOUNTS`), which `requestOtp` arms
+without sending a WhatsApp message and
 `verifyOtp` accepts without consulting the `otp_requests` record — still minting
 the same custom token as any real verification.
 

@@ -163,14 +163,14 @@ shown publicly on the product page.
 |---|---|
 | Sign-in required | **Yes** |
 | Demo phone | `+201555767011` |
-| Demo password | `410927` |
+| Demo password | `<<DEMO CODE>>` — from `functions/.env` (`DEMO_ACCOUNTS`), gitignored |
 | Contact first / last name | `<<NAME>>` |
 | Contact phone | `<<MONITORED PHONE>>` |
 | Contact email | `<<MONITORED EMAIL>>` |
 | Notes | paste section 1 of `APP_STORE_REVIEW_NOTES.md` **verbatim** |
 
 The two fields only have room for one account, and the app has two roles, so the
-**customer** account (`+201555767012`, same code `410927`) exists only in the
+**customer** account (`+201555767012`, same code) exists only in the
 notes. That is not a detail to trim: the 2 September 2026 rejection was
 literally *"we cannot access the company accounts"*, and a reviewer who is given
 one role and told nothing about the other has no way to know the second exists.

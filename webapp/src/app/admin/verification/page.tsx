@@ -5,7 +5,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentSession } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
-import { verificationQueue, NotAModerator, QUEUE_LIMIT } from "@/lib/data/moderation";
+import { verificationQueue, NotAModerator,
+  NeedsElevation, QUEUE_LIMIT } from "@/lib/data/moderation";
 import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { VerificationQueue } from "@/components/admin/VerificationQueue";
 
@@ -27,6 +28,7 @@ export default async function VerificationAdminPage() {
   try {
     rows = await verificationQueue(phone);
   } catch (e) {
+    if (e instanceof NeedsElevation) return <NeedsElevationScreen />;
     if (e instanceof NotAModerator) return <NotAllowed />;
     throw e;
   }

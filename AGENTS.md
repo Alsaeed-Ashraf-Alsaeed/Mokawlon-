@@ -14,7 +14,9 @@ the end:**
    you pick it before writing the query, not after.
 2. **Security.** `firestore.rules` is the only thing guarding the data from the
    open internet. Every collection a feature touches gets its narrow rule and a
-   denial test, in the same change.
+   denial test, in the same change. [SECURITY.md](SECURITY.md) holds the deploy
+   order for the two changes that can lock you out — moderator two-factor, and
+   App Check enforcement — and the list of what must never be committed.
 3. **Performance.** Mid-range Android phones on Saudi mobile networks. Nothing
    heavy on the critical path.
 

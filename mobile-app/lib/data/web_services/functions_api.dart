@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 /// The app's callable Cloud Functions, behind one seam.
 ///
@@ -45,4 +46,61 @@ class FunctionsApi {
     }
     throw StateError('deleteAccount never finished after 25 rounds');
   }
+
+  /// Steps a moderator up, and returns whether it worked.
+  ///
+  /// ## Why /admin asks for a second thing
+  ///
+  /// A moderator is a phone number, and the only proof of a phone number in
+  /// this product is a code sent to it. So one SIM swap was the whole admin
+  /// surface: the complaints register with every complainant's name, phone and
+  /// national ID, contractors' commercial registrations, and the takedown
+  /// controls over everyone's content.
+  ///
+  /// `elevateModerator` checks a TOTP code against a secret in `serverConfig`,
+  /// which `firestore.rules` denies to every client in both directions, then
+  /// writes a `modUntil` claim that lasts twelve hours.
+  ///
+  /// ## The refresh is not optional
+  ///
+  /// The claim lands on the Firebase user record, not on the ID token this
+  /// device is already holding — and `firestore.rules` reads the TOKEN. Without
+  /// `getIdToken(true)` the code is accepted and every moderator read goes on
+  /// being refused, which is the most confusing possible outcome.
+  Future<ModeratorElevation> elevateModerator(String code) async {
+    try {
+      await _functions.httpsCallable('elevateModerator').call<dynamic>(
+        <String, dynamic>{'code': code},
+      );
+    } on FirebaseFunctionsException catch (e) {
+      if (e.message == 'not_enrolled' || e.code == 'failed-precondition') {
+        return ModeratorElevation.notEnrolled;
+      }
+      if (e.message == 'wrong_code' || e.code == 'permission-denied') {
+        return ModeratorElevation.wrongCode;
+      }
+      return ModeratorElevation.failed;
+    } catch (_) {
+      return ModeratorElevation.failed;
+    }
+
+    final User? user = FirebaseAuth.instance.currentUser;
+    if (user == null) return ModeratorElevation.failed;
+    try {
+      await user.getIdToken(true);
+    } catch (_) {
+      // The claim is written; this device simply did not pick it up. Reporting
+      // failure is the honest answer, because nothing works until it does, and
+      // retrying costs one more code.
+      return ModeratorElevation.failed;
+    }
+    return ModeratorElevation.ok;
+  }
 }
+
+/// What came back from a step-up attempt.
+///
+/// `notEnrolled` is separate from `wrongCode` because only one of them is
+/// fixable by typing more carefully — the other needs
+/// `tools/enrol-moderator.mjs` run from a laptop.
+enum ModeratorElevation { ok, wrongCode, notEnrolled, failed }

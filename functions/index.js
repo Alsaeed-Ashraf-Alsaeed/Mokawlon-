@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 const crypto = require('crypto');
 const {onRequest, onCall, HttpsError} = require('firebase-functions/v2/https');
+const totp = require('./totp');
 const {onDocumentCreated, onDocumentWritten} =
   require('firebase-functions/v2/firestore');
 const {defineSecret, defineString} = require('firebase-functions/params');
@@ -72,6 +73,63 @@ const DEFAULT_WEB_ORIGINS =
     'http://localhost:3000,https://mokawlon.vercel.app,' +
     'https://mokawlon-elsaid-s-projects.vercel.app';
 
+// ---------------------------------------------------------------- App Check
+//
+// ## What this is, and what it is not
+//
+// Every rule in `firestore.rules` authenticates a USER. Nothing in this project
+// establishes that a caller is the app or the website rather than a script
+// holding the same public config, and the config is public by design. That gap
+// is why `callerIp` says it "throttles rather than authorises": an address is
+// caller-supplied and a spray simply changes it.
+//
+// App Check closes it. The client attests to Play Integrity, App Attest or
+// reCAPTCHA Enterprise, Firebase mints a short-lived token, and
+// `verifyAppCheckToken` proves the request came from a build we published.
+//
+// ## Monitor first. Enforcement is a switch, and it is off.
+//
+// `requestOtp` and `verifyOtp` are the sign-in path for a shipped iOS build, a
+// shipped Android build and the site. Refusing unattested callers on the day
+// this deploys would lock out every user on an older binary — every user, at
+// once, from an endpoint with no fallback. So this counts and logs, and
+// `APPCHECK_ENFORCE=true` is what turns it into a refusal, once the console
+// shows the unverified share at nothing.
+//
+// The complaints endpoints are deliberately NOT gated even under enforcement:
+// a complainant may be signed out, on any browser, and a complaints channel
+// that can refuse a complainant is not a complaints channel. المادة الثامنة
+// asks for a channel, not a gated one.
+const APPCHECK_ENFORCE = () => process.env.APPCHECK_ENFORCE === 'true';
+
+/// Verifies the App Check token on an `onRequest` handler.
+///
+/// Returns true when the request may proceed. Never throws: a verification that
+/// fails for our own reasons — an unregistered app, a Firebase outage — must
+/// not take sign-in down, so anything unexpected is logged and allowed.
+async function appCheckOk(req, label) {
+  const token = req.headers && req.headers['x-firebase-appcheck'];
+  if (!token) {
+    if (APPCHECK_ENFORCE()) {
+      console.warn('appCheck: refused, no token', {label});
+      return false;
+    }
+    console.log('appCheck: absent (monitoring)', {label});
+    return true;
+  }
+  try {
+    await admin.appCheck().verifyToken(token);
+    return true;
+  } catch (err) {
+    if (APPCHECK_ENFORCE()) {
+      console.warn('appCheck: refused, bad token', {label, detail: err.message});
+      return false;
+    }
+    console.log('appCheck: invalid (monitoring)', {label, detail: err.message});
+    return true;
+  }
+}
+
 /** The allowlist as an array, for the `cors` option of the OTP endpoints. */
 function webOrigins() {
   return (process.env.WEB_ORIGINS || DEFAULT_WEB_ORIGINS)
@@ -117,6 +175,27 @@ const MAX_VERIFIES_PER_IP_PER_HOUR = 30;
 // Guesses at a demo account's fixed code, per number, per day. See
 // `countDemoAttempt`.
 const MAX_DEMO_ATTEMPTS_PER_DAY = 30;
+
+/// How many notifications one account may have PUSHED to other people in a day.
+///
+/// `users/{phone}/notifications` is writable by any signed-in account, by
+/// design: an application, a chat message and a counter-offer are all delivered
+/// by the person who caused them, and `firestore.rules` pins `actorPhone` to
+/// the session so the row cannot be filed under somebody else's name.
+///
+/// What the signature does not bound is VOLUME. A signed-in account could write
+/// one row into every inbox in the directory, each with a title and body of its
+/// choosing, and `onNotificationCreated` would deliver every one of them as a
+/// device notification. Correct attribution is thin comfort when the message
+/// says the reader's account has been suspended and here is where to go.
+///
+/// So: rows the Admin SDK wrote carry `bySystem` and are never metered — the
+/// project fan-out reaches 25 contractors from one customer, and that is the
+/// product working. Rows a client wrote are counted against the actor, per day.
+/// The ceiling is deliberately far above ordinary use; nobody applying for
+/// work, answering chats and making offers approaches it in a day.
+const MAX_PUSHES_PER_ACTOR_PER_DAY = 60;
+const ACTOR_PUSH_COLLECTION = 'actor_push_quota';
 
 // Every function in this file, HTTP and trigger alike. Declared once, up here,
 // because the HTTP exports are evaluated at module load in source order and a
@@ -506,6 +585,43 @@ async function countDemoAttempt(phone) {
   }
 }
 
+/// Counts one client-written push against [actorPhone] for the day.
+///
+/// One document read and one write per metered notification, which is the price
+/// of the ceiling and is only paid on rows a client wrote — the Admin SDK's own
+/// fan-outs carry `bySystem` and never reach here.
+///
+/// Fails OPEN, like `checkIpQuota` and for the same reason: a meter that fails
+/// closed would silence every notification in the product the moment Firestore
+/// hiccuped, and a missed push is a worse outcome than an unmetered one.
+async function countActorPush(actorPhone, now) {
+  if (!actorPhone) return {allowed: true};
+  const docId = Buffer.from(actorPhone).toString('base64url').slice(0, 200);
+  const ref = db.collection(ACTOR_PUSH_COLLECTION).doc(docId);
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const prev = snap.exists ? snap.data() : {};
+      const today = dayStamp();
+      const sent = prev.dayStamp === today ? prev.sentToday || 0 : 0;
+      if (sent >= MAX_PUSHES_PER_ACTOR_PER_DAY) {
+        return {allowed: false, sent};
+      }
+      tx.set(ref, {
+        dayStamp: today,
+        sentToday: sent + 1,
+        lastSeenAt: now,
+        actorPhone,
+      }, {merge: true});
+      return {allowed: true, sent: sent + 1};
+    });
+  } catch (err) {
+    console.error('actor push quota failed, allowing',
+      {actorPhone, detail: err.message});
+    return {allowed: true};
+  }
+}
+
 exports.requestOtp = onRequest(
   {
     region: FUNCTIONS_REGION,
@@ -521,6 +637,10 @@ exports.requestOtp = onRequest(
   async (req, res) => {
     if (req.method !== 'POST') {
       return res.status(405).json({success: false, error: 'method_not_allowed'});
+    }
+
+    if (!await appCheckOk(req, 'requestOtp')) {
+      return res.status(403).json({success: false, error: 'unverified_client'});
     }
 
     const phone = normalizePhone(req.body && req.body.phone);
@@ -711,6 +831,10 @@ exports.exchangePhoneSession = onRequest(
       return res.status(405).json({success: false, error: 'method_not_allowed'});
     }
 
+    if (!await appCheckOk(req, 'exchangePhoneSession')) {
+      return res.status(403).json({success: false, error: 'unverified_client'});
+    }
+
     const idToken = req.body && typeof req.body.idToken === 'string' ?
       req.body.idToken.trim() :
       null;
@@ -772,6 +896,10 @@ exports.verifyOtp = onRequest(
   async (req, res) => {
     if (req.method !== 'POST') {
       return res.status(405).json({success: false, error: 'method_not_allowed'});
+    }
+
+    if (!await appCheckOk(req, 'verifyOtp')) {
+      return res.status(403).json({success: false, error: 'unverified_client'});
     }
 
     const phone = normalizePhone(req.body && req.body.phone);
@@ -1167,6 +1295,27 @@ exports.onNotificationCreated = onDocumentCreated(
       return;
     }
 
+    // The per-actor ceiling. Rows the Admin SDK wrote carry `bySystem` — a key
+    // `firestore.rules` refuses to every client — and are exempt: the project
+    // fan-out reaches 25 inboxes under one customer's number and is the product
+    // doing its job. Everything else is a row some signed-in account chose to
+    // put in somebody else's inbox, and it is metered.
+    //
+    // The inbox row is left in place and only the push is suppressed, exactly
+    // as the block above does. The recipient still sees it if they open the
+    // app; what they do not get is a hundred buzzes from a stranger.
+    if (notification.bySystem !== true && notification.actorPhone) {
+      const quota = await countActorPush(notification.actorPhone, Date.now());
+      if (!quota.allowed) {
+        console.warn('onNotificationCreated suppressed by actor quota', {
+          phone,
+          actor: notification.actorPhone,
+          sentToday: quota.sent,
+        });
+        return;
+      }
+    }
+
     const delivered = await pushToUser(phone, {
       title: title || 'مقاولون',
       body,
@@ -1485,6 +1634,11 @@ exports.onVerificationRequestCreated = onDocumentWritten(
           : 'تم استلام طلب التوثيق',
       body: note,
       read: false,
+      // Written by the Admin SDK, so it never met the rule that
+      // forbids this key to a client. `onNotificationCreated` reads
+      // it to skip the per-actor ceiling: this row is the product
+      // working, not somebody spraying inboxes.
+      bySystem: true,
       // A Timestamp, never an ISO string. The inbox is
       // `orderBy('createdAt', descending: true)`, and Firestore orders across
       // types before it orders within one — strings sort *after* timestamps, so
@@ -1586,6 +1740,11 @@ exports.onVerificationRequestDecided = onDocumentWritten(
           : 'لم يتم قبول طلب التوثيق',
         body: note,
         read: false,
+        // Written by the Admin SDK, so it never met the rule that
+        // forbids this key to a client. `onNotificationCreated` reads
+        // it to skip the per-actor ceiling: this row is the product
+        // working, not somebody spraying inboxes.
+        bySystem: true,
         // A Timestamp, never an ISO string — see onVerificationRequestCreated.
         createdAt: FieldValue.serverTimestamp(),
         targetType: 'worker',
@@ -1682,6 +1841,11 @@ exports.onPropertyDecided = onDocumentWritten(
         title: approved ? 'تم نشر إعلانك العقاري' : 'لم يتم نشر إعلانك العقاري',
         body,
         read: false,
+        // Written by the Admin SDK, so it never met the rule that
+        // forbids this key to a client. `onNotificationCreated` reads
+        // it to skip the per-actor ceiling: this row is the product
+        // working, not somebody spraying inboxes.
+        bySystem: true,
         // A Timestamp, never an ISO string — a string createdAt sorts above
         // every real notification forever. See onVerificationRequestCreated.
         createdAt: FieldValue.serverTimestamp(),
@@ -1777,6 +1941,11 @@ exports.onListingDecided = onDocumentWritten(
         title: approved ? 'تم نشر عرضك في السوق' : 'لم يتم نشر عرضك',
         body,
         read: false,
+        // Written by the Admin SDK, so it never met the rule that
+        // forbids this key to a client. `onNotificationCreated` reads
+        // it to skip the per-actor ceiling: this row is the product
+        // working, not somebody spraying inboxes.
+        bySystem: true,
         // A Timestamp, never an ISO string — a string createdAt sorts above
         // every real notification forever. See onVerificationRequestCreated.
         createdAt: FieldValue.serverTimestamp(),
@@ -1947,6 +2116,11 @@ exports.onAskedServiceCreated = onDocumentCreated(
           title: 'مشروع جديد يناسب تخصصك',
           body: announceBody({trade, location, budgetMax}),
           read: false,
+          // Written by the Admin SDK, so it never met the rule that
+          // forbids this key to a client. `onNotificationCreated` reads
+          // it to skip the per-actor ceiling: this row is the product
+          // working, not somebody spraying inboxes.
+          bySystem: true,
           // See `onVerificationRequestCreated` above: a string `createdAt`
           // sorts above every Timestamp one, forever.
           createdAt: FieldValue.serverTimestamp(),
@@ -2583,6 +2757,11 @@ exports.onReviewWritten = onDocumentWritten(
         title: 'تقييم جديد',
         body: `${actorName(review.raterName)} قام بتقييمك بـ ${rate.toFixed(1)} من 5`,
         read: false,
+        // Written by the Admin SDK, so it never met the rule that
+        // forbids this key to a client. `onNotificationCreated` reads
+        // it to skip the per-actor ceiling: this row is the product
+        // working, not somebody spraying inboxes.
+        bySystem: true,
         // A Timestamp, not an ISO string, and this is not a style choice.
         // `NotificationsFirestore.create` writes `FieldValue.serverTimestamp()`
         // and the inbox is `orderBy('createdAt', descending: true)`. Firestore
@@ -2793,12 +2972,111 @@ exports.onApplicationApproved = onDocumentWritten(
 /// two hardcoded phone numbers, one document, no update path. The aggregates
 /// are not touched here — `onReviewWritten` fires on the delete and recomputes
 /// them, which is also what stops this and the trigger disagreeing.
+// ------------------------------------------------------ moderator step-up
+//
+// See `totp.js` for why this exists at all: a moderator is a phone number, the
+// only proof of a phone number here is a code sent to it, and a SIM swap
+// therefore bought the complaints register — every complainant's name, phone,
+// national ID and account of their dispute.
+//
+// `elevateModerator` is the second step. The secret is in `serverConfig`,
+// which `firestore.rules` denies to every client in both directions, so it can
+// only be read by the Admin SDK — here.
+const TOTP_CONFIG_DOC = 'serverConfig/moderatorTotp';
+
+/// How long an elevation lasts.
+///
+/// Long enough to work a queue without re-entering a code every few minutes,
+/// short enough that a laptop left open in a café is not an admin session
+/// tomorrow. It rides in the token as an absolute expiry rather than a flag, so
+/// it lapses on its own with nothing to clean up — the rules compare it against
+/// `request.time` on every single read and write.
+const MOD_ELEVATION_MS = 12 * 60 * 60 * 1000;
+
+exports.elevateModerator = onCall(
+  {region: TRIGGER_REGION},
+  async (request) => {
+    const caller = request.auth && request.auth.uid;
+    if (!caller) {
+      throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+    // The phone list still gates who may even attempt this. It is not the
+    // second factor — it is the first one, unchanged.
+    if (!MODERATOR_PHONES.includes(caller)) {
+      console.warn('elevateModerator: refused, not a moderator', {caller});
+      throw new HttpsError('permission-denied', 'moderators only');
+    }
+
+    const code = request.data && typeof request.data.code === 'string' ?
+      request.data.code.trim() : '';
+
+    const snap = await db.doc(TOTP_CONFIG_DOC).get();
+    const secret = snap.exists && snap.data()[caller] &&
+      snap.data()[caller].secret;
+    if (!secret) {
+      // Enrolled by `tools/enrol-moderator.mjs`, out of band. Deliberately a
+      // distinct error: "you have not set this up" and "your code is wrong"
+      // are different problems and only one of them is fixable by retyping.
+      console.warn('elevateModerator: not enrolled', {caller});
+      throw new HttpsError('failed-precondition', 'not_enrolled');
+    }
+
+    if (!totp.verify(secret, code)) {
+      console.warn('elevateModerator: wrong code', {caller});
+      throw new HttpsError('permission-denied', 'wrong_code');
+    }
+
+    const modUntil = Math.floor((Date.now() + MOD_ELEVATION_MS) / 1000);
+    try {
+      // Merged onto whatever the record already carries rather than replacing
+      // it. Custom claims are one object per user, and a blind `set` here would
+      // silently drop anything a future feature puts beside this.
+      const user = await admin.auth().getUser(caller);
+      await admin.auth().setCustomUserClaims(caller, {
+        ...(user.customClaims || {}),
+        modUntil,
+      });
+    } catch (err) {
+      console.error('elevateModerator: claim write failed',
+        {caller, detail: err.message});
+      throw new HttpsError('internal', 'elevation_failed');
+    }
+
+    console.log('elevateModerator', {caller, modUntil});
+    // The caller must now force-refresh its ID token — `getIdToken(true)` —
+    // or it keeps presenting the one it already had, which does not carry
+    // this. On the web it must also re-mint the session cookie, because
+    // `createSessionCookie` bakes the claims in at mint time.
+    return {ok: true, modUntil, expiresInSeconds: MOD_ELEVATION_MS / 1000};
+  },
+);
+
+/// Whether this caller's token carries a live elevation.
+///
+/// The mirror of `isModerator()` in `firestore.rules`, and it has to stay in
+/// step with it: the rules gate what a client may read, and this gates the one
+/// thing a client never can — `deleteReview`, which goes through the Admin SDK
+/// and so meets no rule at all.
+function isElevated(request) {
+  const until = request.auth && request.auth.token &&
+    request.auth.token.modUntil;
+  return typeof until === 'number' && until * 1000 > Date.now();
+}
+
 exports.deleteReview = onCall(
   {region: TRIGGER_REGION},
   async (request) => {
     const caller = request.auth && request.auth.uid;
     if (!caller) {
       throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+    // `request.app` is set by the SDK when a valid App Check token rode along.
+    // Checked here rather than through the `enforceAppCheck` option because
+    // that option is read while the module loads — deploy time — and could not
+    // be switched without a redeploy. See `appCheckOk`.
+    if (APPCHECK_ENFORCE() && !request.app) {
+      console.warn('deleteReview: refused, unattested client', {caller});
+      throw new HttpsError('failed-precondition', 'unverified_client');
     }
     // The same two numbers as `Moderators.phones` in `lib/data.dart` and
     // `isModerator()` in `firestore.rules`. THREE lists now, and they must
@@ -2808,6 +3086,16 @@ exports.deleteReview = onCall(
     if (!MODERATOR_PHONES.includes(caller)) {
       console.warn('deleteReview: refused', {caller});
       throw new HttpsError('permission-denied', 'moderators only');
+    }
+    // And a live second factor. This is the one moderator action no rule can
+    // guard — it runs through the Admin SDK, which bypasses `firestore.rules`
+    // entirely — so the check that `isModerator()` makes for every other
+    // moderator write has to be made here by hand. Without it, this endpoint
+    // would be the way around the step-up: delete any review in the product
+    // with nothing but the phone number.
+    if (!isElevated(request)) {
+      console.warn('deleteReview: refused, not elevated', {caller});
+      throw new HttpsError('permission-denied', 'elevation_required');
     }
 
     const data = request.data || {};
@@ -2985,6 +3273,13 @@ exports.deleteAccount = onCall(
     const phone = request.auth && request.auth.uid;
     if (!phone) {
       throw new HttpsError('unauthenticated', 'sign-in required');
+    }
+    // See the note in `deleteReview`. Guideline 5.1.1(v) requires this to work,
+    // so it is gated on the same switch and no more: with App Check off it
+    // behaves exactly as before.
+    if (APPCHECK_ENFORCE() && !request.app) {
+      console.warn('deleteAccount: refused, unattested client', {phone});
+      throw new HttpsError('failed-precondition', 'unverified_client');
     }
 
     const deadline = Date.now() + PURGE_TIME_BUDGET_MS;
@@ -3352,6 +3647,11 @@ exports.retireExpiredListings = onSchedule(
             'لانتهاء تاريخ صلاحية ترخيص الإعلان. جدّد الترخيص من الهيئة العامة ' +
             'للعقار ثم حدّث رقم الترخيص وتاريخه في الإعلان ليعود للنشر.',
           read: false,
+          // Written by the Admin SDK, so it never met the rule that
+          // forbids this key to a client. `onNotificationCreated` reads
+          // it to skip the per-actor ceiling: this row is the product
+          // working, not somebody spraying inboxes.
+          bySystem: true,
           // A Timestamp, never a string — see `onVerificationRequestCreated`:
           // the inbox orders by `createdAt` descending, and Firestore orders
           // across types before it orders within one.

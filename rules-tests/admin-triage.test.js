@@ -127,13 +127,68 @@ test.describe(`admin triage under ${VARIANT} rules`, () => {
       });
     });
 
-    const asModerator = () => env.authenticatedContext(MODERATOR).firestore();
+// A moderator's context now needs the second factor as well as the number.
+//
+// `isModerator()` in `firestore.rules` requires a live `modUntil` claim, which
+// `elevateModerator` writes after checking a TOTP code — so a token carrying
+// only the phone number is a moderator who has not stepped up, and the rules
+// refuse it. Attached here so the existing tests keep asking what they were
+// written to ask ("may a moderator do X"); the un-elevated case is tested on
+// its own, by name, rather than by every test accidentally.
+const ELEVATED = { modUntil: Math.floor(Date.now() / 1000) + 3600 };
+
+    const asModerator = () =>
+      env.authenticatedContext(MODERATOR, ELEVATED).firestore();
+    // The same number, signed in but never stepped up: what a SIM swap gets.
+    const asUnelevatedModerator = () =>
+      env.authenticatedContext(MODERATOR).firestore();
     const asUser = () => env.authenticatedContext(REPORTER).firestore();
 
     // ------------------------------------------------------------- reports
 
     test('a moderator can read the reports queue', async () => {
       await assertSucceeds(asModerator().doc('reports/r1').get());
+    });
+
+    // ------------------------------------------------- the second factor
+    //
+    // A moderator is a phone number, and the only proof of a phone number in
+    // this product is a code sent to it. Without a second step, one SIM swap
+    // is the complaints register: every complainant's name, phone, national ID
+    // and their written account of a dispute. These tests are that step.
+
+    test('THE ONE THAT MATTERS: a moderator who has not stepped up is not a moderator', async () => {
+      // The right number, a real session, no `modUntil` claim — exactly what
+      // somebody who took over the phone number would hold.
+      const swapped = asUnelevatedModerator();
+      await assertFails(swapped.doc('reports/r1').get());
+      await assertFails(swapped.doc(`verificationRequests/${CONTRACTOR}`).get());
+      await assertFails(swapped.doc(`complaints/${CASE}`).get());
+      await assertFails(swapped.doc('reports/r1').update({
+        status: 'actioned', reviewedBy: MODERATOR,
+      }));
+    });
+
+    test('nor one whose elevation has expired', async () => {
+      // The claim is an absolute expiry, so it lapses on its own — there is
+      // nothing to revoke and no cleanup job, and a token minted this morning
+      // stops working this evening without anyone doing anything.
+      const stale = env.authenticatedContext(MODERATOR, {
+        modUntil: Math.floor(Date.now() / 1000) - 60,
+      }).firestore();
+      await assertFails(stale.doc('reports/r1').get());
+      await assertFails(stale.doc(`complaints/${CASE}`).get());
+    });
+
+    test('and an ordinary user cannot buy one by claiming it', async () => {
+      // Custom claims are minted by `elevateModerator` through the Admin SDK
+      // after a TOTP check. A client cannot author its own token, so this is
+      // really a test that the phone list is still the first factor.
+      const pretender = env.authenticatedContext(REPORTER, {
+        modUntil: Math.floor(Date.now() / 1000) + 3600,
+      }).firestore();
+      await assertFails(pretender.doc('reports/r1').get());
+      await assertFails(pretender.doc(`complaints/${CASE}`).get());
     });
 
     test('an ordinary user cannot read reports', async () => {

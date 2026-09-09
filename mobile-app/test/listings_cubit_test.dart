@@ -10,6 +10,7 @@ import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_states.dart';
 
@@ -20,6 +21,17 @@ import 'package:real_state/logic/listings_cubit/listings_states.dart';
 /// the user has moved on, a cursor advanced past rows that were dropped. None
 /// of that is visible in the data layer, and all of it is visible to the user.
 void main() {
+
+  // A moderator now needs two factors: the phone number, and a live `modUntil`
+  // claim written by `elevateModerator` after a TOTP check. `Moderators
+  // .canModerate` — which every admin control reads — requires both, so a test
+  // exercising an admin control has to stand the second one up. See
+  // `ModeratorSession` in `lib/data.dart`.
+  setUp(() {
+    ModeratorSession.instance.elevatedUntilForTest =
+        DateTime.now().add(const Duration(hours: 1));
+  });
+  tearDown(() => ModeratorSession.instance.elevatedUntilForTest = null);
   Listing make({
     required String id,
     String title = 'حديد تسليح',

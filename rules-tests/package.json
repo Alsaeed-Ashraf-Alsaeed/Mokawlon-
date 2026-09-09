@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 auth-rules.test.js chat-privacy.test.js reviews.test.js properties.test.js sponsored-ads.test.js sponsored-ads-live.test.js city-vocabulary.test.js",
     "test:emulator": "cd .. && firebase emulators:exec --only firestore --project mokawlon-test \"npm --prefix rules-tests test\"",
-    "test:all": "npm run test:emulator && npm run test:listings && npm run test:storage && npm run test:admin && npm run test:fanout && npm run test:verification && npm run test:complaints && npm run test:expiry && npm run test:wathq-decisions && npm run test:otp && npm run test:wathq && npm run test:aliases",
+    "test:all": "npm run test:emulator && npm run test:listings && npm run test:storage && npm run test:admin && npm run test:fanout && npm run test:verification && npm run test:complaints && npm run test:expiry && npm run test:wathq-decisions && npm run test:otp && npm run test:wathq && npm run test:aliases && npm run test:totp",
     "test:fanout": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/fanout.test.js\"",
     "test:storage": "cd .. && firebase emulators:exec --only storage --project mokawlon-test \"node --test rules-tests/storage.test.js\"",
     "test:wathq": "node --test wathq.test.js",
@@ -24,7 +24,8 @@
     "test:cities": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-cities \"node --test rules-tests/city-vocabulary.test.js\"",
     "test:aliases": "node --test city-aliases-drift.test.js",
     "test:expiry": "cd .. && firebase emulators:exec --only firestore,functions --project mokawlon-test \"node --test rules-tests/listing-expiry.test.js\"",
-    "test:listings": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-listings \"node --test rules-tests/listings.test.js\""
+    "test:listings": "cd .. && firebase emulators:exec --only firestore --project mokawlon-rules-listings \"node --test rules-tests/listings.test.js\"",
+    "test:totp": "node --test totp.test.js"
   },
   "dependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",

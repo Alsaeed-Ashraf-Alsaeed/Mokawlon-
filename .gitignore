@@ -39,6 +39,10 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /mobile-app/build/
+# Xcode's own build tree. 66 files of it were tracked — PIFCache blobs and
+# XCBuildData — which leak local paths and bloat every clone.
+/mobile-app/ios/build/
+/mobile-app/macos/build/
 
 # Symbolication related
 app.*.symbols

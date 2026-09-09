@@ -42,7 +42,19 @@ test.before(async () => {
 test.after(async () => { if (env) await env.cleanup(); });
 test.beforeEach(async () => { await env.clearFirestore(); });
 
-const as = (phone) => env.authenticatedContext(phone).firestore();
+// A moderator's context now needs the second factor as well as the number.
+//
+// `isModerator()` in `firestore.rules` requires a live `modUntil` claim, which
+// `elevateModerator` writes after checking a TOTP code — so a token carrying
+// only the phone number is a moderator who has not stepped up, and the rules
+// refuse it. Attached here so the existing tests keep asking what they were
+// written to ask ("may a moderator do X"); the un-elevated case is tested on
+// its own, by name, rather than by every test accidentally.
+const ELEVATED = { modUntil: Math.floor(Date.now() / 1000) + 3600 };
+
+const as = (phone) =>
+  env.authenticatedContext(
+    phone, phone === ADMIN ? ELEVATED : undefined).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
 /** A valid ad exactly as `SponsoredAd.toJson` writes it at publish time. */

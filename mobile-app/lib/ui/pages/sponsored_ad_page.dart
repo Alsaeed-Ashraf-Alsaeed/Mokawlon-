@@ -58,7 +58,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
   /// `goodes_page.dart`, which both read `Moderators.contains` beside an
   /// ownership test.
   bool get _canDelete =>
-      _isMine || (!isGuestUser && Moderators.contains(userPhone));
+      _isMine || (!isGuestUser && Moderators.canModerate(userPhone));
 
   @override
   void initState() {

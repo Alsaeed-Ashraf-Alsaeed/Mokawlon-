@@ -307,7 +307,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
     // a sign-out, so a moderator who signs out and browses as a guest was still
     // offered a delete button on every card.
     final bool canDelete =
-        isMine || (!isGuestUser && Moderators.contains(userPhone));
+        isMine || (!isGuestUser && Moderators.canModerate(userPhone));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -2,14 +2,29 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
- * Who may moderate.
+ * Who may moderate — the FIRST of two factors.
  *
- * ## This list now exists in FOUR places and they must not drift
+ * ## This list now exists in FIVE places and they must not drift
  *
  *   mobile-app/lib/data.dart      `Moderators.phones`
  *   firestore.rules               `isModerator()`
  *   firestore.rules.previous      `isModerator()` (kept for rollback)
+ *   storage.rules                 `verificationDocs/` read
+ *   functions/index.js            `MODERATOR_PHONES`
  *   here
+ *
+ * ## And being on it is no longer sufficient
+ *
+ * A uid here is a phone number, and the only proof of a phone number in this
+ * product is a code sent to it — so this list plus a SIM was the entire admin
+ * surface. `isModerator()` in `firestore.rules` now also requires a live
+ * `modUntil` claim, written by `elevateModerator` after checking a TOTP code
+ * against a secret held in `serverConfig`, which no client may read.
+ *
+ * This function is unchanged and still answers the first question only. The
+ * second is `elevated` from `currentSession()` in `@/lib/auth/server`, and
+ * **every caller on this side needs both** — the Admin SDK bypasses the rules,
+ * so nothing else will check it for us.
  *
  * The app decides whether a control is drawn; the rules decide whether the
  * write lands. Adding a moderator to one and not the others produces a button

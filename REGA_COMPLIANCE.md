@@ -44,7 +44,7 @@ That is six deliverables, and the build traces to each:
 |---|---|---|
 | 1 | صفحة لاستقبال الشكاوى | `mokawlon.com/complaints` · in the app: حسابي ← الشكاوى |
 | 2 | نموذج تقديم الشكوى | Same page. **No account required** — a signed-out visitor can file |
-| 3 | رقم قيد الشكوى | Issued on submit: `MK-2026-000123`, sequential, never reused |
+| 3 | رقم قيد الشكوى | Issued on submit: `MK-2026-000123-K4QM`, sequential, never reused; the four trailing characters are random, because the number is half the credential that guards the case |
 | 4 | وتاريخها | Issued on submit, server-stamped in Riyadh time |
 | 5 | **الإجراءات التي تمت بشأنها** | A dated stage per action, from a fixed 14-value vocabulary |
 | 6 | **ومدة معالجتها** | A duration in Arabic, in business days, excluding time spent waiting on the complainant |

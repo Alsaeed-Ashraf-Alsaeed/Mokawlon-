@@ -6,7 +6,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentSession } from "@/lib/auth/server";
 import { isModerator } from "@/lib/auth/moderators";
-import { queueCounts, NotAModerator, type QueueCounts } from "@/lib/data/moderation";
+import { queueCounts, NotAModerator,
+  NeedsElevation, type QueueCounts } from "@/lib/data/moderation";
 import { NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { Container } from "@/components/layout/Container";
 
@@ -38,6 +39,7 @@ export default async function AdminHub() {
   try {
     counts = await queueCounts(phone);
   } catch (e) {
+    if (e instanceof NeedsElevation) return <NeedsElevationScreen />;
     if (e instanceof NotAModerator) notAllowed = true;
     else throw e;
   }

@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/cupertino.dart'
     show CupertinoPageTransitionsBuilder;
@@ -14,6 +15,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/data/properties/maps_config.dart';
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/ui/pages/update_required_page.dart';
@@ -90,6 +92,10 @@ void main() async {
   } catch (e) {
     debugPrint('App Check not activated: $e');
   }
+
+  // Start following the moderator elevation claim. Cheap — one listener, and a
+  // token read only when the token itself changes. See `ModeratorSession`.
+  ModeratorSession.instance.watch(FirebaseAuth.instance);
 
   // The Maps SDK reads its token from a process-wide slot rather than from a
   // widget, so it has to be set before the first [MapWidget] is built — not

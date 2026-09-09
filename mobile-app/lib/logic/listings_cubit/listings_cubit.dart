@@ -76,7 +76,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// crash rather than an empty «عروضي».
   String phone = '';
 
-  bool get isAdmin => Moderators.contains(phone.isEmpty ? null : phone);
+  bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
 
   /// The strip page exactly as the server returned it, unfiltered — so an
   /// expiry or a pause re-derives the visible list without another read.

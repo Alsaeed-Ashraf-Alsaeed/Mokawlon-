@@ -331,7 +331,7 @@ class _GoodsPageState extends State<GoodsPage> {
                               ),
                               if (!isGuestUser)
                                 if (_sorted[idx].phone == usersCubit.phone ||
-                                    Moderators.contains(userPhone))
+                                    Moderators.canModerate(userPhone))
                                   Positioned(
                                     top: 5.h,
                                     left: 15.w,

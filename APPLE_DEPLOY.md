@@ -93,8 +93,9 @@ Everything App Store Connect asks for that is already decided:
 | **Privacy Policy URL** | `https://mokawlon-2c4da.web.app/privacy` |
 | **Contact email** | `alsaidbedir@gmail.com` |
 | Support phones | `+966559020008`, `+966539783865` |
-| Demo contractor | `+201555767011`, code `410927` |
-| Demo customer | `+201555767012`, code `410927` |
+| Demo contractor | `+201555767011`, code `<<DEMO CODE>>` |
+| Demo customer | `+201555767012`, code `<<DEMO CODE>>` |
+| | ↑ the live value is in `functions/.env` (`DEMO_ACCOUNTS`), which is gitignored. **Never write it into a tracked file** — it is a working password to two real accounts. |
 
 ---
 
@@ -206,8 +207,8 @@ sink submissions:
 * **EU trader status** — App Store Connect → Business → Trader Status. Without
   it the app is removed from EU storefronts.
 * **URLs** — the two at the top of this file.
-* **App Review Information** — demo number `+201555767011` with password
-  `410927`, and paste section 1 of
+* **App Review Information** — demo number `+201555767011` with the password
+  from `functions/.env` (`DEMO_ACCOUNTS`), and paste section 1 of
   [`APP_STORE_REVIEW_NOTES.md`](APP_STORE_REVIEW_NOTES.md) **verbatim**; the
   second demo account, the customer one, exists only in those notes because the
   form has room for one. Re-read the sign-in steps against the running app

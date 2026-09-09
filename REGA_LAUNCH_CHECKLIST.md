@@ -38,7 +38,7 @@ Built and tested. Full detail in [REGA_COMPLIANCE.md](REGA_COMPLIANCE.md).
 
 - [x] **A-1** صفحة لاستقبال الشكاوى — `/complaints`, and حسابي ← الشكاوى in the app
 - [x] **A-2** نموذج تقديم الشكوى — no account required
-- [x] **A-3** رقم قيد الشكوى — `MK-2026-000123`, sequential, allocated in the same transaction that writes the row
+- [x] **A-3** رقم قيد الشكوى — `MK-2026-000123-K4QM`, sequential, allocated in the same transaction that writes the row; four random trailing characters so the number cannot be walked
 - [x] **A-4** تاريخ القيد — server-stamped, sent to the complainant's phone
 - [x] **A-5** الإجراءات التي تمت بشأنها — a dated stage per action, from a fixed 14-value vocabulary
 - [x] **A-6** مدة معالجتها — computed in business days, excluding time spent waiting on the complainant
