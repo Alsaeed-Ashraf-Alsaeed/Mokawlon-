@@ -299,7 +299,39 @@ describe('the reasons a loader declares are the reasons a loader produces', () =
     return args;
   }
 
-  function producedBy(src, file) {
+  /**
+   * Comments removed before scanning.
+   *
+   * The scan matches `q.add(` anywhere in the file, so an example inside a doc
+   * comment reads as a real call. It fails loudly rather than silently, which
+   * is the acceptable direction — but it means a loader's comments can never
+   * illustrate the call they document, and in this codebase the comments are
+   * the documentation. (`mokawlon-40`, who called it latent and not worth a
+   * commit; it is three lines and it buys back the ability to explain the
+   * thing being tested.)
+   *
+   * Strings are preserved, because a reason literal lives in one.
+   */
+  function stripComments(src) {
+    let out = '', i = 0, quote = null;
+    while (i < src.length) {
+      const c = src[i], next = src[i + 1];
+      if (quote) {
+        out += c;
+        if (c === '\\') { out += src[i + 1] ?? ''; i += 2; continue; }
+        if (c === quote) quote = null;
+        i++; continue;
+      }
+      if (c === "'" || c === '"' || c === '`') { quote = c; out += c; i++; continue; }
+      if (c === '/' && next === '/') { while (i < src.length && src[i] !== '\n') i++; continue; }
+      if (c === '/' && next === '*') { i += 2; while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) i++; i += 2; continue; }
+      out += c; i++;
+    }
+    return out;
+  }
+
+  function producedBy(rawSrc, file) {
+    const src = stripComments(rawSrc);
     const found = new Set();
     const call = /q\.(add|addPart)\s*\(/g;
     let m;

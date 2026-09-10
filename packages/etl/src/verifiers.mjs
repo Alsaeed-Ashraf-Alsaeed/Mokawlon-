@@ -492,6 +492,44 @@ export const countersRecompute = {
   },
 };
 
+/**
+ * L — an engagement has exactly two parties, and they are not the same person.
+ *
+ * The migration plan's verifier L. `engagement_parties` is what a review's
+ * composite foreign key points at, so an engagement with one party, three, or
+ * two of the same role is not a shape the review gate can stand on. The
+ * schema forbids most of it with keys and a CHECK; this asserts the ETL did
+ * not find a way to satisfy every constraint individually and still produce a
+ * pair that means nothing.
+ *
+ * It passes vacuously today because there are no engagements, and that is
+ * recorded rather than hidden: `engagements=0` is the number the plan
+ * predicted and the reason the review gate has never been exercised.
+ */
+export const engagementsWellFormed = {
+  id: 'L', name: 'every engagement has two parties with distinct roles',
+  async run({ sql }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const bad = [];
+    const { rows: counts } = await sql.query(
+      `SELECT e.id, count(p.*)::int AS parties, count(DISTINCT p.role)::int AS roles
+         FROM engagements e LEFT JOIN engagement_parties p ON p.engagement_id = e.id
+        GROUP BY e.id HAVING count(p.*) <> 2 OR count(DISTINCT p.role) <> 2`);
+    for (const r of counts.slice(0, 5))
+      bad.push(`engagement ${r.id.slice(0, 8)}: ${r.parties} parties, ${r.roles} distinct roles`);
+
+    const { rows: self } = await sql.query(
+      `SELECT id FROM engagements WHERE customer_id = contractor_id LIMIT 5`);
+    for (const r of self) bad.push(`engagement ${r.id.slice(0, 8)}: hired themselves`);
+
+    const { rows: [n] } = await sql.query(
+      `SELECT (SELECT count(*)::int FROM engagements) AS engagements,
+              (SELECT count(*)::int FROM reviews) AS reviews,
+              (SELECT count(*)::int FROM project_plans) AS plans`);
+    return { ok: bad.length === 0, counts: n, detail: bad };
+  },
+};
+
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
-export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute];
+export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

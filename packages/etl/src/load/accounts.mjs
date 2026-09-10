@@ -69,6 +69,9 @@ export async function run({ sql, dir, runId, log }) {
     for (const r of rows) if (r.id !== null) cityOf.set(r.raw, { city: r.id, region: r.region_id });
   }
 
+  // Parking a row looks like this, and the drift test reads the source rather
+  // than the comments, so an example here is an example:
+  //     await q.add(source, d.path, 'phone_duplicate', 'why', json)
   let loaded = 0;
   // Seeded from the database, not empty.
   //
