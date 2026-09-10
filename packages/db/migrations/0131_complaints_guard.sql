@@ -1,0 +1,105 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- The lock on the register.
+--
+-- Its own file because it is the part that has to be reviewable on its own:
+-- everything in `0130` is what a complaint *is*, and everything here is what
+-- nobody — not a client, not a moderator, not a handler, not the owner of this
+-- database outside an ETL run — may do to one afterwards.
+--
+-- `functions/complaints.js:70`: "An audit trail the audited party can edit is
+-- decoration, and this is the record we would be asked to produce."
+--
+-- Three properties, one trigger each:
+--
+--   1. **The intake record is immutable.** What the complainant filed is what
+--      the register says they filed. `source_digest` can prove it; this is what
+--      makes the proof worth taking.
+--   2. **The timeline and the evidence are append-only.** A stage is a record
+--      of something that happened. Correcting one means adding one.
+--   3. **Nothing is ever deleted.** "A complainant may *withdraw* one, which is
+--      itself a recorded stage." `firestore.rules`: "A register whose rows can
+--      be deleted is not a register."
+
+-- Up Migration
+
+-- The intake columns: everything the complainant supplied, plus the two the
+-- server stamped at registration, plus the number itself. A definer function
+-- moving the case through its lifecycle touches none of them.
+CREATE FUNCTION complaints_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE frozen text[] := ARRAY[
+  'id', 'reg_year', 'reg_seq', 'case_token', 'complainant_name',
+  'complainant_phone', 'complainant_email', 'complainant_national_id_enc',
+  'against_id', 'against_phone', 'category', 'subject', 'details', 'reference',
+  'source', 'registered_at', 'intake_ip', 'source_digest'];
+  col text; new_j jsonb; old_j jsonb;
+BEGIN
+  IF app_is_etl() THEN RETURN coalesce(NEW, OLD); END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'a register whose rows can be deleted is not a register'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Serialised once each, not once per column: this runs on every write to the
+  -- register.
+  new_j := to_jsonb(NEW); old_j := to_jsonb(OLD);
+  FOREACH col IN ARRAY frozen LOOP
+    IF new_j -> col IS DISTINCT FROM old_j -> col THEN
+      RAISE EXCEPTION 'the intake record is what was filed: % may not change', col
+        USING ERRCODE = '42501';
+    END IF;
+  END LOOP;
+
+  -- A closed case reopens one way only. `complaint_appeal` is that way, and it
+  -- is the complainant's: a moderator who could reopen a case they closed could
+  -- close it again with a different answer and leave the register showing only
+  -- the second one.
+  IF OLD.closed_at IS NOT NULL AND NEW.closed_at IS NULL
+     AND NEW.status <> 'appealed' THEN
+    RAISE EXCEPTION 'a closed case reopens as a تظلم or not at all'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER complaints_immutable_intake
+  BEFORE UPDATE OR DELETE ON complaints
+  FOR EACH ROW EXECUTE FUNCTION complaints_guard();
+
+-- "Every later entry is appended by `onComplaintDecided` or by the complainant's
+-- own actions; nothing ever rewrites one."
+CREATE TRIGGER complaint_timeline_append_only
+  BEFORE UPDATE OR DELETE ON complaint_timeline
+  FOR EACH ROW EXECUTE FUNCTION deny_change();
+
+-- Evidence is what a decision was taken on. A file that can be swapped after
+-- the decision is not evidence of anything.
+CREATE TRIGGER complaint_evidence_append_only
+  BEFORE UPDATE OR DELETE ON complaint_evidence
+  FOR EACH ROW EXECUTE FUNCTION deny_change();
+
+-- The counter is the numbering itself. Moving it backwards re-issues a number
+-- that has already been given to somebody.
+CREATE FUNCTION complaint_counter_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_is_etl() THEN RETURN coalesce(NEW, OLD); END IF;
+  IF TG_OP = 'DELETE' OR NEW.seq < OLD.seq OR NEW.reg_year <> OLD.reg_year THEN
+    RAISE EXCEPTION 'the register numbers only ever go forward' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER complaint_counters_forward_only
+  BEFORE UPDATE OR DELETE ON complaint_counters
+  FOR EACH ROW EXECUTE FUNCTION complaint_counter_guard();
+
+-- The grants say the same thing to the application role, which cannot reach any
+-- of this in the first place. Both, because a trigger is a rule and a grant is a
+-- wall, and the register is worth having both.
+REVOKE DELETE, TRUNCATE ON complaints, complaint_timeline, complaint_evidence,
+                           complaint_counters FROM mokawlon_app;

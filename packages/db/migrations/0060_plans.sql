@@ -128,6 +128,30 @@ CREATE TABLE plan_stages (
 CREATE INDEX plan_stages_due  ON plan_stages (due_at)
   WHERE status <> 'paid' AND due_at IS NOT NULL;
 
+-- ## No raw DML on the money table
+--
+-- The matrix trigger below is `BEFORE UPDATE OF status`, which guards the route
+-- a client takes and only that route. Three others reach the same place without
+-- ever touching `status` on an existing row:
+--
+--   INSERT a stage that is already `paid`      — the trigger never fires
+--   DELETE the last unpaid stage               — `n_open` hits zero, and the
+--                                                completion cascade hands out a
+--                                                jobs-done credit for work
+--                                                nobody did
+--   UPDATE plan_id                             — a milestone, and its money,
+--                                                moves to a stranger's plan
+--
+-- All three were reachable by `mokawlon_app` with no request context at all,
+-- because the table inherited the default `GRANT INSERT, UPDATE, DELETE` and a
+-- column-level guard cannot narrow it. A grant is the only thing that closes a
+-- route the trigger does not sit on, so the grant is what closes them: every
+-- write to this table goes through `plan_save_structure()` or
+-- `plan_stage_move()`, both `SECURITY DEFINER`, both of which re-derive the
+-- caller inside the database. Same treatment as `stage_transitions` and
+-- `plan_stage_events`, and for the same reason.
+REVOKE INSERT, UPDATE, DELETE ON plan_stages FROM mokawlon_app;
+
 -- [doc] photos, capped at six (`functions/index.js:3818` — `.slice(0, 6)`).
 -- "Capped and type-filtered in the model because the rules cannot look inside a
 -- stage at all — they can only bound the `stages` list itself."
@@ -141,6 +165,9 @@ CREATE TABLE plan_stage_photos (
 );
 CREATE INDEX plan_stage_photos_adder ON plan_stage_photos (added_by)
   WHERE added_by IS NOT NULL;
+-- Evidence for a payment milestone is a record too: the photos go in through
+-- `plan_stage_move`, and nothing re-points one at another milestone afterwards.
+SELECT app_lock_cols('plan_stage_photos', ARRAY['stage_id', 'ordinal', 'added_at', 'added_by']);
 
 -- ---------------------------------------------------------------------------
 -- plan_stage_events — [new], the whole table
@@ -196,7 +223,7 @@ CREATE FUNCTION trg_plan_stage_move() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE role_ party_role; actor uuid := app_account_id();
 BEGIN
-  IF app_role() = 'etl' THEN NEW.updated_at := now(); RETURN NEW; END IF;
+  IF app_is_etl() THEN NEW.updated_at := now(); RETURN NEW; END IF;
 
   role_ := plan_role_of(NEW.plan_id, actor);
   IF role_ IS NULL THEN
@@ -222,9 +249,13 @@ CREATE TRIGGER plan_stage_move BEFORE UPDATE OF status ON plan_stages
 
 -- The plan's totals, and the moment every milestone is paid. Derived, so a
 -- card never sums the stages and the two numbers cannot drift.
-CREATE FUNCTION trg_plan_totals() RETURNS trigger
+-- Recomputing one plan's money. Named rather than inlined in the trigger
+-- because a milestone that changes `plan_id` leaves TWO plans wrong, and a
+-- trigger that recomputes `coalesce(NEW.plan_id, OLD.plan_id)` fixes only one
+-- of them — the destination — while the source keeps the money that left it.
+CREATE FUNCTION plan_recount(plan_ uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE plan_ uuid := coalesce(NEW.plan_id, OLD.plan_id); total numeric; paid numeric; n_open int;
+DECLARE total numeric; paid numeric; n_open int;
 BEGIN
   SELECT coalesce(sum(amount), 0),
          coalesce(sum(amount) FILTER (WHERE status = 'paid'), 0),
@@ -251,9 +282,18 @@ BEGIN
        AND EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = p.contractor_id)
     ON CONFLICT (account_id, legacy_job_id) DO NOTHING;
   END IF;
+END $$;
+
+CREATE FUNCTION trg_plan_totals() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM plan_recount(coalesce(NEW.plan_id, OLD.plan_id));
+  IF TG_OP = 'UPDATE' AND NEW.plan_id IS DISTINCT FROM OLD.plan_id THEN
+    PERFORM plan_recount(OLD.plan_id);
+  END IF;
   RETURN NULL;
 END $$;
-CREATE TRIGGER plan_totals AFTER INSERT OR DELETE OR UPDATE OF amount, status ON plan_stages
+CREATE TRIGGER plan_totals AFTER INSERT OR DELETE OR UPDATE OF amount, status, plan_id ON plan_stages
   FOR EACH ROW EXECUTE FUNCTION trg_plan_totals();
 
 -- ---------------------------------------------------------------------------
@@ -269,7 +309,7 @@ CREATE FUNCTION plan_save_structure(p_plan uuid, p_stages jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE n int;
 BEGIN
-  IF app_role() <> 'etl' AND plan_role_of(p_plan) IS DISTINCT FROM 'customer' THEN
+  IF NOT app_is_etl() AND plan_role_of(p_plan) IS DISTINCT FROM 'customer' THEN
     RAISE EXCEPTION 'drafting the schedule belongs to the customer' USING ERRCODE = '42501';
   END IF;
   n := jsonb_array_length(p_stages);
@@ -308,9 +348,19 @@ END $$;
 -- The matrix is checked by the trigger above, so this cannot bypass it.
 CREATE FUNCTION plan_stage_move(p_stage uuid, p_next stage_status,
                                 p_note text DEFAULT NULL, p_photos text[] DEFAULT NULL)
-RETURNS stage_status LANGUAGE plpgsql AS $$
+RETURNS stage_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE n int;
 BEGIN
+  -- The matrix trigger is `WHEN (old.status IS DISTINCT FROM new.status)`, so a
+  -- move to the status a milestone already holds does not fire it — and the
+  -- note and the photos would then be written by anyone at all. The party check
+  -- belongs here as well as there.
+  IF NOT app_is_etl() AND (SELECT plan_role_of(s.plan_id) FROM plan_stages s
+                               WHERE s.id = p_stage) IS NULL THEN
+    RAISE EXCEPTION 'only the two parties to this project may move a milestone'
+      USING ERRCODE = '42501';
+  END IF;
+
   UPDATE plan_stages
      SET status = p_next,
          note = coalesce(left(regexp_replace(btrim(p_note), '\s+', ' ', 'g'), 280), note)

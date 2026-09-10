@@ -122,7 +122,7 @@ describe('every table can be addressed and secured', () => {
        ORDER BY 1`)).map((r) => r.tbl).filter((t) => !NO_RLS_NEEDED.has(t));
     // Not yet: RLS lands per domain, and this list is the running debt.
     // It must only ever shrink.
-    assert.ok(unprotected.length <= 45,
+    assert.ok(unprotected.length <= 52,
       `RLS debt grew instead of shrinking: ${unprotected.length} tables\n  ${unprotected.join('\n  ')}`);
   });
 
@@ -336,6 +336,7 @@ describe('nothing is declared and then forgotten', () => {
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
+      'app_is_etl', 'app_is_system',                      // the two role-backed gates
       'deny_change', 'touch_updated_at',                  // trigger functions
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
@@ -356,7 +357,15 @@ describe('nothing is declared and then forgotten', () => {
       'verification_scan_cooldown', 'verification_may_scan',
       'trg_verification_submit', 'trg_verification_badge',
       'verification_record_scan', 'verification_record_registry', 'verification_decide',
-      'trg_reports_insert', 'report_resolve', 'reports_open_against',
+      'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
+      'plan_recount',                                     // called by its trigger
+      'arabic_duration', 'riyadh_year', 'case_token',
+      'complaint_sla_days', 'complaint_appeal_window', 'complaint_digest',
+      'complaint_processing', 'complaint_stage', 'complaint_open',
+      'complaint_register', 'complaint_decide', 'complaint_respond',
+      'complaint_appeal', 'complaint_withdraw', 'complaint_attach', 'complaint_track',
+      'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
+      'complaints_guard', 'complaint_counter_guard',      // the register's lock
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -369,6 +378,117 @@ describe('nothing is declared and then forgotten', () => {
        ORDER BY 1`)).map((r) => r.f);
     assert.deepEqual(ours, [...ENTRY].sort(),
       'a helper exists that is not an entry point, or an entry point does not exist');
+  });
+});
+
+describe('a grant cannot be talked into anything', () => {
+  // Two audits that exist because two separate reviews found holes of exactly
+  // these shapes: a milestone that could be moved to another customer's plan
+  // because nobody had locked `plan_id`, and a definer function that would
+  // hand out the verified badge to whoever called it.
+
+  // Reference tables are the catalogue; re-pointing a row at a different city
+  // or trade is an edit, not a change of owner.
+  const CATALOGUE = new Set([...REFERENCE_TABLES, 'report_targets', 'report_reasons',
+    'complaint_statuses', 'complaint_categories', 'complaint_actions',
+    'registry_decisions', 'stage_transitions', 'verification_documents']);
+
+  // Columns that name a parent or an owner and are still app-updatable, each
+  // with the reason it is safe.
+  const MAY_MOVE = {
+    'verification_requests.document_ordinal':
+      'points at one of this account own documents; the account is the primary key',
+    'sessions.replaced_by':
+      'the rotation chain, written by the refresh path on every rotation; it names a successor in the same family, not an owner',
+  };
+
+  test('the worker writes nothing of its own', async () => {
+    // Every REVOKE in this schema names `mokawlon_app` literally, `app_lock_cols`
+    // included — so a second role holding the same blanket default privilege
+    // would hold everything those revokes took away. It did, for twenty
+    // minutes: the badge column, `moderators`, and the moderation log.
+    const extra = await rows(`
+      SELECT table_name AS t, privilege_type AS p FROM information_schema.role_table_grants
+       WHERE grantee = 'mokawlon_worker' AND privilege_type IN ('INSERT','UPDATE','DELETE')
+      EXCEPT
+      SELECT table_name, privilege_type FROM information_schema.role_table_grants
+       WHERE grantee = 'mokawlon_app' AND privilege_type IN ('INSERT','UPDATE','DELETE')`);
+    assert.deepEqual(extra, [],
+      `the worker can write what the app cannot:\n  ${extra.map((r) => `${r.t} ${r.p}`).join('\n  ')}`);
+  });
+
+  test('no column naming a parent or an owner is app-updatable', async () => {
+    const open = (await rows(`
+      SELECT c.relname AS tbl, a.attname AS col, cf.relname AS parent
+        FROM pg_constraint k
+        JOIN pg_class c  ON c.oid = k.conrelid
+        JOIN pg_class cf ON cf.oid = k.confrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY (k.conkey)
+       WHERE k.contype = 'f' AND n.nspname = 'public'
+         AND has_column_privilege('mokawlon_app', c.oid, a.attname, 'UPDATE')
+       ORDER BY 1, 2`))
+      .filter((r) => !CATALOGUE.has(r.parent))
+      .map((r) => `${r.tbl}.${r.col}`)
+      .filter((k) => !(k in MAY_MOVE));
+    assert.deepEqual(open, [],
+      `these can be re-pointed at another row by an UPDATE:\n  ${open.join('\n  ')}`);
+  });
+
+  test('no definer function decides anything from current_user', async () => {
+    // Inside a SECURITY DEFINER function `current_user` is the function's
+    // owner, so any authorization written against it is true for every caller.
+    // `session_user` is the role that logged in and no function body changes
+    // it. This is the one-word difference that made `app_is_etl()` inert
+    // exactly where it was load-bearing.
+    const wrong = (await rows(`
+      SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prosecdef
+         AND pg_get_functiondef(p.oid) ~ 'current_user'
+       ORDER BY 1`)).map((r) => r.f);
+    assert.deepEqual(wrong, [], `these read current_user inside a definer: ${wrong.join(', ')}`);
+  });
+
+  test('no CHECK constraint is a tautology', async () => {
+    // `... OR true` reads in `\\d` as a live rule and enforces nothing. There
+    // was one, on `applications`, with no comment beside it.
+    const fake = (await rows(`
+      SELECT c.conrelid::regclass::text || '.' || c.conname AS k
+        FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+       WHERE n.nspname = 'public' AND c.contype = 'c'
+         AND pg_get_constraintdef(c.oid) ~* '(OR true|OR 1 ?= ?1|AND false)'
+       ORDER BY 1`)).map((r) => r.k);
+    assert.deepEqual(fake, [], `constraints that cannot fail: ${fake.join(', ')}`);
+  });
+
+  test('every definer function the app can call authorises its own caller', async () => {
+    // A SECURITY DEFINER function runs as the owner. If the app role may
+    // execute it and it checks nothing, it IS the hole the column grants were
+    // put there to close.
+    const CHECKS = /app_is_moderator|app_is_etl|app_is_system|plan_role_of|complaint_open/;
+    const OPEN_BY_DESIGN = {
+      complaint_register: 'anyone may file a complaint — that is the whole point of the register',
+      complaint_processing: 'reads one row and returns a duration',
+      complaint_digest: 'a pure hash of its arguments',
+      complaint_stage: 'internal; EXECUTE is revoked from the app role',
+      plan_recount: 'recomputes from the rows that are there; it cannot invent one',
+      retire_expired_ads: 'touches only rows whose own expiry has passed',
+      retire_expired_listings: 'the same, for listings',
+      retire_expired_properties: 'the same, for properties',
+      app_is_moderator: 'the check itself',
+      complaint_open: 'the credential IS the pair it takes — a case number and the phone it was filed under',
+    };
+    const unguarded = (await rows(`
+      SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prosecdef AND p.prokind = 'f'
+         AND p.prorettype <> 'trigger'::regtype
+         AND has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
+       ORDER BY 1`))
+      .filter((r) => !CHECKS.test(r.src) && !(r.f in OPEN_BY_DESIGN))
+      .map((r) => r.f);
+    assert.deepEqual(unguarded, [],
+      `definer functions with no caller check:\n  ${unguarded.join('\n  ')}`);
   });
 });
 

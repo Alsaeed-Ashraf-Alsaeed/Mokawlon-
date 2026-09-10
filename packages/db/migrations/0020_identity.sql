@@ -211,6 +211,7 @@ SELECT app_lock_cols('accounts', ARRAY[
   'id', 'phone', 'phone_verified_at', 'previous_phone', 'phone_changed_at',
   'slug', 'signed_up_as',
   'verification_status', 'verified_at', 'verification_note', 'nafath_verified_at',
+  'email_verified_at',
   'legacy_serial', 'legacy_stars', 'legacy_date_text',
   'suspended_at', 'suspended_until', 'suspended_by', 'suspension_reason',
   'is_canary', 'created_at', 'deleted_at', 'deletion_reason']);
@@ -444,3 +445,30 @@ REVOKE ALL ON nafath_transactions FROM mokawlon_ro;
 -- contact or identify the person behind it.
 SELECT app_hide_cols('accounts', 'mokawlon_ro'::regrole, ARRAY[
   'phone', 'previous_phone', 'email', 'suspension_reason', 'deletion_reason']);
+-- ## The rows that say who somebody is
+--
+-- A grant that lets the application role rewrite a parent key is a grant that
+-- lets a bug move a record onto a different person. Rotation never changes a
+-- session's account; a Nafath identity never moves between accounts; and an
+-- elevation belongs to the moderator it was issued to — clearing its own
+-- `revoked_at` is precisely what a moderator who has just lost it would want.
+SELECT app_lock_cols('account_identity', ARRAY[
+  'account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at']);
+-- `expires_at` is locked because 0020 says the ninety days are "absolute, never
+-- slid" — and sliding it is exactly what a refresh handler does by accident.
+-- `revoked_at` stays writable: that is sign-out.
+SELECT app_lock_cols('sessions', ARRAY[
+  'id', 'account_id', 'family_id', 'refresh_hash', 'created_at', 'platform',
+  'app_build', 'expires_at']);
+-- Locking the columns is not enough here, because the attack is an INSERT: a
+-- taken-over session belonging to a moderator could write its own elevation row
+-- and buy the twelve hours that `elevateModerator` sells for a TOTP code. The
+-- table is owner-only, and elevation becomes a definer function that checks the
+-- code — the same shape as every other privileged transition here.
+REVOKE INSERT, UPDATE, DELETE ON moderator_elevations FROM mokawlon_app;
+-- And analytics has no business knowing which moderator was elevated, from
+-- which address, when.
+REVOKE ALL ON moderator_elevations FROM mokawlon_ro;
+SELECT app_lock_cols('nafath_transactions', ARRAY[
+  'id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip']);
+SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request_ip']);

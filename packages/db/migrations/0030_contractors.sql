@@ -315,3 +315,11 @@ CREATE VIEW contractor_directory WITH (security_invoker = true) AS
     FROM accounts a
     JOIN contractor_profiles p ON p.account_id = a.id
    WHERE a.deleted_at IS NULL AND a.suspended_at IS NULL AND NOT a.is_canary;
+-- Reputation is attached to an account and nothing may re-point it at another
+-- one: a portfolio photo, a trade, a service area and a finished job are each a
+-- claim about a person.
+SELECT app_lock_cols('contractor_trades', ARRAY['account_id']);
+SELECT app_lock_cols('contractor_service_areas', ARRAY['account_id']);
+SELECT app_lock_cols('contractor_portfolio', ARRAY['id', 'account_id', 'created_at']);
+SELECT app_lock_cols('contractor_jobs_done', ARRAY[
+  'id', 'account_id', 'legacy_job_id', 'engagement_id', 'recorded_by']);

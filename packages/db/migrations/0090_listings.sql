@@ -36,7 +36,7 @@
 -- IMMUTABLE because `0100_sponsored_ads` carries it in a generated column.
 CREATE FUNCTION parse_loose_price(raw text) RETURNS numeric
 LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
-DECLARE folded text; num text;
+DECLARE folded text; num text; val numeric;
 BEGIN
   IF raw IS NULL OR btrim(raw) = '' THEN RETURN NULL; END IF;
   folded := translate(ar_digits(raw), U&'\066B\066C' || '''', '.,,');
@@ -50,11 +50,19 @@ BEGIN
       num := replace(num, ',', '.');         -- a decimal comma
     END IF;
   END IF;
-  -- More than one dot left means it was never a number.
+  -- «5.000.000» is European-style thousands; «1.2.3» is not a number at all.
+  -- Both halves of that sentence matter: truncating at the first dot turned a
+  -- five-million-riyal advert into five, stored it as five in a generated
+  -- column, and sorted it to the top of «الأقل سعرًا».
   IF (length(num) - length(replace(num, '.', ''))) > 1 THEN
-    num := split_part(num, '.', 1);
+    IF num !~ '^\d{1,3}(\.\d{3})+$' THEN RETURN NULL; END IF;
+    num := replace(num, '.', '');
   END IF;
-  RETURN least(num::numeric, 100000000000);
+  val := least(num::numeric, 100000000000);
+  -- `parsed <= 0 → null`. A zero price is UNPRICED, not free: unpriced "sorts
+  -- last rather than as free", and zero sorts first.
+  IF val <= 0 THEN RETURN NULL; END IF;
+  RETURN val;
 EXCEPTION WHEN others THEN RETURN NULL;
 END $$;
 
@@ -223,6 +231,7 @@ SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
   'views', 'expires_at', 'deleted_at']);
+SELECT app_lock_cols('listing_images', ARRAY['listing_id']);
 
 -- Same shape as a property advertisement, and the same three exclusions from
 -- the "this was edited" comparison — including the moderation fields, without
@@ -230,7 +239,7 @@ SELECT app_lock_cols('listings', ARRAY[
 CREATE FUNCTION trg_listings_publish() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'pending' THEN
       RAISE EXCEPTION 'a listing is published for review, not approved' USING ERRCODE = '23514';

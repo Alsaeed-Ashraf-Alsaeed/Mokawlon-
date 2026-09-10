@@ -1,0 +1,337 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The suite that connects as `mokawlon_app`.
+//
+// Every other test file connects as the owner, because the owner is what
+// applies migrations and what the ETL will be. That is also why a whole class
+// of defect was invisible to all of them: a grant only refuses the role it was
+// taken away from, and the owner is not that role. Three separate reviews
+// found holes here that 510 passing tests could not see —
+//
+//   * a milestone could be INSERTed already `paid`, or DELETEd to drive the
+//     plan to complete, or moved to a stranger's plan by an UPDATE of
+//     `plan_id`, because `plan_stages` accepted raw DML;
+//   * `verification_record_registry()` would hand the verified badge to
+//     whoever called it, and `verification_record_scan()` would reject a
+//     competitor's pending request;
+//   * `app.role` is a parameter any role may set, so every guard that opened
+//     with `app_role() = 'etl'` had its door held open by the caller.
+//
+// — so this file exists to drive those paths as the role the application
+// actually runs as, and to fail if any of them opens again.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+
+const OWNER = process.env.DATABASE_URL
+  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+const APP = OWNER.replace('mokawlon_owner', 'mokawlon_app');
+
+let owner, app, fixture;
+before(async () => {
+  owner = new pg.Client({ connectionString: OWNER });
+  app = new pg.Client({ connectionString: APP });
+  await owner.connect();
+  await app.connect();
+  await owner.query('TRUNCATE accounts CASCADE');
+
+  // One engagement with a two-milestone plan, built by the owner the way the
+  // ETL will: a customer, a contractor, an approved application.
+  const acc = async (p, n) => (await owner.query(
+    `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;
+  const customer = await acc('+966558800001', 'عميل');
+  const contractor = await acc('+966558800002', 'مقاول');
+  const stranger = await acc('+966558800003', 'غريب');
+  await owner.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor]);
+  const city = (await owner.query("SELECT id, region_id FROM cities WHERE name_ar='الرياض'")).rows[0];
+
+  const request = async (who) => (await owner.query(
+    `INSERT INTO requests (customer_id, slug, details, city_id, region_id, status, published_at)
+     VALUES ($1, 'req-' || gen_random_uuid(), 'تشطيب شقة كاملة بحي الملقا', $2, $3,
+             'inProgress', now())
+     RETURNING id`, [who, city.id, city.region_id])).rows[0].id;
+  const mine = await request(customer);
+  const theirs = await request(stranger);
+
+  await owner.query('BEGIN');
+  await owner.query("SELECT set_config('app.role','etl',true)");
+  for (const [req, who] of [[mine, customer], [theirs, stranger]]) {
+    // Filed, then approved — the approval trigger is what builds the
+    // engagement, so an application inserted already approved has none.
+    const app_id = (await owner.query(
+      `INSERT INTO applications (request_id, contractor_id, price)
+       VALUES ($1,$2,100000) RETURNING id`, [req, contractor])).rows[0].id;
+    await owner.query(
+      `UPDATE applications SET status='approved', decided_at=now() WHERE id=$1`, [app_id]);
+    const eng = (await owner.query(
+      `SELECT id FROM engagements WHERE application_id = $1`, [app_id])).rows[0].id;
+    await owner.query(
+      `INSERT INTO project_plans (request_id, contractor_id, engagement_id) VALUES ($1,$2,$3)`,
+      [req, contractor, eng]);
+    await owner.query(
+      `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount)
+       VALUES ($1, 1, 's1', 'الدفعة الأولى', 100000)`, [req]);
+    void who;
+  }
+  await owner.query('COMMIT');
+  fixture = { customer, contractor, stranger, mine, theirs };
+});
+after(async () => { await app?.end(); await owner?.end(); });
+
+/** Runs `body` as the app role with a request context, and always rolls back.
+ *
+ *  `q` takes a savepoint per statement: a refusal aborts the transaction, and
+ *  without one every later statement fails with `25P02` instead of on its own
+ *  merits — which reads as "refused" and would let a real hole pass. */
+async function asApp(accountId, role, body) {
+  await app.query('BEGIN');
+  await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role',$2,true)",
+                  [accountId, role]);
+  const q = async (sql, params) => {
+    await app.query('SAVEPOINT s');
+    try {
+      const out = await app.query(sql, params);
+      await app.query('RELEASE SAVEPOINT s');
+      return out;
+    } catch (e) { await app.query('ROLLBACK TO SAVEPOINT s'); throw e; }
+  };
+  try { return await body(q); } finally { await app.query('ROLLBACK'); }
+}
+const refused = (codes) => (e) => codes.includes(e.code);
+const one = async (sql, p = []) => (await owner.query(sql, p)).rows[0]?.v;
+
+// ---------------------------------------------------------------------------
+
+describe('the role the application runs as is not the owner', () => {
+  test('it is a different role, and that is what these tests are for', async () => {
+    assert.equal(await (async () => (await app.query('SELECT current_user AS v')).rows[0].v)(),
+                 'mokawlon_app');
+  });
+
+  test('and it owns nothing', async () => {
+    assert.equal(await one(`SELECT count(*)::int AS v FROM pg_class c
+       JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public' AND c.relowner = 'mokawlon_app'::regrole`), 0);
+  });
+});
+
+describe('the payment schedule takes no raw DML at all', () => {
+  test('a milestone cannot be inserted already paid', async () => {
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, status)
+         VALUES ($1, 2, 's2', 'دفعة', 500000, 'paid')`, [fixture.mine]),
+        refused(['42501']));
+    });
+  });
+
+  test('nor inserted at all, which is what closes every variant of that', async () => {
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount)
+         VALUES ($1, 3, 's3', 'دفعة', 1)`, [fixture.mine]), refused(['42501']));
+    });
+  });
+
+  test('a milestone cannot be deleted to drive the plan to complete', async () => {
+    // Deleting the last unpaid stage takes `n_open` to zero, which completes the
+    // request, completes the engagement, and writes a jobs-done credit.
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        'DELETE FROM plan_stages WHERE plan_id = $1', [fixture.mine]), refused(['42501']));
+    });
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM contractor_jobs_done WHERE account_id=$1`,
+      [fixture.contractor]), 0);
+  });
+
+  test('and it cannot be moved to somebody else’s plan', async () => {
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        'UPDATE plan_stages SET plan_id = $1 WHERE plan_id = $2',
+        [fixture.theirs, fixture.mine]), refused(['42501']));
+    });
+    const totals = (await owner.query(
+      'SELECT request_id, total_amount FROM project_plans ORDER BY request_id')).rows;
+    assert.deepEqual(totals.map((t) => Number(t.total_amount)), [100000, 100000]);
+  });
+
+  test('the matrix still refuses a move by somebody who is not a party', async () => {
+    const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q(`SELECT plan_stage_move($1,'inProgress')`, [stage]),
+        refused(['42501']));
+    });
+  });
+
+  test('and a party moving it to the status it already holds is still a party check', async () => {
+    // The matrix trigger is `WHEN (old.status IS DISTINCT FROM new.status)`, so
+    // this route never fires it — the note and the photos would otherwise be
+    // written by anyone.
+    const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `SELECT plan_stage_move($1,'pending','مذكرة من غريب')`, [stage]), refused(['42501']));
+    });
+  });
+});
+
+describe('the worker is a login, not a second application role', () => {
+  let worker;
+  before(async () => {
+    worker = new pg.Client({
+      connectionString: OWNER.replace('mokawlon_owner', 'mokawlon_worker') });
+    await worker.connect();
+  });
+  after(() => worker?.end());
+
+  test('it writes nothing directly — every REVOKE in this schema names the app', async () => {
+    // A subtraction that names one role stops applying the moment a second role
+    // holds the same blanket default. The worker held 149 (table, privilege)
+    // pairs the app did not, and all three routes onto the payment schedule
+    // were open to it.
+    for (const sql of [
+      `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, status)
+       VALUES ('${'00000000-0000-7000-8000-000000000001'}', 9, 's9', 'دفعة', 1, 'paid')`,
+      `DELETE FROM plan_stages`,
+      `UPDATE plan_stages SET plan_id = plan_id`,
+      `UPDATE accounts SET verification_status = 'verified'`,
+      `INSERT INTO moderators (account_id) VALUES ('${'00000000-0000-7000-8000-000000000001'}')`,
+      `DELETE FROM reports`,
+    ]) {
+      await assert.rejects(() => worker.query(sql), refused(['42501']),
+        `the worker was allowed: ${sql.slice(0, 46)}`);
+    }
+  });
+
+  test('and its authority is what the definer functions will do for it', async () => {
+    const { rows } = await worker.query('SELECT app_is_system() AS v');
+    assert.equal(rows[0].v, true);
+  });
+});
+
+describe('declaring yourself the ETL is not being the ETL', () => {
+  test('the app role can set the parameter, and it buys nothing', async () => {
+    await asApp(fixture.customer, 'etl', async (q) => {
+      const { rows } = await q('SELECT app_role() AS role, app_is_etl() AS is_etl');
+      assert.equal(rows[0].role, 'etl', 'the parameter is settable — that is the point');
+      assert.equal(rows[0].is_etl, false, 'and it is not the credential');
+    });
+  });
+
+  test('so a forged legacy review is still refused', async () => {
+    await asApp(fixture.customer, 'etl', async (q) => {
+      await assert.rejects(() => q(
+        `INSERT INTO reviews (subject_id, rater_id, rate, body, legacy, reply, replied_at)
+         VALUES ($1,$2,5,'مدح مزيف',true,'شكراً',now())`,
+        [fixture.contractor, fixture.stranger]), refused(['42501']));
+    });
+    assert.equal(await one(
+      'SELECT rating_count AS v FROM contractor_profiles WHERE account_id=$1',
+      [fixture.contractor]), 0);
+  });
+
+  test('and an advertisement still cannot be published pre-approved', async () => {
+    await asApp(fixture.contractor, 'etl', async (q) => {
+      await assert.rejects(() => q(
+        `INSERT INTO sponsored_ads (publisher_id, slug, title, status)
+         VALUES ($1,'jump-the-queue','إعلان',' approved')`, [fixture.contractor]),
+        refused(['42501', '23514', '22P02']));
+    });
+  });
+});
+
+describe('the badge answers to the worker, not to a caller', () => {
+  let pending;
+  before(async () => {
+    await owner.query(
+      `INSERT INTO verification_documents (account_id, ordinal, object_path)
+       VALUES ($1, 1, 'verification/x/cr.jpg')`, [fixture.contractor]);
+    await owner.query(
+      `INSERT INTO verification_requests (account_id, contractor_name, document,
+                                          document_number, document_ordinal)
+       VALUES ($1,'مؤسسة','commercialRegistration','1010101010',1)`, [fixture.contractor]);
+    pending = fixture.contractor;
+  });
+
+  test('a contractor cannot confirm their own registration', async () => {
+    await asApp(pending, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `SELECT verification_record_registry($1,'confirmed','أي اسم')`, [pending]),
+        refused(['42501']));
+    });
+    assert.equal(await one(
+      `SELECT verification_status::text AS v FROM accounts WHERE id=$1`, [pending]), 'pending');
+  });
+
+  test('nor can anyone reject a competitor’s pending request', async () => {
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `SELECT verification_record_scan($1, true, false, 'ha')`, [pending]),
+        refused(['42501']));
+    });
+    assert.equal(await one(
+      `SELECT status::text AS v FROM verification_requests WHERE account_id=$1`,
+      [pending]), 'pending');
+  });
+
+  test('and saying app.role = system does not make you the worker either', async () => {
+    await asApp(pending, 'system', async (q) => {
+      const { rows } = await q('SELECT app_is_system() AS v');
+      assert.equal(rows[0].v, false);
+      await assert.rejects(() => q(
+        `SELECT verification_record_registry($1,'confirmed')`, [pending]), refused(['42501']));
+    });
+  });
+
+  test('the badge column itself is not writable, whatever the WHERE clause says', async () => {
+    await asApp(pending, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `UPDATE accounts SET verification_status='verified' WHERE id=$1`, [pending]),
+        refused(['42501']));
+    });
+  });
+});
+
+describe('the register takes nothing from the application role', () => {
+  test('not an insert, not an update, not a delete', async () => {
+    await asApp(fixture.customer, 'user', async (q) => {
+      for (const [sql, params] of [
+        [`INSERT INTO complaints (reg_year, reg_seq, complainant_name, complainant_phone,
+            category, subject, details, due_at, source_digest)
+          VALUES (2026, 9999, 'x', '+966550000000', 'ad', 'موضوع', 'تفاصيل كافية للاختبار',
+                  now(), sha256('x'))`, []],
+        ['UPDATE complaints SET status = $1', ['resolved']],
+        ['DELETE FROM complaints', []],
+        [`INSERT INTO complaint_timeline (complaint_id, ordinal, status, actor)
+          VALUES (gen_random_uuid(), 1, 'resolved', 'platform')`, []],
+      ]) {
+        await assert.rejects(() => q(sql, params), refused(['42501']),
+          `accepted: ${sql.slice(0, 40)}`);
+      }
+    });
+  });
+
+  test('but anyone may file one, because that is what the register is for', async () => {
+    const filed = await asApp(fixture.customer, 'anon', async (q) => (await q(
+      `SELECT case_number FROM complaint_register('سعد','0551110000','ad','إعلان مخالف',
+         'الإعلان يعرض بيانات غير صحيحة عن العقار المعروض للبيع.')`)).rows[0].case_number);
+    assert.match(filed, /^MK-\d{4}-\d{6}-[A-Z0-9]{4}$/);
+  });
+
+  test('and a report, once filed, cannot be edited or deleted by the app role', async () => {
+    const id = await one(
+      `INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)
+       VALUES ($1,$2,'profile','spam','نص') RETURNING id AS v`,
+      [fixture.customer, fixture.stranger]);
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `UPDATE reports SET status='dismissed' WHERE id=$1`, [id]), refused(['42501']));
+      await assert.rejects(() => q('DELETE FROM reports WHERE id=$1', [id]),
+        refused(['42501']));
+    });
+  });
+});

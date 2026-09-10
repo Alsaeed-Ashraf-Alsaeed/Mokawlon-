@@ -68,8 +68,14 @@ CREATE TABLE report_targets (
   ordinal          smallint NOT NULL UNIQUE DEFERRABLE INITIALLY DEFERRED,
   label_ar         text NOT NULL CHECK (length(label_ar) BETWEEN 1 AND 40),
   target_table     text CHECK (target_table     ~ '^[a-z][a-z_]{2,40}$'),
+  -- Which column of `target_table` names the person the content belongs to.
+  -- `content_id` and `reported_id` are both supplied by the reporter, and until
+  -- a takedown existed a mismatch was inert — the moderator opened the console
+  -- and saw whose content it was. `report_resolve` turns it into one parameter,
+  -- so the schema has to relate them.
+  owner_column     text CHECK (owner_column     ~ '^[a-z][a-z_]{1,40}$'),
   hide_at_column   text CHECK (hide_at_column   ~ '^[a-z][a-z_]{2,40}$'),
-  hide_flag_column text CHECK (hide_flag_column ~ '^[a-z][a-z_]{2,40}$'),
+  hide_flag_column text CHECK (hide_flag_column ~ '^[a-z][a-z_]{1,40}$'),
   actor_column     text CHECK (actor_column     ~ '^[a-z][a-z_]{2,40}$'),
   CHECK (num_nonnulls(hide_at_column, hide_flag_column) <= 1),
   CHECK (target_table IS NOT NULL
@@ -82,26 +88,26 @@ CREATE TABLE report_targets (
 -- the migration that gives it a reason to exist.
 ALTER TABLE contractor_comments_legacy ADD COLUMN deleted_at timestamptz;
 
-INSERT INTO report_targets (kind, ordinal, label_ar, target_table,
+INSERT INTO report_targets (kind, ordinal, label_ar, target_table, owner_column,
                             hide_at_column, hide_flag_column, actor_column) VALUES
   -- "an account is suspended, which is its own tool" — a profile report must
   -- not hand one button the power to delete a person.
-  ('profile',      1, 'حساب',        'accounts',                   NULL,         NULL,        NULL),
-  ('good',         2, 'سلعة',        'listings',                   'deleted_at', NULL,        NULL),
-  ('askedService', 3, 'طلب خدمة',    'requests',                   'deleted_at', NULL,        NULL),
+  ('profile',      1, 'حساب',        'accounts', 'id',                   NULL,         NULL,        NULL),
+  ('good',         2, 'سلعة',        'listings', 'owner_id',                   'deleted_at', NULL,        NULL),
+  ('askedService', 3, 'طلب خدمة',    'requests', 'customer_id',                   'deleted_at', NULL,        NULL),
   -- Filled in by `0140_messaging`, which is where the table arrives.
-  ('chatMessage',  4, 'محادثة',       NULL,                        NULL,         NULL,        NULL),
-  ('comment',      5, 'تعليق',       'contractor_comments_legacy', 'deleted_at', NULL,        NULL),
+  ('chatMessage',  4, 'محادثة',       NULL, NULL,                        NULL,         NULL,        NULL),
+  ('comment',      5, 'تعليق',       'contractor_comments_legacy', NULL, 'deleted_at', NULL,        NULL),
   -- A quote is one half of a negotiation the other party is relying on; a
   -- moderator withdraws the contractor, not the paperwork.
-  ('offer',        6, 'عرض سعر',     'applications',               NULL,         NULL,        NULL),
-  ('ideaPhoto',    7, 'صورة عمل',    'contractor_portfolio',       NULL,         'is_hidden', NULL),
+  ('offer',        6, 'عرض سعر',     'applications', 'contractor_id',               NULL,         NULL,        NULL),
+  ('ideaPhoto',    7, 'صورة عمل',    'contractor_portfolio', 'account_id',       NULL,         'is_hidden', NULL),
   -- The one takedown that already had a function. Stamping `deleted_at` fires
   -- `reviews_aggregate`, so the contractor's rating moves in the same statement
   -- — which is the part a console delete used to miss.
-  ('review',       8, 'تقييم',       'reviews',                    'deleted_at', NULL,        'deleted_by'),
-  ('sponsoredAd',  9, 'إعلان ممول',  'sponsored_ads',              'deleted_at', NULL,        NULL),
-  ('property',    10, 'إعلان عقاري', 'properties',                 'deleted_at', NULL,        NULL);
+  ('review',       8, 'تقييم',       'reviews', 'rater_id',                    'deleted_at', NULL,        'deleted_by'),
+  ('sponsoredAd',  9, 'إعلان ممول',  'sponsored_ads', 'publisher_id',              'deleted_at', NULL,        NULL),
+  ('property',    10, 'إعلان عقاري', 'properties', 'owner_id',                 'deleted_at', NULL,        NULL);
 
 -- ---------------------------------------------------------------------------
 -- reports  (`reports/{reportId}`)
@@ -115,7 +121,15 @@ CREATE TABLE reports (
   -- model's own sentence is actually true.
   reporter_id    uuid REFERENCES accounts ON DELETE SET NULL,
   -- [doc] reportedPhone. "This is what BlockedUsers blocks on."
-  reported_id    uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  --
+  -- SET NULL, not CASCADE. A report is a moderation log, and cascading it meant
+  -- that deleting the account a history of reports names took the history with
+  -- it — including reports other people filed and reports a moderator had
+  -- already actioned. `reporter_id` and `resolved_by` were already SET NULL, so
+  -- CASCADE here erased the record in exactly the one direction that has an
+  -- incentive behind it. The insert trigger is what requires it to be present
+  -- when the report is filed; nothing requires it to stay.
+  reported_id    uuid REFERENCES accounts ON DELETE SET NULL,
 
   kind           report_kind   NOT NULL REFERENCES report_targets,
   reason         report_reason NOT NULL REFERENCES report_reasons,
@@ -141,15 +155,22 @@ CREATE TABLE reports (
   resolved_by    uuid REFERENCES accounts ON DELETE SET NULL,
   resolved_at    timestamptz,
   resolution_note text NOT NULL DEFAULT '' CHECK (length(resolution_note) <= 300),
-  -- [new] Whether closing it actually removed something. The console left no
-  -- trace of that at all, so «تمت المعالجة» and «حُذف المحتوى» were the same
-  -- row.
+  -- [new] Whether closing it actually removed something, and when. The console
+  -- left no trace of that at all, so «تمت المعالجة» and «حُذف المحتوى» were the
+  -- same row. The timestamp is what makes the undo safe: a restore puts back
+  -- only the hiding this report did, so an owner who deleted their own content
+  -- afterwards does not have it republished under them.
   took_down      boolean NOT NULL DEFAULT false,
+  took_down_at   timestamptz,
 
   CHECK (reporter_id IS NULL OR reporter_id <> reported_id),
   CHECK (status = 'pending' OR resolved_at IS NOT NULL),
   CHECK (resolved_by IS NULL OR resolved_at IS NOT NULL),
-  CHECK (NOT took_down OR resolved_at IS NOT NULL)
+  -- `took_down` is a historical fact and is never cleared, so a reopened report
+  -- keeps it while losing its resolution — which the first version of this
+  -- CHECK made impossible for precisely the reports worth reopening.
+  CHECK (NOT took_down OR resolved_at IS NOT NULL OR status = 'pending'),
+  CHECK (took_down = (took_down_at IS NOT NULL))
 );
 
 -- "Ordered in the query ... past 100 pending reports, which ones a moderator
@@ -177,7 +198,10 @@ SELECT app_hide_cols('reports', 'mokawlon_ro'::regrole, ARRAY[
 CREATE FUNCTION trg_reports_insert() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
+  IF NEW.reported_id IS NULL THEN
+    RAISE EXCEPTION 'a report names the party it is about' USING ERRCODE = '23502';
+  END IF;
   IF NEW.status <> 'pending' OR NEW.resolved_by IS NOT NULL
      OR NEW.resolved_at IS NOT NULL OR NEW.resolution_note <> ''
      OR NEW.took_down THEN
@@ -202,7 +226,8 @@ CREATE FUNCTION report_resolve(p_report uuid, p_status report_status,
                                p_note text DEFAULT NULL,
                                p_takedown boolean DEFAULT false)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE r reports%ROWTYPE; t report_targets%ROWTYPE; hidden int := 0;
+DECLARE r reports%ROWTYPE; t report_targets%ROWTYPE; hidden int := 0; owner uuid;
+        v_now timestamptz := now();
 BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
@@ -222,10 +247,21 @@ BEGIN
       RAISE EXCEPTION 'this report does not name a row to take down'
         USING ERRCODE = '23514';
     END IF;
+    -- The reporter chose both the party and the row. They have to be the same
+    -- person, or a takedown is a way to remove anybody's content by naming its
+    -- owner in one field and their rival's row in the other.
+    IF t.owner_column IS NOT NULL THEN
+      EXECUTE format('SELECT %I FROM %I WHERE id = $1', t.owner_column, t.target_table)
+        INTO owner USING r.content_id;
+      IF owner IS DISTINCT FROM r.reported_id THEN
+        RAISE EXCEPTION 'that content does not belong to the reported party'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
     EXECUTE format('UPDATE %I SET %I = %s%s WHERE id = $2 AND %I IS %s',
                    t.target_table,
                    coalesce(t.hide_at_column, t.hide_flag_column),
-                   CASE WHEN t.hide_at_column IS NOT NULL THEN 'now()' ELSE 'true' END,
+                   CASE WHEN t.hide_at_column IS NOT NULL THEN quote_literal(v_now) ELSE 'true' END,
                    CASE WHEN t.actor_column IS NOT NULL
                         THEN format(', %I = $1', t.actor_column) ELSE '' END,
                    coalesce(t.hide_at_column, t.hide_flag_column),
@@ -239,7 +275,42 @@ BEGIN
          resolution_note = coalesce(left(p_note, 300), ''),
          resolved_by = CASE WHEN p_status = 'pending' THEN NULL ELSE app_account_id() END,
          resolved_at = CASE WHEN p_status = 'pending' THEN NULL ELSE now() END,
-         took_down = took_down OR hidden > 0
+         took_down = took_down OR hidden > 0,
+         took_down_at = CASE WHEN hidden > 0 THEN v_now ELSE took_down_at END
+   WHERE id = p_report;
+END $$;
+
+-- Undoing one. A takedown is one moderator's judgement made in a second, and
+-- until now the only state a wrongly-hidden photo could reach was hidden with no
+-- report standing against it. `took_down` is not cleared — it happened — and the
+-- restoration is its own recorded act.
+CREATE FUNCTION report_restore(p_report uuid, p_note text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r reports%ROWTYPE; t report_targets%ROWTYPE;
+BEGIN
+  IF NOT app_is_moderator() THEN
+    RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO r FROM reports WHERE id = p_report FOR UPDATE;
+  IF NOT FOUND OR NOT r.took_down OR r.content_id IS NULL THEN
+    RAISE EXCEPTION 'this report took nothing down' USING ERRCODE = '23514';
+  END IF;
+  SELECT * INTO t FROM report_targets WHERE kind = r.kind;
+  -- Only the hiding this report did. A timestamp that is no longer the one the
+  -- takedown wrote means somebody else — very likely the owner — has acted
+  -- since, and undoing that is not this function's business.
+  EXECUTE format('UPDATE %I SET %I = %s WHERE id = $1 AND %I IS NOT DISTINCT FROM %s',
+                 t.target_table,
+                 coalesce(t.hide_at_column, t.hide_flag_column),
+                 CASE WHEN t.hide_at_column IS NOT NULL THEN 'NULL' ELSE 'false' END,
+                 coalesce(t.hide_at_column, t.hide_flag_column),
+                 CASE WHEN t.hide_at_column IS NOT NULL
+                      THEN quote_literal(r.took_down_at) || '::timestamptz' ELSE 'true' END)
+    USING r.content_id;
+  UPDATE reports
+     SET status = 'dismissed',
+         resolution_note = coalesce(left(p_note, 300), 'أعيد المحتوى بعد المراجعة'),
+         resolved_by = app_account_id(), resolved_at = now()
    WHERE id = p_report;
 END $$;
 
@@ -264,7 +335,7 @@ CREATE VIEW report_queue WITH (security_invoker = true) AS
     FROM reports r
     JOIN report_targets rt ON rt.kind = r.kind
     JOIN report_reasons rr ON rr.reason = r.reason
-    JOIN accounts a ON a.id = r.reported_id
+    LEFT JOIN accounts a ON a.id = r.reported_id
     LEFT JOIN accounts w ON w.id = r.reporter_id;
 
 -- ---------------------------------------------------------------------------
@@ -284,3 +355,24 @@ CREATE VIEW report_queue WITH (security_invoker = true) AS
 --
 -- Nothing is dropped. The one thing added is `took_down`: whether closing the
 -- report removed anything, which the console never recorded.
+
+-- `report_targets` drives `format(%I)`, so a typo in it is a takedown that fails
+-- in a moderator's hands rather than here. Checked once, at migration time, the
+-- same argument as the audit's unindexed-foreign-key test.
+DO $$
+DECLARE bad text;
+BEGIN
+  SELECT string_agg(t.kind || '.' || c.col, ', ') INTO bad
+    FROM report_targets t,
+         LATERAL (VALUES ('owner_column', t.owner_column),
+                         ('hide_at_column', t.hide_at_column),
+                         ('hide_flag_column', t.hide_flag_column),
+                         ('actor_column', t.actor_column)) AS c(which, col)
+   WHERE c.col IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+                      WHERE a.attrelid = t.target_table::regclass
+                        AND a.attname = c.col AND a.attnum > 0 AND NOT a.attisdropped);
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'report_targets names columns that do not exist: %', bad;
+  END IF;
+END $$;

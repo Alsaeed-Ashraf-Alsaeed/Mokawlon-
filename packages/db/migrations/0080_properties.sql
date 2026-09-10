@@ -155,7 +155,14 @@ CREATE VIEW properties_live WITH (security_invoker = true) AS
      -- whether or not the hourly sweeper has run.
      AND (p.offer_group = 'wanted'
           OR (p.ad_license_expiry IS NOT NULL
-              AND p.ad_license_expiry >= (now() AT TIME ZONE 'Asia/Riyadh')::date));
+              -- Strictly after today, not on it. `isLicenceExpired` is
+              -- `!end.isAfter(now)` over a date that parses to midnight, and
+              -- both `functions/index.js:4333` and the hourly sweep at :4205
+              -- compare the bare date against a `riyadhStamp()` — which a bare
+              -- date on the same day is never greater than. All three agree that
+              -- a licence dated today has already run out, and `>=` here gave
+              -- an unlicensed advertisement one more day on a public board.
+              AND p.ad_license_expiry > (now() AT TIME ZONE 'Asia/Riyadh')::date));
 
 -- The board. Partial on the two predicates that are not time-relative, which is
 -- as much of `isLive` as an index can hold; the view's remaining clauses are
@@ -201,6 +208,8 @@ SELECT app_lock_cols('properties', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'expires_at',
   'licence_retired_at', 'licence_retired_expiry', 'deleted_at']);
+-- A photo belongs to the advertisement it was uploaded for.
+SELECT app_lock_cols('property_images', ARRAY['property_id']);
 
 -- ---------------------------------------------------------------------------
 -- «فوراً» becomes zero seconds
@@ -212,7 +221,7 @@ SELECT app_lock_cols('properties', ARRAY[
 CREATE FUNCTION trg_properties_publish() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
 
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'pending' THEN
@@ -223,7 +232,7 @@ BEGIN
     -- Switching a lapsed advertisement back on.
     IF NEW.is_active AND NOT OLD.is_active AND NEW.offer_group <> 'wanted'
        AND (NEW.ad_license_expiry IS NULL
-            OR NEW.ad_license_expiry < (now() AT TIME ZONE 'Asia/Riyadh')::date) THEN
+            OR NEW.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date) THEN
       RAISE EXCEPTION 'the advertisement licence has lapsed; renew it before reactivating'
         USING ERRCODE = '23514';
     END IF;
@@ -290,7 +299,7 @@ CREATE CONSTRAINT TRIGGER property_photo_floor_images
 CREATE FUNCTION trg_property_nafath() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
   IF coalesce((SELECT (value->>'requiredForPublishers')::boolean
                  FROM app_config WHERE key = 'nafath'), false)
      AND NOT EXISTS (SELECT 1 FROM accounts a
@@ -333,7 +342,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
      SELECT q.id FROM properties q
       WHERE q.status = 'approved' AND q.is_active AND q.offer_group <> 'wanted'
         AND (q.ad_license_expiry IS NULL
-             OR q.ad_license_expiry < (now() AT TIME ZONE 'Asia/Riyadh')::date)
+             OR q.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)
       ORDER BY q.ad_license_expiry LIMIT p_limit)
   RETURNING p.id, p.owner_id, p.title
 $$;

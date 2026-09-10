@@ -5,3 +5,4 @@
 ALTER ROLE mokawlon_owner PASSWORD 'dev';
 ALTER ROLE mokawlon_app   PASSWORD 'dev';
 ALTER ROLE mokawlon_ro    PASSWORD 'dev';
+ALTER ROLE mokawlon_worker PASSWORD 'dev';

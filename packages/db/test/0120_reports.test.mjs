@@ -285,7 +285,10 @@ describe('the takedown', () => {
     assert.equal(await one(
       'SELECT rating_count AS v FROM contractor_profiles WHERE account_id=$1', [worker]), 1);
 
-    const id = await report({ reporter_id: customer, reported_id: worker,
+    // The reported party is the review's AUTHOR — `reviews.rater_id` — not the
+    // contractor it is about. Naming the subject was this test's own mistake and
+    // the ownership check is what caught it.
+    const id = await report({ reporter_id: worker, reported_id: customer,
                               kind: 'review', content_id: review });
     const mod = await asModerator(async (m) => {
       await db.query(`SELECT report_resolve($1,'resolved','تشهير',true)`, [id]);

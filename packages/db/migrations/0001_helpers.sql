@@ -189,7 +189,11 @@ LANGUAGE plpgsql STABLE PARALLEL SAFE AS $$
 DECLARE out_ts timestamptz := from_ts; left_n int := days;
 BEGIN
   WHILE left_n > 0 LOOP
-    out_ts := out_ts + interval '1 day';
+    -- 24 hours, not '1 day': the JavaScript adds a fixed `DAY_MS`, and
+    -- `interval '1 day'` is DST-sensitive in whatever timezone the session
+    -- happens to be set to. Riyadh has no DST, so the two agree in production
+    -- — but the difference is not something a due date should depend on.
+    out_ts := out_ts + interval '24 hours';
     IF extract(dow FROM (out_ts AT TIME ZONE 'Asia/Riyadh')) NOT IN (5, 6) THEN
       left_n := left_n - 1;
     END IF;
@@ -210,10 +214,40 @@ END $$;
 -- version and it is too wide — every psql session poking at the database
 -- inherits it, and so does every test, which is how a whole set of gate tests
 -- came to pass without ever running the gate.
+-- ## Authority comes from the SQL role; the GUC only narrows it
+--
+-- `app.role` is a customized parameter, and PostgreSQL lets **any** role set
+-- one. So `app_role() = 'etl'` is not a gate: `mokawlon_app` can say
+-- `set_config('app.role','etl',true)` and walk past the first line of every
+-- guard that trusts it — which was thirteen of them, including the one that
+-- keeps a review attributable to the person who wrote it.
+--
+-- The answer is the conjunction, not the substitution. 0001's original
+-- reasoning still holds — ownership alone is too wide, because every psql
+-- session and every test inherits it — so the ETL must be the owner *and* say
+-- it is the ETL. A stray owner session has not set the role; the app role is
+-- not the owner. Neither half is sufficient and that is the point.
+CREATE FUNCTION app_is_etl() RETURNS boolean
+LANGUAGE sql STABLE PARALLEL SAFE AS
+-- `session_user`, not `current_user`: inside a SECURITY DEFINER function
+-- `current_user` is the function's owner, so a predicate written that way is
+-- true for every caller of every definer function — which is precisely where
+-- these two are load-bearing. `session_user` is the role that logged in and no
+-- function body can change it.
+$$ SELECT session_user = 'mokawlon_owner' AND app_role() = 'etl' $$;
+
+-- The worker, which makes the paid external calls and reports what they said.
+-- Its authority is its own login, not a string: the API and the worker would
+-- otherwise be indistinguishable, and "the registry confirmed this contractor"
+-- is exactly the sentence an API caller must not be able to say.
+CREATE FUNCTION app_is_system() RETURNS boolean
+LANGUAGE sql STABLE PARALLEL SAFE AS
+$$ SELECT session_user IN ('mokawlon_owner', 'mokawlon_worker') $$;
+
 CREATE FUNCTION deny_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN coalesce(NEW, OLD); END IF;
+  IF app_is_etl() THEN RETURN coalesce(NEW, OLD); END IF;
   RAISE EXCEPTION 'append_only: % is a record, not a working copy', TG_TABLE_NAME
     USING ERRCODE = '42501';
 END $$;
@@ -241,8 +275,18 @@ $$ BEGIN NEW.updated_at := now(); RETURN NEW; END $$;
 -- granted and including one raises.
 CREATE FUNCTION app_lock_cols(tbl regclass, locked text[]) RETURNS void
 LANGUAGE plpgsql AS $$
-DECLARE cols text;
+DECLARE cols text; missing text;
 BEGIN
+  -- A name in `locked` that is not a column of `tbl` would silently leave the
+  -- column it was meant to protect writable. Fail-open is the one behaviour
+  -- this function must not have.
+  SELECT string_agg(l.n, ', ') INTO missing FROM unnest(locked) AS l(n)
+   WHERE NOT EXISTS (SELECT 1 FROM pg_attribute
+                      WHERE attrelid = tbl AND attname = l.n
+                        AND attnum > 0 AND NOT attisdropped);
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'app_lock_cols(%): no such column: %', tbl, missing;
+  END IF;
   SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols
     FROM pg_attribute
    WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped

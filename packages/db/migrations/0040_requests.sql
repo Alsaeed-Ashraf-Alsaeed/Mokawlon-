@@ -227,7 +227,10 @@ CREATE TABLE applications (
 
   -- One quote per contractor per request: the document id, as a constraint.
   UNIQUE (request_id, contractor_id),
-  CHECK (contractor_id <> visit_proposed_by OR visit_proposed_by IS NULL OR true),
+  -- Either party may propose a visit — the customer suggesting a time and the
+  -- contractor suggesting one are both real — so there is no rule here to
+  -- write. What was here was `... OR true`, which reads in `\d applications`
+  -- as a live constraint and enforces nothing.
   CHECK (visit_status = 'none' OR visit_at IS NOT NULL),
   CHECK (status <> 'withdrawn' OR withdrawn_at IS NOT NULL),
   CHECK (status NOT IN ('approved', 'rejected') OR decided_at IS NOT NULL)
@@ -254,7 +257,7 @@ CREATE TRIGGER applications_touch BEFORE UPDATE ON applications
 
 SELECT app_lock_cols('applications', ARRAY[
   'id', 'request_id', 'contractor_id', 'filed_at', 'legacy_date_text',
-  'decided_at', 'withdrawn_at']);
+  'decided_at', 'withdrawn_at', 'visit_proposed_by']);
 
 -- ---------------------------------------------------------------------------
 -- negotiation_rounds  (`rounds`, ≤8)
@@ -289,7 +292,7 @@ CREATE FUNCTION trg_rounds_frozen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE parent applications%ROWTYPE;
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
   SELECT * INTO parent FROM applications WHERE id = NEW.application_id FOR SHARE;
   IF parent.status <> 'pending' THEN
     RAISE EXCEPTION 'the negotiation closed when the quote was %', parent.status
@@ -370,7 +373,7 @@ BEGIN
   IF parent.customer_id = NEW.contractor_id THEN
     RAISE EXCEPTION 'a contractor cannot quote on their own project' USING ERRCODE = '23514';
   END IF;
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
   IF NEW.status <> 'pending' THEN
     RAISE EXCEPTION 'a quote is filed pending' USING ERRCODE = '23514';
   END IF;
@@ -392,3 +395,10 @@ CREATE VIEW request_board WITH (security_invoker = true) AS
          r.location, r.search, r.customer_id
     FROM requests r
    WHERE r.status = 'open' AND r.deleted_at IS NULL;
+-- A photo, a wanted trade and a proposed milestone all belong to the row they
+-- were filed under. `negotiation_rounds` already refuses UPDATE and DELETE by
+-- trigger; the grant is taken away too so the two say the same thing.
+SELECT app_lock_cols('request_trades', ARRAY['request_id']);
+SELECT app_lock_cols('request_photos', ARRAY['request_id']);
+SELECT app_lock_cols('proposed_stages', ARRAY['id', 'application_id']);
+REVOKE UPDATE, DELETE ON negotiation_rounds FROM mokawlon_app;

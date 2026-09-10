@@ -269,7 +269,7 @@ CREATE FUNCTION trg_verification_submit() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE problem text;
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
 
   -- A resubmission is `submitted_at` moving. Nothing else is: the mirrors below
   -- are columns the submitter cannot name, so a mirror write cannot look like
@@ -358,6 +358,14 @@ CREATE FUNCTION verification_record_scan(p_account uuid, p_ok boolean,
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE ord smallint;
 BEGIN
+  -- The worker reports what it paid for; nobody else reports anything. Without
+  -- this line any caller could reject a competitor's pending request by
+  -- claiming a failed match on it — the badge column is closed to the
+  -- application role, and this function is one of the few things that is not.
+  IF NOT (app_is_system() OR app_is_etl()) THEN
+    RAISE EXCEPTION 'the scanner answers to the worker, not to a caller'
+      USING ERRCODE = '42501';
+  END IF;
   SELECT document_ordinal INTO ord FROM verification_requests WHERE account_id = p_account;
   IF ord IS NULL THEN
     RAISE EXCEPTION 'no document to scan' USING ERRCODE = '23514';
@@ -385,6 +393,13 @@ CREATE FUNCTION verification_record_registry(p_account uuid, p_outcome registry_
 RETURNS verification_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE d registry_decisions%ROWTYPE; result verification_status;
 BEGIN
+  -- Same door, and this is the one that opens onto `verified`: `confirmed` is
+  -- an automatic approval, so an ungated caller could hand themselves the badge
+  -- this whole migration exists to make unwritable.
+  IF NOT (app_is_system() OR app_is_etl()) THEN
+    RAISE EXCEPTION 'the registry answers to the worker, not to a caller'
+      USING ERRCODE = '42501';
+  END IF;
   SELECT * INTO d FROM registry_decisions WHERE outcome = p_outcome;
   UPDATE verification_requests
      SET registry_outcome = p_outcome, registry_checked_at = now(),

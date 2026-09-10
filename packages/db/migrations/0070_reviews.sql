@@ -125,7 +125,7 @@ REVOKE UPDATE, DELETE ON review_criteria_scores FROM mokawlon_app;
 CREATE FUNCTION trg_reviews_gate() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
   IF NEW.rater_id IS DISTINCT FROM app_account_id() THEN
     RAISE EXCEPTION 'a review is filed by the person who wrote it' USING ERRCODE = '42501';
   END IF;
@@ -152,7 +152,7 @@ CREATE TRIGGER reviews_gate BEFORE INSERT ON reviews
 CREATE FUNCTION trg_reviews_reply() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
   IF OLD.reply IS NOT NULL THEN
     RAISE EXCEPTION 'a reply is given once' USING ERRCODE = '23505';
   END IF;

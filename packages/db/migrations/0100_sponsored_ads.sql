@@ -169,6 +169,8 @@ SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'priority',
   'expires_at', 'deleted_at']);
+SELECT app_lock_cols('sponsored_ad_images', ARRAY['ad_id']);
+SELECT app_lock_cols('sponsored_ad_trades', ARRAY['ad_id']);
 
 -- The three writers of `firestore.rules:1706-1748`, as one trigger: a reader
 -- counting a view, the author pausing or editing, an admin deciding. The
@@ -178,7 +180,7 @@ SELECT app_lock_cols('sponsored_ads', ARRAY[
 CREATE FUNCTION trg_sponsored_ads_publish() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF app_is_etl() THEN RETURN NEW; END IF;
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'pending' OR NEW.views <> 0 OR NEW.review_note <> ''
        OR NEW.reviewed_at IS NOT NULL OR NEW.reviewed_by IS NOT NULL
