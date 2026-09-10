@@ -281,13 +281,28 @@ CREATE INDEX migration_runs_of ON migration_runs (collection, started_at DESC, i
 
 -- The identity map, and it is never dropped: it is the only thing that can
 -- answer "which row is `users/+966501234567` now" once the phones are gone.
+-- The key is (source_path, entity), not source_path alone.
+--
+-- One Firestore document becomes rows in several tables — that IS the
+-- migration. `users/{phone}` is an account AND a contractor profile AND its
+-- trades and portfolio; keying on the path alone can record only the first of
+-- those, and the second loader to touch a document collides with the first.
+--
+-- Found by the loaders: `contractors` could not write its own row, which
+-- matters because a loader that writes no identity-map row cannot have its
+-- self-reported count checked against what actually landed. So this key is
+-- what makes the runner's independent count possible for every loader rather
+-- than only the first one.
 CREATE TABLE migration_id_map (
-  source_path text PRIMARY KEY CHECK (length(source_path) BETWEEN 1 AND 300),
+  source_path text NOT NULL CHECK (length(source_path) BETWEEN 1 AND 300),
   entity      text NOT NULL CHECK (length(entity) BETWEEN 1 AND 60),
   entity_id   uuid NOT NULL,
   run_id      uuid REFERENCES migration_runs ON DELETE SET NULL,
-  at          timestamptz NOT NULL DEFAULT now()
+  at          timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (source_path, entity)
 );
+-- Answering "where did this row come from" from the row's own id.
+CREATE INDEX migration_id_map_by_path ON migration_id_map (source_path);
 CREATE INDEX migration_id_map_entity ON migration_id_map (entity, entity_id);
 CREATE INDEX migration_id_map_run ON migration_id_map (run_id) WHERE run_id IS NOT NULL;
 

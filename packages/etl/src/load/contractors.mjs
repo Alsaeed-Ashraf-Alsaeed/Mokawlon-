@@ -81,8 +81,27 @@ export async function run({ sql, dir, runId, log }) {
        data.ratingCount ?? 0,
        data.commulativeRating ?? 0,
        data.ratingCount ? Number(data.commulativeRating) / Number(data.ratingCount) : null,
-       data.quoteResponses ?? 0, data.quoteResponseMinutes ?? 0,
+       // NOT `data.quoteResponses`. `trg_applications_count` increments this
+       // for every application that loads, so seeding it from the source makes
+       // the final value source + loaded — double-counted. The schema's own
+       // rule is that counters are maintained rather than counted, and the
+       // trigger is the maintainer. Verifier G checks the result against a
+       // from-scratch recompute.
+       //
+       // The Firestore number is not simply discarded: where it disagrees with
+       // what the trigger builds, that difference is applications filed and
+       // later deleted, which is a fact worth seeing rather than a value worth
+       // overwriting. `counter_disagrees` flags it and the export keeps both.
+       0, 0,
        []]);
+    // One identity-map row per source document this loader landed. It is what
+    // `L2` joins through, and it is now also what the runner counts to check
+    // this loader's own arithmetic — a loader does not get to both do the work
+    // and report on it.
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'contractor_profiles',$2,$3)`, [d.path, account, runId]);
+    if (Number(data.quoteResponses ?? 0) > 0) q.flag('counter_disagrees');
     counts.profiles++;
 
     // --- trades -----------------------------------------------------------

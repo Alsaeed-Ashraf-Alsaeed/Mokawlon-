@@ -74,6 +74,7 @@ export const FLAGS = {
     is made the raw value is in legacy_phone where a later pass can find it.`,
   unknown_trade: 'A service string matching no trade and no fold of one. Loaded into services_freetext rather than dropped.',
   partial_document: 'The document loaded but part of it did not — an overflowing list, an array element that was not a map. The missing piece is in migration_quarantine under its own reason with a `#field[n]` source_path, so it is findable rather than gone. Count of documents affected, not of pieces.',
+  counter_disagrees: 'The source carried a counter the database maintains by trigger — `quoteResponses`, `applicationsCount`. The loader does not seed it, so the loaded value is what the loaded rows add up to, and any difference from the source number is work that was filed and later deleted. Nothing is broken; the two numbers mean different things and both are in the export.',
   field_truncated: 'A free-text field longer than its column allows. The row loaded with the value cut to the limit; the whole of it is in the export, keyed by the same source_path. Worth looking at only if the field turns out to matter — `hourlyRate` holds one 215-character greeting, which is somebody misusing a box rather than data anybody needs.',
   bad_date: 'A date in none of the four shapes this data uses. Loaded; the raw text is in the legacy_*_text column beside it.',
 };

@@ -63,6 +63,34 @@ try {
     const r = await mod.run({ sql, dir: EXPORT_DIR, runId: run.id, log });
     const notes = [...(r.flags ?? new Map())].map(([k, n]) => `${k}=${n}`).join(' ');
 
+    // COUNT WHAT LANDED. Do not take the loader's word for it.
+    //
+    // `migration_runs_check` is the strongest control in this pipeline and it
+    // was checking a number the thing being checked reported about itself.
+    // `contractors` returned `docs.length - quarantined`, which satisfies the
+    // CHECK for every possible input; `accounts` counted honestly; both were
+    // trusted identically. With a dozen loaders still to come, that is not
+    // where the gate should rest.
+    //
+    // So every loader writes one `migration_id_map` row per source document it
+    // loaded, and the runner counts them here — from a table the loader wrote
+    // but did not get to summarise. A self-report that disagrees with what
+    // actually landed is a bug worth seeing rather than papering over, so the
+    // mismatch refuses the run rather than silently preferring one number.
+    //
+    // This makes the tautology unwritable rather than merely detectable, which
+    // is the difference between the `USING (true)` allowlist and remembering
+    // not to write `USING (true)`. (`mokawlon-40`, who also named the habit:
+    // ask what would make this unwritable, not only what makes it right.)
+    const { rows: [landed] } = await sql.query(
+      'SELECT count(*)::int n FROM migration_id_map WHERE run_id = $1', [run.id]);
+    if (landed.n !== r.loaded) {
+      throw new Error(
+        `${mod.id} reported ${r.loaded} loaded but wrote ${landed.n} identity-map rows.\n` +
+        '  Either the loader is miscounting, or it loaded something it did not map.\n' +
+        '  Both are bugs; neither is a number to write into migration_runs.');
+    }
+
     await sql.query(
       `UPDATE migration_runs
           SET finished_at = now(), source_rows = $2, loaded_rows = $3,

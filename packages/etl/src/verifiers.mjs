@@ -359,7 +359,8 @@ export const contractorsMatchSource = {
               (SELECT count(*)::int FROM contractor_legacy_assessments x WHERE x.account_id = p.account_id) AS assessments,
               (SELECT count(*)::int FROM contractor_service_areas x WHERE x.account_id = p.account_id) AS areas
          FROM contractor_profiles p
-         JOIN migration_id_map m ON m.entity_id = p.account_id AND m.entity = 'accounts'`);
+         JOIN migration_id_map m ON m.entity_id = p.account_id
+                                 AND m.entity = 'contractor_profiles'`);
 
     const bad = [];
     let checked = 0, arrays = 0;
@@ -379,8 +380,11 @@ export const contractorsMatchSource = {
         bad.push(`${shape(doc.path)}: rating_count is ${r.rating_count}, source says ${d.ratingCount}`);
       if (Number(r.rating_sum) !== Number(d.commulativeRating ?? 0))
         bad.push(`${shape(doc.path)}: rating_sum disagrees with commulativeRating`);
-      if (Number(r.quote_responses) !== Number(d.quoteResponses ?? 0))
-        bad.push(`${shape(doc.path)}: quote_responses disagrees with the source`);
+      // `quote_responses` is deliberately NOT compared to the source: it is
+      // maintained by `trg_applications_count`, so its correct value is what
+      // the loaded applications add up to. Verifier G checks that instead —
+      // comparing it here would assert the loader had overwritten a trigger.
+
 
       // Each array became rows, and the count is the contract: a portfolio of
       // nine that loaded eight is the failure this exists for, and it is
@@ -417,6 +421,46 @@ export const contractorsMatchSource = {
   },
 };
 
+/**
+ * G — every maintained counter equals a from-scratch recompute.
+ *
+ * `applications_count` on a request and `quote_responses` on a profile are
+ * maintained by `trg_applications_count`, which is the schema's rule: counters
+ * are maintained, never counted, because `COUNT(*)` on a hot path is a scan.
+ * A maintained counter is a cached answer, and a cache that nothing checks is
+ * a number that drifts quietly — the ETL is exactly when it would, because it
+ * writes thousands of rows through the trigger in one transaction.
+ */
+export const countersRecompute = {
+  id: 'G', name: 'every maintained counter equals a recount',
+  async run({ sql }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const bad = [];
+    const { rows: reqs } = await sql.query(
+      `SELECT r.id, r.applications_count AS held,
+              (SELECT count(*)::int FROM applications a WHERE a.request_id = r.id) AS actual
+         FROM requests r
+        WHERE r.applications_count <> (SELECT count(*) FROM applications a WHERE a.request_id = r.id)`);
+    for (const r of reqs.slice(0, 5))
+      bad.push(`request ${r.id.slice(0, 8)}: applications_count says ${r.held}, there are ${r.actual}`);
+
+    const { rows: profs } = await sql.query(
+      `SELECT p.account_id, p.quote_responses AS held,
+              (SELECT count(*)::int FROM applications a WHERE a.contractor_id = p.account_id) AS actual
+         FROM contractor_profiles p
+        WHERE p.quote_responses <> (SELECT count(*) FROM applications a WHERE a.contractor_id = p.account_id)`);
+    for (const r of profs.slice(0, 5))
+      bad.push(`profile ${r.account_id.slice(0, 8)}: quote_responses says ${r.held}, there are ${r.actual}`);
+
+    const { rows: [n] } = await sql.query(
+      `SELECT (SELECT count(*)::int FROM requests) AS requests,
+              (SELECT count(*)::int FROM contractor_profiles) AS profiles`);
+    return { ok: bad.length === 0,
+             counts: { requests: n.requests, profiles: n.profiles },
+             detail: bad };
+  },
+};
+
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
-export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource];
+export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

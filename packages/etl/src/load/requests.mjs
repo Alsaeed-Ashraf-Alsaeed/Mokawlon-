@@ -1,0 +1,228 @@
+// منصة مقاولون — askedServices → requests, and the applications under them.
+//
+// The two are one loader because the source nests them: an application lives
+// at `users/{customer}/askedServices/{date}/applications/{contractor}`, so the
+// application's path CONTAINS its request's. Splitting them would mean parsing
+// that path twice and agreeing with myself about it, which is the shape of
+// mistake this package keeps finding.
+//
+// `applications_count` is deliberately not written. `trg_applications_count`
+// maintains it, and the plan's verifier G compares it against a from-scratch
+// recompute — a number the loader sets is a number the trigger is not tested
+// on.
+import { load } from '../verifiers.mjs';
+import { Quarantine } from '../quarantine.mjs';
+import { slugify } from '../slug.mjs';
+import { parseDate } from './accounts.mjs';
+import { insertRow } from '../insert.mjs';
+
+export const id = 'requests';
+export const source = '*/askedServices';
+export const targets = ['requests', 'request_trades', 'request_photos', 'applications'];
+export const after = ['accounts'];
+
+const MAX_TRADES = 5, MAX_PHOTOS = 6;
+
+export async function run({ sql, dir, runId, log }) {
+  const docs = load(source, dir);
+  const apps = load('*/applications', dir);
+  const q = new Quarantine(sql, runId);
+
+  const { rows: idRows } = await sql.query(
+    `SELECT source_path, entity_id FROM migration_id_map WHERE entity = 'accounts'`);
+  const accountOf = new Map(idRows.map((r) => [r.source_path, r.entity_id]));
+  // Firestore keeps a subcollection when its parent document is deleted, so
+  // "no account" splits into two cases that need different decisions: the
+  // parent document is not in the export at all (the person is gone, and this
+  // request is debris), or it is there and `accounts` refused it (fix that
+  // reason and this row follows). Knowing which is the whole value of the
+  // quarantine row.
+  const sourceUsers = new Set(load('users', dir).map((u) => u.path));
+  const byPhone = new Map();
+  for (const [path, uuid] of accountOf) byPhone.set(path.split('/')[1], uuid);
+
+  const { rows: tradeRows } = await sql.query('SELECT id, label, label_folded FROM trades');
+  const tradeExact = new Map(tradeRows.map((t) => [t.label, t.id]));
+  const tradeFolded = new Map(tradeRows.map((t) => [t.label_folded, t.id]));
+
+  const counts = { requests: 0, trades: 0, photos: 0, applications: 0 };
+  const requestOf = new Map();          // source path → uuid, for the applications below
+
+  for (const d of docs) {
+    const data = d.data ?? {};
+    const customerPath = `users/${d.path.split('/')[1]}`;
+    const customer = accountOf.get(customerPath);
+    if (!customer) {
+      await q.add(source, d.path, 'orphan_request',
+                  sourceUsers.has(customerPath)
+                    ? 'the customer document exists but did not load; see its accounts reason'
+                    : 'there is no customer document at all — Firestore kept this '
+                      + 'subcollection after the parent was deleted, so the person is gone',
+                  JSON.stringify(data));
+      continue;
+    }
+
+    // The city the request is for, resolved the same way an account's was —
+    // by the database, so the two cannot disagree about what «جده» means.
+    const place = (data.location ?? '').trim();
+    let city = null, region = null;
+    if (place === '' || place === 'الكل') q.flag('sentinel_city');
+    else {
+      const { rows: [c] } = await sql.query(
+        `SELECT c.id, c.region_id FROM cities c
+          WHERE c.name_ar = $1 OR c.name_folded = ar_fold($1)
+             OR EXISTS (SELECT 1 FROM place_aliases a
+                         WHERE a.city_id = c.id AND a.alias_folded = ar_fold($1))
+          LIMIT 1`, [place]);
+      if (c) ({ id: city, region_id: region } = c);
+      else q.flag('city_unmapped');
+    }
+
+    // `isOpen` and `status` are two fields saying one thing, and the enum is
+    // one column. `status` wins where they disagree, because it is what the
+    // board filtered on; a disagreement is worth knowing about either way.
+    const status = statusOf(data);
+
+    const posted = parseDate(data.date);
+    const row = await insertRow(sql, 'requests', {
+      customer_id: customer,
+      slug: `pending-${counts.requests}`,
+      legacy_key: d.id,
+      details: String(data.serviceDetails ?? '').slice(0, 4000),
+      city_id: city, region_id: region,
+      location_raw: city ? null : (place || null),
+      location_url: data.locationUrl || null,
+      budget_min: data.budgetMin ?? null,
+      budget_max: data.budgetMax ?? null,
+      is_urgent: data.isUrgent === true,
+      status,
+      posted_at: posted,
+      legacy_date_text: data.date ?? null,
+      // A pending request has never been published. Every other status has.
+      published_at: status === 'pending' ? null : posted,
+    }, 'id', { status: 'request_status' });
+
+    // The slug wants the row's own uuid, and the trade for readability.
+    const firstTrade = Array.isArray(data.services) ? data.services[0] : null;
+    await sql.query('UPDATE requests SET slug = $2 WHERE id = $1',
+                    [row.id, slugify([firstTrade, place].filter(Boolean).join(' '), row.id)]);
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'requests',$2,$3)`, [d.path, row.id, runId]);
+    requestOf.set(d.path, row.id);
+    counts.requests++;
+
+    // --- the services array becomes rows -----------------------------------
+    let ordinal = 0;
+    const used = new Set();
+    for (const raw of (Array.isArray(data.services) ? data.services : [])) {
+      const name = String(raw ?? '').trim();
+      if (!name) continue;
+      if (ordinal >= MAX_TRADES) {
+        await q.addPart(source, `${d.path}#services[${MAX_TRADES + 1}..]`, 'services_overflow',
+                        `more than ${MAX_TRADES} services on one request`,
+                        JSON.stringify(data.services), 'partial_document');
+        break;
+      }
+      let tradeId = tradeExact.get(name);
+      if (tradeId === undefined) {
+        const { rows: [f] } = await sql.query('SELECT ar_fold($1) AS f', [name]);
+        tradeId = tradeFolded.get(f.f);
+      }
+      if (tradeId === undefined) { q.flag('unknown_trade'); continue; }
+      if (used.has(tradeId)) continue;
+      used.add(tradeId); ordinal++;
+      await sql.query(
+        'INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1,$2,$3)',
+        [row.id, tradeId, ordinal]);
+      counts.trades++;
+    }
+
+    // --- and so do the two photo arrays ------------------------------------
+    for (const [kind, arr] of [['site', data.images], ['inspiration', data.inspirationImages]]) {
+      let n = 0;
+      for (const url of (Array.isArray(arr) ? arr : [])) {
+        if (typeof url !== 'string' || !url) continue;
+        if (++n > MAX_PHOTOS) {
+          await q.addPart(source, `${d.path}#${kind}[${MAX_PHOTOS + 1}..]`, 'services_overflow',
+                          `more than ${MAX_PHOTOS} ${kind} photos`, JSON.stringify(arr),
+                          'partial_document');
+          break;
+        }
+        await sql.query(
+          `INSERT INTO request_photos (request_id, kind, ordinal, url)
+           VALUES ($1,$2::request_photo_kind,$3,$4)`, [row.id, kind, n, url]);
+        counts.photos++;
+      }
+    }
+  }
+
+  // --- applications --------------------------------------------------------
+  // Their parent is the request, and the request's path is a prefix of theirs.
+  for (const a of apps) {
+    const parent = a.path.replace(/\/applications\/[^/]+$/, '');
+    const request = requestOf.get(parent);
+    const contractor = byPhone.get(a.id) ?? accountOf.get(`users/${a.id}`);
+    if (!request || !contractor) {
+      await q.add('*/applications', a.path, 'orphan_application',
+                  !request
+                    ? 'its request did not load; see that request'
+                    : 'its contractor did not load; see that account',
+                  JSON.stringify(a.data));
+      continue;
+    }
+    const { rows: [{ customer_id }] } = await sql.query(
+      'SELECT customer_id FROM requests WHERE id = $1', [request]);
+    if (customer_id === contractor) {
+      await q.add('*/applications', a.path, 'self_application',
+                  'the contractor and the customer are the same account',
+                  JSON.stringify(a.data));
+      continue;
+    }
+    const d = a.data ?? {};
+    const proposer = d.visitProposedBy
+      ? (await sql.query('SELECT id FROM accounts WHERE phone = norm_phone($1)',
+                         [d.visitProposedBy])).rows[0]?.id ?? null
+      : null;
+    await insertRow(sql, 'applications', {
+      request_id: request, contractor_id: contractor,
+      message: String(d.message ?? '').slice(0, 1000),
+      price: d.price ?? null, materials: d.materials || null,
+      duration_days: d.durationDays ?? null, valid_days: d.validDays ?? null,
+      visit_at: parseDate(d.visitAt),
+      visit_status: d.visitStatus || null,
+      visit_proposed_by: proposer,
+      status: d.status ?? 'pending',
+      filed_at: parseDate(d.date), legacy_date_text: d.date ?? null,
+    }, null, { visit_status: 'visit_status', status: 'application_status' });
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'applications',
+               (SELECT id FROM applications WHERE request_id=$2 AND contractor_id=$3),$4)`,
+      [a.path, request, contractor, runId]);
+    counts.applications++;
+  }
+
+  log(`  ${Object.entries(counts).map(([k, n]) => `${k}=${n}`).join(' ')}`);
+  log(`  quarantined: ${q.summary()}`);
+  log(`  flagged:     ${q.flagSummary()}`);
+  // Counted, never derived: `docs.length - quarantined` would make
+  // `migration_runs_check` true for every input, which is what it did for
+  // `contractors` until the gate stopped being able to fail.
+  return { sourceRows: docs.length + apps.length,
+           loaded: counts.requests + counts.applications,
+           quarantined: q.total, flags: q.flags, rows: counts };
+}
+
+/**
+ * `isOpen` and `status` are two fields for one fact, which is what a document
+ * store lets you do. The enum is one column, so a decision has to be made:
+ * `status` wins, because it is the field the board filtered on and the field
+ * `onAskedServiceCreated` wrote.
+ */
+function statusOf(d) {
+  const s = String(d.status ?? '').trim();
+  const known = ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'];
+  if (known.includes(s)) return s;
+  return d.isOpen === true ? 'open' : 'closed';
+}
