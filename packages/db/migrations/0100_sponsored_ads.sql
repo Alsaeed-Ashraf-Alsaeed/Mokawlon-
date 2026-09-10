@@ -1,0 +1,262 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- الإعلانات الممولة — the strip at the top of the home screen.
+--
+-- `firestore.rules:1759` on why this collection is governed harder than any
+-- other: the home screen "shows them to people who did not go looking".
+-- Everything else in this database is opt-in by scrolling and moderated after
+-- the fact, by report; by the time a report on an ad arrives it has already
+-- been on the first screen of every session that day. So an ad is reviewed
+-- *before* it is shown, is born `pending`, and the four server-owned fields are
+-- refused on create by name rather than by a helper.
+--
+-- `sponsored_ad_model.dart:325` defines "live" once, for the strip, the detail
+-- page and the admin panel together — "so they cannot come to different
+-- conclusions about the same document". Here that definition is a view.
+--
+-- Column origins: [doc] a field of the Firestore document · [derived] computed
+-- from one · [new] no source, added because this board needs what the other two
+-- already have.
+
+-- Up Migration
+
+CREATE TABLE sponsored_ads (
+  id            uuid PRIMARY KEY DEFAULT uuidv7(),
+  -- [doc] publisherPhone — "the authority for who published this is
+  -- publisherPhone and only publisherPhone". A phone was the authority because
+  -- it was the account key; here the account is.
+  publisher_id  uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  slug          text NOT NULL UNIQUE
+                  CHECK (length(slug) BETWEEN 1 AND 120 AND slug !~ '[/[:space:]]'),
+  legacy_key    text UNIQUE CHECK (legacy_key IS NULL OR length(legacy_key) <= 200),
+
+  -- [doc] title 80 · details 1500 · kind · contactPhone 20. The caps are
+  -- `_Limits` in `sponsored_ad_form_page.dart`, which `AD_LIMITS` in
+  -- `sponsoredAd.ts` and `firestore.rules:1686` both repeat.
+  title         text NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+  details       text NOT NULL DEFAULT '' CHECK (length(details) <= 1500),
+  kind          ad_kind NOT NULL DEFAULT 'offering',
+  -- "The number to call about this ad, which is **not** always
+  -- publisherPhone" — an office line for a broadcast. NULL means callablePhone
+  -- falls back to the publisher, which is what every ad published without
+  -- touching the field stores.
+  contact_phone text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[0-9]{6,15}$'),
+
+  -- [doc] location, 60. A NULL city is a real answer here rather than an
+  -- unresolved one: "empty means the ad is not tied to one, which is honest for
+  -- a supplier who delivers Kingdom-wide". `location_raw` keeps what was
+  -- stored when it did not resolve to a city.
+  city_id       smallint REFERENCES cities,
+  region_id     smallint REFERENCES regions,
+  location_raw  text CHECK (location_raw IS NULL OR length(location_raw) <= 60),
+  -- [new] district and map link. The ad form asks for a city and no more, but
+  -- the other two public boards carry both and an ad for a shop is exactly the
+  -- case that wants them; a column that exists costs nothing until it is used.
+  district_id   int,
+  district_raw  text CHECK (district_raw IS NULL OR length(district_raw) <= 60),
+  location_url  text NOT NULL DEFAULT '' CHECK (length(location_url) <= 500),
+
+  -- [doc] price — a String "for exactly the reason GoodModel.price is one:
+  -- real listings hold «قابل للتفاوض» and «حسب الكمية» as often as they hold a
+  -- number". `numericPrice` is `parseLoosePrice(price)`, "byte for byte the
+  -- behaviour of GoodPrice.numericPrice — both delegate", so the number is
+  -- [derived] from the seller's words rather than stored beside them.
+  price_text    text NOT NULL DEFAULT '' CHECK (length(price_text) <= 40),
+  price         numeric GENERATED ALWAYS AS (parse_loose_price(price_text)) STORED,
+
+  -- [doc] status / isActive / views / reviewNote / reviewedAt / reviewedBy.
+  -- The last four are the ones `firestore.rules:1702` refuses on create by
+  -- name, and `toJson` leaves out for the same reason.
+  status        moderation_status NOT NULL DEFAULT 'pending',
+  is_active     boolean NOT NULL DEFAULT true,
+  views         int NOT NULL DEFAULT 0 CHECK (views >= 0),
+  review_note   text NOT NULL DEFAULT '' CHECK (length(review_note) <= 300),
+  reviewed_at   timestamptz,
+  reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
+
+  -- [new] What "sponsored" will mean when a slot is sold. Nothing sets it
+  -- today and every row is 0, so the strip is newest-first exactly as it is
+  -- now; it leads the strip index so that selling a placement later is a
+  -- write, not a migration. Locked away from the app role with the other
+  -- moderator-owned fields — an advertiser must not be able to promote
+  -- themselves.
+  priority      smallint NOT NULL DEFAULT 0 CHECK (priority BETWEEN 0 AND 100),
+
+  -- [doc] date / expiresAt, both `DateTime.now().toString()` strings.
+  -- kSponsoredAdDurationDays is 30: "an advertisement that never expires is not
+  -- an advertisement, it is a permanent fixture — and the top of the home
+  -- screen is the most valuable space in the app."
+  posted_at     timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text CHECK (legacy_date_text IS NULL OR length(legacy_date_text) <= 60),
+  -- NULL never expires. Both clients read an absent or unparseable `expiresAt`
+  -- that way on purpose — "the alternative would silently empty the strip".
+  expires_at    timestamptz,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  deleted_at    timestamptz,
+
+  -- matchesQuery() folds the title, the body, the city and the trades. The
+  -- first two are here; the city and the trades are joins.
+  search        tsvector GENERATED ALWAYS AS
+                  (to_tsvector('simple', ar_fold(title) || ' ' || ar_fold(details))) STORED,
+
+  FOREIGN KEY (city_id, region_id)   REFERENCES cities (id, region_id),
+  FOREIGN KEY (district_id, city_id) REFERENCES districts (id, city_id),
+  CHECK (city_id IS NULL OR location_raw IS NULL),
+  CHECK (district_id IS NULL OR district_raw IS NULL),
+  CHECK (status <> 'approved' OR reviewed_at IS NOT NULL)
+);
+
+-- [doc] images, ≤4. kMaxAdImages: "the card shows one photo and the detail page
+-- lays the rest out in a strip, and past four the strip becomes a scroll of its
+-- own" — and it is the number the rules enforce, "so this is a ceiling on what
+-- somebody can push into a document other people's screens render".
+CREATE TABLE sponsored_ad_images (
+  ad_id   uuid     NOT NULL REFERENCES sponsored_ads ON DELETE CASCADE,
+  ordinal smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 4),
+  url     text     NOT NULL CHECK (length(url) BETWEEN 1 AND 800),
+  PRIMARY KEY (ad_id, ordinal)
+);
+
+-- [doc] services, ≤3. "An empty list means uncategorised, and uncategorised ads
+-- stay visible to everyone" — so this table having no row for an ad is a state
+-- the strip must keep showing, not a filter that hides it.
+CREATE TABLE sponsored_ad_trades (
+  ad_id    uuid     NOT NULL REFERENCES sponsored_ads ON DELETE CASCADE,
+  trade_id smallint NOT NULL REFERENCES trades,
+  ordinal  smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 3),
+  PRIMARY KEY (ad_id, trade_id),
+  UNIQUE (ad_id, ordinal) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX sponsored_ad_trades_trade ON sponsored_ad_trades (trade_id, ad_id);
+
+-- "All three conditions, every time. `status` is the admin's answer,
+-- `isActive` is the author's, and `isExpired` is the clock's, and an ad needs
+-- all three to say yes."
+CREATE VIEW sponsored_ads_live WITH (security_invoker = true) AS
+  SELECT a.* FROM sponsored_ads a
+   WHERE a.status = 'approved' AND a.is_active AND a.deleted_at IS NULL
+     AND (a.expires_at IS NULL OR a.expires_at > now());
+
+-- `liveAds()` fetched `limit * 3` and filtered in memory because Firestore
+-- could not put `isActive` and an expiry in the same query as the sort — "once
+-- more than 60 ads were approved, a newly approved one could never reach the
+-- strip no matter how recent it was, and an advertiser paid for a placement
+-- they did not get". A partial index answers it exactly, in order, with no
+-- over-fetch: this is the most-read index in the schema, on the first screen of
+-- every session.
+CREATE INDEX sponsored_ads_strip ON sponsored_ads (priority DESC, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX sponsored_ads_strip_city ON sponsored_ads (city_id, priority DESC, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+-- The moderation queue, oldest first: an ad waiting on a person is the one
+-- thing here that must not be sorted newest-first.
+CREATE INDEX sponsored_ads_queue     ON sponsored_ads (posted_at, id) WHERE status = 'pending';
+-- myAds(): every ad I published, whatever its status, newest first.
+CREATE INDEX sponsored_ads_publisher ON sponsored_ads (publisher_id, posted_at DESC, id);
+CREATE INDEX sponsored_ads_reviewer  ON sponsored_ads (reviewed_by) WHERE reviewed_by IS NOT NULL;
+CREATE INDEX sponsored_ads_expiry    ON sponsored_ads (expires_at, id)
+  WHERE status = 'approved' AND is_active AND expires_at IS NOT NULL;
+CREATE INDEX sponsored_ads_search    ON sponsored_ads USING gin (search);
+CREATE INDEX sponsored_ads_district  ON sponsored_ads (district_id) WHERE district_id IS NOT NULL;
+
+CREATE TRIGGER sponsored_ads_touch BEFORE UPDATE ON sponsored_ads
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole, ARRAY['contact_phone']);
+SELECT app_lock_cols('sponsored_ads', ARRAY[
+  'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
+  'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'priority',
+  'expires_at', 'deleted_at']);
+
+-- The three writers of `firestore.rules:1706-1748`, as one trigger: a reader
+-- counting a view, the author pausing or editing, an admin deciding. The
+-- moderation fields are excluded from the "was this edited" comparison
+-- alongside the author's own switch — without them an approval reads as an edit
+-- and resets itself to pending, and nothing could ever be approved.
+CREATE FUNCTION trg_sponsored_ads_publish() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' OR NEW.views <> 0 OR NEW.review_note <> ''
+       OR NEW.reviewed_at IS NOT NULL OR NEW.reviewed_by IS NOT NULL
+       OR NEW.priority <> 0 THEN
+      RAISE EXCEPTION 'an announcement is published for review, not approved'
+        USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  -- "Turning it back on must not re-open review — it was approved, and pausing
+  -- it changed nothing about the content."
+  IF (to_jsonb(NEW) - 'is_active' - 'views' - 'updated_at' - 'search' - 'price'
+                    - 'priority' - 'status' - 'review_note' - 'reviewed_at'
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at')
+     IS DISTINCT FROM
+     (to_jsonb(OLD) - 'is_active' - 'views' - 'updated_at' - 'search' - 'price'
+                    - 'priority' - 'status' - 'review_note' - 'reviewed_at'
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at') THEN
+    NEW.status := 'pending';
+    NEW.review_note := '';
+    NEW.reviewed_at := NULL;
+    NEW.reviewed_by := NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER sponsored_ads_publish BEFORE INSERT OR UPDATE ON sponsored_ads
+  FOR EACH ROW EXECUTE FUNCTION trg_sponsored_ads_publish();
+
+-- An admin's decision, signed with their own account "so one moderator cannot
+-- file a takedown under the other's name". Approval starts the 30-day run.
+CREATE FUNCTION ad_review(p_id uuid, p_status moderation_status,
+                          p_note text DEFAULT NULL, p_run_days int DEFAULT 30)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_moderator() THEN
+    RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  UPDATE sponsored_ads
+     SET status = p_status, review_note = coalesce(left(p_note, 300), ''),
+         reviewed_at = now(), reviewed_by = app_account_id(),
+         expires_at = CASE WHEN p_status = 'approved'
+                           THEN coalesce(expires_at, now() + make_interval(days => p_run_days))
+                           ELSE expires_at END
+   WHERE id = p_id;
+END $$;
+
+-- The 30-day window, swept. `isExpired` kept it honest on the client "with no
+-- Cloud Function behind it" — this is that guard moved to the one place both
+-- clients read through, and the sweep only takes the row out of the strip so
+-- the author still sees it, and its note, on their own page.
+CREATE FUNCTION retire_expired_ads(p_limit int DEFAULT 200)
+RETURNS TABLE (id uuid, publisher_id uuid, title text)
+LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  UPDATE sponsored_ads a SET is_active = false
+   WHERE a.id IN (SELECT q.id FROM sponsored_ads q
+                   WHERE q.status = 'approved' AND q.is_active
+                     AND q.expires_at IS NOT NULL AND q.expires_at <= now()
+                   ORDER BY q.expires_at, q.id LIMIT p_limit)
+  RETURNING a.id, a.publisher_id, a.title
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Where every field of a `sponsoredAds` document lands
+-- ---------------------------------------------------------------------------
+--   title details kind contactPhone  -> the columns of the same name
+--   publisherPhone                   -> publisher_id
+--   location                         -> city_id / region_id / location_raw
+--   price                            -> price_text, and price [derived]
+--   services                         -> sponsored_ad_trades
+--   images                           -> sponsored_ad_images
+--   date / expiresAt                 -> posted_at + legacy_date_text / expires_at
+--   status isActive views            -> the columns of the same name
+--   reviewNote reviewedAt reviewedBy -> review_note / reviewed_at / reviewed_by
+--   publisherName                    -> dropped: a snapshot of accounts.name
+--   publisherImageUrl                -> dropped: a snapshot of accounts.image_url
+--
+-- The last two were copied onto the document because "reading
+-- users/{publisherPhone} for each of them would make one strip of five ads cost
+-- five extra document reads every time the home screen is built". A join costs
+-- nothing, so the snapshot goes and with it the drift it accepted: "an author
+-- who later changes their photo keeps the old one on ads already published".
