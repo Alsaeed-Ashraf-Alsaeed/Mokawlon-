@@ -1,0 +1,6090 @@
+{
+  "actor_push_quota": {
+    "docs": 4,
+    "sampleIds": [
+      "Kzk2NjU1NzY5ODAwOQ",
+      "Kzk2NjU1ODU3MDY3Mw",
+      "Kzk2NjU1OTAyMDAwOA",
+      "Kzk2NjU2MzE1MTMwMg"
+    ],
+    "subcollections": {},
+    "fields": {
+      "dayStamp": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 4
+        },
+        "distinct": 2,
+        "maxLen": 10,
+        "values": [
+          "2026-09-10",
+          "2026-09-09"
+        ],
+        "examples": [
+          "2026-09-10",
+          "2026-09-09",
+          "2026-09-10"
+        ]
+      },
+      "actorPhone": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 4
+        },
+        "distinct": 4,
+        "maxLen": 13,
+        "values": [
+          "+966557698009",
+          "+966558570673",
+          "+966559020008",
+          "+966563151302"
+        ],
+        "examples": [
+          "+966557698009",
+          "+966558570673",
+          "+966559020008"
+        ]
+      },
+      "lastSeenAt": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 4
+        },
+        "min": 1788968411875,
+        "max": 1789058031343
+      },
+      "sentToday": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 4
+        },
+        "min": 2,
+        "max": 3
+      }
+    }
+  },
+  "chats": {
+    "docs": 4,
+    "sampleIds": [
+      "201555767011_201555767012",
+      "393802027466_966552968425",
+      "393802027466_966555224151",
+      "966503308615_966559020008"
+    ],
+    "subcollections": {
+      "messages": 4
+    },
+    "fields": {
+      "lastMessageText": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 4
+        },
+        "distinct": 4,
+        "maxLen": 33,
+        "values": [
+          "تمام، في انتظار زيارتك للموقع.",
+          "📷 صورة",
+          "من انت وماذا الاعلان او اوا اس اي",
+          "وعليكم السلام"
+        ],
+        "examples": [
+          "تمام، في انتظار زيارتك للموقع.",
+          "📷 صورة",
+          "من انت وماذا الاعلان او اوا اس اي"
+        ]
+      },
+      "participants": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "array<string>": 4
+        },
+        "maxLen": 2,
+        "examples": [
+          "[\"+201555767012\",\"+201555767011\"]",
+          "[\"+393802027466\",\"+966552968425\"]"
+        ]
+      },
+      "unread": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "map": 4
+        },
+        "examples": [
+          "{\"+201555767012\":0,\"+201555767011\":1}",
+          "{\"+393802027466\":0,\"+966552968425\":0}"
+        ]
+      },
+      "unread.+201555767012": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "int": 1
+        },
+        "min": 0,
+        "max": 0
+      },
+      "unread.+201555767011": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      },
+      "projectSummary": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 4
+        },
+        "distinct": 4,
+        "maxLen": 45,
+        "values": [
+          "تشطيب فيلا دورين — الرياض",
+          "",
+          "تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسست",
+          "بناء عام ممتاز"
+        ],
+        "examples": [
+          "تشطيب فيلا دورين — الرياض",
+          "تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسست",
+          "بناء عام ممتاز"
+        ]
+      },
+      "lastMessageSender": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 4
+        },
+        "distinct": 3,
+        "maxLen": 13,
+        "values": [
+          "+201555767012",
+          "+393802027466",
+          "+966559020008"
+        ],
+        "examples": [
+          "+201555767012",
+          "+393802027466",
+          "+393802027466"
+        ]
+      },
+      "lastMessageAt": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "timestamp": 4
+        },
+        "min": "2026-08-31T20:11:51.275Z",
+        "max": "2026-09-08T19:41:33.468Z"
+      },
+      "participantNames": {
+        "present": 4,
+        "absentInPct": 0,
+        "kinds": {
+          "map": 4
+        },
+        "examples": [
+          "{\"+201555767012\":\"عميل التجربة\",\"+201555767011\":\"السعيد أشرف\"}",
+          "{\"+966552968425\":\"ابراهيم التميمي\"}"
+        ]
+      },
+      "participantNames.+201555767012": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 12,
+        "values": [
+          "عميل التجربة"
+        ],
+        "examples": [
+          "عميل التجربة"
+        ]
+      },
+      "participantNames.+201555767011": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 11,
+        "values": [
+          "السعيد أشرف"
+        ],
+        "examples": [
+          "السعيد أشرف"
+        ]
+      },
+      "participantNames.+966552968425": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 15,
+        "values": [
+          "ابراهيم التميمي"
+        ],
+        "examples": [
+          "ابراهيم التميمي"
+        ]
+      },
+      "unread.+393802027466": {
+        "present": 2,
+        "absentInPct": 50,
+        "kinds": {
+          "int": 2
+        },
+        "min": 0,
+        "max": 0
+      },
+      "unread.+966552968425": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "int": 1
+        },
+        "min": 0,
+        "max": 0
+      },
+      "participantNames.+393802027466": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 7,
+        "values": [
+          "علي شمس"
+        ],
+        "examples": [
+          "علي شمس"
+        ]
+      },
+      "participantNames.+966555224151": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "مزون"
+        ],
+        "examples": [
+          "مزون"
+        ]
+      },
+      "unread.+966555224151": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      },
+      "participantNames.+966559020008": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 13,
+        "values": [
+          "إدارة التطبيق"
+        ],
+        "examples": [
+          "إدارة التطبيق"
+        ]
+      },
+      "participantNames.+966503308615": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 17,
+        "values": [
+          "مؤسسة جنى العمران"
+        ],
+        "examples": [
+          "مؤسسة جنى العمران"
+        ]
+      },
+      "unread.+966559020008": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "int": 1
+        },
+        "min": 0,
+        "max": 0
+      },
+      "unread.+966503308615": {
+        "present": 1,
+        "absentInPct": 75,
+        "kinds": {
+          "int": 1
+        },
+        "min": 0,
+        "max": 0
+      }
+    }
+  },
+  "complaintCounters": {
+    "docs": 1,
+    "sampleIds": [
+      "2026"
+    ],
+    "subcollections": {},
+    "fields": {
+      "year": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "2026"
+        ],
+        "examples": [
+          "2026"
+        ]
+      },
+      "seq": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 1
+        },
+        "min": 2,
+        "max": 2
+      },
+      "updatedAt": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-09-08 14:34:07.525000"
+        ],
+        "examples": [
+          "2026-09-08 14:34:07.525000"
+        ]
+      }
+    }
+  },
+  "complaint_ip_limits": {
+    "docs": 2,
+    "sampleIds": [
+      "MTI4LjEyNy4yNDYuMTkz",
+      "MjE3LjUyLjEzNy4yMTc"
+    ],
+    "subcollections": {},
+    "fields": {
+      "lastSeenAt": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 2
+        },
+        "min": 1788796302142,
+        "max": 1788867246400
+      },
+      "dayStamp": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 10,
+        "values": [
+          "2026-09-08",
+          "2026-09-07"
+        ],
+        "examples": [
+          "2026-09-08",
+          "2026-09-07"
+        ]
+      },
+      "windowStart": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 2
+        },
+        "min": 1788796302142,
+        "max": 1788867246400
+      },
+      "ip": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 15,
+        "values": [
+          "128.127.246.193",
+          "217.52.137.217"
+        ],
+        "examples": [
+          "128.127.246.193",
+          "217.52.137.217"
+        ]
+      },
+      "sentThisHour": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 2
+        },
+        "min": 1,
+        "max": 1
+      },
+      "sentToday": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 2
+        },
+        "min": 1,
+        "max": 1
+      }
+    }
+  },
+  "complaint_track_ip_limits": {
+    "docs": 3,
+    "sampleIds": [
+      "MjAwMToxNmE0OjIyMTpkMzpmOGZkOmM0ZmY6ZmU1MjoxMmE2",
+      "MjAwMToxNmE0OjVjOjVkNTY6ZDViYTpmNWEwOjI5YjozYzE1",
+      "MjE3LjUyLjEzNy4yMTc"
+    ],
+    "subcollections": {},
+    "fields": {
+      "lastSeenAt": {
+        "present": 3,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 3
+        },
+        "min": 1788869440264,
+        "max": 1788888908878
+      },
+      "dayStamp": {
+        "present": 3,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 3
+        },
+        "distinct": 1,
+        "maxLen": 10,
+        "values": [
+          "2026-09-08"
+        ],
+        "examples": [
+          "2026-09-08",
+          "2026-09-08",
+          "2026-09-08"
+        ]
+      },
+      "windowStart": {
+        "present": 3,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 3
+        },
+        "min": 1788869440264,
+        "max": 1788888908878
+      },
+      "ip": {
+        "present": 3,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 3
+        },
+        "distinct": 3,
+        "maxLen": 36,
+        "values": [
+          "2001:16a4:221:d3:f8fd:c4ff:fe52:12a6",
+          "2001:16a4:5c:5d56:d5ba:f5a0:29b:3c15",
+          "217.52.137.217"
+        ],
+        "examples": [
+          "2001:16a4:221:d3:f8fd:c4ff:fe52:12a6",
+          "2001:16a4:5c:5d56:d5ba:f5a0:29b:3c15",
+          "217.52.137.217"
+        ]
+      },
+      "sentThisHour": {
+        "present": 3,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 3
+        },
+        "min": 1,
+        "max": 1
+      },
+      "sentToday": {
+        "present": 3,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 3
+        },
+        "min": 1,
+        "max": 1
+      }
+    }
+  },
+  "complaints": {
+    "docs": 2,
+    "sampleIds": [
+      "MK-2026-000001",
+      "MK-2026-000002"
+    ],
+    "subcollections": {},
+    "fields": {
+      "complainantName": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 18,
+        "values": [
+          "اختبار تشغيل السجل",
+          "l."
+        ],
+        "examples": [
+          "اختبار تشغيل السجل",
+          "l."
+        ]
+      },
+      "complainantPhone": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "+966559020008",
+          "+966554224151"
+        ],
+        "examples": [
+          "+966559020008",
+          "+966554224151"
+        ]
+      },
+      "complainantEmail": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 23,
+        "values": [
+          "",
+          "moozmooz353@hotmail.com"
+        ],
+        "examples": [
+          "moozmooz353@hotmail.com"
+        ]
+      },
+      "complainantNationalId": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "category": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 7,
+        "values": [
+          "service",
+          "ad"
+        ],
+        "examples": [
+          "service",
+          "ad"
+        ]
+      },
+      "subject": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 43,
+        "values": [
+          "اختبار تشغيل سجل الشكاوى قبل التقديم للهيئة",
+          "تسسسسسسسسسسسسسسسسسسسسسسسست"
+        ],
+        "examples": [
+          "اختبار تشغيل سجل الشكاوى قبل التقديم للهيئة",
+          "تسسسسسسسسسسسسسسسسسسسسسسسست"
+        ]
+      },
+      "details": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 175,
+        "values": [
+          "شكوى اختبارية قدمتها إدارة المنصة للتحقق من عمل سجل الشكاوى: إصدار رقم القيد وتاريخه، والإشعار على الجوال، والمتابعة، وتسجيل الإجراءات ومدة المعالجة. لا يُتخذ بشأنها أي إجراء.",
+          "تسسسسسسسسسسسسست   تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسست"
+        ],
+        "examples": [
+          "شكوى اختبارية قدمتها إدارة المنصة للتحقق من عمل سجل الشكاوى:",
+          "تسسسسسسسسسسسسست   تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسس"
+        ]
+      },
+      "againstPhone": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "reference": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "source": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "maxLen": 3,
+        "values": [
+          "web"
+        ],
+        "examples": [
+          "web",
+          "web"
+        ]
+      },
+      "ip": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 15,
+        "values": [
+          "217.52.137.217",
+          "128.127.246.193"
+        ],
+        "examples": [
+          "217.52.137.217",
+          "128.127.246.193"
+        ]
+      },
+      "caseNumber": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 14,
+        "values": [
+          "MK-2026-000001",
+          "MK-2026-000002"
+        ],
+        "examples": [
+          "MK-2026-000001",
+          "MK-2026-000002"
+        ]
+      },
+      "createdAt": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 26,
+        "values": [
+          "2026-09-07 18:51:43.205000",
+          "2026-09-08 14:34:07.525000"
+        ],
+        "examples": [
+          "2026-09-07 18:51:43.205000",
+          "2026-09-08 14:34:07.525000"
+        ]
+      },
+      "dueAt": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 26,
+        "values": [
+          "2026-09-14 18:51:43.205000",
+          "2026-09-15 14:34:07.525000"
+        ],
+        "examples": [
+          "2026-09-14 18:51:43.205000",
+          "2026-09-15 14:34:07.525000"
+        ]
+      },
+      "slaPausedMs": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 2
+        },
+        "min": 0,
+        "max": 0
+      },
+      "slaPausedSince": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "appealCount": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 2
+        },
+        "min": 0,
+        "max": 0
+      },
+      "evidence": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "array<map>": 1,
+          "array(empty)": 1
+        },
+        "maxLen": 1,
+        "examples": [
+          "[{\"path\":\"complaintEvidence/MK-2026-000001/1.png\",\"name\":\"مستند اختبار.png\",\"con",
+          "[]"
+        ]
+      },
+      "evidence[].path": {
+        "present": 1,
+        "absentInPct": 50,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 38,
+        "values": [
+          "complaintEvidence/MK-2026-000001/1.png"
+        ],
+        "examples": [
+          "complaintEvidence/MK-2026-000001/1.png"
+        ]
+      },
+      "evidence[].name": {
+        "present": 1,
+        "absentInPct": 50,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 16,
+        "values": [
+          "مستند اختبار.png"
+        ],
+        "examples": [
+          "مستند اختبار.png"
+        ]
+      },
+      "evidence[].contentType": {
+        "present": 1,
+        "absentInPct": 50,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 9,
+        "values": [
+          "image/png"
+        ],
+        "examples": [
+          "image/png"
+        ]
+      },
+      "evidence[].bytes": {
+        "present": 1,
+        "absentInPct": 50,
+        "kinds": {
+          "int": 1
+        },
+        "min": 70,
+        "max": 70
+      },
+      "evidence[].at": {
+        "present": 1,
+        "absentInPct": 50,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-09-07 18:52:58.713000"
+        ],
+        "examples": [
+          "2026-09-07 18:52:58.713000"
+        ]
+      },
+      "resolvedAt": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 26,
+        "values": [
+          "2026-09-07 19:51:23.103000",
+          ""
+        ],
+        "examples": [
+          "2026-09-07 19:51:23.103000"
+        ]
+      },
+      "lastAction": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 10,
+        "values": [
+          "outOfScope",
+          "none"
+        ],
+        "examples": [
+          "outOfScope",
+          "none"
+        ]
+      },
+      "resolvedBy": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "+393802027466",
+          ""
+        ],
+        "examples": [
+          "+393802027466"
+        ]
+      },
+      "resolutionNote": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 50,
+        "values": [
+          "اكتب سبب الإغلاق في خانة «ما يُسجَّل في السجل» أعل",
+          ""
+        ],
+        "examples": [
+          "اكتب سبب الإغلاق في خانة «ما يُسجَّل في السجل» أعل"
+        ]
+      },
+      "status": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 8,
+        "values": [
+          "rejected",
+          "received"
+        ],
+        "examples": [
+          "rejected",
+          "received"
+        ]
+      },
+      "processingLabel": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 8,
+        "values": [
+          "60 دقيقة",
+          ""
+        ],
+        "examples": [
+          "60 دقيقة"
+        ]
+      },
+      "processingMinutes": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 2
+        },
+        "min": 0,
+        "max": 60
+      },
+      "metSla": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 1,
+          "null": 1
+        }
+      },
+      "timeline": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "array<map>": 2
+        },
+        "maxLen": 4,
+        "examples": [
+          "[{\"status\":\"received\",\"action\":\"none\",\"actor\":\"platform\",\"at\":\"2026-09-07 18:51:",
+          "[{\"status\":\"received\",\"action\":\"none\",\"actor\":\"platform\",\"at\":\"2026-09-08 14:34:"
+        ]
+      },
+      "timeline[].status": {
+        "present": 5,
+        "absentInPct": -150,
+        "kinds": {
+          "string": 5
+        },
+        "distinct": 2,
+        "maxLen": 8,
+        "values": [
+          "received",
+          "rejected"
+        ],
+        "examples": [
+          "received",
+          "received",
+          "received"
+        ]
+      },
+      "timeline[].action": {
+        "present": 5,
+        "absentInPct": -150,
+        "kinds": {
+          "string": 5
+        },
+        "distinct": 2,
+        "maxLen": 10,
+        "values": [
+          "none",
+          "outOfScope"
+        ],
+        "examples": [
+          "none",
+          "none",
+          "none"
+        ]
+      },
+      "timeline[].actor": {
+        "present": 5,
+        "absentInPct": -150,
+        "kinds": {
+          "string": 5
+        },
+        "distinct": 2,
+        "maxLen": 11,
+        "values": [
+          "platform",
+          "complainant"
+        ],
+        "examples": [
+          "platform",
+          "complainant",
+          "complainant"
+        ]
+      },
+      "timeline[].at": {
+        "present": 5,
+        "absentInPct": -150,
+        "kinds": {
+          "string": 5
+        },
+        "distinct": 5,
+        "maxLen": 26,
+        "values": [
+          "2026-09-07 18:51:43.205000",
+          "2026-09-07 18:52:58.713000",
+          "2026-09-07 18:53:00.876000",
+          "2026-09-07 19:51:28.756000",
+          "2026-09-08 14:34:07.525000"
+        ],
+        "examples": [
+          "2026-09-07 18:51:43.205000",
+          "2026-09-07 18:52:58.713000",
+          "2026-09-07 18:53:00.876000"
+        ]
+      },
+      "timeline[].note": {
+        "present": 5,
+        "absentInPct": -150,
+        "kinds": {
+          "string": 5
+        },
+        "distinct": 4,
+        "maxLen": 90,
+        "values": [
+          "تم قيد الشكوى في السجل وإصدار رقم القيد.",
+          "أرفق مقدم الشكوى مستنداً.",
+          "إيضاح إضافي ضمن اختبار التشغيل — يثبت أن قناة الرد تعمل وأن الرد يُسجَّل باسم مقدم الشكوى.",
+          "اكتب سبب الإغلاق في خانة «ما يُسجَّل في السجل» أعل"
+        ],
+        "examples": [
+          "تم قيد الشكوى في السجل وإصدار رقم القيد.",
+          "أرفق مقدم الشكوى مستنداً.",
+          "إيضاح إضافي ضمن اختبار التشغيل — يثبت أن قناة الرد تعمل وأن "
+        ]
+      },
+      "timeline[].by": {
+        "present": 5,
+        "absentInPct": -150,
+        "kinds": {
+          "string": 5
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "",
+          "+393802027466"
+        ],
+        "examples": [
+          "+393802027466"
+        ]
+      },
+      "closedAt": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 26,
+        "values": [
+          "2026-09-07 19:51:28.756000",
+          ""
+        ],
+        "examples": [
+          "2026-09-07 19:51:28.756000"
+        ]
+      }
+    }
+  },
+  "config": {
+    "docs": 1,
+    "sampleIds": [
+      "appVersion"
+    ],
+    "subcollections": {},
+    "fields": {
+      "updateUrl": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 71,
+        "values": [
+          "https://play.google.com/store/apps/details?id=com.mokawlon78.real_state"
+        ],
+        "examples": [
+          "https://play.google.com/store/apps/details?id=com.mokawlon78"
+        ]
+      },
+      "minBuildAndroid": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 1
+        },
+        "min": 20,
+        "max": 20
+      },
+      "minBuildIos": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 1
+        },
+        "min": 20,
+        "max": 20
+      }
+    }
+  },
+  "info": {
+    "docs": 1,
+    "sampleIds": [
+      "1"
+    ],
+    "subcollections": {},
+    "fields": {
+      "updated ": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 1
+        }
+      }
+    }
+  },
+  "listings": {
+    "docs": 623,
+    "sampleIds": [
+      "000c1fada85fceec339e",
+      "003a51439f21895348c1",
+      "0045004d53c182c5ba8c",
+      "00ef565354d4c4467a11",
+      "013806daefe69bd4b8d2",
+      "0171a93f14a436fbd709",
+      "01846fc7b3325e2106b2",
+      "021ae2b2e6433295ef25"
+    ],
+    "subcollections": {},
+    "fields": {
+      "ownerPhone": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 16,
+        "examples": [
+          "+966543933591",
+          "+966557262367",
+          "+966530260504"
+        ]
+      },
+      "ownerName": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 120,
+        "examples": [
+          "راية التطور للتجارة",
+          "أبو بركات ",
+          "المعلم ابوتركي"
+        ]
+      },
+      "ownerImageUrl": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "contactPhone": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 16,
+        "examples": [
+          "+966543933591",
+          "+966557262367",
+          "+966530260504"
+        ]
+      },
+      "title": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 80,
+        "examples": [
+          "شبك صبه",
+          "مقاول مباني وترميمات نشتغل جميع انواع البناء(بلك بجميع أنواع",
+          "شلال"
+        ]
+      },
+      "description": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 731,
+        "examples": [
+          "يه ، منتزهات )\n\n",
+          "ل فلل عمائر تجارية جميع المقاولات العامة اسعار مناسبه اشراق ",
+          "بنزين إستراحة المستودعات،منازل،في صبة ابوكسي صبة ميزانية سكر"
+        ]
+      },
+      "category": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 2,
+        "maxLen": 9,
+        "values": [
+          "cement",
+          "excavator"
+        ],
+        "examples": [
+          "cement",
+          "cement",
+          "cement"
+        ]
+      },
+      "offerType": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "sale"
+        ],
+        "examples": [
+          "sale",
+          "sale",
+          "sale"
+        ]
+      },
+      "offerGroup": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "sale"
+        ],
+        "examples": [
+          "sale",
+          "sale",
+          "sale"
+        ]
+      },
+      "condition": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "brand": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "model": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "quantity": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 623
+        },
+        "min": 0,
+        "max": 0
+      },
+      "unit": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "minOrder": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 623
+        },
+        "min": 0,
+        "max": 0
+      },
+      "price": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 623
+        },
+        "min": 0,
+        "max": 593429849
+      },
+      "priceUnit": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 3,
+        "maxLen": 6,
+        "values": [
+          "",
+          "total",
+          "perDay"
+        ],
+        "examples": [
+          "total",
+          "total",
+          "total"
+        ]
+      },
+      "priceNegotiable": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 623
+        }
+      },
+      "priceText": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 40,
+        "examples": [
+          ".",
+          "٨٠٠ ريال",
+          "علي حسب المواصفات حق العمل من 50ريال يبد"
+        ]
+      },
+      "vatIncluded": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 623
+        }
+      },
+      "region": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 9,
+        "maxLen": 15,
+        "values": [
+          "المنطقة الشرقية",
+          "مكـة المكرمة",
+          "الرياض",
+          "",
+          "المدينة المنورة",
+          "نجران",
+          "القصيم",
+          "الحدود الشمالية",
+          "تبوك"
+        ],
+        "examples": [
+          "المنطقة الشرقية",
+          "مكـة المكرمة",
+          "الرياض"
+        ]
+      },
+      "city": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 18,
+        "maxLen": 16,
+        "values": [
+          "الجبيل",
+          "جدة",
+          "الرياض",
+          "السعوديه",
+          "",
+          "مكـة المكرمة",
+          "المنطقة الشرقية",
+          "المدينة المنورة",
+          "نجران",
+          "القصيم",
+          "الدمام",
+          "جده البوادي",
+          "جده+ مكه",
+          "مكـة المكرمة جده",
+          "الحدود الشمالية",
+          "تبوك",
+          "ریاض منفوہخہ",
+          "بريدة"
+        ],
+        "examples": [
+          "الجبيل",
+          "جدة",
+          "الرياض"
+        ]
+      },
+      "district": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "placeTags": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "array<string>": 492,
+          "array(empty)": 131
+        },
+        "maxLen": 2,
+        "examples": [
+          "[\"الجبيل\",\"المنطقة الشرقية\"]",
+          "[\"جدة\",\"مكـة المكرمة\"]"
+        ]
+      },
+      "locationUrl": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "deliveryAvailable": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 623
+        }
+      },
+      "deliveryScope": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "images": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "array<string>": 623
+        },
+        "maxLen": 1,
+        "examples": [
+          "[\"https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/image",
+          "[\"https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/image"
+        ]
+      },
+      "specs": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "map": 623
+        },
+        "examples": [
+          "{\"migrated\":true}",
+          "{\"migrated\":true}"
+        ]
+      },
+      "specs.migrated": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 623
+        }
+      },
+      "date": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 26,
+        "examples": [
+          "2023-07-18 12:43:18.784229",
+          "2023-10-06 17:30:07.447257",
+          "2023-08-26 20:22:01.751440"
+        ]
+      },
+      "expiresAt": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-10-09 01:35:12.000000"
+        ],
+        "examples": [
+          "2026-10-09 01:35:12.000000",
+          "2026-10-09 01:35:12.000000",
+          "2026-10-09 01:35:12.000000"
+        ]
+      },
+      "status": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 2,
+        "maxLen": 8,
+        "values": [
+          "approved",
+          "rejected"
+        ],
+        "examples": [
+          "approved",
+          "approved",
+          "approved"
+        ]
+      },
+      "dealStatus": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 1,
+        "maxLen": 9,
+        "values": [
+          "available"
+        ],
+        "examples": [
+          "available",
+          "available",
+          "available"
+        ]
+      },
+      "reviewNote": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 2,
+        "maxLen": 32,
+        "values": [
+          "",
+          "هذا القسم مخصص لبيع المنتجات فقط"
+        ],
+        "examples": [
+          "هذا القسم مخصص لبيع المنتجات فقط",
+          "هذا القسم مخصص لبيع المنتجات فقط",
+          "هذا القسم مخصص لبيع المنتجات فقط"
+        ]
+      },
+      "reviewedAt": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 4,
+        "maxLen": 26,
+        "values": [
+          "2026-09-09 01:35:12.000000",
+          "2026-09-10 13:33:26.854288",
+          "2026-09-10 13:33:16.675314",
+          "2026-09-10 13:33:37.575097"
+        ],
+        "examples": [
+          "2026-09-09 01:35:12.000000",
+          "2026-09-09 01:35:12.000000",
+          "2026-09-09 01:35:12.000000"
+        ]
+      },
+      "reviewedBy": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "migration",
+          "+966559020008"
+        ],
+        "examples": [
+          "migration",
+          "migration",
+          "migration"
+        ]
+      },
+      "isActive": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 623
+        }
+      },
+      "legacySlug": {
+        "present": 623,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 623
+        },
+        "distinct": "60+",
+        "maxLen": 44,
+        "examples": [
+          "+966543933591__2023-07-18 12:43:18.784229",
+          "+966557262367__2023-10-06 17:30:07.447257",
+          "+966530260504__2023-08-26 20:22:01.751440"
+        ]
+      },
+      "views": {
+        "present": 1,
+        "absentInPct": 99.8,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      }
+    }
+  },
+  "otp_ip_limits": {
+    "docs": 64,
+    "sampleIds": [
+      "MTA5LjgzLjQzLjE3Mw",
+      "MTI4LjEyNy4yNDYuMTkz",
+      "MTI4LjIzNC4xMDQuMjE0",
+      "MTI5LjIwOC43My44Nw",
+      "MTI5LjIwOC44MC40",
+      "MTQ1LjgyLjIwMy4yNTQ",
+      "MTQxLjE3OS4xMS4xMTY",
+      "MTU0LjE4MS40MC4yMTg"
+    ],
+    "subcollections": {},
+    "fields": {
+      "dayStamp": {
+        "present": 64,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 64
+        },
+        "distinct": 13,
+        "maxLen": 10,
+        "values": [
+          "2026-09-01",
+          "2026-09-08",
+          "2026-09-02",
+          "2026-09-03",
+          "2026-09-05",
+          "2026-09-06",
+          "2026-08-30",
+          "2026-09-04",
+          "2026-09-07",
+          "2026-08-31",
+          "2026-09-09",
+          "2026-09-10",
+          "2026-08-29"
+        ],
+        "examples": [
+          "2026-09-01",
+          "2026-09-08",
+          "2026-09-01"
+        ]
+      },
+      "windowStart": {
+        "present": 64,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 64
+        },
+        "min": 1788042734207,
+        "max": 1788998669977
+      },
+      "ip": {
+        "present": 64,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 64
+        },
+        "distinct": "60+",
+        "maxLen": 39,
+        "examples": [
+          "109.83.43.173",
+          "128.127.246.193",
+          "128.234.104.214"
+        ]
+      },
+      "lastSeenAt": {
+        "present": 64,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 64
+        },
+        "min": 1788043472218,
+        "max": 1789001231796
+      },
+      "sentThisHour": {
+        "present": 64,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 64
+        },
+        "min": 1,
+        "max": 10
+      },
+      "sentToday": {
+        "present": 64,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 64
+        },
+        "min": 1,
+        "max": 14
+      }
+    }
+  },
+  "otp_requests": {
+    "docs": 41,
+    "sampleIds": [
+      "201555767011",
+      "201555767012",
+      "393802027466",
+      "9660534633937",
+      "9660534855340",
+      "9660542486493",
+      "9660551233628",
+      "9660551369616"
+    ],
+    "subcollections": {},
+    "fields": {
+      "verified": {
+        "present": 41,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 41
+        }
+      },
+      "sendsToday": {
+        "present": 41,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 41
+        },
+        "min": 0,
+        "max": 10
+      },
+      "demo": {
+        "present": 2,
+        "absentInPct": 95.1,
+        "kinds": {
+          "boolean": 2
+        }
+      },
+      "codeHash": {
+        "present": 41,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 41
+        },
+        "distinct": 41,
+        "maxLen": 64,
+        "examples": [
+          "0d58bc7df1b9eec0eb3dff1eb0cc5c906b3ffd1f103bbb2a1efe517a115c",
+          "5e8b95b63054233bf6b6ad6fef0439ff42df63287495d9b3cb3610d65727",
+          "b40db7fee61389137fd02546f8a741ea5d569b9d75469a6b673efb7e06fd"
+        ]
+      },
+      "dayStamp": {
+        "present": 41,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 41
+        },
+        "distinct": 11,
+        "maxLen": 10,
+        "values": [
+          "2026-09-10",
+          "2026-09-05",
+          "2026-09-01",
+          "2026-09-02",
+          "2026-09-08",
+          "2026-09-06",
+          "2026-09-07",
+          "2026-09-04",
+          "2026-09-03",
+          "2026-08-31",
+          "2026-09-09"
+        ],
+        "examples": [
+          "2026-09-10",
+          "2026-09-05",
+          "2026-09-10"
+        ]
+      },
+      "lastSentAt": {
+        "present": 41,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 41
+        },
+        "min": 1788197456577,
+        "max": 1789001747667
+      },
+      "expiresAt": {
+        "present": 41,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 41
+        },
+        "min": 1788197756577,
+        "max": 1789088147667
+      },
+      "demoDay": {
+        "present": 2,
+        "absentInPct": 95.1,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 10,
+        "values": [
+          "2026-09-10",
+          "2026-09-05"
+        ],
+        "examples": [
+          "2026-09-10",
+          "2026-09-05"
+        ]
+      },
+      "demoAttempts": {
+        "present": 2,
+        "absentInPct": 95.1,
+        "kinds": {
+          "int": 2
+        },
+        "min": 1,
+        "max": 2
+      },
+      "attempts": {
+        "present": 41,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 41
+        },
+        "min": 0,
+        "max": 5
+      },
+      "verifiedAt": {
+        "present": 30,
+        "absentInPct": 26.8,
+        "kinds": {
+          "int": 30
+        },
+        "min": 1788197506607,
+        "max": 1789001254143
+      }
+    }
+  },
+  "otp_verify_ip_limits": {
+    "docs": 16,
+    "sampleIds": [
+      "MTI4LjEyNy4yNDYuMTkz",
+      "MTU0LjE4MS4xODAuMjQ2",
+      "MTc4Ljg2LjQzLjE0NQ",
+      "MTc4LjgwLjYyLjY1",
+      "MTcuMjIyLjExNS41OQ",
+      "MjAwMToxNmE0OjE6N2RiNjoxOGQzOjU5ZjM6OTc3YzplMzRk",
+      "MjAwMToxNmE0OjIyMTpkMzozYzg0OmI5ZmY6ZmU1ZDo3MmY3",
+      "MjAwMToxNmEyOmYxZGQ6ZjcwMDo4NDUyOmM3NWI6YTg3ODo0MDc3"
+    ],
+    "subcollections": {},
+    "fields": {
+      "ip": {
+        "present": 16,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 16
+        },
+        "distinct": 16,
+        "maxLen": 39,
+        "values": [
+          "128.127.246.193",
+          "154.181.180.246",
+          "178.86.43.145",
+          "178.80.62.65",
+          "17.222.115.59",
+          "2001:16a4:1:7db6:18d3:59f3:977c:e34d",
+          "2001:16a4:221:d3:3c84:b9ff:fe5d:72f7",
+          "2001:16a2:f1dd:f700:8452:c75b:a878:4077",
+          "217.52.197.156",
+          "217.52.137.217",
+          "2a02:9b0:20:354e:f066:17ff:febd:d2e6",
+          "2a02:9b0:e6:3a8a:6476:32e9:46ca:c98a",
+          "2a02:9b0:e6:3a8a:964d:d9e9:6a1:d033",
+          "37.242.46.51",
+          "41.199.116.64",
+          "77.31.237.44"
+        ],
+        "examples": [
+          "128.127.246.193",
+          "154.181.180.246",
+          "178.86.43.145"
+        ]
+      },
+      "lastSeenAt": {
+        "present": 16,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 16
+        },
+        "min": 1788610884223,
+        "max": 1789001749033
+      },
+      "dayStamp": {
+        "present": 16,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 16
+        },
+        "distinct": 6,
+        "maxLen": 10,
+        "values": [
+          "2026-09-08",
+          "2026-09-06",
+          "2026-09-07",
+          "2026-09-05",
+          "2026-09-09",
+          "2026-09-10"
+        ],
+        "examples": [
+          "2026-09-08",
+          "2026-09-06",
+          "2026-09-08"
+        ]
+      },
+      "windowStart": {
+        "present": 16,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 16
+        },
+        "min": 1788610818764,
+        "max": 1788998701157
+      },
+      "sentThisHour": {
+        "present": 16,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 16
+        },
+        "min": 1,
+        "max": 14
+      },
+      "sentToday": {
+        "present": 16,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 16
+        },
+        "min": 1,
+        "max": 14
+      }
+    }
+  },
+  "properties": {
+    "docs": 20,
+    "sampleIds": [
+      "2m17VUinMSJu9KwoHhow",
+      "9v15TW4FfY37EjZOeNop",
+      "CU3c9jXAvZ1mJxiJxMo6",
+      "HuxlA8ufnWYuBep2E1g4",
+      "RS1a8oxKzL6hHnU5T9RA",
+      "SRdqUCnVhLI4IMsUMEZk",
+      "T9AWSeB9yaAG9TsnMJtm",
+      "UHCsfWmJqRe5KsfgoWYA"
+    ],
+    "subcollections": {},
+    "fields": {
+      "title": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 18,
+        "maxLen": 42,
+        "values": [
+          "أرض سكنية 6 غرف حي النرجس — تجريبي 4",
+          "أرض سكنية 6 غرف حي الملقا — تجريبي 4",
+          "دور 5 غرف حي النرجس — تجريبي 3",
+          "مطلوب دور للبيع او فيلا",
+          "شقة 3 غرف حي الشاطئ — تجريبي 1",
+          "دور 5 غرف حي الملقا — تجريبي 3",
+          "فيلا 4 غرف حي الشاطئ — تجريبي 2",
+          "مطلوب عقارات",
+          "فيلا 4 غرف حي الملقا — تجريبي 2",
+          "شقة 3 غرف حي الملقا — تجريبي 1",
+          "فيلا 4 غرف حي النرجس — تجريبي 2",
+          "اختبار منصة مقاولون",
+          "مقاولون لكل الوسطاء والمطورون",
+          "دور 5 غرف حي الشاطئ — تجريبي 3",
+          "شقة 3 غرف حي النرجس — تجريبي 5",
+          "شقة 3 غرف حي النرجس — إعلان تجريبي",
+          "شقة 3 غرف حي النرجس — تجريبي 1",
+          "ارض سكنية للبيع - ولي العهد9 - مكة المكرمة"
+        ],
+        "examples": [
+          "أرض سكنية 6 غرف حي النرجس — تجريبي 4",
+          "أرض سكنية 6 غرف حي الملقا — تجريبي 4",
+          "دور 5 غرف حي النرجس — تجريبي 3"
+        ]
+      },
+      "description": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 7,
+        "maxLen": 446,
+        "values": [
+          "إعلان تجريبي لاختبار الخريطة والتجميع والفلاتر.",
+          "مطلوب دور للبيع او الايجار",
+          "ليس طلبا جادا فقط للتجربة مطلوب عقارات",
+          "ليس طلبا جادا فقط للتجربة",
+          "نسعد بتواصلكم في أي وقت عبر مقاولون",
+          "إعلان تجريبي لاختبار الخريطة والفلاتر. شقة بدور أول مع مصعد وموقف خاص، قريبة من الخدمات.",
+          "أرض للبيع | مكة المكرمة - مخطط ولي العهد 9ط\nفرصة مميزة لامتلاك أرض سكنية في مخطط ولي العهد 9ط - حي القرارة الجديد بمكة المكرمة، بموقع مميز وقريب من الدائري الخامس، مناسبة للسكن أو الاستثمار.\nتفاصيل العقار:\n* المساحة: 599.43 م2\n* رقم القطعة: 1830\n* رقم المخطط: 1/7/119/ط\n* الواجهة: جنوبية\n* على شارع بعرض 20 مترًا\n* الأرض مستوية\n* خارج حدود الحرم\n* تبعد قرابة 10 دقائق عن المستشفى السعودي الألماني\n* موقع قريب من الدائري الخامس\nالسعر: 650,000 ريال"
+        ],
+        "examples": [
+          "إعلان تجريبي لاختبار الخريطة والتجميع والفلاتر.",
+          "إعلان تجريبي لاختبار الخريطة والتجميع والفلاتر.",
+          "إعلان تجريبي لاختبار الخريطة والتجميع والفلاتر."
+        ]
+      },
+      "ownerPhone": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "+966559020008",
+          "+966563151302"
+        ],
+        "examples": [
+          "+966559020008",
+          "+966559020008",
+          "+966559020008"
+        ]
+      },
+      "ownerName": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "إدارة التطبيق",
+          ""
+        ],
+        "examples": [
+          "إدارة التطبيق",
+          "إدارة التطبيق",
+          "إدارة التطبيق"
+        ]
+      },
+      "ownerImageUrl": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 149,
+        "values": [
+          "",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000262383.jpg?alt=media&token=0aa03543-f3fc-4ee3-8075-b0602589686a"
+        ],
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      },
+      "contactPhone": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "advertiserRole": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 6,
+        "values": [
+          "owner",
+          "broker"
+        ],
+        "examples": [
+          "owner",
+          "owner",
+          "owner"
+        ]
+      },
+      "propertyType": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 6,
+        "maxLen": 19,
+        "values": [
+          "residentialLand",
+          "floor",
+          "residentialBuilding",
+          "apartment",
+          "villa",
+          "compound"
+        ],
+        "examples": [
+          "residentialLand",
+          "residentialLand",
+          "floor"
+        ]
+      },
+      "offerGroup": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 3,
+        "maxLen": 6,
+        "values": [
+          "rent",
+          "sale",
+          "wanted"
+        ],
+        "examples": [
+          "rent",
+          "rent",
+          "sale"
+        ]
+      },
+      "city": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 5,
+        "maxLen": 15,
+        "values": [
+          "الرياض",
+          "المدينة المنورة",
+          "جدة",
+          "الدمام",
+          "مكـة المكرمة"
+        ],
+        "examples": [
+          "الرياض",
+          "الرياض",
+          "الرياض"
+        ]
+      },
+      "district": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 6,
+        "maxLen": 9,
+        "values": [
+          "النرجس",
+          "الملقا",
+          "السد",
+          "الشاطئ",
+          "",
+          "ولي العهد"
+        ],
+        "examples": [
+          "النرجس",
+          "الملقا",
+          "النرجس"
+        ]
+      },
+      "lat": {
+        "present": 16,
+        "absentInPct": 20,
+        "kinds": {
+          "float": 16
+        },
+        "min": 21.429608,
+        "max": 26.42
+      },
+      "lng": {
+        "present": 16,
+        "absentInPct": 20,
+        "kinds": {
+          "float": 16
+        },
+        "min": 39.113,
+        "max": 50.093500000000006
+      },
+      "locationUrl": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 53,
+        "values": [
+          "",
+          "https://www.google.com/maps/place/21.286509,39.768635"
+        ],
+        "examples": [
+          "https://www.google.com/maps/place/21.286509,39.768635"
+        ]
+      },
+      "nationalAddress": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "area": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 20
+        },
+        "min": 0,
+        "max": 599
+      },
+      "price": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 20
+        },
+        "min": 0,
+        "max": 1550000
+      },
+      "priceNegotiable": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 20
+        }
+      },
+      "images": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "array<string>": 16,
+          "array(empty)": 4
+        },
+        "maxLen": 3,
+        "examples": [
+          "[\"https://storage.googleapis.com/mokawlon-2c4da.appspot.com/properties/seed-test",
+          "[\"https://storage.googleapis.com/mokawlon-2c4da.appspot.com/properties/seed-test"
+        ]
+      },
+      "specs": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "map": 20
+        },
+        "examples": [
+          "{\"rooms\":6,\"bathrooms\":3,\"condition\":\"جديد\"}",
+          "{\"rooms\":6,\"bathrooms\":3,\"condition\":\"جديد\"}"
+        ]
+      },
+      "specs.rooms": {
+        "present": 17,
+        "absentInPct": 15,
+        "kinds": {
+          "int": 17
+        },
+        "min": 2,
+        "max": 6
+      },
+      "specs.bathrooms": {
+        "present": 17,
+        "absentInPct": 15,
+        "kinds": {
+          "int": 17
+        },
+        "min": 2,
+        "max": 3
+      },
+      "specs.condition": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 11,
+        "values": [
+          "جديد",
+          "تحت الإنشاء"
+        ],
+        "examples": [
+          "جديد",
+          "جديد",
+          "جديد"
+        ]
+      },
+      "adLicenseNumber": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 17,
+        "maxLen": 10,
+        "values": [
+          "7200010003",
+          "7200010008",
+          "7200010002",
+          "",
+          "7200010009",
+          "7200010007",
+          "7200010012",
+          "7200010010",
+          "7200010006",
+          "7200010005",
+          "7200010001",
+          "7200010011",
+          "7200010004",
+          "7200010013",
+          "7200012345",
+          "7200010000",
+          "7201093269"
+        ],
+        "examples": [
+          "7200010003",
+          "7200010008",
+          "7200010002"
+        ]
+      },
+      "adLicenseExpiry": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 4,
+        "maxLen": 26,
+        "values": [
+          "2027-09-06 19:06:43.790000",
+          "",
+          "2027-09-06 18:13:06.743000",
+          "2027-08-18 12:00:00.000000"
+        ],
+        "examples": [
+          "2027-09-06 19:06:43.790000",
+          "2027-09-06 19:06:43.790000",
+          "2027-09-06 19:06:43.790000"
+        ]
+      },
+      "falLicenseNumber": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 10,
+        "values": [
+          "",
+          "1100187390"
+        ],
+        "examples": [
+          "1100187390"
+        ]
+      },
+      "extraLicenseNumber": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "hasDisputes": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 20
+        }
+      },
+      "rightsNotes": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "date": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 20,
+        "maxLen": 26,
+        "values": [
+          "2026-09-06 16:06:43.790000",
+          "2026-09-06 11:06:43.790000",
+          "2026-09-06 17:06:43.790000",
+          "2026-09-05 15:25:00.401063",
+          "2026-09-06 10:06:43.790000",
+          "2026-09-06 12:06:43.790000",
+          "2026-09-06 07:06:43.790000",
+          "2026-09-06 09:06:43.790000",
+          "2026-09-08 16:45:16.621489",
+          "2026-09-06 13:06:43.790000",
+          "2026-09-06 14:06:43.790000",
+          "2026-09-06 18:06:43.790000",
+          "2026-09-08 16:37:17.571174",
+          "2026-09-10 19:32:31.880681",
+          "2026-09-06 08:06:43.790000",
+          "2026-09-06 15:06:43.790000",
+          "2026-09-06 06:06:43.790000",
+          "2026-09-06 18:13:06.743000",
+          "2026-09-06 19:06:43.790000",
+          "2026-09-10 12:21:20.803000"
+        ],
+        "examples": [
+          "2026-09-06 16:06:43.790000",
+          "2026-09-06 11:06:43.790000",
+          "2026-09-06 17:06:43.790000"
+        ]
+      },
+      "expiresAt": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 7,
+        "maxLen": 26,
+        "values": [
+          "2026-10-21 19:06:43.790000",
+          "2026-11-04 15:25:00.401063",
+          "2026-11-07 16:45:36.553085",
+          "2026-09-15 16:37:43.615655",
+          "2026-11-09 19:52:09.304280",
+          "2026-10-06 18:16:28.840000",
+          "2026-11-09 12:21:20.803000"
+        ],
+        "examples": [
+          "2026-10-21 19:06:43.790000",
+          "2026-10-21 19:06:43.790000",
+          "2026-10-21 19:06:43.790000"
+        ]
+      },
+      "reviewNote": {
+        "present": 19,
+        "absentInPct": 5,
+        "kinds": {
+          "string": 19
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "reviewedBy": {
+        "present": 19,
+        "absentInPct": 5,
+        "kinds": {
+          "string": 19
+        },
+        "distinct": 1,
+        "maxLen": 13,
+        "values": [
+          "+966559020008"
+        ],
+        "examples": [
+          "+966559020008",
+          "+966559020008",
+          "+966559020008"
+        ]
+      },
+      "dealStatus": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 1,
+        "maxLen": 9,
+        "values": [
+          "available"
+        ],
+        "examples": [
+          "available",
+          "available",
+          "available"
+        ]
+      },
+      "isActive": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 20
+        }
+      },
+      "offerType": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 3,
+        "maxLen": 10,
+        "values": [
+          "yearlyRent",
+          "sale",
+          "wantedBuy"
+        ],
+        "examples": [
+          "yearlyRent",
+          "yearlyRent",
+          "sale"
+        ]
+      },
+      "views": {
+        "present": 8,
+        "absentInPct": 60,
+        "kinds": {
+          "int": 8
+        },
+        "min": 1,
+        "max": 5
+      },
+      "reviewedAt": {
+        "present": 19,
+        "absentInPct": 5,
+        "kinds": {
+          "string": 19
+        },
+        "distinct": 19,
+        "maxLen": 26,
+        "values": [
+          "2026-09-08 16:34:23.867832",
+          "2026-09-08 16:34:37.229338",
+          "2026-09-08 16:34:20.955802",
+          "2026-09-08 16:34:55.528383",
+          "2026-09-08 16:34:39.761385",
+          "2026-09-08 16:34:34.594059",
+          "2026-09-08 16:34:48.437757",
+          "2026-09-08 16:34:42.309346",
+          "2026-09-08 16:45:36.553085",
+          "2026-09-08 16:34:31.959213",
+          "2026-09-08 16:34:29.134464",
+          "2026-09-08 16:34:18.027073",
+          "2026-09-08 16:45:31.624127",
+          "2026-09-10 19:52:09.304280",
+          "2026-09-08 16:34:44.841262",
+          "2026-09-08 16:34:26.615322",
+          "2026-09-08 16:34:51.760860",
+          "2026-09-08 16:34:15.304717",
+          "2026-09-08 16:34:01.280796"
+        ],
+        "examples": [
+          "2026-09-08 16:34:23.867832",
+          "2026-09-08 16:34:37.229338",
+          "2026-09-08 16:34:20.955802"
+        ]
+      },
+      "status": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 3,
+        "maxLen": 8,
+        "values": [
+          "rejected",
+          "approved",
+          "pending"
+        ],
+        "examples": [
+          "rejected",
+          "rejected",
+          "rejected"
+        ]
+      },
+      "placeTags": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "array<string>": 20
+        },
+        "maxLen": 3,
+        "examples": [
+          "[\"الرياض\",\"d:الرياض:النرجس\"]",
+          "[\"الرياض\",\"d:الرياض:الملقا\"]"
+        ]
+      },
+      "region": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 4,
+        "maxLen": 15,
+        "values": [
+          "الرياض",
+          "المدينة المنورة",
+          "مكـة المكرمة",
+          "المنطقة الشرقية"
+        ],
+        "examples": [
+          "الرياض",
+          "الرياض",
+          "الرياض"
+        ]
+      },
+      "specs.apartmentsCount": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      },
+      "specs.finishing": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "لوكس"
+        ],
+        "examples": [
+          "لوكس"
+        ]
+      },
+      "specs.facing": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 12,
+        "values": [
+          "شمالية شرقية"
+        ],
+        "examples": [
+          "شمالية شرقية"
+        ]
+      },
+      "specs.floors": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      },
+      "specs.floorNumber": {
+        "present": 2,
+        "absentInPct": 90,
+        "kinds": {
+          "int": 2
+        },
+        "min": 2,
+        "max": 2
+      },
+      "specs.buildingFloors": {
+        "present": 2,
+        "absentInPct": 90,
+        "kinds": {
+          "int": 2
+        },
+        "min": 2,
+        "max": 2
+      },
+      "specs.kitchens": {
+        "present": 2,
+        "absentInPct": 90,
+        "kinds": {
+          "int": 2
+        },
+        "min": 2,
+        "max": 2
+      },
+      "specs.livingRooms": {
+        "present": 2,
+        "absentInPct": 90,
+        "kinds": {
+          "int": 2
+        },
+        "min": 2,
+        "max": 2
+      },
+      "specs.annualIncome": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      },
+      "specs.unitTypes": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "array<string>": 1
+        },
+        "maxLen": 1,
+        "examples": [
+          "[\"فلل\"]"
+        ]
+      },
+      "specs.occupancyRate": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      },
+      "specs.unitsCount": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "int": 1
+        },
+        "min": 1,
+        "max": 1
+      },
+      "specs.utilities": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "array<string>": 1
+        },
+        "maxLen": 1,
+        "examples": [
+          "[\"كهرباء\"]"
+        ]
+      },
+      "specs.deedType": {
+        "present": 1,
+        "absentInPct": 95,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 8,
+        "values": [
+          "إلكتروني"
+        ],
+        "examples": [
+          "إلكتروني"
+        ]
+      }
+    }
+  },
+  "reports": {
+    "docs": 2,
+    "sampleIds": [
+      "RkX0GX40Z0hmQ0OpzOU3",
+      "bcBj1S77AOgIMnWzG6IO"
+    ],
+    "subcollections": {},
+    "fields": {
+      "details": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 35,
+        "values": [
+          "",
+          "اختبار تلقائي للتأكد من وصول البلاغ"
+        ],
+        "examples": [
+          "اختبار تلقائي للتأكد من وصول البلاغ"
+        ]
+      },
+      "reporterPhone": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "+966559020008",
+          "+201555767011"
+        ],
+        "examples": [
+          "+966559020008",
+          "+201555767011"
+        ]
+      },
+      "contentSummary": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 112,
+        "values": [
+          "تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسست — تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسست",
+          "اختبار: سلعة ممنوعة"
+        ],
+        "examples": [
+          "تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسست — تسسسسسسسسسسس",
+          "اختبار: سلعة ممنوعة"
+        ]
+      },
+      "contentId": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 26,
+        "values": [
+          "2026-09-08 14:37:22.913000",
+          "test-content-id"
+        ],
+        "examples": [
+          "2026-09-08 14:37:22.913000",
+          "test-content-id"
+        ]
+      },
+      "createdAt": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 26,
+        "values": [
+          "2026-09-10T00:34:13.922135",
+          "2026-08-30T00:00:00.000Z"
+        ],
+        "examples": [
+          "2026-09-10T00:34:13.922135",
+          "2026-08-30T00:00:00.000Z"
+        ]
+      },
+      "kind": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "good"
+        ],
+        "examples": [
+          "good",
+          "good"
+        ]
+      },
+      "reason": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 15,
+        "values": [
+          "offensive",
+          "prohibitedGoods"
+        ],
+        "examples": [
+          "offensive",
+          "prohibitedGoods"
+        ]
+      },
+      "reportedPhone": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 13,
+        "values": [
+          "+966555224151",
+          "+966500000099"
+        ],
+        "examples": [
+          "+966555224151",
+          "+966500000099"
+        ]
+      },
+      "resolvedAt": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 26,
+        "values": [
+          "2026-09-10 19:16:44.183485",
+          "2026-09-03 01:18:46.173882"
+        ],
+        "examples": [
+          "2026-09-10 19:16:44.183485",
+          "2026-09-03 01:18:46.173882"
+        ]
+      },
+      "resolvedBy": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "maxLen": 13,
+        "values": [
+          "+966559020008"
+        ],
+        "examples": [
+          "+966559020008",
+          "+966559020008"
+        ]
+      },
+      "resolutionNote": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "status": {
+        "present": 2,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 9,
+        "values": [
+          "resolved",
+          "dismissed"
+        ],
+        "examples": [
+          "resolved",
+          "dismissed"
+        ]
+      }
+    }
+  },
+  "serverConfig": {
+    "docs": 3,
+    "sampleIds": [
+      "moderatorTotp",
+      "moderatorTotpAttempts",
+      "nafath"
+    ],
+    "subcollections": {},
+    "fields": {
+      "+966559020008": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "map": 1
+        },
+        "examples": [
+          "{\"secret\":\"HWVFRWB7UJ2PIOH74QMGOIK4LFLMAFLK\",\"enrolledAt\":\"2026-09-10T09:34:24.875Z\"}"
+        ]
+      },
+      "+966559020008.secret": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 32,
+        "values": [
+          "HWVFRWB7UJ2PIOH74QMGOIK4LFLMAFLK"
+        ],
+        "examples": [
+          "HWVFRWB7UJ2PIOH74QMGOIK4LFLMAFLK"
+        ]
+      },
+      "+966559020008.enrolledAt": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 24,
+        "values": [
+          "2026-09-10T09:34:24.875Z"
+        ],
+        "examples": [
+          "2026-09-10T09:34:24.875Z"
+        ]
+      },
+      "enabled": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "boolean": 1
+        }
+      },
+      "provider": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "none"
+        ],
+        "examples": [
+          "none"
+        ]
+      },
+      "issuer": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "authorizePath": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 17,
+        "values": [
+          "/oauth2/authorize"
+        ],
+        "examples": [
+          "/oauth2/authorize"
+        ]
+      },
+      "tokenPath": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 13,
+        "values": [
+          "/oauth2/token"
+        ],
+        "examples": [
+          "/oauth2/token"
+        ]
+      },
+      "userInfoPath": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 16,
+        "values": [
+          "/oauth2/userinfo"
+        ],
+        "examples": [
+          "/oauth2/userinfo"
+        ]
+      },
+      "clientId": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "scopes": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "array<string>": 1
+        },
+        "maxLen": 3,
+        "examples": [
+          "[\"openid\",\"profile\",\"national_id\"]"
+        ]
+      },
+      "redirectUri": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "returnUrl": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 30,
+        "values": [
+          "https://mokawlon.com/me/nafath"
+        ],
+        "examples": [
+          "https://mokawlon.com/me/nafath"
+        ]
+      },
+      "transactionTtlMs": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "int": 1
+        },
+        "min": 600000,
+        "max": 600000
+      },
+      "nationalIdClaims": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "array<string>": 1
+        },
+        "maxLen": 5,
+        "examples": [
+          "[\"nationalId\",\"national_id\",\"nin\",\"sub\",\"id\"]"
+        ]
+      },
+      "nameClaims": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "array<string>": 1
+        },
+        "maxLen": 4,
+        "examples": [
+          "[\"fullNameAr\",\"full_name_ar\",\"name\",\"given_name\"]"
+        ]
+      },
+      "note": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 70,
+        "values": [
+          "إعدادات النفاذ الوطني الموحد. المفتاح نفسه في Secret Manager وليس هنا."
+        ],
+        "examples": [
+          "إعدادات النفاذ الوطني الموحد. المفتاح نفسه في Secret Manager"
+        ]
+      },
+      "seededAt": {
+        "present": 1,
+        "absentInPct": 66.7,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 24,
+        "values": [
+          "2026-09-10T00:47:48.728Z"
+        ],
+        "examples": [
+          "2026-09-10T00:47:48.728Z"
+        ]
+      }
+    }
+  },
+  "sponsoredAds": {
+    "docs": 20,
+    "sampleIds": [
+      "62TEsE3MZKwJFr5y9N9f",
+      "9EDE4vHOkuVaZZAULb3i",
+      "9ZmH11BBxBWN52NVA1vg",
+      "Bb7qmmc9dWgYVWTnFEVY",
+      "D9mlaBxDzST11QOAp1dt",
+      "EGTJkBk69PxmOhNBfsNs",
+      "MBx84usF5d0psP4tyAbP",
+      "PBWbpqt809mNNqMN36si"
+    ],
+    "subcollections": {},
+    "fields": {
+      "title": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 18,
+        "maxLen": 76,
+        "values": [
+          "شركة كاستروم لجميع أعمال الدهانات والجبس بورد والديكورات",
+          "معلم دهانات وديكورات وترميم مباني في الرياض لتواصل 0511874669",
+          "تنفيذ مشاريع سكنيه",
+          "مطلوب صنايعية في جدة",
+          "مقاول بناء وترميم وتشطيب",
+          "عقاريون & مقاولون",
+          "مقاولات عامه",
+          "مقاولات عامه تكسيرات وتشطيبات شبوك ومضلات وسواتر ومستودعات هناقر وبويه وبلاط",
+          "عامل تكسير وهدم جدران تكسير البلاط تكسير الخرسانه والبلاط الشغل دخل جده",
+          "مؤسسه تشطيبات داخليه وترميم متكامل",
+          "مطلوب شغل فيلل بالمواد بالرياض او الدمام",
+          "مبلط.تركيب برسلان سراميك رخام",
+          "مليس مصري ابو احمد",
+          "مضلات وسواتر الدمام",
+          "حداد مقاولات الحرمين لاعمال الهناجر والانشاءات",
+          "تنظيف الوجهات الزجاجية",
+          "مصنع مسارات الإمداد للأنابيب MAPCO PLAST",
+          "ترميم وتشطيب مباني الدمام"
+        ],
+        "examples": [
+          "شركة كاستروم لجميع أعمال الدهانات والجبس بورد والديكورات",
+          "معلم دهانات وديكورات وترميم مباني في الرياض لتواصل 051187466",
+          "تنفيذ مشاريع سكنيه"
+        ]
+      },
+      "contactPhone": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 3,
+        "maxLen": 10,
+        "values": [
+          "",
+          "0559940973",
+          "0557698009"
+        ],
+        "examples": [
+          "0559940973",
+          "0557698009"
+        ]
+      },
+      "images": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "array(empty)": 6,
+          "array<string>": 14
+        },
+        "maxLen": 4,
+        "examples": [
+          "[]",
+          "[\"https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/image"
+        ]
+      },
+      "isActive": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 20
+        }
+      },
+      "services": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "array(empty)": 7,
+          "array<string>": 13
+        },
+        "maxLen": 3,
+        "examples": [
+          "[]",
+          "[]"
+        ]
+      },
+      "location": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 6,
+        "maxLen": 15,
+        "values": [
+          "الرياض",
+          "المدينة المنورة",
+          "جدة",
+          "القصيم",
+          "المنطقة الشرقية",
+          "مكـة المكرمة"
+        ],
+        "examples": [
+          "الرياض",
+          "الرياض",
+          "المدينة المنورة"
+        ]
+      },
+      "publisherImageUrl": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 10,
+        "maxLen": 168,
+        "values": [
+          "",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2FIMG-20231010-WA0000.jpg?alt=media&token=f517d55b-4063-47ba-af41-97c70d81d1fa",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000262383.jpg?alt=media&token=0aa03543-f3fc-4ee3-8075-b0602589686a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1788061847487188_ac337bb8.webp?alt=media&token=7f41e95d-c35e-45a4-9640-4fcd34e3f381",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788598700175690_12d907ea.webp?alt=media&token=346375b3-83d7-4d00-a058-66777d33e2fe",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788572511694579_8a26cc30.webp?alt=media&token=75599771-4edb-4320-a315-75f7f12d4480",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788280801358919_9bd99043.webp?alt=media&token=385e9305-c1b3-48dc-80bc-885478f3ef6b",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788291364263792_e55e2f54.webp?alt=media&token=9bdb8f5f-2ef5-49a7-9ea3-2c41f9941b91",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788473948197640_3efe8b5a.webp?alt=media&token=07579797-546f-4155-bef2-22b85b6b42d5",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1788141133596979_8778d07e.webp?alt=media&token=618d2af7-9e6c-45f9-a112-a1329f0d4961"
+        ],
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      },
+      "expiresAt": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 20,
+        "maxLen": 26,
+        "values": [
+          "2026-10-05 17:27:26.851381",
+          "2026-10-04 03:21:06.751606",
+          "2026-10-02 22:42:37.735179",
+          "2026-10-02 20:58:47.705035",
+          "2026-10-02 12:51:04.391880",
+          "2026-10-07 14:21:51.647876",
+          "2026-10-05 12:06:38.074373",
+          "2026-10-05 04:58:49.013418",
+          "2026-10-01 19:51:10.019521",
+          "2026-10-05 12:11:21.413471",
+          "2026-10-09 18:40:07.040934",
+          "2026-10-01 21:46:39.289281",
+          "2026-10-01 22:41:47.349461",
+          "2026-10-04 15:35:01.000019",
+          "2026-10-04 02:14:24.617246",
+          "2026-10-02 18:53:52.501858",
+          "2026-10-01 23:18:14.005424",
+          "2026-10-10 19:14:52.855523",
+          "2026-10-03 00:07:48.258216",
+          "2026-10-04 01:17:45.241698"
+        ],
+        "examples": [
+          "2026-10-05 17:27:26.851381",
+          "2026-10-04 03:21:06.751606",
+          "2026-10-02 22:42:37.735179"
+        ]
+      },
+      "kind": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 2,
+        "maxLen": 8,
+        "values": [
+          "offering",
+          "seeking"
+        ],
+        "examples": [
+          "offering",
+          "offering",
+          "offering"
+        ]
+      },
+      "details": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 18,
+        "maxLen": 1251,
+        "values": [
+          "شركة كاستروم للمقاولات والتشطيبات – الرياض\nنقدّم جميع أعمال التشطيب الداخلي باحترافية وجودة عالية، وتشمل:\n🔹 جبس بورد وديكورات عصرية\n🔹 أعمال الدهانات بجميع أنواعها\n🔹 أعمال بروفيل خارجي \n    أعمال بديل رخام وبديل الخشب والشيبورد \n  أعمال الدهانات ايبوكسي \n📍 المقر الرئيسي: الرياض\n💰 أسعار مميزة ومنافسة\n🛠 خبرة 15 سنة داخل المملكة\n👷‍♂️ لدينا فريق عمل مدرّب على أعلى مستوى، تابع للشركة، مسجّل بعقود رسمية، ويعمل تحت إشراف فني مباشر لضمان أفضل جودة في التنفيذ.\n✅ دقة في التنفيذ\n✅ التزام بالمواعيد\n✅ إشراف فني وجودة عالية\n📞 رقم التواصل: 0555021552\n📲 للتواصل واتساب: , 0542486493 \nنسعد بخدمتكم وتنفيذ أعمالكم بأفضل جودة وأفضل سعر.",
+          "معلم دهانات وديكورات وترميم مباني في الرياض ورق جدران فوم استيل مرايات ارفف بديل الرخام وشيبر وحفر خشب وبديل الحج ديكورات غرف نوم ديكور مداخل ديكورات مجالس ديكور مكاتب \nلتواصل 0511874669",
+          "جاهزون لتنفيذ مشاريعكم باعلي",
+          "10جبس. 10مبلط.10 بناء. 10كهربائي\nالساعة 14ريال\nعشر ساعات. سكن ومواصلات على الشركة.\nللتواصل 0559940973",
+          "مقاول عام لجميع أعمال البناء والترميم والتشطيب\n🔸 أعمال البناء:\nفلل • عمائر • ملاحق • استراحات • مجالس • مستودعات • مخازن • أسوار • غرف سائقين • غرف خدم • ملاحق أرضية وعلوية • مساجد • أدوار إضافية • مسابح • صب أرضيات • غرف كهرباء • مدارس • شاليهات • هناجر • محطات • قصور أفراح • مصاعد • سلالم داخلية وخارجية • ارتدادات • محلات تجارية • كافيهات • معارض • مطاعم • مكاتب • مولات • كراجات • حدائق خارجية • مداخل فلل • قواعد وأعمدة • خزانات\n🔸 أعمال الترميم:\nترميم منازل • شقق • ملاحق • واجهات • أسقف • جدران • معالجة تشققات • تجديد مباني قديمة • ترميم مطابخ • سلالم • أرضيات • ترميم داخلي وخارجي • إزالة وإعادة تأسيس • تحسين المداخل والمرافق\n🔸 أعمال التشطيب:\nلياسة • بوية • دهانات داخلية وخارجية • بلاط • سيراميك • بورسلان • رخام • جبس بورد • أسقف مستعارة\n🔸 الكهرباء والسباكة:\nتأسيس كهرباء • صيانة كهرباء • تمديدات مياه • تركيب أدوات صحية\n🔸 خدمات إضافية:\nتكسير • إزالة • إعادة تأهيل\n✔ جودة عالية • التزام بالمواعيد • أسعار مناسبة\n📲 للتواصل:0551233628\nالمقاول /ابو عمر",
+          "نسعد بانضمامكم؛ لتكونوا شركاء النجاح معنا.",
+          "مواسسئه معتمده مصنفه تحت إشراف هندسي \n نعمل باحترافيه ونسعى لتحقيق طموحات واهداف عملاءنا \nالقصيم وما حولها   \n(بناء عظم -تشطيب -ترميم -تسليم مفتاح -تصميم وتنفيذ ديكورـ جبس ـ سباكةـ كهرباـ بلاط ـ سيراميك ـ لياسه ـ دهان ـ ) \n🏯 فلل / عمائر / قصور\n🏰 استراحات /هدم وترحيل \n🏢 فنادق / مستشفيات / مباني تجارية\n🏪 مطاعم / كافيهات / \n🕌 مساجد / اسوار \n🏭 /محطات وقود/مغاسل سيارات\n🏠 ملاحق علوية سفلية / مجالس\nمميزاتنا :\n✅اسعار مناسبه \n✅خبره واحترافيه في العمل \n✅سرعة ودقة الانجاز \n___نشتغل على دفعات البنك  - \nسلم لنا ارض فضاء واستلم المفتاح \nعبر واتساب + اتصال/0557698009 054715800",
+          "نحن موسسه الهندسه الوحيده للمقاولات العامه خدمات مت كامل دقه فل عمل سرعه فل إنجاز واسعار مناسبه لزبون",
+          "تكسير وترحيل الدمار تكسير البلاط تكسير الخرسانه تكسير الجبس تكسير الجدران  الشغل دخل جده",
+          "🔧 *أبو عبدالله للسباكة والكهرباء والترميمات الشاملة* 🔨\n📍 *نخدم جميع أحياء الدمام - وضواحيها*\nهل تعاني من تسريب؟ التماس كهرباء؟ تحتاج ترميم؟ \nلا تشيل هم، الحل عندنا بضمان وأسعار تنافس 👇\n*💧 خدمات السباكة:*\n✅ كشف تسريبات المياه بأحدث الأجهزة بدون تكسير\n✅ تسليك المجاري ومعالجة الانسداد\n✅ تأسيس وتمديدات صحية كاملة - تشطيب حمامات ومطابخ \n✅تشطيم وترميم متكامل لسباكه والكهرباء \n✅يتوفر هدم وازاله وتعديل\n*⚡ خدمات الكهرباء:*\n✅ تأسيس وتمديدات كهربائية آمنة ومعتمدة\n✅ إصلاح جميع الأعطال والالتماسات\n✅ تركيب إنارة وسبوت لايت وثريات وأنظمة ذكية\n*🏠 الترميمات الشاملة:*\n✅ ترميم وتجديد المنازل والشقق والمكاتب\n✅ أعمال الدهانات والديكورات والجبس\n✅ عزل مائي وحراري للأسطح والحمامات\n✅ تشطيبات عامة وتعديلات إنشائية\n*⭐ ليش تختارنا؟*\n✔️ فنيين متخصصين ومعتمدين - خبرة +15 سنة\n✔️ ضمان وكفالة على جميع الأعمال\n✔️ التزام بالمواعيد - نجيك في نفس اليوم\n✔️ أسعار منافسة وجودة مضمونة\n✔️ خدمة عملاء 24/7 طوال أيام الأسبوع\n*نغطي كافة أحياء الدمام:*\nالشاطئ - الفيصلية - النور - المزروعية - الطبيشي - الروضة - بدر - الضباب - الدواسر - أحد - الزهور - وجميع الأحياء\n*🎁 عرض خاص لعملاء هذا الشهر:*\nمعاينة مجانية + خصم 15% على أعمال الترميم الشامل\n📞 *اتصل الآن ولا تتردد:*\n*0558570673*\n*0558570673*\n⏰ *لا تأجل مشكلتك الصغيرة لين تكبر وتكلفك أكثر - اتصل بأبو عبدالله والباقي علينا",
+          "مطلوب شغل فيلل بالمواد بالرياض والدمام وجده",
+          "مبلط تركيب رخام سراميك برسلان الواح تشطيب ترميم",
+          "شغل لياسه ابو احمد المصري",
+          "نقوم بجميع الحداده والترميم \nترميم مباني وتشطيب\nمضلات وسواتر \nبرجولات وجلسات شتويه",
+          "حداد هناجر حضائر صيانه مستودعات",
+          "نظافة الواجهات الزجاجية باحترافية لا مثيل لها !هل واجهة شركتك أو متجرك تعاني من الغبار أو البقع ؟ نحن نقدم لك خدمة تنظيف واجهات زجاجية احترافية باستخدام معدات حديثة ومواد تنظيف آمنة تضمن لك اللمعان والنقاء تنظيف عالي الجودة\nعمالة مدربة وملتزمة بالسلامة وأسعار خدمة تنافسية سريعة في نفس اليوم نخدم جميع المناطق اتصل الآن على [0559326338] أو راسلنا على واتساب للحجز والاستفسار التواصل خلي واجهتك تلمع وتعكس صورتك الاحترافي",
+          "مصنع MAPCO PLAST متخصص في تصنيع وتوريد:\n✅ مواسير PVC\n✅ مواسير HDPE PE100\n✅ مواسير COD\n✅ مواسير MICRO DUCT\nمنتجات مناسبة لمشاريع:\n🔹 شبكات المياه والصرف\n🔹 الكهرباء والاتصالات والفايبر\n🔹 أعمال الري والتشجير\n🔹 البنية التحتية والمخططات\n🔹 المشاريع الحكومية والخاصة\nنوفر للمقاولين ومسؤولي المشتريات:\n◾ عروض أسعار تنافسية مباشرة من المصنع\n◾ الداتا شيت والتقارير الفنية المطلوبة\n◾ شهادات الجودة ومستندات الاعتماد المتاحة\n◾ تجهيز عروض الأسعار طبقًا لجداول الكميات BOQ\n◾ إمكانية التوريد للمشاريع بمختلف مناطق المملكة\n\n📩 أرسل جدول الكميات والمواصفات المطلوبة للحصول على عرض السعر.\n\n📞 0543484326\nsales@masaratpipe.sa\nwww.masaratpipe.sa",
+          "خدمات ترميم منازل _ديكور _دهان_جبسياتدهانات وديكوراتللتواصل عبرواتساب 0558490085#الدمام#الخبر#الشرقيه#السعودية"
+        ],
+        "examples": [
+          "شركة كاستروم للمقاولات والتشطيبات – الرياض\nنقدّم جميع أعمال ",
+          "معلم دهانات وديكورات وترميم مباني في الرياض ورق جدران فوم اس",
+          "جاهزون لتنفيذ مشاريعكم باعلي"
+        ]
+      },
+      "price": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 7,
+        "maxLen": 25,
+        "values": [
+          "",
+          "السعر حسب التصميم والشكال",
+          "حسب الاتفاق",
+          "حسب لاتفاق",
+          "100",
+          "12",
+          "حسب الأتفاق"
+        ],
+        "examples": [
+          "السعر حسب التصميم والشكال",
+          "حسب الاتفاق",
+          "حسب لاتفاق"
+        ]
+      },
+      "date": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 20,
+        "maxLen": 26,
+        "values": [
+          "2026-09-05 17:27:26.851381",
+          "2026-09-04 03:21:06.751606",
+          "2026-09-02 22:42:37.735179",
+          "2026-09-02 20:58:47.705035",
+          "2026-09-02 12:51:04.391880",
+          "2026-09-07 14:21:51.647876",
+          "2026-09-05 12:06:38.074373",
+          "2026-09-05 04:58:49.013418",
+          "2026-09-01 19:51:10.019521",
+          "2026-09-05 12:11:21.413471",
+          "2026-09-09 18:40:07.040934",
+          "2026-09-01 21:46:39.289281",
+          "2026-09-01 22:41:47.349461",
+          "2026-09-04 15:35:01.000019",
+          "2026-09-04 02:14:24.617246",
+          "2026-09-02 18:53:52.501858",
+          "2026-09-01 23:18:14.005424",
+          "2026-09-10 19:14:52.855523",
+          "2026-09-03 00:07:48.258216",
+          "2026-09-04 01:17:45.241698"
+        ],
+        "examples": [
+          "2026-09-05 17:27:26.851381",
+          "2026-09-04 03:21:06.751606",
+          "2026-09-02 22:42:37.735179"
+        ]
+      },
+      "publisherName": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 15,
+        "maxLen": 31,
+        "values": [
+          "شركة كاستروم",
+          "شركه اثر لديكور",
+          "إدارة التطبيق",
+          "أبو عمر",
+          "محسن المنصوري",
+          "مؤسسه الهندسه الوحيده للمقاولات",
+          "ابو عبدله محمد",
+          "ابوعبدالله",
+          "م/غازي منصور",
+          "ابوخليفه",
+          "ابو احمد المصري",
+          "ترميم وتشطيب مباني الشرقية",
+          "مقاول هناجر ومستودعات",
+          "شركة تنظيف الوجهات الزجاجية",
+          "مصنع مسارات الإمداد للأنابيب"
+        ],
+        "examples": [
+          "شركة كاستروم",
+          "شركه اثر لديكور",
+          "إدارة التطبيق"
+        ]
+      },
+      "publisherPhone": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 16,
+        "maxLen": 13,
+        "values": [
+          "+966542486493",
+          "+966511874669",
+          "+966539783865",
+          "+966559020008",
+          "+966551233628",
+          "+966557698009",
+          "+966573906369",
+          "+966545076641",
+          "+966558570673",
+          "+966559263497",
+          "+966508382075",
+          "+966546606853",
+          "+966558490085",
+          "+966532109341",
+          "+966559326338",
+          "+966543484326"
+        ],
+        "examples": [
+          "+966542486493",
+          "+966511874669",
+          "+966539783865"
+        ]
+      },
+      "reviewedBy": {
+        "present": 18,
+        "absentInPct": 10,
+        "kinds": {
+          "string": 18
+        },
+        "distinct": 1,
+        "maxLen": 13,
+        "values": [
+          "+966559020008"
+        ],
+        "examples": [
+          "+966559020008",
+          "+966559020008",
+          "+966559020008"
+        ]
+      },
+      "reviewNote": {
+        "present": 18,
+        "absentInPct": 10,
+        "kinds": {
+          "string": 18
+        },
+        "distinct": 10,
+        "maxLen": 97,
+        "values": [
+          "انتهت الفترة المجانية لنشر إعلانكم عبر منصة مقاولون في أعلى الصفحة الرئيسية. سعدنا بانضمامكم.",
+          "انتهت الفترة المجانية لنشر إعلانكم عبر منصة مقاولون.",
+          "انتهت فترة النشر المجاني للاستمرار تواصل واتس\nhttps://wa.me/message/OUSS4HW3B24ZE1",
+          "تحتاج تجديد اشتراك",
+          "",
+          "انتهت فترة النشر المجاني لإعلانكم، في حال الرغبة بالنشر مرة أخرى نرجو التواصل على\nواتس 0559020008",
+          "مكرر",
+          "انتهت فترة النشر المجاني لإعلانكم، في حال الرغبة في النشر، نرجو التواصل على الواتس 0559020008",
+          "نعتذر منك هذه المساحة مخصصة للإعلانات المدفوعة",
+          "إعلان مكرر"
+        ],
+        "examples": [
+          "انتهت الفترة المجانية لنشر إعلانكم عبر منصة مقاولون في أعلى ",
+          "انتهت الفترة المجانية لنشر إعلانكم عبر منصة مقاولون.",
+          "انتهت فترة النشر المجاني للاستمرار تواصل واتس\nhttps://wa.me/"
+        ]
+      },
+      "reviewedAt": {
+        "present": 18,
+        "absentInPct": 10,
+        "kinds": {
+          "string": 18
+        },
+        "distinct": 18,
+        "maxLen": 26,
+        "values": [
+          "2026-09-07 14:17:37.286399",
+          "2026-09-05 23:28:13.990891",
+          "2026-09-02 22:44:55.862564",
+          "2026-09-03 07:09:52.093148",
+          "2026-09-05 23:27:37.047573",
+          "2026-09-07 14:21:57.663409",
+          "2026-09-07 14:17:42.790816",
+          "2026-09-07 14:17:51.787264",
+          "2026-09-02 19:34:28.847043",
+          "2026-09-05 23:28:33.002634",
+          "2026-09-02 19:35:34.275265",
+          "2026-09-05 23:27:17.976077",
+          "2026-09-04 15:41:25.833151",
+          "2026-09-04 11:01:25.666985",
+          "2026-09-07 14:18:03.119642",
+          "2026-09-05 23:27:25.449683",
+          "2026-09-05 23:27:57.385118",
+          "2026-09-05 23:28:07.412135"
+        ],
+        "examples": [
+          "2026-09-07 14:17:37.286399",
+          "2026-09-05 23:28:13.990891",
+          "2026-09-02 22:44:55.862564"
+        ]
+      },
+      "status": {
+        "present": 20,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 20
+        },
+        "distinct": 3,
+        "maxLen": 8,
+        "values": [
+          "rejected",
+          "approved",
+          "pending"
+        ],
+        "examples": [
+          "rejected",
+          "rejected",
+          "rejected"
+        ]
+      },
+      "views": {
+        "present": 19,
+        "absentInPct": 5,
+        "kinds": {
+          "int": 19
+        },
+        "min": 1,
+        "max": 4
+      }
+    }
+  },
+  "users": {
+    "docs": 3073,
+    "sampleIds": [
+      "+1",
+      "+201111299827",
+      "+201555767000",
+      "+201555767011",
+      "+201555767012",
+      "+201555767033",
+      "+201555767099",
+      "+393802027466"
+    ],
+    "subcollections": {
+      "fcmTokens": 3,
+      "goods": 20,
+      "notifications": 3,
+      "ideabooks": 1,
+      "askedServices": 1,
+      "saved": 1,
+      "savedGoods": 1,
+      "savedRequests": 1
+    },
+    "fields": {
+      "criteriaAvg": {
+        "present": 3053,
+        "absentInPct": 0.7,
+        "kinds": {
+          "map": 3053
+        },
+        "examples": [
+          "{}",
+          "{}"
+        ]
+      },
+      "commulativeRating": {
+        "present": 3054,
+        "absentInPct": 0.6,
+        "kinds": {
+          "int": 3053,
+          "null": 1
+        },
+        "min": 0,
+        "max": 0
+      },
+      "ratingCount": {
+        "present": 3053,
+        "absentInPct": 0.7,
+        "kinds": {
+          "int": 3053
+        },
+        "min": 0,
+        "max": 0
+      },
+      "ratingUpdatedAt": {
+        "present": 3053,
+        "absentInPct": 0.7,
+        "kinds": {
+          "string": 3053
+        },
+        "distinct": "60+",
+        "maxLen": 24,
+        "examples": [
+          "2026-08-31T09:50:57.299Z",
+          "2026-08-31T09:50:57.893Z",
+          "2026-08-31T09:50:58.129Z"
+        ]
+      },
+      "date": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "string": 3068
+        },
+        "distinct": "60+",
+        "maxLen": 27,
+        "examples": [
+          "2023-08-06 06:39:27.469187Z",
+          "2023-07-03 06:12:37.176843Z",
+          "2023-10-05 07:14:38.437604Z"
+        ]
+      },
+      "assessments": {
+        "present": 3049,
+        "absentInPct": 0.8,
+        "kinds": {
+          "array(empty)": 3014,
+          "array<map>": 35
+        },
+        "maxLen": 14,
+        "examples": [
+          "[]",
+          "[{\"date\":\"2023-07-03 17:39:34.618423\",\"rate\":3,\"rateAdderPhone\":\"+201555767033\"}"
+        ]
+      },
+      "comments": {
+        "present": 3049,
+        "absentInPct": 0.8,
+        "kinds": {
+          "array(empty)": 3011,
+          "array<map>": 38
+        },
+        "maxLen": 14,
+        "examples": [
+          "[]",
+          "[]"
+        ]
+      },
+      "projects": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "array(empty)": 2638,
+          "array<map>": 430
+        },
+        "maxLen": 29,
+        "examples": [
+          "[]",
+          "[{\"date\":\"2023-07-19 18:25:43.645930\",\"imageUrl\":\"https://firebasestorage.google"
+        ]
+      },
+      "goods": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "array(empty)": 3068
+        },
+        "examples": [
+          "[]",
+          "[]"
+        ]
+      },
+      "services": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "array<string>": 2266,
+          "array(empty)": 802
+        },
+        "maxLen": 32,
+        "examples": [
+          "[\"أخري\"]",
+          "[\"مصنعي\"]"
+        ]
+      },
+      "stars": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "string": 3068
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "aboutMe": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "string": 3068
+        },
+        "distinct": "60+",
+        "maxLen": 579,
+        "examples": [
+          "مقاول عام في الرياض، متخصص في أعمال البناء والتشطيب على المف",
+          "مقاولات وانشاءات عامه وترميماات بالقصيم بريده شركه مقاولات و",
+          "مستعدون للعمل بكل ما هو مختص بالرخام الصناعي والفيبر جلاس وا"
+        ]
+      },
+      "serial": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "string": 3068
+        },
+        "distinct": "60+",
+        "maxLen": 15,
+        "examples": [
+          "7017542874",
+          "4031032242",
+          "2050092077"
+        ]
+      },
+      "phone": {
+        "present": 3070,
+        "absentInPct": 0.1,
+        "kinds": {
+          "string": 3070
+        },
+        "distinct": "60+",
+        "maxLen": 17,
+        "examples": [
+          "+201111299827",
+          "+201555767000",
+          "+201555767011"
+        ]
+      },
+      "imageUrl": {
+        "present": 3067,
+        "absentInPct": 0.2,
+        "kinds": {
+          "string": 3067
+        },
+        "distinct": "60+",
+        "maxLen": 406,
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      },
+      "jobsDone": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "array(empty)": 3068
+        },
+        "examples": [
+          "[]",
+          "[]"
+        ]
+      },
+      "name": {
+        "present": 3069,
+        "absentInPct": 0.1,
+        "kinds": {
+          "string": 3069
+        },
+        "distinct": "60+",
+        "maxLen": 230,
+        "examples": [
+          "ايه احمد",
+          "أحمد منصور",
+          "السعيد أشرف"
+        ]
+      },
+      "location": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "string": 3068
+        },
+        "distinct": "60+",
+        "maxLen": 60,
+        "examples": [
+          "مكـة المكرمة",
+          "الرياض",
+          "الرياض"
+        ]
+      },
+      "wasCustomer": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "boolean": 3068
+        }
+      },
+      "hourlyRate": {
+        "present": 3068,
+        "absentInPct": 0.2,
+        "kinds": {
+          "string": 3068
+        },
+        "distinct": 46,
+        "maxLen": 215,
+        "examples": [
+          "100",
+          " 24   ",
+          " 200   "
+        ]
+      },
+      "assessments[].date": {
+        "present": 53,
+        "absentInPct": 98.3,
+        "kinds": {
+          "string": 53
+        },
+        "distinct": 53,
+        "maxLen": 26,
+        "examples": [
+          "2023-07-03 17:39:34.618423",
+          "2023-07-21 15:28:17.192082",
+          "2023-10-27 23:20:56.351177"
+        ]
+      },
+      "assessments[].rate": {
+        "present": 53,
+        "absentInPct": 98.3,
+        "kinds": {
+          "int": 49,
+          "float": 4
+        },
+        "min": 0,
+        "max": 5
+      },
+      "assessments[].rateAdderPhone": {
+        "present": 53,
+        "absentInPct": 98.3,
+        "kinds": {
+          "string": 53
+        },
+        "distinct": 32,
+        "maxLen": 13,
+        "examples": [
+          "+201555767033",
+          "+966556330170",
+          "+966549589014"
+        ]
+      },
+      "projects[].date": {
+        "present": 941,
+        "absentInPct": 69.4,
+        "kinds": {
+          "string": 941
+        },
+        "distinct": "60+",
+        "maxLen": 26,
+        "examples": [
+          "2023-07-19 18:25:43.645930",
+          "2023-07-19 20:53:28.462936",
+          "2023-07-19 22:39:09.799955"
+        ]
+      },
+      "projects[].imageUrl": {
+        "present": 941,
+        "absentInPct": 69.4,
+        "kinds": {
+          "string": 941
+        },
+        "distinct": "60+",
+        "maxLen": 353,
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      },
+      "projects[].name": {
+        "present": 941,
+        "absentInPct": 69.4,
+        "kinds": {
+          "string": 941
+        },
+        "distinct": "60+",
+        "maxLen": 1149,
+        "examples": [
+          "محطه بنزين",
+          "مبنى مديرية",
+          "عماره شكنية"
+        ]
+      },
+      "projects[].comment": {
+        "present": 941,
+        "absentInPct": 69.4,
+        "kinds": {
+          "string": 941
+        },
+        "distinct": "60+",
+        "maxLen": 1915,
+        "examples": [
+          "العديد من التفاصيل",
+          "السلام عليكم ورحمه الله",
+          "السلام عليكم ورحمه الله وبركاته"
+        ]
+      },
+      "isAvailable": {
+        "present": 22,
+        "absentInPct": 99.3,
+        "kinds": {
+          "boolean": 22
+        }
+      },
+      "quoteResponses": {
+        "present": 21,
+        "absentInPct": 99.3,
+        "kinds": {
+          "int": 21
+        },
+        "min": 0,
+        "max": 1
+      },
+      "quoteResponseMinutes": {
+        "present": 21,
+        "absentInPct": 99.3,
+        "kinds": {
+          "int": 21
+        },
+        "min": 0,
+        "max": 1065
+      },
+      "ratingScore": {
+        "present": 1,
+        "absentInPct": 100,
+        "kinds": {
+          "int": 1
+        },
+        "min": 0,
+        "max": 0
+      },
+      "verificationStatus": {
+        "present": 8,
+        "absentInPct": 99.7,
+        "kinds": {
+          "string": 8
+        },
+        "distinct": 3,
+        "maxLen": 10,
+        "values": [
+          "unverified",
+          "rejected",
+          "verified"
+        ],
+        "examples": [
+          "unverified",
+          "rejected",
+          "verified"
+        ]
+      },
+      "verifiedAt": {
+        "present": 8,
+        "absentInPct": 99.7,
+        "kinds": {
+          "string": 8
+        },
+        "distinct": 3,
+        "maxLen": 24,
+        "values": [
+          "",
+          "2026-09-02T22:24:48.461Z",
+          "2026-09-02T22:28:39.876Z"
+        ],
+        "examples": [
+          "2026-09-02T22:24:48.461Z",
+          "2026-09-02T22:28:39.876Z"
+        ]
+      },
+      "verificationNote": {
+        "present": 8,
+        "absentInPct": 99.7,
+        "kinds": {
+          "string": 8
+        },
+        "distinct": 5,
+        "maxLen": 67,
+        "values": [
+          "",
+          "رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة.",
+          "تم استلام طلبك وهو قيد المراجعة",
+          "نرجو إفاق صورة من السجل",
+          "لم يتم رفع صورة من السجل"
+        ],
+        "examples": [
+          "رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح ",
+          "تم استلام طلبك وهو قيد المراجعة",
+          "رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح "
+        ]
+      },
+      "comments[].date": {
+        "present": 58,
+        "absentInPct": 98.1,
+        "kinds": {
+          "string": 58
+        },
+        "distinct": 58,
+        "maxLen": 26,
+        "examples": [
+          "2023-07-30 21:10:23.466048",
+          "2023-07-30 21:11:37.846451",
+          "2023-07-13 15:04:01.917943"
+        ]
+      },
+      "comments[].commenterImageUrl": {
+        "present": 58,
+        "absentInPct": 98.1,
+        "kinds": {
+          "string": 58
+        },
+        "distinct": 7,
+        "maxLen": 172,
+        "values": [
+          "",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000063237.jpg?alt=media&token=df391297-8c7d-4737-b29b-eae1b56b809c",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000224824.jpg?alt=media&token=046b3773-552a-4ff0-999c-f79d29041fe0",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2FIMG_20231004_1633337355278084315.jpg?alt=media&token=bcc362b8-33ca-4902-a0a3-1b04bc39617e",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2FIMG_20230930_09473230500981325260.jpg?alt=media&token=3e54e4cc-2567-430e-bbd7-7127ffe7b3c4",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000032732.jpg?alt=media&token=b5a4a24f-9c56-4c95-a473-5376b931f4c2",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000083184.jpg?alt=media&token=f745ad55-e7ed-409e-9945-1c64c96a9dfe"
+        ],
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      },
+      "comments[].commenterName": {
+        "present": 58,
+        "absentInPct": 98.1,
+        "kinds": {
+          "string": 58
+        },
+        "distinct": 23,
+        "maxLen": 34,
+        "values": [
+          "مقاول",
+          "أبوعاصم",
+          "ابو الحارث",
+          "ابو عمر المصري",
+          "محمد سعيد علي سليمان بوخمي",
+          "انا شغل صبة مروحة الخرسانة مطبوعة",
+          "سامي",
+          "الحارثي",
+          "حسين الداموك",
+          "mohmad",
+          "محمد الهواري",
+          "حسام",
+          "النفيعي",
+          "مقاولات عامة ٠٥٥٨٦٨٤٨٣٣",
+          "مقاول عام",
+          "عمرو محمد",
+          "سيد خميس",
+          "ايهاب محمد",
+          "مقاول موسسة الانجازات المشرقه ",
+          "مقاولات عامه",
+          "شركه اعمارالصدارة للمقاولات العامة",
+          "أبو عبدالرحمن للعوازل",
+          "Ramzi Ahmad"
+        ],
+        "examples": [
+          "مقاول",
+          "مقاول",
+          "أبوعاصم"
+        ]
+      },
+      "comments[].body": {
+        "present": 58,
+        "absentInPct": 98.1,
+        "kinds": {
+          "string": 58
+        },
+        "distinct": 36,
+        "maxLen": 485,
+        "examples": [
+          "مقاول عام\nفلل+ عماير+ استراحات+ شاليها +ملاحق علويه+ ملاحق ا",
+          "مقاول عام\nفلل+ عماير+ استراحات+ شاليها +ملاحق علويه+ ملاحق ا",
+          "أبو عبدالرحمن من أصدق الناس الذين تعاملت معهم، يعطي حق ويأخذ"
+        ]
+      }
+    }
+  },
+  "verificationRequests": {
+    "docs": 7,
+    "sampleIds": [
+      "+393802027466",
+      "+966545076641",
+      "+966551233628",
+      "+966557698009",
+      "+966558490085",
+      "+966559020008",
+      "+966573906369"
+    ],
+    "subcollections": {},
+    "fields": {
+      "documentPath": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 6,
+        "maxLen": 61,
+        "values": [
+          "verificationDocs/+393802027466/1788127199446488_29d2a633.webp",
+          "verificationDocs/+966545076641/1788282150996228_b5f903d7.webp",
+          "verificationDocs/+966551233628/1788342207141977_8ce20c2c.webp",
+          "",
+          "verificationDocs/+966559020008/1788388100331571_7096fb21.webp",
+          "verificationDocs/+966573906369/1788572981629224_95aa10ce.webp"
+        ],
+        "examples": [
+          "verificationDocs/+393802027466/1788127199446488_29d2a633.web",
+          "verificationDocs/+966545076641/1788282150996228_b5f903d7.web",
+          "verificationDocs/+966551233628/1788342207141977_8ce20c2c.web"
+        ]
+      },
+      "contractorPhone": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 7,
+        "maxLen": 13,
+        "values": [
+          "+393802027466",
+          "+966545076641",
+          "+966551233628",
+          "+966557698009",
+          "+966558490085",
+          "+966559020008",
+          "+966573906369"
+        ],
+        "examples": [
+          "+393802027466",
+          "+966545076641",
+          "+966551233628"
+        ]
+      },
+      "document": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 2,
+        "maxLen": 22,
+        "values": [
+          "commercialRegistration",
+          "freelanceCertificate"
+        ],
+        "examples": [
+          "commercialRegistration",
+          "freelanceCertificate",
+          "commercialRegistration"
+        ]
+      },
+      "submittedAt": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 7,
+        "maxLen": 26,
+        "values": [
+          "2026-08-31 00:00:03.085883",
+          "2026-09-01 20:02:35.176770",
+          "2026-09-02 12:43:30.555334",
+          "2026-09-05 12:07:44.867735",
+          "2026-09-04 02:07:13.666230",
+          "2026-09-03 01:28:23.163383",
+          "2026-09-05 04:49:45.644916"
+        ],
+        "examples": [
+          "2026-08-31 00:00:03.085883",
+          "2026-09-01 20:02:35.176770",
+          "2026-09-02 12:43:30.555334"
+        ]
+      },
+      "documentNumber": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 7,
+        "maxLen": 10,
+        "values": [
+          "1234567890",
+          "2574420341",
+          "1131297962",
+          "1010664055",
+          "1030325951",
+          "919123199",
+          "7012576539"
+        ],
+        "examples": [
+          "1234567890",
+          "2574420341",
+          "1131297962"
+        ]
+      },
+      "contractorName": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 7,
+        "maxLen": 31,
+        "values": [
+          "ali",
+          "ابو عبدله محمد",
+          "أبو عمر",
+          "محسن المنصوري",
+          "ترميم وتشطيب مباني الشرقية",
+          "إدارة التطبيق",
+          "مؤسسه الهندسه الوحيده للمقاولات"
+        ],
+        "examples": [
+          "ali",
+          "ابو عبدله محمد",
+          "أبو عمر"
+        ]
+      },
+      "documentScanned": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 7
+        }
+      },
+      "note": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 4,
+        "maxLen": 67,
+        "values": [
+          "رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة.",
+          "تم استلام طلبك وهو قيد المراجعة",
+          "نرجو إفاق صورة من السجل",
+          "لم يتم رفع صورة من السجل"
+        ],
+        "examples": [
+          "رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح ",
+          "تم استلام طلبك وهو قيد المراجعة",
+          "رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح "
+        ]
+      },
+      "documentMatches": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 5,
+          "null": 2
+        }
+      },
+      "decidedAt": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 7,
+        "maxLen": 26,
+        "values": [
+          "2026-08-30T22:00:08.196Z",
+          "2026-09-03 01:24:46.410847",
+          "2026-09-02T09:43:36.479Z",
+          "2026-09-05 23:29:23.042988",
+          "2026-09-04 11:00:54.367379",
+          "2026-09-03 01:28:39.041215",
+          "2026-09-05T01:49:50.890Z"
+        ],
+        "examples": [
+          "2026-08-30T22:00:08.196Z",
+          "2026-09-03 01:24:46.410847",
+          "2026-09-02T09:43:36.479Z"
+        ]
+      },
+      "registryName": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "documentScanNote": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 3,
+        "maxLen": 16,
+        "values": [
+          "number not found",
+          "match",
+          "not scanned"
+        ],
+        "examples": [
+          "number not found",
+          "match",
+          "number not found"
+        ]
+      },
+      "registryDetail": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "registryOutcome": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 1,
+        "maxLen": 10,
+        "values": [
+          "notChecked"
+        ],
+        "examples": [
+          "notChecked",
+          "notChecked",
+          "notChecked"
+        ]
+      },
+      "status": {
+        "present": 7,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 7
+        },
+        "distinct": 2,
+        "maxLen": 8,
+        "values": [
+          "rejected",
+          "verified"
+        ],
+        "examples": [
+          "rejected",
+          "verified",
+          "rejected"
+        ]
+      },
+      "decidedBy": {
+        "present": 4,
+        "absentInPct": 42.9,
+        "kinds": {
+          "string": 4
+        },
+        "distinct": 1,
+        "maxLen": 13,
+        "values": [
+          "+966559020008"
+        ],
+        "examples": [
+          "+966559020008",
+          "+966559020008",
+          "+966559020008"
+        ]
+      }
+    }
+  },
+  "*/applications": {
+    "docs": 13,
+    "sampleIds": [
+      "+201555767011",
+      "+966511874669",
+      "+966551233628",
+      "+393802027466",
+      "+966511874669",
+      "+966530704791",
+      "+966532109341",
+      "+966573906369"
+    ],
+    "subcollections": {},
+    "fields": {
+      "validDays": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "int": 6
+        },
+        "min": 0,
+        "max": 14
+      },
+      "contractorImageUrl": {
+        "present": 13,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 13
+        },
+        "distinct": 9,
+        "maxLen": 168,
+        "values": [
+          "",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788481733841767_f51354e8.webp?alt=media&token=723bd810-ad9b-4b5d-892f-ebd3bde33630",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1788061847487188_ac337bb8.webp?alt=media&token=7f41e95d-c35e-45a4-9640-4fcd34e3f381",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788132912947913_2e87e3d9.webp?alt=media&token=38d081f6-a4a4-459d-8262-ff573cd078bd",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000124219.jpg?alt=media&token=35fd8e8e-bc8d-4a76-b413-938648d3e57b",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1788141133596979_8778d07e.webp?alt=media&token=618d2af7-9e6c-45f9-a112-a1329f0d4961",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000262383.jpg?alt=media&token=0aa03543-f3fc-4ee3-8075-b0602589686a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788025688003570_7e6f87f9.webp?alt=media&token=8df78508-68ed-4274-857f-657bd8df0bb8",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F1000089081.jpg?alt=media&token=37c91372-5059-48ea-9176-c6af192a2c5d"
+        ],
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      },
+      "visitProposedBy": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 4,
+        "maxLen": 13,
+        "values": [
+          "",
+          "+966551233628",
+          "+393802027466",
+          "+966559020008"
+        ],
+        "examples": [
+          "+966551233628",
+          "+393802027466",
+          "+966559020008"
+        ]
+      },
+      "projectLocation": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 2,
+        "maxLen": 6,
+        "values": [
+          "الرياض",
+          "جده"
+        ],
+        "examples": [
+          "الرياض",
+          "الرياض",
+          "الرياض"
+        ]
+      },
+      "contractorName": {
+        "present": 13,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 13
+        },
+        "distinct": 10,
+        "maxLen": 36,
+        "values": [
+          "السعيد أشرف",
+          "شركه اثر لديكور الرياض",
+          "أبو عمر",
+          "علي شمس",
+          "شركه اثر لديكور",
+          "مؤسسة السياج المطور للمقاولات العامة",
+          "مقاول هناجر ومستودعات",
+          "مؤسسه تمييز للمقاولات العامه",
+          "إدارة التطبيق",
+          "رائد العنزي"
+        ],
+        "examples": [
+          "السعيد أشرف",
+          "شركه اثر لديكور الرياض",
+          "أبو عمر"
+        ]
+      },
+      "message": {
+        "present": 13,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 13
+        },
+        "distinct": 13,
+        "maxLen": 200,
+        "values": [
+          "اطلعت على الصور والمواصفات. العرض يشمل السباكة والكهرباء والدهانات وتركيب السيراميك، بمواد من الفئة الأولى وضمان سنتين على التنفيذ، ويبدأ العمل خلال أسبوع من الموافقة.",
+          "السلام عليكم ورحمه الله وبركاته إذا تبغا تنفذ معنا حياك 0511874669سعر طيب وتنفيذ لا يعلا عليه معا اثر لديكور بيتك اجمل ومن جهة السعر ينزل المهندس تبعنا وقيمها موجود تشطيب استندر العادي وتشطيب في أي بي",
+          "السلام عليكم نحن مؤسسة مختصة في اعمال الترميم ونود زيارة الموقع ومعرفة الأعمال المطلوبه وبعدها يتم تحديد السعر والوقت وشكرا ..",
+          "خبره عشرين سنة",
+          "تحتاج مقاول دهانات وديكورات وترميم مباني لتواصل 0511874669",
+          "0530704791\nهل يمكن التواصل",
+          "السلام عليكم نحن مؤسسه نعمل في المقاولات في المنطقه الشرقيه اذا في اي عمل عن طريقك كلمنا جزاك الله خير",
+          "ممكن رقم نتفاهم علا العمل",
+          "مستعد لذلك",
+          "سلام عليكم تبي تبني",
+          "ghghgxcghmhxmthn",
+          "نرغب في تنفيذ المشروع\nهل يمكن التواصل\n0530704791",
+          "Experienced contractor ready to start now"
+        ],
+        "examples": [
+          "اطلعت على الصور والمواصفات. العرض يشمل السباكة والكهرباء وال",
+          "السلام عليكم ورحمه الله وبركاته إذا تبغا تنفذ معنا حياك 0511",
+          "السلام عليكم نحن مؤسسة مختصة في اعمال الترميم ونود زيارة الم"
+        ]
+      },
+      "price": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "int": 6
+        },
+        "min": 0,
+        "max": 1000000
+      },
+      "visitAt": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 4,
+        "maxLen": 23,
+        "values": [
+          "",
+          "2026-09-07T17:00:00.000",
+          "2026-09-23T10:00:00.000",
+          "2026-09-01T10:00:00.000"
+        ],
+        "examples": [
+          "2026-09-07T17:00:00.000",
+          "2026-09-23T10:00:00.000",
+          "2026-09-01T10:00:00.000"
+        ]
+      },
+      "visitStatus": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 3,
+        "maxLen": 9,
+        "values": [
+          "none",
+          "proposed",
+          "confirmed"
+        ],
+        "examples": [
+          "none",
+          "none",
+          "proposed"
+        ]
+      },
+      "date": {
+        "present": 13,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 13
+        },
+        "distinct": 13,
+        "maxLen": 26,
+        "values": [
+          "2026-09-04 10:02:11.240000",
+          "2026-09-05 03:02:11.550228",
+          "2026-09-07 12:49:16.239046",
+          "2026-09-01 21:59:04.052933",
+          "2026-09-04 03:22:46.146163",
+          "2026-08-24 15:27:34.438684",
+          "2026-08-31 05:01:46.824783",
+          "2026-08-26 11:52:05.523469",
+          "2026-08-17 23:08:56.725165",
+          "2026-08-17 22:54:38.477525",
+          "2026-09-02 02:33:07.086466",
+          "2026-08-24 15:26:15.289962",
+          "2026-08-16 13:47:29.729599"
+        ],
+        "examples": [
+          "2026-09-04 10:02:11.240000",
+          "2026-09-05 03:02:11.550228",
+          "2026-09-07 12:49:16.239046"
+        ]
+      },
+      "status": {
+        "present": 13,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 13
+        },
+        "distinct": 1,
+        "maxLen": 7,
+        "values": [
+          "pending"
+        ],
+        "examples": [
+          "pending",
+          "pending",
+          "pending"
+        ]
+      },
+      "materials": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 3,
+        "maxLen": 11,
+        "values": [
+          "included",
+          "unspecified",
+          "excluded"
+        ],
+        "examples": [
+          "included",
+          "unspecified",
+          "included"
+        ]
+      },
+      "durationDays": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "int": 6
+        },
+        "min": 0,
+        "max": 45
+      },
+      "contractorPhone": {
+        "present": 13,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 13
+        },
+        "distinct": 9,
+        "maxLen": 13,
+        "values": [
+          "+201555767011",
+          "+966511874669",
+          "+966551233628",
+          "+393802027466",
+          "+966530704791",
+          "+966532109341",
+          "+966573906369",
+          "+966559020008",
+          "+966536905381"
+        ],
+        "examples": [
+          "+201555767011",
+          "+966511874669",
+          "+966551233628"
+        ]
+      },
+      "projectSummary": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 4,
+        "maxLen": 123,
+        "values": [
+          "تشطيب فيلا دورين — الرياض",
+          "(مشروع تجريبي للعرض) أرغب في تشطيب فيلا دورين بمساحة 300 متر في حي الياسمين بالرياض. المطلوب أعمال السباكة والكهرباء وال...",
+          "على كل الف بلك تاخذ فلوسك ثاني يوم او ثالثه العمل فقط رص جده المشروع جدا كبير. ومطول المتر ٣٠ريال أقامه مهنيه سارية كبدا...",
+          "انشاء مجاري سيول"
+        ],
+        "examples": [
+          "تشطيب فيلا دورين — الرياض",
+          "(مشروع تجريبي للعرض) أرغب في تشطيب فيلا دورين بمساحة 300 متر",
+          "(مشروع تجريبي للعرض) أرغب في تشطيب فيلا دورين بمساحة 300 متر"
+        ]
+      },
+      "customerName": {
+        "present": 6,
+        "absentInPct": 53.8,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 3,
+        "maxLen": 34,
+        "values": [
+          "عميل التجربة",
+          "ام فيصل",
+          "شركه اعمارالصدارة للمقاولات العامة"
+        ],
+        "examples": [
+          "عميل التجربة",
+          "عميل التجربة",
+          "عميل التجربة"
+        ]
+      }
+    }
+  },
+  "*/askedServices": {
+    "docs": 6,
+    "sampleIds": [
+      "2026-09-04 09:15:22.418000",
+      "2026-03-03 00:16:20.786162",
+      "2026-04-09 21:21:55.376753",
+      "2026-07-15 19:33:53.661033",
+      "2026-04-18 05:32:27.757789",
+      "2026-06-16 21:53:14.728925"
+    ],
+    "subcollections": {
+      "applications": 5
+    },
+    "fields": {
+      "location": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 4,
+        "maxLen": 6,
+        "values": [
+          "الرياض",
+          "الدمام",
+          "جدة",
+          ""
+        ],
+        "examples": [
+          "الرياض",
+          "الرياض",
+          "الدمام"
+        ]
+      },
+      "budgetMax": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "int": 1
+        },
+        "min": 120000,
+        "max": 120000
+      },
+      "status": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 1,
+        "maxLen": 4,
+        "values": [
+          "open"
+        ],
+        "examples": [
+          "open",
+          "open",
+          "open"
+        ]
+      },
+      "date": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 6,
+        "maxLen": 26,
+        "values": [
+          "2026-09-04 09:15:22.418000",
+          "2026-03-03 00:16:20.786162",
+          "2026-04-09 21:21:55.376753",
+          "2026-07-15 19:33:53.661033",
+          "2026-04-18 05:32:27.757789",
+          "2026-06-16 21:53:14.728925"
+        ],
+        "examples": [
+          "2026-09-04 09:15:22.418000",
+          "2026-03-03 00:16:20.786162",
+          "2026-04-09 21:21:55.376753"
+        ]
+      },
+      "services": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "array<string>": 1
+        },
+        "maxLen": 3,
+        "examples": [
+          "[\"سباك\",\"كهربائي\",\"دهان\"]"
+        ]
+      },
+      "isUrgent": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "boolean": 1
+        }
+      },
+      "serviceDetails": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 6,
+        "maxLen": 225,
+        "values": [
+          "(مشروع تجريبي للعرض) أرغب في تشطيب فيلا دورين بمساحة 300 متر في حي الياسمين بالرياض. المطلوب أعمال السباكة والكهرباء والدهانات، مع تركيب السيراميك في الأرضيات. العظم منتهي والموقع جاهز للعمل.",
+          "\n\nعلى كل الف بلك تاخذ فلوسك ثاني يوم\nاو ثالثه\nالعمل فقط رص\n\nجده\n\nالمشروع جدا كبير. ومطول \n\nالمتر ٣٠ريال \n\nأقامه مهنيه سارية كبدايه \n\nالا جاهز. يرسلي خاص \nنطلع له تصاريح\nوينزل يعمل سفتي. الصباح\n\n☝🏻جاهز \nويستوعب اكثر من مؤسسات",
+          "تحدث \nمطلوب بناء دبلوكس عظم بالدمام \nبس شغل يد فقط",
+          "انشاء مجاري سيول ",
+          "نقوم باعمال تدبيش الربراب حجر",
+          "مقاول مستودعات ومصانع وهناجر فلل قصور مسساجد ملاحق ترميم اسفلت قرميد0508209441"
+        ],
+        "examples": [
+          "(مشروع تجريبي للعرض) أرغب في تشطيب فيلا دورين بمساحة 300 متر",
+          "\n\nعلى كل الف بلك تاخذ فلوسك ثاني يوم\nاو ثالثه\nالعمل فقط رص\n\n",
+          "تحدث \nمطلوب بناء دبلوكس عظم بالدمام \nبس شغل يد فقط"
+        ]
+      },
+      "images": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "array<string>": 1
+        },
+        "maxLen": 2,
+        "examples": [
+          "[\"https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/image"
+        ]
+      },
+      "inspirationImages": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "array(empty)": 1
+        },
+        "examples": [
+          "[]"
+        ]
+      },
+      "customerImageUrl": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "customerPhone": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 5,
+        "maxLen": 13,
+        "values": [
+          "+201555767012",
+          "+966501321757",
+          "+966505824326",
+          "+966530915030",
+          "0000"
+        ],
+        "examples": [
+          "+201555767012",
+          "+966501321757",
+          "+966505824326"
+        ]
+      },
+      "budgetMin": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "int": 1
+        },
+        "min": 80000,
+        "max": 80000
+      },
+      "locationUrl": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "completedAt": {
+        "present": 1,
+        "absentInPct": 83.3,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "customerName": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 6
+        },
+        "distinct": 5,
+        "maxLen": 34,
+        "values": [
+          "عميل التجربة",
+          "ام فيصل",
+          "khalid",
+          "شركه اعمارالصدارة للمقاولات العامة",
+          "زائر"
+        ],
+        "examples": [
+          "عميل التجربة",
+          "ام فيصل",
+          "khalid"
+        ]
+      },
+      "isOpen": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 6
+        }
+      },
+      "applicationsCount": {
+        "present": 5,
+        "absentInPct": 16.7,
+        "kinds": {
+          "int": 5
+        },
+        "min": 1,
+        "max": 5
+      },
+      "views": {
+        "present": 6,
+        "absentInPct": 0,
+        "kinds": {
+          "int": 6
+        },
+        "min": 6,
+        "max": 38
+      }
+    }
+  },
+  "*/blocked": {
+    "docs": 1,
+    "sampleIds": [
+      "+966555224151"
+    ],
+    "subcollections": {},
+    "fields": {
+      "createdAt": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-09-10T00:34:29.366644"
+        ],
+        "examples": [
+          "2026-09-10T00:34:29.366644"
+        ]
+      },
+      "phone": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 13,
+        "values": [
+          "+966555224151"
+        ],
+        "examples": [
+          "+966555224151"
+        ]
+      }
+    }
+  },
+  "*/fcmTokens": {
+    "docs": 40,
+    "sampleIds": [
+      "ftR5DIHOSWiwm7uGmeA3HF:APA91bG_TcSpLVjB2-NJPtfgOcvrLXXm7ZnEAomJprVuu5uEb7pn4qu-mEiQfDz4VGDIeVQkg5TVJgEqidqZHAzRbzn2Qqy5ZNVEj7iHld92uloBivCSR8o",
+      "ftR5DIHOSWiwm7uGmeA3HF:APA91bG_TcSpLVjB2-NJPtfgOcvrLXXm7ZnEAomJprVuu5uEb7pn4qu-mEiQfDz4VGDIeVQkg5TVJgEqidqZHAzRbzn2Qqy5ZNVEj7iHld92uloBivCSR8o",
+      "e_vRVzOQSkSBqnnzVK8GCq:APA91bHqntjlvDnPWijwnxSrLNqzJ-pno_5D1U7JYJpDAh5twn-a3idLZfVP8iD0DUD_GLqV5bRndG1eQLaE0n5Y0wq8T0jfV63SazvsVZ1ZaY1DWsUOMSg",
+      "fADnZYssQICUbgB20M63cz:APA91bGmvzgcSks2RrfaTZ5xwlAgwQWkzNBgwznmy-Vzh5JuBqwimDT_q5JrBGqsH9WjjMQa2Hb4P7ojXO1DDOq7bfKi6qbwWTzez7NzxK4z3CUXc1roqrsBptvFsKxvCt8rKPdr6PJk",
+      "e7QUUH5wTUK_Sv_M0_DrGq:APA91bHDcc4kuXv7LHU17POpUqjUZFN2-AgfrlBCRCVSQpOk-3UZfA5h8o66SCFxqGPNARkpYaXIfAguOPQZzVa-8Gs2b3-ad1g0u1b7aBfk0YIaRmTv96U",
+      "eJGav1nZQBKs-2vaTcq_eg:APA91bG4BVy-4cSpa5m6ieU-8uKOwS7PGzFyrXehvcc8JVy0c9S13Ykl57au1XTH-Hak6Y89D_qXHkPFzP0H01zVuL9wjcC3fEvpzjaHd4_ZZXauBdsbPXM",
+      "f460VluhTV2NPi3YXybGbm:APA91bGQZUNzMI_UzoOIWcZL5yMYboJXVC6hfsAMOIyFIar2diwtmJaKXjl-EpgdtWARfl3V-BqqiNJ0GLOQMT2SvhI3-KtkF1AxFfqRStOSptTb8PvRgX4",
+      "c6v4v2t-RcyyZ4ZQdYpuv0:APA91bFAjxujQVVL1QAiEx6BLlF8MoXj59k3byOK8zpThQ-0qbeiNPmotfk_MqtdP4yYjfMf3SDhuGumZlqKemONOzkg3cbKcSrioc2zPfcdmk5c7rAmDAw"
+    ],
+    "subcollections": {},
+    "fields": {
+      "platform": {
+        "present": 40,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 40
+        },
+        "distinct": 1,
+        "maxLen": 7,
+        "values": [
+          "android"
+        ],
+        "examples": [
+          "android",
+          "android",
+          "android"
+        ]
+      },
+      "token": {
+        "present": 40,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 40
+        },
+        "distinct": 39,
+        "maxLen": 163,
+        "examples": [
+          "ftR5DIHOSWiwm7uGmeA3HF:APA91bG_TcSpLVjB2-NJPtfgOcvrLXXm7ZnEA",
+          "ftR5DIHOSWiwm7uGmeA3HF:APA91bG_TcSpLVjB2-NJPtfgOcvrLXXm7ZnEA",
+          "e_vRVzOQSkSBqnnzVK8GCq:APA91bHqntjlvDnPWijwnxSrLNqzJ-pno_5D1"
+        ]
+      },
+      "updatedAt": {
+        "present": 40,
+        "absentInPct": 0,
+        "kinds": {
+          "timestamp": 40
+        },
+        "min": "2026-08-18T19:33:38.516Z",
+        "max": "2026-09-10T16:11:03.180Z"
+      }
+    }
+  },
+  "*/goods": {
+    "docs": 624,
+    "sampleIds": [
+      "2023-07-03 09:21:18.840991",
+      "2023-07-19 22:46:57.515766",
+      "2023-10-08 11:40:11.250024",
+      "2023-09-20 22:09:08.091836",
+      "2023-08-19 22:09:27.450942",
+      "2023-08-19 22:11:38.819320",
+      "2023-10-02 22:55:52.405908",
+      "2023-10-02 23:00:53.377281"
+    ],
+    "subcollections": {},
+    "fields": {
+      "date": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": "60+",
+        "maxLen": 26,
+        "examples": [
+          "2023-07-03 09:21:18.840991",
+          "2023-07-19 22:46:57.515766",
+          "2023-10-08 11:40:11.250024"
+        ]
+      },
+      "wasLargeEquipment": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 624
+        }
+      },
+      "imagesUrl": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": "60+",
+        "maxLen": 353,
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      },
+      "phone": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": "60+",
+        "maxLen": 16,
+        "examples": [
+          "+201555767000",
+          "+201555767000",
+          "+201555767011"
+        ]
+      },
+      "price": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": "60+",
+        "maxLen": 267,
+        "examples": [
+          "١٠٠٠ريال / يوم تأجير",
+          "الف ريال ",
+          "100"
+        ]
+      },
+      "name": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": "60+",
+        "maxLen": 809,
+        "examples": [
+          "حفارات",
+          "ابواب عمولة",
+          "شبوك"
+        ]
+      },
+      "comment": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": 2,
+        "maxLen": 64,
+        "values": [
+          "comment",
+          "تسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسسست"
+        ],
+        "examples": [
+          "comment",
+          "comment",
+          "comment"
+        ]
+      },
+      "location": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": 19,
+        "maxLen": 16,
+        "values": [
+          "الرياض",
+          "جدة",
+          "مكـة المكرمة",
+          "السعوديه",
+          "",
+          "المنطقة الشرقية",
+          "القصيم",
+          "المدينة المنورة",
+          "مكـة المكرمة جده",
+          "الدمام",
+          "نجران",
+          "جده+ مكه",
+          "بريدة",
+          "تبوك",
+          "الجبيل",
+          "الحدود الشمالية",
+          "ریاض منفوہخہ",
+          "الباحة",
+          "جده البوادي"
+        ],
+        "examples": [
+          "الرياض",
+          "الرياض",
+          "الرياض"
+        ]
+      },
+      "user": {
+        "present": 624,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 624
+        },
+        "distinct": "60+",
+        "maxLen": 224,
+        "examples": [
+          "أحمد منصور",
+          "أحمد منصور",
+          "السعيد أشرف"
+        ]
+      },
+      "isAvailable": {
+        "present": 1,
+        "absentInPct": 99.8,
+        "kinds": {
+          "boolean": 1
+        }
+      }
+    }
+  },
+  "*/hires": {
+    "docs": 0,
+    "sampleIds": [],
+    "subcollections": {},
+    "fields": {}
+  },
+  "*/ideabooks": {
+    "docs": 1,
+    "sampleIds": [
+      "mtjwf7vq2mx"
+    ],
+    "subcollections": {},
+    "fields": {
+      "items": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "array<map>": 1
+        },
+        "maxLen": 1,
+        "examples": [
+          "[{\"note\":\"\",\"photo\":{\"contractorImageUrl\":\"https://firebasestorage.googleapis.co"
+        ]
+      },
+      "items[].note": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "values": [
+          ""
+        ]
+      },
+      "items[].photo": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "map": 1
+        },
+        "examples": [
+          "{\"contractorImageUrl\":\"https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_178828080135"
+        ]
+      },
+      "items[].savedAt": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-09-02 02:33:33.106417"
+        ],
+        "examples": [
+          "2026-09-02 02:33:33.106417"
+        ]
+      },
+      "updatedAt": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-09-02 02:33:33.106453"
+        ],
+        "examples": [
+          "2026-09-02 02:33:33.106453"
+        ]
+      },
+      "id": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 11,
+        "values": [
+          "mtjwf7vq2mx"
+        ],
+        "examples": [
+          "mtjwf7vq2mx"
+        ]
+      },
+      "createdAt": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-09-02 02:33:32.966149"
+        ],
+        "examples": [
+          "2026-09-02 02:33:32.966149"
+        ]
+      },
+      "title": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 6,
+        "values": [
+          "أفكاري"
+        ],
+        "examples": [
+          "أفكاري"
+        ]
+      }
+    }
+  },
+  "*/messages": {
+    "docs": 9,
+    "sampleIds": [
+      "seed01",
+      "seed02",
+      "BaZKh9V4rKFoHUZZwLED",
+      "ZkLFzkCCEsUEmj2M50Om",
+      "fLjYijpxRfZDCuiJlZ7j",
+      "kFRxjxsLzE4MLZRj81fP",
+      "iy7KKYrir2SxiNKtilg5",
+      "Yg9RDrVFZd8hHF4jKypI"
+    ],
+    "subcollections": {},
+    "fields": {
+      "sentAt": {
+        "present": 9,
+        "absentInPct": 0,
+        "kinds": {
+          "timestamp": 9
+        },
+        "min": "2026-08-31T20:11:28.475Z",
+        "max": "2026-09-08T19:41:33.468Z"
+      },
+      "id": {
+        "present": 2,
+        "absentInPct": 77.8,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 6,
+        "values": [
+          "seed01",
+          "seed02"
+        ],
+        "examples": [
+          "seed01",
+          "seed02"
+        ]
+      },
+      "text": {
+        "present": 9,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 9
+        },
+        "distinct": 7,
+        "maxLen": 67,
+        "values": [
+          "السلام عليكم، أرسلت لك عرض السعر. هل يمكنني زيارة الموقع يوم السبت؟",
+          "تمام، في انتظار زيارتك للموقع.",
+          "",
+          "السلام عليكم ورحمه الله",
+          "وعليكم السلام",
+          "من انت وماذا الاعلان او اوا اس اي",
+          "السلام عليكم"
+        ],
+        "examples": [
+          "السلام عليكم، أرسلت لك عرض السعر. هل يمكنني زيارة الموقع يوم",
+          "تمام، في انتظار زيارتك للموقع.",
+          "السلام عليكم ورحمه الله"
+        ]
+      },
+      "senderPhone": {
+        "present": 9,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 9
+        },
+        "distinct": 5,
+        "maxLen": 13,
+        "values": [
+          "+201555767011",
+          "+201555767012",
+          "+393802027466",
+          "+966559020008",
+          "+966503308615"
+        ],
+        "examples": [
+          "+201555767011",
+          "+201555767012",
+          "+393802027466"
+        ]
+      },
+      "imageUrl": {
+        "present": 2,
+        "absentInPct": 77.8,
+        "kinds": {
+          "string": 2
+        },
+        "distinct": 2,
+        "maxLen": 175,
+        "values": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2F8b4aa613-a01f-4e32-beb6-b55e53f0cda5.jpg?alt=media&token=65a4f2ad-f638-424b-8e01-f63e8abb6dcc",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.appspot.com/o/images%2Ft2_1788813989468935_1983999f.webp?alt=media&token=f4192797-64b6-4fb7-a31d-30fa947f3ce3"
+        ],
+        "examples": [
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a",
+          "https://firebasestorage.googleapis.com/v0/b/mokawlon-2c4da.a"
+        ]
+      }
+    }
+  },
+  "*/notifications": {
+    "docs": 227,
+    "sampleIds": [
+      "listingDecision|ZZTESTDEDUPE000001|2026-09-09 11:57:58.000000",
+      "0NVd9cYReA47QxJZIJA0",
+      "0bPFbofG9gPNpA7QG8Wx",
+      "1mJXAQjeDKzpZqVU5jf8",
+      "DyPJFqNUcYWYcl90nYjW",
+      "5Uf23Lw5NXe1tAHpi3yf",
+      "fuzdkx9RQsCscVQsmV22",
+      "vMbMvUHusOKAzLTfT9aa"
+    ],
+    "subcollections": {},
+    "fields": {
+      "type": {
+        "present": 227,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 227
+        },
+        "distinct": 10,
+        "maxLen": 17,
+        "values": [
+          "listingUpdate",
+          "applicationUpdate",
+          "serviceRequested",
+          "system",
+          "propertyUpdate",
+          "contactRequest",
+          "sponsoredAdUpdate",
+          "matchingProject",
+          "goodInterest",
+          "requestUpdate"
+        ],
+        "examples": [
+          "listingUpdate",
+          "applicationUpdate",
+          "serviceRequested"
+        ]
+      },
+      "title": {
+        "present": 227,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 227
+        },
+        "distinct": 41,
+        "maxLen": 49,
+        "examples": [
+          "تم نشر عرضك في السوق",
+          "طلب معاينة للموقع",
+          "عرض جديد على طلبك"
+        ]
+      },
+      "body": {
+        "present": 227,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 227
+        },
+        "distinct": "60+",
+        "maxLen": 127,
+        "examples": [
+          "عرضك \"اختبار تكرار الحالة والتوصيل\" ظاهر الآن في سوق المواد ",
+          "أبو عمر يقترح معاينة الموقع الأحد 6 سبتمبر، 4:00 م",
+          "شركه اثر لديكور الرياض قدّم عرضًا على طلبك، اطّلع عليه الآن"
+        ]
+      },
+      "read": {
+        "present": 227,
+        "absentInPct": 0,
+        "kinds": {
+          "boolean": 227
+        }
+      },
+      "targetType": {
+        "present": 227,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 201,
+          "null": 26
+        },
+        "distinct": 6,
+        "maxLen": 11,
+        "values": [
+          "listing",
+          "request",
+          "worker",
+          "property",
+          "sponsoredAd",
+          "good"
+        ],
+        "examples": [
+          "listing",
+          "request",
+          "request"
+        ]
+      },
+      "targetId": {
+        "present": 227,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 201,
+          "null": 26
+        },
+        "distinct": "60+",
+        "maxLen": 40,
+        "examples": [
+          "ZZTESTDEDUPE000001",
+          "+201555767012/2026-09-04 09:15:22.418000",
+          "+201555767012/2026-09-04 09:15:22.418000"
+        ]
+      },
+      "createdAt": {
+        "present": 227,
+        "absentInPct": 0,
+        "kinds": {
+          "timestamp": 226,
+          "string": 1
+        },
+        "distinct": 1,
+        "min": "2026-08-17T18:58:23.948Z",
+        "max": "2026-09-10T16:33:47.610Z",
+        "maxLen": 24,
+        "values": [
+          "2026-08-30T22:00:08.532Z"
+        ],
+        "examples": [
+          "2026-08-30T22:00:08.532Z"
+        ]
+      },
+      "actorPhone": {
+        "present": 209,
+        "absentInPct": 7.9,
+        "kinds": {
+          "string": 152,
+          "null": 57
+        },
+        "distinct": 28,
+        "maxLen": 13,
+        "examples": [
+          "+966551233628",
+          "+966511874669",
+          "+966551233628"
+        ]
+      },
+      "bySystem": {
+        "present": 3,
+        "absentInPct": 98.7,
+        "kinds": {
+          "boolean": 3
+        }
+      }
+    }
+  },
+  "*/plan": {
+    "docs": 0,
+    "sampleIds": [],
+    "subcollections": {},
+    "fields": {}
+  },
+  "*/private": {
+    "docs": 0,
+    "sampleIds": [],
+    "subcollections": {},
+    "fields": {}
+  },
+  "*/reviews": {
+    "docs": 0,
+    "sampleIds": [],
+    "subcollections": {},
+    "fields": {}
+  },
+  "*/saved": {
+    "docs": 3,
+    "sampleIds": [
+      "+966503308615",
+      "+966539783865",
+      "+966508382075"
+    ],
+    "subcollections": {},
+    "fields": {
+      "savedAt": {
+        "present": 3,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 3
+        },
+        "distinct": 3,
+        "maxLen": 26,
+        "values": [
+          "2026-08-31 22:38:00.950302",
+          "2026-08-31 21:51:47.606350",
+          "2026-09-05 14:13:27.118924"
+        ],
+        "examples": [
+          "2026-08-31 22:38:00.950302",
+          "2026-08-31 21:51:47.606350",
+          "2026-09-05 14:13:27.118924"
+        ]
+      }
+    }
+  },
+  "*/savedGoods": {
+    "docs": 1,
+    "sampleIds": [
+      "f425028d14b1f2f6a2ca"
+    ],
+    "subcollections": {},
+    "fields": {
+      "savedAt": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-08-31 22:24:26.473611"
+        ],
+        "examples": [
+          "2026-08-31 22:24:26.473611"
+        ]
+      },
+      "listingId": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 20,
+        "values": [
+          "f425028d14b1f2f6a2ca"
+        ],
+        "examples": [
+          "f425028d14b1f2f6a2ca"
+        ]
+      }
+    }
+  },
+  "*/savedProperties": {
+    "docs": 0,
+    "sampleIds": [],
+    "subcollections": {},
+    "fields": {}
+  },
+  "*/savedRequests": {
+    "docs": 1,
+    "sampleIds": [
+      "+201555767012|2026-09-04 09:15:22.418000"
+    ],
+    "subcollections": {},
+    "fields": {
+      "savedAt": {
+        "present": 1,
+        "absentInPct": 0,
+        "kinds": {
+          "string": 1
+        },
+        "distinct": 1,
+        "maxLen": 26,
+        "values": [
+          "2026-09-09 10:08:50.565518"
+        ],
+        "examples": [
+          "2026-09-09 10:08:50.565518"
+        ]
+      }
+    }
+  },
+  "__meta": {
+    "knownSubcollections": [
+      "applications",
+      "askedServices",
+      "blocked",
+      "fcmTokens",
+      "goods",
+      "hires",
+      "ideabooks",
+      "messages",
+      "notifications",
+      "plan",
+      "private",
+      "reviews",
+      "saved",
+      "savedGoods",
+      "savedProperties",
+      "savedRequests"
+    ],
+    "observedInSweep": [
+      "messages",
+      "fcmTokens",
+      "goods",
+      "notifications",
+      "ideabooks",
+      "askedServices",
+      "saved",
+      "savedGoods",
+      "savedRequests"
+    ],
+    "sweepDepth": 400,
+    "notInRules": []
+  }
+}

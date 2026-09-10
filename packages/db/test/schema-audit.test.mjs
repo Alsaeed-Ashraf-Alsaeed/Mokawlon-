@@ -374,6 +374,7 @@ describe('nothing is declared and then forgotten', () => {
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
       'app_is_etl', 'app_is_system',                      // the two role-backed gates
+      'push_quota_take',                                  // the worker's, before every send
       'trg_accounts_identity',                            // only the ETL may load a phoneless row
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down',
       'request_review', 'request_complete', 'job_key',

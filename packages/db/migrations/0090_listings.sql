@@ -95,6 +95,13 @@ CREATE TABLE listings (
   category_key  text NOT NULL REFERENCES listing_types,
   offer_type    text NOT NULL,
   offer_group   text NOT NULL,
+  -- [doc] wasLargeEquipment — on every one of the 624 legacy `goods` rows and
+  -- on none of the 623 `listings`, which is why it is nullable rather than
+  -- defaulted: NULL means "this row predates the question", and false would be
+  -- an answer nobody gave. It survived into this schema only because the
+  -- profile of the real database went looking for a column for it and found
+  -- none; the plan's field map did not mention it.
+  was_large_equipment boolean,
   -- [doc] condition / brand / model
   condition     listing_condition,
   brand         text NOT NULL DEFAULT '' CHECK (length(brand) <= 40),

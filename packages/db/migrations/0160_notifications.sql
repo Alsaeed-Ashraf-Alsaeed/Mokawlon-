@@ -318,6 +318,57 @@ CREATE TABLE push_tokens (
   dead_at    timestamptz,
   dead_reason text CHECK (dead_reason IS NULL OR length(dead_reason) <= 60)
 );
+-- ---------------------------------------------------------------------------
+-- push_quota — the sixty-a-day ceiling, per person, per Riyadh day
+--
+-- `functions/index.js` meters pushes per actor so a busy conversation cannot
+-- empty somebody's battery, and `actor_push_quota` in Firestore is where that
+-- count lives. It is live data — four rows, today's and yesterday's stamps —
+-- and it had no table here until the profile of the real database went looking
+-- for one. Losing it at cutover would reset every counter to zero on E-day,
+-- which is a bad day to have no ceiling.
+--
+-- The day is a `date` in **Asia/Riyadh**, not UTC. `dayStamp` was written by a
+-- server thinking in local time, and a quota that rolls over at 3am local is a
+-- quota that resets in the middle of the evening people actually use the app.
+CREATE TABLE push_quota (
+  account_id   uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  day          date NOT NULL,
+  sent         int  NOT NULL DEFAULT 0 CHECK (sent >= 0),
+  last_sent_at timestamptz,
+  PRIMARY KEY (account_id, day)
+);
+-- The sweeper deletes yesterday's rows; this is the index it walks.
+CREATE INDEX push_quota_old ON push_quota (day);
+
+-- Nobody writes this table directly. The worker holds no write grant at all,
+-- and the ceiling is only a ceiling if the check and the increment are the same
+-- statement — two calls with a read between them is how sixty becomes sixty-one
+-- under concurrency.
+REVOKE ALL ON push_quota FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
+
+-- Returns true if this send is allowed, and counts it in the same breath.
+-- `ON CONFLICT ... WHERE` is what makes it atomic: the row is only updated when
+-- it is still under the ceiling, so a refused send updates nothing and
+-- `FOUND` is false.
+CREATE FUNCTION push_quota_take(p_account uuid, p_limit int DEFAULT 60)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the push meter answers to the worker' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO push_quota (account_id, day, sent, last_sent_at)
+       VALUES (p_account, d, 1, now())
+  ON CONFLICT (account_id, day) DO UPDATE
+          SET sent = push_quota.sent + 1, last_sent_at = now()
+        WHERE push_quota.sent < p_limit;
+  RETURN FOUND;
+END $$;
+REVOKE EXECUTE ON FUNCTION push_quota_take(uuid, int)
+  FROM PUBLIC, mokawlon_app, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION push_quota_take(uuid, int) TO mokawlon_worker;
+
 -- The token is the primary key, which is the fix for the thing the Dart guards
 -- against by hand: "Firestore document ids may not contain '/'", so `register`
 -- and `unregister` had to apply the same substitution or they would address

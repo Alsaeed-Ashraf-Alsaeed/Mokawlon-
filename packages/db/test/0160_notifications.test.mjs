@@ -356,3 +356,64 @@ describe('a view no longer touches the row it is a view of', () => {
     }
   });
 });
+
+describe('the sixty-a-day ceiling is a ceiling under concurrency', () => {
+  // `actor_push_quota` is live data in Firestore — four rows carrying today's
+  // and yesterday's stamps — and it had no table here until the profile of the
+  // real database went looking for one. Losing it at cutover resets every
+  // counter to zero on the day the force-update goes out, which is the worst
+  // day of the migration to have no ceiling on push.
+
+  test('the worker may take from it; nobody else may call it at all', async () => {
+    await assert.rejects(() => app.query('SELECT push_quota_take($1)', [a]),
+      (e) => e.code === '42501', 'the application role reached the push meter');
+    assert.equal((await worker.query('SELECT push_quota_take($1, 60) AS v', [a])).rows[0].v, true);
+    // The owner CAN call it, and that is the design rather than an oversight:
+    // `app_is_system()` is `session_user IN ('mokawlon_owner','mokawlon_worker')`,
+    // so the ETL can carry the existing counters over without a special path.
+    // Asserting a refusal here would have been asserting the opposite of the
+    // schema and passing for the wrong reason if the guard were ever removed.
+    assert.equal((await db.query('SELECT push_quota_take($1, 60) AS v', [a])).rows[0].v, true);
+  });
+
+  test('the nth send is allowed and the n+1th is refused', async () => {
+    // Deliberately a small limit rather than sixty: the number under test is
+    // "the boundary", and running to sixty would test patience instead.
+    for (let i = 0; i < 4; i++) {
+      assert.equal((await worker.query('SELECT push_quota_take($1, 5) AS v', [b])).rows[0].v,
+                   true, `send ${i + 1} of 5 was refused`);
+    }
+    assert.equal((await worker.query('SELECT push_quota_take($1, 5) AS v', [b])).rows[0].v, true,
+                 'the fifth send, exactly at the ceiling, was refused');
+    assert.equal((await worker.query('SELECT push_quota_take($1, 5) AS v', [b])).rows[0].v, false,
+                 'the sixth send was allowed past a ceiling of five');
+    // And a refusal must not have counted itself — otherwise the meter runs
+    // away and a quiet day never lets anyone back under.
+    assert.equal(Number(await one('SELECT sent AS v FROM push_quota WHERE account_id=$1', [b])), 5);
+  });
+
+  test('and it is per person, not a single global counter', async () => {
+    const mine = Number(await one('SELECT sent AS v FROM push_quota WHERE account_id=$1', [b]));
+    await worker.query('SELECT push_quota_take($1, 60)', [a]);
+    assert.equal(Number(await one('SELECT sent AS v FROM push_quota WHERE account_id=$1', [b])),
+                 mine, 'one account\'s sends moved another account\'s meter');
+  });
+
+  test('the day is Riyadh\'s, because that is when the evening is', async () => {
+    // `dayStamp` was written by a server thinking in local time. A quota that
+    // rolls at midnight UTC resets at 3am Riyadh — inside the evening people
+    // actually use the app, not between two days of it.
+    assert.equal(await one(
+      `SELECT (day = (now() AT TIME ZONE 'Asia/Riyadh')::date) AS v
+         FROM push_quota WHERE account_id = $1`, [b]), true);
+    assert.match(read('packages/db/migrations/0160_notifications.sql'),
+                 /The day is a `date` in \*\*Asia\/Riyadh\*\*/);
+  });
+
+  test('and the table itself is nobody\'s to read or write', async () => {
+    for (const c of [app, worker]) {
+      await assert.rejects(() => c.query('SELECT * FROM push_quota'),
+        (e) => ['42501'].includes(e.code));
+    }
+  });
+});
