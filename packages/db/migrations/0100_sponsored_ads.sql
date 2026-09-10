@@ -42,6 +42,20 @@ CREATE TABLE sponsored_ads (
   -- publisherPhone" — an office line for a broadcast. NULL means callablePhone
   -- falls back to the publisher, which is what every ad published without
   -- touching the field stores.
+  -- [doc] contactPhone, as the seller typed it.
+  --
+  -- `contact_phone` is E.164 or nothing — the CHECK refuses anything else,
+  -- which is right, because a malformed number in that column is a button that
+  -- does not dial. But 48 of 623 listings carry a contact number `norm_phone`
+  -- refuses, and every one of them is the same shape as the 626 accounts:
+  -- `+966` followed by the trunk zero, often with spaces — «+966053 964 2311».
+  --
+  -- Dropping it makes the advertisement unreachable, which is most of what an
+  -- advertisement is for. So the raw string is kept beside the normalised one,
+  -- the way `accounts.legacy_phone` keeps the document id: the column is the
+  -- evidence for a decision nobody has made yet, and it is findable in SQL
+  -- rather than only in the export.
+  legacy_contact_phone text CHECK (length(legacy_contact_phone) <= 40),
   contact_phone text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[0-9]{6,15}$'),
 
   -- [doc] location, 60. A NULL city is a real answer here rather than an
@@ -170,7 +184,8 @@ CREATE INDEX sponsored_ads_district  ON sponsored_ads (district_id) WHERE distri
 CREATE TRIGGER sponsored_ads_touch BEFORE UPDATE ON sponsored_ads
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
-SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole, ARRAY['contact_phone']);
+SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole,
+  ARRAY['contact_phone', 'legacy_contact_phone']);
 SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'priority',

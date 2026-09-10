@@ -41,6 +41,20 @@ CREATE TABLE properties (
   -- [doc] title / description / contactPhone
   title         text NOT NULL CHECK (length(title) BETWEEN 5 AND 80),
   description   text NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
+  -- [doc] contactPhone, as the seller typed it.
+  --
+  -- `contact_phone` is E.164 or nothing — the CHECK refuses anything else,
+  -- which is right, because a malformed number in that column is a button that
+  -- does not dial. But 48 of 623 listings carry a contact number `norm_phone`
+  -- refuses, and every one of them is the same shape as the 626 accounts:
+  -- `+966` followed by the trunk zero, often with spaces — «+966053 964 2311».
+  --
+  -- Dropping it makes the advertisement unreachable, which is most of what an
+  -- advertisement is for. So the raw string is kept beside the normalised one,
+  -- the way `accounts.legacy_phone` keeps the document id: the column is the
+  -- evidence for a decision nobody has made yet, and it is findable in SQL
+  -- rather than only in the export.
+  legacy_contact_phone text CHECK (length(legacy_contact_phone) <= 40),
   contact_phone text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[0-9]{6,15}$'),
 
   -- [doc] advertiserRole — REGA cares which: a broker needs a FAL licence
@@ -202,7 +216,8 @@ CREATE TRIGGER properties_touch BEFORE UPDATE ON properties
 
 -- A way to reach a person that analytics has no business with. Caught by the
 -- audit, as the last two were: a column-level REVOKE would not have worked.
-SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole, ARRAY['contact_phone']);
+SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole,
+  ARRAY['contact_phone', 'legacy_contact_phone']);
 
 SELECT app_lock_cols('properties', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',

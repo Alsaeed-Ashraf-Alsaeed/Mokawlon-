@@ -14,7 +14,7 @@
 // CHECK is inside the same transaction, a loader that lost rows cannot commit.
 // The arithmetic is the gate, not the log line.
 import pg from 'pg';
-import { EXPORT_DIR } from './verifiers.mjs';
+import { EXPORT_DIR, DB_VERIFIERS } from './verifiers.mjs';
 
 // Several loaders, one transaction. The plan groups them that way — steps 1-4
 // together, 5-10 together — because a half-migrated contractor is worse than
@@ -121,6 +121,37 @@ try {
       console.error(`\nFAILED at the deferred constraints: ${e.message}`);
       if (e.detail) console.error(`  ${e.detail}`);
     }
+  }
+
+  // And the fidelity checks, INSIDE the transaction, before it is decided.
+  //
+  // Without this a dry run proved: the loader finished, the arithmetic held,
+  // the runner's independent count agreed, and no constraint — immediate or
+  // deferred — was violated. It did NOT prove that the loaded rows match the
+  // documents they came from, because L1 and L2 live in `verify.mjs` and
+  // `verify.mjs` runs against a database that has already been committed to.
+  //
+  // So the order was: dry run looks clean, type --commit, run the verifiers,
+  // discover the rows are wrong — now committed. Resumability makes that
+  // recoverable rather than fatal, and it is still backwards for the one thing
+  // a dry run exists to do. The verifiers take `{ sql }` and the transaction's
+  // own client is right here, so they see the uncommitted rows on the same
+  // connection. (`mokawlon-40`.)
+  if (ok) {
+    console.log('\n  verifying, inside the transaction:');
+    for (const v of DB_VERIFIERS) {
+      let r;
+      try { r = await v.run({ sql, dir: EXPORT_DIR }); }
+      catch (e) { r = { ok: false, detail: [`threw: ${e.message}`] }; }
+      const state = r.skipped ? 'SKIP' : (r.ok ? 'ok  ' : 'FAIL');
+      const counts = r.counts ? Object.entries(r.counts).map(([k, n]) => `${k}=${n}`).join(' ') : '';
+      console.log(`  ${state} ${v.id.padEnd(3)} ${v.name.padEnd(52)} ${counts}`);
+      for (const d of r.detail ?? []) console.log(`         ${d}`);
+      // A skip is not a failure here: L2 legitimately skips when this run
+      // loaded no contractors. A FAIL is, and it stops the commit.
+      if (!r.ok && !r.skipped) ok = false;
+    }
+    if (!ok) console.error('\n  the rows do not match their source; refusing to commit');
   }
   // A dry run rolls back even on success — that is what makes it dry.
   await sql.query(ok && COMMIT ? 'COMMIT' : 'ROLLBACK');

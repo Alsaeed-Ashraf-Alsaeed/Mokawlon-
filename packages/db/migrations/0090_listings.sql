@@ -84,6 +84,20 @@ CREATE TABLE listings (
   migrated      boolean NOT NULL DEFAULT false,
 
   -- [doc] contactPhone — the number on the advert, which need not be the login.
+  -- [doc] contactPhone, as the seller typed it.
+  --
+  -- `contact_phone` is E.164 or nothing — the CHECK refuses anything else,
+  -- which is right, because a malformed number in that column is a button that
+  -- does not dial. But 48 of 623 listings carry a contact number `norm_phone`
+  -- refuses, and every one of them is the same shape as the 626 accounts:
+  -- `+966` followed by the trunk zero, often with spaces — «+966053 964 2311».
+  --
+  -- Dropping it makes the advertisement unreachable, which is most of what an
+  -- advertisement is for. So the raw string is kept beside the normalised one,
+  -- the way `accounts.legacy_phone` keeps the document id: the column is the
+  -- evidence for a decision nobody has made yet, and it is findable in SQL
+  -- rather than only in the export.
+  legacy_contact_phone text CHECK (length(legacy_contact_phone) <= 40),
   contact_phone text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[0-9]{6,15}$'),
 
   -- [doc] title / description. The floor is 5 for a published listing and the
@@ -272,7 +286,8 @@ CREATE INDEX listings_unit     ON listings (unit_key) WHERE unit_key IS NOT NULL
 CREATE TRIGGER listings_touch BEFORE UPDATE ON listings
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
-SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole, ARRAY['contact_phone']);
+SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole,
+  ARRAY['contact_phone', 'legacy_contact_phone']);
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
