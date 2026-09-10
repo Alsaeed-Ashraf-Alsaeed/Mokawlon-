@@ -39,35 +39,6 @@ const REFERENCE_TABLES = [
   'project_type_trades', 'project_type_scopes', 'spec_fields', 'reject_reasons',
 ];
 
-// Tables with no row-level security yet. Every name here is a table whose
-// rows are currently readable by the application role regardless of who is
-// asking — `0190_rls` is what shortens this list, and nothing else should.
-const RLS_DEBT = new Set([
-    'conversations', 'messages', 'blocks', 'ideabooks', 'ideabook_items',
-    'saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties',
-    'outbox', 'notifications', 'push_tokens', 'content_views',
-    'content_view_counts', 'view_targets',
-    'app_config', 'app_version', 'legacy_slugs', 'app_write_surface',
-    'migration_runs', 'migration_id_map', 'migration_quarantine',
-    'account_identity', 'accounts', 'applications', 'complaint_actions',
-    'complaint_categories', 'complaint_counters', 'complaint_evidence',
-    'complaint_statuses', 'complaint_timeline', 'complaints',
-    'contractor_comments_legacy', 'contractor_criteria_avg',
-    'contractor_jobs_done', 'contractor_legacy_assessments',
-    'contractor_portfolio', 'contractor_profiles',
-    'contractor_service_areas', 'contractor_trades', 'engagement_parties',
-    'engagements', 'listing_images', 'listings', 'moderator_elevations',
-    'moderators', 'nafath_transactions', 'negotiation_rounds',
-    'otp_requests', 'plan_stage_events', 'plan_stage_photos',
-    'plan_stages', 'project_plans', 'properties', 'property_images',
-    'proposed_stages', 'rate_limits', 'registry_decisions',
-    'report_reasons', 'report_targets', 'reports', 'request_photos',
-    'request_trades', 'requests', 'review_criteria_scores', 'reviews',
-    'sessions', 'signup_tickets', 'sponsored_ad_images',
-    'sponsored_ad_trades', 'sponsored_ads', 'stage_transitions',
-    'verification_documents', 'verification_requests',
-]);
-
 // ---------------------------------------------------------------------------
 
 describe('every foreign key can be followed cheaply', () => {
@@ -144,32 +115,59 @@ describe('every table can be addressed and secured', () => {
     assert.deepEqual(notFk, []);
   });
 
-  test('the RLS debt only ever shrinks — no table has a policy yet', async () => {
+  test('every table has row-level security, and the debt list is gone', async () => {
+    // This assertion spent nineteen migrations as a ratchet — a number that got
+    // raised, twice, each time it was in the way, which is the one thing a debt
+    // ceiling must not do. Then it was a named list, which could only shrink.
+    // `0190_rls` is what emptied it.
     const unprotected = (await rows(`
       SELECT c.relname AS tbl FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
        ORDER BY 1`)).map((r) => r.tbl).filter((t) => !NO_RLS_NEEDED.has(t));
-    // Row-level security has NOT landed. Zero tables have it enabled and
-    // `pg_policy` is empty; the whole row-filtering half of the authorization
-    // model arrives in `0190_rls`. What is real today is the grant half —
-    // column locks, definer functions, and the role split — and it is what the
-    // rest of this file measures.
-    //
-    // This assertion is a ratchet pinned at today's number, and the name says
-    // so: three reviewers each had to work out for themselves that a green line
-    // reading "every table is RLS-enabled" was naming a control that does not
-    // exist. A green line for a control you have not built is worse than a red
-    // one.
-    // A NAMED list, not a number. The number went 38 → 39 → 42 → 45 → 52,
-    // raised each time it was in the way, which is the one thing a debt ceiling
-    // must not do. A name has to be typed; a threshold can be nudged.
-    const surprises = unprotected.filter((t) => !RLS_DEBT.has(t));
-    const gone = [...RLS_DEBT].filter((t) => !unprotected.includes(t));
-    assert.deepEqual(surprises, [],
-      `new tables with no RLS and no entry in RLS_DEBT:\n  ${surprises.join('\n  ')}`);
-    assert.deepEqual(gone, [],
-      `these have RLS now — take them out of RLS_DEBT:\n  ${gone.join('\n  ')}`);
+    assert.deepEqual(unprotected, [],
+      `these tables have no row-level security:\n  ${unprotected.join('\n  ')}`);
+  });
+
+  test('and a policy that filters nothing is named or it is a bug', async () => {
+    // The failure mode a reviewer named before this migration was written: a
+    // policy present, syntactically correct, and filtering nothing. `USING
+    // (true)` on the directory and the catalogue is the product; anywhere else
+    // it is a policy that looks like a control and is not one.
+    const PUBLIC_BY_DESIGN = new Set([
+      'accounts', 'applications', 'contractor_profiles', 'contractor_trades',
+      'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
+      'contractor_criteria_avg', 'contractor_comments_legacy',
+      'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
+      'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
+      'complaint_categories', 'complaint_statuses', 'complaint_actions',
+      'content_view_counts', 'content_views',
+    ]);
+    const open = (await rows(`
+      SELECT tablename AS t, policyname AS p FROM pg_policies
+       WHERE schemaname = 'public' AND qual = 'true' ORDER BY 1, 2`))
+      .filter((r) => !PUBLIC_BY_DESIGN.has(r.t))
+      .map((r) => `${r.t}.${r.p}`);
+    assert.deepEqual(open, [],
+      `present and filtering nothing:\n  ${open.join('\n  ')}`);
+  });
+
+  test('and no view runs as its definer, which would bypass every one of them', async () => {
+    // The third failure mode, and the one specific to this schema: 21 views
+    // were written before any policy existed. One added later without
+    // `security_invoker` would read the base tables as the owner and bypass
+    // everything above it, silently, while every test stayed green.
+    const bypass = (await rows(`
+      SELECT c.relname AS v FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'v'
+         AND NOT coalesce((SELECT option_value::boolean
+                             FROM pg_options_to_table(c.reloptions)
+                            WHERE option_name = 'security_invoker'), false)
+       ORDER BY 1`)).map((r) => r.v);
+    assert.deepEqual(bypass, [], `these views bypass row-level security: ${bypass.join(', ')}`);
+    assert.ok(await one(`SELECT count(*)::int AS v FROM pg_class c
+       JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public' AND c.relkind='v'`) >= 20, 'the views this checks are not there');
   });
 
   test('the deliberately-public list names only tables that exist', async () => {
@@ -614,12 +612,18 @@ describe('a grant cannot be talked into anything', () => {
     // PostgreSQL grants EXECUTE on a new function to PUBLIC, which made 36 of
     // 38 of them callable by the read-only role — and two of those were enough
     // to complete a stranger's project from an analytics connection.
+    // `app_is_moderator()` is granted back to analytics by `0190`, because two
+    // policies call it and a policy whose own predicate is unexecutable fails
+    // with "permission denied for function" instead of with zero rows. It reads
+    // one row of `moderator_elevations` for the caller and returns a boolean;
+    // analytics cannot name itself a person, so it can only ever answer false.
+    const POLICY_PREDICATE = new Set(['app_is_moderator']);
     const reachable = (await rows(`
       SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prosecdef
          AND (has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE')
               OR has_function_privilege('public', p.oid, 'EXECUTE'))
-       ORDER BY 1`)).map((r) => r.f);
+       ORDER BY 1`)).map((r) => r.f).filter((f) => !POLICY_PREDICATE.has(f));
     assert.deepEqual(reachable, [],
       `analytics or PUBLIC can execute:\n  ${reachable.join('\n  ')}`);
   });

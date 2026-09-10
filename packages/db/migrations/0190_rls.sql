@@ -1,0 +1,416 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- Row-level security — the half of the authorization model that has been
+-- deferred the whole way through, and the half `SECURITY.md:229` is about:
+-- "If a rule does not refuse it, nothing does."
+--
+-- ## What this buys, stated exactly
+--
+-- Policies constrain `mokawlon_app`, `mokawlon_worker` and `mokawlon_ro` — the
+-- three logins the API, the worker and analytics connect as. They do **not**
+-- constrain `mokawlon_owner`, which owns every table, and `FORCE ROW LEVEL
+-- SECURITY` is deliberately not set. That is not an oversight and it is worth
+-- being precise about, because the difference decides what a reader may rely on:
+--
+--   * a handler that forgets a `WHERE` cannot read another account's rows —
+--     TRUE, because the handler runs as `mokawlon_app`;
+--   * a `SECURITY DEFINER` function is unfiltered — TRUE, because it runs as the
+--     owner. Every one of them authorises its own caller, and the standing audit
+--     refuses a new one that does not;
+--   * the ETL is unfiltered — TRUE, and necessary: it loads rows on behalf of
+--     people who are not signed in.
+--
+-- Turning `FORCE` on would filter the definer functions too, which would break
+-- every one of them and replace a checked mechanism with an unchecked one. The
+-- grant layer is what bounds the owner, and it is the layer this schema has been
+-- building for nineteen migrations.
+--
+-- ## The three ways a policy is worse than none
+--
+--   `USING (true)` — present, syntactically correct, filtering nothing.
+--   A predicate over a column that is NULL in the common case — `NULL` is not
+--     `true`, so the row is refused rather than admitted, which fails closed and
+--     looks like a bug rather than a hole. The dangerous inverse is a policy
+--     whose predicate is true because a comparison is with NULL on the OTHER
+--     side, which is why every one below uses `IS NOT DISTINCT FROM` or an
+--     `EXISTS` that matches nothing without a caller.
+--   A policy on a table reached through a view that runs as its definer — all
+--     21 views in this schema carry `security_invoker = true`, and the assertion
+--     at the end of this file is what keeps that true for the twenty-second.
+--
+-- Every policy here was written to be attacked as a stranger, with no request
+-- context at all, and as the worker.
+--
+-- ## A policy's own predicate has to be callable
+--
+-- Two of them call a function — `conversation_has` and `plan_role_of` — and
+-- bootstrap's event trigger revokes EXECUTE from analytics on everything this
+-- schema creates. So the policy would fail with "permission denied for function"
+-- rather than with zero rows: fail-closed, but for the wrong reason and with an
+-- error nobody could act on. Both are pure reads over rows the caller can
+-- already see, so both are granted back by name.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- Owner-only rows: the caller's, and nobody else's
+-- ---------------------------------------------------------------------------
+-- `firestore.rules:22` — "shortlists and ideabooks are the owner's alone."
+-- The inbox, the devices, the blocks and the four shortlists are the same
+-- shape: one column names the account, and it has to be the caller.
+DO $$
+DECLARE t text; col text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'sessions', 'push_tokens', 'notifications', 'blocks',
+    'saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties',
+    'ideabooks', 'account_identity', 'nafath_transactions', 'moderator_elevations']
+  LOOP
+    col := CASE t WHEN 'blocks' THEN 'blocker_id' ELSE 'account_id' END;
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    -- `IS NOT DISTINCT FROM` would admit a row whose owner column is NULL to a
+    -- caller with no context. `=` against a NULL caller yields NULL, which is
+    -- not true, which refuses — the direction to fail in.
+    EXECUTE format(
+      'CREATE POLICY %I_own ON %I FOR ALL TO mokawlon_app, mokawlon_worker, mokawlon_ro '
+      'USING (%I = app_account_id()) WITH CHECK (%I = app_account_id())',
+      t, t, col, col);
+  END LOOP;
+END $$;
+
+-- A book's photos belong to whoever owns the book.
+ALTER TABLE ideabook_items ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ideabook_items_own ON ideabook_items FOR ALL
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (EXISTS (SELECT 1 FROM ideabooks b
+                  WHERE b.id = book_id AND b.account_id = app_account_id()))
+  WITH CHECK (EXISTS (SELECT 1 FROM ideabooks b
+                       WHERE b.id = book_id AND b.account_id = app_account_id()));
+
+-- ---------------------------------------------------------------------------
+-- Public read, owner write
+-- ---------------------------------------------------------------------------
+-- The directory is the product: `allow read: if true` on accounts, contractors,
+-- reviews and the boards. What a policy adds is the write half — and a row that
+-- is not live is visible to its author and to a moderator and to nobody else.
+ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY accounts_read ON accounts FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (true);
+CREATE POLICY accounts_own ON accounts FOR UPDATE
+  TO mokawlon_app USING (id = app_account_id()) WITH CHECK (id = app_account_id());
+CREATE POLICY accounts_signup ON accounts FOR INSERT TO mokawlon_app WITH CHECK (true);
+CREATE POLICY accounts_erase ON accounts FOR DELETE
+  TO mokawlon_app USING (id = app_account_id());
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'contractor_profiles', 'contractor_trades', 'contractor_service_areas',
+    'contractor_portfolio', 'contractor_jobs_done', 'contractor_criteria_avg',
+    'contractor_comments_legacy', 'contractor_legacy_assessments']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('CREATE POLICY %I_read ON %I FOR SELECT '
+                   'TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (true)', t, t);
+    EXECUTE format('CREATE POLICY %I_own ON %I FOR ALL TO mokawlon_app '
+                   'USING (account_id = app_account_id()) '
+                   'WITH CHECK (account_id = app_account_id())', t, t);
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- The boards: live rows are public, the rest belong to their author
+-- ---------------------------------------------------------------------------
+-- `properties.ts:235` runs `isLive` client-side on every board, on every page,
+-- forever. Here the board is a view over the live rows and the policy is what
+-- makes a pending advert invisible to everybody but its owner.
+ALTER TABLE requests ENABLE ROW LEVEL SECURITY;
+CREATE POLICY requests_board ON requests FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (status NOT IN ('pending', 'rejected') OR customer_id = app_account_id()
+         OR app_is_moderator());
+CREATE POLICY requests_own ON requests FOR ALL TO mokawlon_app
+  USING (customer_id = app_account_id()) WITH CHECK (customer_id = app_account_id());
+
+DO $$
+DECLARE t text; owner_col text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['properties', 'listings', 'sponsored_ads'] LOOP
+    owner_col := CASE t WHEN 'sponsored_ads' THEN 'publisher_id' ELSE 'owner_id' END;
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format(
+      'CREATE POLICY %I_board ON %I FOR SELECT '
+      'TO mokawlon_app, mokawlon_worker, mokawlon_ro '
+      'USING (status = ''approved'' OR %I = app_account_id() OR app_is_moderator())',
+      t, t, owner_col);
+    EXECUTE format(
+      'CREATE POLICY %I_own ON %I FOR ALL TO mokawlon_app '
+      'USING (%I = app_account_id()) WITH CHECK (%I = app_account_id())',
+      t, t, owner_col, owner_col);
+  END LOOP;
+END $$;
+
+-- A child row inherits its parent's visibility, because it has none of its own.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('request_trades',      'request_id',  'requests'),
+    ('request_photos',      'request_id',  'requests'),
+    ('property_images',     'property_id', 'properties'),
+    ('listing_images',      'listing_id',  'listings'),
+    ('sponsored_ad_images', 'ad_id',       'sponsored_ads'),
+    ('sponsored_ad_trades', 'ad_id',       'sponsored_ads')) AS v(child, fk, parent)
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', r.child);
+    EXECUTE format(
+      'CREATE POLICY %I_via_parent ON %I FOR ALL '
+      'TO mokawlon_app, mokawlon_worker, mokawlon_ro '
+      'USING (EXISTS (SELECT 1 FROM %I p WHERE p.id = %I)) '
+      'WITH CHECK (EXISTS (SELECT 1 FROM %I p WHERE p.id = %I))',
+      r.child, r.child, r.parent, r.fk, r.parent, r.fk);
+  END LOOP;
+END $$;
+
+-- Reviews are public and permanent; a deleted one is nobody's to see but a
+-- moderator's.
+ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
+CREATE POLICY reviews_read ON reviews FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (deleted_at IS NULL OR app_is_moderator());
+CREATE POLICY reviews_write ON reviews FOR INSERT TO mokawlon_app
+  WITH CHECK (rater_id = app_account_id());
+CREATE POLICY reviews_reply ON reviews FOR UPDATE TO mokawlon_app
+  USING (subject_id = app_account_id() OR rater_id = app_account_id());
+ALTER TABLE review_criteria_scores ENABLE ROW LEVEL SECURITY;
+CREATE POLICY review_criteria_read ON review_criteria_scores FOR ALL
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (EXISTS (SELECT 1 FROM reviews r WHERE r.id = review_id))
+  WITH CHECK (EXISTS (SELECT 1 FROM reviews r
+                       WHERE r.id = review_id AND r.rater_id = app_account_id()));
+
+-- ---------------------------------------------------------------------------
+-- Party-only: the two people in it, and nobody else
+-- ---------------------------------------------------------------------------
+-- This is the class `firestore.rules:2288` could not express with a derivable
+-- thread id, and the one three reviewers each pointed at as the place where a
+-- forgotten `WHERE` reproduces the original bug rather than leaking a row of
+-- catalogue data.
+ALTER TABLE conversations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY conversations_party ON conversations FOR ALL
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (app_account_id() IN (party_low, party_high))
+  WITH CHECK (app_account_id() IN (party_low, party_high));
+
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+CREATE POLICY messages_party ON messages FOR ALL
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (conversation_has(conversation_id, app_account_id()))
+  WITH CHECK (conversation_has(conversation_id, app_account_id())
+              AND sender_id = app_account_id());
+
+-- Quotes are public to read — `applications` was `read: if true` — and the
+-- negotiation inside one is not.
+ALTER TABLE applications ENABLE ROW LEVEL SECURITY;
+CREATE POLICY applications_read ON applications FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (true);
+CREATE POLICY applications_own ON applications FOR ALL TO mokawlon_app
+  USING (contractor_id = app_account_id()
+         OR EXISTS (SELECT 1 FROM requests r
+                     WHERE r.id = request_id AND r.customer_id = app_account_id()))
+  WITH CHECK (contractor_id = app_account_id());
+
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('negotiation_rounds', 'application_id'),
+    ('proposed_stages',    'application_id')) AS v(child, fk)
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', r.child);
+    EXECUTE format(
+      'CREATE POLICY %I_party ON %I FOR ALL '
+      'TO mokawlon_app, mokawlon_worker, mokawlon_ro '
+      'USING (EXISTS (SELECT 1 FROM applications a JOIN requests q ON q.id = a.request_id '
+      '                WHERE a.id = %I AND (a.contractor_id = app_account_id() '
+      '                                     OR q.customer_id = app_account_id()))) '
+      'WITH CHECK (EXISTS (SELECT 1 FROM applications a JOIN requests q ON q.id = a.request_id '
+      '                     WHERE a.id = %I AND (a.contractor_id = app_account_id() '
+      '                                          OR q.customer_id = app_account_id())))',
+      r.child, r.child, r.fk, r.fk);
+  END LOOP;
+END $$;
+
+-- The hire, and the money.
+ALTER TABLE engagements ENABLE ROW LEVEL SECURITY;
+CREATE POLICY engagements_party ON engagements FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (app_account_id() IN (customer_id, contractor_id));
+ALTER TABLE engagement_parties ENABLE ROW LEVEL SECURITY;
+CREATE POLICY engagement_parties_own ON engagement_parties FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (account_id = app_account_id() OR counterparty_id = app_account_id());
+
+ALTER TABLE project_plans ENABLE ROW LEVEL SECURITY;
+CREATE POLICY project_plans_party ON project_plans FOR ALL
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (plan_role_of(request_id) IS NOT NULL)
+  WITH CHECK (plan_role_of(request_id) IS NOT NULL);
+ALTER TABLE plan_stages ENABLE ROW LEVEL SECURITY;
+CREATE POLICY plan_stages_party ON plan_stages FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (plan_role_of(plan_id) IS NOT NULL);
+ALTER TABLE plan_stage_photos ENABLE ROW LEVEL SECURITY;
+CREATE POLICY plan_stage_photos_party ON plan_stage_photos FOR ALL
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (EXISTS (SELECT 1 FROM plan_stages s
+                  WHERE s.id = stage_id AND plan_role_of(s.plan_id) IS NOT NULL))
+  WITH CHECK (EXISTS (SELECT 1 FROM plan_stages s
+                       WHERE s.id = stage_id AND plan_role_of(s.plan_id) IS NOT NULL));
+ALTER TABLE plan_stage_events ENABLE ROW LEVEL SECURITY;
+CREATE POLICY plan_stage_events_party ON plan_stage_events FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (EXISTS (SELECT 1 FROM plan_stages s
+                  WHERE s.id = stage_id AND plan_role_of(s.plan_id) IS NOT NULL));
+
+-- ---------------------------------------------------------------------------
+-- Owner and moderator
+-- ---------------------------------------------------------------------------
+-- "Moderators triage this queue in the app; to everyone else the collection
+-- stays invisible — these are business identity papers."
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['verification_requests', 'verification_documents'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format(
+      'CREATE POLICY %I_own ON %I FOR ALL TO mokawlon_app, mokawlon_worker, mokawlon_ro '
+      'USING (account_id = app_account_id() OR app_is_moderator()) '
+      'WITH CHECK (account_id = app_account_id())', t, t);
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Moderator-only
+-- ---------------------------------------------------------------------------
+-- "Reporters stay anonymous to everyone else, including the person they
+-- reported"; and a complaint "carries the complainant's name, phone and their
+-- account of a dispute with a named third party."
+ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
+CREATE POLICY reports_triage ON reports FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (app_is_moderator());
+CREATE POLICY reports_file ON reports FOR INSERT TO mokawlon_app
+  WITH CHECK (reporter_id IS NOT DISTINCT FROM app_account_id());
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['complaints', 'complaint_timeline', 'complaint_evidence'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('CREATE POLICY %I_triage ON %I FOR SELECT '
+                   'TO mokawlon_app, mokawlon_worker, mokawlon_ro '
+                   'USING (app_is_moderator())', t, t);
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Nobody: reachable only through a definer function or the owner
+-- ---------------------------------------------------------------------------
+-- RLS enabled with NO policy denies every row to every non-owner role, which is
+-- the strongest statement this file can make and the right one for a queue, a
+-- counter, an audit map and a rate limiter.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'outbox', 'complaint_counters', 'migration_runs', 'migration_id_map',
+    'migration_quarantine', 'moderators', 'signup_tickets', 'otp_requests',
+    'rate_limits', 'app_write_surface', 'legacy_slugs']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Read by everyone: the settings, the vocabularies, the counters
+-- ---------------------------------------------------------------------------
+-- These carry no personal data and every board joins them. A policy on a table
+-- joined by nearly every query is a cost with no benefit — but RLS is enabled
+-- so that "which tables have it" stops being a question with two answers.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'app_config', 'app_version', 'view_targets', 'report_targets', 'report_reasons',
+    'registry_decisions', 'stage_transitions', 'complaint_categories',
+    'complaint_statuses', 'complaint_actions', 'content_view_counts', 'content_views']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('CREATE POLICY %I_read ON %I FOR SELECT '
+                   'TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (true)', t, t);
+  END LOOP;
+END $$;
+-- A view is recorded by whoever is looking, including a guest.
+CREATE POLICY content_views_record ON content_views FOR INSERT
+  TO mokawlon_app WITH CHECK (true);
+
+-- ---------------------------------------------------------------------------
+-- And the three things that would make all of it worthless
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE bad text;
+BEGIN
+  -- 1. A table with no policy and no RLS. The reference catalogue is exempt by
+  --    name in `schema-audit`; everything else is here.
+  SELECT string_agg(c.relname, ', ') INTO bad
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+     AND c.relname <> 'pgmigrations'
+     AND c.relname <> ALL (ARRAY[
+       'countries','regions','cities','districts','place_aliases','trades',
+       'offer_groups','property_groups','property_offer_types','property_types',
+       'property_type_offers','listing_families','listing_groups',
+       'listing_offer_types','listing_units','listing_types','listing_type_units',
+       'listing_type_offers','project_families','project_scopes','project_types',
+       'project_type_trades','project_type_scopes','spec_fields','reject_reasons']);
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'these tables have no row-level security: %', bad;
+  END IF;
+
+  -- 2. A view that runs as its definer. All 21 carry `security_invoker`; a
+  --    twenty-second without it would read the base tables as the owner and
+  --    bypass every policy above, silently, while every test stayed green.
+  SELECT string_agg(c.relname, ', ') INTO bad
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relkind = 'v'
+     AND NOT coalesce((SELECT option_value::boolean FROM pg_options_to_table(c.reloptions)
+                        WHERE option_name = 'security_invoker'), false);
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'these views would bypass every policy: %', bad;
+  END IF;
+
+  -- 3. A permissive `USING (true)` on a table that holds personal data. The
+  --    ones above are the directory, the catalogue and the counters, and they
+  --    are named; anything else is a policy that is present and filters nothing.
+  SELECT string_agg(DISTINCT p.tablename || '.' || p.policyname, ', ') INTO bad
+    FROM pg_policies p
+   WHERE p.schemaname = 'public' AND p.qual = 'true'
+     AND p.tablename <> ALL (ARRAY[
+       'accounts', 'applications', 'contractor_profiles', 'contractor_trades',
+       'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
+       'contractor_criteria_avg', 'contractor_comments_legacy',
+       'contractor_legacy_assessments', 'app_config', 'app_version',
+       'view_targets', 'report_targets', 'report_reasons', 'registry_decisions',
+       'stage_transitions', 'complaint_categories', 'complaint_statuses',
+       'complaint_actions', 'content_view_counts', 'content_views']);
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'these policies are present and filter nothing: %', bad;
+  END IF;
+END $$;
+
+GRANT EXECUTE ON FUNCTION conversation_has(uuid, uuid) TO mokawlon_ro;
+GRANT EXECUTE ON FUNCTION plan_role_of(uuid) TO mokawlon_ro;
+GRANT EXECUTE ON FUNCTION app_account_id() TO mokawlon_ro;
+GRANT EXECUTE ON FUNCTION app_is_moderator() TO mokawlon_ro;

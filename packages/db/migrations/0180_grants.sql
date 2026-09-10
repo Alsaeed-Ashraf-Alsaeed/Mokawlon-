@@ -28,6 +28,23 @@
 
 -- Up Migration
 
+-- ---------------------------------------------------------------------------
+-- The migrator's own bookkeeping
+-- ---------------------------------------------------------------------------
+-- `pgmigrations` is created by `node-pg-migrate`, not by a migration, so it
+-- arrived outside every guard: the default privileges gave the application role
+-- full DML and no migration ever took it back. The same shape as the extension
+-- functions born before the event trigger existed.
+--
+-- It matters more than most, because that table matches applied migrations by
+-- NAME with no checksum. One row —
+--
+--   INSERT INTO pgmigrations (name, run_on) VALUES ('0190_rls', now());
+--
+-- — and the next deploy considers row-level security applied, skips it, and
+-- reports success. It is the highest-leverage single row in this database.
+REVOKE INSERT, UPDATE, DELETE ON pgmigrations FROM mokawlon_app, mokawlon_worker;
+
 CREATE TABLE app_write_surface (
   table_name text PRIMARY KEY CHECK (table_name ~ '^[a-z][a-z_]{2,60}$'),
   ins        boolean NOT NULL,
@@ -127,7 +144,13 @@ BEGIN
                       AND p.privilege_type = 'UPDATE') AS upd,
            has_table_privilege('mokawlon_app', c.oid, 'DELETE') AS del
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'pgmigrations'
+     WHERE n.nspname = 'public' AND c.relkind = 'r'
+       -- The migrator's bookkeeping is not part of the product's write surface,
+       -- and the revoke above is what makes the exclusion safe rather than
+       -- convenient. Said out loud for the same reason `OPEN_BY_DESIGN` requires
+       -- a sentence: a bare name in an exclusion list is where things sit
+       -- unlisted, in the one file whose purpose is that nothing does.
+       AND c.relname <> 'pgmigrations'
   )
   SELECT string_agg(format('%s: declared %s%s%s, actual %s%s%s',
                            coalesce(d.table_name, a.t),

@@ -103,13 +103,16 @@ accumulated by hand.
 its own row-level policies, so an app role that could create a table could
 create one nothing constrains.
 
-**Row-level security has not landed yet.** Zero tables have it enabled and
-`pg_policy` is empty; it arrives in `0190_rls`, and until then a handler that
-forgets a `WHERE` can read another account's rows. What is real today is the
-other half — `app_lock_cols` on every server-owned column, `REVOKE` on every
-table whose writes go through a definer function, and the role split — so a
-handler that forgets a check still cannot *write* a server-owned column,
-whatever its `WHERE` clause says. Both halves are needed and only one is here.
+**Row-level security landed in `0190_rls`**: 74 tables, 83 policies. It
+constrains `mokawlon_app`, `mokawlon_worker` and `mokawlon_ro` — every login the
+API, the worker and analytics connect as — so a handler that forgets a `WHERE`
+cannot read another account's rows.
+
+It does **not** constrain `mokawlon_owner`, and `FORCE ROW LEVEL SECURITY` is
+deliberately off. The owner is the ETL and every `SECURITY DEFINER` function,
+each of which authorises its own caller — enforced by a standing audit rather
+than by intention. Forcing it would filter those functions too, replacing a
+checked mechanism with an unchecked one.
 
 The ETL is the owner **and has to say so**: `app_is_etl()` is
 `session_user = 'mokawlon_owner' AND app_role() = 'etl'`. Neither half alone —
@@ -370,12 +373,10 @@ test, after the data has landed.
 
 ## What has not landed yet
 
-The ledger discipline runs to the edge of each table, and stops there: nothing
-in this package says which Firestore collections have no table at all. So:
-
-| not yet | arrives in |
-|---|---|
-| **row-level security — every policy, on all 61 tables** | `0190_rls` |
+Every Firestore collection now has a table. What remains is outside this
+package: the ETL that fills them, the API that serves them, and Phase 0 — backups
+with a timed restore, CI, credential rotation, the REGA letter — which the plan
+makes a hard gate before any of this meets real data.
 
 `goods` is not on the list: it folds into `listings` read-only, and
 `listings_awaiting_category` is where its 624 rows surface for a category they

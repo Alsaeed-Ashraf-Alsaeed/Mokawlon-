@@ -57,6 +57,9 @@ describe('the write surface is one list, and the database agrees with it', () =>
                           AND p.privilege_type = 'UPDATE') AS upd,
                has_table_privilege('mokawlon_app', c.oid, 'DELETE') AS del
           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         -- The migrator's own bookkeeping, excluded from the product's write
+         -- surface and revoked from the app role in the migration, which is
+         -- what makes excluding it safe rather than convenient.
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'pgmigrations')
       SELECT coalesce(d.table_name, a.t) AS t FROM actual a
       FULL JOIN app_write_surface d ON d.table_name = a.t
@@ -103,6 +106,24 @@ describe('what the declaration found on its first run', () => {
     await assert.rejects(() => app.query(
       `UPDATE report_targets SET target_table='accounts', hide_at_column='deleted_at'
         WHERE kind='ideaPhoto'`), (e) => e.code === '42501');
+  });
+});
+
+describe('the migrator’s bookkeeping is not the application’s', () => {
+  test('because one row would skip the migration RLS is deferred to', async () => {
+    // `pgmigrations` matches by name with no checksum, so
+    // `INSERT INTO pgmigrations (name, run_on) VALUES ('0190_rls', now())`
+    // makes the next deploy consider row-level security applied and report
+    // success.
+    for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      for (const role of ['mokawlon_app', 'mokawlon_worker']) {
+        assert.equal(await one(`SELECT has_table_privilege($1,'pgmigrations',$2) AS v`, [role, p]),
+                     false, `${role} can ${p} pgmigrations`);
+      }
+    }
+    await assert.rejects(() => app.query(
+      `INSERT INTO pgmigrations (name, run_on) VALUES ('0190_rls', now())`),
+      (e) => e.code === '42501');
   });
 });
 
