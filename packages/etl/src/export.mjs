@@ -91,12 +91,34 @@ async function dump(ref, name) {
     if (snap.size < 400) break;
   }
   await new Promise((r) => out.end(r));
+
+  // An INDEPENDENT count, from an aggregate query rather than from the walk
+  // that produced the file. Without it nothing in this package can detect
+  // under-collection: the manifest count and the line count both come from the
+  // same iteration, so a document the walk never visited leaves both short and
+  // both agreeing. `exportComplete` is green, `exportIntact` is green — the
+  // digests were computed from the same in-memory objects — and the first
+  // evidence is a customer who cannot sign in after cutover.
+  //
+  // The trigger is ordinary. This is a live product: somebody signs up while
+  // the export runs, keyset pagination on `__name__` has already passed their
+  // id, and they are simply never seen. Ids here are phone numbers and
+  // timestamps, so "sorts before the cursor" is an everyday event rather than
+  // an exotic one. (`mokawlon-40`.)
+  //
+  // Billed at roughly one read per thousand index entries, so it costs
+  // essentially nothing at this size.
+  let serverCount = null;
+  try { serverCount = (await ref.count().get()).data().count; }
+  catch (e) { serverCount = `unavailable: ${e.message}`; }
+
   // Sorted before hashing, so the collection hash does not depend on the order
   // Firestore happened to page in — which is stable today and is not a promise.
   const collectionHash = createHash('sha256')
     .update(digests.sort().join('\n'), 'utf8').digest('hex');
-  manifest.collections[name] = { count, file: file.replace(OUT + '/', ''), sha256: collectionHash };
-  process.stderr.write(`  ${name.padEnd(28)} ${String(count).padStart(6)}  ${collectionHash.slice(0, 12)}\n`);
+  manifest.collections[name] = { count, serverCount, file: file.replace(OUT + '/', ''), sha256: collectionHash };
+  const drift = serverCount === count ? '' : `  << server says ${serverCount}`;
+  process.stderr.write(`  ${name.padEnd(28)} ${String(count).padStart(6)}  ${collectionHash.slice(0, 12)}${drift}\n`);
   return count;
 }
 

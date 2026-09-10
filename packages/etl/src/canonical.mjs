@@ -54,3 +54,18 @@ export function complaintDigest({ name, phone, email, category, subject, details
     .map((x) => x ?? '');
   return createHash('sha256').update(parts.join('\n'), 'utf8').digest('hex');
 }
+
+/**
+ * A string reduced to its shape: digits to 9, Arabic to ا, Latin to a.
+ *
+ * Lives here because more than one thing needs it. In this database an id IS a
+ * phone number — `users/{phone}`, `applications/{contractorPhone}` — so
+ * anything that prints a path prints personal data, and `verify.mjs` is
+ * designed to run as a gate, which means in CI, which means in a log GitHub
+ * keeps. `+966551234567` becomes `+999999999999`: still an E.164 of thirteen
+ * characters, no longer anybody's.
+ */
+export const shape = (s) => String(s)
+  .replace(/[0-9\u0660-\u0669]/g, '9')
+  .replace(/[\u0621-\u064A]/g, 'ا')
+  .replace(/[A-Za-z]/g, 'a');

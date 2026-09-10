@@ -20,8 +20,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { digest, canonical, complaintDigest } from '../src/canonical.mjs';
-import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor }
-  from '../src/verifiers.mjs';
+import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor,
+         sourceParity, noPhoneInSlugs } from '../src/verifiers.mjs';
 
 let dir;
 before(() => { dir = mkdtempSync(join(tmpdir(), 'mk-verify-')); });
@@ -36,9 +36,11 @@ function writeCollection(name, docs) {
   writeFileSync(join(dir, `${name.replace(/[*/]/g, '_')}.jsonl`), lines.join('\n') + '\n');
   return docs.length;
 }
-function writeManifest(counts) {
+function writeManifest(counts, server = null) {
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
-    collections: Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, { count: n }])),
+    collections: Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, {
+      count: n, serverCount: server === null ? n : (server[k] ?? n),
+    }])),
   }));
 }
 
@@ -174,5 +176,68 @@ describe('B — goods that would load twice, or not at all', () => {
     writeCollection('listings', [listing('+966550000001__2026-01-01')]);
     writeManifest({ '*/goods': 3, listings: 1 });
     assert.equal(goodsAccountedFor.run({ dir }).counts.unmigrated, 2);
+  });
+});
+
+describe('S — the check the set did not have: fidelity to the source', () => {
+  test('green when the walk and Firestore agree', () => {
+    writeCollection('things', [good('+966550000001', '2026-01-01')]);
+    writeManifest({ things: 1 });
+    assert.equal(sourceParity.run({ dir }).ok, true);
+  });
+
+  test('red when the walk missed a document — the case A and F are both blind to', () => {
+    // Somebody signs up while the export runs, keyset pagination on `__name__`
+    // has already passed their id, and they are never visited. This is not
+    // exotic: ids in this database are phone numbers and timestamps, so
+    // "sorts before the cursor" happens on an ordinary afternoon.
+    writeCollection('things', [good('+966550000001', '2026-01-01')]);
+    writeManifest({ things: 1 }, { things: 2 });
+    const r = sourceParity.run({ dir });
+    assert.equal(r.ok, false, 'a collection short by one passed');
+    assert.match(r.detail[0], /walked 1, Firestore reports 2/);
+
+    // And the point of the test: the other two see nothing wrong, because both
+    // of them derive from the same walk that did the missing.
+    assert.equal(exportComplete.run({ dir }).ok, true,
+      'A should be green here — it compares the walk against itself');
+    assert.equal(exportIntact.run({ dir }).ok, true,
+      'F should be green here — the digests came from the same pass');
+  });
+
+  test('red when the independent count could not be taken at all', () => {
+    // A check that did not run has not passed. An aggregate query that errored
+    // leaves a string in the manifest, and treating that as agreement would
+    // make this verifier disappear silently the day Firestore rate-limits it.
+    writeCollection('things', [good('+966550000001', '2026-01-01')]);
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+      collections: { things: { count: 1, serverCount: 'unavailable: deadline exceeded' } },
+    }));
+    const r = sourceParity.run({ dir });
+    assert.equal(r.ok, false, 'an unavailable count was read as a match');
+    assert.match(r.detail[0], /no independent count/);
+  });
+});
+
+describe('a check that could not run has not passed', () => {
+  test('the database verifier reports skipped, not ok', async () => {
+    // `{ ok: true }` here is how `5/5 passed` was printed over a check that
+    // never touched a database — the same shape the CI `gate` job was
+    // corrected for, one package over.
+    const r = await noPhoneInSlugs.run({ sql: null });
+    assert.equal(r.skipped, true, 'a skipped check did not say it was skipped');
+    assert.notEqual(r.ok, true, 'a skipped check reported itself as passing');
+  });
+});
+
+describe('nothing printed by a verifier identifies anybody', () => {
+  test('paths in the output are shapes, because ids here are phone numbers', () => {
+    writeCollection('*/goods', [good('+966555224151', '2026-09-08 14:37:22.913000')]);
+    writeCollection('listings', []);
+    writeManifest({ '*/goods': 1, listings: 0 });
+    const r = goodsAccountedFor.run({ dir });
+    const printed = r.detail.join('\n');
+    assert.doesNotMatch(printed, /\+9665\d{8}/, 'a real phone number reached stdout');
+    assert.match(printed, /\+999999999999/, 'the shape was lost as well as the value');
   });
 });

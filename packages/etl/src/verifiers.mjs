@@ -14,7 +14,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { complaintDigest, digest } from './canonical.mjs';
+import { complaintDigest, digest, shape } from './canonical.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const EXPORT_DIR = process.env.EXPORT_DIR || join(HERE, '../out/export');
@@ -52,10 +52,50 @@ export const exportIntact = {
       for (const doc of load(name, dir)) {
         const { digest: recorded, ...rest } = doc;
         checked++;
-        if (digest(rest) !== recorded) bad.push(`${doc.path}: recorded ${recorded?.slice(0, 12)}, recomputed ${digest(rest).slice(0, 12)}`);
+        if (digest(rest) !== recorded) bad.push(`${shape(doc.path)}: recorded ${recorded?.slice(0, 12)}, recomputed ${digest(rest).slice(0, 12)}`);
       }
     }
     return { ok: bad.length === 0, counts: { checked }, detail: bad.slice(0, 5) };
+  },
+};
+
+/**
+ * S — the export holds as many documents as Firestore says it has.
+ *
+ * The member this set did not have. `A` and `F` both derive from the same
+ * walk: `A` compares a count taken inside the paging loop against the lines
+ * that loop wrote, and `F` recomputes digests the exporter made from the same
+ * in-memory objects. Together they answer "is this file the one we wrote?" and
+ * never "is what we wrote what Firestore has?" — so a document the walk never
+ * visited leaves both short, both agreeing, and both green.
+ *
+ * The `serverCount` in the manifest comes from an aggregate query rather than
+ * the walk, which is what makes this independent rather than a third opinion
+ * from the same source. (`mokawlon-40`.)
+ *
+ * A mismatch is not a bug to debug — it means the collection changed while it
+ * was being read. Re-export it.
+ */
+export const sourceParity = {
+  id: 'S', name: 'the export holds as many documents as Firestore reports',
+  run({ dir }) {
+    const m = manifest(dir);
+    const bad = [];
+    let compared = 0;
+    for (const [name, meta] of Object.entries(m.collections)) {
+      if (typeof meta.serverCount !== 'number') {
+        // An unavailable count is not a pass. This check has one job and it
+        // did not do it.
+        bad.push(`${name}: no independent count (${meta.serverCount ?? 'absent'})`);
+        continue;
+      }
+      compared++;
+      if (meta.serverCount !== meta.count) {
+        bad.push(`${name}: walked ${meta.count}, Firestore reports ${meta.serverCount}`
+                 + ' — the collection changed under the export; re-run it');
+      }
+    }
+    return { ok: bad.length === 0, counts: { compared }, detail: bad.slice(0, 8) };
   },
 };
 
@@ -105,8 +145,8 @@ export const complaintsRecompute = {
       // against the stored value happens database-side after the load.
       const missing = ['complainantName', 'complainantPhone', 'category', 'subject', 'details']
         .filter((k) => d[k] === undefined || d[k] === null);
-      if (missing.length) bad.push(`${r.id}: cannot compute a digest, missing ${missing.join(', ')}`);
-      else if (!/^[0-9a-f]{64}$/.test(mine)) bad.push(`${r.id}: digest is not a sha256`);
+      if (missing.length) bad.push(`${shape(r.id)}: cannot compute a digest, missing ${missing.join(', ')}`);
+      else if (!/^[0-9a-f]{64}$/.test(mine)) bad.push(`${shape(r.id)}: digest is not a sha256`);
     }
     return { ok: bad.length === 0, counts: { complaints: rows.length }, detail: bad };
   },
@@ -142,13 +182,13 @@ export const goodsAccountedFor = {
 
     const bad = [];
     const noSlug = listings.filter((l) => !l.data.legacySlug);
-    for (const l of noSlug.slice(0, 5)) bad.push(`listing ${l.id} carries no legacySlug`);
+    for (const l of noSlug.slice(0, 5)) bad.push(`listing ${shape(l.id)} carries no legacySlug`);
 
     // A legacySlug naming a good that does not exist is the dangerous
     // direction: the loader would skip a good it cannot find, and nothing
     // downstream counts what was skipped.
     const dangling = listings.filter((l) => l.data.legacySlug && !goodKeys.has(l.data.legacySlug));
-    for (const l of dangling.slice(0, 5)) bad.push(`listing ${l.id} points at a good that is not there: ${l.data.legacySlug}`);
+    for (const l of dangling.slice(0, 5)) bad.push(`listing ${shape(l.id)} points at a good that is not there: ${shape(l.data.legacySlug)}`);
 
     const slugs = new Set(listings.map((l) => l.data.legacySlug).filter(Boolean));
     const unmigrated = goods.filter((g) => !slugs.has(keyOf(g)));
@@ -159,7 +199,7 @@ export const goodsAccountedFor = {
                 unmigrated: unmigrated.length, danglingSlugs: dangling.length },
       detail: bad.length ? bad
         : [`${unmigrated.length} good(s) with no listing — the loader must create exactly these`,
-           ...unmigrated.slice(0, 3).map((g) => `  ${g.path}`)],
+           ...unmigrated.slice(0, 3).map((g) => `  ${shape(g.path)}`)],
     };
   },
 };
@@ -176,17 +216,21 @@ export const goodsAccountedFor = {
 export const noPhoneInSlugs = {
   id: 'J', name: 'no generated slug contains a phone number',
   async run({ sql }) {
-    if (!sql) return { ok: true, detail: ['skipped: no database'] };
+    // NOT `{ ok: true }`. A gate that reports green having checked nothing is
+    // the exact shape `.github/workflows/ci.yml` was corrected for, and it is
+    // worse here: `verify.mjs` exists to be read by an exit code rather than by
+    // a person, so the printed word "skipped" is invisible to its only reader.
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const bad = [];
     for (const t of ['accounts', 'requests', 'properties', 'listings']) {
       const { rows } = await sql.query(
         `SELECT slug FROM ${t} WHERE slug ~ '[0-9]{7,}' OR slug LIKE '%966%' LIMIT 5`);
-      for (const r of rows) bad.push(`${t}.slug = ${r.slug}`);
+      for (const r of rows) bad.push(`${t}.slug = ${shape(r.slug)}`);
     }
     return { ok: bad.length === 0, detail: bad };
   },
 };
 
-export const EXPORT_VERIFIERS = [exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
+export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
 export const DB_VERIFIERS = [noPhoneInSlugs];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

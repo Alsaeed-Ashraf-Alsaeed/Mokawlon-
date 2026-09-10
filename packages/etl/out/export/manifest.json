@@ -1,143 +1,171 @@
 {
-  "startedAt": "2026-09-10T20:38:39.289Z",
+  "startedAt": "2026-09-10T20:45:03.993Z",
   "collections": {
     "actor_push_quota": {
       "count": 4,
+      "serverCount": 4,
       "file": "actor_push_quota.jsonl",
       "sha256": "d8d21848fc288b780696e999629edf872c0396ae951c5ab85f792bb07181db07"
     },
     "chats": {
       "count": 4,
+      "serverCount": 4,
       "file": "chats.jsonl",
       "sha256": "62b4a92fc8d09676d7388fd5ff1e0e0212f2e8b8ecf86b79575cfc90865278aa"
     },
     "complaintCounters": {
       "count": 1,
+      "serverCount": 1,
       "file": "complaintCounters.jsonl",
       "sha256": "e1365f8ac5a3783f726c3abc70d1597b517e5156b06f0edbe80e5732d72a1029"
     },
     "complaints": {
       "count": 2,
+      "serverCount": 2,
       "file": "complaints.jsonl",
       "sha256": "ce20135eb00ae719c293b5acd834b6faa388785a39afd66e7a16678b27055d39"
     },
     "config": {
       "count": 1,
+      "serverCount": 1,
       "file": "config.jsonl",
       "sha256": "10c93129c6831643fdfd2f1c3d0c2c873853966e5951c817e61b3551d58b0ea2"
     },
     "info": {
       "count": 1,
+      "serverCount": 1,
       "file": "info.jsonl",
       "sha256": "5f625b26466b55f4c39868ada5829b3c3d30ca92aa2dad2d5344b8cb82291021"
     },
     "listings": {
       "count": 623,
+      "serverCount": 623,
       "file": "listings.jsonl",
       "sha256": "c43992661a9300f0d2f3efaa37ef94ced0051f08ef898bc8593a69d0f09f077b"
     },
     "properties": {
       "count": 20,
+      "serverCount": 20,
       "file": "properties.jsonl",
       "sha256": "946688e8e2079ac836aa7c793dc9c6eecfe032f73b6f089e4835ab6d8bc04544"
     },
     "reports": {
       "count": 2,
+      "serverCount": 2,
       "file": "reports.jsonl",
       "sha256": "82fabc2cbc8af3f4532f82a45904445c38b9709c9c1922efc3b5041dfdecec39"
     },
     "sponsoredAds": {
       "count": 20,
+      "serverCount": 20,
       "file": "sponsoredAds.jsonl",
       "sha256": "5eeb8a29e5e2db3cc3ca999fbb4e23b024e358a4c5ad221778cd24016bc65b13"
     },
     "users": {
       "count": 3073,
+      "serverCount": 3073,
       "file": "users.jsonl",
       "sha256": "55134e9c9d19d2c52eca790ece9364d90992bd4c08e11da5437aa472ecac9dad"
     },
     "verificationRequests": {
       "count": 7,
+      "serverCount": 7,
       "file": "verificationRequests.jsonl",
       "sha256": "223fd8751ac6a705bd9249c9c17dc166d54e02a40f496fb019d265582b931368"
     },
     "*/applications": {
       "count": 13,
+      "serverCount": 13,
       "file": "__applications.jsonl",
       "sha256": "65c7f54dcc04f69c4e7d5c16a7600ab7a39e01b31c6e3836ea59dfd4d58a2a28"
     },
     "*/askedServices": {
       "count": 6,
+      "serverCount": 6,
       "file": "__askedServices.jsonl",
       "sha256": "bb28244829ebdfa9f3bf6d4b403ff155666559c8b935577ffd69c1425afb06aa"
     },
     "*/blocked": {
       "count": 1,
+      "serverCount": 1,
       "file": "__blocked.jsonl",
       "sha256": "1a6f3ce8b62938b9027dc68dafe8a87c18ccb6a3e80e54e4bde5208120481392"
     },
     "*/fcmTokens": {
       "count": 40,
+      "serverCount": 40,
       "file": "__fcmTokens.jsonl",
       "sha256": "3d69edbea81c0b6b26bcafb9825c81fc659fd65366bc2cdb37f07641aa6475ee"
     },
     "*/goods": {
       "count": 624,
+      "serverCount": 624,
       "file": "__goods.jsonl",
       "sha256": "995a550e5d474ce9d7bd136af96b05dd597ca6b04a15359b4a0b9c80aac4060e"
     },
     "*/hires": {
       "count": 0,
+      "serverCount": 0,
       "file": "__hires.jsonl",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "*/ideabooks": {
       "count": 1,
+      "serverCount": 1,
       "file": "__ideabooks.jsonl",
       "sha256": "3d6c65da528bb154ab7903c2ddec31fb8513a46576ff0c72cb59008e43c72418"
     },
     "*/messages": {
       "count": 9,
+      "serverCount": 9,
       "file": "__messages.jsonl",
       "sha256": "2e660878f244bbb99406050a1d9d3bf4f3ec7fd7876b36ee51e3092ad3f54c00"
     },
     "*/notifications": {
       "count": 227,
+      "serverCount": 227,
       "file": "__notifications.jsonl",
       "sha256": "f5504dab510c98955520146bd74e69efa750adb9ab3a0ae2d9e06142ec997a39"
     },
     "*/plan": {
       "count": 0,
+      "serverCount": 0,
       "file": "__plan.jsonl",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "*/private": {
       "count": 0,
+      "serverCount": 0,
       "file": "__private.jsonl",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "*/reviews": {
       "count": 0,
+      "serverCount": 0,
       "file": "__reviews.jsonl",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "*/saved": {
       "count": 3,
+      "serverCount": 3,
       "file": "__saved.jsonl",
       "sha256": "191e73cf3be73d31d178605e544fae858c245225825ab8e7b7c49ae3f5dae5c2"
     },
     "*/savedGoods": {
       "count": 1,
+      "serverCount": 1,
       "file": "__savedGoods.jsonl",
       "sha256": "12b5eb8398a73009b05da016f527e02e802c59ee13605c8dc5f77912cf0b1d87"
     },
     "*/savedProperties": {
       "count": 0,
+      "serverCount": 0,
       "file": "__savedProperties.jsonl",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "*/savedRequests": {
       "count": 1,
+      "serverCount": 1,
       "file": "__savedRequests.jsonl",
       "sha256": "277002bd66df850d611f0ce0487526f1d64f9286596729fd35b7d9b307cdc744"
     }
@@ -150,7 +178,7 @@
     "otp_verify_ip_limits": "live rate-limiter state; resets by itself",
     "serverConfig": "moderator TOTP secrets and the OTP pepper — SECURITY.md §4, and no table by design"
   },
-  "finishedAt": "2026-09-10T20:39:05.852Z",
+  "finishedAt": "2026-09-10T20:45:42.898Z",
   "totalDocuments": 4684,
   "note": "totalDocuments counts collection-group documents twice: once under */name."
 }
