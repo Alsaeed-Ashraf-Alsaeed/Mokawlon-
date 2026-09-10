@@ -810,7 +810,120 @@ export const adsMatchSource = fidelity({
   ],
 });
 
+/**
+ * L7 — the register, which is the one table whose rows are evidence.
+ *
+ * More is asserted here than for any other loader, because REGA can ask to see
+ * this and «المادة الثامنة/٨» names what it must contain: the case number, its
+ * date, the actions taken and how long they took.
+ *
+ * Three of these are not "did the field copy across":
+ *
+ * The GENERATED `case_number` must reproduce the string the complainant holds,
+ * character for character. It is built from `reg_year`, `reg_seq` and
+ * `case_token`, so this proves the parse rather than the copy — a register
+ * that altered a number in a migration cannot answer for it.
+ *
+ * `source_digest` must recompute from the intake as exported. That is the
+ * whole mechanism by which a row can be shown to be the complaint that was
+ * filed, and it is worthless if nothing ever recomputes it.
+ *
+ * And `complaint_counters` must sit at or past the highest sequence loaded.
+ * Left behind, the next complainant is handed a number already in the
+ * register — numbers are never reused, which is most of what a register is.
+ */
+export const complaintsMatchSource = {
+  id: 'L7', name: 'the register answers for every number it carries',
+  covers: ['complaints'],
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: [n] } = await sql.query(
+      "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'complaints'");
+    if (!n.n) return { skipped: true, detail: ['no complaints loaded yet'] };
+
+    const { rows } = await sql.query(
+      `SELECT m.source_path, c.id, c.case_number, c.reg_year, c.reg_seq,
+              c.complainant_name, c.subject, c.details, c.status::text AS status,
+              encode(c.source_digest, 'hex') AS digest,
+              (SELECT count(*)::int FROM complaint_timeline t WHERE t.complaint_id = c.id) AS timeline,
+              (SELECT count(*)::int FROM complaint_evidence e WHERE e.complaint_id = c.id) AS evidence
+         FROM complaints c
+         JOIN migration_id_map m ON m.entity_id = c.id AND m.entity = 'complaints'`);
+    if (rows.length !== n.n) {
+      return { ok: false, counts: { mapRows: n.n, followed: rows.length },
+               detail: [`${n.n - rows.length} identity-map row(s) point at a complaint that is `
+                        + 'not there'] };
+    }
+
+    const source = new Map(load('complaints', dir).map((d) => [d.path, d]));
+    const bad = [];
+    let checked = 0, digests = 0;
+
+    for (const r of rows) {
+      const doc = source.get(r.source_path);
+      if (!doc) { bad.push(`${shape(r.source_path)}: a complaint not in the export`); continue; }
+      const d = doc.data ?? {};
+      checked++;
+
+      // The number the complainant quotes.
+      const original = d.caseNumber ?? doc.id;
+      if (r.case_number !== original) {
+        bad.push(`case number changed: the register holds ${shape(r.case_number)} for a `
+                 + `complaint filed as ${shape(original)}`);
+      }
+
+      // The digest, recomputed by the database's own function from the export.
+      const { rows: [dig] } = await sql.query(
+        `SELECT encode(complaint_digest($1,$2,$3,$4::complaint_category,$5,$6,$7,$8),'hex') AS v`,
+        [d.complainantName ?? '', d.complainantPhone ?? '', d.complainantEmail ?? '',
+         d.category, d.subject ?? '', d.details ?? '', d.reference ?? '', d.againstPhone ?? '']);
+      digests++;
+      if (dig.v !== r.digest) {
+        bad.push(`${shape(original)}: source_digest does not recompute from the intake — this `
+                 + 'row cannot be shown to be the complaint that was filed');
+      }
+
+      if (r.complainant_name !== (d.complainantName ?? null)) bad.push(`${shape(original)}: complainant name`);
+      if (r.subject !== (d.subject ?? null)) bad.push(`${shape(original)}: subject`);
+      if (r.details !== (d.details ?? null)) bad.push(`${shape(original)}: details`);
+      if (r.status !== (d.status || null)) bad.push(`${shape(original)}: status`);
+
+      // «الإجراءات التي تمت بشأنها» — the actions taken. A timeline that lost
+      // an entry is a register that cannot show what was done.
+      const wantT = (d.timeline ?? []).filter((x) => x && typeof x === 'object').length;
+      const wantE = (d.evidence ?? []).filter((x) => x && typeof x === 'object').length;
+      if (r.timeline !== wantT) bad.push(`${shape(original)}: ${r.timeline} timeline rows from ${wantT} entries`);
+      if (r.evidence !== wantE) bad.push(`${shape(original)}: ${r.evidence} evidence rows from ${wantE} files`);
+    }
+
+    // Numbers are never reused.
+    const { rows: counters } = await sql.query(
+      `SELECT c.reg_year, c.seq,
+              (SELECT max(reg_seq) FROM complaints x WHERE x.reg_year = c.reg_year) AS highest
+         FROM complaint_counters c`);
+    for (const c of counters) {
+      if (c.highest !== null && c.seq < c.highest) {
+        bad.push(`the ${c.reg_year} counter is at ${c.seq} but the register already holds `
+                 + `${c.highest} — the next complainant would be given a number that exists`);
+      }
+    }
+    // And a year with complaints but no counter row at all.
+    const { rows: missing } = await sql.query(
+      `SELECT DISTINCT reg_year FROM complaints c
+        WHERE NOT EXISTS (SELECT 1 FROM complaint_counters k WHERE k.reg_year = c.reg_year)`);
+    for (const m of missing) {
+      bad.push(`${m.reg_year} has complaints and no counter row — the next number for that `
+               + 'year would be 1');
+    }
+
+    return { ok: bad.length === 0,
+             counts: { checked, digestsRecomputed: digests, counters: counters.length },
+             detail: bad.slice(0, 8) };
+  },
+};
+
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
 export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
-  requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource];
+  requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,
+  complaintsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

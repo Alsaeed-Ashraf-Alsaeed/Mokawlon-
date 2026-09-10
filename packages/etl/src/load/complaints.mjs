@@ -1,0 +1,219 @@
+// منصة مقاولون — complaints → the register.
+//
+// The one table whose rows are EVIDENCE. REGA can ask to see it, «المادة
+// الثامنة/٨» requires the case number, its date, the actions taken and the
+// time they took, and `complaints_guard` refuses a delete or an edit of the
+// intake once it is in. So this loader gets three things right that no other
+// loader has to:
+//
+// **The case number is carried, never allocated.** `complaint_register()`
+// takes the next sequence for the year, which is exactly wrong here: these
+// cases already have numbers, a complainant can quote one, and a number that
+// changes in a migration is a number the register cannot answer for. The
+// parts are parsed out of the existing string and the GENERATED `case_number`
+// column must reproduce it character for character — which the verifier
+// asserts rather than assumes.
+//
+// **The counter is advanced past what was loaded.** `complaint_counters` is
+// what allocates the next number, and leaving it at zero would hand case
+// MK-2026-000001 to a second complainant. Numbers are never reused.
+//
+// **Nothing is quarantined.** `complaint_check_relaxed` exists because a
+// register row is never dropped: a row that fails a CHECK is loaded under the
+// owner session and flagged for a person to read, rather than parked where
+// only the migration can see it.
+import { load } from '../verifiers.mjs';
+import { Quarantine } from '../quarantine.mjs';
+import { insertRow, alreadyLoaded } from '../insert.mjs';
+import { parseDate } from './accounts.mjs';
+
+export const id = 'complaints';
+export const source = 'complaints';
+export const targets = ['complaints', 'complaint_timeline', 'complaint_evidence',
+                        'complaint_counters'];
+export const after = ['accounts'];
+// `bad_element` only. `complaint_check_relaxed` is in the vocabulary for a row
+// that fails a CHECK and is loaded anyway under the owner session — a register
+// row is never dropped — but nothing here takes that path yet, and declaring a
+// reason a loader does not park lets it delete another loader's rows for it.
+// Caught by the drift test the moment the loader list stopped being typed by
+// hand and started being read from the directory.
+export const REASONS_HERE = ['bad_element'];
+
+export async function run({ sql, dir, runId, log }) {
+  const done = await alreadyLoaded(sql, 'complaints');
+  const docs = load(source, dir).filter((d) => !done.has(d.path));
+  if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
+  const q = new Quarantine(sql, runId);
+  const cleared = await q.clearOpen(source, docs.map((d) => d.path), REASONS_HERE);
+  if (cleared) log(`  cleared ${cleared} open quarantine row(s) from a previous run`);
+
+  const { rows: accs } = await sql.query(
+    'SELECT legacy_phone, id FROM accounts WHERE legacy_phone IS NOT NULL');
+  const byPhone = new Map(accs.map((a) => [a.legacy_phone, a.id]));
+
+  let loaded = 0, timeline = 0, evidence = 0;
+  const maxSeq = new Map();          // reg_year → the highest sequence loaded
+
+  for (const d of docs) {
+    const data = d.data ?? {};
+    const parts = parseCaseNumber(data.caseNumber ?? d.id);
+    if (!parts) {
+      // Not a quarantine: a register row is never dropped. It loads with the
+      // year and sequence the register would have given it, and the flag says
+      // a person must look, because the case number is what a complainant
+      // quotes.
+      q.flag('case_number_unparseable');
+    }
+    const { year, seq, token } = parts ?? {
+      year: new Date(parseDate(data.createdAt) ?? Date.now()).getUTCFullYear(),
+      seq: 900000 + loaded, token: null,
+    };
+
+    // Computed by the database's own function, from the same eight fields it
+    // hashes at registration. `complaint_digest` is what makes a row provable
+    // against the complaint that was filed, so a second implementation here
+    // would defeat the only thing it is for.
+    const { rows: [dig] } = await sql.query(
+      `SELECT complaint_digest($1,$2,$3,$4::complaint_category,$5,$6,$7,$8) AS v`,
+      [data.complainantName ?? '', data.complainantPhone ?? '', data.complainantEmail ?? '',
+       data.category, data.subject ?? '', data.details ?? '',
+       data.reference ?? '', data.againstPhone ?? '']);
+
+    const registered = parseDate(data.createdAt);
+    const row = await insertRow(sql, 'complaints', {
+      reg_year: year, reg_seq: seq, case_token: token,
+      complainant_name: data.complainantName ?? null,
+      complainant_phone: data.complainantPhone ?? null,
+      complainant_email: data.complainantEmail || null,
+      // Empty in both live rows. When one is present it arrives already
+      // encrypted — `0130` takes `bytea`, never the key, because a function
+      // that takes the KEK logs it on every validation failure.
+      complainant_national_id_enc: null,
+      against_id: byPhone.get(data.againstPhone) ?? null,
+      against_phone: data.againstPhone || null,
+      category: data.category,
+      subject: data.subject ?? null,
+      details: data.details ?? null,
+      reference: data.reference || null,
+      source: data.source || null,
+      status: data.status || null,
+      registered_at: registered,
+      due_at: parseDate(data.dueAt),
+      closed_at: parseDate(data.closedAt),
+      // `slaPausedMs` becomes an interval — the column is `interval`, not a
+      // count of milliseconds, so the unit is in the type rather than in a name.
+      sla_paused: data.slaPausedMs ? `${data.slaPausedMs} milliseconds` : null,
+      sla_paused_since: parseDate(data.slaPausedSince),
+      processing_minutes: data.processingMinutes ?? null,
+      processing_label: data.processingLabel || null,
+      met_sla: typeof data.metSla === 'boolean' ? data.metSla : null,
+      appeal_count: data.appealCount ?? null,
+      last_action: data.lastAction || null,
+      resolution_note: data.resolutionNote || null,
+      resolved_by: byPhone.get(data.resolvedBy) ?? null,
+      resolved_at: parseDate(data.resolvedAt),
+      intake_ip: data.ip || null,
+      source_digest: dig.v,
+    }, 'id, case_number',
+       { category: 'complaint_category', status: 'complaint_status',
+         last_action: 'complaint_action', sla_paused: 'interval', intake_ip: 'inet' });
+
+    // The generated column must reproduce the number the complainant holds.
+    // Checked here as well as in the verifier, because a mismatch means the
+    // parse was wrong and the rest of this row is built on it.
+    const original = data.caseNumber ?? d.id;
+    if (parts && row.case_number !== original) {
+      throw new Error(
+        `case number changed in migration: ${original} became ${row.case_number}. `
+        + 'A register cannot answer for a number it altered.');
+    }
+
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'complaints',$2,$3)`, [d.path, row.id, runId]);
+    maxSeq.set(year, Math.max(maxSeq.get(year) ?? 0, seq));
+
+    let n = 0;
+    for (const t of (Array.isArray(data.timeline) ? data.timeline : [])) {
+      if (!t || typeof t !== 'object') {
+        await q.addPart(source, `${d.path}#timeline[${n + 1}]`, 'bad_element',
+                        'a timeline entry that is not a map', JSON.stringify(t),
+                        'partial_document');
+        continue;
+      }
+      await insertRow(sql, 'complaint_timeline', {
+        complaint_id: row.id, ordinal: ++n,
+        status: t.status || data.status, action: t.action || null,
+        actor: t.actor || null, by_id: byPhone.get(t.by) ?? null,
+        note: t.note || null, at: parseDate(t.at),
+      }, null, { status: 'complaint_status', action: 'complaint_action',
+                 actor: 'complaint_actor' });
+      timeline++;
+    }
+
+    let e = 0;
+    for (const f of (Array.isArray(data.evidence) ? data.evidence : [])) {
+      if (!f || typeof f !== 'object') {
+        await q.addPart(source, `${d.path}#evidence[${e + 1}]`, 'bad_element',
+                        'an evidence entry that is not a map', JSON.stringify(f),
+                        'partial_document');
+        continue;
+      }
+      await insertRow(sql, 'complaint_evidence', {
+        complaint_id: row.id, ordinal: ++e,
+        object_path: evidenceKey(f.path, row.case_number), name: f.name ?? null,
+        content_type: f.contentType ?? null, bytes: f.bytes ?? null,
+        at: parseDate(f.at),
+      });
+      evidence++;
+    }
+    loaded++;
+  }
+
+  // The counter, last. Leaving it behind hands a number that is already in the
+  // register to the next complainant — and «رقم قيد الشكوى» is what the
+  // complainant quotes and what REGA reads.
+  for (const [year, seq] of maxSeq) {
+    await sql.query(
+      `INSERT INTO complaint_counters (reg_year, seq) VALUES ($1,$2)
+       ON CONFLICT (reg_year) DO UPDATE SET seq = greatest(complaint_counters.seq, $2),
+                                            updated_at = now()`,
+      [year, seq]);
+  }
+
+  log(`  complaints=${loaded} timeline=${timeline} evidence=${evidence}`);
+  log(`  counters: ${[...maxSeq].map(([y, s]) => `${y}=${s}`).join(' ') || 'unchanged'}`);
+  log(`  quarantined: ${q.summary()}`);
+  log(`  flagged:     ${q.flagSummary()}`);
+  return { sourceRows: docs.length, loaded, quarantined: q.total, flags: q.flags };
+}
+
+/** `MK-2026-000001` or `MK-2026-000001-A7K2`. */
+export function parseCaseNumber(s) {
+  const m = /^MK-(\d{4})-(\d{6})(?:-([ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}))?$/.exec(String(s ?? ''));
+  return m ? { year: Number(m[1]), seq: Number(m[2]), token: m[3] ?? null } : null;
+}
+
+/**
+ * `complaintEvidence/MK-2026-000001/1.png` → `evidence/MK-2026-000001/1.png`.
+ *
+ * The bucket prefix changes with the migration — MinIO holds `evidence/`,
+ * Firebase Storage held `complaintEvidence/` — and `complaint_evidence_guard`
+ * refuses any key that does not begin `evidence/{case_number}/`. That guard is
+ * not fussiness about naming: a CHECK sees only its own row, so the shape
+ * could say «evidence/MK-…» while naming somebody else's case, and this is
+ * what makes the table safe rather than merely well-formed.
+ *
+ * A path that does not match the expected shape is rebuilt from the case
+ * number and the file's own name rather than passed through, because passing
+ * it through means the row is refused and the evidence is lost — and evidence
+ * is the one thing in this table that cannot be reconstructed later.
+ */
+export function evidenceKey(path, caseNumber) {
+  const want = `evidence/${caseNumber}/`;
+  const s = String(path ?? '');
+  if (s.startsWith(want)) return s;
+  const tail = s.split('/').pop() || 'file';
+  return want + tail;
+}

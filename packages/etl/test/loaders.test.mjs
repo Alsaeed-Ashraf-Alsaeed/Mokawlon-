@@ -25,6 +25,29 @@ import { scanSql, scanMigrations } from '../src/trigger-scan.mjs';
 
 const UUID = '01a08c71-a615-7ee9-a609-ac975de7bbef';
 
+/**
+ * The loaders, read from the directory rather than typed.
+ *
+ * There were two hand-maintained copies of this list in this file, and the
+ * older one — driving the `REASONS_HERE` drift test — had gone stale at three
+ * of seven. So the check written to end the class of bug where a declared list
+ * diverges from the code it describes was itself covering three loaders, while
+ * four were correct by luck.
+ *
+ * The luck was real: all seven agreed when it was found. What they were lucky
+ * about is the failure that already happened once, when `contractors` deleted
+ * `accounts`' quarantine rows because two loaders read the same collection.
+ *
+ * A file whose entire purpose is ending hand-maintained lists containing two
+ * of them is the sharpest version of this week's lesson available, and it
+ * argues that deriving the list should be the reflex rather than the remedy.
+ * (`mokawlon-40`.)
+ */
+const LOADERS = readdirSync(new URL('../src/load/', import.meta.url))
+  .filter((f) => f.endsWith('.mjs'))
+  .map((f) => f.replace(/\.mjs$/, ''))
+  .sort();
+
 describe('the slug is a public URL, so it must not carry a phone number', () => {
   test('a number in the display name does not reach the slug', () => {
     // Not hypothetical: verifier J caught this against a real load, on slugs
@@ -272,7 +295,6 @@ describe('the reasons a loader declares are the reasons a loader produces', () =
   // the Dart at run time. It has to be static: clearing happens before any
   // `add()` runs, which is exactly why the list exists and exactly why it
   // cannot be checked at run time. (`mokawlon-40`.)
-  const LOADERS = ['accounts', 'contractors', 'requests'];
 
   /**
    * Every reason literal passed to q.add / q.addPart in a loader's source.
@@ -552,8 +574,6 @@ describe('every loader has something checking what it wrote', () => {
   // "remember to write the verifier" into a failing test. A loader may be
   // exempt for a STATED reason — `engagements` is, because it loads nothing —
   // it just must not be exempt by nobody noticing. (`mokawlon-40`.)
-  const LOADERS = ['accounts', 'contractors', 'requests', 'engagements',
-                   'properties', 'listings', 'ads'];
 
   test('every loader is verified, or says why it is not', async () => {
     const { DB_VERIFIERS } = await import('../src/verifiers.mjs');
