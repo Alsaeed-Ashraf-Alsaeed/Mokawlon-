@@ -280,11 +280,41 @@ CREATE POLICY messages_party ON messages FOR ALL
   WITH CHECK (conversation_has(conversation_id, app_account_id())
               AND sender_id = app_account_id());
 
--- Quotes are public to read — `applications` was `read: if true` — and the
--- negotiation inside one is not.
+-- A quote is the money, and it is party-only.
+--
+-- `firestore.rules:1172` is `allow read: if true`, and the first version of
+-- this file ported that as a decision. It is not one. It is a limitation:
+-- a rule cannot cheaply express "the customer on this request, or the
+-- contractor who filed it", so Firestore left quotes open the way it left
+-- everything open. The proof is directly below — both child tables carry
+-- exactly that predicate, spelled out twice, because whoever wrote them
+-- reached for it the moment it became expressible. The negotiation was
+-- private and the number being negotiated was not.
+--
+-- What `USING (true)` exposed: `price`, `cost_labour`, `cost_materials`,
+-- `cost_equipment`, `cost_other`, `vat`, `vat_rate`, `duration_days` and the
+-- covering `message` — every competing bid on a project, to any rival
+-- contractor who asked. `firestore.rules` says of `price` that it is "the only
+-- field here that another person makes a money decision against".
+--
+-- This is the third table to come off the `USING (true)` list for the same
+-- reason `accounts` and `content_views` did in `c5de609`: a policy sees rows,
+-- not intent, so it should be stronger than the rule it ports rather than
+-- equal to it. Found by a reviewer session, not by me writing it.
+--
+-- Nothing public loses a feature. The API never offered this — D11
+-- `GET /requests/:id/applications` is owner-only and the endpoint table
+-- records it as "tightened from `read: if true`" — so the backstop now agrees
+-- with the contract instead of being far wider than it. A public "N quotes"
+-- badge needs no row: `requests.applications_count` is a counter maintained by
+-- its own trigger.
 ALTER TABLE applications ENABLE ROW LEVEL SECURITY;
 CREATE POLICY applications_read ON applications FOR SELECT
-  TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (true);
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (contractor_id = app_account_id()
+         OR EXISTS (SELECT 1 FROM requests r
+                     WHERE r.id = request_id AND r.customer_id = app_account_id())
+         OR app_is_moderator());
 CREATE POLICY applications_own ON applications FOR ALL TO mokawlon_app
   USING (contractor_id = app_account_id()
          OR EXISTS (SELECT 1 FROM requests r
@@ -309,6 +339,14 @@ BEGIN
       '                     WHERE a.id = %I AND (a.contractor_id = app_account_id() '
       '                                          OR q.customer_id = app_account_id())))',
       r.child, r.child, r.fk, r.fk);
+    -- A moderator settling a dispute has to see the rounds and the stages that
+    -- produced the number. SELECT only, and a SEPARATE policy: adding
+    -- `app_is_moderator()` to the FOR ALL policy above would grant DELETE on an
+    -- append-only table as a side effect of granting a read.
+    EXECUTE format(
+      'CREATE POLICY %I_moderator ON %I FOR SELECT '
+      'TO mokawlon_app, mokawlon_worker, mokawlon_ro '
+      'USING (app_is_moderator())', r.child, r.child);
   END LOOP;
 END $$;
 

@@ -253,6 +253,105 @@ describe('the guards are asked through a definer, which is the only way to ask',
   });
 });
 
+describe('a quote is the money, and a rival cannot read it', () => {
+  // `applications_read` was `USING (true)`, ported from `firestore.rules:1172`
+  // as though "public" were a decision. It was a limitation: the two child
+  // tables carry the party predicate spelled out twice, because whoever wrote
+  // them reached for it the moment it was expressible. So the negotiation was
+  // private and the number under negotiation was not.
+  //
+  // The fixture is the exact shape of the exposure: `contractor` has filed on
+  // BOTH requests, and `stranger` owns only one of them. A correct policy shows
+  // the stranger one row. `USING (true)` showed two — the competing quote on a
+  // project they have nothing to do with, price and cost breakdown included.
+  //
+  // Written after the fix, and checked against the old policy by reverting it:
+  // this test fails with 2 rows where it now sees 1. A test never seen red is
+  // a test that has proved nothing.
+
+  test('a rival contractor sees only the quote on their own request', async () => {
+    await asApp(fixture.stranger, 'user', async (q) => {
+      const { rows } = await q('SELECT request_id FROM applications ORDER BY filed_at');
+      assert.equal(rows.length, 1,
+        'the stranger should see the quote on their own request and no other');
+      assert.equal(rows[0].request_id, fixture.theirs);
+    });
+  });
+
+  test('and cannot reach the price by asking for it directly', async () => {
+    await asApp(fixture.stranger, 'user', async (q) => {
+      const { rows } = await q(
+        `SELECT price, cost_labour, cost_materials, message
+           FROM applications WHERE request_id = $1`, [fixture.mine]);
+      // Not an error — RLS filters, it does not refuse. Zero rows IS the
+      // refusal, and asserting the shape of the refusal matters: a handler
+      // that reads `rows[0].price` would get `undefined`, not a leak.
+      assert.deepEqual(rows, []);
+    });
+  });
+
+  test('both parties still see it — the point was not to break the feature', async () => {
+    for (const who of [fixture.customer, fixture.contractor]) {
+      await asApp(who, 'user', async (q) => {
+        const { rows } = await q('SELECT price FROM applications WHERE request_id = $1',
+                                 [fixture.mine]);
+        assert.equal(rows.length, 1, 'a party to the request must still read the quote');
+        assert.equal(Number(rows[0].price), 100000);
+      });
+    }
+  });
+
+  test('an elevated moderator can read a disputed quote and its rounds', async () => {
+    // The moderator arm is new on all three policies. Without it a dispute is
+    // unarbitrable: the register can hold a complaint about a price nobody with
+    // authority is allowed to look at.
+    const mod = (await owner.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966558800009','مشرف') RETURNING id`)).rows[0].id;
+    await owner.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+    const sess = (await owner.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now()+interval '1 day')
+       RETURNING id`, [mod])).rows[0].id;
+    await owner.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1,$2, now()+interval '1 hour')`, [mod, sess]);
+    try {
+      await asApp(mod, 'moderator', async (q) => {
+        const { rows } = await q('SELECT id FROM applications');
+        assert.equal(rows.length, 2, 'a moderator reads every quote');
+        const r = await q('SELECT count(*)::int AS n FROM negotiation_rounds');
+        assert.equal(typeof r.rows[0].n, 'number');
+      });
+      // And the elevation is what does it, not the account: revoke it and the
+      // same moderator is a stranger again.
+      await owner.query('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1',
+                        [mod]);
+      await asApp(mod, 'moderator', async (q) => {
+        const { rows } = await q('SELECT id FROM applications');
+        assert.equal(rows.length, 0, 'app.role=moderator alone must grant nothing');
+      });
+    } finally {
+      await owner.query('DELETE FROM accounts WHERE id = $1', [mod]);
+    }
+  });
+
+  test('the moderator read does not become a moderator write', async () => {
+    // The child policies are FOR ALL. Adding `app_is_moderator()` to their
+    // USING would have handed a moderator DELETE on an append-only table as a
+    // side effect of granting a read, so the moderator arm is a SEPARATE
+    // SELECT-only policy. This asserts that distinction rather than trusting it.
+    const { rows } = await owner.query(
+      `SELECT polname, polcmd FROM pg_policy
+        WHERE polrelid IN ('negotiation_rounds'::regclass, 'proposed_stages'::regclass)
+        ORDER BY polname`);
+    const mods = rows.filter((r) => r.polname.endsWith('_moderator'));
+    assert.equal(mods.length, 2, 'both children carry a moderator policy');
+    for (const m of mods) {
+      assert.equal(m.polcmd, 'r', `${m.polname} must be SELECT-only, not FOR ALL`);
+    }
+  });
+});
+
 describe('the worker is a login, not a second application role', () => {
   let worker;
   before(async () => {

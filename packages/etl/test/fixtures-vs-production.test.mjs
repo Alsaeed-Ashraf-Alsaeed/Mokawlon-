@@ -9,8 +9,9 @@
 // while the same subscriber sat in the tree as `0500000185`, `500000185`,
 // `50 00 00 185`, `050 000-0185`, `+966 500 000 185` and in Arabic-Indic
 // digits. None of those contains the string it searched for. So this test
-// compares DIGITS, never text: Arabic-Indic folded to ASCII, digits joined
-// across phone punctuation, then substring.
+// compares DIGITS, never text. How that is done lives in
+// `src/phone-identity.mjs` — one definition, so the thing that FINDS a number
+// and the thing that would REWRITE it cannot disagree.
 //
 // (Those examples use the INVENTED number. Writing the real one here is a
 // mistake this file caught three times while being written — twice in prose
@@ -35,27 +36,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { nationalsIn } from '../src/phone-identity.mjs';
 
 const REPO = resolve(import.meta.dirname, '../../..');
 const EXPORT_DIR = join(REPO, 'packages/etl/out/export');
-
-const foldArabic = (s) =>
-  s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
-
-// Return the maximal digit runs in a line, joining digits that are separated
-// ONLY by the characters people put inside a phone number. `50 00 00 185` and
-// `050 000-0185` each become one run; `123 | 456` stays two, because `|` is
-// not phone punctuation. Runs longer than E.164 are dropped: nothing that long
-// is a phone number, and scanning them only invites coincidental matches.
-const runsIn = (line) =>
-  (foldArabic(line)
-    .replace(/(?<=\d)[ \t\u00a0.\-()]+(?=\d)/g, '')
-    .match(/\d+/g) || []
-  ).filter((r) => r.length >= 9 && r.length <= 16);
-
-// A Saudi mobile in E.164 is +9665 plus eight digits. The national part
-// (9 digits, leading 5) is the identity: it is what survives every spelling.
-const SAUDI_NATIONAL = /^(?:00)?(?:966)?0?(5\d{8})$/;
 
 function numbersInProduction() {
   const found = new Set();
@@ -63,10 +47,7 @@ function numbersInProduction() {
     if (!f.endsWith('.jsonl')) continue;
     const text = readFileSync(join(EXPORT_DIR, f), 'utf8');
     for (const line of text.split('\n')) {
-      for (const run of runsIn(line)) {
-        const m = SAUDI_NATIONAL.exec(run);
-        if (m) found.add(m[1]);
-      }
+      for (const n of nationalsIn(line)) found.add(n);
     }
   }
   return found;
@@ -124,16 +105,18 @@ test('no tracked file carries a phone number that is in the production export', 
     try { text = readFileSync(join(REPO, path), 'utf8'); } catch { continue; }
     if (text.includes('\0')) continue;                       // binary that slipped the extension list
     text.split('\n').forEach((line, i) => {
-      for (const run of runsIn(line)) {
-        for (const n of production) {
-          if (OURS.has(n)) continue;
-          if (run.includes(n)) {
-            // Print the last four digits only: this message can end up in CI
-            // logs, and the whole point is to stop spreading these.
-            hits.push(`${path}:${i + 1}  (…${n.slice(-4)})`);
-            return;
-          }
-        }
+      // Normalise the LINE once and look the result up, rather than testing
+      // every known number against every line. The first version did the
+      // latter — 2,436 numbers x every line of 1,080 files, compiling a
+      // pattern each time — and simply never finished. Same answer, and it
+      // is the shape the check should have had anyway: extract the identity,
+      // then ask whether it is one of the leaked ones.
+      for (const n of nationalsIn(line)) {
+        if (OURS.has(n) || !production.has(n)) continue;
+        // Print the last four digits only: this message can end up in CI
+        // logs, and the whole point is to stop spreading these.
+        hits.push(`${path}:${i + 1}  (…${n.slice(-4)})`);
+        return;
       }
     });
   }
