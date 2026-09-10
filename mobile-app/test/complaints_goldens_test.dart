@@ -1,3 +1,9 @@
+// Golden images are rendered by the host's font stack, so they are a macOS
+// artefact and differ on Linux by a few per cent of pixels — enough to fail.
+// Tagged so CI can exclude them; regenerate on macOS with `--update-goldens`.
+@Tags(['golden'])
+library;
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';

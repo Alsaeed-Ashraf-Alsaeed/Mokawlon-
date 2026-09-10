@@ -1,0 +1,10 @@
+# منصة مقاولون — test tags.
+#
+# Declared here so `flutter test` does not warn about an unknown tag, and so
+# `--exclude-tags golden` has something to exclude. The golden suites render
+# widgets to PNGs and compare pixel-for-pixel; the comparison is against images
+# generated on macOS, and Linux draws Arabic text differently enough to fail by
+# 3–9%. They run locally and are excluded on CI.
+tags:
+  golden:
+    description: Pixel comparisons against images generated on macOS.
