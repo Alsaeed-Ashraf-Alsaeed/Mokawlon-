@@ -1,16 +1,124 @@
 # YOUR-STEPS — what only you can do
 
-Everything else in Phase 0 is written and tested. These are the steps that need
-your card, your passwords, or your hands on a machine. They are in order:
-each one unblocks the next.
+## Read this first: almost none of it is now
 
-**Paste the output of every command back to me.** Most of them print something
-I need to configure the next thing, and several print something that tells us
-whether it actually worked.
+An earlier version of this file listed ten steps as though they were all
+urgent. They are not, and presenting them that way was wrong.
+
+**Development happens in Docker on your laptop.** That is where the entire
+schema was built — 22 migrations, 730 tests — and where a full pgBackRest
+backup was taken and restored to a named instant against a MinIO container.
+The ETL is being written the same way. None of it needs a server.
+
+Servers exist for one reason: **the product is live.** A Play Store app and a
+website are serving real people right now. A laptop cannot do that — it sleeps,
+it has no fixed address, it sits behind your router — and المادة الثامنة/١١
+wants an invoice from a hosting company, which a laptop cannot produce.
+
+So the split is:
+
+| when | what |
+|---|---|
+| **Now** | steps 1 and 2 below. Both are free and both are overdue |
+| **In a few weeks**, when the API needs somewhere to soak | steps 3 onward |
+| **Never, if we choose** | the second and third boxes — see "How little you can get away with" |
+
+Ordering servers today means paying for idle machines for six weeks while I
+write code that runs on your laptop. Don't.
 
 ---
 
-## 1 · Order the two servers
+# NOW — two things, both free
+
+## 1 · Rotate the Firebase service-account key
+
+This is the genuinely urgent one and it has nothing to do with the migration.
+That key **bypasses `firestore.rules` completely** — it is not a user, it is the
+database owner — and it has been sitting in a chat log.
+
+Firebase console → Project settings → Service accounts → Generate new private
+key. Then replace it in **both** places, because there are two and forgetting
+the second is the usual mistake:
+
+- `/opt/mokawlon/service-account.json` on the server
+- the Vercel environment variable
+
+Then delete the old key in the console. Not disable — delete.
+
+## 2 · Change the web box root password
+
+`130.94.59.228`. The password was shared in chat during setup.
+
+```bash
+ssh root@130.94.59.228
+passwd
+```
+
+Deployment uses a key, so this breaks nothing. It takes a minute and it is the
+kind of thing that stays undone for a year.
+
+---
+
+# LATER — when the API needs somewhere to live
+
+Everything below is written and waiting. Do not start it until I say the API is
+ready to soak somewhere — realistically several weeks.
+
+> ### Before you run any of it: steps 4 and 5 have never been executed
+>
+> Some of what follows is proven and some has only been read by a syntax
+> checker, and you cannot tell which by looking. So:
+>
+> | | |
+> |---|---|
+> | **Step 4 · WireGuard** | never run. Two machines cannot be simulated on one usefully |
+> | **Step 5 · the two provisioning scripts** | `bash -n` only. This is the first time they meet apt and systemd |
+> | Step 7 · Caddy config | validated by Caddy itself |
+> | Step 8 · the restore drill | run end to end against real pgBackRest and MinIO, both when it should pass and when it should fail |
+> | Step 10 · the alert path | both failure paths run; a real delivery never made |
+>
+> **A provisioning script failing partway through is an ordinary outcome, not
+> something you did wrong.** If it dies on line 40 of a fresh Ubuntu box, that
+> is the script meeting reality for the first time. Paste the error and I will
+> fix it. Do not work around it — a workaround produces a box nobody can
+> rebuild, including us.
+>
+> This is the same table `infra/README.md` keeps for engineers. It belongs here
+> too, because you are the one being asked to run the code and you are the one
+> who cannot check the claim. (`mokawlon-40` pointed out that an earlier version
+> of this file said "written and tested" on line 4 and then asked you to run
+> three things that never had been.)
+
+I am flagging what has lead time so nothing surprises us:
+
+- **Nothing here has a long lead time except the SMS provider** (step 10), which
+  needs sender-ID approval and takes days. That one is worth starting early.
+
+## How little you can get away with
+
+The plan specifies three boxes at about $42/month — web, database, storage —
+and that is the right shape: the database is not competing with Next.js for
+memory, and backups live on a different machine from the thing they protect.
+
+But at your size — roughly 3,000 accounts and 5,000 documents — one upgraded
+box would genuinely work:
+
+| | cost | |
+|---|---|---|
+| Three boxes as planned | ~$42/mo | proper separation; what I would do at 50,000 users |
+| **Existing box upgraded to 2C/4G, everything on it** | **~$15/mo** | works fine at this size |
+| Existing box unchanged (1C/2G) | $7.71/mo | too small — Postgres and Next will fight over 2 GB |
+
+The one corner not worth cutting is **where the backups live**. A backup on the
+same disk as the database is not a backup; it is a copy that dies with it. That
+does not need a whole box, though — it can be any object storage anywhere,
+including one you already pay for.
+
+We decide this when we know the real data size, not now.
+
+---
+
+## 3 · Order the servers
 
 **LightNode, Riyadh region, Ubuntu 24.04, 2 vCPU / 4 GB.** Two of them.
 
@@ -30,25 +138,14 @@ Send me: the two public IPs.
 
 ---
 
-## 2 · Change the web box root password
-
-`130.94.59.228` still has the password that was shared in chat. It has been
-readable by everyone in that conversation for months.
-
-```bash
-ssh root@130.94.59.228
-passwd
-```
-
-Nothing depends on this step, which is exactly why it gets skipped. Do it first.
-
----
-
-## 3 · WireGuard keys — on each box, never on your laptop
+## 4 · WireGuard keys — on each box, never on your laptop
 
 The three boxes talk over a private network. Each generates **its own** private
 key and never sends it anywhere; a key that has been on two machines is a key
 you cannot reason about.
+
+*This step has never been tested — two peers cannot be simulated on one host in
+any way that proves anything. Expect to iterate with me on it.*
 
 On **each** of the three boxes:
 
@@ -72,9 +169,9 @@ ping -c1 10.8.0.2       # from web; should answer
 
 ---
 
-## 4 · Run the two provisioning scripts
+## 5 · Run the two provisioning scripts
 
-Only after `ping 10.8.0.2` works. Clone the repo on each box, then **as root**:
+Only after `ping 10.8.0.2` works, and only once we have decided how many boxes there are. Clone the repo on each box, then **as root**:
 
 ```bash
 # on the db box
@@ -95,7 +192,7 @@ box nobody can rebuild.
 
 ---
 
-## 5 · Secrets
+## 6 · Secrets
 
 Put these into `sops` (I will set up the file; you supply the values):
 
@@ -113,7 +210,7 @@ Put these into `sops` (I will set up the file; you supply the values):
 
 ---
 
-## 6 · DNS for `files.mokawlon.com`
+## 7 · DNS for `files.mokawlon.com`
 
 An `A` record at the **store box's** public IP, at Name.com.
 
@@ -131,7 +228,7 @@ Do **not** touch the `mokawlon.com` apex record. That is the live site.
 
 ---
 
-## 7 · Run the restore drill and read the number
+## 8 · Run the restore drill and read the number
 
 This is the gate. Nothing touches real customer data until it has run once on
 the real box.
@@ -150,7 +247,7 @@ that counts, and it is also the number you will want at 3am one day.
 
 ---
 
-## 8 · Rotate credentials
+## 9 · Rotate the remaining credentials
 
 All five have been exposed or shared:
 
@@ -163,7 +260,7 @@ All five have been exposed or shared:
 
 ---
 
-## 9 · A Telegram bot for alerts
+## 10 · A Telegram bot for alerts
 
 Message `@BotFather`, `/newbot`, keep the token. Then message your new bot once
 and open `https://api.telegram.org/bot<TOKEN>/getUpdates` to find your chat id.
@@ -181,13 +278,13 @@ prints no `TELEGRAM DELIVERY FAILED` line. A wrong token used to look identical
 to a delivered message; it now says so, but only the phone proves the chat id
 is right.
 
-Do this **before** step 7, not after. Every alarm in this stack — a failed
+Do this **before** the restore drill, not after. Every alarm in this stack — a failed
 backup, a stalled worker, a full disk — ends at this script, so an alerter
 nobody has fired is a hypothesis in the same way an untested backup is.
 
 ---
 
-## 10 · One decision, not a task
+## 11 · One decision, worth starting NOW
 
 **Which Saudi SMS provider.** OTP now goes out over WhatsApp through Appsender,
 with SMS as the fallback for people who don't use WhatsApp. Firebase's SMS
