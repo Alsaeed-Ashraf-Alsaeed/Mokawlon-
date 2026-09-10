@@ -381,3 +381,44 @@ makes a hard gate before any of this meets real data.
 `goods` is not on the list: it folds into `listings` read-only, and
 `listings_awaiting_category` is where its 624 rows surface for a category they
 never had.
+
+### Carried debt inside this package
+
+Named rather than fixed, in rough order of how much it would cost to be wrong.
+None of it blocks the ETL; all of it is cheaper to do before real data than
+after, because §"When these files freeze" stops allowing in-place edits at the
+first ETL run.
+
+- **`request_status.closed` has no writer.** Every other status has a function or
+  a trigger that sets it. This one is reachable only by the owner, which means
+  either the product never closes a request without deleting it, or a writer is
+  missing. Decide it at ETL time, when the real distribution of statuses is in
+  front of you rather than guessed at.
+- **The `0090` price test compares SQL against a reimplementation of the SQL.**
+  `parse_loose_price` was ported from `json_parsing.dart` and its test asserts the
+  port matches a second port written in the test file. Both could be wrong the
+  same way — and one already was, before `mokawlon-40` found `'5.000.000'`
+  parsing as 5 against a tautological assertion. The drift tests elsewhere in this
+  package read the live Dart at runtime; this one should too.
+- **`retire_expired_listings` and `retire_expired_properties` want
+  `app_is_system()` and `least(p_limit, 1000)`.** They are cron functions with no
+  caller check and an unbounded limit. The blast radius is a sweep, not a leak,
+  which is why they are here and not above.
+- **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
+  `app_write_surface` and the counter tables have their sweep; the five middle
+  migrations have nothing that fails when a Firestore field has no column. That
+  gap is how a missing column reaches the ETL as a surprise.
+- **The counter-sweep exemption list is 28 tables in three categories** and is
+  written as a list of names, not as a reason a test can check. `mokawlon-90`
+  proposed the sharper version: tables with zero INSERT column grants.
+- **No query plan has been measured against realistic row counts.** Every index
+  this package promises exists and every FK is followable, both asserted — but a
+  dev database with ten rows plans a sequential scan for everything, so "the
+  directory arm short-circuits" is a claim about the plan shape, not a
+  measurement. The `accounts` read policy in particular is now a six-arm
+  predicate on the most-joined table in the schema. First thing to check against
+  `mokawlon_staging` once the ETL has filled it.
+- **"Load `legacy_slugs` early" lives in a SQL comment** and needs to reach the
+  cutover runbook, where the person doing the cutover will actually read it.
+- **Calling `mokawlon_no_public_functions()` directly should raise** — it is an
+  event-trigger function and nothing asserts it refuses a direct call.
