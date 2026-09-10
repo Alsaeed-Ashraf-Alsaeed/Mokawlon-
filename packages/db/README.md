@@ -136,6 +136,42 @@ live for a deploy. `deploy.yml` runs `npm run migrate` *before* the swap, and
 the swap's rollback is `docker compose up -d` on the previous tag — which is
 only safe because the new schema still serves the old code.
 
+## The closed vocabularies
+
+`0015_enums` is 35 Postgres types, 27 of them ports of an `enum` in
+`mobile-app/lib/**`. Today each of those lives in three places: the Dart, an
+`in [...]` list in `firestore.rules` that the write must satisfy, and a union
+type in `webapp/src/lib/models`. `firestore.rules:1558` says what that costs:
+
+> A value added to the enum and not added here is a notification the app
+> composes and the database refuses.
+
+`test/0015_enums.test.mjs` reads the Dart declarations at run time and compares
+value for value **and in order** — enum values sort in declaration order, so
+`ORDER BY status` gives the lifecycle rather than the alphabet, and a queue
+ordered pending, open, inProgress reads correctly only because of it.
+
+Four types have no source anywhere and are named as inventions in that test
+(`request_photo_kind`, `saved_kind`, `device_platform`, `outbox_status`); an
+enum nobody can point at a source for is one somebody made up, and the test
+fails if a new one appears unaccounted for.
+
+Three deliberate divergences, each with a test that pins it as a decision:
+
+- **`deal_status` is two enums.** A property is `closed`, a listing is `sold`.
+  Merged into one four-value type with a CHECK per table, a query for sold
+  properties would return silence instead of an error.
+- **`registry_outcome` has six values, not seven.** The Wathq client returns
+  six; "the scan never ran" is the column being NULL. Conflating them would
+  make a registry that was unreachable indistinguishable from one nobody asked.
+- **`notification_target` has six, where the Dart declares seven.** `chat`
+  rides only on push payloads and is never written to the inbox, because chat
+  creates no notification documents — which is exactly what the rules allow.
+
+Numbered 0015 rather than 0004 as the plan had it, because 0010 was already
+applied and a migration inserted below the highest applied one runs out of
+order. **Never take a number lower than a migration that has shipped.**
+
 ## The tests read the original rather than restating it
 
 Every helper in `0001` is a port of code that is still live in `functions/` or
