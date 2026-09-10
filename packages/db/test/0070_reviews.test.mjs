@@ -1,0 +1,400 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0070_reviews.sql`.
+//
+// The first block is the point of the last two migrations: "you may only review
+// someone who hired you, for that job" costs the rules file five helper
+// functions and two billed cross-document reads per write, and here it is a
+// foreign key. These tests attack it — a stranger, the wrong project, a
+// cancelled hire, a second review for the same job — and each is refused by the
+// key rather than by code that could forget.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+
+let db, cols;
+before(async () => {
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  await db.connect();
+  await db.query('TRUNCATE accounts CASCADE');
+  const { rows } = await db.query(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'`);
+  cols = rows.reduce((m, r) => m.set(r.table_name,
+    (m.get(r.table_name) ?? new Set()).add(r.column_name)), new Map());
+});
+after(() => db?.end());
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+const has = (t, c) => cols.get(t)?.has(c) ?? false;
+
+/** A completed hire: customer, contractor, request, engagement. */
+async function hire(tag) {
+  const [cu, co] = (await db.query(
+    `INSERT INTO accounts (phone) VALUES ($1),($2) RETURNING id`,
+    [`+96655530${tag}1`, `+96655530${tag}2`])).rows.map((r) => r.id);
+  await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1),($2)', [co, cu]);
+  const req = (await db.query(
+    `INSERT INTO requests (customer_id, slug, details, status, published_at)
+     VALUES ($1,$2,'تشطيب','open',now()) RETURNING id`, [cu, `r-rev-${tag}`])).rows[0].id;
+  const app = (await db.query(
+    `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,50000) RETURNING id`,
+    [req, co])).rows[0].id;
+  await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app]);
+  const eng = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [req]);
+  return { cu, co, req, eng, app };
+}
+
+/** File a review the way a request would: as the rater. */
+async function reviewAs(rater, cols_) {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                   [rater]);
+    const k = Object.keys(cols_);
+    const r = await db.query(
+      `INSERT INTO reviews (${k.join(',')}) VALUES (${k.map((_, i) => `$${i + 1}`)}) RETURNING id`,
+      Object.values(cols_));
+    await db.query('COMMIT');
+    return r.rows[0].id;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+
+// ---------------------------------------------------------------------------
+
+describe('the entitlement is a foreign key, and it holds', () => {
+  let h;
+  before(async () => { h = await hire(1); });
+
+  test('a customer may review the contractor they hired', async () => {
+    const id = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu,
+                                      engagement_id: h.eng, rate: 5, body: 'عمل ممتاز' });
+    assert.ok(id);
+  });
+
+  test('and the contractor may review them back, on the same hire', async () => {
+    // engagement_parties holds a row per party naming its counterparty, which
+    // is why `hiredTogether` needed TWO lookups and this needs none.
+    const id = await reviewAs(h.co, { subject_id: h.cu, rater_id: h.co,
+                                      engagement_id: h.eng, rate: 4 });
+    assert.ok(id);
+  });
+
+  test('a stranger cannot review anybody', async () => {
+    const stranger = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555399099') RETURNING id`)).rows[0].id;
+    await assert.rejects(() => reviewAs(stranger, { subject_id: h.co, rater_id: stranger,
+                                                    engagement_id: h.eng, rate: 1 }),
+      (e) => e.code === '23503', 'the composite key should refuse it');
+  });
+
+  test('nor can someone review a person they never worked with', async () => {
+    // On a FRESH hire, so the foreign key is what refuses it: on h.eng the
+    // rater has already reviewed, and the unique index would fire first — a
+    // pass for the wrong reason.
+    const mine = await hire(2);
+    const other = await hire(11);
+    await assert.rejects(() => reviewAs(mine.cu, { subject_id: other.co, rater_id: mine.cu,
+                                                   engagement_id: mine.eng, rate: 1 }),
+      (e) => e.code === '23503', 'the composite key should refuse it, not the unique index');
+  });
+
+  test('nor attach a real review to somebody else’s hire', async () => {
+    const other = await hire(3);
+    await assert.rejects(() => reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu,
+                                                engagement_id: other.eng, rate: 1 }),
+      (e) => e.code === '23503');
+  });
+
+  test('one review per rater per job — the document id, as an index', async () => {
+    // `firestore.rules:466` REBUILDS `{raterPhone}|{projectDate}` to prove
+    // authorship, because the rules language has no split().
+    await assert.rejects(() => reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu,
+                                                engagement_id: h.eng, rate: 3 }),
+      (e) => e.code === '23505');
+  });
+
+  test('but a second job with the same person is a second review', async () => {
+    const second = (await db.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1,'r-rev-1b','عظم','open',now()) RETURNING id`, [h.cu])).rows[0].id;
+    const app2 = (await db.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,9000) RETURNING id`,
+      [second, h.co])).rows[0].id;
+    await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app2]);
+    const eng2 = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [second]);
+    assert.ok(await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu,
+                                     engagement_id: eng2, rate: 5 }));
+  });
+
+  test('nobody can review themselves', async () => {
+    await assert.rejects(() => reviewAs(h.cu, { subject_id: h.cu, rater_id: h.cu,
+                                                engagement_id: h.eng, rate: 5 }),
+      (e) => e.code === '23514');
+  });
+
+  test('and a review cannot be filed under somebody else’s name', async () => {
+    await assert.rejects(() => reviewAs(h.co, { subject_id: h.co, rater_id: h.cu,
+                                                engagement_id: h.eng, rate: 1 }),
+      (e) => e.code === '42501');
+  });
+
+  test('a cancelled hire is not an entitlement', async () => {
+    const c = await hire(4);
+    await db.query("UPDATE applications SET status='rejected' WHERE request_id=$1", [c.req]);
+    await assert.rejects(() => reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
+                                                engagement_id: c.eng, rate: 5 }),
+      (e) => e.code === '23514');
+  });
+
+  test('can_review answers the same question the button asks', async () => {
+    const c = await hire(5);
+    assert.equal(await one('SELECT can_review($1,$2,$3) AS v', [c.cu, c.co, c.req]), true);
+    await reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu, engagement_id: c.eng, rate: 4 });
+    assert.equal(await one('SELECT can_review($1,$2,$3) AS v', [c.cu, c.co, c.req]), false);
+    const stranger = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555388088') RETURNING id`)).rows[0].id;
+    assert.equal(await one('SELECT can_review($1,$2,$3) AS v', [stranger, c.co, c.req]), false);
+  });
+});
+
+describe('the right of reply is singular and belongs to the reviewed party', () => {
+  let h, rev;
+  before(async () => {
+    h = await hire(6);
+    rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 2 });
+  });
+
+  const replyAs = async (who, text) => {
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                     [who]);
+      await db.query('UPDATE reviews SET reply=$1 WHERE id=$2', [text, rev]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+
+  test('a review cannot be filed with a reply already in it', async () => {
+    const c = await hire(7);
+    await assert.rejects(() => reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
+                                                engagement_id: c.eng, rate: 3, reply: 'شكرا' }),
+      (e) => e.code === '42501');
+  });
+
+  test('the rater cannot reply to their own review', async () => {
+    await assert.rejects(() => replyAs(h.cu, 'أرد على نفسي'), (e) => e.code === '42501');
+  });
+
+  test('the reviewed party can, once', async () => {
+    await replyAs(h.co, 'شكرا لملاحظاتك، تم التعامل مع الأمر');
+    assert.ok(await one('SELECT replied_at AS v FROM reviews WHERE id=$1', [rev]));
+    await assert.rejects(() => replyAs(h.co, 'ورد آخر'), (e) => e.code === '23505');
+  });
+
+  test('the reply and its moment cannot disagree', async () => {
+    await assert.rejects(() => db.query(
+      'UPDATE reviews SET replied_at = NULL WHERE id=$1', [rev]), (e) => e.code === '23514');
+  });
+});
+
+describe('a review is never deleted, only withdrawn', () => {
+  let h, rev, mod;
+  before(async () => {
+    h = await hire(8);
+    rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 1 });
+    mod = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555377077') RETURNING id`)).rows[0].id;
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+  });
+
+  const asModerator = async (sql, params) => {
+    await db.query('BEGIN');
+    try {
+      const s = (await db.query(
+        `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+         VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now()+interval '1 day')
+         RETURNING id`, [mod])).rows[0].id;
+      await db.query(
+        `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+         VALUES ($1,$2, now()+interval '1 hour')`, [mod, s]);
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
+                     [mod]);
+      const r = await db.query(sql, params);
+      await db.query('COMMIT');
+      return r;
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+
+  test('the app role cannot DELETE one at all', async () => {
+    assert.equal(await one(
+      "SELECT has_table_privilege('mokawlon_app','reviews','DELETE') AS v"), false);
+  });
+
+  test('a non-moderator cannot withdraw one', async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                   [h.co]);
+    await assert.rejects(() => db.query('SELECT review_delete($1)', [rev]), (e) => e.code === '42501');
+    await db.query('ROLLBACK');
+  });
+
+  test('a moderator can, and the row stays with who and why', async () => {
+    // `deleteReview` removes the document today, so a removed review leaves
+    // nothing — not the fact of it, not who removed it, not why.
+    await asModerator('SELECT review_delete($1, $2)', [rev, 'مراجعة مخالفة']);
+    const row = (await db.query(
+      'SELECT deleted_at, deleted_by, delete_reason FROM reviews WHERE id=$1', [rev])).rows[0];
+    assert.ok(row.deleted_at);
+    assert.equal(row.deleted_by, mod);
+    assert.equal(row.delete_reason, 'مراجعة مخالفة');
+  });
+
+  test('and it leaves the feed', async () => {
+    assert.equal(await one('SELECT count(*)::int AS v FROM review_feed WHERE id=$1', [rev]), 0);
+  });
+});
+
+describe('the aggregates are recomputed, never incremented', () => {
+  let h;
+  before(async () => { h = await hire(9); });
+
+  const agg = () => db.query(
+    `SELECT rating_count, rating_sum, rating_avg, rating_score, rating_updated_at
+       FROM contractor_profiles WHERE account_id=$1`, [h.co]).then((r) => r.rows[0]);
+
+  test('an unrated contractor has no score, so ORDER BY drops them last', async () => {
+    const a = await agg();
+    assert.equal(a.rating_count, 0);
+    assert.equal(a.rating_score, null);
+    assert.equal(a.rating_avg, null);
+  });
+
+  test('a review moves all of them at once', async () => {
+    await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 4.5 });
+    const a = await agg();
+    assert.equal(a.rating_count, 1);
+    assert.equal(Number(a.rating_avg), 4.5);
+    assert.ok(a.rating_updated_at);
+    // (avg*n + 4.0*5) / (n+5)
+    assert.ok(Math.abs(Number(a.rating_score) - (4.5 * 1 + 20) / 6) < 1e-3);
+  });
+
+  test('withdrawing it puts them back to unrated', async () => {
+    const rev = await one('SELECT id AS v FROM reviews WHERE subject_id=$1', [h.co]);
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('UPDATE reviews SET deleted_at=now(), deleted_by=$1 WHERE id=$2', [h.cu, rev]);
+    await db.query('COMMIT');
+    const a = await agg();
+    assert.equal(a.rating_count, 0);
+    assert.equal(a.rating_score, null);
+  });
+
+  test('the app role cannot write an aggregate', async () => {
+    for (const c of ['rating_count', 'rating_avg', 'rating_score']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_app','contractor_profiles',$1,'UPDATE') AS v`, [c]),
+        false, c);
+    }
+  });
+});
+
+describe('the per-criterion averages stop costing 500 document reads a write', () => {
+  let h;
+  before(async () => { h = await hire(10) });
+
+  test('the scan limit it replaces is still in the source', () => {
+    // REVIEW_CRITERIA_SCAN_LIMIT = 500, paged 200 — four reads per review
+    // WRITTEN, because "an aggregation query has to name the field it averages
+    // up front" and the criteria are dynamic map keys.
+    assert.match(read('functions/index.js'), /REVIEW_CRITERIA_SCAN_LIMIT\s*=\s*500/);
+    assert.match(read('functions/index.js'), /REVIEW_CRITERIA_PAGE\s*=\s*200/);
+  });
+
+  test('scores land per criterion and average per criterion', async () => {
+    const rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu,
+                                       engagement_id: h.eng, rate: 4 });
+    await db.query(`INSERT INTO review_criteria_scores (review_id, criterion, score) VALUES
+      ($1,'workmanship',5), ($1,'punctuality',3), ($1,'cleanliness',4), ($1,'priceAccuracy',4)`,
+      [rev]);
+    const rows = (await db.query(
+      `SELECT criterion, avg_score, score_count FROM contractor_criteria_avg
+        WHERE account_id=$1 ORDER BY criterion`, [h.co])).rows;
+    assert.equal(rows.length, 4);
+    assert.equal(Number(rows.find((r) => r.criterion === 'punctuality').avg_score), 3);
+    // The count sits beside the average, because "4.8 from 2" and "4.8 from 40"
+    // are different claims.
+    assert.ok(rows.every((r) => r.score_count === 1));
+  });
+
+  test('a criterion nobody defined cannot be scored', async () => {
+    const rev = await one('SELECT id AS v FROM reviews WHERE subject_id=$1 LIMIT 1', [h.co]);
+    await assert.rejects(() => db.query(
+      `INSERT INTO review_criteria_scores (review_id, criterion, score) VALUES ($1,'vibes',5)`,
+      [rev]), (e) => e.code === '22P02');
+  });
+
+  test('a withdrawn review drops out of the averages too', async () => {
+    const rev = await one('SELECT id AS v FROM reviews WHERE subject_id=$1 LIMIT 1', [h.co]);
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('UPDATE reviews SET deleted_at=now(), deleted_by=$1 WHERE id=$2', [h.cu, rev]);
+    await db.query('COMMIT');
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM contractor_criteria_avg WHERE account_id=$1', [h.co]), 0);
+  });
+});
+
+describe('the review document is fully covered', () => {
+  const LANDS = {
+    id:          ['reviews', 'legacy_key'],
+    raterPhone:  ['reviews', 'rater_id'],
+    rate:        ['reviews', 'rate'],
+    body:        ['reviews', 'body'],
+    date:        ['reviews', 'written_at'],
+    reply:       ['reviews', 'reply'],
+    replyDate:   ['reviews', 'replied_at'],
+  };
+  const DROPPED = {
+    raterName:     'a snapshot of accounts.name — JOIN',
+    raterImageUrl: 'a snapshot of accounts.image_url — JOIN',
+  };
+
+  test('every field lands or is dropped with a reason', () => {
+    const block = /export interface Review \{([\s\S]*?)\n\}/.exec(read('webapp/src/lib/models/review.ts'));
+    const fields = [...block[1].matchAll(/^\s{2}(\w+)\s*[?:]/gm)].map((m) => m[1]);
+    const unaccounted = fields.filter((f) => !(f in LANDS) && !(f in DROPPED));
+    assert.deepEqual(unaccounted, []);
+    for (const [f, [t, c]] of Object.entries(LANDS)) assert.ok(has(t, c), `${f} -> ${t}.${c}`);
+  });
+
+  test('the two the Dart adds land too', () => {
+    // `subjectPhone` and `projectDate` are written only when non-empty, and
+    // `criteria` only when it carries something.
+    assert.match(read('mobile-app/lib/data/models/rate__model.dart'), /json\['subjectPhone'\]/);
+    assert.match(read('mobile-app/lib/data/models/rate__model.dart'), /json\['projectDate'\]/);
+    assert.ok(has('reviews', 'subject_id'));
+    assert.ok(has('reviews', 'engagement_id'));
+    assert.ok(has('review_criteria_scores', 'criterion'));
+  });
+
+  test('the caps are the ones the model enforces', () => {
+    assert.match(read('mobile-app/lib/data/models/rate__model.dart'),
+      /kMaxReviewBodyChars = 400/);
+    assert.match(read('mobile-app/lib/data/models/rate__model.dart'),
+      /kMaxReviewReplyChars = 300/);
+    const sql = read('packages/db/migrations/0070_reviews.sql');
+    assert.match(sql, /length\(body\) <= 400/);
+    assert.match(sql, /length\(reply\) BETWEEN 1 AND 300/);
+  });
+});

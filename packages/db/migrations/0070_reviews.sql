@@ -1,0 +1,278 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- Reviews — and the payoff for everything `0050_engagements` set up.
+--
+-- ## The entitlement, as one foreign key
+--
+-- "You may only review someone who hired you, for that job" costs the rules
+-- file five helper functions (`hiredTogether`, `hireCovers`, `hasHired`,
+-- `reviewIdIsMine`, `projectDateOk`) and two billed cross-document `get()`s on
+-- every review write — two because a hire may be filed under either party and
+-- a rule cannot know which.
+--
+-- Below it is:
+--
+--   FOREIGN KEY (engagement_id, rater_id, subject_id)
+--     REFERENCES engagement_parties (engagement_id, account_id, counterparty_id)
+--
+-- One index lookup, checked by the database, and unforgeable: `engagement_parties`
+-- is written only by the approval trigger and revoked from the app role, so a
+-- review with no hire behind it cannot be inserted by any code path at all.
+--
+-- ## And "once per job" as one index
+--
+-- The document id is `{raterPhone}|{projectDate}`, and `firestore.rules:466-484`
+-- REBUILDS that string to prove authorship because the rules language has no
+-- `split()`. It also carries a guard forbidding `/` in the date, so a
+-- concatenated id cannot address a subcollection. The comment there is right
+-- about what it achieved — "finally enforceable in the database rather than in
+-- a button" — and here it is a UNIQUE index instead of string surgery.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- reviews
+-- ---------------------------------------------------------------------------
+CREATE TABLE reviews (
+  id            uuid PRIMARY KEY DEFAULT uuidv7(),
+  -- [doc] Stored under `users/{subject}/reviews/{raterPhone|projectDate}`.
+  subject_id    uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  -- [doc] raterPhone (the wire name; `rateAdderPhone` in memory).
+  rater_id      uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  -- [derived] projectDate, resolved to the hire it names.
+  engagement_id uuid,
+  -- [derived] A review the ETL could not attach to an engagement. It is kept
+  -- and shown, and it is marked, because the badge it would otherwise carry —
+  -- "this person really did hire them" — would not be true of it.
+  legacy        boolean NOT NULL DEFAULT false,
+
+  -- [doc] rate. Half stars are real: the picker is `flutter_rating_bar`.
+  rate          numeric(2,1) NOT NULL CHECK (rate BETWEEN 1 AND 5),
+  -- [doc] body, 400 (kMaxReviewBodyChars)
+  body          text NOT NULL DEFAULT '' CHECK (length(body) <= 400),
+  -- [doc] reply / replyDate, 300 (kMaxReviewReplyChars). The right of reply is
+  -- singular, not a thread: the reviewed party answers once.
+  reply         text CHECK (reply IS NULL OR length(reply) BETWEEN 1 AND 300),
+  replied_at    timestamptz,
+  -- [doc] date
+  written_at    timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text CHECK (legacy_date_text IS NULL OR length(legacy_date_text) <= 60),
+  legacy_key    text CHECK (legacy_key IS NULL OR length(legacy_key) <= 200),
+  -- [new] `deleteReview` is a moderator callable that removes the document
+  -- outright, so a removed review leaves nothing — not the fact of it, not who
+  -- removed it, not why. Soft here, so the aggregate can be recomputed and the
+  -- decision can be answered for.
+  deleted_at    timestamptz,
+  deleted_by    uuid REFERENCES accounts ON DELETE SET NULL,
+  delete_reason text CHECK (delete_reason IS NULL OR length(delete_reason) <= 300),
+
+  CHECK (subject_id <> rater_id),
+  CHECK (legacy OR engagement_id IS NOT NULL),
+  CHECK ((reply IS NULL) = (replied_at IS NULL)),
+  CHECK ((deleted_at IS NULL) = (deleted_by IS NULL)),
+
+  -- The entitlement. Both directions at once, because `engagement_parties`
+  -- holds a row per party naming its counterparty: a customer reviewing their
+  -- contractor and a contractor reviewing their customer both satisfy it, and
+  -- a pair who never worked together satisfies neither.
+  FOREIGN KEY (engagement_id, rater_id, subject_id)
+    REFERENCES engagement_parties (engagement_id, account_id, counterparty_id)
+    ON DELETE CASCADE
+);
+
+-- One review per rater per job. This is the document id, as an index.
+CREATE UNIQUE INDEX reviews_once_per_job ON reviews (engagement_id, rater_id)
+  WHERE NOT legacy;
+-- A legacy review has no engagement, so it is deduplicated on what it does have.
+CREATE UNIQUE INDEX reviews_legacy_key ON reviews (legacy_key)
+  WHERE legacy_key IS NOT NULL;
+
+CREATE INDEX reviews_subject ON reviews (subject_id, written_at DESC, id)
+  WHERE deleted_at IS NULL;
+CREATE INDEX reviews_rater   ON reviews (rater_id, written_at DESC, id);
+CREATE INDEX reviews_engagement ON reviews (engagement_id) WHERE engagement_id IS NOT NULL;
+CREATE INDEX reviews_deleter  ON reviews (deleted_by) WHERE deleted_by IS NOT NULL;
+CREATE INDEX reviews_awaiting_reply ON reviews (subject_id, written_at DESC, id)
+  WHERE reply IS NULL AND deleted_at IS NULL;
+
+-- Everything but the reply. `allow delete: if false` in the rules; here delete
+-- is revoked outright and removal is a moderator function that sets a flag.
+SELECT app_lock_cols('reviews', ARRAY[
+  'id', 'subject_id', 'rater_id', 'engagement_id', 'legacy', 'rate', 'body',
+  'written_at', 'legacy_date_text', 'legacy_key',
+  'deleted_at', 'deleted_by', 'delete_reason', 'replied_at']);
+REVOKE DELETE ON reviews FROM mokawlon_app;
+
+-- [doc] criteria — a map, ≤8 keys in the rules, four values in the enum. The
+-- enum is the tighter bound and the one that matters: a criterion nobody
+-- defined cannot be scored.
+CREATE TABLE review_criteria_scores (
+  review_id uuid NOT NULL REFERENCES reviews ON DELETE CASCADE,
+  criterion review_criterion NOT NULL,
+  score     numeric(2,1) NOT NULL CHECK (score BETWEEN 1 AND 5),
+  PRIMARY KEY (review_id, criterion)
+);
+REVOKE UPDATE, DELETE ON review_criteria_scores FROM mokawlon_app;
+
+-- ---------------------------------------------------------------------------
+-- Filing a review
+-- ---------------------------------------------------------------------------
+-- The foreign key already refuses a review with no hire behind it. This adds
+-- the two things a key cannot say: that the rater is the caller, and that a
+-- reply is not something you write for yourself.
+CREATE FUNCTION trg_reviews_gate() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF NEW.rater_id IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'a review is filed by the person who wrote it' USING ERRCODE = '42501';
+  END IF;
+  IF NEW.legacy THEN
+    RAISE EXCEPTION 'only the migration may write a legacy review' USING ERRCODE = '42501';
+  END IF;
+  IF NEW.reply IS NOT NULL THEN
+    RAISE EXCEPTION 'the right of reply belongs to the reviewed party' USING ERRCODE = '42501';
+  END IF;
+  -- A cancelled engagement is not an entitlement: `onApplicationApproved`
+  -- withdraws the hire when a customer changes their mind, and a review filed
+  -- afterwards would be a review of work nobody was hired for.
+  IF EXISTS (SELECT 1 FROM engagements e
+              WHERE e.id = NEW.engagement_id AND e.cancelled_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'that hire was cancelled' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER reviews_gate BEFORE INSERT ON reviews
+  FOR EACH ROW EXECUTE FUNCTION trg_reviews_gate();
+
+-- The right of reply: once, by the subject, and it stamps its own moment so the
+-- two columns cannot disagree.
+CREATE FUNCTION trg_reviews_reply() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF OLD.reply IS NOT NULL THEN
+    RAISE EXCEPTION 'a reply is given once' USING ERRCODE = '23505';
+  END IF;
+  IF NEW.subject_id <> app_account_id() THEN
+    RAISE EXCEPTION 'only the reviewed party may reply' USING ERRCODE = '42501';
+  END IF;
+  NEW.replied_at := now();
+  RETURN NEW;
+END $$;
+CREATE TRIGGER reviews_reply BEFORE UPDATE OF reply ON reviews
+  FOR EACH ROW WHEN (NEW.reply IS DISTINCT FROM OLD.reply)
+  EXECUTE FUNCTION trg_reviews_reply();
+
+-- `deleteReview`, as a function rather than a delete. Moderators only, and the
+-- row stays so the aggregate can be recomputed and the decision answered for.
+CREATE FUNCTION review_delete(p_review uuid, p_reason text DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_moderator() THEN
+    RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  UPDATE reviews
+     SET deleted_at = now(), deleted_by = app_account_id(),
+         delete_reason = left(p_reason, 300)
+   WHERE id = p_review AND deleted_at IS NULL;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- The aggregates
+-- ---------------------------------------------------------------------------
+-- `onReviewWritten` recomputes from scratch rather than incrementing, which is
+-- the right call and is kept. What changes is the cost: it runs an aggregation
+-- query for the count and the mean, and then pages up to 500 review documents
+-- for the per-criterion averages — on every single review write — because "an
+-- aggregation query has to name the field it averages up front" and the
+-- criteria are dynamic map keys.
+--
+-- The 500 limit (`REVIEW_CRITERIA_SCAN_LIMIT`) was a read-cost ceiling, not a
+-- product decision: at 200 documents a page it is already four reads per review
+-- written. A GROUP BY has no such ceiling, so the averages here are over every
+-- review rather than the newest five hundred — exact, and the busiest reviewed
+-- account in production has two.
+--
+-- `rating_score` is NULL at zero reviews because the Firestore trigger DELETED
+-- the field, so `orderBy` would drop the row. `ORDER BY rating_score DESC NULLS
+-- LAST` is the same behaviour, expressed rather than implied.
+CREATE FUNCTION trg_reviews_aggregate() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE subj uuid := coalesce(NEW.subject_id, OLD.subject_id);
+        n int; s numeric; a numeric;
+BEGIN
+  SELECT count(*), coalesce(sum(rate), 0), avg(rate) INTO n, s, a
+    FROM reviews WHERE subject_id = subj AND deleted_at IS NULL;
+
+  UPDATE contractor_profiles
+     SET rating_count = n, rating_sum = s,
+         rating_avg   = CASE WHEN n > 0 THEN round(a, 3) END,
+         rating_score = rating_score(n, a),
+         rating_updated_at = now()
+   WHERE account_id = subj;
+
+  DELETE FROM contractor_criteria_avg WHERE account_id = subj;
+  INSERT INTO contractor_criteria_avg (account_id, criterion, avg_score, score_count)
+  SELECT subj, c.criterion, round(avg(c.score), 3), count(*)
+    FROM review_criteria_scores c
+    JOIN reviews r ON r.id = c.review_id
+   WHERE r.subject_id = subj AND r.deleted_at IS NULL
+   GROUP BY c.criterion;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER reviews_aggregate
+  AFTER INSERT OR DELETE OR UPDATE OF rate, deleted_at ON reviews
+  FOR EACH ROW EXECUTE FUNCTION trg_reviews_aggregate();
+
+-- A criterion score arriving or changing moves the same averages. Re-touching
+-- the parent is how the one recompute above stays the only copy of that logic.
+CREATE FUNCTION trg_review_criteria_touch() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE subj uuid;
+BEGIN
+  SELECT subject_id INTO subj FROM reviews
+   WHERE id = coalesce(NEW.review_id, OLD.review_id);
+  IF subj IS NULL THEN RETURN NULL; END IF;
+  DELETE FROM contractor_criteria_avg WHERE account_id = subj;
+  INSERT INTO contractor_criteria_avg (account_id, criterion, avg_score, score_count)
+  SELECT subj, c.criterion, round(avg(c.score), 3), count(*)
+    FROM review_criteria_scores c
+    JOIN reviews r ON r.id = c.review_id
+   WHERE r.subject_id = subj AND r.deleted_at IS NULL
+   GROUP BY c.criterion;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER review_criteria_touch
+  AFTER INSERT OR UPDATE OR DELETE ON review_criteria_scores
+  FOR EACH ROW EXECUTE FUNCTION trg_review_criteria_touch();
+
+-- ---------------------------------------------------------------------------
+-- May I review this person, for this job?
+-- ---------------------------------------------------------------------------
+-- `canReviewContractor` in the Dart, which the review button is drawn from.
+-- The foreign key already refuses a bad write; this is so the UI can ask
+-- before offering.
+CREATE FUNCTION can_review(p_rater uuid, p_subject uuid, p_request uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM engagement_parties p
+      JOIN engagements e ON e.id = p.engagement_id
+     WHERE p.account_id = p_rater AND p.counterparty_id = p_subject
+       AND e.request_id = p_request AND e.cancelled_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM reviews r
+                        WHERE r.engagement_id = e.id AND r.rater_id = p_rater
+                          AND NOT r.legacy))
+$$;
+
+-- What a profile shows. Deleted reviews are absent, and a legacy one is marked
+-- so a caller can decide whether to badge it.
+CREATE VIEW review_feed WITH (security_invoker = true) AS
+  SELECT r.id, r.subject_id, r.rater_id, r.engagement_id, r.legacy,
+         r.rate, r.body, r.reply, r.replied_at, r.written_at,
+         (SELECT jsonb_object_agg(c.criterion, c.score)
+            FROM review_criteria_scores c WHERE c.review_id = r.id) AS criteria
+    FROM reviews r
+   WHERE r.deleted_at IS NULL;
