@@ -449,9 +449,9 @@ describe('a locked column cannot be walked around by being born with it', () => 
         ['a fabricated completed job',
          `INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title)
           VALUES (gen_random_uuid(),'k','t')`],
-        ['an advert born with fifty thousand views',
-         `INSERT INTO sponsored_ads (publisher_id, slug, title, views)
-          VALUES (gen_random_uuid(),'y','إعلان',50000)`],
+        ['an advert born at the top of the strip',
+         `INSERT INTO sponsored_ads (publisher_id, slug, title, priority)
+          VALUES (gen_random_uuid(),'y','إعلان',100)`],
         ['a hundred-year placement nobody paid for',
          `INSERT INTO sponsored_ads (publisher_id, slug, title, expires_at)
           VALUES (gen_random_uuid(),'z','إعلان','2125-01-01')`],

@@ -92,8 +92,6 @@ CREATE TABLE requests (
   completed_at     timestamptz,
   -- [doc] applicationsCount — maintained by trigger below, never counted.
   applications_count int NOT NULL DEFAULT 0 CHECK (applications_count >= 0),
-  -- [doc] views
-  views            int NOT NULL DEFAULT 0 CHECK (views >= 0),
 
   -- [doc] `date`, the document id, parsed. `published_at` is when it reached
   -- the board, which is a different moment from when it was written and the one
@@ -150,7 +148,7 @@ CREATE TRIGGER requests_touch BEFORE UPDATE ON requests
 SELECT app_lock_cols('requests', ARRAY[
   'id', 'customer_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'reject_reason_ordinal',
-  'published_at', 'completed_at', 'applications_count', 'views', 'deleted_at'],
+  'published_at', 'completed_at', 'applications_count', 'deleted_at'],
   ARRAY['id', 'customer_id', 'slug']::text[]);
 
 -- The trades wanted, capped at five: MAX_TRADES_PER_PROJECT in
@@ -393,7 +391,7 @@ CREATE TRIGGER applications_gate BEFORE INSERT ON applications
 CREATE VIEW request_board WITH (security_invoker = true) AS
   SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
          r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
-         r.is_urgent, r.specs, r.applications_count, r.views, r.published_at,
+         r.is_urgent, r.specs, r.applications_count, r.published_at,
          r.location, r.search, r.customer_id
     FROM requests r
    WHERE r.status = 'open' AND r.deleted_at IS NULL;

@@ -306,7 +306,7 @@ describe('the listing document is fully covered', () => {
     expiresAt: ['listings', 'expires_at'], status: ['listings', 'status'],
     dealStatus: ['listings', 'deal_status'], reviewNote: ['listings', 'review_note'],
     reviewedAt: ['listings', 'reviewed_at'], reviewedBy: ['listings', 'reviewed_by'],
-    isActive: ['listings', 'is_active'], views: ['listings', 'views'],
+    isActive: ['listings', 'is_active'], views: ['content_view_counts', 'views'],
     legacySlug: ['listings', 'legacy_slug'],
   };
   const DROPPED = {

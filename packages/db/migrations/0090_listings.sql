@@ -148,7 +148,6 @@ CREATE TABLE listings (
   reviewed_at   timestamptz,
   reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
   is_active     boolean NOT NULL DEFAULT true,
-  views         int NOT NULL DEFAULT 0 CHECK (views >= 0),
 
   -- [doc] date / expiresAt. LISTING_DURATION_DAYS is 90.
   posted_at     timestamptz NOT NULL DEFAULT now(),
@@ -270,7 +269,7 @@ SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole, ARRAY['contact_phone'])
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
-  'views', 'expires_at', 'deleted_at'],
+  'expires_at', 'deleted_at'],
   ARRAY['id', 'owner_id', 'slug']::text[]);
 SELECT app_lock_cols('listing_images', ARRAY['listing_id'],
   ARRAY['listing_id']::text[]);
@@ -291,11 +290,11 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
-  IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+  IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                     - 'delivery_available' - 'status' - 'review_note' - 'reviewed_at'
                     - 'reviewed_by' - 'expires_at' - 'deleted_at')
      IS DISTINCT FROM
-     (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+     (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                     - 'delivery_available' - 'status' - 'review_note' - 'reviewed_at'
                     - 'reviewed_by' - 'expires_at' - 'deleted_at') THEN
     NEW.status := 'pending';

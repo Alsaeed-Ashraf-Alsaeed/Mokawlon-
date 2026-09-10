@@ -86,7 +86,7 @@ describe('an announcement is reviewed before it is shown, not after', () => {
   });
 
   test('and the four server-owned fields are refused by name on create', async () => {
-    for (const over of [{ views: 3 }, { review_note: 'ok' }, { reviewed_at: new Date() },
+    for (const over of [{ review_note: 'ok' }, { reviewed_at: new Date() },
                         { priority: 5 }]) {
       await assert.rejects(() => ad(over), (e) => e.code === '23514',
         `create accepted ${Object.keys(over)[0]}`);
@@ -99,6 +99,9 @@ describe('an announcement is reviewed before it is shown, not after', () => {
   test('toJson leaves out exactly the fields the rules refuse', () => {
     const block = /Map<String, dynamic> toJson\(\)[\s\S]*?\n  \}/.exec(read(DART))[0];
     const written = [...block.matchAll(/'(\w+)':/g)].map((m) => m[1]);
+    // `views` is on the list too, and it is no longer a column of this table at
+    // all — it moved to `content_view_counts`, off the hot path of the widest
+    // row in the schema.
     for (const owned of ['views', 'reviewNote', 'reviewedAt', 'reviewedBy']) {
       assert.ok(!written.includes(owned), `${owned} is written back by the client`);
     }
@@ -141,7 +144,7 @@ describe('an announcement is reviewed before it is shown, not after', () => {
   test('nor does a view count, or the sweep taking it out of the strip', async () => {
     const id = await ad();
     await approve(id, -1);
-    await db.query('UPDATE sponsored_ads SET views = views + 1 WHERE id=$1', [id]);
+    await db.query(`SELECT content_view('sponsoredAd', $1, 'test-viewer-0100')`, [id]);
     await db.query('SELECT retire_expired_ads()');
     assert.equal(await one(`SELECT status::text AS v FROM sponsored_ads WHERE id=$1`, [id]),
                  'approved');
@@ -429,7 +432,7 @@ describe('the run window', () => {
 describe('who may write what', () => {
   test('the app role cannot promote, approve, or count views for anyone', async () => {
     for (const col of ['status', 'review_note', 'reviewed_at', 'reviewed_by',
-                       'priority', 'views', 'publisher_id', 'posted_at', 'expires_at']) {
+                       'priority', 'publisher_id', 'posted_at', 'expires_at']) {
       assert.equal(await one(
         `SELECT has_column_privilege('mokawlon_app','sponsored_ads',$1,'UPDATE') AS v`, [col]),
         false, `${col} is writable by the app role`);
@@ -465,7 +468,7 @@ describe('the announcement document is fully covered', () => {
     contactPhone: ['sponsored_ads', 'contact_phone'], location: ['sponsored_ads', 'city_id'],
     price: ['sponsored_ads', 'price_text'], date: ['sponsored_ads', 'posted_at'],
     expiresAt: ['sponsored_ads', 'expires_at'], status: ['sponsored_ads', 'status'],
-    isActive: ['sponsored_ads', 'is_active'], views: ['sponsored_ads', 'views'],
+    isActive: ['sponsored_ads', 'is_active'], views: ['content_view_counts', 'views'],
     reviewNote: ['sponsored_ads', 'review_note'], reviewedAt: ['sponsored_ads', 'reviewed_at'],
     reviewedBy: ['sponsored_ads', 'reviewed_by'], id: ['sponsored_ads', 'legacy_key'],
     services: ['sponsored_ad_trades', 'trade_id'], images: ['sponsored_ad_images', 'url'],

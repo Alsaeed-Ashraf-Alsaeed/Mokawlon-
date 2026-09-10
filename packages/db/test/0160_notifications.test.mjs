@@ -1,0 +1,319 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0160_notifications.sql`.
+//
+// Thirteen Firestore triggers fan work out today and every one of them can fire
+// for a transaction that rolled back, or fire twice. Both defences were written
+// by hand, per trigger, and the comments record what the second one cost: "a
+// second Vision call, a second Wathq lookup, and (before this) a second inbox
+// row and push."
+//
+// So the outbox tests are about those two properties — a row that exists only
+// if the work committed, and a redelivery that is a no-op by construction — and
+// the rest are about the two ceilings that decide whether an inbox row becomes
+// a buzz, both of which suppress the push and leave the row.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+const JS = 'functions/index.js';
+
+let db, app, worker, a, b, city;
+before(async () => {
+  const url = process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+  db = new pg.Client({ connectionString: url });
+  worker = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_worker') });
+  app = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_app') });
+  await db.connect();
+  await worker.connect();
+  await app.connect();
+  await db.query('TRUNCATE accounts CASCADE');
+  await db.query('TRUNCATE outbox, content_views, content_view_counts');
+  const acc = async (p, n) => (await db.query(
+    `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;
+  a = await acc('+966551100001', 'أحمد');
+  b = await acc('+966551100002', 'بدر');
+  city = (await db.query("SELECT id, region_id FROM cities WHERE name_ar='الرياض'")).rows[0];
+});
+after(async () => { await app?.end(); await worker?.end(); await db?.end(); });
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+const notify = (over = {}) => db.query(
+  `INSERT INTO notifications (account_id, type, title, body, actor_id, by_system)
+   VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+  [over.account ?? a, over.type ?? 'system', over.title ?? 'عنوان',
+   over.body ?? 'نص', over.actor ?? null, over.by_system ?? false]);
+
+// ---------------------------------------------------------------------------
+
+describe('an outbox row exists only if the work did', () => {
+  test('the triggers it replaces could not promise that', () => {
+    assert.match(read(JS), /an Eventarc redelivery of the create event arrives with no/);
+  });
+
+  test('a rolled-back transaction emits nothing', async () => {
+    await db.query('BEGIN');
+    await notify({ title: 'سيُلغى' });
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM outbox WHERE event_type='notification.created'`), 1);
+    await db.query('ROLLBACK');
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM outbox WHERE event_type='notification.created'`), 0);
+  });
+
+  test('and the same event twice is one row, by construction', async () => {
+    const id = (await notify()).rows[0].id;
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM outbox WHERE dedupe_key = $1`, ['push:' + id]), 1);
+    assert.equal(await one(
+      `SELECT outbox_emit('notification.created','notification',$1,$2) AS v`,
+      [id, 'push:' + id]), null, 'a redelivery emitted a second row');
+  });
+
+  test('the dedupe key cannot be forgotten, because the column is NOT NULL', async () => {
+    assert.equal(await one(`SELECT attnotnull AS v FROM pg_attribute
+       WHERE attrelid='outbox'::regclass AND attname='dedupe_key'`), true);
+  });
+});
+
+describe('the queue is the worker’s', () => {
+  test('nobody else claims, acks or fails', async () => {
+    // The application role, saying it is the system, which it is not: the
+    // credential is the login, and `mokawlon_owner` genuinely is one (it is
+    // what the ETL and these tests run as).
+    await app.query('BEGIN');
+    await app.query("SELECT set_config('app.role','system',true)");
+    try {
+      for (const sql of ['SELECT * FROM outbox_claim(1)',
+                         'SELECT outbox_ack(gen_random_uuid())',
+                         `SELECT outbox_fail(gen_random_uuid(),'x')`]) {
+        await app.query('SAVEPOINT s');
+        await assert.rejects(() => app.query(sql), (e) => e.code === '42501',
+          `saying system was enough for: ${sql}`);
+        await app.query('ROLLBACK TO SAVEPOINT s');
+      }
+    } finally { await app.query('ROLLBACK'); }
+  });
+
+  test('and the worker does, taking a lease', async () => {
+    const claimed = (await worker.query('SELECT * FROM outbox_claim(10)')).rows;
+    assert.ok(claimed.length >= 1);
+    assert.equal(claimed[0].status, 'processing');
+    assert.ok(claimed[0].locked_until > new Date());
+    assert.equal(claimed[0].attempts, 1);
+  });
+
+  test('a leased row is invisible to the next claim, so two workers can exist', async () => {
+    assert.deepEqual((await worker.query('SELECT * FROM outbox_claim(10)')).rows, []);
+  });
+
+  test('a failure backs off and eventually dies rather than retrying forever', async () => {
+    const id = await one(`SELECT id AS v FROM outbox LIMIT 1`);
+    assert.equal((await worker.query('SELECT outbox_fail($1,$2) AS v', [id, 'boom'])).rows[0].v,
+                 'pending');
+    const row = (await db.query('SELECT * FROM outbox WHERE id=$1', [id])).rows[0];
+    assert.ok(row.run_after > new Date(), 'it was made available again immediately');
+    assert.equal(row.last_error, 'boom');
+
+    await db.query('UPDATE outbox SET attempts = max_attempts WHERE id=$1', [id]);
+    assert.equal((await worker.query('SELECT outbox_fail($1,$2) AS v', [id, 'boom'])).rows[0].v,
+                 'dead');
+    // "dead rows > 0" is an alert somebody can act on.
+    assert.equal(await one(`SELECT count(*)::int AS v FROM outbox WHERE status='dead'`), 1);
+  });
+
+  test('and an ack is final', async () => {
+    const id = await one(`SELECT id AS v FROM outbox WHERE status <> 'dead' LIMIT 1`);
+    if (!id) return;
+    await worker.query('SELECT outbox_ack($1)', [id]);
+    const row = (await db.query('SELECT status, done_at FROM outbox WHERE id=$1', [id])).rows[0];
+    assert.equal(row.status, 'done');
+    assert.ok(row.done_at);
+  });
+});
+
+describe('an inbox row is written by whatever caused it', () => {
+  test('never by a client', async () => {
+    for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      assert.equal(await one(
+        `SELECT has_table_privilege('mokawlon_app','notifications',$1) AS v`, [p]), false,
+        `the app role holds ${p} on notifications`);
+    }
+  });
+
+  test('and reading one is the only thing a client does to its own inbox', async () => {
+    const id = (await notify()).rows[0].id;
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await db.query('SELECT notification_mark_read($1)', [id]);
+    await db.query('COMMIT');
+    assert.equal(await one('SELECT read AS v FROM notifications WHERE id=$1', [id]), true);
+  });
+
+  test('and not to somebody else’s', async () => {
+    const id = (await notify({ account: a })).rows[0].id;
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [b]);
+    await db.query('SELECT notification_mark_read($1)', [id]);
+    await db.query('SELECT notification_delete($1)', [id]);
+    await db.query('COMMIT');
+    assert.equal(await one('SELECT read AS v FROM notifications WHERE id=$1', [id]), false);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM notifications WHERE id=$1', [id]), 1);
+  });
+
+  test('the badge counts to twenty-one and says twenty-plus', async () => {
+    const cap = Number(/unreadBadgeCap = (\d+)/.exec(
+      read('mobile-app/lib/data/web_services/users_firestore/notifications_firestore.dart'))[1]);
+    assert.equal(cap, 20);
+    for (let i = 0; i < cap + 3; i++) await notify({ account: b });
+    const row = (await db.query('SELECT * FROM notifications_unread_count($1)', [b])).rows[0];
+    assert.equal(row.capped, true);
+    assert.ok(row.count <= cap + 1, `counted ${row.count}, past the ceiling`);
+  });
+});
+
+describe('the two ceilings suppress the push and leave the row', () => {
+  test('a block, asked in the direction the original asks it', async () => {
+    // `hasBlocked(recipient, actor)`. The symmetric question would also silence
+    // the blocked party's notifications from their blocker, which is wrong.
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, b]);
+    await db.query('COMMIT');
+
+    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [b, a]), false,
+      'a blocked actor still buzzed the person who blocked them');
+    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [a, b]), true,
+      'blocking somebody silenced their own notifications from that person');
+
+    // The row is written either way: "the recipient still sees it if they open
+    // the app; what they do not get is a hundred buzzes from a stranger."
+    const before = await one(
+      'SELECT count(*)::int AS v FROM notifications WHERE account_id=$1', [a]);
+    await notify({ account: a, actor: b });
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM notifications WHERE account_id=$1', [a]), before + 1);
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('DELETE FROM blocks');
+    await db.query('COMMIT');
+  });
+
+  test('and a per-actor ceiling the system is exempt from', async () => {
+    const cap = Number(/MAX_PUSHES_PER_ACTOR_PER_DAY = (\d+)/.exec(read(JS))[1]);
+    assert.equal(cap, 60);
+    // (actor, recipient) — b is the one filling a's inbox.
+    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [b, a]), true);
+    for (let i = 0; i < cap + 1; i++) await notify({ account: a, actor: b });
+    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [b, a]), false);
+    // "The project fan-out reaches 25 inboxes under one customer's number and is
+    // the product doing its job."
+    assert.equal(await one('SELECT push_allowed($1,$2,true) AS v', [b, a]), true);
+  });
+});
+
+describe('a device is a row, and its token is its name', () => {
+  test('which is what the “/” guard in the Dart existed for', () => {
+    assert.match(read('mobile-app/lib/data/web_services/users_firestore/push_tokens_firestore.dart'),
+      /Firestore document ids may not contain '\/'/);
+  });
+
+  test('registering twice is one device', async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await db.query(`SELECT push_token_register($1,'android')`, ['t'.repeat(40)]);
+    await db.query(`SELECT push_token_register($1,'android')`, ['t'.repeat(40)]);
+    await db.query('COMMIT');
+    assert.equal(await one('SELECT count(*)::int AS v FROM push_tokens WHERE account_id=$1', [a]), 1);
+  });
+
+  test('and the twenty-first device evicts the oldest rather than being refused', async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    for (let i = 0; i < 25; i++) {
+      await db.query(`SELECT push_token_register($1,'ios')`, [`dev-${i}`.padEnd(40, 'x')]);
+    }
+    await db.query('COMMIT');
+    assert.equal(await one('SELECT count(*)::int AS v FROM push_tokens WHERE account_id=$1', [a]), 20);
+  });
+
+  test('signing out drops this device and not the others', async () => {
+    const token = (await db.query(
+      'SELECT token FROM push_tokens WHERE account_id=$1 LIMIT 1', [a])).rows[0].token;
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await db.query('SELECT push_token_forget($1)', [token]);
+    await db.query('COMMIT');
+    assert.equal(await one('SELECT count(*)::int AS v FROM push_tokens WHERE account_id=$1', [a]), 19);
+  });
+
+  test('and only the sender may say a token is dead', async () => {
+    const token = (await db.query(
+      'SELECT token FROM push_tokens LIMIT 1')).rows[0].token;
+    await app.query('BEGIN');
+    await app.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    try {
+      await assert.rejects(() => app.query(`SELECT push_token_bury($1,'UNREGISTERED')`, [token]),
+        (e) => e.code === '42501');
+    } finally { await app.query('ROLLBACK'); }
+    await worker.query(`SELECT push_token_bury($1,'UNREGISTERED')`, [token]);
+    assert.ok(await one('SELECT dead_at IS NOT NULL AS v FROM push_tokens WHERE token=$1', [token]));
+  });
+});
+
+describe('a view no longer touches the row it is a view of', () => {
+  let ad;
+  before(async () => {
+    ad = (await db.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, city_id, region_id)
+       VALUES ($1,'ad-views','إعلان',$2,$3) RETURNING id`, [a, city.id, city.region_id])).rows[0].id;
+  });
+
+  test('the column is gone from all four of the widest rows', async () => {
+    for (const t of ['requests', 'properties', 'listings', 'sponsored_ads']) {
+      assert.equal(await one(
+        `SELECT count(*)::int AS v FROM information_schema.columns
+          WHERE table_name = $1 AND column_name = 'views'`, [t]), 0, `${t} still carries views`);
+    }
+  });
+
+  test('counting one leaves the advert untouched', async () => {
+    const before = await one('SELECT updated_at AS v FROM sponsored_ads WHERE id=$1', [ad]);
+    assert.equal(await one(`SELECT content_view('sponsoredAd',$1,'device-aaa') AS v`, [ad]), true);
+    assert.deepEqual(await one('SELECT updated_at AS v FROM sponsored_ads WHERE id=$1', [ad]),
+                     before, 'the view bumped the row it was counting');
+    assert.equal(await one(
+      `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad]), '1');
+  });
+
+  test('and the same person counts once a day, by the primary key', async () => {
+    assert.equal(await one(`SELECT content_view('sponsoredAd',$1,'device-aaa') AS v`, [ad]), false);
+    assert.equal(await one(
+      `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad]), '1');
+    assert.equal(await one(`SELECT content_view('sponsoredAd',$1,'device-bbb') AS v`, [ad]), true);
+    assert.equal(await one(
+      `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad]), '2');
+  });
+
+  test('which is the dedup that used to live on the device', () => {
+    assert.match(read('mobile-app/lib/data/models/sponsored_ad_model.dart'),
+      /Deduplicated per device in `shared_preferences`/);
+  });
+
+  test('the counter is nobody’s to write directly', async () => {
+    for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      assert.equal(await one(
+        `SELECT has_table_privilege('mokawlon_app','content_view_counts',$1) AS v`, [p]), false);
+    }
+  });
+});

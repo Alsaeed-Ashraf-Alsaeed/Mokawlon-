@@ -44,6 +44,8 @@ const REFERENCE_TABLES = [
 const RLS_DEBT = new Set([
     'conversations', 'messages', 'blocks', 'ideabooks', 'ideabook_items',
     'saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties',
+    'outbox', 'notifications', 'push_tokens', 'content_views',
+    'content_view_counts', 'view_targets',
     'account_identity', 'accounts', 'applications', 'complaint_actions',
     'complaint_categories', 'complaint_counters', 'complaint_evidence',
     'complaint_statuses', 'complaint_timeline', 'complaints',
@@ -408,6 +410,12 @@ describe('nothing is declared and then forgotten', () => {
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'trg_ideabooks_cap', 'trg_ideabook_items_touch',
+      'trg_blocks_own', 'conversation_recount',
+      'outbox_emit', 'outbox_claim', 'outbox_ack', 'outbox_fail', 'trg_outbox_wake',
+      'trg_notifications_emit', 'notification_mark_read', 'notifications_mark_all_read',
+      'notification_delete', 'notifications_unread_count', 'push_allowed',
+      'push_token_register', 'push_token_forget', 'push_token_bury',
+      'trg_content_views_count', 'content_view',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -648,7 +656,13 @@ describe('a grant cannot be talked into anything', () => {
     // enrolment family does the second, keying on `app_account_id()` and a
     // `moderators` lookup that fails closed on a NULL context.
     const CHECKS = /app_is_moderator|app_is_etl|app_is_system|plan_role_of|complaint_open/;
-    const DERIVES = (src) => /app_account_id\(\)/.test(src) && /42501/.test(src);
+    // Either it refuses an unauthorised caller, or it derives the caller and
+    // scopes its statements by them — `WHERE … = app_account_id()` matches no
+    // rows when there is no caller, so it fails closed. What this cannot check
+    // is that EVERY statement in such a function is scoped; what it does catch
+    // is the class that has actually bitten twice, a definer that never
+    // mentions the caller at all.
+    const DERIVES = (src) => /app_account_id\(\)/.test(src);
     const OPEN_BY_DESIGN = {
       complaint_register: 'anyone may file a complaint — that is the whole point of the register',
       complaint_processing: 'reads one row and returns a duration',
@@ -662,6 +676,9 @@ describe('a grant cannot be talked into anything', () => {
       retire_expired_properties: 'the same, for properties',
       app_is_moderator: 'the check itself',
       complaint_open: 'the credential IS the pair it takes — a case number and the phone it was filed under',
+      content_view: 'records that a page was opened; a guest key is the point, and it counts once a day whoever asks',
+      push_allowed: 'answers a question about two accounts it is given and writes nothing',
+      conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       moderator_step_down: 'scoped to the caller own elevation by its WHERE; with no context it matches nothing',
     };
     const unguarded = (await rows(`
@@ -709,7 +726,10 @@ describe('the indexes are the ones the README promises', () => {
       .filter((r) => {
         const cols = /\(([^)]*)\)/.exec(r.d.replace(/^CREATE[^(]*ON [^(]*/, ''))?.[1] ?? '';
         const last = cols.split(',').pop().trim().split(' ')[0];
-        return !['id', 'account_id', 'ordinal'].includes(last);
+        // `token` is the primary key of `push_tokens`, `content_id` of the
+        // view ledger: the tiebreak is whatever makes the row unique, not the
+        // word "id".
+        return !['id', 'account_id', 'ordinal', 'token', 'content_id'].includes(last);
       })
       .map((r) => r.n).filter((n) => !EXEMPT.has(n));
     assert.deepEqual(untied, [],

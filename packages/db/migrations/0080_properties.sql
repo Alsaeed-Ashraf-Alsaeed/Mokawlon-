@@ -94,8 +94,6 @@ CREATE TABLE properties (
   reviewed_at   timestamptz,
   reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
   is_active     boolean NOT NULL DEFAULT true,
-  -- [doc] views
-  views         int NOT NULL DEFAULT 0 CHECK (views >= 0),
 
   -- [doc] date / expiresAt. PROPERTY_DURATION_DAYS is 60.
   posted_at     timestamptz NOT NULL DEFAULT now(),
@@ -208,7 +206,7 @@ SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole, ARRAY['contact_phone'
 
 SELECT app_lock_cols('properties', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
-  'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'expires_at',
+  'status', 'review_note', 'reviewed_at', 'reviewed_by', 'expires_at',
   'licence_retired_at', 'licence_retired_expiry', 'deleted_at'],
   ARRAY['id', 'owner_id', 'slug']::text[]);
 -- A photo belongs to the advertisement it was uploaded for.
@@ -247,12 +245,12 @@ BEGIN
     -- themselves. Leaving those in the comparison means the act of approving an
     -- advertisement reads as an edit and resets it to pending, so nothing can
     -- ever be approved at all.
-    IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+    IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                       - 'status' - 'review_note' - 'reviewed_at' - 'reviewed_by'
                       - 'expires_at' - 'licence_retired_at' - 'licence_retired_expiry'
                       - 'deleted_at')
        IS DISTINCT FROM
-       (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+       (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                       - 'status' - 'review_note' - 'reviewed_at' - 'reviewed_by'
                       - 'expires_at' - 'licence_retired_at' - 'licence_retired_expiry'
                       - 'deleted_at') THEN

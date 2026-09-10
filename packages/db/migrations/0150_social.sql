@@ -24,6 +24,25 @@
 -- the item carries the projection, and the foreign key to the live row beside
 -- it is `ON DELETE SET NULL`: the link while there is one, the copy always.
 --
+-- ## What is guarded here, and what waits for `0190_rls`
+--
+-- The shortlists and the books are exactly what row-level security is for —
+-- "every row belongs to one account, and the owner is the only reader" — so
+-- they are left to it rather than guarded twice, which is the two-implementations
+-- problem this repo already distrusts. Until `0190` lands, any signed-in caller
+-- can write a row naming somebody else as its owner. That is a real gap and it
+-- is the one this schema has been open about carrying.
+--
+-- **`blocks` is the exception, and it is guarded here.** It is not a
+-- preference, it is a safety control: `DELETE FROM blocks WHERE blocker_id =
+-- <somebody else>` silently un-blocks whoever they had blocked, and
+-- `conversation_open` then lets that person start a thread again — the block
+-- was the only thing refusing them. Inserting one on somebody's behalf is the
+-- mirror: it cuts them off from a contractor they are working with, invisibly,
+-- because the thread simply stops appearing. `firestore.rules:1638` is closed
+-- to everyone but the owner today, and a port that is *weaker* than the rule it
+-- replaces is the one outcome this whole migration exists to avoid.
+--
 -- Column origins: [doc] a field of the Firestore document · [derived] computed
 -- from one · [new] no source.
 
@@ -46,9 +65,29 @@ CREATE TABLE blocks (
 -- both directions are indexed.
 CREATE INDEX blocks_by_blocked ON blocks (blocked_id, blocker_id);
 
--- Either direction. `hasBlocked(recipient, sender)` asks one way; a chat list
--- hiding a thread asks both, because a conversation with someone you blocked is
--- as unwanted as one with someone who blocked you.
+-- A block is set and lifted by the person it protects, and by nobody else.
+-- Same shape as `trg_messages_insert` in `0140`, and for the same reason: this
+-- one cannot wait for RLS.
+CREATE FUNCTION trg_blocks_own() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_is_etl() THEN RETURN coalesce(NEW, OLD); END IF;
+  IF coalesce(NEW.blocker_id, OLD.blocker_id) IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'a block belongs to the person who set it' USING ERRCODE = '42501';
+  END IF;
+  RETURN coalesce(NEW, OLD);
+END $$;
+CREATE TRIGGER blocks_own BEFORE INSERT OR UPDATE OR DELETE ON blocks
+  FOR EACH ROW EXECUTE FUNCTION trg_blocks_own();
+
+-- Either direction — and this is the *symmetric* question, which is right for
+-- exactly one job: hiding a thread from a list. A conversation with somebody you
+-- blocked is as unwanted as one with somebody who blocked you.
+--
+-- It is the wrong question everywhere else. `hasBlocked(recipient, sender)` asks
+-- one direction, and so does refusing to open a thread: see `conversation_open`
+-- below, and `push_allowed` in `0160`. Collapsing the direction turns a silent
+-- block into an announced one.
 CREATE FUNCTION blocked_between(p_a uuid, p_b uuid) RETURNS boolean
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
   SELECT EXISTS (SELECT 1 FROM blocks
@@ -85,8 +124,13 @@ BEGIN
   SELECT id INTO found FROM conversations WHERE party_low = lo AND party_high = hi;
   IF found IS NOT NULL THEN RETURN found; END IF;
 
-  -- Only on the way in. An existing thread is a shared record.
-  IF blocked_between(me, p_other) THEN
+  -- Only on the way in, and only in one direction. Starting a conversation with
+  -- somebody you have blocked is nonsense and should fail loudly — you know you
+  -- blocked them, so nothing leaks. Being refused because *they* blocked *you*
+  -- is the leak this whole design avoids: it announces the block just as plainly
+  -- as refusing the send would. So that case opens the thread silently, and the
+  -- block takes effect where it always did — the push, and the list filter.
+  IF EXISTS (SELECT 1 FROM blocks WHERE blocker_id = me AND blocked_id = p_other) THEN
     RAISE EXCEPTION 'blocked' USING ERRCODE = '42501';
   END IF;
 
@@ -152,6 +196,11 @@ CREATE INDEX saved_properties_target  ON saved_properties (property_id);
 -- `GET /me/saved/:kind` asks one of the four; the app's cold start asks for all
 -- of them at once, and this is that question. `saved_kind` is the enum the
 -- clients already switch on.
+-- Neither of the two views below is insertable — no INSTEAD OF trigger, and
+-- Postgres cannot infer one across a UNION or an outer join — so the INSERT and
+-- UPDATE the default privileges hand out are privilege that cannot be
+-- exercised. Dead grants read as writable to anyone auditing, including this
+-- schema's own test, so they are taken away.
 CREATE VIEW saved_all WITH (security_invoker = true) AS
   SELECT account_id, 'contractor'::saved_kind AS kind, contractor_id AS target_id, at
     FROM saved_contractors
@@ -305,3 +354,5 @@ CREATE VIEW ideabook_contents WITH (security_invoker = true) AS
 -- Nothing is dropped. The three keys that were composite strings — the two
 -- shortlists and the photo's identity — become the foreign keys they were
 -- standing in for.
+
+REVOKE INSERT, UPDATE, DELETE ON saved_all, ideabook_contents FROM mokawlon_app;

@@ -57,7 +57,7 @@ describe('the request document is fully covered', () => {
     reviewNote:    ['requests', 'review_note'],
     reviewedAt:    ['requests', 'reviewed_at'],
     applicationsCount: ['requests', 'applications_count'],
-    views:         ['requests', 'views'],
+    views:         ['content_view_counts', 'views'],
     budgetMin:     ['requests', 'budget_min'],
     budgetMax:     ['requests', 'budget_max'],
     isUrgent:      ['requests', 'is_urgent'],

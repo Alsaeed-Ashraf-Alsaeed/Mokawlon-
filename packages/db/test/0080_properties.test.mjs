@@ -258,7 +258,9 @@ describe('editing sends it back for review, pausing does not', () => {
     const id = await advert();
     await approve(id);
     await db.query("UPDATE properties SET is_active=false WHERE id=$1", [id]);
-    await db.query("UPDATE properties SET deal_status='reserved', views=views+1 WHERE id=$1", [id]);
+    await db.query("UPDATE properties SET deal_status='reserved' WHERE id=$1", [id]);
+    // A view no longer touches this row at all — it lands in `content_views`.
+    await db.query("SELECT content_view('property', $1, 'test-viewer-0080b')", [id]);
     assert.equal(await one('SELECT status AS v FROM properties WHERE id=$1', [id]), 'approved');
   });
 
@@ -369,7 +371,7 @@ describe('the property document is fully covered', () => {
     expiresAt: ['properties', 'expires_at'], status: ['properties', 'status'],
     dealStatus: ['properties', 'deal_status'], reviewNote: ['properties', 'review_note'],
     reviewedAt: ['properties', 'reviewed_at'], reviewedBy: ['properties', 'reviewed_by'],
-    isActive: ['properties', 'is_active'], views: ['properties', 'views'],
+    isActive: ['properties', 'is_active'], views: ['content_view_counts', 'views'],
   };
   const DROPPED = {
     ownerName:     'a snapshot of accounts.name — JOIN',

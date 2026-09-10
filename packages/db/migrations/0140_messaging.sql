@@ -75,6 +75,14 @@ CREATE TABLE conversations (
   -- document had nowhere else to put it.
   unread_low   int NOT NULL DEFAULT 0 CHECK (unread_low >= 0),
   unread_high  int NOT NULL DEFAULT 0 CHECK (unread_high >= 0),
+  -- What makes those two numbers derivable rather than adjusted. Without a read
+  -- marker, "how many are unread" is not a question the row can answer, so a
+  -- withdrawn message could only be subtracted blindly — zeroing a badge while
+  -- a message the recipient has never seen sat in the thread, and never adding
+  -- it back when a moderator's takedown was overruled. `-infinity` means
+  -- nothing has been read yet, which is what a new conversation means.
+  read_low_at  timestamptz NOT NULL DEFAULT '-infinity',
+  read_high_at timestamptz NOT NULL DEFAULT '-infinity',
 
   legacy_key   text UNIQUE CHECK (legacy_key IS NULL OR length(legacy_key) <= 120),
   created_at   timestamptz NOT NULL DEFAULT now(),
@@ -132,7 +140,7 @@ CREATE INDEX messages_sender ON messages (sender_id, id DESC);
 SELECT app_lock_cols('conversations', ARRAY[
   'id', 'party_low', 'party_high', 'project_summary', 'request_id', 'legacy_key',
   'created_at', 'last_message_text', 'last_message_at', 'last_message_sender',
-  'unread_low', 'unread_high'], '{}');
+  'unread_low', 'unread_high', 'read_low_at', 'read_high_at'], '{}');
 SELECT app_lock_cols('messages', ARRAY[
   'id', 'conversation_id', 'sender_id', 'sent_at', 'legacy_key', 'deleted_at'],
   ARRAY['id', 'conversation_id', 'sender_id']::text[]);
@@ -237,6 +245,33 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
 $$ SELECT CASE WHEN btrim(coalesce(p_text, '')) <> '' THEN p_text
                WHEN p_image IS NOT NULL THEN '📷 صورة' ELSE '' END $$;
 
+-- The counters, from the markers. Named and shared, because three paths can
+-- change the answer — a message arriving, one being withdrawn or restored, and
+-- somebody reading — and three half-recomputes is how they drift apart.
+CREATE FUNCTION conversation_recount(p_conversation uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE c conversations%ROWTYPE; latest messages%ROWTYPE;
+BEGIN
+  SELECT * INTO c FROM conversations WHERE id = p_conversation;
+  IF NOT FOUND THEN RETURN; END IF;
+
+  SELECT * INTO latest FROM messages m
+   WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+   ORDER BY m.id DESC LIMIT 1;
+
+  UPDATE conversations SET
+    last_message_text   = coalesce(message_preview(latest.text, latest.image_url), ''),
+    last_message_at     = latest.sent_at,
+    last_message_sender = latest.sender_id,
+    unread_low  = (SELECT count(*) FROM messages m
+                    WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+                      AND m.sender_id = c.party_high AND m.sent_at > c.read_low_at),
+    unread_high = (SELECT count(*) FROM messages m
+                    WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+                      AND m.sender_id = c.party_low AND m.sent_at > c.read_high_at)
+  WHERE id = c.id;
+END $$;
+
 CREATE FUNCTION trg_messages_fanout() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -264,24 +299,8 @@ CREATE TRIGGER messages_fanout AFTER INSERT ON messages
 -- the preview back the same way it puts the message back.
 CREATE FUNCTION trg_messages_withdrawn() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE latest messages%ROWTYPE;
 BEGIN
-  SELECT * INTO latest FROM messages m
-   WHERE m.conversation_id = NEW.conversation_id AND m.deleted_at IS NULL
-   ORDER BY m.id DESC LIMIT 1;
-
-  UPDATE conversations c SET
-    last_message_text   = coalesce(message_preview(latest.text, latest.image_url), ''),
-    last_message_at     = latest.sent_at,
-    last_message_sender = latest.sender_id,
-    -- The counter belonged to whoever did not send it, so it is theirs to lose.
-    unread_low  = greatest(0, c.unread_low  - CASE
-                    WHEN NEW.deleted_at IS NOT NULL AND NEW.sender_id = c.party_high
-                    THEN 1 ELSE 0 END),
-    unread_high = greatest(0, c.unread_high - CASE
-                    WHEN NEW.deleted_at IS NOT NULL AND NEW.sender_id = c.party_low
-                    THEN 1 ELSE 0 END)
-  WHERE c.id = NEW.conversation_id;
+  PERFORM conversation_recount(NEW.conversation_id);
   RETURN NULL;
 END $$;
 CREATE TRIGGER messages_withdrawn AFTER UPDATE OF deleted_at ON messages
@@ -297,10 +316,11 @@ BEGIN
     RAISE EXCEPTION 'not a party to this conversation' USING ERRCODE = '42501';
   END IF;
   UPDATE conversations
-     SET unread_low  = CASE WHEN party_low  = me THEN 0 ELSE unread_low  END,
-         unread_high = CASE WHEN party_high = me THEN 0 ELSE unread_high END
+     SET read_low_at  = CASE WHEN party_low  = me THEN now() ELSE read_low_at  END,
+         read_high_at = CASE WHEN party_high = me THEN now() ELSE read_high_at END
    WHERE id = p_conversation
      AND ((party_low = me AND unread_low > 0) OR (party_high = me AND unread_high > 0));
+  IF FOUND THEN PERFORM conversation_recount(p_conversation); END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------

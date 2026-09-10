@@ -51,8 +51,20 @@ async function as(who, body) {
 // ---------------------------------------------------------------------------
 
 describe('a block is silent, and it works in both directions', () => {
-  before(() => db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, b]));
-  after(() => db.query('DELETE FROM blocks'));
+  /** A block is set by the person it protects, so the fixture says who. */
+  const block = (who, whom) => as(who, () => db.query(
+    `INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)
+     ON CONFLICT DO NOTHING`, [who, whom]));
+  /** Clearing them all is the ETL's, because nobody else may touch another
+   *  person's block — which is the property under test. */
+  const clearBlocks = async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('DELETE FROM blocks');
+    await db.query('COMMIT');
+  };
+  before(() => block(a, b));
+  after(clearBlocks);
 
   test('asked either way round, because both parties are affected', async () => {
     assert.equal(await one('SELECT blocked_between($1,$2) AS v', [a, b]), true);
@@ -61,9 +73,7 @@ describe('a block is silent, and it works in both directions', () => {
   });
 
   test('nobody blocks themselves', async () => {
-    await assert.rejects(() => db.query(
-      'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$1)', [a]),
-      (e) => e.code === '23514');
+    await assert.rejects(() => block(a, a), (e) => e.code === '23514');
   });
 
   test('unblocking is a first-class action, so the delete stays open', async () => {
@@ -72,18 +82,35 @@ describe('a block is silent, and it works in both directions', () => {
     assert.match(read('firestore.rules'), /Unblocking is a first-class action/);
   });
 
-  test('a blocked pair cannot open a new conversation', async () => {
+  test('the blocker cannot open a thread with the person they blocked', async () => {
     await assert.rejects(() => as(a, () => db.query('SELECT conversation_open($1)', [b])),
       (e) => e.message === 'blocked');
+  });
+
+  test('but the blocked party can, because refusing would tell them', async () => {
+    // The direction is the whole point. Refusing here announces the block just
+    // as plainly as refusing the send would, and the block still takes effect —
+    // the push is suppressed and the thread is out of the blocker's list.
+    const id = await as(b, () => one('SELECT conversation_open($1) AS v', [a]));
+    assert.ok(id);
+    await db.query('DELETE FROM conversations WHERE id=$1', [id]);
+  });
+
+  test('and a block belongs to the person who set it', async () => {
+    await assert.rejects(() => as(c, () => db.query(
+      'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, c])),
+      (e) => e.code === '42501');
+    await assert.rejects(() => as(c, () => db.query(
+      'DELETE FROM blocks WHERE blocker_id=$1', [a])), (e) => e.code === '42501');
   });
 
   test('but an existing thread stays sendable, because a block is silent', async () => {
     // "The message is still written — the thread is a shared record and the
     // sender is not told they have been blocked — but it does not light up the
     // recipient's phone." Refusing the send would tell them.
-    await db.query('DELETE FROM blocks');
+    await clearBlocks();
     const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
-    await db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, b]);
+    await block(a, b);
     await as(b, () => db.query(
       `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'مرحبا')`,
       [conv, b]));
@@ -93,9 +120,10 @@ describe('a block is silent, and it works in both directions', () => {
   });
 
   test('and the thread leaves the list while the block stands', async () => {
+    await block(a, b);
     assert.equal(await one('SELECT count(*)::int AS v FROM chat_threads'), 1);
     assert.equal(await one('SELECT count(*)::int AS v FROM chat_threads_open'), 0);
-    await db.query('DELETE FROM blocks');
+    await clearBlocks();
     assert.equal(await one('SELECT count(*)::int AS v FROM chat_threads_open'), 1);
   });
 });

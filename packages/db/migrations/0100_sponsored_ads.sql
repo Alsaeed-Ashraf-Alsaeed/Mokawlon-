@@ -78,7 +78,6 @@ CREATE TABLE sponsored_ads (
   -- name, and `toJson` leaves out for the same reason.
   status        moderation_status NOT NULL DEFAULT 'pending',
   is_active     boolean NOT NULL DEFAULT true,
-  views         int NOT NULL DEFAULT 0 CHECK (views >= 0),
   review_note   text NOT NULL DEFAULT '' CHECK (length(review_note) <= 300),
   reviewed_at   timestamptz,
   reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
@@ -174,7 +173,7 @@ CREATE TRIGGER sponsored_ads_touch BEFORE UPDATE ON sponsored_ads
 SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole, ARRAY['contact_phone']);
 SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
-  'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'priority',
+  'status', 'review_note', 'reviewed_at', 'reviewed_by', 'priority',
   'expires_at', 'deleted_at'],
   ARRAY['id', 'publisher_id', 'slug']::text[]);
 SELECT app_lock_cols('sponsored_ad_images', ARRAY['ad_id'],
@@ -192,7 +191,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;
   IF TG_OP = 'INSERT' THEN
-    IF NEW.status <> 'pending' OR NEW.views <> 0 OR NEW.review_note <> ''
+    IF NEW.status <> 'pending' OR NEW.review_note <> ''
        OR NEW.reviewed_at IS NOT NULL OR NEW.reviewed_by IS NOT NULL
        OR NEW.priority <> 0 THEN
       RAISE EXCEPTION 'an announcement is published for review, not approved'
@@ -202,11 +201,11 @@ BEGIN
   END IF;
   -- "Turning it back on must not re-open review — it was approved, and pausing
   -- it changed nothing about the content."
-  IF (to_jsonb(NEW) - 'is_active' - 'views' - 'updated_at' - 'search' - 'price'
+  IF (to_jsonb(NEW) - 'is_active' - 'updated_at' - 'search' - 'price'
                     - 'priority' - 'status' - 'review_note' - 'reviewed_at'
                     - 'reviewed_by' - 'expires_at' - 'deleted_at')
      IS DISTINCT FROM
-     (to_jsonb(OLD) - 'is_active' - 'views' - 'updated_at' - 'search' - 'price'
+     (to_jsonb(OLD) - 'is_active' - 'updated_at' - 'search' - 'price'
                     - 'priority' - 'status' - 'review_note' - 'reviewed_at'
                     - 'reviewed_by' - 'expires_at' - 'deleted_at') THEN
     NEW.status := 'pending';

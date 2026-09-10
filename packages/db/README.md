@@ -375,7 +375,6 @@ in this package says which Firestore collections have no table at all. So:
 
 | not yet | arrives in |
 |---|---|
-| `users/*/notifications`, `fcmTokens`, the outbox, `contentViews` | `0160_notifications` |
 | `config/serverConfig`, `config/appVersion`, `legacy_slugs`, the migration tables | `0170_config` |
 | every `GRANT`/`REVOKE` gathered into one reviewable file | `0180_grants` |
 | **row-level security — every policy, on all 61 tables** | `0190_rls` |

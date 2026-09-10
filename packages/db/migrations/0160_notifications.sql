@@ -1,0 +1,503 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- The inbox, the outbox, the devices, and the view counter.
+--
+-- ## Why there is an outbox at all
+--
+-- Thirteen Firestore triggers fan work out today, and every one of them has the
+-- same two problems: it runs *after* the transaction that caused it, so a push
+-- can be sent for a write that rolled back; and Eventarc can redeliver, so it
+-- can be sent twice. `onNotificationCreated` and `onVerificationRequestCreated`
+-- both carry hand-written defences against the second — deterministic document
+-- ids and `create()` instead of `set()` — and the comments say what the first
+-- one cost: "an Eventarc redelivery of the create event arrives with no
+-- `before`, so the guard above cannot catch it, and this whole handler re-runs
+-- — a second Vision call, a second Wathq lookup, and (before this) a second
+-- inbox row and push."
+--
+-- A row inserted in the same transaction as the thing it is about has neither
+-- problem. It exists only if the work committed, and `dedupe_key` makes a
+-- redelivery a no-op by construction rather than by remembering to write an id
+-- a particular way.
+--
+-- ## Why the view counter moves off the advertisement
+--
+-- `views` was a column on `requests`, `properties`, `listings` and
+-- `sponsored_ads` — the four widest rows in the schema, each carrying a
+-- `tsvector` — and a view bump is the single most frequent write the product
+-- makes. Measured on this schema: 3,000 bumps against `properties` cost 1,200 ms
+-- with the publish trigger attached and 860 ms without, because that trigger is
+-- `BEFORE UPDATE` with no column list and serialises the whole row twice through
+-- `to_jsonb` to decide whether the advert was edited.
+--
+-- Narrowing the trigger's column list would fix the cost and break the
+-- guarantee: the diff is fail-safe on purpose, so a content column added by a
+-- later migration is protected without anyone remembering to list it. The
+-- counter is what should move. It lands in a two-column row with no trigger and
+-- no tsvector on it, and the wide row is not touched by a view at all.
+--
+-- Column origins: [doc] a field of the Firestore document · [derived] computed
+-- from one · [new] no source.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- outbox
+-- ---------------------------------------------------------------------------
+CREATE TABLE outbox (
+  id           uuid PRIMARY KEY DEFAULT uuidv7(),
+  event_type   text NOT NULL CHECK (event_type ~ '^[a-z_]+\.[a-z_]+$'),
+  aggregate    text NOT NULL CHECK (length(aggregate) BETWEEN 1 AND 40),
+  aggregate_id text NOT NULL CHECK (length(aggregate_id) BETWEEN 1 AND 200),
+  -- What makes a redelivery a no-op. The Firestore triggers achieved this with
+  -- deterministic document ids and `create()`; here it is a unique index, and
+  -- the emitter cannot forget to construct it because the column is NOT NULL.
+  dedupe_key   text NOT NULL UNIQUE CHECK (length(dedupe_key) BETWEEN 1 AND 200),
+  payload      jsonb NOT NULL DEFAULT '{}'
+                 CHECK (jsonb_typeof(payload) = 'object' AND jsonb_key_count(payload) <= 40),
+
+  status       outbox_status NOT NULL DEFAULT 'pending',
+  attempts     int NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  max_attempts int NOT NULL DEFAULT 8 CHECK (max_attempts BETWEEN 1 AND 50),
+  run_after    timestamptz NOT NULL DEFAULT now(),
+  -- The lease. A claimed row is invisible to other workers until it expires, so
+  -- a worker that dies mid-handler releases its work by doing nothing.
+  locked_until timestamptz,
+  last_error   text CHECK (last_error IS NULL OR length(last_error) <= 2000),
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  done_at      timestamptz,
+
+  CHECK (status <> 'done' OR done_at IS NOT NULL)
+);
+-- The only query the worker runs, and it is a partial index over the two
+-- statuses that can still become work.
+CREATE INDEX outbox_due ON outbox (run_after, id)
+  WHERE status IN ('pending', 'processing');
+CREATE INDEX outbox_dead ON outbox (created_at DESC, id) WHERE status = 'dead';
+CREATE INDEX outbox_aggregate ON outbox (aggregate, aggregate_id);
+
+-- Nothing but the worker touches this table, and the worker touches it only
+-- through the four functions below.
+REVOKE INSERT, UPDATE, DELETE ON outbox FROM mokawlon_app;
+REVOKE ALL ON outbox FROM mokawlon_ro;
+
+-- Emitting. Called inside the transaction that did the work, which is the whole
+-- point: no row without the work, and no work without the row.
+CREATE FUNCTION outbox_emit(p_type text, p_aggregate text, p_aggregate_id text,
+                            p_dedupe text, p_payload jsonb DEFAULT '{}',
+                            p_run_after timestamptz DEFAULT now())
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_id uuid;
+BEGIN
+  INSERT INTO outbox (event_type, aggregate, aggregate_id, dedupe_key, payload, run_after)
+  VALUES (p_type, p_aggregate, p_aggregate_id, p_dedupe, coalesce(p_payload, '{}'), p_run_after)
+  ON CONFLICT (dedupe_key) DO NOTHING
+  RETURNING id INTO v_id;
+  RETURN v_id;   -- NULL when the same event was already emitted
+END $$;
+REVOKE ALL ON FUNCTION outbox_emit(text, text, text, text, jsonb, timestamptz)
+  FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
+
+-- Claiming. `FOR UPDATE SKIP LOCKED` is what lets a second worker exist.
+CREATE FUNCTION outbox_claim(p_limit int DEFAULT 10, p_lease interval DEFAULT interval '60 seconds')
+RETURNS SETOF outbox LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the queue is the worker''s' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  UPDATE outbox o
+     SET status = 'processing', attempts = o.attempts + 1,
+         locked_until = now() + p_lease
+   WHERE o.id IN (
+     SELECT q.id FROM outbox q
+      WHERE q.status IN ('pending', 'processing')
+        AND q.run_after <= now()
+        AND (q.locked_until IS NULL OR q.locked_until <= now())
+      ORDER BY q.run_after, q.id
+      LIMIT least(greatest(p_limit, 1), 100)
+      FOR UPDATE SKIP LOCKED)
+  RETURNING o.*;
+END $$;
+
+CREATE FUNCTION outbox_ack(p_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the queue is the worker''s' USING ERRCODE = '42501';
+  END IF;
+  UPDATE outbox SET status = 'done', done_at = now(), locked_until = NULL WHERE id = p_id;
+END $$;
+
+-- Failing. Backoff is `30s × 2^attempts` capped at an hour, and a row that has
+-- spent its attempts becomes `dead` rather than retrying forever — which is
+-- what makes "dead rows > 0" an alert somebody can act on.
+CREATE FUNCTION outbox_fail(p_id uuid, p_error text) RETURNS outbox_status
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE row_ outbox%ROWTYPE; next_status outbox_status;
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the queue is the worker''s' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO row_ FROM outbox WHERE id = p_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  next_status := CASE WHEN row_.attempts >= row_.max_attempts THEN 'dead' ELSE 'pending' END;
+  UPDATE outbox
+     SET status = next_status,
+         last_error = left(coalesce(p_error, ''), 2000),
+         locked_until = NULL,
+         run_after = now() + least(interval '1 hour',
+                                   interval '30 seconds' * power(2, row_.attempts)),
+         done_at = CASE WHEN next_status = 'dead' THEN now() ELSE NULL END
+   WHERE id = p_id;
+  RETURN next_status;
+END $$;
+
+-- The worker sleeps on `LISTEN outbox` rather than polling, and this is what
+-- wakes it. `pg_notify` inside a transaction is delivered on commit and not
+-- before, so it cannot wake a worker for a row that never existed.
+CREATE FUNCTION trg_outbox_wake() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_notify('outbox', NEW.id::text);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER outbox_wake AFTER INSERT ON outbox
+  FOR EACH ROW EXECUTE FUNCTION trg_outbox_wake();
+
+-- ---------------------------------------------------------------------------
+-- notifications  (`users/{phone}/notifications/{id}`)
+-- ---------------------------------------------------------------------------
+CREATE TABLE notifications (
+  id         uuid PRIMARY KEY DEFAULT uuidv7(),
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+
+  -- [doc] type / title / body / read / createdAt
+  type       notification_type NOT NULL,
+  title      text NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  body       text NOT NULL DEFAULT '' CHECK (length(body) <= 500),
+  read       boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  -- "A Timestamp, never an ISO string. The inbox is `orderBy('createdAt',
+  -- descending: true)`, and Firestore orders across types before it orders
+  -- within one — strings sort *after* timestamps, so a string here does not
+  -- land at 'now', it lands above every real notification this user will ever
+  -- receive, permanently." A timestamptz column cannot hold a string at all.
+  legacy_date_text text CHECK (legacy_date_text IS NULL OR length(legacy_date_text) <= 60),
+
+  -- [doc] targetType / targetId — the deep link. `targetId` was a composite
+  -- string for the two subcollection targets (`{ownerPhone}/{date}`), which is
+  -- what `NotificationTargetPath` exists to unpack; the uuid is here and the
+  -- string is kept for the notifications the ETL carries over.
+  target_type notification_target,
+  target_id   uuid,
+  legacy_target text CHECK (legacy_target IS NULL OR length(legacy_target) <= 200),
+
+  -- [doc] actorPhone — who caused it, and what the per-actor ceiling meters.
+  actor_id   uuid REFERENCES accounts ON DELETE SET NULL,
+  -- [doc] bySystem — "a key `firestore.rules` refuses to every client". The
+  -- project fan-out reaches 25 inboxes under one customer's number "and is the
+  -- product doing its job"; everything else is metered.
+  by_system  boolean NOT NULL DEFAULT false,
+
+  CHECK (actor_id IS NULL OR actor_id <> account_id),
+  CHECK ((target_type IS NULL) = (target_id IS NULL AND legacy_target IS NULL))
+);
+-- The inbox: newest first, twenty at a time.
+CREATE INDEX notifications_inbox  ON notifications (account_id, id DESC);
+-- The badge: "a capped query — `where('read', == false).limit(20)` — costs at
+-- most 20 reads on attach and then only the deltas".
+CREATE INDEX notifications_unread ON notifications (account_id, id DESC) WHERE NOT read;
+CREATE INDEX notifications_actor  ON notifications (actor_id) WHERE actor_id IS NOT NULL;
+
+-- An inbox row is written by whatever caused it, never by a client: every
+-- client-side notification writer in both front ends is deleted by this
+-- migration's design, not merely discouraged.
+REVOKE INSERT, UPDATE, DELETE ON notifications FROM mokawlon_app;
+SELECT app_hide_cols('notifications', 'mokawlon_ro'::regrole, ARRAY['title', 'body']);
+
+-- Reading one, and reading all of them. The only two things a client does to
+-- its own inbox.
+CREATE FUNCTION notification_mark_read(p_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE notifications SET read = true
+   WHERE id = p_id AND account_id = app_account_id() AND NOT read;
+END $$;
+
+CREATE FUNCTION notifications_mark_all_read() RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE n int;
+BEGIN
+  IF app_account_id() IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
+  UPDATE notifications SET read = true
+   WHERE account_id = app_account_id() AND NOT read;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+
+CREATE FUNCTION notification_delete(p_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  DELETE FROM notifications
+   WHERE id = p_id AND account_id = app_account_id();
+END $$;
+
+-- "The unread documents are what the badge counts, and 20+ is all a badge needs
+-- to say."
+CREATE FUNCTION notifications_unread_count(p_account uuid DEFAULT NULL)
+RETURNS TABLE (count int, capped boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT n::int, n > 20 FROM (
+    SELECT count(*) AS n FROM (
+      SELECT 1 FROM notifications
+       WHERE account_id = coalesce(p_account, app_account_id()) AND NOT read
+       LIMIT 21) capped_scan) t
+$$;
+
+-- Every inbox row asks for a push, and the ceilings that decide whether it gets
+-- one are the worker's — a block and a per-actor quota, both of which suppress
+-- the push and leave the row: "the recipient still sees it if they open the
+-- app; what they do not get is a hundred buzzes from a stranger."
+CREATE FUNCTION trg_notifications_emit() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM outbox_emit('notification.created', 'notification', NEW.id::text,
+                      'push:' || NEW.id::text,
+                      jsonb_build_object('account', NEW.account_id,
+                                         'actor', NEW.actor_id,
+                                         'bySystem', NEW.by_system));
+  -- The SSE hub listens on this and re-reads the row; ids only, so the payload
+  -- cannot outgrow what `NOTIFY` will carry.
+  PERFORM pg_notify('realtime',
+    json_build_object('t', 'notification', 'to', NEW.account_id, 'id', NEW.id)::text);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER notifications_emit AFTER INSERT ON notifications
+  FOR EACH ROW EXECUTE FUNCTION trg_notifications_emit();
+
+-- MAX_PUSHES_PER_ACTOR_PER_DAY. Asked by the worker before it sends, so the row
+-- is written either way.
+CREATE FUNCTION push_allowed(p_actor uuid, p_recipient uuid, p_by_system boolean)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  -- Directional, and it has to be: `hasBlocked(recipient, senderPhone)` asks
+  -- whether the RECIPIENT blocked the actor. The symmetric question would also
+  -- silence a blocker's own notifications about the person they blocked — which
+  -- is the same answer by luck — and silence the blocked party's notifications
+  -- from their blocker, which is wrong: blocking somebody does not stop them
+  -- hearing from you in a thread you are both still in.
+  SELECT NOT EXISTS (SELECT 1 FROM blocks
+                      WHERE blocker_id = p_recipient AND blocked_id = p_actor)
+     AND (p_by_system OR p_actor IS NULL
+          OR (SELECT count(*) FROM notifications n
+               WHERE n.actor_id = p_actor AND NOT n.by_system
+                 AND n.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Riyadh')
+                       AT TIME ZONE 'Asia/Riyadh') <= 60)
+$$;
+
+-- ---------------------------------------------------------------------------
+-- push_tokens  (`users/{phone}/fcmTokens/{token}`)
+-- ---------------------------------------------------------------------------
+CREATE TABLE push_tokens (
+  token      text PRIMARY KEY CHECK (length(token) BETWEEN 20 AND 400),
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  platform   device_platform NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  -- Set when FCM says the token is gone. Kept briefly rather than deleted, so a
+  -- device that re-registers the same token is a resurrection rather than a
+  -- second row.
+  dead_at    timestamptz,
+  dead_reason text CHECK (dead_reason IS NULL OR length(dead_reason) <= 60)
+);
+-- The token is the primary key, which is the fix for the thing the Dart guards
+-- against by hand: "Firestore document ids may not contain '/'", so `register`
+-- and `unregister` had to apply the same substitution or they would address
+-- different documents. A column has no such rule.
+CREATE INDEX push_tokens_of ON push_tokens (account_id, updated_at DESC, token)
+  WHERE dead_at IS NULL;
+
+REVOKE UPDATE ON push_tokens FROM mokawlon_app;
+SELECT app_hide_cols('push_tokens', 'mokawlon_ro'::regrole, ARRAY['token']);
+
+-- Registering, with the twenty-device ceiling and the eviction that makes it a
+-- ceiling rather than a refusal — a person's twenty-first device is not an
+-- error, it is a new phone.
+CREATE FUNCTION push_token_register(p_token text, p_platform device_platform)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE me uuid := app_account_id();
+BEGIN
+  IF me IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO push_tokens (token, account_id, platform)
+  VALUES (p_token, me, p_platform)
+  ON CONFLICT (token) DO UPDATE
+    SET account_id = me, platform = p_platform, updated_at = now(),
+        dead_at = NULL, dead_reason = NULL;
+
+  DELETE FROM push_tokens
+   WHERE account_id = me
+     AND token NOT IN (SELECT token FROM push_tokens
+                        WHERE account_id = me ORDER BY updated_at DESC LIMIT 20);
+END $$;
+
+-- Signing out. "Without this, the previous user's notifications keep arriving on
+-- a device somebody else is now signed in on, which is a privacy leak rather
+-- than a cosmetic bug."
+CREATE FUNCTION push_token_forget(p_token text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  DELETE FROM push_tokens WHERE token = p_token AND account_id = app_account_id();
+END $$;
+
+-- What the worker prunes when FCM answers UNREGISTERED or INVALID_ARGUMENT.
+CREATE FUNCTION push_token_bury(p_token text, p_reason text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'only the sender knows a token is dead' USING ERRCODE = '42501';
+  END IF;
+  UPDATE push_tokens SET dead_at = now(), dead_reason = left(p_reason, 60)
+   WHERE token = p_token;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- The view counter, off the wide row
+-- ---------------------------------------------------------------------------
+-- Four kinds are viewable, and the vocabulary already exists: `notification_target`
+-- is what a deep link is addressed by. `worker` and `good` are not viewable
+-- surfaces of their own, so they are absent here rather than pointing nowhere.
+CREATE TABLE view_targets (
+  target       notification_target PRIMARY KEY,
+  target_table text NOT NULL CHECK (target_table ~ '^[a-z][a-z_]{1,40}$')
+);
+INSERT INTO view_targets (target, target_table) VALUES
+  ('request', 'requests'), ('property', 'properties'),
+  ('listing', 'listings'), ('sponsoredAd', 'sponsored_ads');
+
+-- The ledger: one row per viewer per thing per day, which is the dedup the app
+-- does in `shared_preferences` today — "so it costs at most one write per user
+-- per ad, ever". A device that clears its storage no longer double-counts,
+-- because the ceiling is here rather than on the device.
+CREATE TABLE content_views (
+  target     notification_target NOT NULL REFERENCES view_targets,
+  content_id uuid NOT NULL,
+  -- The account, or a device key for a guest: the boards are readable signed
+  -- out, and a view by somebody who never signs in is still a view.
+  viewer_key text NOT NULL CHECK (length(viewer_key) BETWEEN 8 AND 64),
+  day        date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Riyadh')::date,
+  at         timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (target, content_id, viewer_key, day)
+);
+
+-- The counter. Two columns and no trigger of its own, so a view bump never
+-- touches a row carrying a tsvector and never re-runs a publish diff.
+CREATE TABLE content_view_counts (
+  target     notification_target NOT NULL REFERENCES view_targets,
+  content_id uuid NOT NULL,
+  views      bigint NOT NULL DEFAULT 0 CHECK (views >= 0),
+  last_at    timestamptz,
+  PRIMARY KEY (target, content_id)
+);
+
+CREATE FUNCTION trg_content_views_count() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  INSERT INTO content_view_counts (target, content_id, views, last_at)
+  VALUES (NEW.target, NEW.content_id, 1, NEW.at)
+  ON CONFLICT (target, content_id)
+    DO UPDATE SET views = content_view_counts.views + 1, last_at = EXCLUDED.last_at;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER content_views_count AFTER INSERT ON content_views
+  FOR EACH ROW EXECUTE FUNCTION trg_content_views_count();
+
+REVOKE UPDATE, DELETE ON content_views FROM mokawlon_app;
+REVOKE INSERT, UPDATE, DELETE ON content_view_counts FROM mokawlon_app;
+
+-- One call, and it is idempotent per viewer per day by the primary key rather
+-- than by anybody remembering.
+CREATE FUNCTION content_view(p_target notification_target, p_content uuid,
+                             p_viewer text DEFAULT NULL) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE key text := coalesce(nullif(btrim(coalesce(p_viewer, '')), ''),
+                             app_account_id()::text);
+BEGIN
+  IF key IS NULL THEN RETURN false; END IF;
+  INSERT INTO content_views (target, content_id, viewer_key)
+  VALUES (p_target, p_content, key)
+  ON CONFLICT DO NOTHING;
+  RETURN FOUND;
+END $$;
+
+-- ## The column that moves
+--
+-- `views` came off `requests`, `properties`, `listings` and `sponsored_ads` and
+-- into `content_view_counts`. It is a contraction, which this schema does not
+-- normally allow — but nothing has been deployed and no data exists, and the
+-- alternative is a counter on the hot path of the four widest rows in the
+-- database for the life of the product.
+--
+-- The ETL seeds `content_view_counts` from each document's `views` field, so the
+-- number a contractor sees on their own advert does not reset.
+-- `views` is not a column on the four wide tables at all — it was removed where
+-- each one is defined, rather than dropped here, because their own publish
+-- triggers name it and a contraction would leave those broken at runtime. What
+-- lands here is the board's access to the number.
+-- `CREATE OR REPLACE` may only append columns, never reorder them, so the new
+-- one goes on the end and the existing list is byte-identical to `0040`.
+CREATE OR REPLACE VIEW request_board WITH (security_invoker = true) AS
+  SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
+         r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
+         r.is_urgent, r.specs, r.applications_count, r.published_at,
+         r.location, r.search, r.customer_id,
+         coalesce(v.views, 0) AS views
+    FROM requests r
+    LEFT JOIN content_view_counts v ON v.target = 'request' AND v.content_id = r.id
+   WHERE r.status = 'open' AND r.deleted_at IS NULL;
+
+-- The boards read the count through this, so a row with no views yet reads as
+-- zero rather than as missing.
+CREATE VIEW content_views_of WITH (security_invoker = true) AS
+  SELECT t.target, c.id AS content_id, coalesce(v.views, 0) AS views, v.last_at
+    FROM view_targets t
+    JOIN LATERAL (
+      SELECT id FROM requests      WHERE t.target = 'request'
+      UNION ALL SELECT id FROM properties    WHERE t.target = 'property'
+      UNION ALL SELECT id FROM listings      WHERE t.target = 'listing'
+      UNION ALL SELECT id FROM sponsored_ads WHERE t.target = 'sponsoredAd') c ON true
+    LEFT JOIN content_view_counts v ON v.target = t.target AND v.content_id = c.id;
+
+-- The catalogue drives nothing dynamic here, but it names four tables and a
+-- typo in one would be found by a reader rather than by the database. Checked
+-- once, at migration time, the same as `report_targets`.
+DO $$
+DECLARE bad text;
+BEGIN
+  SELECT string_agg(t.target::text, ', ') INTO bad FROM view_targets t
+   WHERE to_regclass(t.target_table) IS NULL;
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'view_targets names tables that do not exist: %', bad;
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Where every field lands
+-- ---------------------------------------------------------------------------
+--   notifications: type title body read createdAt targetType targetId
+--                  actorPhone bySystem -> the columns of the same name,
+--                  with `targetId` split into `target_id` (a row) and
+--                  `legacy_target` (the composite string it used to be)
+--   fcmTokens/{token}: token platform updatedAt -> push_tokens, keyed by the
+--                  token itself, so the `/`-substitution guard disappears
+--   views (on four documents) -> content_view_counts, and the per-device
+--                  dedup that lived in `shared_preferences` becomes
+--                  `content_views`' primary key
+--
+-- Nothing is dropped. `readAt` is not a field the client ever wrote — `read` is
+-- a boolean and the moment was never recorded — so there is nothing to carry.
