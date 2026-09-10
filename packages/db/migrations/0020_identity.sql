@@ -184,9 +184,17 @@ CREATE INDEX accounts_name_trgm ON accounts USING gin (name_folded gin_trgm_ops)
 CREATE INDEX accounts_search    ON accounts USING gin (search);
 CREATE INDEX accounts_city      ON accounts (city_id) WHERE deleted_at IS NULL;
 CREATE INDEX accounts_region    ON accounts (region_id) WHERE deleted_at IS NULL;
-CREATE INDEX accounts_created   ON accounts (created_at DESC) WHERE deleted_at IS NULL;
+-- Ends in `id`, and every ordered index here does. Keyset pagination reads
+-- `WHERE (created_at, id) < ($1, $2)`, and without the tiebreak two accounts
+-- created in the same millisecond make a page boundary that repeats one and
+-- drops the other.
+CREATE INDEX accounts_created   ON accounts (created_at DESC, id) WHERE deleted_at IS NULL;
 CREATE INDEX accounts_suspended ON accounts (suspended_at) WHERE suspended_at IS NOT NULL;
 CREATE INDEX accounts_unresolved_city ON accounts (location_raw) WHERE city_id IS NULL AND location_raw IS NOT NULL;
+-- Postgres indexes the referenced side of a foreign key automatically and the
+-- referencing side never, so `DELETE FROM accounts` would scan this table in
+-- full to check the constraint — and account deletion cascades through a dozen.
+CREATE INDEX accounts_suspended_by ON accounts (suspended_by) WHERE suspended_by IS NOT NULL;
 
 -- A city and its region must agree. The composite key on `cities` exists for
 -- this: it is what stops a row claiming جدة is in الرياض.
@@ -226,7 +234,7 @@ CREATE TABLE account_identity (
   national_id_enc   bytea,
   -- [doc-ish] The name the state returned, which is not always the name the
   -- account chose — that difference is the point of asserting identity.
-  full_name_ar      text,
+  full_name_ar      text CHECK (full_name_ar IS NULL OR length(full_name_ar) <= 200),
   provider          text NOT NULL DEFAULT 'nafath' CHECK (length(provider) <= 40),
   asserted_at       timestamptz NOT NULL DEFAULT now()
 );
@@ -263,9 +271,10 @@ CREATE TABLE sessions (
   CHECK (expires_at > created_at),
   CHECK ((revoked_at IS NULL) = (revoked_reason IS NULL))
 );
-CREATE INDEX sessions_live    ON sessions (account_id, last_used_at DESC) WHERE revoked_at IS NULL;
+CREATE INDEX sessions_live    ON sessions (account_id, last_used_at DESC, id) WHERE revoked_at IS NULL;
 CREATE INDEX sessions_family  ON sessions (family_id);
 CREATE INDEX sessions_expiry  ON sessions (expires_at) WHERE revoked_at IS NULL;
+CREATE INDEX sessions_replaced ON sessions (replaced_by) WHERE replaced_by IS NOT NULL;
 REVOKE ALL ON sessions FROM mokawlon_ro;
 
 -- ---------------------------------------------------------------------------
@@ -313,7 +322,8 @@ CREATE TABLE otp_requests (
   request_ip       inet,
   CHECK ((verified_at IS NULL) OR (verified_at <= expires_at + interval '1 day'))
 );
-CREATE INDEX otp_requests_expiry ON otp_requests (expires_at);
+CREATE INDEX otp_requests_expiry  ON otp_requests (expires_at);
+CREATE INDEX otp_requests_account ON otp_requests (verified_account) WHERE verified_account IS NOT NULL;
 REVOKE ALL ON otp_requests FROM mokawlon_ro;
 
 -- ---------------------------------------------------------------------------
@@ -362,7 +372,8 @@ CREATE TABLE moderators (
   revoked_at      timestamptz,
   CHECK ((totp_secret_enc IS NULL) = (enrolled_at IS NULL))
 );
-CREATE INDEX moderators_live ON moderators (account_id) WHERE revoked_at IS NULL;
+CREATE INDEX moderators_live     ON moderators (account_id) WHERE revoked_at IS NULL;
+CREATE INDEX moderators_added_by ON moderators (added_by) WHERE added_by IS NOT NULL;
 REVOKE ALL ON moderators FROM mokawlon_ro;
 -- The app role may see who a moderator is — the list ships inside every client
 -- already — and may never see the secret that makes being one mean something.
@@ -385,6 +396,8 @@ CREATE TABLE moderator_elevations (
 );
 CREATE INDEX moderator_elevations_live
   ON moderator_elevations (account_id, expires_at DESC) WHERE revoked_at IS NULL;
+-- Signing a session out deletes its elevations; without this that is a scan.
+CREATE INDEX moderator_elevations_session ON moderator_elevations (session_id);
 
 -- Is the caller a moderator, right now, on this session? Used by every policy
 -- and every moderator-only function from here on.
@@ -423,7 +436,7 @@ CREATE TABLE nafath_transactions (
   ip          inet,
   CHECK (expires_at > created_at)
 );
-CREATE INDEX nafath_transactions_account ON nafath_transactions (account_id, created_at DESC);
+CREATE INDEX nafath_transactions_account ON nafath_transactions (account_id, created_at DESC, id);
 CREATE INDEX nafath_transactions_expiry  ON nafath_transactions (expires_at) WHERE consumed_at IS NULL;
 REVOKE ALL ON nafath_transactions FROM mokawlon_ro;
 

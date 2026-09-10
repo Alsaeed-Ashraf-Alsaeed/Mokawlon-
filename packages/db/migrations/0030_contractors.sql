@@ -124,6 +124,10 @@ CREATE TRIGGER contractor_profiles_touch BEFORE UPDATE ON contractor_profiles
 SELECT app_lock_cols('contractor_profiles', ARRAY[
   'account_id', 'rating_count', 'rating_sum', 'rating_avg', 'rating_score',
   'rating_updated_at', 'quote_responses', 'quote_response_minutes', 'created_at']);
+-- Two more ways to reach a person. Analytics has no business with either, and
+-- a column-level REVOKE would not have worked — see `app_hide_cols`.
+SELECT app_hide_cols('contractor_profiles', 'mokawlon_ro'::regrole,
+  ARRAY['contact_phone', 'whatsapp_phone']);
 
 -- ---------------------------------------------------------------------------
 -- contractor_trades — `services`, ≤20 (firestore.rules userListsBounded)
@@ -199,7 +203,7 @@ CREATE TABLE contractor_portfolio (
 CREATE INDEX contractor_portfolio_gallery ON contractor_portfolio (created_at DESC, id)
   WHERE NOT is_hidden;
 CREATE INDEX contractor_portfolio_trades  ON contractor_portfolio USING gin (trade_ids);
-CREATE INDEX contractor_portfolio_city    ON contractor_portfolio (city_id, created_at DESC)
+CREATE INDEX contractor_portfolio_city    ON contractor_portfolio (city_id, created_at DESC, id)
   WHERE NOT is_hidden;
 CREATE INDEX contractor_portfolio_search  ON contractor_portfolio USING gin (search);
 CREATE INDEX contractor_portfolio_legacy  ON contractor_portfolio (legacy_photo_id)
@@ -229,7 +233,8 @@ CREATE TABLE contractor_jobs_done (
   recorded_by      uuid REFERENCES accounts ON DELETE SET NULL,
   UNIQUE (account_id, legacy_job_id)
 );
-CREATE INDEX contractor_jobs_done_account ON contractor_jobs_done (account_id, completed_at DESC);
+CREATE INDEX contractor_jobs_done_account ON contractor_jobs_done (account_id, completed_at DESC, id);
+CREATE INDEX contractor_jobs_done_recorder ON contractor_jobs_done (recorded_by) WHERE recorded_by IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
 -- contractor_criteria_avg — `criteriaAvg`

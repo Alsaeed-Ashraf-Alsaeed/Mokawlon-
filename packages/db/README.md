@@ -3,6 +3,75 @@
 The Postgres schema: a superuser bootstrap, forward-only SQL migrations, and
 the tests that pin them against the Firebase code they are ported from.
 
+## Performance is a design constraint, decided before the query is written
+
+This schema is being built to be fast at a size the product has not reached
+yet. Firestore made that impossible to plan for — you paid per document and
+tuned by *reading less* — and Postgres makes it a matter of getting the index
+right once. The rules below are not advice; they are what a migration is
+reviewed against, and `test/schema-audit.test.mjs` enforces the checkable ones
+on every run.
+
+**1. No index without a query, no query without an index.**
+Every filter, sort and pagination shape the product actually issues has an
+index that serves it end to end. An index nobody queries is write amplification
+on every INSERT; a board query with no index is a sequential scan that gets
+slower every month. Name the query in a comment above the index.
+
+**2. Composite index column order is equality, then range, then sort.**
+`(offer_group, city_id, posted_at DESC)` serves "for sale, in Riyadh, newest
+first" and also "for sale, newest first" — a prefix is a usable index. The
+reverse order serves neither. Get this wrong and Postgres reads the whole index.
+
+**3. Partial indexes for every board.**
+`WHERE status = 'approved'` on the index, not just in the query. A marketplace
+accumulates rejected and expired rows forever and shows neither, so the index
+that serves the board should hold only what the board can return. It stays
+small, stays in cache, and does not grow with the graveyard.
+
+**4. Keyset pagination, never OFFSET.**
+`WHERE (sort_key, id) < ($1, $2) ORDER BY sort_key DESC, id DESC LIMIT n`.
+OFFSET reads and discards every row it skips, so page 50 costs fifty times page
+1. The `id` tiebreak is not optional: without it, two rows sharing a timestamp
+make a page boundary that skips or repeats. **Every sort index therefore ends
+in `id`.**
+
+**5. Counters are maintained, never counted.**
+`COUNT(*)` on a hot path is a scan. `applications_count` is a column a trigger
+moves inside the same transaction as the row it counts, so it cannot drift and
+cannot be slow. This is the one habit worth carrying over from the Firestore
+design intact — `AGENTS.md` calls it "store the answer, don't compute it".
+
+**6. Generated STORED columns instead of expressions in WHERE.**
+`name_folded` and `search` are computed on write. An expression in a predicate
+is computed per row per query and cannot use an ordinary index; a stored column
+is computed once and indexed.
+
+**7. The right index type for the question.**
+B-tree for equality, ranges and sorts. **GIN** for `tsvector` full text, for
+`pg_trgm` substring and fuzzy matching on Arabic names, and for `jsonb`/array
+containment. **GiST** for geography — a map viewport is a bounding-box
+containment query, not four comparisons. A trigram index is what makes
+"contractor called ضحى" a query instead of `String.contains` over the page you
+already fetched.
+
+**8. Index the referencing side of every foreign key.**
+Postgres indexes the referenced side automatically and the child never. Without
+one, `DELETE FROM accounts` scans every child table in full — and account
+deletion cascades through a dozen. The audit fails on a missing one.
+
+**9. Measure before believing.**
+`EXPLAIN (ANALYZE, BUFFERS)` on every board query before it ships, against data
+of a realistic size — a plan chosen over ten rows tells you nothing.
+`log_min_duration_statement = 200` and `pg_stat_statements` are on in every
+environment, so a query that got slow says so rather than waiting to be noticed.
+
+**10. Bound everything.**
+Every list query has a `LIMIT`. Every text column has a length. An unbounded
+query is a cost bug even when the table is small today, because tables grow and
+the query does not get re-reviewed.
+
+
 Nothing in here touches production. Running the ETL against real data is gated
 behind Phase 0 of the migration plan — backups with a *timed* restore, CI,
 credential rotation — because this repo has already had one migration produce

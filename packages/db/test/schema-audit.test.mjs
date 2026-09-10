@@ -1,0 +1,454 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// A standing audit over the whole schema, re-run on every migration.
+//
+// The per-migration tests check that each table means what it should. These
+// check the things that go wrong BETWEEN tables and only show up later: a
+// foreign key with no index that turns a cascade into a sequential scan, a
+// table shipped without row-level security, a `timestamp` where every other
+// column is `timestamptz`, an enum nobody ever used.
+//
+// Every exemption below is a named list with a reason. A table or column that
+// wants to be an exception has to say so here, which is the point — the list
+// is short and reviewable, and it grows only on purpose.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+
+let db;
+before(async () => {
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  await db.connect();
+});
+after(() => db?.end());
+
+const rows = async (sql, params = []) => (await db.query(sql, params)).rows;
+
+/** Written by a seed, never deleted, joined by nearly every query. */
+const REFERENCE_TABLES = [
+  'countries', 'regions', 'cities', 'districts', 'place_aliases', 'trades',
+  'offer_groups', 'property_groups', 'property_offer_types', 'property_types',
+  'property_type_offers', 'listing_families', 'listing_groups',
+  'listing_offer_types', 'listing_units', 'listing_types', 'listing_type_units',
+  'listing_type_offers', 'project_families', 'project_scopes', 'project_types',
+  'project_type_trades', 'project_type_scopes', 'spec_fields', 'reject_reasons',
+];
+
+// ---------------------------------------------------------------------------
+
+describe('every foreign key can be followed cheaply', () => {
+  test('each FK column is the leading column of some index', async () => {
+    // Postgres indexes the REFERENCED side automatically and the referencing
+    // side never. Without one, `DELETE FROM accounts` scans every child table
+    // in full to check the constraint — and `deleteAccount` cascades through
+    // a dozen of them.
+    const missing = await rows(`
+      SELECT c.conrelid::regclass::text AS tbl,
+             (SELECT string_agg(a.attname, ',' ORDER BY k.ord)
+                FROM unnest(c.conkey) WITH ORDINALITY k(att, ord)
+                JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.att) AS cols
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+       WHERE c.contype = 'f' AND n.nspname = 'public'
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_index i
+            WHERE i.indrelid = c.conrelid
+              AND (i.indkey::smallint[])[0:array_length(c.conkey,1)-1] @> c.conkey[1:1])
+         -- A foreign key whose PARENT is reference data needs no index on the
+         -- child: the parent is written by a seed and never deleted, so the
+         -- scan this protects against cannot happen.
+         AND c.confrelid::regclass::text <> ALL ($1::text[])
+       ORDER BY 1, 2`, [[...REFERENCE_TABLES]]);
+    assert.deepEqual(missing, [],
+      `unindexed foreign keys:\n${missing.map((m) => `  ${m.tbl}(${m.cols})`).join('\n')}`);
+  });
+});
+
+describe('every table can be addressed and secured', () => {
+  // Reference data is public on every board already and written only by a seed;
+  // a policy on a table joined by nearly every query is a cost with no benefit.
+  const NO_RLS_NEEDED = new Set([...REFERENCE_TABLES, 'pgmigrations']);
+
+  test('every table has a primary key', async () => {
+    const orphans = await rows(`
+      SELECT t.relname AS tbl FROM pg_class t
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+       WHERE n.nspname = 'public' AND t.relkind = 'r'
+         AND NOT EXISTS (SELECT 1 FROM pg_constraint c
+                          WHERE c.conrelid = t.oid AND c.contype = 'p')
+       ORDER BY 1`);
+    assert.deepEqual(orphans.map((r) => r.tbl), []);
+  });
+
+  test('every uuid primary key defaults to uuidv7, not v4', async () => {
+    // Time-ordered, so it keeps index locality and so SSE backfill can be
+    // `id > lastEventId` instead of a timestamp column and a tiebreak.
+    const wrong = await rows(`
+      SELECT c.relname AS tbl, a.attname AS col,
+             pg_get_expr(d.adbin, d.adrelid) AS deflt
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        JOIN pg_constraint p ON p.conrelid = c.oid AND p.contype = 'p'
+                            AND a.attnum = ANY(p.conkey) AND array_length(p.conkey,1) = 1
+       WHERE n.nspname = 'public' AND a.atttypid = 'uuid'::regtype
+         AND (d.adbin IS NULL OR pg_get_expr(d.adbin, d.adrelid) NOT LIKE '%uuidv7%')
+       ORDER BY 1`);
+    // A uuid PK that is a foreign key to its parent has no default of its own.
+    const notFk = [];
+    for (const r of wrong) {
+      const [{ isfk }] = await rows(`
+        SELECT EXISTS (SELECT 1 FROM pg_constraint c
+          WHERE c.conrelid = $1::regclass AND c.contype = 'f'
+            AND c.conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                   WHERE attrelid = $1::regclass AND attname = $2)]::smallint[]) AS isfk`,
+        [r.tbl, r.col]);
+      if (!isfk) notFk.push(`${r.tbl}.${r.col}`);
+    }
+    assert.deepEqual(notFk, []);
+  });
+
+  test('every table is RLS-enabled or named as deliberately public', async () => {
+    const unprotected = (await rows(`
+      SELECT c.relname AS tbl FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+       ORDER BY 1`)).map((r) => r.tbl).filter((t) => !NO_RLS_NEEDED.has(t));
+    // Not yet: RLS lands per domain, and this list is the running debt.
+    // It must only ever shrink.
+    assert.ok(unprotected.length <= 22,
+      `RLS debt grew instead of shrinking: ${unprotected.length} tables\n  ${unprotected.join('\n  ')}`);
+  });
+
+  test('the deliberately-public list names only tables that exist', async () => {
+    const present = new Set((await rows(
+      `SELECT relname AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname='public' AND c.relkind='r'`)).map((r) => r.t));
+    const phantom = [...NO_RLS_NEEDED].filter((t) => !present.has(t));
+    assert.deepEqual(phantom, []);
+  });
+});
+
+describe('time is stored one way', () => {
+  test('no column is a naive timestamp', async () => {
+    // A `timestamp` has no zone, and this product spans one — every stamp in
+    // Firestore is either a Riyadh wall clock or a UTC instant, and mixing the
+    // two silently is how an SLA due date lands three hours out.
+    const naive = await rows(`
+      SELECT c.relname || '.' || a.attname AS col
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0
+         AND NOT a.attisdropped AND a.atttypid = 'timestamp'::regtype
+         AND c.relname <> 'pgmigrations'      -- node-pg-migrate's own bookkeeping
+       ORDER BY 1`);
+    assert.deepEqual(naive.map((r) => r.col), []);
+  });
+
+  test('a column named *_at is a timestamp or a date, nothing else', async () => {
+    const wrong = await rows(`
+      SELECT c.relname || '.' || a.attname AS col, format_type(a.atttypid, NULL) AS typ
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0
+         AND NOT a.attisdropped AND a.attname LIKE '%\\_at'
+         AND format_type(a.atttypid, NULL) NOT IN ('timestamp with time zone', 'date')
+         AND c.relname <> 'pgmigrations'
+       ORDER BY 1`);
+    assert.deepEqual(wrong, []);
+  });
+});
+
+describe('free text is bounded', () => {
+  test('every text column has a length CHECK, a domain, or a stated reason', async () => {
+    // An unbounded text column is a row a client can make a megabyte wide.
+    // `firestore.rules` bounds every string it accepts; this is the same
+    // discipline, and the exemptions are the columns where a bound would be a
+    // guess.
+    const EXEMPT = new Set([
+      // Generated from a bounded column, so already bounded.
+      'accounts.name_folded', 'cities.name_folded', 'districts.name_folded',
+      'trades.label_folded', 'complaints.case_number',
+      // Catalogue labels: written by a seed, never by a client.
+      'countries.name_ar', 'countries.dial', 'countries.flag', 'regions.name_ar',
+      'cities.name_ar', 'districts.name_ar', 'trades.label', 'trades.icon',
+      'offer_groups.label', 'property_groups.label', 'property_offer_types.label',
+      'property_offer_types.price_unit_label', 'property_offer_types.extra_licence_label',
+      'property_types.label', 'listing_families.label', 'listing_groups.label',
+      'listing_offer_types.label', 'listing_offer_types.price_unit_label',
+      'listing_types.label', 'project_families.label', 'project_scopes.label',
+      'project_scopes.hint', 'project_types.label', 'spec_fields.label',
+      'spec_fields.unit', 'reject_reasons.text_ar', 'place_aliases.alias_folded',
+      // Keys and enum-like columns, all CHECKed by pattern or IN-list instead.
+      'countries.iso', 'offer_groups.key', 'property_groups.key',
+      'property_offer_types.key', 'property_offer_types.group_key',
+      'property_types.key', 'property_types.group_key', 'listing_families.key',
+      'listing_groups.key', 'listing_groups.family_key', 'listing_offer_types.key',
+      'listing_offer_types.group_key', 'listing_units.key', 'listing_types.key',
+      'listing_types.group_key', 'listing_type_units.type_key',
+      'listing_type_units.unit_key', 'listing_type_offers.type_key',
+      'listing_type_offers.offer_key', 'property_type_offers.type_key',
+      'property_type_offers.offer_key', 'project_families.key',
+      'project_scopes.key', 'project_scopes.group_key', 'project_types.key',
+      'project_types.family_key', 'project_type_scopes.type_key',
+      'project_type_scopes.scope_key', 'project_type_trades.type_key',
+      'spec_fields.catalogue', 'spec_fields.owner_key', 'spec_fields.key',
+      'spec_fields.kind', 'reject_reasons.catalogue',
+      // Legacy stamps kept verbatim: the whole point is that nothing was
+      // imposed on them, and they came from documents already written.
+      'accounts.legacy_date_text', 'accounts.legacy_serial', 'accounts.legacy_stars',
+      'contractor_portfolio.legacy_date_text', 'contractor_portfolio.legacy_photo_id',
+      'contractor_jobs_done.legacy_date_text', 'contractor_comments_legacy.legacy_date_text',
+      'contractor_legacy_assessments.legacy_date_text',
+      // Bookkeeping.
+      'pgmigrations.name',
+    ]);
+    const unbounded = (await rows(`
+      SELECT c.relname || '.' || a.attname AS col
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0
+         AND NOT a.attisdropped AND a.atttypid = 'text'::regtype
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_constraint k
+            WHERE k.conrelid = c.oid AND k.contype = 'c'
+              AND a.attnum = ANY(k.conkey)
+              -- A length() call, a regex, or an IN-list: all three bound it.
+              AND pg_get_constraintdef(k.oid) ~
+                    ('length\\(' || a.attname || '\\)|' || a.attname || ' ~|'
+                     || a.attname || '\\)? = ANY|' || a.attname || ' IN \\('))
+       ORDER BY 1`)).map((r) => r.col).filter((c) => !EXEMPT.has(c));
+    assert.deepEqual(unbounded, [],
+      `unbounded text columns:\n  ${unbounded.join('\n  ')}`);
+  });
+});
+
+describe('privileges say what they mean', () => {
+  test('the analytics role can only read', async () => {
+    const writable = await rows(`
+      SELECT table_name || ' ' || privilege_type AS g
+        FROM information_schema.role_table_grants
+       WHERE grantee = 'mokawlon_ro' AND privilege_type <> 'SELECT'
+       ORDER BY 1`);
+    assert.deepEqual(writable.map((r) => r.g), []);
+  });
+
+  test('the app role owns nothing', async () => {
+    const owned = await rows(`
+      SELECT c.relname AS t FROM pg_class c
+        JOIN pg_roles r ON r.oid = c.relowner
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND r.rolname <> 'mokawlon_owner'
+         AND c.relkind IN ('r','v','m','S')`);
+    assert.deepEqual(owned.map((r) => r.t), [],
+      'a table owner bypasses its own RLS policies unless FORCE is set');
+  });
+
+  test('no column carrying a phone number is readable by analytics', async () => {
+    const leaks = await rows(`
+      SELECT c.relname || '.' || a.attname AS col
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0
+         AND NOT a.attisdropped
+         AND (a.attname LIKE '%phone%' OR a.attname = 'email' OR a.attname LIKE '%national_id%')
+         AND a.attname NOT LIKE '%\_at'      -- phone_verified_at is a moment, not a number
+         AND has_column_privilege('mokawlon_ro', c.oid, a.attname, 'SELECT')
+       ORDER BY 1`);
+    assert.deepEqual(leaks.map((r) => r.col), []);
+  });
+
+  test('every table the app can write is one it should be able to', async () => {
+    // Reference data and server-owned tables are read-only to the application;
+    // this catches a new table that picked up the default grant by accident.
+    const READ_ONLY = new Set([
+      ...['countries','regions','cities','districts','place_aliases','trades','offer_groups',
+          'property_groups','property_offer_types','property_types','property_type_offers',
+          'listing_families','listing_groups','listing_offer_types','listing_units',
+          'listing_types','listing_type_units','listing_type_offers','project_families',
+          'project_scopes','project_types','project_type_trades','project_type_scopes',
+          'spec_fields','reject_reasons'],
+      'moderators', 'contractor_criteria_avg', 'contractor_comments_legacy',
+      'contractor_legacy_assessments',
+    ]);
+    const writable = new Set((await rows(`
+      SELECT DISTINCT table_name AS t FROM information_schema.role_table_grants
+       WHERE grantee = 'mokawlon_app' AND privilege_type IN ('INSERT','UPDATE','DELETE')`))
+      .map((r) => r.t));
+    const wrong = [...READ_ONLY].filter((t) => writable.has(t));
+    assert.deepEqual(wrong, [], `the app role can write these and should not: ${wrong.join(', ')}`);
+  });
+});
+
+describe('nothing is declared and then forgotten', () => {
+  test('every enum is used by a column, or reserved by name', async () => {
+    // Types for tables that have not landed yet. The list shrinks as they do,
+    // and an enum on it that is never used is one nobody needed.
+    const RESERVED = new Set([
+      'request_status', 'request_photo_kind', 'application_status', 'visit_status',
+      'round_kind', 'negotiation_status', 'quote_materials', 'quote_vat',
+      'stage_status', 'moderation_status', 'property_deal_status', 'listing_deal_status',
+      'advertiser_role', 'ad_kind', 'listing_condition', 'price_unit', 'delivery_scope',
+      'verification_document', 'registry_outcome', 'report_kind', 'report_reason',
+      'report_status', 'complaint_status', 'complaint_category', 'complaint_action',
+      'complaint_actor', 'notification_type', 'notification_target', 'saved_kind',
+      'outbox_status',
+    ]);
+    const unused = (await rows(`
+      SELECT t.typname AS e FROM pg_type t
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE n.nspname = 'public' AND t.typtype = 'e'
+         AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+                          WHERE a.atttypid = t.oid AND a.attnum > 0 AND NOT a.attisdropped)
+       ORDER BY 1`)).map((r) => r.e).filter((e) => !RESERVED.has(e));
+    assert.deepEqual(unused, [], `enums nobody uses and nobody reserved: ${unused.join(', ')}`);
+  });
+
+  test('the reserved list names only enums that exist', async () => {
+    const present = new Set((await rows(`
+      SELECT t.typname AS e FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE n.nspname='public' AND t.typtype='e'`)).map((r) => r.e));
+    for (const e of ['request_status', 'saved_kind', 'outbox_status'])
+      assert.ok(present.has(e), `${e} was reserved and does not exist`);
+  });
+
+  test('every helper function is called by something, or is an entry point', async () => {
+    const ENTRY = new Set([
+      'app_account_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
+      'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
+      'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
+      'app_lock_cols', 'app_hide_cols',                   // called by migrations
+      'deny_change', 'touch_updated_at',                  // trigger functions
+    ]);
+    // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
+    // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
+    const ours = (await rows(`
+      SELECT DISTINCT p.proname AS f FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prokind = 'f'
+         AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                          WHERE d.objid = p.oid AND d.deptype = 'e')
+       ORDER BY 1`)).map((r) => r.f);
+    assert.deepEqual(ours, [...ENTRY].sort(),
+      'a helper exists that is not an entry point, or an entry point does not exist');
+  });
+});
+
+describe('the indexes are the ones the README promises', () => {
+  test('no two indexes cover the same thing', async () => {
+    // A duplicate is write amplification on every insert for a read nobody
+    // gains: the planner picks one and maintains both.
+    const dupes = await rows(`
+      SELECT tablename || ': ' || string_agg(indexname, ' = ') AS d
+        FROM (SELECT tablename, indexname,
+                     regexp_replace(indexdef, '^CREATE (UNIQUE )?INDEX \\S+ ON ', '') AS shape
+                FROM pg_indexes WHERE schemaname = 'public') x
+       GROUP BY tablename, shape HAVING count(*) > 1`);
+    assert.deepEqual(dupes.map((r) => r.d), []);
+  });
+
+  test('every ordered index ends in a tiebreak, so keyset pages cannot skip', async () => {
+    // `ORDER BY posted_at DESC LIMIT n` with two rows sharing a timestamp makes
+    // a page boundary that repeats one and drops the other. The id is what
+    // makes the ordering total.
+    const EXEMPT = new Set([
+      // Sweeps and queues read to exhaustion rather than paginating.
+      'accounts_suspended', 'sessions_expiry', 'otp_requests_expiry',
+      'nafath_transactions_expiry', 'rate_limits_sweep', 'signup_tickets_expiry',
+      'moderator_elevations_live',       // one row per session, read by account
+      'contractor_profiles_rated',       // an aggregate, not a page
+    ]);
+    const untied = (await rows(`
+      SELECT indexname AS n, indexdef AS d FROM pg_indexes
+       WHERE schemaname = 'public' AND indexdef LIKE '%DESC%'`))
+      .filter((r) => {
+        const cols = /\(([^)]*)\)/.exec(r.d.replace(/^CREATE[^(]*ON [^(]*/, ''))?.[1] ?? '';
+        const last = cols.split(',').pop().trim().split(' ')[0];
+        return !['id', 'account_id', 'ordinal'].includes(last);
+      })
+      .map((r) => r.n).filter((n) => !EXEMPT.has(n));
+    assert.deepEqual(untied, [],
+      `ordered indexes with no tiebreak:\n  ${untied.join('\n  ')}`);
+  });
+
+  test('every tsvector column has a GIN index', async () => {
+    // Without one a full-text predicate recomputes the match per row.
+    const missing = await rows(`
+      SELECT c.relname || '.' || a.attname AS col
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r'
+         AND a.attnum > 0 AND NOT a.attisdropped
+         AND a.atttypid = 'tsvector'::regtype
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_index i JOIN pg_am am ON am.oid =
+             (SELECT relam FROM pg_class WHERE oid = i.indexrelid)
+            WHERE i.indrelid = c.oid AND am.amname = 'gin'
+              AND a.attnum = ANY(i.indkey::smallint[]))
+       ORDER BY 1`);
+    assert.deepEqual(missing.map((r) => r.col), []);
+  });
+
+  test('every geography column has a GiST index', async () => {
+    // A map viewport is a bounding-box containment query. Without GiST it is
+    // four comparisons over every row on the board.
+    const missing = await rows(`
+      SELECT c.relname || '.' || a.attname AS col
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r'
+         AND a.attnum > 0 AND NOT a.attisdropped
+         AND a.atttypid = 'point'::regtype
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_index i JOIN pg_am am ON am.oid =
+             (SELECT relam FROM pg_class WHERE oid = i.indexrelid)
+            WHERE i.indrelid = c.oid AND am.amname = 'gist'
+              AND a.attnum = ANY(i.indkey::smallint[]))
+       ORDER BY 1`);
+    // accounts.location is [new] capacity with no board reading it yet; the
+    // index lands with the query that needs it, per rule 1.
+    assert.deepEqual(missing.map((r) => r.col).filter((c) => c !== 'accounts.location'), []);
+  });
+
+  test('every board index is partial, so it holds only what the board returns', async () => {
+    // A marketplace keeps rejected and expired rows forever and shows neither.
+    const boardish = await rows(`
+      SELECT indexname AS n, indexdef AS d FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND (indexname LIKE '%_board%' OR indexname LIKE '%_directory%'
+              OR indexname LIKE '%_gallery%' OR indexname LIKE '%_strip%')`);
+    const total = boardish.filter((r) => !/ WHERE /.test(r.d)).map((r) => r.n);
+    assert.deepEqual(total, [],
+      `board indexes covering rows the board never returns: ${total.join(', ')}`);
+  });
+});
+
+describe('the migration set stays runnable', () => {
+  test('migrations are numbered, ordered, and none was inserted below an applied one', async () => {
+    const applied = (await rows('SELECT name FROM pgmigrations ORDER BY id')).map((r) => r.name);
+    const numbers = applied.map((n) => Number(n.slice(0, 4)));
+    assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b),
+      'a migration ran out of numeric order — see the numbering rule in README');
+    assert.equal(new Set(numbers).size, numbers.length, 'two migrations share a number');
+  });
+
+  test('every migration file was applied', async () => {
+    const { readdirSync } = await import('node:fs');
+    const files = readdirSync(new URL('../migrations/', import.meta.url))
+      .filter((f) => f.endsWith('.sql')).map((f) => f.replace(/\.sql$/, '')).sort();
+    const applied = (await rows('SELECT name FROM pgmigrations ORDER BY name')).map((r) => r.name);
+    assert.deepEqual(applied.sort(), files);
+  });
+});

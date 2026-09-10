@@ -87,7 +87,9 @@ CREATE TABLE cities (
   CHECK ((lat IS NULL) = (lng IS NULL))
 );
 CREATE INDEX cities_folded ON cities (name_folded);
-CREATE INDEX cities_region ON cities (region_id, ordinal);
+-- No index on (region_id, ordinal): the UNIQUE constraint above already builds
+-- one, and a second is write amplification on every insert for a read nobody
+-- gains — the planner picks one and maintains both.
 
 CREATE TABLE districts (
   id           int      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -320,7 +322,7 @@ CREATE TABLE spec_fields (
   CHECK (cardinality(options) IS NULL OR cardinality(options) > 0),
   CHECK (min_value IS NULL OR max_value IS NULL OR min_value <= max_value)
 );
-CREATE INDEX spec_fields_owner ON spec_fields (catalogue, owner_key, ordinal);
+-- Likewise: UNIQUE (catalogue, owner_key, ordinal) is the index this needed.
 
 -- The moderator's canned refusals, so a rejection reads the same whoever
 -- writes it and a publisher is told something they can act on.
