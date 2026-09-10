@@ -397,8 +397,10 @@ first ETL run.
 - **The `0090` price test compares SQL against a reimplementation of the SQL.**
   `parse_loose_price` was ported from `json_parsing.dart` and its test asserts the
   port matches a second port written in the test file. Both could be wrong the
-  same way — and one already was, before `mokawlon-40` found `'5.000.000'`
-  parsing as 5 against a tautological assertion. The drift tests elsewhere in this
+  same way — and one already was: `'5.000.000'` parsed as 5, stored, indexed and
+  sorted as 5, against an assertion that could not have failed. It came out of
+  the parallel review round that 032fd57 closes, whose message does not record
+  which of the five sessions found what. The drift tests elsewhere in this
   package read the live Dart at runtime; this one should too.
 - **`retire_expired_listings` and `retire_expired_properties` want
   `app_is_system()` and `least(p_limit, 1000)`.** They are cron functions with no
@@ -420,76 +422,72 @@ first ETL run.
   | targeted read of a contractor | short-circuits — four of six arms `never executed` |
   | targeted read of a customer, no relationship | 0.094 ms, every arm runs, 0 rows |
   | chat counterparty, caller holding 500 threads | 0.044 ms, Index Only Scan on `(party_low, party_high)` |
-  | directory board, 20 rows | 0.229 ms |
   | a `WHERE`-less `SELECT * FROM accounts` | 552 ms, **12,504 rows not 50,004** |
 
-  So the six-arm predicate is not the cost the earlier version of this entry
-  feared. The last row is the file's whole thesis as a number: a forgotten
-  `WHERE` now returns the public directory instead of the customer database,
-  and is slow enough to be its own alarm.
+  The last row is the file's whole thesis as a number: a forgotten `WHERE` now
+  returns the public directory instead of the customer database, and is slow
+  enough to be its own alarm.
 
-  The board's `LIMIT` pushes into the nested loop, so the policy re-checks
-  `contractor_profiles` once per **returned** row rather than once per
-  contractor — redundant, since the join has already proved it, but ~0.08 ms at
-  a page of 20 (raised by `mokawlon-40`). What that bound actually depends on is
-  worth stating precisely, because both of us first stated it too broadly. It is
-  not "any board that filters some other way". Every `C1` facet holds:
+  **The contractor board is one query with two plans**, and the planner chooses
+  between them from its estimate of how selective the facet is. Twelve facet
+  sizes, medians of seven samples, rank independent of facet:
 
-  | | | |
-  |---|---|---|
-  | no facet, `sort=rating` | 0.088 ms | 20 probes, index-ordered |
-  | no facet, `sort=newest` | 0.071 ms | 1 probe |
-  | `?trade` (busiest, 183 rows) | 0.322 ms | 20 probes, index-ordered |
-  | `?city` (busiest, 117 rows) | 0.832 ms | 20 probes, index-ordered |
-  | `?trade&city` | 0.144 ms | 3 probes, sorts a tiny set |
-  | `?minRating=4.5` | 0.085 ms | 20 probes, index-ordered |
+  | facet | | plan | rows into `ORDER BY` | probes | median | range |
+  |---|---|---|---|---|---|---|
+  | 6,531 | 52% | walk rank index | 41 | 20 | 0.126 ms | 0.12–0.41 |
+  | 3,328 | 27% | walk rank index | 56 | 20 | 0.132 ms | 0.12–0.22 |
+  | 1,275 | 10% | walk rank index | 145 | 20 | 0.189 ms | 0.18–0.30 |
+  | 621 | 5.0% | walk rank index | 457 | 20 | 0.409 ms | 0.39–0.55 |
+  | 213 | 1.7% | walk rank index | 910 | 20 | 0.682 ms | 0.66–0.83 |
+  | 138 | 1.1% | walk rank index | 2,113 | 20 | 1.434 ms | 1.42–1.63 |
+  | 117 | 0.94% | walk rank index | 1,584 | 20 | 1.103 ms | 1.08–1.18 |
+  | 83 | 0.66% | walk rank index | 3,090 | 20 | 2.068 ms | 2.05–2.19 |
+  | **77** | **0.62%** | walk rank index | **3,282** | 20 | **2.190 ms** | 2.17–2.21 |
+  | 53 | 0.42% | facet-first → sort | 53 | 53 | 0.180 ms | 0.17–0.32 |
+  | 48 | 0.38% | facet-first → sort | 48 | 48 | 0.168 ms | 0.16–0.24 |
+  | 17 | 0.14% | facet-first → sort | 17 | 17 | 0.109 ms | 0.10–0.14 |
 
-  There is one query and **two plans**, and the planner chooses between them
-  from its estimate of how selective the facet is. Swept across facet sizes at
-  12,501 rated contractors, with rank independent of facet:
+  Three things, none of which is "rare facets are expensive" or "rare facets are
+  cheap". Both of those were written here in earlier versions and both are
+  wrong-by-omission: they are true on opposite sides of a switch point.
 
-  | facet | | plan | rows into the `ORDER BY` | probes | |
-  |---|---|---|---|---|---|
-  | 6,786 | 54% | walk rank index | 26 | 20 | 0.136 ms |
-  | 3,275 | 26% | walk rank index | 99 | 20 | 0.188 ms |
-  | 1,230 | 9.8% | walk rank index | 216 | 20 | 0.228 ms |
-  | 613 | 4.9% | walk rank index | 585 | 20 | 0.455 ms |
-  | 248 | 2.0% | walk rank index | 1,008 | 20 | 0.711 ms |
-  | 147 | 1.2% | walk rank index | 1,291 | 20 | 0.900 ms |
-  | **103** | **0.82%** | **walk rank index** | **3,079** | **20** | **2.062 ms** |
-  | 46 | 0.37% | facet-first → sort | 46 | 46 | 0.173 ms |
-  | 34 | 0.27% | facet-first → sort | 34 | 34 | 0.146 ms |
-  | 19 | 0.15% | facet-first → sort | 19 | 19 | 0.109 ms |
+  **Cost is not monotonic.** It climbs as the facet gets rarer, peaks just
+  before the planner changes its mind, and falls twelvefold on the other side.
+  The expensive region is the band around the crossover — here between 0.42%
+  and 0.62% — not either tail.
 
-  **Cost is not monotonic in anything.** It climbs as the facet gets rarer,
-  peaks just before the planner changes its mind, and falls twelvefold on the
-  other side. The expensive region is the band around the crossover — not the
-  common facets, not the rare ones. "Rare facets are expensive" and "rare facets
-  are cheap" are both true, on opposite sides of a switch point, which is why
-  four earlier versions of this entry each generalised one side of it.
+  **Rows walked is not a function of facet size.** `page ÷ facet fraction` is
+  only its expectation: the 138-member facet walked 2,113 rows and the
+  117-member one walked 1,584, because what matters is where *that* facet's
+  members happen to fall in the ranking, not how many there are. `mokawlon-40`
+  saw the same thing as a 2× spread across twelve facets of near-identical size.
+  Within a single facet the measurement is stable to about ±10%, so this is a
+  property of the data, not of the clock.
 
-  Two consequences that are easy to miss.
+  **The switch point moves with the planner's estimate**, so a stale `ANALYZE`
+  on `contractor_trades` relocates it. A board slow for that reason is a
+  statistics problem, and no amount of reading the query will show it
+  (`mokawlon-40`).
 
-  The switch point moves with the planner's **estimate**, so a stale `ANALYZE`
-  on `contractor_trades` relocates it. A board that is slow for this reason is a
-  statistics problem, not a query or policy one, and no amount of reading the
-  SQL will show it (`mokawlon-40`).
-
-  And the node supplying the `ORDER BY` **changes identity** between the plans:
-  it is the `Index Only Scan` on `contractor_profiles_rank` in one and the
-  `Sort`'s input in the other. Someone looking for an index scan in the second
-  plan will not find one and may conclude the number does not apply.
-
-  So the shortest correct rule is still two numbers, now stated for both plans:
-  **actual rows into whatever supplies the `ORDER BY`, and `loops` on the
-  policy's own `SubPlan`.** The first is the work; the second is the policy's
-  share of it — pinned at a page in the first plan, equal to the surviving set
-  in the second. Reading either alone gives a plausible wrong answer: an earlier
-  version of this entry said "read the probe count", which is constant at 20
-  across a 15× spread in cost.
+  The shortest correct rule is two numbers: **actual rows into whatever supplies
+  the `ORDER BY`, and `Actual Loops` on the policy's own `SubPlan`.** The first
+  is the work, the second the policy's share of it — pinned at a page in the
+  first plan, equal to the surviving set in the second. Reading either alone
+  gives a plausible wrong answer; an earlier version of this entry said "read
+  the probe count", which is constant at 20 across a 17× spread in cost. Note
+  that the node supplying the order changes identity between plans: the
+  `Index Only Scan` on `contractor_profiles_rank` in one, the `Sort`'s input in
+  the other.
 
   Dropping `WHERE is_available` forces the second plan with nothing filtering
   it, which is the genuine worst case: 12,502 rows in, 12,502 probes, 27 ms.
+
+  Read plans with `EXPLAIN (ANALYZE, FORMAT JSON)` and address nodes by their
+  position in the tree. Both of us produced believable wrong numbers from
+  regexes over the text form — an estimate read as an actual, a probe count
+  taken from the query's own scan instead of the policy's subplan, an empty
+  match reported as a value. None of them threw. A plan is a tree, and matching
+  the first line that looks right is how it stops being one.
 
   Still unmeasured: the `engagement_parties`, `applications`/`requests` and
   `reviews` arms, which had only test-sized tables here and correctly chose
