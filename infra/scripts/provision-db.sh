@@ -97,6 +97,14 @@ cat <<'NEXT'
      systemctl reload postgresql@18-main
      sudo -u postgres psql -tAc "show archive_mode"   # must say: on
      sudo -u postgres pgbackrest --stanza=main --type=full backup
+  0. Before anything else, prove this box can shout for help:
+       printf 'TELEGRAM_BOT_TOKEN=...\nTELEGRAM_CHAT_ID=...\n' > /etc/mokawlon/alert.env
+       chmod 600 /etc/mokawlon/alert.env
+       /usr/local/bin/alert "provisioning: alert path test"
+     It must arrive on your phone AND print no delivery failure. An alerting
+     path nobody has fired is a hypothesis, and every other check on this box
+     ends in it.
+
   4. /usr/local/bin/restore-drill.sh    # and read the number it writes
 
 NEXT

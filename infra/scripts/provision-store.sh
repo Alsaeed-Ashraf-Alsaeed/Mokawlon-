@@ -106,6 +106,14 @@ cat <<NEXT
      mc anonymous set download local/public --insecure     # public/ ONLY
   3. Copy /etc/minio/certs/public.crt to the db box so pgBackRest can pin it,
      or leave repo1-s3-verify-tls=n as shipped.
+  0. Before anything else, prove this box can shout for help:
+       printf 'TELEGRAM_BOT_TOKEN=...\nTELEGRAM_CHAT_ID=...\n' > /etc/mokawlon/alert.env
+       chmod 600 /etc/mokawlon/alert.env
+       /usr/local/bin/alert "provisioning: alert path test"
+     It must arrive on your phone AND print no delivery failure. An alerting
+     path nobody has fired is a hypothesis, and every other check on this box
+     ends in it.
+
   4. DNS: point $DOMAIN at THIS box's public IP, then
      systemctl enable --now caddy      # Let's Encrypt issues on first request
      Do the DNS record BEFORE starting Caddy or the ACME challenge fails and

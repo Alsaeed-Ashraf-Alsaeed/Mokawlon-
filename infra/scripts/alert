@@ -7,11 +7,21 @@
 # down the thing that called it: no `set -e`, a short timeout, and exit 0 come
 # what may. An alerter that can fail a cron job turns a warning into an outage.
 [ -f /etc/mokawlon/alert.env ] && . /etc/mokawlon/alert.env
-[ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && \
-  curl -s -m 10 -o /dev/null \
+
+# `-o /dev/null` alone discards the API's answer, which makes a 401 from a
+# wrong token look exactly like a delivered message: the alert vanishes, the
+# script exits 0, and the first anyone knows is the night it mattered. So the
+# status code is captured and written to syslog next to the message. Still no
+# `set -e` and still exit 0 — this must never be able to fail its caller — but
+# a box where alerting is broken now says so on the box.
+status=not-configured
+if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+  status=$(curl -s -m 10 -o /dev/null -w '%{http_code}' \
     --data-urlencode "text=[$(hostname)] $*" \
     --data "chat_id=${TELEGRAM_CHAT_ID}" \
-    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"
-logger -t mokawlon-alert -- "$*" 2>/dev/null
+    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" 2>/dev/null) || status=curl-failed
+  [ "$status" = "200" ] || echo "[alert] TELEGRAM DELIVERY FAILED (${status})" >&2
+fi
+logger -t mokawlon-alert -- "telegram=${status} :: $*" 2>/dev/null
 echo "[alert] $*" >&2
 exit 0

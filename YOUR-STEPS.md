@@ -173,8 +173,17 @@ and open `https://api.telegram.org/bot<TOKEN>/getUpdates` to find your chat id.
 mkdir -p /etc/mokawlon
 printf 'TELEGRAM_BOT_TOKEN=…\nTELEGRAM_CHAT_ID=…\n' > /etc/mokawlon/alert.env
 chmod 600 /etc/mokawlon/alert.env
-/usr/local/bin/alert "hello from $(hostname)"     # should arrive on your phone
+/usr/local/bin/alert "hello from $(hostname)"
 ```
+
+Two things must both be true: **it arrives on your phone**, and the command
+prints no `TELEGRAM DELIVERY FAILED` line. A wrong token used to look identical
+to a delivered message; it now says so, but only the phone proves the chat id
+is right.
+
+Do this **before** step 7, not after. Every alarm in this stack — a failed
+backup, a stalled worker, a full disk — ends at this script, so an alerter
+nobody has fired is a hypothesis in the same way an untested backup is.
 
 ---
 

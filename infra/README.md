@@ -57,6 +57,7 @@ Nine things. Everything else is scripted.
 | `scripts/pre-push` | run; builds and destroys its own database, leaves others alone |
 | `scripts/provision-db.sh`, `provision-store.sh` | **`bash -n` only.** They are apt and systemd on a real machine; they have never been executed |
 | `wireguard/*` | **not tested.** Two peers cannot be simulated on one host usefully |
+| `scripts/alert` | half. Both failure paths run — unconfigured degrades to syslog, a wrong token reports `TELEGRAM DELIVERY FAILED (401)`, both exit 0. **A real delivery has never been made**, and until one has, this is a hypothesis in exactly the sense a backup nobody restored is |
 | `pgbouncer/pgbouncer.ini.example` | **not tested.** No pooler has been started on it |
 
 ## Three things a laptop taught us
