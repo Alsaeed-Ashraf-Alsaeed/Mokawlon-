@@ -46,6 +46,8 @@ const RLS_DEBT = new Set([
     'saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties',
     'outbox', 'notifications', 'push_tokens', 'content_views',
     'content_view_counts', 'view_targets',
+    'app_config', 'app_version', 'legacy_slugs',
+    'migration_runs', 'migration_id_map', 'migration_quarantine',
     'account_identity', 'accounts', 'applications', 'complaint_actions',
     'complaint_categories', 'complaint_counters', 'complaint_evidence',
     'complaint_statuses', 'complaint_timeline', 'complaints',
@@ -416,6 +418,7 @@ describe('nothing is declared and then forgotten', () => {
       'notification_delete', 'notifications_unread_count', 'push_allowed',
       'push_token_register', 'push_token_forget', 'push_token_bury',
       'trg_content_views_count', 'content_view',
+      'slug_retire', 'nafath_assert',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -577,6 +580,22 @@ describe('a grant cannot be talked into anything', () => {
       `these compare the caller with = or <> instead of IS DISTINCT FROM: ${loose.join(', ')}`);
   });
 
+  test('no function lets a parameter outrank the caller', async () => {
+    // `coalesce(p_account, app_account_id())` reads as "the caller, by default"
+    // and behaves as "whoever asks". It shipped twice in one migration — in
+    // `content_view`, where a signed-in caller counted itself fifty-one times,
+    // and in `notifications_unread_count`, where it read any account's badge.
+    // The safe order is the caller first and the parameter only as the fallback
+    // a guest or a system caller needs.
+    const inverted = (await rows(`
+      SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND p.prosrc ~ 'coalesce\\([[:space:]]*p_[a-z_]+,[[:space:]]*app_account_id'
+       ORDER BY 1`)).map((r) => r.f);
+    assert.deepEqual(inverted, [],
+      `these prefer a supplied value to the authenticated one: ${inverted.join(', ')}`);
+  });
+
   test('no CHECK constraint is a tautology', async () => {
     // `... OR true` reads in `\\d` as a live rule and enforces nothing. There
     // was one, on `applications`, with no comment beside it.
@@ -658,11 +677,21 @@ describe('a grant cannot be talked into anything', () => {
     const CHECKS = /app_is_moderator|app_is_etl|app_is_system|plan_role_of|complaint_open/;
     // Either it refuses an unauthorised caller, or it derives the caller and
     // scopes its statements by them — `WHERE … = app_account_id()` matches no
-    // rows when there is no caller, so it fails closed. What this cannot check
-    // is that EVERY statement in such a function is scoped; what it does catch
-    // is the class that has actually bitten twice, a definer that never
-    // mentions the caller at all.
-    const DERIVES = (src) => /app_account_id\(\)/.test(src);
+    // rows when there is no caller, so it fails closed.
+    //
+    // The second half is the part that needs care, because "mentions the
+    // caller" cannot tell a scope from a DEFAULT. `notifications_unread_count`
+    // took an account parameter defaulting to `app_account_id()`, which read as
+    // derived and was an oracle over any account id — and it landed in exactly
+    // the gap the first version of this predicate opened. So a function that
+    // derives the caller must also not TAKE one: the safe siblings all take the
+    // id of an object, never of an account.
+    // Only names that would mean THE CALLER. A counterparty is a legitimate
+    // parameter — `conversation_open(p_other)` opens a thread *with* somebody —
+    // and so is the subject of a moderator's decision.
+    const ACCOUNT_SHAPED = /^(p_)?(account|user|self|me|caller)(_id)?$/;
+    const DERIVES = (r) => /app_account_id\(\)/.test(r.src)
+      && !(r.args ?? []).some((n) => ACCOUNT_SHAPED.test(n));
     const OPEN_BY_DESIGN = {
       complaint_register: 'anyone may file a complaint — that is the whole point of the register',
       complaint_processing: 'reads one row and returns a duration',
@@ -682,14 +711,14 @@ describe('a grant cannot be talked into anything', () => {
       moderator_step_down: 'scoped to the caller own elevation by its WHERE; with no context it matches nothing',
     };
     const unguarded = (await rows(`
-      SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
+      SELECT p.proname AS f, p.prosrc AS src, p.proargnames AS args FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prosecdef AND p.prokind = 'f'
          AND p.prorettype <> 'trigger'::regtype
          AND (has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
               OR has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE'))
        ORDER BY 1`))
-      .filter((r) => !CHECKS.test(r.src) && !DERIVES(r.src) && !(r.f in OPEN_BY_DESIGN))
+      .filter((r) => !CHECKS.test(r.src) && !DERIVES(r) && !(r.f in OPEN_BY_DESIGN))
       .map((r) => r.f);
     assert.deepEqual(unguarded, [],
       `definer functions with no caller check:\n  ${unguarded.join('\n  ')}`);

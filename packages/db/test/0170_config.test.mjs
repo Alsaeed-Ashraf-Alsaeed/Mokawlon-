@@ -1,0 +1,271 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0170_config.sql`.
+//
+// Two of these tables can do damage no other table here can. `app_version` is
+// the force-update lever, and one wrong edit walls every iPhone user out of the
+// product behind a button that sends them to a store they cannot install from.
+// `legacy_slugs` decides where a year of existing links, and every crawler,
+// ends up. Neither is writable by the application at all, and the first one now
+// refuses the specific edit `SECURITY.md` warns about.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+
+let db, app, a, b, city;
+before(async () => {
+  const url = process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+  db = new pg.Client({ connectionString: url });
+  // The owner IS a system caller by design — it is what the ETL runs as — so a
+  // denial test has to come from the role that is not.
+  app = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_app') });
+  await db.connect();
+  await app.connect();
+  // `updated_by` makes these tables dependents of `accounts`, so the truncate
+  // every test file opens with takes the seeded rows with it. Restored rather
+  // than worked around, because the dependency is correct: somebody changed the
+  // lever and the register should say who.
+  await db.query('TRUNCATE accounts CASCADE');
+  await db.query(`INSERT INTO app_version (platform, min_build, note) VALUES
+    ('ios',0,''),('android',0,''),('web',0,'') ON CONFLICT DO NOTHING`);
+  await db.query(`INSERT INTO app_config (key, value, note) VALUES
+    ('wathq', jsonb_build_object('baseUrl','https://api.wathq.sa',
+      'crPath','/v5/commercialregistration/info','authHeader','apiKey','authPrefix',''),
+     'إعدادات واثق') ON CONFLICT DO NOTHING`);
+  await db.query('DELETE FROM legacy_slugs');
+  const acc = async (p, n) => (await db.query(
+    `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;
+  a = await acc('+966554000001', 'أحمد');
+  b = await acc('+966554000002', 'بدر');
+  city = (await db.query("SELECT id, region_id FROM cities WHERE name_ar='الرياض'")).rows[0];
+});
+after(async () => { await app?.end(); await db?.end(); });
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+async function as(who, body) {
+  await db.query('BEGIN');
+  await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                 [who]);
+  try { const out = await body(); await db.query('COMMIT'); return out; }
+  catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+
+// ---------------------------------------------------------------------------
+
+describe('the force-update lever cannot be pulled halfway', () => {
+  test('SECURITY.md names the trap, and it is the one that matters', () => {
+    assert.match(read('SECURITY.md'),
+      /Raise\n?`?minBuildIos`? before setting|Raise\s+`minBuildIos` before setting/);
+    assert.match(read('SECURITY.md'), /a store they cannot install from/);
+  });
+
+  test('a minimum build with no destination is refused', async () => {
+    await assert.rejects(() => db.query(
+      "UPDATE app_version SET min_build = 34 WHERE platform = 'ios'"),
+      (e) => e.code === '23514', 'every iPhone user could be walled out of the app');
+  });
+
+  test('and the two move together', async () => {
+    await db.query(`UPDATE app_version
+                       SET min_build = 34, update_url = 'https://apps.apple.com/app/id123'
+                     WHERE platform = 'ios'`);
+    const row = (await db.query(
+      "SELECT min_build, update_url FROM app_version WHERE platform='ios'")).rows[0];
+    assert.equal(row.min_build, 34);
+    assert.match(row.update_url, /^https:\/\//);
+  });
+
+  test('a destination that is not a store address is refused', async () => {
+    await assert.rejects(() => db.query(
+      "UPDATE app_version SET update_url = 'set this later' WHERE platform='android'"),
+      (e) => e.code === '23514');
+  });
+
+  test('and lowering the minimum back to zero is always allowed', async () => {
+    // The rollback path: "lower `minBuild*` to 33 — old builds resume".
+    await db.query("UPDATE app_version SET min_build = 0 WHERE platform='ios'");
+    assert.equal(await one("SELECT min_build AS v FROM app_version WHERE platform='ios'"), 0);
+  });
+
+  test('every platform the gate asks about has a row', async () => {
+    const rows = (await db.query(
+      'SELECT platform::text FROM app_version ORDER BY 1')).rows.map((r) => r.platform);
+    assert.deepEqual(rows, ['android', 'ios', 'web']);
+  });
+});
+
+describe('settings are read by everyone and written by nobody', () => {
+  test('which is what the rule said', () => {
+    assert.match(read('firestore.rules'),
+      /match \/config\/\{docId\} \{\s*\n\s*allow read: if true;\s*\n\s*allow write: if false;/);
+  });
+
+  test('so the application role may read and not write', async () => {
+    for (const t of ['app_config', 'app_version']) {
+      assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,'SELECT') AS v`, [t]),
+                   true);
+      for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+        assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,$2) AS v`, [t, p]),
+                     false, `the app role can ${p} ${t} — behaviour without a deploy`);
+      }
+    }
+  });
+
+  test('the OTP pepper does not land here at all', async () => {
+    // "A secret in a table is a secret in every backup and every replica of
+    // that table." `serverConfig` is denied to every client in both directions
+    // today; here it simply has no row.
+    assert.match(read('firestore.rules'), /match \/serverConfig\/\{document\} \{[\s\S]*?if false/);
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM app_config WHERE value::text ILIKE '%pepper%'`), 0);
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM app_config WHERE key ILIKE '%secret%'
+         OR key ILIKE '%pepper%' OR key ILIKE '%key%'`), 0);
+  });
+
+  test('and the wathq settings arrive seeded, as they did in Firestore', async () => {
+    const v = await one(`SELECT value AS v FROM app_config WHERE key='wathq'`);
+    assert.equal(v.baseUrl, 'https://api.wathq.sa');
+    assert.equal(v.authHeader, 'apiKey');
+    assert.match(read('functions/index.js'), /document seeds itself on first use/);
+  });
+});
+
+describe('a redirect points at your own row, or at none', () => {
+  let mine, theirs;
+  before(async () => {
+    const ad = async (who, slug) => (await db.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, city_id, region_id)
+       VALUES ($1,$2,'إعلان',$3,$4) RETURNING id`, [who, slug, city.id, city.region_id])).rows[0].id;
+    mine = await ad(a, 'mine-now');
+    theirs = await ad(b, 'theirs-now');
+  });
+
+  test('the table takes nothing from the application role', async () => {
+    for (const p of ['INSERT', 'UPDATE', 'DELETE']) {
+      assert.equal(await one(
+        `SELECT has_table_privilege('mokawlon_app','legacy_slugs',$1) AS v`, [p]), false);
+    }
+  });
+
+  test('and the door refuses to send an old URL at somebody else’s row', async () => {
+    await assert.rejects(() => as(a, () => db.query(
+      `SELECT slug_retire('sponsoredAd','old-url-1',$1)`, [theirs])),
+      (e) => e.code === '42501', 'a crawler could be pointed at another owner’s advert');
+  });
+
+  test('but the owner may retire their own', async () => {
+    await as(a, () => db.query(`SELECT slug_retire('sponsoredAd','old-url-2',$1)`, [mine]));
+    assert.equal(await one(
+      `SELECT entity_id AS v FROM legacy_slugs WHERE old_slug='old-url-2'`), mine);
+  });
+
+  test('one old URL has one destination, and retiring twice is idempotent', async () => {
+    await as(a, () => db.query(`SELECT slug_retire('sponsoredAd','old-url-2',$1)`, [mine]));
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM legacy_slugs WHERE old_slug='old-url-2'`), 1);
+  });
+
+  test('and a redirect to a row that is not there is refused', async () => {
+    await assert.rejects(() => as(a, () => db.query(
+      `SELECT slug_retire('sponsoredAd','old-url-3',gen_random_uuid())`)),
+      (e) => e.code === '23503');
+  });
+
+  test('the ETL may point anything anywhere, because it is rebuilding the map', async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query(`SELECT slug_retire('sponsoredAd','/marketplace/+966501234567__2024-01-01',$1)`,
+                   [theirs]);
+    await db.query('COMMIT');
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM legacy_slugs
+        WHERE old_slug LIKE '/marketplace/%'`), 1);
+  });
+});
+
+describe('the ETL keeps its own books', () => {
+  test('a run that cannot account for every source row is not finished', async () => {
+    // "source − target − quarantined = 0", as a CHECK.
+    await assert.rejects(() => db.query(
+      `INSERT INTO migration_runs (collection, finished_at, source_rows, loaded_rows, quarantined)
+       VALUES ('users', now(), 100, 98, 1)`), (e) => e.code === '23514');
+    await db.query(
+      `INSERT INTO migration_runs (collection, finished_at, source_rows, loaded_rows, quarantined)
+       VALUES ('users', now(), 100, 98, 2)`);
+  });
+
+  test('and an unfinished one may say nothing yet', async () => {
+    assert.ok(await db.query(`INSERT INTO migration_runs (collection) VALUES ('listings')`));
+  });
+
+  test('a quarantined row carries the line it came from', async () => {
+    const run = await one(`SELECT id AS v FROM migration_runs WHERE collection='users' LIMIT 1`);
+    await db.query(
+      `INSERT INTO migration_quarantine (run_id, collection, source_path, reason, source_json)
+       VALUES ($1,'users','users/9663802027466','phone_invalid',$2)`,
+      [run, JSON.stringify({ phone: '9663802027466', name: 'اختبار' })]);
+    const row = (await db.query(
+      `SELECT reason, source_json FROM migration_quarantine LIMIT 1`)).rows[0];
+    assert.equal(row.reason, 'phone_invalid');
+    assert.equal(row.source_json.phone, '9663802027466');
+  });
+
+  test('and a reason is a code, not a sentence', async () => {
+    await assert.rejects(() => db.query(
+      `INSERT INTO migration_quarantine (collection, source_path, reason)
+       VALUES ('users','x','the phone number could not be parsed')`), (e) => e.code === '23514');
+  });
+
+  test('none of it is readable by the application or by analytics', async () => {
+    for (const t of ['migration_runs', 'migration_id_map', 'migration_quarantine']) {
+      for (const role of ['mokawlon_app', 'mokawlon_ro']) {
+        assert.equal(await one(
+          `SELECT has_table_privilege($1,$2,'SELECT') AS v`, [role, t]), false,
+          `${role} reads ${t}, which names Firestore paths — which are phone numbers`);
+      }
+    }
+  });
+});
+
+describe('one identity, one account', () => {
+  test('the second account to claim a national id is told, and told nothing else', async () => {
+    const hmac = Buffer.from('9'.repeat(32));
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    assert.equal((await db.query('SELECT nafath_assert($1,$2,$3,$4) AS v',
+      [a, hmac, null, 'أحمد بن سعيد'])).rows[0].v, 'verified');
+    assert.equal((await db.query('SELECT nafath_assert($1,$2,$3,$4) AS v',
+      [b, hmac, null, 'بدر'])).rows[0].v, 'identity_taken');
+    await db.query('COMMIT');
+    assert.ok(await one('SELECT nafath_verified_at IS NOT NULL AS v FROM accounts WHERE id=$1', [a]));
+    assert.equal(await one('SELECT nafath_verified_at IS NULL AS v FROM accounts WHERE id=$1', [b]),
+                 true);
+  });
+
+  test('and a caller who is not the provider cannot assert one', async () => {
+    await app.query('BEGIN');
+    await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','system',true)",
+                    [a]);
+    try {
+      await assert.rejects(() => app.query(
+        'SELECT nafath_assert($1,$2,NULL,NULL)', [a, Buffer.from('8'.repeat(32))]),
+        (e) => e.code === '42501', 'saying system was enough to assert an identity');
+    } finally { await app.query('ROLLBACK'); }
+  });
+
+  test('the blind index is what makes the answer possible without a lookup table', () => {
+    assert.match(read('packages/db/migrations/0020_identity.sql'),
+      /national_id_hmac  bytea NOT NULL UNIQUE/);
+  });
+});

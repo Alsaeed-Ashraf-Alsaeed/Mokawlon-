@@ -201,11 +201,15 @@ REVOKE INSERT, UPDATE, DELETE ON plan_stage_events FROM mokawlon_app;
 -- ---------------------------------------------------------------------------
 -- Who is the caller on this plan?
 -- ---------------------------------------------------------------------------
-CREATE FUNCTION plan_role_of(p_plan uuid, p_account uuid DEFAULT NULL)
+-- No account parameter. It had one, defaulting to the caller, and every call
+-- site either omitted it or passed `app_account_id()` anyway — so the parameter
+-- bought nothing and offered the `coalesce(p_account, app_account_id())` shape
+-- that shipped as a real defect twice elsewhere. The caller is the caller.
+CREATE FUNCTION plan_role_of(p_plan uuid)
 RETURNS party_role LANGUAGE sql STABLE AS $$
   SELECT CASE
-           WHEN r.customer_id  = coalesce(p_account, app_account_id()) THEN 'customer'::party_role
-           WHEN p.contractor_id = coalesce(p_account, app_account_id()) THEN 'contractor'::party_role
+           WHEN r.customer_id   = app_account_id() THEN 'customer'::party_role
+           WHEN p.contractor_id = app_account_id() THEN 'contractor'::party_role
          END
     FROM project_plans p JOIN requests r ON r.id = p.request_id
    WHERE p.request_id = p_plan
@@ -226,7 +230,7 @@ DECLARE role_ party_role; actor uuid := app_account_id();
 BEGIN
   IF app_is_etl() THEN NEW.updated_at := now(); RETURN NEW; END IF;
 
-  role_ := plan_role_of(NEW.plan_id, actor);
+  role_ := plan_role_of(NEW.plan_id);
   IF role_ IS NULL THEN
     RAISE EXCEPTION 'only the two parties to this project may move a milestone'
       USING ERRCODE = '42501';

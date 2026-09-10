@@ -171,12 +171,21 @@ describe('an inbox row is written by whatever caused it', () => {
       'SELECT count(*)::int AS v FROM notifications WHERE id=$1', [id]), 1);
   });
 
+  test('the badge is the caller’s own, and takes no account to name', async () => {
+    // It took one, defaulting to the caller — and a default is not a check.
+    assert.equal(await one(`SELECT count(*)::int AS v FROM pg_proc
+       WHERE proname = 'notifications_unread_count' AND pronargs > 0`), 0);
+  });
+
   test('the badge counts to twenty-one and says twenty-plus', async () => {
     const cap = Number(/unreadBadgeCap = (\d+)/.exec(
       read('mobile-app/lib/data/web_services/users_firestore/notifications_firestore.dart'))[1]);
     assert.equal(cap, 20);
     for (let i = 0; i < cap + 3; i++) await notify({ account: b });
-    const row = (await db.query('SELECT * FROM notifications_unread_count($1)', [b])).rows[0];
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [b]);
+    const row = (await db.query('SELECT * FROM notifications_unread_count()')).rows[0];
+    await db.query('COMMIT');
     assert.equal(row.capped, true);
     assert.ok(row.count <= cap + 1, `counted ${row.count}, past the ceiling`);
   });

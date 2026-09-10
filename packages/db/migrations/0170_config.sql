@@ -1,0 +1,278 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- Settings, the cutover lever, the old URLs, and the ETL's own bookkeeping.
+--
+-- `firestore.rules:2736` — `match /config/{docId} { allow read: if true; allow
+-- write: if false; }`. Readable by everyone including a guest, writable by no
+-- client at all. That is the shape here too, and it is worth being explicit
+-- about why: **a settings table the application can write is a way to change
+-- behaviour without changing code**, which is a deploy nobody reviewed. So the
+-- application role holds SELECT on all of this and nothing else.
+--
+-- ## The one setting that can lock every iPhone out of the product
+--
+-- `app_version` is the force-update lever, and `SECURITY.md:85` names the trap
+-- by name: "The gate reads the per-platform URL first and falls back to
+-- `updateUrl`, which is a Google Play link. Raise `minBuildIos` before setting
+-- `updateUrlIos` and every iPhone user is walled out of the app with a button
+-- that sends them to a store they cannot install from."
+--
+-- In Firestore that was a discipline — "set the App Store URL first, in the same
+-- edit" — and a discipline is a thing somebody does at midnight on cutover day.
+-- Here it is a CHECK: a platform cannot carry a minimum build without the URL
+-- that tells its users where to go.
+--
+-- The gate itself fails open on every path — "a gate that blocked on a Firestore
+-- hiccup, an offline start, a malformed document or a missing one would be a
+-- self-inflicted outage far worse than the problem it exists to prevent" — and
+-- that stays the client's behaviour. What changes is that the malformed document
+-- it would have to tolerate can no longer be written.
+--
+-- Column origins: [doc] a field of the Firestore document · [derived] computed
+-- from one · [new] no source.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- app_version  (`config/appVersion`)
+-- ---------------------------------------------------------------------------
+CREATE TABLE app_version (
+  platform     device_platform PRIMARY KEY,
+  -- [doc] minBuildIos / minBuildAndroid. Zero means "serve every build", which
+  -- is what an absent field meant.
+  min_build    int NOT NULL DEFAULT 0 CHECK (min_build BETWEEN 0 AND 100000),
+  -- [doc] updateUrlIos / updateUrlAndroid, and the `updateUrl` they fall back
+  -- to. Per-platform because "the stores approve releases separately".
+  update_url   text NOT NULL DEFAULT '' CHECK (length(update_url) <= 500),
+  note         text NOT NULL DEFAULT '' CHECK (length(note) <= 200),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  updated_by   uuid REFERENCES accounts ON DELETE SET NULL,
+
+  -- The trap, closed. A minimum with no destination is a wall with no door.
+  CHECK (min_build = 0 OR update_url <> ''),
+  -- And the destination has to be a store, not a placeholder somebody meant to
+  -- come back to.
+  CHECK (update_url = '' OR update_url ~ '^https://')
+);
+-- Seeded here, and re-seeded by anything that empties it. Worth knowing that
+-- `updated_by` makes these tables dependents of `accounts`, so a
+-- `TRUNCATE accounts CASCADE` — which no production path does and every test
+-- file does — takes the lever's rows with it.
+INSERT INTO app_version (platform, min_build, note) VALUES
+  ('ios',     0, 'يُرفع يوم التحويل بعد نشر البناء في المتجر'),
+  ('android', 0, 'يُرفع يوم التحويل بعد نشر البناء في المتجر'),
+  ('web',     0, 'لا ينطبق على الويب');
+
+-- ---------------------------------------------------------------------------
+-- app_config — everything else the platform reads about itself
+-- ---------------------------------------------------------------------------
+-- `config/wathq` seeds itself on first use "so it exists and is editable in the
+-- console from the moment this is deployed", which is the right instinct and
+-- the reason this is a key/value table rather than a column per setting.
+--
+-- `serverConfig` does NOT land here, and that is deliberate: it held the OTP
+-- pepper, and `firestore.rules` denies it to every client in both directions.
+-- A secret in a table is a secret in every backup and every replica of that
+-- table. It lives in sops now and reaches the API as an environment variable,
+-- which is the only place it was ever safe.
+CREATE TABLE app_config (
+  key        text PRIMARY KEY CHECK (key ~ '^[a-z][a-zA-Z0-9_]{2,40}$'),
+  value      jsonb NOT NULL CHECK (jsonb_typeof(value) = 'object'
+                                   AND jsonb_key_count(value) <= 60),
+  note       text NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  -- A setting a client may read. `false` is for anything the API reads on the
+  -- caller's behalf but never hands over.
+  is_public  boolean NOT NULL DEFAULT true,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES accounts ON DELETE SET NULL
+);
+INSERT INTO app_config (key, value, note) VALUES
+  ('wathq', jsonb_build_object(
+     'baseUrl', 'https://api.wathq.sa',
+     'crPath', '/v5/commercialregistration/info',
+     'authHeader', 'apiKey', 'authPrefix', '',
+     'namePaths', jsonb_build_array('crName', 'name', 'entityName',
+                                    'data.crName', 'data.name',
+                                    'commercialRegistration.name')),
+   'إعدادات واثق. المفتاح نفسه في sops وليس هنا.');
+
+CREATE INDEX app_config_editor  ON app_config  (updated_by) WHERE updated_by IS NOT NULL;
+CREATE INDEX app_version_editor ON app_version (updated_by) WHERE updated_by IS NOT NULL;
+
+CREATE VIEW app_config_public WITH (security_invoker = true) AS
+  SELECT key, value FROM app_config WHERE is_public;
+
+-- Read by everyone, written by nobody but a deploy. Both tables.
+REVOKE INSERT, UPDATE, DELETE ON app_version, app_config FROM mokawlon_app;
+CREATE TRIGGER app_config_touch BEFORE UPDATE ON app_config
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+CREATE TRIGGER app_version_touch BEFORE UPDATE ON app_version
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- legacy_slugs — the 301s
+-- ---------------------------------------------------------------------------
+-- Every public URL in this product is about to change shape. `/contractor/+966…`
+-- is 2,513 sitemap entries where the phone IS the URL; `/marketplace/{phone}__{date}`
+-- is 624 more; `/requests/{date}` is a timestamp with spaces in it. They keep
+-- working, as 301s, for at least a year.
+--
+-- The application role cannot write this table at all, which is the answer to
+-- the obvious attack: a redirect somebody can re-point is a redirect that sends
+-- a crawler — and a customer — at a row its owner does not own. A slug's
+-- destination is set by the ETL and by `slug_retire()`, and by nothing else.
+CREATE TABLE legacy_slugs (
+  entity      notification_target NOT NULL,
+  old_slug    text NOT NULL CHECK (length(old_slug) BETWEEN 1 AND 200),
+  entity_id   uuid NOT NULL,
+  -- Kept so a 301 that turns out to be wrong can be traced to the run that
+  -- wrote it rather than argued about.
+  moved_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (entity, old_slug)
+);
+CREATE INDEX legacy_slugs_target ON legacy_slugs (entity, entity_id);
+REVOKE INSERT, UPDATE, DELETE ON legacy_slugs FROM mokawlon_app;
+
+-- Retiring a slug: the row's current slug becomes a redirect to itself, and the
+-- new one takes its place. Definer, because the table is closed to the app —
+-- and it refuses to point an old URL at a row somebody else owns, which is the
+-- one thing a redirect table must never be talked into.
+CREATE FUNCTION slug_retire(p_entity notification_target, p_old text, p_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE owner_ uuid;
+BEGIN
+  owner_ := CASE p_entity
+    WHEN 'request'     THEN (SELECT customer_id  FROM requests      WHERE id = p_id)
+    WHEN 'property'    THEN (SELECT owner_id     FROM properties    WHERE id = p_id)
+    WHEN 'listing'     THEN (SELECT owner_id     FROM listings      WHERE id = p_id)
+    WHEN 'sponsoredAd' THEN (SELECT publisher_id FROM sponsored_ads WHERE id = p_id)
+    WHEN 'worker'      THEN (SELECT id           FROM accounts      WHERE id = p_id)
+  END;
+  IF owner_ IS NULL THEN
+    RAISE EXCEPTION 'no such row to redirect to' USING ERRCODE = '23503';
+  END IF;
+  IF NOT app_is_etl() AND owner_ IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'a redirect points at your own row, or at none'
+      USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO legacy_slugs (entity, old_slug, entity_id)
+  VALUES (p_entity, p_old, p_id)
+  ON CONFLICT (entity, old_slug) DO NOTHING;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- The migration's own bookkeeping
+-- ---------------------------------------------------------------------------
+-- `REVIEWS_MIGRATION.md:41` records four defects from migrating ONE collection's
+-- shape, two of them data loss, none caught by the emulator. These three tables
+-- are what make the next one diagnosable in SQL instead of by re-reading a log.
+CREATE TABLE migration_runs (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  collection  text NOT NULL CHECK (length(collection) BETWEEN 1 AND 60),
+  started_at  timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  source_rows int  CHECK (source_rows  IS NULL OR source_rows  >= 0),
+  loaded_rows int  CHECK (loaded_rows  IS NULL OR loaded_rows  >= 0),
+  quarantined int  CHECK (quarantined  IS NULL OR quarantined  >= 0),
+  -- sha256 over the exported JSONL, so "is this the file we loaded" is a
+  -- question with an answer.
+  source_digest bytea CHECK (source_digest IS NULL OR length(source_digest) = 32),
+  notes       text NOT NULL DEFAULT '' CHECK (length(notes) <= 4000),
+  -- The acceptance test, as a column: every source row is either loaded or
+  -- quarantined, and a run that cannot say so is not finished.
+  CHECK (finished_at IS NULL
+         OR (source_rows IS NOT NULL AND loaded_rows IS NOT NULL
+             AND quarantined IS NOT NULL
+             AND source_rows = loaded_rows + quarantined))
+);
+CREATE INDEX migration_runs_of ON migration_runs (collection, started_at DESC, id);
+
+-- The identity map, and it is never dropped: it is the only thing that can
+-- answer "which row is `users/+966501234567` now" once the phones are gone.
+CREATE TABLE migration_id_map (
+  source_path text PRIMARY KEY CHECK (length(source_path) BETWEEN 1 AND 300),
+  entity      text NOT NULL CHECK (length(entity) BETWEEN 1 AND 60),
+  entity_id   uuid NOT NULL,
+  run_id      uuid REFERENCES migration_runs ON DELETE SET NULL,
+  at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX migration_id_map_entity ON migration_id_map (entity, entity_id);
+CREATE INDEX migration_id_map_run ON migration_id_map (run_id) WHERE run_id IS NOT NULL;
+
+-- What did not load, and why — by a reason code from a named list, so the
+-- question "how many phones were unparseable" is a GROUP BY rather than a grep.
+CREATE TABLE migration_quarantine (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  run_id      uuid REFERENCES migration_runs ON DELETE SET NULL,
+  collection  text NOT NULL CHECK (length(collection) BETWEEN 1 AND 60),
+  source_path text NOT NULL CHECK (length(source_path) BETWEEN 1 AND 300),
+  reason      text NOT NULL CHECK (reason ~ '^[a-z][a-z_]{3,40}$'),
+  detail      text NOT NULL DEFAULT '' CHECK (length(detail) <= 2000),
+  -- The line as exported. A quarantined row that does not carry its own source
+  -- is a row nobody can re-decide about.
+  source_json jsonb,
+  at          timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz,
+  resolution  text NOT NULL DEFAULT '' CHECK (length(resolution) <= 300)
+);
+CREATE INDEX migration_quarantine_reason ON migration_quarantine (reason, at DESC, id);
+CREATE INDEX migration_quarantine_open ON migration_quarantine (collection, at DESC, id)
+  WHERE resolved_at IS NULL;
+CREATE INDEX migration_quarantine_run ON migration_quarantine (run_id) WHERE run_id IS NOT NULL;
+
+-- None of it is the application's, in either direction: these tables name
+-- Firestore paths, which are phone numbers.
+REVOKE ALL ON migration_runs, migration_id_map, migration_quarantine
+  FROM mokawlon_app, mokawlon_ro;
+
+-- ---------------------------------------------------------------------------
+-- One identity, one account
+-- ---------------------------------------------------------------------------
+-- `nafathIdentities` existed to answer exactly this, and `account_identity`
+-- answers it with a UNIQUE on the blind index instead. This is the door the
+-- callback comes through — it cannot read whose identity a hash belongs to, and
+-- neither can its caller: it answers `taken`, and the account it names is
+-- always the caller's own.
+CREATE FUNCTION nafath_assert(p_account uuid, p_hmac bytea, p_enc bytea,
+                              p_name text DEFAULT NULL)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE holder uuid;
+BEGIN
+  IF NOT app_is_system() AND NOT app_is_etl() THEN
+    RAISE EXCEPTION 'the identity provider answers to the worker' USING ERRCODE = '42501';
+  END IF;
+  SELECT account_id INTO holder FROM account_identity WHERE national_id_hmac = p_hmac;
+  IF holder IS NOT NULL AND holder <> p_account THEN
+    RETURN 'identity_taken';
+  END IF;
+
+  INSERT INTO account_identity (account_id, national_id_hmac, national_id_enc,
+                                full_name_ar, provider, asserted_at)
+  VALUES (p_account, p_hmac, p_enc, left(coalesce(p_name, ''), 120), 'nafath', now())
+  ON CONFLICT (account_id) DO UPDATE
+    SET national_id_hmac = EXCLUDED.national_id_hmac,
+        national_id_enc = EXCLUDED.national_id_enc,
+        full_name_ar = EXCLUDED.full_name_ar,
+        asserted_at = now();
+
+  UPDATE accounts SET nafath_verified_at = now() WHERE id = p_account;
+  RETURN 'verified';
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Where every field lands
+-- ---------------------------------------------------------------------------
+--   config/appVersion: minBuildIos minBuildAndroid updateUrlIos
+--     updateUrlAndroid updateUrl  -> app_version, one row per platform, with
+--     the fallback resolved at write time rather than at read time
+--   config/wathq                  -> app_config['wathq']
+--   serverConfig/*                -> dropped: it held the OTP pepper, and a
+--     secret in a table is a secret in every backup of that table. sops.
+--   nafathIdentities/{hash}       -> account_identity, whose UNIQUE on the
+--     blind index IS the collection's whole purpose
+--
+-- `legacy_slugs`, `migration_runs`, `migration_id_map` and `migration_quarantine`
+-- are [new]: there is no Firestore document behind any of them, because Firestore
+-- had no migration to record.

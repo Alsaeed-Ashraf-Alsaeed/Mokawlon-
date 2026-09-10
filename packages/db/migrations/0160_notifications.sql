@@ -249,13 +249,17 @@ END $$;
 
 -- "The unread documents are what the badge counts, and 20+ is all a badge needs
 -- to say."
-CREATE FUNCTION notifications_unread_count(p_account uuid DEFAULT NULL)
+-- No parameter, deliberately. It took one — defaulting to the caller — and a
+-- default is not a check: supplying somebody else's id read their badge, which
+-- made this an oracle over any account. The badge is always the caller's own,
+-- so the caller is the only account it can name.
+CREATE FUNCTION notifications_unread_count()
 RETURNS TABLE (count int, capped boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT n::int, n > 20 FROM (
     SELECT count(*) AS n FROM (
       SELECT 1 FROM notifications
-       WHERE account_id = coalesce(p_account, app_account_id()) AND NOT read
+       WHERE account_id = app_account_id() AND NOT read
        LIMIT 21) capped_scan) t
 $$;
 
