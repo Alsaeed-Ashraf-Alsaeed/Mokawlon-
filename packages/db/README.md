@@ -12,6 +12,31 @@ right once. The rules below are not advice; they are what a migration is
 reviewed against, and `test/schema-audit.test.mjs` enforces the checkable ones
 on every run.
 
+## Check the artefact, not the description of it
+
+Five reviewer sessions went through every migration here against databases
+rebuilt from empty. Almost none of what they found was wrong SQL. What was
+wrong, every time, was a description of something written by someone who had
+not opened the thing being described:
+
+- a comment claiming EXECUTE was revoked, where no REVOKE existed
+- an exemption list whose stated reason covered one of the two tables on it
+- a test whose name promised a guarantee its assertion did not check
+- a commit message reporting a fix whose edit had silently not applied
+- a reviewer certifying a document they had inferred from its commit history
+
+The last two are this file. They are the same mistake as the first three, made
+by the people correcting them, which is the strongest evidence available that
+it is not carelessness. A description is simply easier to reach than the thing
+— the comment is right there, the commit message is already written, the diff
+already scrolled past — and reaching for it feels like checking.
+
+So: open the file. Run the query. Read the plan as a tree. Assert the edit
+applied. When a sentence here claims the database refuses something, there
+should be a test that makes the database refuse it, and when there is not, the
+sentence is a wish. That is the one rule from this package worth carrying into
+`packages/etl` and the API, where nothing refuses you at compile time.
+
 **1. No index without a query, no query without an index.**
 Every filter, sort and pagination shape the product actually issues has an
 index that serves it end to end. An index nobody queries is write amplification
