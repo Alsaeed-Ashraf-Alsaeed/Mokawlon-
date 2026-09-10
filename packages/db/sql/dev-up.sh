@@ -18,9 +18,12 @@ docker run -d --name "$CONTAINER" \
   -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=mokawlon \
   -p "$PORT":5432 "$IMAGE" >/dev/null
 
+# `pg_isready` answers yes to the temporary server initdb runs on its own
+# socket, seconds before the real one exists — so this asks the database the
+# question the next line depends on instead of asking whether a port is open.
 printf '==> waiting for postgres'
 for _ in $(seq 1 60); do
-  docker exec "$CONTAINER" pg_isready -U postgres -d mokawlon >/dev/null 2>&1 && break
+  docker exec "$CONTAINER" psql -U postgres -d mokawlon -tAc 'SELECT 1' >/dev/null 2>&1 && break
   printf '.'; sleep 1
 done
 echo " up: $(docker exec "$CONTAINER" psql -U postgres -d mokawlon -tAc 'select version()' | cut -d, -f1)"
