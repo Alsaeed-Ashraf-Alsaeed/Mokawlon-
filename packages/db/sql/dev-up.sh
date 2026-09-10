@@ -32,6 +32,13 @@ docker exec -i "$CONTAINER" psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 <
 echo "==> migrations (mokawlon_owner)"
 DATABASE_URL="postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon" npm run --silent migrate
 
+echo "==> reference seed"
+docker exec -i "$CONTAINER" psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 < seeds/0010_reference.sql
+docker exec "$CONTAINER" psql -U mokawlon_owner -d mokawlon -tAc \
+  "SELECT '    ' || rpad(c.relname, 24) || to_char(c.reltuples::bigint, 'FM999G999')
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.reltuples > 0 ORDER BY c.relname"
+
 cat <<MSG
 
 ready.

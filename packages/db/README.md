@@ -13,7 +13,7 @@ two data-loss defects that the emulator did not catch.
 ```bash
 cd packages/db
 npm install
-./sql/dev-up.sh                                                   # Postgres 18 in Docker, from nothing
+./sql/dev-up.sh                                                   # container -> bootstrap -> migrate -> seed
 DATABASE_URL=postgres://mokawlon_owner:dev@localhost:55432/mokawlon npm test
 ```
 
@@ -49,10 +49,73 @@ sql/bootstrap.sql       roles, extensions, ownership, default privileges.
 sql/dev-passwords.sql   local only. Production sets the same three passwords
                         from sops, which is why bootstrap creates the roles
                         without any and no secret reaches git.
-sql/dev-up.sh           container → bootstrap → migrate, from scratch.
+sql/dev-up.sh           container → bootstrap → migrate → seed, from scratch.
 migrations/NNNN_*.sql   forward-only, run as mokawlon_owner, in filename order.
+seeds/gen-seeds.mjs     compiles the reference catalogue into SQL.
+seeds/NNNN_*.sql        GENERATED, committed. Do not edit.
+seeds/ts-alias-hook.mjs lets Node resolve the site's `@/` imports.
 test/*.test.mjs         drift tests. See below.
 ```
+
+## The reference catalogue and its seed
+
+`0010_reference` holds the 25 tables every later foreign key points at:
+places, trades, and the property / listing / project taxonomies. The data is
+generated, not hand-written:
+
+```
+mobile-app/lib/data/**          the source of truth, in Dart
+  → tools/generate_*_schema.mjs
+    → webapp/src/lib/generated/*.ts
+      → seeds/gen-seeds.mjs
+        → seeds/0010_reference.sql          committed, 25 tables, 4,755 rows
+```
+
+The generator reads the **TypeScript**, not the Dart, because
+`tools/generate_*_schema.mjs` already parses the Dart and a third parser would
+be a third thing to drift. Change the Dart, regenerate the TypeScript, then:
+
+```bash
+npm run seed:gen        # rewrite seeds/0010_reference.sql
+npm test                # fails if the committed file is not what the generator emits
+```
+
+The output is committed so a deploy is `psql -f` rather than a build step, so a
+catalogue change reviews as a data diff, and so CI can check the file against
+its source without a database.
+
+### What the table set buys
+
+`جدة` and `جده` are two cities in Firestore today, holding 192 and 95
+contractors who cannot find each other. Here there is one row per city, a
+`place_aliases` table keyed on the **folded** spelling, and a foreign key: a
+location that is not a city cannot be written at all. Folding also merged five
+of the seventeen alias spellings, because pairs like `المدينه المنوره` and
+`المدينه المنورة` only ever needed separate rows for want of a fold.
+
+The aliases are staged into a temp table and folded **by the database**, not by
+a JavaScript copy of `ar_fold`. One implementation, and the seed fails loudly
+if a folded spelling would ever name two different cities.
+
+`الكل` — the sentinel 451 accounts and 189 listings store as their location —
+deliberately gets no row. It is not a place, it is the absence of an answer, so
+the ETL has nothing to point those rows at and quarantines them instead.
+
+### Spec fields are keyed per owner, and have to be
+
+45 property types, 146 listing types and 15 project types each ask their own
+questions, and the answers live in a `specs` JSONB column. `spec_fields` is the
+schema for that column, keyed `(catalogue, owner_key, key)`.
+
+The compound key is not tidiness. The same field key means different things on
+different types: `application` on `ceramicPorcelain` is a list of surfaces
+(واجهات, أرضيات داخلية) and on `pipesFittings` a list of fluids (صرف صحي, مياه
+شرب). A global field registry would merge them and validate a pipe against a
+tile's options.
+
+`owner_key` is either a type key or an UPPER_CASE shared block the form appends
+conditionally — `COMMON`, `RENT`, `SITE`, `MACHINE`. Upper case because a
+generated type key is always lowerCamel, so the two can never collide.
 
 ### Filenames are numbers, not timestamps — on purpose
 

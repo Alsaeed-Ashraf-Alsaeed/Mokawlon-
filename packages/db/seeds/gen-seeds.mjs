@@ -1,0 +1,304 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Compiles `seeds/0010_reference.sql` from the site's committed catalogue.
+//
+//   npm run seed:gen        # rewrite the SQL
+//   npm test                # fail if the committed SQL is not what this emits
+//
+// ## Why it reads the TypeScript and not the Dart
+//
+// `mobile-app/lib/data/**` is the source of truth and
+// `tools/generate_*_schema.mjs` already compiles it into
+// `webapp/src/lib/generated/*.ts`. Reading the Dart again here would be a
+// third parser of one catalogue, and a third thing to drift. This reads the
+// output of the existing pipeline, so the chain is:
+//
+//   Dart  ->  tools/generate_*  ->  generated/*.ts  ->  this  ->  SQL
+//
+// Regenerate the TypeScript first if the Dart moved; the drift test in
+// `test/0010_reference.test.mjs` catches the case where somebody regenerated
+// one and not the other.
+//
+// ## Why the output is committed
+//
+// So a deploy runs `psql -f` and not a build step, so the diff of a catalogue
+// change is reviewable as data, and so CI can assert the file matches its
+// source without a database.
+import { writeFileSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+import { CITIES, COUNTRIES, PREFERRED_ISO } from '@/lib/generated/geo';
+import { CENTRES, DISTRICTS } from '@/lib/generated/places';
+import { CITY_ALIASES, CITY_ALIASES_UNLISTED } from '@/lib/generated/cityAliases';
+import { TRADES, TOP_TRADES } from '@/lib/generated/services';
+import { REGIONS, ALL_CITIES_SENTINEL } from '@/lib/cities';
+import * as prop from '@/lib/generated/propertySchema';
+import * as list from '@/lib/generated/listingSchema';
+import * as proj from '@/lib/generated/projectSchema';
+
+const OUT = join(dirname(fileURLToPath(import.meta.url)), '0010_reference.sql');
+
+// --- SQL literals ----------------------------------------------------------
+const lit = (v) => (v === null || v === undefined ? 'NULL' : `'${String(v).replace(/'/g, "''")}'`);
+const num = (v) => (v === null || v === undefined ? 'NULL' : String(v));
+const bool = (v) => (v ? 'true' : 'false');
+const arr = (v) => (v === null || v === undefined ? 'NULL'
+  : `ARRAY[${v.map(lit).join(', ')}]::text[]`);
+/** A city's surrogate id, looked up by the name the catalogue calls it. */
+const cityId = (name) => `(SELECT id FROM cities WHERE name_ar = ${lit(name)})`;
+const regionId = (name) => `(SELECT id FROM regions WHERE name_ar = ${lit(name)})`;
+const tradeId = (label) => `(SELECT id FROM trades WHERE label = ${lit(label)})`;
+
+const chunks = [];
+function table(name, cols, rows, conflict) {
+  if (!rows.length) throw new Error(`${name}: refusing to emit an empty seed`);
+  const updates = cols
+    .filter((c) => !conflict.includes(c))
+    .map((c) => `${c} = EXCLUDED.${c}`).join(', ');
+  chunks.push(
+    `-- ${name}: ${rows.length} row${rows.length === 1 ? '' : 's'}\n` +
+    `INSERT INTO ${name} (${cols.join(', ')}) VALUES\n` +
+    rows.map((r) => `  (${r.join(', ')})`).join(',\n') + '\n' +
+    `ON CONFLICT (${conflict.join(', ')}) DO UPDATE SET ${updates};\n`);
+}
+
+// --- Places ----------------------------------------------------------------
+// PREFERRED_ISO first, in its own order — the picker opens on the countries
+// this product's users actually hold numbers in — then the rest as listed.
+const isoRank = new Map(PREFERRED_ISO.map((iso, i) => [iso, i]));
+const countries = [...COUNTRIES].sort((a, b) =>
+  (isoRank.get(a.iso) ?? 1e6) - (isoRank.get(b.iso) ?? 1e6));
+table('countries', ['iso', 'name_ar', 'dial', 'flag', 'ordinal'],
+  countries.map((c, i) => [lit(c.iso), lit(c.nameAr), lit(c.dialCode), lit(c.flag ?? ''), num(i + 1)]),
+  ['iso']);
+
+const regionNames = Object.keys(REGIONS);
+table('regions', ['name_ar', 'ordinal'],
+  regionNames.map((r, i) => [lit(r), num(i + 1)]), ['name_ar']);
+
+// Every city belongs to exactly one region: a region key is its own region,
+// and every member city maps to the group that lists it. Verified — no city in
+// CITIES falls outside REGIONS, which is why `cities.region_id` is NOT NULL.
+const regionOf = new Map();
+for (const [region, members] of Object.entries(REGIONS)) {
+  regionOf.set(region, region);
+  for (const city of members) regionOf.set(city, region);
+}
+// The sentinel is not a place, it is the absence of an answer. It gets no row,
+// so a stored `الكل` has nothing to point at and lands in quarantine instead.
+const cities = CITIES.filter((c) => c !== ALL_CITIES_SENTINEL);
+const missing = cities.filter((c) => !regionOf.has(c));
+if (missing.length) throw new Error(`cities outside every region: ${missing.join(', ')}`);
+
+table('cities', ['region_id', 'name_ar', 'lat', 'lng', 'zoom', 'is_region', 'ordinal'],
+  cities.map((c, i) => {
+    const centre = CENTRES[c];
+    return [regionId(regionOf.get(c)), lit(c),
+            num(centre?.[0]), num(centre?.[1]), num(centre?.[2]),
+            bool(Object.hasOwn(REGIONS, c)), num(i + 1)];
+  }), ['name_ar']);
+
+table('districts', ['city_id', 'name_ar', 'ordinal'],
+  Object.entries(DISTRICTS).flatMap(([city, names]) =>
+    names.map((d, i) => [cityId(city), lit(d), num(i + 1)])),
+  ['city_id', 'name_ar']);
+
+// Keyed on the FOLDED alias so one row covers every way the harakat and hamza
+// carriers can be typed. Folded by `ar_fold` in the database rather than by a
+// JavaScript copy of it — one implementation, and the seed cannot disagree
+// with the column it is compared against.
+//
+// Several alias spellings differ ONLY in the characters ar_fold normalises —
+// `المدينه المنوره` and `المدينه المنورة`, `الاحساء` and `الإحساء`, `مكه` and
+// `مكة` — so they collapse onto one key and a single multi-row upsert would
+// hit the same row twice. That is the folding doing its job: the pair existed
+// because two spellings had to be listed separately, and here they need not
+// be.
+//
+// Staged rather than deduplicated in JavaScript, so the fold stays a single
+// implementation. The guard is the point: if one folded spelling ever named
+// two different cities the seed must stop, not pick one.
+const aliases = [
+  ...Object.entries(CITY_ALIASES).map(([a, c]) => [a, c, true]),
+  ...Object.entries(CITY_ALIASES_UNLISTED).map(([a, c]) => [a, c, false]),
+];
+chunks.push(
+  `-- place_aliases: ${aliases.length} spellings, folded and merged by the database\n` +
+  `CREATE TEMP TABLE _alias_in (alias text, city text, listed boolean) ON COMMIT DROP;\n` +
+  `INSERT INTO _alias_in VALUES\n` +
+  aliases.map(([a, c, l]) => `  (${lit(a)}, ${lit(c)}, ${bool(l)})`).join(',\n') + ';\n' +
+  `DO $seed$\n` +
+  `DECLARE clash text;\n` +
+  `BEGIN\n` +
+  `  SELECT string_agg(f || ' -> ' || cities, '; ') INTO clash FROM (\n` +
+  `    SELECT ar_fold(alias) AS f, string_agg(DISTINCT city, ', ') AS cities\n` +
+  `      FROM _alias_in GROUP BY 1 HAVING count(DISTINCT city) > 1) x;\n` +
+  `  IF clash IS NOT NULL THEN\n` +
+  `    RAISE EXCEPTION 'one folded spelling names two cities: %', clash;\n` +
+  `  END IF;\n` +
+  `END $seed$;\n` +
+  `INSERT INTO place_aliases (alias_folded, city_id, listed)\n` +
+  `SELECT ar_fold(a.alias), min(c.id), bool_or(a.listed)\n` +
+  `  FROM _alias_in a JOIN cities c ON c.name_ar = a.city\n` +
+  ` GROUP BY ar_fold(a.alias)\n` +
+  `ON CONFLICT (alias_folded) DO UPDATE SET city_id = EXCLUDED.city_id, listed = EXCLUDED.listed;\n`);
+
+// --- Trades ----------------------------------------------------------------
+const topTrades = new Set(TOP_TRADES);
+table('trades', ['label', 'icon', 'is_top', 'ordinal'],
+  TRADES.map((t, i) => [lit(t.label), lit(t.icon ?? ''), bool(topTrades.has(t.label)), num(i + 1)]),
+  ['label']);
+
+// --- Offer groups ----------------------------------------------------------
+// Both catalogues label the same three; properties add a fourth. One table,
+// because the pair (offer type, offer group) becomes a composite foreign key
+// and `propertyOfferPairOk` stops being thirteen lines of rules.
+const groupLabels = { ...list.OFFER_GROUP_LABEL, ...prop.OFFER_GROUP_LABEL };
+table('offer_groups', ['key', 'label', 'ordinal'],
+  Object.entries(groupLabels).map(([k, l], i) => [lit(k), lit(l), num(i + 1)]), ['key']);
+
+// --- Property catalogue ----------------------------------------------------
+table('property_groups', ['key', 'label', 'ordinal'],
+  prop.PROPERTY_GROUPS.map((g, i) => [lit(g.key), lit(g.label), num(i + 1)]), ['key']);
+
+table('property_offer_types',
+  ['key', 'group_key', 'label', 'price_unit_label', 'extra_licence_label', 'ordinal'],
+  prop.OFFER_TYPES.map((o, i) => [lit(o.key), lit(o.group), lit(o.label),
+                                  lit(o.priceUnitLabel ?? ''), lit(o.extraLicenceLabel ?? null), num(i + 1)]),
+  ['key']);
+
+table('property_types', ['key', 'group_key', 'label', 'ordinal'],
+  prop.PROPERTY_TYPES.map((t, i) => [lit(t.key), lit(t.group), lit(t.label), num(i + 1)]), ['key']);
+
+table('property_type_offers', ['type_key', 'offer_key', 'ordinal'],
+  prop.PROPERTY_TYPES.flatMap((t) =>
+    (t.offerTypes ?? []).map((o, i) => [lit(t.key), lit(o), num(i + 1)])),
+  ['type_key', 'offer_key']);
+
+// --- Listing catalogue -----------------------------------------------------
+table('listing_families', ['key', 'label', 'ordinal'],
+  Object.entries(list.LISTING_FAMILY_LABEL).map(([k, l], i) => [lit(k), lit(l), num(i + 1)]), ['key']);
+
+table('listing_groups', ['key', 'family_key', 'label', 'ordinal'],
+  list.LISTING_GROUPS.map((g, i) => [lit(g.key), lit(g.family), lit(g.label), num(i + 1)]), ['key']);
+
+table('listing_offer_types', ['key', 'group_key', 'label', 'price_unit_label', 'ordinal'],
+  list.LISTING_OFFERS.map((o, i) => [lit(o.key), lit(o.group), lit(o.label),
+                                     lit(o.priceUnitLabel ?? ''), num(i + 1)]), ['key']);
+
+table('listing_units', ['key', 'ordinal'],
+  list.LISTING_UNITS.map((u, i) => [lit(u), num(i + 1)]), ['key']);
+
+table('listing_types', ['key', 'group_key', 'label', 'ordinal'],
+  list.LISTING_TYPES.map((t, i) => [lit(t.key), lit(t.group), lit(t.label), num(i + 1)]), ['key']);
+
+table('listing_type_units', ['type_key', 'unit_key', 'ordinal'],
+  list.LISTING_TYPES.flatMap((t) =>
+    (t.units ?? []).map((u, i) => [lit(t.key), lit(u), num(i + 1)])),
+  ['type_key', 'unit_key']);
+
+table('listing_type_offers', ['type_key', 'offer_key', 'ordinal'],
+  list.LISTING_TYPES.flatMap((t) =>
+    (t.offerTypes ?? []).map((o, i) => [lit(t.key), lit(o), num(i + 1)])),
+  ['type_key', 'offer_key']);
+
+// --- Project catalogue -----------------------------------------------------
+table('project_families', ['key', 'label', 'ordinal'],
+  proj.PROJECT_FAMILIES.map((f, i) => [lit(f), lit(proj.PROJECT_FAMILY_LABEL[f]), num(i + 1)]), ['key']);
+
+table('project_scopes', ['key', 'label', 'hint', 'group_key', 'ordinal'],
+  proj.PROJECT_SCOPES.map((s, i) => [lit(s), lit(proj.PROJECT_SCOPE_LABEL[s]),
+                                     lit(proj.PROJECT_SCOPE_HINT?.[s] ?? ''),
+                                     lit(proj.PROJECT_SCOPE_GROUP[s]), num(i + 1)]), ['key']);
+
+const projectTypes = Object.values(proj.PROJECT_TYPES);
+table('project_types', ['key', 'family_key', 'label', 'ordinal'],
+  projectTypes.map((t, i) => [lit(t.key), lit(t.family), lit(t.label), num(i + 1)]), ['key']);
+
+// The join that replaces `onAskedServiceCreated`'s five array-contains queries.
+const tradeLabels = new Set(TRADES.map((t) => t.label));
+table('project_type_trades', ['type_key', 'trade_id', 'ordinal'],
+  projectTypes.flatMap((t) => (t.trades ?? []).map((label, i) => {
+    if (!tradeLabels.has(label)) throw new Error(`${t.key} names a trade that is not in TRADES: ${label}`);
+    return [lit(t.key), tradeId(label), num(i + 1)];
+  })), ['type_key', 'trade_id']);
+
+table('project_type_scopes', ['type_key', 'scope_key', 'ordinal'],
+  projectTypes.flatMap((t) => (t.scopes ?? []).map((s, i) => [lit(t.key), lit(s), num(i + 1)])),
+  ['type_key', 'scope_key']);
+
+// --- Spec fields -----------------------------------------------------------
+// Shared blocks are UPPER_CASE so they cannot collide with a generated type
+// key, which is always lowerCamel.
+const specRows = [];
+function specs(catalogue, ownerKey, fields) {
+  const seen = new Set();
+  (fields ?? []).forEach((f, i) => {
+    if (seen.has(f.key)) throw new Error(`${catalogue}/${ownerKey}: duplicate field ${f.key}`);
+    seen.add(f.key);
+    const choice = f.kind === 'choice' || f.kind === 'multiChoice';
+    if (choice !== Boolean(f.options)) {
+      throw new Error(`${catalogue}/${ownerKey}/${f.key}: kind ${f.kind} and options disagree`);
+    }
+    specRows.push([lit(catalogue), lit(ownerKey), lit(f.key), lit(f.label), lit(f.kind),
+                   arr(f.options), lit(f.unit ?? null), num(f.min), num(f.max),
+                   bool(f.required), num(i + 1)]);
+  });
+}
+specs('property', 'COMMON', prop.COMMON_FIELDS);
+specs('property', 'RENT', prop.RENT_FIELDS);
+for (const t of prop.PROPERTY_TYPES) specs('property', t.key, t.fields);
+
+specs('listing', 'COMMON', list.COMMON_FIELDS);
+specs('listing', 'UNIT', list.UNIT_FIELDS);
+specs('listing', 'MACHINE', list.MACHINE_FIELDS);
+specs('listing', 'SUPPLY', list.SUPPLY_FIELDS);
+specs('listing', 'RENT', list.RENT_FIELDS);
+specs('listing', 'WANTED', list.WANTED_FIELDS);
+for (const t of list.LISTING_TYPES) specs('listing', t.key, t.fields);
+
+specs('project', 'COMMON', proj.PROJECT_COMMON_FIELDS);
+specs('project', 'SITE', proj.SITE_FIELDS);
+specs('project', 'TIMELINE', proj.TIMELINE_FIELDS);
+specs('project', 'EXECUTION', proj.EXECUTION_FIELDS);
+specs('project', 'SUPPLY_SCOPE', proj.SUPPLY_SCOPE_FIELDS);
+specs('project', 'PROFESSIONAL', proj.PROFESSIONAL_FIELDS);
+for (const t of projectTypes) specs('project', t.key, t.fields);
+
+table('spec_fields',
+  ['catalogue', 'owner_key', 'key', 'label', 'kind', 'options', 'unit',
+   'min_value', 'max_value', 'required', 'ordinal'],
+  specRows, ['catalogue', 'owner_key', 'key']);
+
+table('reject_reasons', ['catalogue', 'ordinal', 'text_ar'], [
+  ...prop.PROPERTY_REJECT_REASONS.map((r, i) => [lit('property'), num(i + 1), lit(r)]),
+  ...list.LISTING_REJECT_REASONS.map((r, i) => [lit('listing'), num(i + 1), lit(r)]),
+], ['catalogue', 'ordinal']);
+
+// --- Emit ------------------------------------------------------------------
+const header = `-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+--
+--   GENERATED FILE — do not edit. Run \`npm run seed:gen\` in packages/db.
+--
+-- Source: webapp/src/lib/generated/*.ts and webapp/src/lib/cities.ts, which
+-- tools/generate_*_schema.mjs compiles from mobile-app/lib/data/**. Change the
+-- Dart, regenerate the TypeScript, then regenerate this. The drift test in
+-- test/0010_reference.test.mjs fails if you regenerate one and not the other.
+--
+-- Idempotent: every statement is an upsert, and the ordinal uniqueness
+-- constraints are DEFERRABLE so a reordered catalogue re-seeds in one
+-- transaction instead of colliding with the rows it has not reached yet.
+
+BEGIN;
+SET CONSTRAINTS ALL DEFERRED;
+
+`;
+
+writeFileSync(OUT, header + chunks.join('\n') + '\nCOMMIT;\n');
+
+const rows = chunks.reduce((n, c) => n + Number(/: (\d+) (?:row|spelling)/.exec(c)[1]), 0);
+console.log(`wrote ${OUT.split('/').slice(-2).join('/')} — ${chunks.length} tables, ${rows} rows`);
