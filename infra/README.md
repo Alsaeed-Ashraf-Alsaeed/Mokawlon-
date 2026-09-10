@@ -1,27 +1,79 @@
-# infra
+# `infra/` — the three boxes
 
-Configuration that lives outside both front ends because it belongs to the
-Firebase project itself.
+Phase 0 of the migration. Everything here is written to be run by you on real
+machines; what could be tested on a laptop has been, and what could not is
+marked. The split matters — a config file that has never been loaded is a
+guess, and two of the files here were wrong in ways only a running server
+showed.
 
-## storage-cors.json
+| box | address | runs | exists |
+|---|---|---|---|
+| web | 10.8.0.1 | Caddy, Next, Fastify, worker | yes — `130.94.59.228`, needs resizing to 2C/4G |
+| db | 10.8.0.2 | Postgres 18, pgbouncer, pgBackRest | **to order** |
+| store | 10.8.0.3 | MinIO, Caddy, the backup repository | **to order** |
 
-Cloud Storage has no CORS policy today: the phone app never needed one, so none
-was ever set. Until this is applied, a browser cannot load a profile photo, a
-site photo or an idea image from `gs://mokawlon-2c4da.appspot.com`, and it
-cannot upload one either.
+## What you need to do
 
-Apply it with:
+Nine things. Everything else is scripted.
 
-```bash
-gsutil cors set infra/storage-cors.json gs://mokawlon-2c4da.appspot.com
-gsutil cors get gs://mokawlon-2c4da.appspot.com   # verify
-```
+1. **Order two LightNode Riyadh boxes**, Ubuntu 24.04, 2 vCPU / 4 GB. The store
+   box wants the larger disk — run `gsutil du -sh gs://mokawlon-2c4da.appspot.com`
+   first and size for three times it. **Keep the invoices**: they are the
+   document المادة ٨/١١ asks for.
+2. **Change the root password on the existing web box.** It was shared in chat
+   and has not been rotated.
+3. **WireGuard keys**, generated on each box, never on your laptop — see
+   [`wireguard/wg0.md`](wireguard/wg0.md). Then `provision-*.sh` can run.
+4. **Run the two scripts**: `provision-db.sh` on the db box,
+   `provision-store.sh` on the store box, both as root. Each prints what is
+   left to do when it finishes; paste that output back and I will work through
+   it with you.
+5. **Secrets into `sops`** — MinIO root credentials, the pgBackRest S3 keys and
+   the cipher passphrase, the Telegram bot token. The cipher passphrase is the
+   one that matters most: lose it and the entire backup archive is
+   unrecoverable, so it needs to survive losing the laptop and both boxes.
+6. **DNS for `files.mokawlon.com`** at the store box's public IP — *before*
+   starting Caddy, or the ACME challenge fails and Let's Encrypt rate-limits
+   the domain for an hour.
+7. **Run the restore drill** and read the number it writes. Phase A does not
+   begin until it has run once on the real box. The plan's tripwire is one
+   hour; it is a second on a laptop-sized database, and the real number is the
+   one that counts.
+8. **Rotate credentials** — Firebase service account (the new key goes in both
+   `/opt/mokawlon/service-account.json` and the Vercel copy), OTP pepper,
+   WhatsApp/Appsender, the demo code, the Mapbox URL restriction.
+9. **Telegram**: create a bot, put the token and chat id in
+   `/etc/mokawlon/alert.env` on each box.
 
-The origin list is deliberately explicit rather than `*`. Signed upload URLs and
-authenticated reads pass through this bucket, and a wildcard would let any page
-on the internet issue those requests with the visitor's credentials attached.
+## What is verified, and how
 
-Add the production domain to `origin` before going live, and keep
-`http://localhost:3000` only if local development against the real bucket is
-wanted — it is the one entry worth removing for a locked-down production
-project.
+| | |
+|---|---|
+| `postgres/mokawlon.conf` | a Postgres 18 started on it and asked what it applied — all fifteen settings took |
+| `postgres/archiving.conf` | separated because half-applying it fills the disk; observed, not assumed |
+| `pgbackrest/pgbackrest.conf.example` | full backup → 3.2 MB, 991 objects into MinIO over TLS |
+| `scripts/restore-drill.sh` | ran unmodified: 10,000 rows, restored to a named instant, 500 rows back, `OPS.md` written |
+| `caddy/Caddyfile.store` | `caddy validate` |
+| `scripts/pre-push` | run; builds and destroys its own database, leaves others alone |
+| `scripts/provision-db.sh`, `provision-store.sh` | **`bash -n` only.** They are apt and systemd on a real machine; they have never been executed |
+| `wireguard/*` | **not tested.** Two peers cannot be simulated on one host usefully |
+| `pgbouncer/pgbouncer.ini.example` | **not tested.** No pooler has been started on it |
+
+## Three things a laptop taught us
+
+**pgBackRest speaks only TLS to S3.** `repo1-s3-verify-tls=n` turns off
+certificate *verification*, not TLS; against a plain-HTTP MinIO it fails with
+`TLS error [1:167772427] wrong version number`. MinIO therefore needs a
+certificate on its internal listener even though every packet stays inside
+WireGuard. This changed the design, not just a setting.
+
+**pgBackRest has no inline comments.** `repo1-s3-verify-tls=n  # because…`
+makes the value `n  # because…` and the option is rejected. Every comment in
+that file is on its own line for this reason.
+
+**Postgres 18 moved `PGDATA`** to `/var/lib/postgresql/18/docker` in the
+official image. The first attempt at verifying `mokawlon.conf` wrote the
+include to a path that did not exist, and the server came up on defaults —
+looking completely healthy. Which is the general rule for everything in this
+directory: ask the running thing what it applied, never confirm the file exists
+and infer the rest.

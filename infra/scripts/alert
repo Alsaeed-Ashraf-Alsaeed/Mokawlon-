@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# منصة مقاولون — post a line to Telegram. Never fails its caller.
+#
+#   alert "worker heartbeat is 4 minutes old"
+#
+# Every monitoring path in this stack ends here, so it must not be able to take
+# down the thing that called it: no `set -e`, a short timeout, and exit 0 come
+# what may. An alerter that can fail a cron job turns a warning into an outage.
+[ -f /etc/mokawlon/alert.env ] && . /etc/mokawlon/alert.env
+[ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && \
+  curl -s -m 10 -o /dev/null \
+    --data-urlencode "text=[$(hostname)] $*" \
+    --data "chat_id=${TELEGRAM_CHAT_ID}" \
+    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"
+logger -t mokawlon-alert -- "$*" 2>/dev/null
+echo "[alert] $*" >&2
+exit 0

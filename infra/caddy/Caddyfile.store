@@ -1,0 +1,30 @@
+# منصة مقاولون — the store box's public face.
+#
+# Only `public/` is reachable from the internet. `verification/` and
+# `evidence/` are identity documents and complaint attachments; they are
+# reached exclusively through the API's presigned URLs over wg0, and the path
+# matcher below is what makes that a property of the server rather than a habit
+# of the code.
+files.mokawlon.com {
+	encode zstd gzip
+
+	# Deny first. A later block cannot re-open what this closes.
+	@private path /verification/* /evidence/* /pgbackrest/*
+	respond @private 404
+
+	# UptimeRobot's target — cheap, static, and not a MinIO call.
+	respond /health.txt "ok" 200
+
+	handle /public/* {
+		# Images are content-addressed and write-once, so they can be cached
+		# for a year: a changed picture is a changed object id.
+		header Cache-Control "public, max-age=31536000, immutable"
+		reverse_proxy https://127.0.0.1:9000 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+
+	respond 404
+}

@@ -1,0 +1,59 @@
+# منصة مقاولون — pgBackRest on the db box.
+#
+# Copy to /etc/pgbackrest/pgbackrest.conf, chown postgres:postgres, chmod 640.
+# It holds the MinIO keys and the encryption passphrase, so it is the one file
+# on this box whose loss is the whole backup archive's loss. `sops` keeps the
+# real one; this is its shape.
+#
+# The repository is the store box over WireGuard: backups leave the machine
+# they protect, which is the only property that makes them backups.
+
+[global]
+repo1-type=s3
+repo1-s3-endpoint=10.8.0.3:9000
+# MinIO is path-style, not virtual-host.
+repo1-s3-uri-style=path
+repo1-s3-bucket=pgbackrest
+# Without this, `repo1-path` defaults to /var/lib/pgbackrest and becomes the
+# KEY PREFIX inside the bucket, so every object is stored under
+# `var/lib/pgbackrest/...`. Harmless but unreadable — and the log line then
+# names a filesystem-looking path for an object that went to S3, which reads
+# exactly like a backup that never left the box.
+repo1-path=/
+# MinIO ignores the region; pgBackRest requires one.
+repo1-s3-region=us-east-1
+repo1-s3-key=CHANGE_ME
+repo1-s3-key-secret=CHANGE_ME
+# Plain HTTP: this traffic never leaves the WireGuard interface.
+#
+# NOTE: pgBackRest takes the rest of the line as the value, so a trailing
+# comment becomes part of the setting and the option is rejected. Verified
+# against 2.59.1: a trailing comment here fails with "must be 'y' or 'n'".
+# There are no inline comments anywhere in this file for that reason.
+repo1-s3-verify-tls=n
+
+# Encrypted at rest, because the repository lives on a box whose disk this
+# box does not control. Lose this passphrase and the archive is unrecoverable
+# — it belongs in `sops` AND in whatever you would still have if the laptop
+# and both boxes were gone at once.
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=CHANGE_ME
+
+# 4 full weekly, 7 differential daily.
+repo1-retention-full=4
+repo1-retention-diff=7
+
+# 2 vCPU.
+process-max=2
+compress-type=zst
+compress-level=6
+log-level-console=info
+log-level-file=detail
+# Checkpoint immediately rather than waiting for the next scheduled one.
+start-fast=y
+archive-async=y
+spool-path=/var/spool/pgbackrest
+
+[main]
+pg1-path=/var/lib/postgresql/18/main
+pg1-port=5432

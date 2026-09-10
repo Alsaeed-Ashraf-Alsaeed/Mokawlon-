@@ -1,0 +1,24 @@
+# /etc/wireguard/wg0.conf — this is the DB box (10.8.0.2). chmod 600.
+# The other two are the same shape with their own Address and peer list.
+[Interface]
+Address = 10.8.0.2/24
+PrivateKey = <this box's private key, generated on this box>
+# No ListenPort: the db box dials out and never accepts an unsolicited packet.
+
+[Peer]
+# web
+PublicKey = <web's public key>
+Endpoint = <web public IP>:51820
+AllowedIPs = 10.8.0.1/32
+PersistentKeepalive = 25
+
+[Peer]
+# store — needed because pgBackRest pushes WAL to it continuously
+PublicKey = <store's public key>
+AllowedIPs = 10.8.0.3/32
+PersistentKeepalive = 25
+
+[Peer]
+# laptop, revocable: delete this block and `wg syncconf` to cut access
+PublicKey = <laptop's public key>
+AllowedIPs = 10.8.0.10/32

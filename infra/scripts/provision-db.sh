@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# منصة مقاولون — the db box, from a fresh Ubuntu 24.04 to a running Postgres 18.
+#
+# Run as root ON THE DB BOX, after WireGuard is up and `ping 10.8.0.1` answers.
+# Idempotent: safe to re-run, and re-running is how you apply a change.
+#
+#   ./provision-db.sh
+#
+# It deliberately stops BEFORE enabling WAL archiving. Turning `archive_mode` on
+# without a working pgBackRest repository does not disable archiving — Postgres
+# retains every segment forever waiting to retry, and the disk fills. The last
+# section prints the three commands that finish the job once the store box is
+# answering.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
+WG=${WG:-10.8.0.2}
+
+echo "==> packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends curl ca-certificates gnupg ufw fail2ban unattended-upgrades
+install -d /usr/share/postgresql-common/pgdg
+curl -sS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+. /etc/os-release
+echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list
+apt-get update -qq
+# pgBackRest 2.59.1 verified present in PGDG for Debian 13 / Ubuntu 24.04, which
+# is >= the 2.57 that PG18 needs. This was an open question in the plan.
+apt-get install -y -qq postgresql-18 postgresql-contrib-18 pgbouncer pgbackrest
+pgbackrest version
+
+echo "==> firewall — default deny, ssh and wireguard only"
+ufw --force reset >/dev/null
+ufw default deny incoming; ufw default allow outgoing
+ufw allow 22/tcp
+ufw allow 51820/udp
+ufw allow in on wg0 to any port 5432 proto tcp
+ufw allow in on wg0 to any port 6432 proto tcp
+ufw --force enable
+ufw status verbose | head -12
+
+echo "==> ssh: keys only"
+sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
+sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+sshd -t && systemctl reload ssh
+
+echo "==> postgres configuration"
+install -o postgres -g postgres -m 644 "$(dirname "$0")/../postgres/mokawlon.conf" \
+  /etc/postgresql/18/main/conf.d/mokawlon.conf
+# TLS: a self-signed certificate is enough here — the only clients are on wg0
+# and they are configured with this certificate, not with a public CA.
+if [ ! -f /etc/postgresql/18/main/server.crt ]; then
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+    -keyout /etc/postgresql/18/main/server.key -out /etc/postgresql/18/main/server.crt \
+    -subj "/CN=db.mokawlon.internal" -addext "subjectAltName=IP:$WG,IP:127.0.0.1"
+  chown postgres:postgres /etc/postgresql/18/main/server.{crt,key}
+  chmod 600 /etc/postgresql/18/main/server.key
+fi
+cat > /etc/postgresql/18/main/conf.d/listen.conf <<EOF
+listen_addresses = '127.0.0.1,$WG'
+ssl = on
+ssl_cert_file = '/etc/postgresql/18/main/server.crt'
+ssl_key_file = '/etc/postgresql/18/main/server.key'
+EOF
+
+echo "==> pg_hba — wg0 only, scram, nothing else"
+cat > /etc/postgresql/18/main/pg_hba.conf <<'EOF'
+local   all   postgres                     peer
+local   all   all                          scram-sha-256
+host    all   all      127.0.0.1/32        scram-sha-256
+hostssl all   all      10.8.0.0/24         scram-sha-256
+host    all   all      0.0.0.0/0           reject
+host    all   all      ::/0                reject
+EOF
+chown postgres:postgres /etc/postgresql/18/main/pg_hba.conf
+chmod 640 /etc/postgresql/18/main/pg_hba.conf
+
+systemctl restart postgresql@18-main
+sudo -u postgres psql -tAc "select 'postgres '||current_setting('server_version')||' listening on '||current_setting('listen_addresses')"
+sudo -u postgres psql -tAc "select 'shared_buffers='||current_setting('shared_buffers')||' work_mem='||current_setting('work_mem')"
+
+install -d -o postgres -g postgres /etc/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
+install -m 755 "$(dirname "$0")/alert" /usr/local/bin/alert
+install -m 755 "$(dirname "$0")/restore-drill.sh" /usr/local/bin/restore-drill.sh
+
+cat <<'NEXT'
+
+==> provisioned. Archiving is deliberately still OFF. To finish:
+
+  1. Put the real pgbackrest.conf (from sops) at /etc/pgbackrest/pgbackrest.conf
+     chown postgres:postgres, chmod 640
+  2. sudo -u postgres pgbackrest --stanza=main stanza-create
+     sudo -u postgres pgbackrest --stanza=main check
+  3. Only once check passes, install archiving as its own file and reload:
+     install -o postgres -g postgres -m 644 infra/postgres/archiving.conf \
+       /etc/postgresql/18/main/conf.d/archiving.conf
+     systemctl reload postgresql@18-main
+     sudo -u postgres psql -tAc "show archive_mode"   # must say: on
+     sudo -u postgres pgbackrest --stanza=main --type=full backup
+  4. /usr/local/bin/restore-drill.sh    # and read the number it writes
+
+NEXT

@@ -1,0 +1,27 @@
+# منصة مقاولون — pgbouncer on the db box, transaction mode.
+#
+# TRANSACTION MODE CANNOT CARRY `LISTEN`. The SSE hub and the outbox worker
+# hold a real connection to 5432 via DATABASE_DIRECT_URL; everything else goes
+# through 6432. Pointing the worker at this port is a silent failure: it
+# connects, it issues LISTEN, and it never receives a notification.
+
+[databases]
+mokawlon = host=127.0.0.1 port=5432 dbname=mokawlon
+
+[pgbouncer]
+listen_addr = 10.8.0.2
+listen_port = 6432
+auth_type = scram-sha-256
+auth_file = /etc/pgbouncer/userlist.txt
+pool_mode = transaction
+max_client_conn = 200
+default_pool_size = 20
+reserve_pool_size = 5
+reserve_pool_timeout = 3
+server_reset_query =                     # not needed in transaction mode
+server_reset_query_always = 0
+ignore_startup_parameters = extra_float_digits,options
+log_connections = 0                      # one line per request otherwise
+log_disconnections = 0
+stats_period = 60
+admin_users = mokawlon_owner
