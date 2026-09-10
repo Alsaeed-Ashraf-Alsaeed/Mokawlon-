@@ -1,0 +1,339 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- الإعلانات العقارية — property advertisements, which are regulated.
+--
+-- ## What the regulator requires, and where it lives
+--
+-- اللائحة التنظيمية للتسويق والإعلانات العقارية asks that an advertisement
+-- carry its licence and that a lapsed licence stop covering it. That is
+-- `propertyLicenceOk()` in the rules and `retireExpiredListings` in the
+-- functions, and the split between them exists for one reason:
+-- `functions/index.js:4293` — "the licence expiry is stored as a string wall-
+-- clock stamp, and **the rules language has no way to compare one against the
+-- current time**. So the check lives here."
+--
+-- An hourly sweeper is therefore what enforces «فوراً». Here the expiry is a
+-- `date`, the liveness rule is a view, and the board simply cannot return an
+-- expired advertisement — with or without the sweeper having run.
+--
+-- ## `placeTags` is not a field, it is an index
+--
+-- `properties.ts:19` — the array holds "the listing's city plus its region",
+-- plus a `d:{city}:{district}` tag, and it exists because a region filter
+-- expands to a `whereIn` over its cities while the board ALSO sends a type
+-- `in`, and the two together "would blow Firestore's 30-combination ceiling".
+-- One `array-contains` replaces the disjunction.
+--
+-- Three foreign keys and three indexes replace the array. It is dropped rather
+-- than carried, because it holds nothing the columns do not.
+
+-- Up Migration
+
+CREATE TABLE properties (
+  id            uuid PRIMARY KEY DEFAULT uuidv7(),
+  owner_id      uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  slug          text NOT NULL UNIQUE
+                  CHECK (length(slug) BETWEEN 1 AND 120 AND slug !~ '[/[:space:]]'),
+  legacy_key    text CHECK (legacy_key IS NULL OR length(legacy_key) <= 200),
+
+  -- [doc] title / description / contactPhone
+  title         text NOT NULL CHECK (length(title) BETWEEN 5 AND 80),
+  description   text NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
+  contact_phone text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[0-9]{6,15}$'),
+
+  -- [doc] advertiserRole — REGA cares which: a broker needs a FAL licence
+  -- number where an owner does not.
+  advertiser_role advertiser_role NOT NULL DEFAULT 'owner',
+  -- [doc] propertyType / offerType / offerGroup. The pair is a composite key,
+  -- so `propertyOfferPairOk()` — thirteen lines asserting a type and a group
+  -- agree — is a foreign key.
+  property_type text NOT NULL REFERENCES property_types,
+  offer_type    text NOT NULL,
+  offer_group   text NOT NULL,
+
+  -- [doc] region / city / district, resolved. `placeTags` is dropped: see above.
+  city_id       smallint REFERENCES cities,
+  region_id     smallint REFERENCES regions,
+  district_id   int,
+  location_raw  text CHECK (location_raw IS NULL OR length(location_raw) <= 60),
+  district_raw  text CHECK (district_raw IS NULL OR length(district_raw) <= 60),
+  -- [doc] lat / lng, checked against the Kingdom's bounding box exactly as
+  -- `insideKingdom` does. A point, so the map viewport is a containment query
+  -- rather than four comparisons over every pin.
+  location      point CHECK (location IS NULL OR
+                  (location[1] BETWEEN 15 AND 33 AND location[0] BETWEEN 34 AND 56)),
+  -- [doc] locationUrl / nationalAddress
+  location_url  text NOT NULL DEFAULT '' CHECK (length(location_url) <= 500),
+  national_address text NOT NULL DEFAULT '' CHECK (length(national_address) <= 20),
+
+  -- [doc] area / price / priceNegotiable
+  area          numeric(12,2) NOT NULL DEFAULT 0 CHECK (area BETWEEN 0 AND 10000000),
+  price         numeric(15,2) NOT NULL DEFAULT 0 CHECK (price BETWEEN 0 AND 100000000000),
+  price_negotiable boolean NOT NULL DEFAULT false,
+  -- [doc] specs — the per-type answers, ≤40 keys.
+  specs         jsonb NOT NULL DEFAULT '{}'
+                  CHECK (jsonb_typeof(specs) = 'object' AND jsonb_key_count(specs) <= 40),
+
+  -- [doc] The licences. `adLicenseExpiry` is a `date` rather than the string
+  -- wall-clock stamp the document holds, which is the whole reason the rules
+  -- could not enforce expiry and an hourly function had to.
+  ad_license_number    text NOT NULL DEFAULT '' CHECK (length(ad_license_number) <= 40),
+  ad_license_expiry    date,
+  fal_license_number   text NOT NULL DEFAULT '' CHECK (length(fal_license_number) <= 40),
+  extra_license_number text NOT NULL DEFAULT '' CHECK (length(extra_license_number) <= 40),
+  -- [doc] hasDisputes / rightsNotes — «هل يوجد نزاعات على العقار».
+  has_disputes  boolean NOT NULL DEFAULT false,
+  rights_notes  text NOT NULL DEFAULT '' CHECK (length(rights_notes) <= 500),
+
+  -- [doc] status / dealStatus / reviewNote / reviewedAt / reviewedBy / isActive
+  status        moderation_status NOT NULL DEFAULT 'pending',
+  deal_status   property_deal_status NOT NULL DEFAULT 'available',
+  review_note   text NOT NULL DEFAULT '' CHECK (length(review_note) <= 300),
+  reviewed_at   timestamptz,
+  reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
+  is_active     boolean NOT NULL DEFAULT true,
+  -- [doc] views
+  views         int NOT NULL DEFAULT 0 CHECK (views >= 0),
+
+  -- [doc] date / expiresAt. PROPERTY_DURATION_DAYS is 60.
+  posted_at     timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text CHECK (legacy_date_text IS NULL OR length(legacy_date_text) <= 60),
+  expires_at    timestamptz,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  deleted_at    timestamptz,
+
+  -- [doc] Written by the sweeper, absent from every model: what it retired and
+  -- which expiry it retired for.
+  licence_retired_at     timestamptz,
+  licence_retired_expiry date,
+
+  search        tsvector GENERATED ALWAYS AS
+                  (to_tsvector('simple', ar_fold(title) || ' ' || ar_fold(description)
+                               || ' ' || ar_fold(coalesce(district_raw, '')))) STORED,
+
+  -- propertyOfferPairOk(): a type and a group that disagree cannot be written.
+  FOREIGN KEY (offer_type, offer_group) REFERENCES property_offer_types (key, group_key),
+  FOREIGN KEY (city_id, region_id) REFERENCES cities (id, region_id),
+  FOREIGN KEY (district_id, city_id) REFERENCES districts (id, city_id),
+  CHECK (city_id IS NULL OR location_raw IS NULL),
+  -- propertyLicenceOk(): everything but a «مطلوب» advert needs a licence
+  -- number and an expiry, and a non-owner needs a FAL number too.
+  CHECK (offer_group = 'wanted'
+         OR (ad_license_number <> '' AND ad_license_expiry IS NOT NULL
+             AND (advertiser_role = 'owner' OR fal_license_number <> ''))),
+  CHECK (status <> 'approved' OR reviewed_at IS NOT NULL),
+  CHECK (status = 'pending' OR reviewed_by IS NOT NULL OR reviewed_at IS NOT NULL)
+);
+
+-- [doc] images, ≥3 unless «مطلوب» (propertyPhotosOk), ≤10.
+CREATE TABLE property_images (
+  property_id uuid     NOT NULL REFERENCES properties ON DELETE CASCADE,
+  ordinal     smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 10),
+  url         text     NOT NULL CHECK (length(url) BETWEEN 1 AND 800),
+  PRIMARY KEY (property_id, ordinal)
+);
+
+-- ---------------------------------------------------------------------------
+-- Liveness, as one view
+-- ---------------------------------------------------------------------------
+-- `isLive` is five predicates and two of them are time-relative, which is why
+-- `webapp/src/lib/models/property.ts:235` runs it client-side on every board,
+-- on every page, forever — with `limit * 2` over-fetching and a bespoke cursor
+-- rule to avoid skipping rows.
+--
+-- Here it is a view, and the board is a query against it.
+CREATE VIEW properties_live WITH (security_invoker = true) AS
+  SELECT p.* FROM properties p
+   WHERE p.status = 'approved'
+     AND p.is_active
+     AND p.deal_status <> 'closed'
+     AND p.deleted_at IS NULL
+     AND (p.expires_at IS NULL OR p.expires_at > now())
+     -- A lapsed licence no longer covers the advertisement, so it is not live —
+     -- whether or not the hourly sweeper has run.
+     AND (p.offer_group = 'wanted'
+          OR (p.ad_license_expiry IS NOT NULL
+              AND p.ad_license_expiry >= (now() AT TIME ZONE 'Asia/Riyadh')::date));
+
+-- The board. Partial on the two predicates that are not time-relative, which is
+-- as much of `isLive` as an index can hold; the view's remaining clauses are
+-- range checks the planner applies on top.
+CREATE INDEX properties_board       ON properties (offer_group, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX properties_board_city  ON properties (offer_group, city_id, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX properties_board_type  ON properties (offer_group, property_type, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX properties_board_dist  ON properties (offer_group, district_id, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL AND district_id IS NOT NULL;
+-- The price orders. Firestore allows ONE range field per query, so a price sort
+-- FORCES dropping the `postedAfter` filter (`properties.ts:171`). Both here.
+CREATE INDEX properties_board_price ON properties (offer_group, price, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX properties_board_area  ON properties (offer_group, area, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+
+CREATE INDEX properties_owner    ON properties (owner_id, posted_at DESC, id);
+CREATE INDEX properties_queue    ON properties (posted_at, id) WHERE status = 'pending';
+CREATE INDEX properties_reviewer ON properties (reviewed_by) WHERE reviewed_by IS NOT NULL;
+CREATE INDEX properties_search   ON properties USING gin (search);
+CREATE INDEX properties_specs    ON properties USING gin (specs jsonb_path_ops);
+-- The viewport query the map has never had. `propertyPins.ts:6` fetches the
+-- whole collection capped at PIN_LIMIT = 500 and says so: "at five hundred the
+-- section will have outgrown one-shot loading and need a viewport query — a
+-- different index and a different day."
+CREATE INDEX properties_geo ON properties USING gist (location)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+-- The sweeper's own scan, and the "expiring soon" notice nobody can send today.
+CREATE INDEX properties_licence_sweep ON properties (ad_license_expiry)
+  WHERE status = 'approved' AND is_active AND offer_group <> 'wanted';
+
+CREATE TRIGGER properties_touch BEFORE UPDATE ON properties
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+-- A way to reach a person that analytics has no business with. Caught by the
+-- audit, as the last two were: a column-level REVOKE would not have worked.
+SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole, ARRAY['contact_phone']);
+
+SELECT app_lock_cols('properties', ARRAY[
+  'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
+  'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'expires_at',
+  'licence_retired_at', 'licence_retired_expiry', 'deleted_at']);
+
+-- ---------------------------------------------------------------------------
+-- «فوراً» becomes zero seconds
+-- ---------------------------------------------------------------------------
+-- `onPropertyReactivated` exists to catch an owner switching a lapsed
+-- advertisement back on, and it corrects the state *afterwards* — the listing is
+-- live for as long as the trigger takes. Refusing the write is the same rule at
+-- zero seconds, and it is possible here only because the expiry is a date.
+CREATE FUNCTION trg_properties_publish() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' THEN
+      RAISE EXCEPTION 'an advertisement is published for review, not approved'
+        USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    -- Switching a lapsed advertisement back on.
+    IF NEW.is_active AND NOT OLD.is_active AND NEW.offer_group <> 'wanted'
+       AND (NEW.ad_license_expiry IS NULL
+            OR NEW.ad_license_expiry < (now() AT TIME ZONE 'Asia/Riyadh')::date) THEN
+      RAISE EXCEPTION 'the advertisement licence has lapsed; renew it before reactivating'
+        USING ERRCODE = '23514';
+    END IF;
+    -- Any edit to the CONTENT goes back for review. Three groups do not
+    -- count as content and each is here for its own reason: the owner's own
+    -- switches (pausing, marking it reserved), the counters and derived
+    -- columns, and — the one that is easy to miss — the moderation fields
+    -- themselves. Leaving those in the comparison means the act of approving an
+    -- advertisement reads as an edit and resets it to pending, so nothing can
+    -- ever be approved at all.
+    IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+                      - 'status' - 'review_note' - 'reviewed_at' - 'reviewed_by'
+                      - 'expires_at' - 'licence_retired_at' - 'licence_retired_expiry'
+                      - 'deleted_at')
+       IS DISTINCT FROM
+       (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+                      - 'status' - 'review_note' - 'reviewed_at' - 'reviewed_by'
+                      - 'expires_at' - 'licence_retired_at' - 'licence_retired_expiry'
+                      - 'deleted_at') THEN
+      NEW.status := 'pending';
+      NEW.review_note := '';
+      NEW.reviewed_at := NULL;
+      NEW.reviewed_by := NULL;
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER properties_publish BEFORE INSERT OR UPDATE ON properties
+  FOR EACH ROW EXECUTE FUNCTION trg_properties_publish();
+
+-- Three photos unless «مطلوب» — deferred, so the advertisement and its images
+-- commit together rather than the row having to exist first.
+CREATE FUNCTION trg_property_photo_floor() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE p properties%ROWTYPE; target uuid;
+BEGIN
+  -- Branch on the table rather than coalescing the two shapes: plpgsql raises
+  -- on `NEW.property_id` when NEW is a properties row, and a coalesce does not
+  -- save you — the field access itself is what fails.
+  IF TG_TABLE_NAME = 'property_images' THEN
+    target := coalesce(NEW.property_id, OLD.property_id);
+  ELSE
+    target := coalesce(NEW.id, OLD.id);
+  END IF;
+  SELECT * INTO p FROM properties WHERE id = target;
+  IF NOT FOUND OR p.deleted_at IS NOT NULL THEN RETURN NULL; END IF;
+  IF p.offer_group <> 'wanted' AND p.status <> 'rejected'
+     AND (SELECT count(*) FROM property_images WHERE property_id = p.id) < 3 THEN
+    RAISE EXCEPTION 'an advertisement needs at least three photos' USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER property_photo_floor
+  AFTER INSERT OR UPDATE OF offer_group, status ON properties
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_property_photo_floor();
+CREATE CONSTRAINT TRIGGER property_photo_floor_images
+  AFTER DELETE ON property_images
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_property_photo_floor();
+
+-- النفاذ الوطني الموحد, المادة الثامنة/٢ — identity asserted by the state before
+-- an advertisement may be published. `nafathRequired()` costs the rules THREE
+-- `exists()`/`get()` calls on `config/nafath` per write; here the switch is a
+-- config row read once in the same statement.
+CREATE FUNCTION trg_property_nafath() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF coalesce((SELECT (value->>'requiredForPublishers')::boolean
+                 FROM app_config WHERE key = 'nafath'), false)
+     AND NOT EXISTS (SELECT 1 FROM accounts a
+                      WHERE a.id = NEW.owner_id AND a.nafath_verified_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'nafath_required' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+-- Attached in 0170, once `app_config` exists.
+
+-- The moderator's decision, which also sets the run window.
+CREATE FUNCTION property_review(p_id uuid, p_status moderation_status,
+                                p_note text DEFAULT NULL, p_run_days int DEFAULT 60)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_moderator() THEN
+    RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  UPDATE properties
+     SET status = p_status,
+         review_note = coalesce(left(p_note, 300), ''),
+         reviewed_at = now(), reviewed_by = app_account_id(),
+         expires_at = CASE WHEN p_status = 'approved'
+                           THEN now() + make_interval(days => p_run_days)
+                           ELSE expires_at END
+   WHERE id = p_id;
+END $$;
+
+-- The sweeper, as one statement. `retireExpiredListings` runs hourly, batches
+-- at 200, and re-checks each document in a loop because the query cannot
+-- express what it needs.
+CREATE FUNCTION retire_expired_properties(p_limit int DEFAULT 200)
+RETURNS TABLE (id uuid, owner_id uuid, title text)
+LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  UPDATE properties p
+     SET is_active = false,
+         licence_retired_at = now(),
+         licence_retired_expiry = p.ad_license_expiry
+   WHERE p.id IN (
+     SELECT q.id FROM properties q
+      WHERE q.status = 'approved' AND q.is_active AND q.offer_group <> 'wanted'
+        AND (q.ad_license_expiry IS NULL
+             OR q.ad_license_expiry < (now() AT TIME ZONE 'Asia/Riyadh')::date)
+      ORDER BY q.ad_license_expiry LIMIT p_limit)
+  RETURNING p.id, p.owner_id, p.title
+$$;

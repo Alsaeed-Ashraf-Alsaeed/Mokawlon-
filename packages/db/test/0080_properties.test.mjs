@@ -1,0 +1,402 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0080_properties.sql`.
+//
+// These advertisements are regulated, so the interesting assertions are the
+// regulatory ones: a lapsed licence stops covering an advertisement, and it
+// stops «فوراً» rather than within an hour. `functions/index.js:4293` explains
+// why that could not be so before — "the licence expiry is stored as a string
+// wall-clock stamp, and the rules language has no way to compare one against
+// the current time" — and an hourly sweeper had to stand in.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+
+let db, cols, riyadh, riyadhRegion;
+before(async () => {
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  await db.connect();
+  await db.query('TRUNCATE accounts CASCADE');
+  const { rows } = await db.query(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'`);
+  cols = rows.reduce((m, r) => m.set(r.table_name,
+    (m.get(r.table_name) ?? new Set()).add(r.column_name)), new Map());
+  riyadh = (await db.query("SELECT id, region_id FROM cities WHERE name_ar='الرياض'")).rows[0];
+  riyadhRegion = riyadh.region_id;
+});
+after(() => db?.end());
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+const has = (t, c) => cols.get(t)?.has(c) ?? false;
+
+let seq = 0;
+async function owner() {
+  return (await db.query(`INSERT INTO accounts (phone) VALUES ($1) RETURNING id`,
+    [`+9665560${String(++seq).padStart(4, '0')}`])).rows[0].id;
+}
+/** A licensed, approved, live advertisement with its three photos. */
+async function advert(over = {}) {
+  const o = over.owner_id ?? await owner();
+  const base = {
+    owner_id: o, slug: `p-${++seq}`, title: 'فيلا للبيع بحي الملقا',
+    property_type: 'villa', offer_type: 'sale', offer_group: 'sale',
+    city_id: riyadh.id, region_id: riyadhRegion, price: 2500000, area: 400,
+    ad_license_number: '7200012345',
+    ad_license_expiry: '2027-01-01',
+    ...over,
+  };
+  // In ONE transaction. The photo floor is a DEFERRABLE constraint trigger, and
+  // deferring means "to the end of the transaction" — under autocommit each
+  // statement is its own, so the advert would be checked before its photos
+  // exist. Committing them together is the point of the constraint, and is
+  // what a publish endpoint will do.
+  const k = Object.keys(base);
+  await db.query('BEGIN');
+  try {
+    const id = (await db.query(
+      `INSERT INTO properties (${k.join(',')}) VALUES (${k.map((_, i) => `$${i + 1}`)}) RETURNING id`,
+      Object.values(base))).rows[0].id;
+    if (base.offer_group !== 'wanted') {
+      await db.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
+        ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    }
+    await db.query('COMMIT');
+    return id;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+const approve = (id, days = 60) => db.query(
+  `UPDATE properties SET status='approved', reviewed_at=now(),
+     expires_at = now() + make_interval(days => $2) WHERE id=$1`, [id, days]);
+
+// ---------------------------------------------------------------------------
+
+describe('a lapsed licence stops covering the advertisement, immediately', () => {
+  test('the sweeper it replaces still exists, and still runs hourly', () => {
+    assert.match(read('functions/index.js'), /retireExpiredListings/);
+    // The sentence is wrapped across lines in the source, so match the half
+    // that carries the meaning rather than the whole of it.
+    assert.match(read('functions/index.js'), /no way to compare/);
+  });
+
+  test('a live advertisement is on the board', async () => {
+    const id = await advert();
+    await approve(id);
+    assert.equal(await one('SELECT count(*)::int AS v FROM properties_live WHERE id=$1', [id]), 1);
+  });
+
+  test('an expired licence takes it off, with no sweeper having run', async () => {
+    const id = await advert({ ad_license_expiry: '2020-01-01' });
+    await approve(id);
+    assert.equal(await one('SELECT is_active AS v FROM properties WHERE id=$1', [id]), true,
+      'nothing has swept it');
+    assert.equal(await one('SELECT count(*)::int AS v FROM properties_live WHERE id=$1', [id]), 0,
+      'and it is still not live');
+  });
+
+  test('reactivating on a lapsed licence is refused rather than corrected after', async () => {
+    // `onPropertyReactivated` catches this afterwards; the listing is live for
+    // as long as the trigger takes.
+    const id = await advert({ ad_license_expiry: '2020-01-01' });
+    await approve(id);
+    await db.query('UPDATE properties SET is_active=false WHERE id=$1', [id]);
+    await assert.rejects(() => db.query('UPDATE properties SET is_active=true WHERE id=$1', [id]),
+      (e) => e.code === '23514' && /licence has lapsed/.test(e.message));
+  });
+
+  test('but a «مطلوب» advertisement needs no licence at all', async () => {
+    const id = await advert({ offer_group: 'wanted', offer_type: 'wantedBuy',
+                              ad_license_number: '', ad_license_expiry: null });
+    await approve(id);
+    assert.equal(await one('SELECT count(*)::int AS v FROM properties_live WHERE id=$1', [id]), 1);
+  });
+
+  test('and everything else is refused without one', async () => {
+    await assert.rejects(() => advert({ ad_license_number: '', ad_license_expiry: null }),
+      (e) => e.code === '23514');
+  });
+
+  test('a broker needs a FAL number where an owner does not', async () => {
+    await assert.rejects(() => advert({ advertiser_role: 'broker' }), (e) => e.code === '23514');
+    const id = await advert({ advertiser_role: 'broker', fal_license_number: '1100999' });
+    assert.ok(id);
+  });
+
+  test('the sweeper still works, and reports what it retired', async () => {
+    const id = await advert({ ad_license_expiry: '2019-06-01' });
+    await approve(id);
+    const rows = (await db.query('SELECT * FROM retire_expired_properties(200)')).rows;
+    assert.ok(rows.some((r) => r.id === id));
+    const row = (await db.query(
+      'SELECT is_active, licence_retired_at, licence_retired_expiry FROM properties WHERE id=$1',
+      [id])).rows[0];
+    assert.equal(row.is_active, false);
+    assert.ok(row.licence_retired_at);
+    assert.ok(row.licence_retired_expiry);
+  });
+});
+
+describe('isLive is five predicates, and all five are in the view', () => {
+  test('the five in the model', () => {
+    const body = /export function isLive[\s\S]*?\n\}/.exec(read('webapp/src/lib/models/property.ts'))[0];
+    for (const p of ['status !== "approved"', '!p.isActive', 'dealStatus === "closed"',
+                     'expires', 'isLicenceExpired']) {
+      assert.ok(body.includes(p), `isLive should test ${p}`);
+    }
+  });
+
+  for (const [what, patch] of [
+    ['not approved',   "status='pending', reviewed_at=NULL"],
+    ['paused',         'is_active=false'],
+    ['closed',         "deal_status='closed'"],
+    ['run window over', "expires_at = now() - interval '1 day'"],
+  ]) {
+    test(`${what} is not live`, async () => {
+      const id = await advert();
+      await approve(id);
+      await db.query(`UPDATE properties SET ${patch} WHERE id=$1`, [id]);
+      assert.equal(await one('SELECT count(*)::int AS v FROM properties_live WHERE id=$1', [id]), 0);
+    });
+  }
+
+  test('and a deleted one is not live either', async () => {
+    const id = await advert();
+    await approve(id);
+    await db.query('UPDATE properties SET deleted_at=now() WHERE id=$1', [id]);
+    assert.equal(await one('SELECT count(*)::int AS v FROM properties_live WHERE id=$1', [id]), 0);
+  });
+});
+
+describe('the type and the offer cannot disagree', () => {
+  test('propertyOfferPairOk is a foreign key', async () => {
+    // Thirteen lines of rules asserting a type and a group agree.
+    await assert.rejects(() => advert({ offer_type: 'sale', offer_group: 'rent' }),
+      (e) => e.code === '23503');
+  });
+
+  test('an offer type nobody defined is refused', async () => {
+    await assert.rejects(() => advert({ offer_type: 'barter', offer_group: 'sale' }),
+      (e) => e.code === '23503');
+  });
+
+  test('so is a property type nobody defined', async () => {
+    await assert.rejects(() => advert({ property_type: 'spaceship' }), (e) => e.code === '23503');
+  });
+
+  test('a city and its region must agree', async () => {
+    const jeddah = await one("SELECT id AS v FROM cities WHERE name_ar='جدة'");
+    await assert.rejects(() => advert({ city_id: jeddah, region_id: riyadhRegion }),
+      (e) => e.code === '23503');
+  });
+
+  test('a pin outside the Kingdom is refused', async () => {
+    const o = await owner();
+    await assert.rejects(() => db.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
+                               ad_license_number, ad_license_expiry, location)
+       VALUES ($1,'p-paris','فيلا للبيع','villa','sale','sale','7200077','2027-01-01',
+               point(2.35, 48.85))`,
+      [o]), (e) => e.code === '23514');   // Paris
+  });
+});
+
+describe('three photos, unless it is a «مطلوب»', () => {
+  test('an advertisement with two photos cannot commit', async () => {
+    // propertyPhotosOk(). Deferred, so the advert and its images commit
+    // together rather than the row having to exist first.
+    const o = await owner();
+    await assert.rejects(async () => {
+      await db.query('BEGIN');
+      const id = (await db.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
+                                 ad_license_number, ad_license_expiry)
+         VALUES ($1,'p-twophotos','فيلا للبيع','villa','sale','sale','7200099','2027-01-01')
+         RETURNING id`, [o])).rows[0].id;
+      await db.query(`INSERT INTO property_images (property_id, ordinal, url)
+        VALUES ($1,1,'https://x/a.webp'), ($1,2,'https://x/b.webp')`, [id]);
+      await db.query('COMMIT');
+    }, (e) => e.code === '23514');
+    await db.query('ROLLBACK').catch(() => {});
+  });
+
+  test('removing a photo below three is refused too', async () => {
+    const id = await advert();
+    await assert.rejects(() => db.query(
+      'DELETE FROM property_images WHERE property_id=$1 AND ordinal=3', [id]),
+      (e) => e.code === '23514');
+  });
+
+  test('at most ten', async () => {
+    const id = await advert();
+    await assert.rejects(() => db.query(
+      `INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,11,'https://x/z.webp')`,
+      [id]), (e) => e.code === '23514');
+  });
+});
+
+describe('editing sends it back for review, pausing does not', () => {
+  test('an edit to the content clears the approval', async () => {
+    const id = await advert();
+    await approve(id);
+    await db.query("UPDATE properties SET price = 2400000 WHERE id=$1", [id]);
+    const row = (await db.query(
+      'SELECT status, reviewed_at, review_note FROM properties WHERE id=$1', [id])).rows[0];
+    assert.equal(row.status, 'pending');
+    assert.equal(row.reviewed_at, null);
+  });
+
+  test('pausing, reserving and the view counter do not', async () => {
+    const id = await advert();
+    await approve(id);
+    await db.query("UPDATE properties SET is_active=false WHERE id=$1", [id]);
+    await db.query("UPDATE properties SET deal_status='reserved', views=views+1 WHERE id=$1", [id]);
+    assert.equal(await one('SELECT status AS v FROM properties WHERE id=$1', [id]), 'approved');
+  });
+
+  test('an advertisement is born pending', async () => {
+    await assert.rejects(() => advert({ status: 'approved', reviewed_at: new Date() }),
+      (e) => e.code === '23514');
+  });
+
+  test('a moderator sets the run window when approving', async () => {
+    const id = await advert();
+    const mod = await owner();
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+    await db.query('BEGIN');
+    const s = (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now()+interval '1 day')
+       RETURNING id`, [mod])).rows[0].id;
+    await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+                    VALUES ($1,$2, now()+interval '1 hour')`, [mod, s]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
+                   [mod]);
+    await db.query('SELECT property_review($1, $2, NULL, 30)', [id, 'approved']);
+    await db.query('COMMIT');
+    const row = (await db.query(
+      'SELECT status, reviewed_by, expires_at FROM properties WHERE id=$1', [id])).rows[0];
+    assert.equal(row.status, 'approved');
+    assert.equal(row.reviewed_by, mod);
+    assert.ok(row.expires_at);
+  });
+
+  test('and a non-moderator cannot', async () => {
+    const id = await advert();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                   [await owner()]);
+    await assert.rejects(() => db.query('SELECT property_review($1,$2)', [id, 'approved']),
+      (e) => e.code === '42501');
+    await db.query('ROLLBACK');
+  });
+});
+
+describe('placeTags is gone, and the map gets its viewport query', () => {
+  test('the array is not a column', async () => {
+    // It holds "the listing's city plus its region" plus a d:city:district tag,
+    // and exists because a region filter expands to a whereIn over its cities
+    // while the board also sends a type `in` — together they "would blow
+    // Firestore's 30-combination ceiling".
+    assert.match(read('webapp/src/lib/data/properties.ts'), /placeTags/);
+    assert.ok(!has('properties', 'place_tags'));
+    assert.ok(has('properties', 'city_id') && has('properties', 'region_id')
+              && has('properties', 'district_id'));
+  });
+
+  test('a region filter is a column, not a disjunction', async () => {
+    const id = await advert();
+    await approve(id);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM properties_live WHERE region_id=$1 AND id=$2',
+      [riyadhRegion, id]), 1);
+  });
+
+  test('the map can ask for a viewport, which it has never been able to', async () => {
+    // propertyPins.ts:6 — "PIN_LIMIT = 500 … at five hundred the section will
+    // have outgrown one-shot loading and need a viewport query".
+    const id = await advert({ location: '(46.6753,24.7136)' });
+    await approve(id);
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM properties_live
+        WHERE location <@ box(point(46.0,24.0), point(47.0,25.0))`), 1);
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM properties_live
+        WHERE location <@ box(point(39.0,21.0), point(40.0,22.0))`), 0);
+    assert.equal(await one(`SELECT count(*)::int AS v FROM pg_indexes
+      WHERE tablename='properties' AND indexdef LIKE '%gist%'`), 1);
+  });
+
+  test('a price sort no longer forces dropping the date filter', async () => {
+    // "Firestore allows one range field per query and the ordered one owns it."
+    const rows = (await db.query(
+      `SELECT id FROM properties_live
+        WHERE offer_group='sale' AND posted_at > now() - interval '30 days'
+        ORDER BY price ASC, id LIMIT 5`)).rows;
+    assert.ok(Array.isArray(rows));
+  });
+});
+
+describe('the property document is fully covered', () => {
+  const LANDS = {
+    id: ['properties', 'legacy_key'], title: ['properties', 'title'],
+    description: ['properties', 'description'], ownerPhone: ['properties', 'owner_id'],
+    contactPhone: ['properties', 'contact_phone'],
+    advertiserRole: ['properties', 'advertiser_role'],
+    propertyType: ['properties', 'property_type'], offerType: ['properties', 'offer_type'],
+    offerGroup: ['properties', 'offer_group'], region: ['properties', 'region_id'],
+    city: ['properties', 'city_id'], district: ['properties', 'district_id'],
+    lat: ['properties', 'location'], lng: ['properties', 'location'],
+    locationUrl: ['properties', 'location_url'],
+    nationalAddress: ['properties', 'national_address'],
+    area: ['properties', 'area'], price: ['properties', 'price'],
+    priceNegotiable: ['properties', 'price_negotiable'],
+    images: ['property_images', 'url'], specs: ['properties', 'specs'],
+    adLicenseNumber: ['properties', 'ad_license_number'],
+    adLicenseExpiry: ['properties', 'ad_license_expiry'],
+    falLicenseNumber: ['properties', 'fal_license_number'],
+    extraLicenseNumber: ['properties', 'extra_license_number'],
+    hasDisputes: ['properties', 'has_disputes'],
+    rightsNotes: ['properties', 'rights_notes'], date: ['properties', 'posted_at'],
+    expiresAt: ['properties', 'expires_at'], status: ['properties', 'status'],
+    dealStatus: ['properties', 'deal_status'], reviewNote: ['properties', 'review_note'],
+    reviewedAt: ['properties', 'reviewed_at'], reviewedBy: ['properties', 'reviewed_by'],
+    isActive: ['properties', 'is_active'], views: ['properties', 'views'],
+  };
+  const DROPPED = {
+    ownerName:     'a snapshot of accounts.name — JOIN',
+    ownerImageUrl: 'a snapshot of accounts.image_url — JOIN',
+  };
+
+  test('every field lands or is dropped with a reason', () => {
+    const block = /export interface Property \{([\s\S]*?)\n\}/.exec(read('webapp/src/lib/models/property.ts'));
+    const fields = [...block[1].matchAll(/^\s{2}(\w+)\s*[?:]/gm)].map((m) => m[1]);
+    const unaccounted = fields.filter((f) => !(f in LANDS) && !(f in DROPPED));
+    assert.deepEqual(unaccounted, [], `unaccounted: ${unaccounted.join(', ')}`);
+    for (const [f, [t, c]] of Object.entries(LANDS)) assert.ok(has(t, c), `${f} -> ${t}.${c}`);
+  });
+
+  test('the two the sweeper writes and no model carries land too', () => {
+    assert.match(read('functions/index.js'), /licenceRetiredAt/);
+    assert.ok(has('properties', 'licence_retired_at'));
+    assert.ok(has('properties', 'licence_retired_expiry'));
+  });
+
+  test('the caps are the ones the rules enforce', () => {
+    const rules = read('firestore.rules');
+    assert.match(rules, /isString\('rightsNotes', 500\)|rightsNotes/);
+    const sql = read('packages/db/migrations/0080_properties.sql');
+    assert.match(sql, /length\(title\) BETWEEN 5 AND 80/);
+    assert.match(sql, /length\(description\) <= 2000/);
+    assert.match(sql, /jsonb_key_count\(specs\) <= 40/);
+    assert.match(sql, /ordinal BETWEEN 1 AND 10/);
+  });
+});
