@@ -10,7 +10,13 @@ const nextConfig: NextConfig = {
   // output mode is what makes moving possible: `.next/standalone` carries its
   // own minimal `node_modules` and a `server.js`, so the image needs Node and
   // nothing else.
-  output: "standalone",
+  //
+  // Off on Vercel, and only there: with `standalone` set, Vercel's own
+  // `onBuildComplete` step dies on a missing `.next/next-server.js.nft.json`
+  // after an otherwise clean build. Vercel builds its output from the default
+  // layout and never needs this mode; the Docker image that ships to Riyadh is
+  // built with `VERCEL` unset, so it still gets the standalone bundle.
+  output: process.env.VERCEL ? undefined : "standalone",
 
   // Keep the Admin SDK out of the bundler. It reaches for optional native and
   // dynamic requires that a bundler cannot resolve statically, and bundling it
