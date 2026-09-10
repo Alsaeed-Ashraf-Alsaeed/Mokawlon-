@@ -383,3 +383,52 @@ describe('the reasons a loader declares are the reasons a loader produces', () =
     for (const n of LOADERS) LOADERS_CACHE[n] = await import(`../src/load/${n}.mjs`);
   });
 });
+
+describe('a verifier that passes over zero rows must still be able to fail', () => {
+  // L asserts two things about engagements, and both are loops over rows that
+  // exist. With none, both are empty and `ok` is true — and nothing would ever
+  // change that. If engagements silently stopped being created, L would pass
+  // over zero rows exactly as it does today and `engagements=0` would read as
+  // the expected number it currently is. (`mokawlon-40`.)
+  const stub = (answers) => ({
+    query: async (text) => {
+      for (const [match, rows] of answers) if (text.includes(match)) return { rows };
+      return { rows: [] };
+    },
+  });
+
+  test('zero engagements and zero approvals is correct, not merely empty', async () => {
+    const { engagementsWellFormed } = await import('../src/verifiers.mjs');
+    const r = await engagementsWellFormed.run({
+      sql: stub([["FROM applications WHERE status = 'approved'", [{ engagements: 0, approved: 0 }]],
+                 ['FROM reviews WHERE NOT legacy', [{ n: 0 }]],
+                 ['SELECT (SELECT count(*)::int FROM engagements) AS engagements,\n', [{ engagements: 0, reviews: 0, plans: 0 }]]]),
+    });
+    assert.equal(r.ok, true);
+  });
+
+  test('an approval with no engagement fails, which is the case that was silent', async () => {
+    // The trigger fires on `UPDATE OF status`, not INSERT, so a loader that
+    // inserts an application already `approved` gets no engagement and no
+    // error. Measured before this arm existed: 1 approved, 0 engagements.
+    const { engagementsWellFormed } = await import('../src/verifiers.mjs');
+    const r = await engagementsWellFormed.run({
+      sql: stub([["FROM applications WHERE status = 'approved'", [{ engagements: 0, approved: 1 }]],
+                 ['FROM reviews WHERE NOT legacy', [{ n: 0 }]]]),
+    });
+    assert.equal(r.ok, false, 'an approval that produced no engagement passed');
+    assert.match(r.detail[0], /1 approved application\(s\) but 0 engagement\(s\)/);
+  });
+
+  test('and reviews with no engagements at all is called out, not assumed impossible', async () => {
+    // The composite foreign key should make it unreachable. Saying so where a
+    // reader can see it is cheaper than believing it.
+    const { engagementsWellFormed } = await import('../src/verifiers.mjs');
+    const r = await engagementsWellFormed.run({
+      sql: stub([["FROM applications WHERE status = 'approved'", [{ engagements: 0, approved: 0 }]],
+                 ['FROM reviews WHERE NOT legacy', [{ n: 4 }]]]),
+    });
+    assert.equal(r.ok, false);
+    assert.match(r.detail[0], /4 non-legacy review\(s\) with no engagements/);
+  });
+});

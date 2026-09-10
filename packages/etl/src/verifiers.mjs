@@ -522,6 +522,45 @@ export const engagementsWellFormed = {
       `SELECT id FROM engagements WHERE customer_id = contractor_id LIMIT 5`);
     for (const r of self) bad.push(`engagement ${r.id.slice(0, 8)}: hired themselves`);
 
+    // THE ARM THAT MAKES THIS STOP PASSING BY ITSELF.
+    //
+    // Everything above is quantified over rows that exist, so with no
+    // engagements both loops are empty and `ok` is true — and nothing would
+    // ever change that. If engagements silently stopped being created, this
+    // verifier would pass over zero rows exactly as it does today, and
+    // `engagements=0` would read as the expected number it currently is.
+    //
+    // The plan's prediction — zero, because approving an application is what
+    // opens the review gate and nobody has ever done it — is the checkable
+    // part, and it was prose. `trg_application_approval` creates exactly one
+    // engagement per approved application (`ON CONFLICT (request_id,
+    // contractor_id) DO UPDATE`), so the relation is one-to-one: true today at
+    // 0 = 0, true tomorrow at 2 = 2, and false the moment they diverge,
+    // without anybody remembering to arm it. (`mokawlon-40`.)
+    //
+    // It is not hypothetical. The trigger fires on `UPDATE OF status`, not on
+    // INSERT, so a loader that inserts an application already `approved` gets
+    // no engagement and no error — measured: 1 approved, 0 engagements. This
+    // arm is what turns that into a failure.
+    const { rows: [rel] } = await sql.query(
+      `SELECT (SELECT count(*)::int FROM engagements) AS engagements,
+              (SELECT count(*)::int FROM applications WHERE status = 'approved') AS approved`);
+    if (rel.engagements !== rel.approved) {
+      bad.push(`${rel.approved} approved application(s) but ${rel.engagements} engagement(s) — `
+               + 'an approval that produced no engagement is an approval the review gate '
+               + 'cannot stand on');
+    }
+
+    // And the direction the schema already forbids, said where a reader sees
+    // it: a review points at `engagement_parties` through a composite foreign
+    // key, so reviews without engagements is not a state that can exist.
+    const { rows: [rv] } = await sql.query(
+      `SELECT count(*)::int n FROM reviews WHERE NOT legacy`);
+    if (rv.n > 0 && rel.engagements === 0) {
+      bad.push(`${rv.n} non-legacy review(s) with no engagements at all — the composite `
+               + 'foreign key should have made this impossible');
+    }
+
     const { rows: [n] } = await sql.query(
       `SELECT (SELECT count(*)::int FROM engagements) AS engagements,
               (SELECT count(*)::int FROM reviews) AS reviews,

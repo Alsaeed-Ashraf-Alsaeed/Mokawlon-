@@ -205,9 +205,33 @@ export async function run({ sql, dir, runId, log }) {
       visit_at: parseDate(d.visitAt),
       visit_status: d.visitStatus || null,
       visit_proposed_by: proposer,
-      status: d.status ?? 'pending',
+      // ALWAYS inserted pending, whatever the source says. See below.
+      status: 'pending',
       filed_at: parseDate(d.date), legacy_date_text: d.date ?? null,
     }, null, { visit_status: 'visit_status', status: 'application_status' });
+
+    // `trg_application_approval` fires on `UPDATE OF status`, not on INSERT.
+    // So an application inserted already `approved` produces no engagement, no
+    // rejected rivals, no request moved to `inProgress` — and no error.
+    // Measured: 1 approved application, 0 engagements, silently.
+    //
+    // Every application in today's export is `pending`, so this never bit. It
+    // would have the first time somebody approved one before the cutover, and
+    // the failure would have been an empty `engagements` table that looked
+    // exactly like the empty one the plan predicts.
+    //
+    // So the loader presents the transition the trigger is written for rather
+    // than the end state: insert pending, then move it. That also means the
+    // rival-rejection and request-status changes happen through the same code
+    // path the product uses, instead of being reimplemented here.
+    const finalStatus = d.status ?? 'pending';
+    if (finalStatus !== 'pending') {
+      await sql.query(
+        `UPDATE applications SET status = $3::application_status,
+                decided_at = coalesce($4::timestamptz, now())
+          WHERE request_id = $1 AND contractor_id = $2`,
+        [request, contractor, finalStatus, parseDate(d.decidedAt ?? d.date)]);
+    }
     await sql.query(
       `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
        VALUES ($1,'applications',
