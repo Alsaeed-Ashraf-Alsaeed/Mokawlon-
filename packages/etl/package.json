@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "profile": "node src/profile.mjs"
+    "profile": "node src/profile.mjs",
+    "export": "node src/export.mjs",
+    "verify": "node src/verify.mjs",
+    "test": "node --test \"test/**/*.test.mjs\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.2",

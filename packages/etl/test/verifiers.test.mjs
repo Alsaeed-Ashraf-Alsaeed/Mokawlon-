@@ -1,0 +1,178 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `src/verifiers.mjs`.
+//
+// Every test here breaks the data in the exact way its verifier exists to
+// catch, and asserts the verifier goes red. That is the whole point of the
+// file: a check nobody has seen fail is a check that agrees with you, and this
+// package's job is to notice when a load is wrong — which means each of these
+// has to be shown noticing something.
+//
+// The green case is asserted too, because a verifier that fails on everything
+// also never tells you anything.
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { digest, canonical, complaintDigest } from '../src/canonical.mjs';
+import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor }
+  from '../src/verifiers.mjs';
+
+let dir;
+before(() => { dir = mkdtempSync(join(tmpdir(), 'mk-verify-')); });
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Writes a collection the way `export.mjs` does, digest and all. */
+function writeCollection(name, docs) {
+  const lines = docs.map((d) => {
+    const doc = { path: d.path, id: d.id, data: d.data };
+    return canonical({ ...doc, digest: digest(doc) });
+  });
+  writeFileSync(join(dir, `${name.replace(/[*/]/g, '_')}.jsonl`), lines.join('\n') + '\n');
+  return docs.length;
+}
+function writeManifest(counts) {
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+    collections: Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, { count: n }])),
+  }));
+}
+
+const good = (phone, date, over = {}) => ({
+  path: `users/${phone}/goods/${date}`, id: date,
+  data: { phone, date, name: 'مادة', price: '100', wasLargeEquipment: false, ...over },
+});
+const listing = (slug, over = {}) => ({
+  path: `listings/${slug.replace(/\W/g, '')}`, id: slug.replace(/\W/g, ''),
+  data: { legacySlug: slug, title: 'مادة', ...over },
+});
+const complaint = (over = {}) => ({
+  path: 'complaints/MK-2026-000001', id: 'MK-2026-000001',
+  data: { complainantName: 'سعد', complainantPhone: '+966550000000', complainantEmail: '',
+          category: 'ad', subject: 'موضوع', details: 'تفاصيل كافية عن الشكوى هنا.',
+          reference: '', againstPhone: '', ...over },
+});
+
+describe('A — a file that lost rows is not a file that is intact', () => {
+  test('green when the manifest and the file agree', () => {
+    writeCollection('things', [good('+966550000001', '2026-01-01')]);
+    writeManifest({ things: 1 });
+    assert.equal(exportComplete.run({ dir }).ok, true);
+  });
+
+  test('red when the file is short, even though every remaining row is perfect', () => {
+    // The failure this exists for: a write that stopped early. Every digest in
+    // the truncated file still verifies, so `exportIntact` is green on it —
+    // which is why the count is a separate check rather than a field on that one.
+    writeCollection('things', [good('+966550000001', '2026-01-01')]);
+    writeManifest({ things: 2 });
+    const r = exportComplete.run({ dir });
+    assert.equal(r.ok, false, 'a collection missing half its rows passed');
+    assert.match(r.detail[0], /manifest 2, file 1/);
+    assert.equal(exportIntact.run({ dir }).ok, true,
+      'the digest check should NOT catch this — that is why A exists');
+  });
+});
+
+describe('F — a document that was edited after export', () => {
+  test('green on an untouched export', () => {
+    writeCollection('things', [good('+966550000001', '2026-01-01')]);
+    writeManifest({ things: 1 });
+    assert.equal(exportIntact.run({ dir }).ok, true);
+  });
+
+  test('red when one character of one document changed', () => {
+    // Not a hypothetical: the export is a file on a disk that people and
+    // scripts can open, and it is the input to every loader. "These are the
+    // bytes Firestore gave us" is the assumption everything downstream rests on.
+    const doc = good('+966550000001', '2026-01-01');
+    const line = canonical({ path: doc.path, id: doc.id, data: doc.data,
+                             digest: digest({ path: doc.path, id: doc.id, data: doc.data }) });
+    const tampered = line.replace('"price":"100"', '"price":"999"');
+    assert.notEqual(tampered, line, 'the test did not actually change anything');
+    writeFileSync(join(dir, 'things.jsonl'), tampered + '\n');
+    writeManifest({ things: 1 });
+    const r = exportIntact.run({ dir });
+    assert.equal(r.ok, false, 'an edited document verified against its own digest');
+    assert.match(r.detail[0], /recorded .*, recomputed /);
+  });
+});
+
+describe('D — a complaint whose digest cannot be computed', () => {
+  test('green when the intake is complete', () => {
+    writeCollection('complaints', [complaint()]);
+    writeManifest({ complaints: 1 });
+    assert.equal(complaintsRecompute.run({ dir }).ok, true);
+  });
+
+  test('red when a field the digest is made of is missing', () => {
+    // `complaint_digest()` hashes eight fields. A row missing one of them
+    // cannot be shown to be the complaint that was filed, and the register is
+    // the one table whose rows are evidence — REGA asks for it.
+    writeCollection('complaints', [complaint({ details: undefined })]);
+    writeManifest({ complaints: 1 });
+    const r = complaintsRecompute.run({ dir });
+    assert.equal(r.ok, false, 'a complaint with no details produced a digest anyway');
+    assert.match(r.detail[0], /missing details/);
+  });
+
+  test('and the digest matches the SQL definition, not a paraphrase of it', () => {
+    // `0130_complaints.sql:436` — sha256 over eight fields joined by newlines,
+    // NOT a hash of the document. Pinned with a fixture so a change to either
+    // side has to be deliberate.
+    assert.equal(
+      complaintDigest({ name: 'a', phone: 'b', email: 'c', category: 'ad',
+                        subject: 'e', details: 'f', reference: 'g', against: 'h' }),
+      // sha256 of "a\nb\nc\nad\ne\nf\ng\nh"
+      createHash('sha256').update('a\nb\nc\nad\ne\nf\ng\nh', 'utf8').digest('hex'));
+  });
+});
+
+describe('B — goods that would load twice, or not at all', () => {
+  test('green when every listing names a real good', () => {
+    writeCollection('*/goods', [good('+966550000001', '2026-01-01'), good('+966550000002', '2026-01-02')]);
+    writeCollection('listings', [listing('+966550000001__2026-01-01')]);
+    writeManifest({ '*/goods': 2, listings: 1 });
+    const r = goodsAccountedFor.run({ dir });
+    assert.equal(r.ok, true);
+    assert.equal(r.counts.unmigrated, 1, 'the one good with no listing was not counted');
+  });
+
+  test('red when a listing points at a good that does not exist', () => {
+    // The dangerous direction, and the quiet one. The loader skips goods that
+    // already became listings; a legacySlug naming a good that is not there
+    // means it skipped nothing, and nothing downstream counts a skip.
+    writeCollection('*/goods', [good('+966550000001', '2026-01-01')]);
+    writeCollection('listings', [listing('+966559999999__2020-01-01')]);
+    writeManifest({ '*/goods': 1, listings: 1 });
+    const r = goodsAccountedFor.run({ dir });
+    assert.equal(r.ok, false, 'a listing pointing at a missing good was accepted');
+    assert.match(r.detail[0], /points at a good that is not there/);
+  });
+
+  test('red when a listing carries no legacySlug at all', () => {
+    // Then nothing can say which good it came from, and the loader has no way
+    // to avoid creating a second copy.
+    writeCollection('*/goods', [good('+966550000001', '2026-01-01')]);
+    writeCollection('listings', [listing('+966550000001__2026-01-01', { legacySlug: undefined })]);
+    writeManifest({ '*/goods': 1, listings: 1 });
+    const r = goodsAccountedFor.run({ dir });
+    assert.equal(r.ok, false);
+    assert.match(r.detail[0], /carries no legacySlug/);
+  });
+
+  test('and the count of unmigrated goods is exact, not approximate', () => {
+    // It is the number the loader has to create. One too many duplicates an
+    // item; one too few loses whatever somebody listed after the migration ran.
+    writeCollection('*/goods', [good('+966550000001', '2026-01-01'),
+                                good('+966550000002', '2026-01-02'),
+                                good('+966550000003', '2026-01-03')]);
+    writeCollection('listings', [listing('+966550000001__2026-01-01')]);
+    writeManifest({ '*/goods': 3, listings: 1 });
+    assert.equal(goodsAccountedFor.run({ dir }).counts.unmigrated, 2);
+  });
+});

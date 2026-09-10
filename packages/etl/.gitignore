@@ -1,14 +1,16 @@
-# منصة مقاولون — the export is production data and never goes near git.
+# منصة مقاولون — deny by default.
 #
-# These files hold every account's name and phone number, the national ID on a
-# complaint, and the text of two REGA register entries. They exist so the rest
-# of this package can work against a frozen copy of production without reading
-# it repeatedly; they are not an artefact to share, and a private repository is
-# not a reason to relax that.
+# The first version of this file named three things not to commit, which is a
+# denylist: the next output that is not a `.jsonl`, a profile or a schema dump
+# would have been tracked by default — a `.jsonl.gz`, a CSV somebody made to
+# eyeball, a second profile variant. Everything under `out/` is derived from
+# production, so the list that should be enumerated is what MAY be committed.
 #
-# The manifest is committed on purpose — counts and hashes, no content — so a
-# later run can be checked against the one the loaders were written for.
-out/export/*.jsonl
-out/firestore-profile.json
-out/schema-columns.json
+# Same inversion as the `USING (true)` allowlist in `0190_rls.sql`, for the
+# same reason: a rule that has to be extended when something new appears will
+# not be. (`mokawlon-40`.)
+out/*
+!out/export/
+out/export/*
+!out/export/manifest.json
 node_modules/

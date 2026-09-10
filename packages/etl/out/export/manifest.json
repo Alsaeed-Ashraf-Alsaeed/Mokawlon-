@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-09-10T20:14:58.291Z",
+  "startedAt": "2026-09-10T20:38:39.289Z",
   "collections": {
     "actor_push_quota": {
       "count": 4,
@@ -15,16 +15,6 @@
       "count": 1,
       "file": "complaintCounters.jsonl",
       "sha256": "e1365f8ac5a3783f726c3abc70d1597b517e5156b06f0edbe80e5732d72a1029"
-    },
-    "complaint_ip_limits": {
-      "count": 2,
-      "file": "complaint_ip_limits.jsonl",
-      "sha256": "ad66d34360890924cf3b8d323f90464f13e6639bc3209ebbbc87bc1cfd15bbef"
-    },
-    "complaint_track_ip_limits": {
-      "count": 3,
-      "file": "complaint_track_ip_limits.jsonl",
-      "sha256": "88389dd06a99fae63585650394d13ab2522621085af0e6d4c7220d09bc9b6904"
     },
     "complaints": {
       "count": 2,
@@ -46,21 +36,6 @@
       "file": "listings.jsonl",
       "sha256": "c43992661a9300f0d2f3efaa37ef94ced0051f08ef898bc8593a69d0f09f077b"
     },
-    "otp_ip_limits": {
-      "count": 64,
-      "file": "otp_ip_limits.jsonl",
-      "sha256": "012db9c8a5def0e4fed17e7e102116baafd03dcb2aa2503de2ead73db5cdd863"
-    },
-    "otp_requests": {
-      "count": 41,
-      "file": "otp_requests.jsonl",
-      "sha256": "22d40488997d93c7b6236e423a92efc7e72759c67cdfb576931468fc2105c8d4"
-    },
-    "otp_verify_ip_limits": {
-      "count": 16,
-      "file": "otp_verify_ip_limits.jsonl",
-      "sha256": "e0d983b072983341917671ed622ece88d613a9af758f21e235941b7ed362b422"
-    },
     "properties": {
       "count": 20,
       "file": "properties.jsonl",
@@ -70,11 +45,6 @@
       "count": 2,
       "file": "reports.jsonl",
       "sha256": "82fabc2cbc8af3f4532f82a45904445c38b9709c9c1922efc3b5041dfdecec39"
-    },
-    "serverConfig": {
-      "count": 3,
-      "file": "serverConfig.jsonl",
-      "sha256": "332f0a8102a9382be3e0092b126e246d3be2edc8883eccb199011b80acde93f7"
     },
     "sponsoredAds": {
       "count": 20,
@@ -172,7 +142,15 @@
       "sha256": "277002bd66df850d611f0ce0487526f1d64f9286596729fd35b7d9b307cdc744"
     }
   },
-  "finishedAt": "2026-09-10T20:15:31.710Z",
-  "totalDocuments": 4813,
+  "skipped": {
+    "complaint_ip_limits": "live rate-limiter state; resets by itself",
+    "complaint_track_ip_limits": "live rate-limiter state; resets by itself",
+    "otp_ip_limits": "live rate-limiter state; resets by itself",
+    "otp_requests": "code hashes with a five-minute TTL; not in the load order",
+    "otp_verify_ip_limits": "live rate-limiter state; resets by itself",
+    "serverConfig": "moderator TOTP secrets and the OTP pepper — SECURITY.md §4, and no table by design"
+  },
+  "finishedAt": "2026-09-10T20:39:05.852Z",
+  "totalDocuments": 4684,
   "note": "totalDocuments counts collection-group documents twice: once under */name."
 }

@@ -26,6 +26,38 @@ const KEY = process.env.SERVICE_ACCOUNT || join(HERE, '../../../webapp/service-a
 initializeApp({ credential: cert(JSON.parse(readFileSync(KEY, 'utf8'))) });
 const db = getFirestore();
 
+/**
+ * Collections this export refuses to read at all.
+ *
+ * Not a filter on what gets committed — a refusal to put the bytes on a disk.
+ * The export directory exists on every machine that runs the ETL, including
+ * the db box at cutover, and `.gitignore` only prevents one specific accident.
+ *
+ * `serverConfig` is the one that matters: `SECURITY.md:202` names
+ * `serverConfig/moderatorTotp` as a thing that is not in this repository, and
+ * it holds the moderator TOTP secrets keyed by phone number. A plaintext copy
+ * at a predictable path is the whole of the second factor that `SECURITY.md`
+ * §2 spends sixty lines protecting with a deploy order. It also has no
+ * destination: `0170_config` deliberately gives it no table, because a secret
+ * in a table is a secret in every backup and every replica of that table.
+ *
+ * The rest are live rate-limiter state and five-minute code hashes. They have
+ * tables but are not in the load order, because carrying "this IP sent three
+ * today" across a cutover copies something that resets by itself within a day.
+ *
+ * (Found on disk by `mokawlon-40` after the first export had already written
+ * it — the export was built by asking which collections exist, not which ones
+ * should be read.)
+ */
+const NEVER_EXPORT = new Map([
+  ['serverConfig', 'moderator TOTP secrets and the OTP pepper — SECURITY.md §4, and no table by design'],
+  ['otp_requests', 'code hashes with a five-minute TTL; not in the load order'],
+  ['otp_ip_limits', 'live rate-limiter state; resets by itself'],
+  ['otp_verify_ip_limits', 'live rate-limiter state; resets by itself'],
+  ['complaint_ip_limits', 'live rate-limiter state; resets by itself'],
+  ['complaint_track_ip_limits', 'live rate-limiter state; resets by itself'],
+]);
+
 const SUBCOLLECTIONS = [
   'applications', 'askedServices', 'blocked', 'fcmTokens', 'goods', 'hires',
   'ideabooks', 'messages', 'notifications', 'plan', 'private', 'reviews',
@@ -70,7 +102,18 @@ async function dump(ref, name) {
 
 process.stderr.write('exporting (read-only)\n');
 let total = 0;
-for (const c of await db.listCollections()) total += await dump(c, c.id);
+manifest.skipped = {};
+for (const c of await db.listCollections()) {
+  if (NEVER_EXPORT.has(c.id)) {
+    // Recorded in the manifest rather than silently absent, so a later count
+    // that does not add up has somewhere to look. A collection missing with no
+    // explanation is indistinguishable from a collection missed.
+    manifest.skipped[c.id] = NEVER_EXPORT.get(c.id);
+    process.stderr.write(`  ${c.id.padEnd(28)} SKIPPED — ${NEVER_EXPORT.get(c.id)}\n`);
+    continue;
+  }
+  total += await dump(c, c.id);
+}
 process.stderr.write('\ncollection groups\n');
 for (const sub of SUBCOLLECTIONS) total += await dump(db.collectionGroup(sub), `*/${sub}`);
 
