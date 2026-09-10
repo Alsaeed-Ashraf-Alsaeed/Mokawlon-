@@ -442,9 +442,6 @@ describe('a locked column cannot be walked around by being born with it', () => 
     // status the publish trigger correctly refused to fake.
     await asApp(fixture.stranger, 'user', async (q) => {
       for (const [what, sql] of [
-        ['an account born verified',
-         `INSERT INTO accounts (phone, verification_status, verified_at)
-          VALUES ('+966559998881','verified',now())`],
         ['a profile born five-star',
          `INSERT INTO contractor_profiles (account_id, rating_count, rating_score)
           VALUES (gen_random_uuid(), 250, 5.0)`],
@@ -466,12 +463,50 @@ describe('a locked column cannot be walked around by being born with it', () => 
     });
   });
 
+  test('and an account cannot be born verified, in the one transaction allowed to make one',
+    async () => {
+      // This case has to be run as a registration rather than beside the other
+      // five: a row-level policy would otherwise refuse it first, and the test
+      // would keep passing with the column grant taken away. The refusal being
+      // asserted is the grant on `verification_status`, so the row has to be
+      // one the policy admits.
+      const fresh = await one('SELECT uuidv7() AS v');
+      await asApp(fresh, 'user', async (q) => {
+        await assert.rejects(() => q(
+          `INSERT INTO accounts (id, phone, verification_status, verified_at)
+           VALUES ($1,'+966559998881','verified',now())`, [fresh]), refused(['42501']));
+        // And the same row without those two columns is accepted, which is what
+        // makes the line above a statement about the columns.
+        await q(`INSERT INTO accounts (id, phone) VALUES ($1,'+966559998881')`, [fresh]);
+      });
+    });
+
   test('but the columns a row legitimately arrives with still work', async () => {
-    await asApp(fixture.stranger, 'user', async (q) => {
+    // Registration, in the shape the policy asks for: the transaction names the
+    // id it is about to become. `RETURNING` then works, which is the point —
+    // the API needs the new id and slug back, and a brand-new account matches
+    // no read arm except this one.
+    const fresh = await one('SELECT uuidv7() AS v');
+    await asApp(fresh, 'user', async (q) => {
       const { rows } = await q(
-        `INSERT INTO accounts (phone, name, slug) VALUES ('+966559998882','جديد','new-1')
-         RETURNING verification_status::text AS v`);
+        `INSERT INTO accounts (id, phone, name, slug)
+         VALUES ($1,'+966559998882','جديد','new-1')
+         RETURNING verification_status::text AS v`, [fresh]);
       assert.equal(rows[0].v, 'unverified');
+    });
+  });
+
+  test('and a signed-in session cannot mint an account for somebody else', async () => {
+    // `WITH CHECK (true)` allowed this. It is not a hole anybody could reach
+    // through the API — identity comes from the token — but it was a hole the
+    // database itself did not refuse, and now it does.
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `INSERT INTO accounts (phone, name, slug)
+         VALUES ('+966559998883','منتحل','new-2')`), refused(['42501']));
+      await assert.rejects(() => q(
+        `INSERT INTO accounts (id, phone, name, slug)
+         VALUES (uuidv7(),'+966559998884','منتحل','new-3')`), refused(['42501']));
     });
   });
 });

@@ -95,12 +95,71 @@ CREATE POLICY ideabook_items_own ON ideabook_items FOR ALL
 -- The directory is the product: `allow read: if true` on accounts, contractors,
 -- reviews and the boards. What a policy adds is the write half — and a row that
 -- is not live is visible to its author and to a moderator and to nobody else.
+-- ## `get` was open and `list` was not, and SQL has only one of those
+--
+-- `firestore.rules:618` splits them, at length, and the reason is the sentence
+-- `0030_contractors.sql:26` already quotes: an open `list` "published their
+-- name, city, photo and phone number (the document id) as a bulk, downloadable
+-- feed, to anyone, signed out. That is not browsing; it is a customer database
+-- with a public endpoint, and it is the shape a scraper wants."
+--
+-- A policy sees rows, not intent, so there is no `get` to leave open. The
+-- discriminator the rules used — `wasCustomer == false` — is here as a row in
+-- `contractor_profiles`, and the arms below are the rest of what `get: if true`
+-- was actually for: resolving the other party's name and photo in a chat, an
+-- application or a review. Each of those is a relationship this schema can
+-- name, which makes this strictly stronger than the rule it ports rather than
+-- merely equal to it — a stranger can no longer resolve a customer they have
+-- never dealt with.
+--
+-- The cost is a predicate on the most-joined table in the schema. Every arm is
+-- an index lookup, and the directory arm — the one every board join takes —
+-- is a primary-key hit on `contractor_profiles` that short-circuits the rest.
 ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
 CREATE POLICY accounts_read ON accounts FOR SELECT
-  TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (true);
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (
+    -- The directory: a contractor is an account with a profile row.
+    EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = accounts.id)
+    -- Myself — which includes the row I am in the middle of creating, because
+    -- `accounts_signup` below makes a registration name its own id first.
+    OR id = app_account_id()
+    -- Somebody whose name is already on a public page: a review renders its
+    -- author, and dropping the denormalised `raterName` for a join is what
+    -- makes that a read of this table.
+    OR EXISTS (SELECT 1 FROM reviews r
+                WHERE r.rater_id = accounts.id AND r.deleted_at IS NULL)
+    -- The people I am actually dealing with. This is what `get: if true` was
+    -- for, and it is the half a policy can express precisely.
+    OR EXISTS (SELECT 1 FROM conversations v
+                WHERE v.party_low  = least(app_account_id(), accounts.id)
+                  AND v.party_high = greatest(app_account_id(), accounts.id))
+    OR EXISTS (SELECT 1 FROM engagement_parties p
+                WHERE p.account_id = app_account_id() AND p.counterparty_id = accounts.id)
+    OR EXISTS (SELECT 1 FROM applications a JOIN requests q ON q.id = a.request_id
+                WHERE (q.customer_id = app_account_id() AND a.contractor_id = accounts.id)
+                   OR (a.contractor_id = app_account_id() AND q.customer_id = accounts.id))
+    OR app_is_moderator());
 CREATE POLICY accounts_own ON accounts FOR UPDATE
   TO mokawlon_app USING (id = app_account_id()) WITH CHECK (id = app_account_id());
-CREATE POLICY accounts_signup ON accounts FOR INSERT TO mokawlon_app WITH CHECK (true);
+-- Registration is the moment a person becomes an account, so the transaction
+-- that creates one says which one it is creating: it sets `app.account_id` to
+-- the id it is about to insert, and inserts that id. Two things follow.
+--
+-- The first is why it is written this way at all: `INSERT ... RETURNING` runs
+-- the SELECT policy over the new row, and a brand-new account is in no
+-- directory, no conversation and no engagement, so under any other phrasing
+-- the row would be created and then be unreadable to its own creator — the
+-- same shape as the `contractor_profiles` lockout, where the lock had no key
+-- for the first turn.
+--
+-- The second is a tightening that came free. `WITH CHECK (true)` let a signed-in
+-- session mint an account for somebody else's phone number; this cannot, because
+-- a session's `app.account_id` is its own id and that row already exists. Only
+-- a transaction that has declared itself a registration can create an account,
+-- and it can create exactly one.
+CREATE POLICY accounts_signup ON accounts FOR INSERT
+  TO mokawlon_app WITH CHECK (id = app_account_id());
 CREATE POLICY accounts_erase ON accounts FOR DELETE
   TO mokawlon_app USING (id = app_account_id());
 
@@ -345,13 +404,34 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'app_config', 'app_version', 'view_targets', 'report_targets', 'report_reasons',
     'registry_decisions', 'stage_transitions', 'complaint_categories',
-    'complaint_statuses', 'complaint_actions', 'content_view_counts', 'content_views']
+    'complaint_statuses', 'complaint_actions', 'content_view_counts']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY %I_read ON %I FOR SELECT '
                    'TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (true)', t, t);
   END LOOP;
 END $$;
+-- `content_views` is NOT one of those, and it was in that loop because it sits
+-- beside `content_view_counts` in the migration, in the loop and on the
+-- exemption list — whose stated reason, "the directory, the catalogue and the
+-- counters", covers the counter and not the ledger. The ledger is a per-account
+-- behavioural record: `viewer_key` is the account uuid for every signed-in
+-- viewer, so `USING (true)` published which named person looked at which advert
+-- on which day. There was no server-side original to be weaker than — the dedup
+-- lived on the handset — so this migration is the one that would have created
+-- it.
+--
+-- Nothing reads the ledger through this policy today: `content_view()` is a
+-- definer and the boards read `content_view_counts`. The policy is still a
+-- viewer's own rows rather than none, because "what do you hold about me" is a
+-- question a person is entitled to ask and this table is part of the answer.
+-- Whatever answers it will want an index on `viewer_key`; there is none, on
+-- purpose, because this is the hottest insert path in the schema and an index
+-- for a query nobody writes yet is a cost paid on every view.
+ALTER TABLE content_views ENABLE ROW LEVEL SECURITY;
+CREATE POLICY content_views_own ON content_views FOR SELECT
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro
+  USING (viewer_key = app_account_id()::text);
 -- A view is recorded by whoever is looking, including a guest.
 CREATE POLICY content_views_record ON content_views FOR INSERT
   TO mokawlon_app WITH CHECK (true);
@@ -404,7 +484,7 @@ BEGIN
        'contractor_legacy_assessments', 'app_config', 'app_version',
        'view_targets', 'report_targets', 'report_reasons', 'registry_decisions',
        'stage_transitions', 'complaint_categories', 'complaint_statuses',
-       'complaint_actions', 'content_view_counts', 'content_views']);
+       'complaint_actions', 'content_view_counts']);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'these policies are present and filter nothing: %', bad;
   END IF;

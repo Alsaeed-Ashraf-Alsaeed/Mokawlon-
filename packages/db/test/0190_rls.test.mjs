@@ -58,6 +58,24 @@ async function seenBy(sql, params = []) {
 }
 const asOwner = async (sql, p = []) => (await own.query(sql, p)).rows[0]?.v;
 
+/**
+ * The same three ways, for a write. A policy regression does not usually throw:
+ * an UPDATE the policy filters to nothing returns success with `rowCount` 0,
+ * and one that stops filtering returns success with `rowCount` 1. Only the
+ * number tells them apart, so every write case below reads the number.
+ */
+async function changedBy(sql, params = []) {
+  const out = {};
+  for (const [label, who] of [['party', A], ['stranger', S], ['unset', null]]) {
+    await app.query('BEGIN');
+    if (who) await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
+    try { out[label] = (await app.query(sql, params)).rowCount; }
+    catch (e) { out[label] = e.code; }
+    await app.query('ROLLBACK');
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 
 describe('a private conversation is private', () => {
@@ -257,5 +275,187 @@ describe('what row-level security does not cover, said plainly', () => {
     // It cannot even name itself a person — `app_account_id()` is bound to the
     // two logins entitled to claim one — so the count is zero whatever it says.
     assert.equal(n, 0);
+  });
+});
+
+describe('the directory was a `get`, never a `list`', () => {
+  // `firestore.rules:618` spends a paragraph splitting the two, because
+  // "an open `list` published their name, city, photo and phone number (the
+  // document id) as a bulk, downloadable feed, to anyone, signed out."
+  //
+  // A policy has no `get`. It sees rows, so the reasons `get` stayed open have
+  // to be named one at a time: you are in the directory, you are me, your name
+  // is already printed under a review, or we are actually dealing with each
+  // other. Each of those is a row somewhere, and each is a test here.
+  let contractor, rater, subject, mod;
+  before(async () => {
+    const acc = async (p, n) => (await own.query(
+      `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;
+    contractor = await acc('+966558800201', 'مقاول');
+    rater      = await acc('+966558800202', 'مقيّم');
+    subject    = await acc('+966558800203', 'مقيَّم');
+    mod        = await acc('+966558800204', 'مشرف');
+    await own.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor]);
+    // A legacy review, written the way the ETL writes the five hundred that
+    // have no engagement behind them.
+    await own.query('BEGIN');
+    await own.query("SELECT set_config('app.role','etl',true)");
+    await own.query(
+      `INSERT INTO reviews (subject_id, rater_id, legacy, rate, body)
+       VALUES ($1,$2,true,5,'عمل ممتاز')`, [subject, rater]);
+    await own.query('COMMIT');
+    await own.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+    const sid = (await own.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256('rls-mod'::bytea), now() + interval '90 days')
+       RETURNING id`, [mod])).rows[0].id;
+    // The elevation itself is `0020`'s subject; here it is only the fact that
+    // makes `app_is_moderator()` true.
+    await own.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '12 hours')`, [mod, sid]);
+  });
+
+  test('a contractor is public, signed out, exactly as before', async () => {
+    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [contractor]),
+                     { party: 1, stranger: 1, unset: 1 });
+  });
+
+  test('a customer is not, which is the whole of the finding', async () => {
+    // S is a customer nobody here has dealt with. Under `USING (true)` this
+    // read was `{ party: 1, stranger: 1, unset: 1 }` — the feed.
+    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [S]),
+                     { party: 0, stranger: 1, unset: 0 },
+                     'a customer row is readable by somebody who is not them');
+  });
+
+  test('and the bulk read a scraper actually writes returns none of them', async () => {
+    // The distinction the rules drew is a `WHERE`-less query. This is it.
+    const bulk = await seenBy(
+      'SELECT * FROM accounts WHERE id = ANY($1)', [[A, B, S, subject, mod]]);
+    // A sees itself and B, because those two have a conversation. S sees only
+    // itself. A signed-out reader sees none of the five. Nobody sees `subject`,
+    // who is a customer somebody wrote a review about — being reviewed does not
+    // publish you, only writing one does.
+    assert.deepEqual(bulk, { party: 2, stranger: 1, unset: 0 });
+    // And the contractor is still there, in the same query, for all three.
+    const withContractor = await seenBy(
+      'SELECT * FROM accounts WHERE id = ANY($1)', [[A, B, S, subject, mod, contractor]]);
+    assert.deepEqual(withContractor, { party: 3, stranger: 2, unset: 1 });
+  });
+
+  test('the person you are in a chat with is visible, because that was the `get`', async () => {
+    // A opened a conversation with B in the first suite. Neither is a
+    // contractor; without this arm a chat would render a name it cannot read.
+    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [B]),
+                     { party: 1, stranger: 0, unset: 0 });
+  });
+
+  test('so is the author of a review, because the feed prints their name', async () => {
+    // `raterName` was a denormalised snapshot and is now a join. Dropping it
+    // moved this read from the review row onto `accounts`, which is why the arm
+    // exists at all.
+    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [rater]),
+                     { party: 1, stranger: 1, unset: 1 });
+    // The person reviewed is not published by that: only the author's name is.
+    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [subject]),
+                     { party: 0, stranger: 0, unset: 0 });
+    assert.equal((await own.query(
+      `SELECT count(*)::int AS n FROM review_feed WHERE rater_id = $1`, [rater])).rows[0].n, 1);
+  });
+
+  test('a deleted review takes its author back out of view', async () => {
+    await own.query(
+      'UPDATE reviews SET deleted_at = now(), deleted_by = $1 WHERE rater_id = $1', [rater]);
+    assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [rater]),
+                     { party: 0, stranger: 0, unset: 0 });
+    await own.query(
+      'UPDATE reviews SET deleted_at = NULL, deleted_by = NULL WHERE rater_id = $1', [rater]);
+  });
+
+  test('and a moderator sees the person they are being asked about', async () => {
+    await app.query('BEGIN');
+    await app.query("SELECT set_config('app.account_id',$1,true)", [mod]);
+    const n = (await app.query(
+      'SELECT count(*)::int AS n FROM accounts WHERE id = ANY($1)', [[A, B, S]])).rows[0].n;
+    await app.query('ROLLBACK');
+    assert.equal(n, 3, 'a moderator cannot see the accounts they moderate');
+  });
+
+  test('but seeing a row is still not editing it', async () => {
+    // The read arms are wide by design — a contractor is public. Nothing about
+    // that should make the row writable, and the number is what says so.
+    assert.deepEqual(
+      await changedBy(`UPDATE accounts SET name = 'مسروق' WHERE id = $1`, [contractor]),
+      { party: 0, stranger: 0, unset: 0 });
+    assert.equal(await asOwner('SELECT name AS v FROM accounts WHERE id = $1', [contractor]),
+                 'مقاول');
+  });
+
+  test('the file no longer says the directory is a join with no discriminator', async () => {
+    // It said that while the policy had no discriminator in it. The
+    // discriminator is `contractor_profiles`, and now the policy names it.
+    const rls = read('packages/db/migrations/0190_rls.sql');
+    assert.match(rls, /FROM contractor_profiles c WHERE c\.account_id = accounts\.id/);
+    assert.doesNotMatch(rls, /CREATE POLICY accounts_read[\s\S]{0,400}USING \(true\)/);
+  });
+});
+
+describe('a view is a thing a person did, not a thing about an advert', () => {
+  let ad;
+  before(async () => {
+    ad = await asOwner(`SELECT id AS v FROM sponsored_ads WHERE slug='rls-live'`);
+    for (const who of [A, S]) {
+      await app.query('BEGIN');
+      await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
+      await app.query(`SELECT content_view('sponsoredAd', $1)`, [ad]);
+      await app.query('COMMIT');
+    }
+  });
+
+  test('the counters are public and the ledger behind them is not', async () => {
+    // The two sat next to each other in the migration, in the loop that opens
+    // reference tables, and on the exemption list — whose stated reason, "the
+    // directory, the catalogue and the counters", covers one of them.
+    assert.deepEqual(await seenBy(
+      'SELECT * FROM content_view_counts WHERE content_id = $1', [ad]),
+                     { party: 1, stranger: 1, unset: 1 });
+    assert.deepEqual(await seenBy(
+      'SELECT * FROM content_views WHERE content_id = $1', [ad]),
+                     { party: 1, stranger: 1, unset: 0 });
+  });
+
+  test('and each of those two rows is a different person’s', async () => {
+    // Same shape as the line above, which is the point: `{1, 1, 0}` is what a
+    // per-viewer policy and a wide-open one both look like when there are two
+    // rows and you only count. This is the assertion that separates them.
+    for (const [who, other] of [[A, S], [S, A]]) {
+      await app.query('BEGIN');
+      await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
+      const rows = (await app.query(
+        'SELECT viewer_key FROM content_views WHERE content_id = $1', [ad])).rows;
+      await app.query('ROLLBACK');
+      assert.deepEqual(rows.map((r) => r.viewer_key), [who],
+                       'a signed-in viewer can read somebody else’s browsing history');
+      assert.ok(!rows.some((r) => r.viewer_key === other));
+    }
+  });
+
+  test('the count on the advert is still the count of both of them', async () => {
+    // Scoping the ledger must not scope the counter: the boards read the
+    // counter, `content_view()` is a definer, and the two do not meet.
+    await app.query('BEGIN');
+    await app.query("SELECT set_config('app.account_id',$1,true)", [A]);
+    const n = (await app.query(
+      `SELECT views AS v FROM content_view_counts WHERE target='sponsoredAd' AND content_id=$1`,
+      [ad])).rows[0].v;
+    await app.query('ROLLBACK');
+    assert.equal(Number(n), 2);
+  });
+
+  test('and a viewer cannot rewrite what they looked at', async () => {
+    assert.deepEqual(await changedBy(
+      `UPDATE content_views SET day = '2020-01-01' WHERE content_id = $1`, [ad]),
+                     { party: '42501', stranger: '42501', unset: '42501' });
   });
 });

@@ -141,7 +141,7 @@ describe('every table can be addressed and secured', () => {
       'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
       'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
       'complaint_categories', 'complaint_statuses', 'complaint_actions',
-      'content_view_counts', 'content_views',
+      'content_view_counts',
     ]);
     const open = (await rows(`
       SELECT tablename AS t, policyname AS p FROM pg_policies
