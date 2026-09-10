@@ -375,7 +375,6 @@ in this package says which Firestore collections have no table at all. So:
 
 | not yet | arrives in |
 |---|---|
-| every `GRANT`/`REVOKE` gathered into one reviewable file | `0180_grants` |
 | **row-level security — every policy, on all 61 tables** | `0190_rls` |
 
 `goods` is not on the list: it folds into `listings` read-only, and

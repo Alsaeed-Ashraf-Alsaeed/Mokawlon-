@@ -179,6 +179,14 @@ BEGIN
   IF NOT app_is_etl() AND owner_ IS DISTINCT FROM app_account_id() THEN
     RAISE EXCEPTION 'a redirect is retired by the row that holds it' USING ERRCODE = '42501';
   END IF;
+  -- `accounts.slug` is the one of the five that is nullable, so an account that
+  -- never had a directory page can ask to retire one. Refused here rather than
+  -- left to the NOT NULL on `legacy_slugs`: a constraint violation in the log
+  -- reads like a schema bug rather than a caller mistake, and the next person
+  -- reading it will not know which it is.
+  IF coalesce(slug_, '') = '' THEN
+    RAISE EXCEPTION 'this row has no address to retire' USING ERRCODE = '42704';
+  END IF;
 
   -- And a conflict is never silent. Two rows cannot hold one slug — each table
   -- has a UNIQUE on it — so a clash means this string already redirects
@@ -194,6 +202,55 @@ BEGIN
   ON CONFLICT (entity, old_slug) DO NOTHING;
   RETURN slug_;
 END $$;
+
+-- ## The other half: an address has one owner
+--
+-- Deriving the slug at retirement moved the trust boundary from the parameter
+-- to the row's own `slug` — and the row's slug is supplied by the same caller,
+-- one statement earlier. Create a row holding a valuable old address, retire
+-- it, and the squat is back.
+--
+-- Running the ETL first does not fix that; it splits the address instead. The
+-- clash guard refuses the retire, correctly, and the caller keeps the live slug
+-- anyway — so one address means two things and which one a visitor gets is the
+-- handler's lookup order. That is a worse end state than the original, because
+-- the original at least left the redirect map internally consistent.
+--
+-- So the constraint belongs at assignment. Once the ETL has loaded the legacy
+-- map, that namespace is reserved: a live row may not take an address that
+-- already redirects to a different row. It also gives the load order a reason —
+-- `legacy_slugs` wants loading early, not at cutover.
+CREATE FUNCTION trg_slug_not_reserved() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE held uuid; kind notification_target;
+BEGIN
+  IF app_is_etl() THEN RETURN NEW; END IF;
+  kind := CASE TG_TABLE_NAME
+            WHEN 'requests'      THEN 'request'
+            WHEN 'properties'    THEN 'property'
+            WHEN 'listings'      THEN 'listing'
+            WHEN 'sponsored_ads' THEN 'sponsoredAd'
+            WHEN 'accounts'      THEN 'worker'
+          END::notification_target;
+  SELECT entity_id INTO held FROM legacy_slugs
+   WHERE entity = kind AND old_slug = NEW.slug;
+  IF held IS NOT NULL AND held <> NEW.id THEN
+    RAISE EXCEPTION 'that address already belongs to somebody else'
+      USING ERRCODE = '23505';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER requests_slug_not_reserved BEFORE INSERT OR UPDATE OF slug ON requests
+  FOR EACH ROW EXECUTE FUNCTION trg_slug_not_reserved();
+CREATE TRIGGER properties_slug_not_reserved BEFORE INSERT OR UPDATE OF slug ON properties
+  FOR EACH ROW EXECUTE FUNCTION trg_slug_not_reserved();
+CREATE TRIGGER listings_slug_not_reserved BEFORE INSERT OR UPDATE OF slug ON listings
+  FOR EACH ROW EXECUTE FUNCTION trg_slug_not_reserved();
+CREATE TRIGGER sponsored_ads_slug_not_reserved BEFORE INSERT OR UPDATE OF slug ON sponsored_ads
+  FOR EACH ROW EXECUTE FUNCTION trg_slug_not_reserved();
+CREATE TRIGGER accounts_slug_not_reserved BEFORE INSERT OR UPDATE OF slug ON accounts
+  FOR EACH ROW EXECUTE FUNCTION trg_slug_not_reserved();
 
 -- ---------------------------------------------------------------------------
 -- The migration's own bookkeeping

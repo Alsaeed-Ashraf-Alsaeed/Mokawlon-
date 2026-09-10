@@ -356,6 +356,13 @@ CREATE VIEW report_queue WITH (security_invoker = true) AS
 -- Nothing is dropped. The one thing added is `took_down`: whether closing the
 -- report removed anything, which the console never recorded.
 
+-- A closed vocabulary is data the schema depends on, not data the application
+-- owns — and this one is worse than most: `report_targets` names the table and
+-- the column a takedown writes to, so an UPDATE here is a takedown pointed
+-- anywhere. It was writable, and the write-surface declaration in `0180` is
+-- what found that.
+REVOKE INSERT, UPDATE, DELETE ON report_targets, report_reasons FROM mokawlon_app;
+
 -- `report_targets` drives `format(%I)`, so a typo in it is a takedown that fails
 -- in a moderator's hands rather than here. Checked once, at migration time, the
 -- same argument as the audit's unindexed-foreign-key test.

@@ -113,6 +113,12 @@ INSERT INTO complaint_actions (action, ordinal, label_ar) VALUES
   ('duplicate',              13, 'شكوى مكررة'),
   ('none',                   14, 'لا يوجد إجراء');
 
+-- The three vocabularies are the register's, not the application's: a status
+-- that could be renamed, or an action added, is a register whose closed list is
+-- not closed.
+REVOKE INSERT, UPDATE, DELETE ON
+  complaint_categories, complaint_statuses, complaint_actions FROM mokawlon_app;
+
 -- ---------------------------------------------------------------------------
 -- The published numbers
 -- ---------------------------------------------------------------------------

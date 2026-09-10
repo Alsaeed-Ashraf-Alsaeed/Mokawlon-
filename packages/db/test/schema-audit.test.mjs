@@ -47,7 +47,7 @@ const RLS_DEBT = new Set([
     'saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties',
     'outbox', 'notifications', 'push_tokens', 'content_views',
     'content_view_counts', 'view_targets',
-    'app_config', 'app_version', 'legacy_slugs',
+    'app_config', 'app_version', 'legacy_slugs', 'app_write_surface',
     'migration_runs', 'migration_id_map', 'migration_quarantine',
     'account_identity', 'accounts', 'applications', 'complaint_actions',
     'complaint_categories', 'complaint_counters', 'complaint_evidence',
@@ -419,7 +419,7 @@ describe('nothing is declared and then forgotten', () => {
       'notification_delete', 'notifications_unread_count', 'push_allowed',
       'push_token_register', 'push_token_forget', 'push_token_bury',
       'trg_content_views_count', 'content_view',
-      'slug_retire', 'nafath_assert',
+      'slug_retire', 'nafath_assert', 'trg_slug_not_reserved',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.

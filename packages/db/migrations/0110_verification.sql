@@ -98,6 +98,9 @@ INSERT INTO registry_decisions (outcome, decided, note_ar) VALUES
   ('unavailable',   NULL,      ''),
   ('notConfigured', NULL,      '');
 
+-- The registry's vocabulary, and what each answer means, are the schema's.
+REVOKE INSERT, UPDATE, DELETE ON registry_decisions FROM mokawlon_app;
+
 -- ---------------------------------------------------------------------------
 -- verification_requests  (`verificationRequests/{contractorPhone}`)
 -- ---------------------------------------------------------------------------

@@ -201,9 +201,55 @@ describe('a redirect points at your own row, or at none', () => {
       `SELECT slug_retire('sponsoredAd',$1)`, [theirs])), (e) => e.code === '23505');
   });
 
+  test('and so is one from a row that never had an address', async () => {
+    // `accounts.slug` is nullable — an account that never had a directory page
+    // is an ordinary caller mistake, not a constraint violation.
+    const noSlug = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966554000009','بلا رابط') RETURNING id`))
+      .rows[0].id;
+    await assert.rejects(() => as(noSlug, () => db.query(
+      `SELECT slug_retire('worker',$1)`, [noSlug])),
+      (e) => e.code === '42704' && !/null value in column/.test(e.message));
+  });
+
   test('a redirect from a row that is not there is refused', async () => {
     await assert.rejects(() => as(a, () => db.query(
       `SELECT slug_retire('sponsoredAd',gen_random_uuid())`)), (e) => e.code === '23503');
+  });
+
+  test('and a live row cannot take an address that already redirects elsewhere', async () => {
+    // Deriving the slug at retirement moved the trust boundary to the row's own
+    // slug — which the same caller supplies, one statement earlier. So the
+    // legacy namespace is reserved at assignment: otherwise the clash guard
+    // refuses the retire, the caller keeps the live slug, and one address means
+    // two things depending on the handler's lookup order.
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query(
+      `INSERT INTO legacy_slugs (entity, old_slug, entity_id)
+       VALUES ('sponsoredAd','valuable-old-address',$1)`, [mine]);
+    await db.query('COMMIT');
+
+    await assert.rejects(() => as(b, () => db.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, city_id, region_id)
+       VALUES ($1,'valuable-old-address','إعلان',$2,$3)`, [b, city.id, city.region_id])),
+      (e) => e.code === '23505', 'the address could be taken by creating a row holding it');
+
+    // And the same address cannot be moved onto by an edit either.
+    const theirsRow = (await db.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, city_id, region_id)
+       VALUES ($1,'something-else','إعلان',$2,$3) RETURNING id`,
+      [b, city.id, city.region_id])).rows[0].id;
+    await assert.rejects(() => db.query(
+      `UPDATE sponsored_ads SET slug='valuable-old-address' WHERE id=$1`, [theirsRow]),
+      (e) => e.code === '23505');
+  });
+
+  test('but the row the address belongs to may keep it', async () => {
+    // The redirect points at this row, so holding the address is not a claim.
+    await db.query(`UPDATE sponsored_ads SET slug='valuable-old-address' WHERE id=$1`, [mine]);
+    assert.equal(await one(
+      `SELECT slug AS v FROM sponsored_ads WHERE id=$1`, [mine]), 'valuable-old-address');
   });
 
   test('and the ETL writes the legacy map directly, because only it knows what a path meant', async () => {

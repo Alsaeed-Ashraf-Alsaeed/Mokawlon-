@@ -384,6 +384,8 @@ INSERT INTO view_targets (target, target_table) VALUES
   ('request', 'requests'), ('property', 'properties'),
   ('listing', 'listings'), ('sponsoredAd', 'sponsored_ads');
 
+REVOKE INSERT, UPDATE, DELETE ON view_targets FROM mokawlon_app;
+
 -- The ledger: one row per viewer per thing per day, which is the dedup the app
 -- does in `shared_preferences` today — "so it costs at most one write per user
 -- per ad, ever".
