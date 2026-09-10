@@ -424,16 +424,34 @@ first ETL run.
   | a `WHERE`-less `SELECT * FROM accounts` | 552 ms, **12,504 rows not 50,004** |
 
   So the six-arm predicate is not the cost the earlier version of this entry
-  feared. Three things are worth keeping in view. The board's `LIMIT` pushes into
-  the nested loop, so the policy re-checks `contractor_profiles` once per
-  returned row rather than once per contractor — redundant, since the join has
-  already proved it, but bounded by page size and ~0.08 ms at 20 (raised by
-  `mokawlon-40`). That bound depends on the query using
-  `contractor_profiles_rank`: the same board written without `WHERE
-  is_available` cannot, and costs 38 ms because it materialises all 12,502
-  before the limit. And the last row is the file's whole thesis as a number —
-  a forgotten `WHERE` now returns the public directory instead of the customer
-  database, and is slow enough to be its own alarm.
+  feared. The last row is the file's whole thesis as a number: a forgotten
+  `WHERE` now returns the public directory instead of the customer database,
+  and is slow enough to be its own alarm.
+
+  The board's `LIMIT` pushes into the nested loop, so the policy re-checks
+  `contractor_profiles` once per **returned** row rather than once per
+  contractor — redundant, since the join has already proved it, but ~0.08 ms at
+  a page of 20 (raised by `mokawlon-40`). What that bound actually depends on is
+  worth stating precisely, because both of us first stated it too broadly. It is
+  not "any board that filters some other way". Every `C1` facet holds:
+
+  | | | |
+  |---|---|---|
+  | no facet, `sort=rating` | 0.088 ms | 20 probes, index-ordered |
+  | no facet, `sort=newest` | 0.071 ms | 1 probe |
+  | `?trade` (busiest, 183 rows) | 0.322 ms | 20 probes, index-ordered |
+  | `?city` (busiest, 117 rows) | 0.832 ms | 20 probes, index-ordered |
+  | `?trade&city` | 0.144 ms | 3 probes, sorts a tiny set |
+  | `?minRating=4.5` | 0.085 ms | 20 probes, index-ordered |
+
+  A broad facet walks `contractor_profiles_rank` in order and stops at 20; a
+  narrow one fetches its small set and sorts it. Both ends are cheap, and the
+  planner picks between them correctly. The 38 ms case is narrower than "a
+  filtered board": it is a board that cannot use `contractor_profiles_rank` at
+  all — writing the same query without `WHERE is_available` materialises all
+  12,502 rows before the limit and takes the policy with it, 200× slower. So
+  the thing to watch is not facets but any board that loses that index, and
+  `probes` in a plan is the number that tells you.
 
   Still unmeasured: the `engagement_parties`, `applications`/`requests` and
   `reviews` arms, which had only test-sized tables here and correctly chose
