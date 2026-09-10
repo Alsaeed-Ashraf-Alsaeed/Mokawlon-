@@ -43,10 +43,6 @@ export const NOT_YET_LOADED = {
   reviews: 'the reviews loader is not written. A review whose reply is already present must '
     + 'be inserted without it and then updated, or `reviews_reply` never runs. Today there '
     + 'are zero reviews in the source, so this costs nothing yet.',
-  messages: 'the chat loader is not written. A message imported with `deleted_at` already '
-    + 'set never recomputes `last_message_text` or the unread counters, so a taken-down '
-    + 'message would arrive as the conversation preview — the defect `0150` fixed, '
-    + 'reintroduced through the loader instead of the trigger.',
 };
 
 // ---------------------------------------------------------------------------

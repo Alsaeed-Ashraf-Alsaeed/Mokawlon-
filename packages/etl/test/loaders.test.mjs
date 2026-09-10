@@ -480,8 +480,10 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
   test('every such table is either loaded by transition or named as not yet loaded', async () => {
     const triggers = updateOnlyTriggers();
     const loaders = {};
-    for (const n of ['accounts', 'contractors', 'requests', 'engagements'])
-      loaders[n] = await import(`../src/load/${n}.mjs`);
+    // The derived list, not a fourth copy. This was a hardcoded four when the
+    // other two were consolidated, and it is why `messages` reported "no
+    // loader writes it yet" the moment `chats` started writing it.
+    for (const n of LOADERS) loaders[n] = await import(`../src/load/${n}.mjs`);
 
     for (const [table, trigger] of triggers) {
       const owner = Object.entries(loaders).find(([, m]) => (m.targets ?? []).includes(table));
@@ -504,8 +506,7 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
     // described as unwritten is a stale note, which is the thing this whole
     // package keeps finding.
     const loaders = [];
-    for (const n of ['accounts', 'contractors', 'requests', 'engagements'])
-      loaders.push(await import(`../src/load/${n}.mjs`));
+    for (const n of LOADERS) loaders.push(await import(`../src/load/${n}.mjs`));
     for (const table of Object.keys(NOT_YET_LOADED)) {
       const owner = loaders.find((m) => (m.targets ?? []).includes(table));
       assert.ok(!owner, `${table} is described as not yet loaded, but a loader targets it`);
@@ -606,6 +607,76 @@ describe('every loader has something checking what it wrote', () => {
     for (const v of DB_VERIFIERS) {
       for (const n of v.covers ?? []) {
         assert.ok(LOADERS.includes(n), `${v.id} claims to cover '${n}', which is not a loader`);
+      }
+    }
+  });
+});
+
+describe('no backtick inside embedded SQL, because it ends the template literal', () => {
+  // This has broken the build six times: `SyntaxError: missing ) after argument
+  // list`, always from a backtick in a SQL comment inside a JS template
+  // literal. Every query in this package is embedded that way, and the habit
+  // of quoting identifiers in prose is the same habit that writes them in
+  // comments — so it recurs, and it recurs at IMPORT time, which means the
+  // failure is a stack trace rather than a test.
+  //
+  // The fix is not care. It is a check. (`mokawlon-40` proposed it after the
+  // fifth; this is the sixth.)
+  const files = [];
+  const walk = (dir) => {
+    for (const f of readdirSync(dir, { withFileTypes: true })) {
+      const at = new URL(`${f.name}${f.isDirectory() ? '/' : ''}`, dir);
+      if (f.isDirectory()) walk(at);
+      else if (f.name.endsWith('.mjs')) files.push(at);
+    }
+  };
+  walk(new URL('../src/', import.meta.url));
+
+  // `load.mjs`, `verify.mjs`, `export.mjs` and `profile.mjs` are SCRIPTS, not
+  // modules: importing one runs it. The first version of this test imported
+  // every file and spent forty seconds executing the entire ETL before
+  // failing, which is a test that does the thing it is meant to be checking.
+  const ENTRY_POINTS = ['load.mjs', 'verify.mjs', 'export.mjs', 'profile.mjs',
+                        'schema-columns.mjs'];
+
+  test('every module parses at all', async () => {
+    // The cheapest version, and the one that would have caught all six: a file
+    // with a stray backtick cannot be imported.
+    for (const f of files) {
+      if (ENTRY_POINTS.includes(f.pathname.split('/').pop())) continue;
+      await assert.doesNotReject(() => import(f.href), `${f.pathname} does not parse`);
+    }
+  });
+
+  test('and the scripts parse too, without being run', async () => {
+    // `--check` compiles without executing, which is the only way to ask this
+    // of a file whose top-level code opens a database connection.
+    const { execFileSync } = await import('node:child_process');
+    for (const name of ENTRY_POINTS) {
+      const f = files.find((x) => x.pathname.endsWith(`/${name}`));
+      if (!f) continue;
+      assert.doesNotThrow(() => execFileSync(process.execPath, ['--check', f.pathname]),
+                          `${name} does not parse`);
+    }
+  });
+
+  test('and no SQL comment inside a template literal carries one', () => {
+    // The specific shape, named so the failure says what to do rather than
+    // where it broke. A `--` comment line inside a backtick-delimited string
+    // that itself contains a backtick is the exact bug.
+    for (const f of files) {
+      const src = readFileSync(f, 'utf8');
+      let inTemplate = false;
+      let line = 0;
+      for (const l of src.split('\n')) {
+        line++;
+        const ticks = (l.match(/`/g) || []).length;
+        const trimmed = l.trim();
+        if (inTemplate && trimmed.startsWith('--') && ticks > 0) {
+          assert.fail(`${f.pathname.split('/').pop()}:${line} — a backtick inside an embedded `
+            + 'SQL comment ends the template literal. Write the identifier without quoting it.');
+        }
+        if (ticks % 2 === 1) inTemplate = !inTemplate;
       }
     }
   });

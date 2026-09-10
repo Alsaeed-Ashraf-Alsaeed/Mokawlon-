@@ -1,17 +1,17 @@
 {
-  "startedAt": "2026-09-10T20:45:03.993Z",
+  "startedAt": "2026-09-10T22:47:02.332Z",
   "collections": {
     "actor_push_quota": {
-      "count": 4,
-      "serverCount": 4,
+      "count": 5,
+      "serverCount": 5,
       "file": "actor_push_quota.jsonl",
-      "sha256": "d8d21848fc288b780696e999629edf872c0396ae951c5ab85f792bb07181db07"
+      "sha256": "bfac16e4aeb099b207ef772e162f84dc15a0c1a363e3af4b4f0a3a6ed164c620"
     },
     "chats": {
-      "count": 4,
-      "serverCount": 4,
+      "count": 5,
+      "serverCount": 5,
       "file": "chats.jsonl",
-      "sha256": "62b4a92fc8d09676d7388fd5ff1e0e0212f2e8b8ecf86b79575cfc90865278aa"
+      "sha256": "3c4d45ee1c1fa9bcb12e5709df73bf8e7ba2b1f458854c2fef6a63461e461043"
     },
     "complaintCounters": {
       "count": 1,
@@ -56,16 +56,16 @@
       "sha256": "82fabc2cbc8af3f4532f82a45904445c38b9709c9c1922efc3b5041dfdecec39"
     },
     "sponsoredAds": {
-      "count": 20,
-      "serverCount": 20,
+      "count": 21,
+      "serverCount": 21,
       "file": "sponsoredAds.jsonl",
-      "sha256": "5eeb8a29e5e2db3cc3ca999fbb4e23b024e358a4c5ad221778cd24016bc65b13"
+      "sha256": "8fa1cfe0a1a5d95fd55bf32e14f2eb62ab6cfa1a00441ad7302ee6f950111894"
     },
     "users": {
-      "count": 3073,
-      "serverCount": 3073,
+      "count": 3074,
+      "serverCount": 3074,
       "file": "users.jsonl",
-      "sha256": "55134e9c9d19d2c52eca790ece9364d90992bd4c08e11da5437aa472ecac9dad"
+      "sha256": "365759a3710f7cfe5196111d3872107f29624eac83b255992c7515692bf9ca5a"
     },
     "verificationRequests": {
       "count": 7,
@@ -83,7 +83,7 @@
       "count": 6,
       "serverCount": 6,
       "file": "__askedServices.jsonl",
-      "sha256": "bb28244829ebdfa9f3bf6d4b403ff155666559c8b935577ffd69c1425afb06aa"
+      "sha256": "f93498d9f9c01e1ac293639a6f8e5a7c4869cf5a129ece9924995c80f9bd29e6"
     },
     "*/blocked": {
       "count": 1,
@@ -92,10 +92,10 @@
       "sha256": "1a6f3ce8b62938b9027dc68dafe8a87c18ccb6a3e80e54e4bde5208120481392"
     },
     "*/fcmTokens": {
-      "count": 40,
-      "serverCount": 40,
+      "count": 41,
+      "serverCount": 41,
       "file": "__fcmTokens.jsonl",
-      "sha256": "3d69edbea81c0b6b26bcafb9825c81fc659fd65366bc2cdb37f07641aa6475ee"
+      "sha256": "df122fb63c020bab297418eaf3307f2b4d32822f1523b1493729c6f1f17076b5"
     },
     "*/goods": {
       "count": 624,
@@ -122,10 +122,10 @@
       "sha256": "2e660878f244bbb99406050a1d9d3bf4f3ec7fd7876b36ee51e3092ad3f54c00"
     },
     "*/notifications": {
-      "count": 227,
-      "serverCount": 227,
+      "count": 232,
+      "serverCount": 232,
       "file": "__notifications.jsonl",
-      "sha256": "f5504dab510c98955520146bd74e69efa750adb9ab3a0ae2d9e06142ec997a39"
+      "sha256": "fff73ee37873d67e32c6d5873f69b41195c9049e02391d922b74b6099bd9a268"
     },
     "*/plan": {
       "count": 0,
@@ -178,7 +178,7 @@
     "otp_verify_ip_limits": "live rate-limiter state; resets by itself",
     "serverConfig": "moderator TOTP secrets and the OTP pepper — SECURITY.md §4, and no table by design"
   },
-  "finishedAt": "2026-09-10T20:45:42.898Z",
-  "totalDocuments": 4684,
+  "finishedAt": "2026-09-10T22:47:41.676Z",
+  "totalDocuments": 4694,
   "note": "totalDocuments counts collection-group documents twice: once under */name."
 }

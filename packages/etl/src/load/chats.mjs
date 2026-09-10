@@ -1,0 +1,155 @@
+// منصة مقاولون — chats → conversations, and their messages.
+//
+// The document id is `{phoneA}_{phoneB}`, which is a composite key packed into
+// a string — one of the clearest examples of the thing this migration exists
+// to undo. It becomes `(party_low, party_high)` with `CHECK (party_low <
+// party_high)` and a UNIQUE on the pair, so "one thread per pair, either order"
+// is a constraint rather than a convention the client has to remember.
+//
+// Two things are left to the database on purpose.
+//
+// `messages_fanout` maintains `last_message_text`, `last_message_at` and
+// `last_message_sender` on every insert, so the loader does not write them —
+// same rule as the counters. But the UNREAD counts are different and are set
+// afterwards from the source: the fanout counts every message as unread by the
+// recipient, which is only true if nobody ever opened the app. The source's
+// `unread` map is what those two people actually see, and it is the authority.
+//
+// And `messages_insert` REFUSES a message inserted already withdrawn — "a
+// message is sent, not withdrawn". `messages_withdrawn` is one of the four
+// UPDATE-only triggers `transitions.mjs` names, and here the schema does not
+// merely fail to fire it, it refuses the shortcut outright. So a withdrawn
+// message is inserted and then withdrawn, which is what makes
+// `last_message_text` recompute — the `0150` defect where a taken-down message
+// stayed as the conversation's preview.
+import { load } from '../verifiers.mjs';
+import { Quarantine } from '../quarantine.mjs';
+import { insertRow, alreadyLoaded } from '../insert.mjs';
+import { parseDate } from './accounts.mjs';
+
+export const id = 'chats';
+export const source = 'chats';
+export const targets = ['conversations', 'messages'];
+export const after = ['accounts'];
+export const REASONS_HERE = ['chat_orphan', 'message_sender_not_party'];
+export const TRANSITIONS = ['messages'];
+
+export async function run({ sql, dir, runId, log }) {
+  const done = await alreadyLoaded(sql, 'conversations');
+  const docs = load(source, dir).filter((d) => !done.has(d.path));
+  const msgs = load('*/messages', dir);
+  if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
+  const q = new Quarantine(sql, runId);
+  const cleared = await q.clearOpen(source, docs.map((d) => d.path), REASONS_HERE);
+  if (cleared) log(`  cleared ${cleared} open quarantine row(s) from a previous run`);
+
+  const { rows: accs } = await sql.query(
+    'SELECT legacy_phone, id FROM accounts WHERE legacy_phone IS NOT NULL');
+  const byPhone = new Map(accs.map((a) => [a.legacy_phone, a.id]));
+
+  let loaded = 0, messages = 0, withdrawn = 0;
+  const convOf = new Map();
+
+  for (const d of docs) {
+    const data = d.data ?? {};
+    const parties = Array.isArray(data.participants) ? data.participants : [];
+    const ids = parties.map((p) => byPhone.get(p));
+    if (ids.length !== 2 || ids.some((x) => !x) || ids[0] === ids[1]) {
+      await q.add(source, d.path, 'chat_orphan',
+                  ids.length !== 2 ? `${ids.length} participants, not two`
+                                   : 'one of the two people did not load',
+                  JSON.stringify({ participants: parties.length }));
+      continue;
+    }
+
+    // The pair, ordered — which is what makes the UNIQUE mean "one thread per
+    // pair" rather than "one thread per pair per direction".
+    const [low, high] = ids[0] < ids[1] ? ids : [ids[1], ids[0]];
+    const lowPhone = byPhone.get(parties[0]) === low ? parties[0] : parties[1];
+    const highPhone = lowPhone === parties[0] ? parties[1] : parties[0];
+
+    const row = await insertRow(sql, 'conversations', {
+      party_low: low, party_high: high,
+      project_summary: String(data.projectSummary ?? '').slice(0, 200) || null,
+      legacy_key: d.id,
+      created_at: parseDate(data.lastMessageAt),
+      // last_message_* deliberately absent: `messages_fanout` writes them.
+    }, 'id');
+
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'conversations',$2,$3)`, [d.path, row.id, runId]);
+    convOf.set(d.path, { id: row.id, low, high, lowPhone, highPhone, unread: data.unread ?? {} });
+    loaded++;
+  }
+
+  // Messages, in the order they were sent, so the fanout leaves the LAST one
+  // as the preview rather than whichever happened to be inserted last.
+  const ordered = msgs
+    .map((m) => ({ m, at: parseDate(m.data?.sentAt) }))
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
+  for (const { m, at } of ordered) {
+    const parent = m.path.replace(/\/messages\/[^/]+$/, '');
+    const conv = convOf.get(parent)
+      ?? await resume(sql, parent, convOf);
+    if (!conv) {
+      await q.add('*/messages', m.path, 'chat_orphan',
+                  'its conversation did not load', JSON.stringify(m.data));
+      continue;
+    }
+    const sender = byPhone.get(m.data?.senderPhone);
+    if (!sender || (sender !== conv.low && sender !== conv.high)) {
+      await q.add('*/messages', m.path, 'message_sender_not_party',
+                  sender ? 'the sender is not one of the two people in this thread'
+                         : 'the sender did not load',
+                  JSON.stringify(m.data));
+      continue;
+    }
+    const inserted = await insertRow(sql, 'messages', {
+      conversation_id: conv.id, sender_id: sender,
+      text: String(m.data?.text ?? '') || null,
+      image_url: m.data?.imageUrl || null,
+      sent_at: at, legacy_key: m.path,
+      // NOT deleted_at: `messages_insert` refuses "a message is sent, not
+      // withdrawn", so a withdrawn one is inserted and then withdrawn below.
+    }, 'id');
+    messages++;
+
+    const gone = parseDate(m.data?.deletedAt);
+    if (gone) {
+      await sql.query('UPDATE messages SET deleted_at = $2 WHERE id = $1', [inserted.id, gone]);
+      withdrawn++;
+    }
+  }
+
+  // The unread counts, last, from the source. The fanout has by now counted
+  // every message as unread by its recipient, which is only true if neither
+  // person ever opened the app.
+  for (const c of convOf.values()) {
+    await sql.query(
+      'UPDATE conversations SET unread_low = $2, unread_high = $3 WHERE id = $1',
+      [c.id, Number(c.unread?.[c.lowPhone] ?? 0), Number(c.unread?.[c.highPhone] ?? 0)]);
+  }
+
+  log(`  conversations=${loaded} messages=${messages} withdrawn=${withdrawn}`);
+  log(`  quarantined: ${q.summary()}`);
+  log(`  flagged:     ${q.flagSummary()}`);
+  return { sourceRows: docs.length, loaded, quarantined: q.total, flags: q.flags };
+}
+
+/** A conversation loaded by an earlier run, for a message loading now. */
+async function resume(sql, parent, cache) {
+  const { rows: [r] } = await sql.query(
+    `SELECT c.id, c.party_low, c.party_high, a.legacy_phone AS low_phone, b.legacy_phone AS high_phone
+       FROM migration_id_map m
+       JOIN conversations c ON c.id = m.entity_id
+       JOIN accounts a ON a.id = c.party_low
+       JOIN accounts b ON b.id = c.party_high
+      WHERE m.entity = 'conversations' AND m.source_path = $1`, [parent]);
+  if (!r) return null;
+  const out = { id: r.id, low: r.party_low, high: r.party_high,
+                lowPhone: r.low_phone, highPhone: r.high_phone, unread: {} };
+  cache.set(parent, out);
+  return out;
+}

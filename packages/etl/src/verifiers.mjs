@@ -922,8 +922,107 @@ export const complaintsMatchSource = {
   },
 };
 
+/**
+ * L8 — conversations and their messages.
+ *
+ * The pair is the interesting part. Firestore packed it into the document id
+ * as `{phoneA}_{phoneB}` and enforced nothing; the schema has
+ * `CHECK (party_low < party_high)` and a UNIQUE on the pair, so one thread per
+ * pair is a constraint rather than a convention. This checks the two people in
+ * the row are the two people in the document, whichever order the id had them.
+ *
+ * `last_message_text` is asserted against the LAST message by time rather than
+ * against the source's copy of it, because that is what `messages_fanout`
+ * computes and what the thread list shows — and because a taken-down message
+ * left as the preview is the `0150` defect this schema fixed.
+ */
+export const chatsMatchSource = {
+  id: 'L8', name: 'every thread holds the two people and the messages it came with',
+  covers: ['chats'],
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: [n] } = await sql.query(
+      "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'conversations'");
+    if (!n.n) return { skipped: true, detail: ['no conversations loaded yet'] };
+
+    const { rows } = await sql.query(
+      `SELECT m.source_path, c.id, c.unread_low, c.unread_high, c.last_message_text,
+              a.legacy_phone AS low_phone, b.legacy_phone AS high_phone,
+              c.party_low, c.party_high,
+              (SELECT count(*)::int FROM messages x WHERE x.conversation_id = c.id) AS messages,
+              -- Through message_preview, the same function the fanout uses.
+              -- A message with a picture and no words previews as the image
+              -- placeholder, which is ChatFirestore.imagePreviewText moved
+              -- server-side, so comparing the raw text asserts the trigger is
+              -- broken. The first version did exactly that and failed on the
+              -- one thread whose newest message is image-only.
+              (SELECT message_preview(x.text, x.image_url) FROM messages x
+                WHERE x.conversation_id = c.id AND x.deleted_at IS NULL
+                ORDER BY x.sent_at DESC, x.id DESC LIMIT 1) AS newest
+         FROM conversations c
+         JOIN migration_id_map m ON m.entity_id = c.id AND m.entity = 'conversations'
+         JOIN accounts a ON a.id = c.party_low
+         JOIN accounts b ON b.id = c.party_high`);
+    if (rows.length !== n.n) {
+      return { ok: false, counts: { mapRows: n.n, followed: rows.length },
+               detail: [`${n.n - rows.length} identity-map row(s) point at a conversation that `
+                        + 'is not there'] };
+    }
+
+    const source = new Map(load('chats', dir).map((d) => [d.path, d]));
+    const msgs = load('*/messages', dir);
+    const perChat = new Map();
+    for (const m of msgs) {
+      const parent = m.path.replace(/\/messages\/[^/]+$/, '');
+      perChat.set(parent, (perChat.get(parent) ?? 0) + 1);
+    }
+
+    const bad = [];
+    let checked = 0;
+    for (const r of rows) {
+      const doc = source.get(r.source_path);
+      if (!doc) { bad.push(`${shape(r.source_path)}: a thread not in the export`); continue; }
+      const d = doc.data ?? {};
+      checked++;
+
+      // The two people, whichever order the document id had them in.
+      const want = new Set(d.participants ?? []);
+      if (want.size !== 2 || !want.has(r.low_phone) || !want.has(r.high_phone)) {
+        bad.push(`${shape(doc.id)}: the thread holds ${shape(r.low_phone)} and `
+                 + `${shape(r.high_phone)}, the document says ${want.size} other people`);
+      }
+      if (!(r.party_low < r.party_high)) {
+        bad.push(`${shape(doc.id)}: the pair is not ordered, so a second thread for the same `
+                 + 'two people would not collide with it');
+      }
+
+      const wantMsgs = perChat.get(r.source_path) ?? 0;
+      if (r.messages !== wantMsgs) {
+        bad.push(`${shape(doc.id)}: ${r.messages} messages from ${wantMsgs} in the export`);
+      }
+
+      // Unread is the source's, not the fanout's — the trigger counts every
+      // message as unread by its recipient, which is only true if neither
+      // person ever opened the app.
+      const u = d.unread ?? {};
+      if (Number(r.unread_low) !== Number(u[r.low_phone] ?? 0)
+          || Number(r.unread_high) !== Number(u[r.high_phone] ?? 0)) {
+        bad.push(`${shape(doc.id)}: unread is ${r.unread_low}/${r.unread_high}, the source says `
+                 + `${u[r.low_phone] ?? 0}/${u[r.high_phone] ?? 0}`);
+      }
+
+      // The preview is the newest message that has not been withdrawn. A
+      // taken-down message left showing is the defect `0150` fixed.
+      if (r.messages > 0 && r.newest !== null && r.last_message_text !== r.newest) {
+        bad.push(`${shape(doc.id)}: the thread preview is not its newest visible message`);
+      }
+    }
+    return { ok: bad.length === 0, counts: { checked }, detail: bad.slice(0, 8) };
+  },
+};
+
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
 export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,
-  complaintsMatchSource];
+  complaintsMatchSource, chatsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

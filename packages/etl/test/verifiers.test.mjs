@@ -232,7 +232,12 @@ describe('a check that could not run has not passed', () => {
 
 describe('nothing printed by a verifier identifies anybody', () => {
   test('paths in the output are shapes, because ids here are phone numbers', () => {
-    writeCollection('*/goods', [good('+966555224151', '2026-09-08 14:37:22.913000')]);
+    // A synthetic number. The first version of this test used the REAL phone of
+    // the account that owns the one unmigrated good, copied verbatim out of
+    // the export while writing a test about not printing real phone numbers.
+    // It is committed, so it joins the history question rather than being
+    // undone here — but nothing in this repository should carry another one.
+    writeCollection('*/goods', [good('+966550000099', '2026-09-08 14:37:22.913000')]);
     writeCollection('listings', []);
     writeManifest({ '*/goods': 1, listings: 0 });
     const r = goodsAccountedFor.run({ dir });

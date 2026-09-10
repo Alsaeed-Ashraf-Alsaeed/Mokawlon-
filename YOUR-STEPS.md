@@ -19,7 +19,7 @@ So the split is:
 
 | when | what |
 |---|---|
-| **Now** | steps 1 and 2 below. Both are free and both are overdue |
+| **Now** | steps 1–3 below. One is a decision about customer data already in git; two are free and overdue |
 | **In a few weeks**, when the API needs somewhere to soak | steps 3 onward |
 | **Never, if we choose** | the second and third boxes — see "How little you can get away with" |
 
@@ -28,9 +28,52 @@ write code that runs on your laptop. Don't.
 
 ---
 
-# NOW — two things, both free
+# NOW — three things
 
-## 1 · Rotate the Firebase service-account key
+## 1 · Decide about customer data that is in the git history
+
+**This one has a deadline in the sense that it gets harder every day, and it
+is the only item here that is genuinely a decision rather than a chore.**
+
+On 10 September a profiler I wrote read production Firestore and I committed
+its OUTPUT. It was pushed to `origin/backend-migration`. In it:
+
+- **32 distinct real Saudi mobile numbers**
+- **8 national ID / iqama numbers** from `verificationRequests.documentNumber`
+- names, and storage paths built from phone numbers
+
+A later commit removed the file. **That does not remove it from git.** Anyone
+who can clone the repository can still read it with one command, and every
+clone taken since already contains it — there are at least six on this machine
+alone, one per agent session. A second commit put one real customer's phone
+number into a test fixture; same situation, much smaller.
+
+The repository is **private**. That is mitigation, not absolution.
+
+**Your options, and what each actually achieves:**
+
+| | what it does | what it does not do |
+|---|---|---|
+| Leave it | nothing | — |
+| `git filter-repo` + force-push | removes it from the branch | does not reach clones anyone already took |
+| Also ask GitHub Support to purge unreachable objects | removes it from their servers | still does not reach existing clones |
+
+**The last column is the part that matters for the decision.** No technical
+step recalls a copy somebody already has. So the real question is whether to
+treat those 32 numbers and 8 identity numbers as disclosed — which, with a
+REGA file open and PDPL in the background, may be a question for whoever
+advises you rather than for me.
+
+I have not rewritten anything, and will not without you saying so: it is a
+destructive operation on a branch three sessions are working from, and it is
+not a call I should make on your behalf.
+
+What is already fixed: the profiler now records shapes rather than values, the
+export refuses to read the collections holding secrets, `out/` is
+gitignored deny-by-default, and `SECURITY.md` has the rule that would have
+prevented it. None of that touches the blob.
+
+## 2 · Rotate the Firebase service-account key
 
 This is the genuinely urgent one and it has nothing to do with the migration.
 That key **bypasses `firestore.rules` completely** — it is not a user, it is the
@@ -45,7 +88,7 @@ the second is the usual mistake:
 
 Then delete the old key in the console. Not disable — delete.
 
-## 2 · Change the web box root password
+## 3 · Change the web box root password
 
 `130.94.59.228`. The password was shared in chat during setup.
 
