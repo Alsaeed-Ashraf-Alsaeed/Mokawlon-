@@ -109,7 +109,12 @@ CREATE TABLE listings (
   -- `price` is the parsed number and `price_text` is what the seller typed,
   -- kept "whenever it says more than the number does — a range, a word, a
   -- unit". A bare «14» is fully carried by the number and is not kept twice.
-  price         numeric(15,2) NOT NULL DEFAULT 0 CHECK (price BETWEEN 0 AND 100000000000),
+  -- Nullable, and that is the whole point: `good_model.dart:83` — a zero price
+  -- is UNPRICED, not free, and "unpriced sorts last rather than as free" while
+  -- zero sorts first. With `NOT NULL DEFAULT 0` there was no way to say
+  -- unpriced, so «قابل للتفاوض» and «حسب الطلب» topped the cheapest-first
+  -- board. NULL sorts last under a plain ASC, which is «الأقل سعرًا» exactly.
+  price         numeric(15,2) CHECK (price IS NULL OR price BETWEEN 0 AND 100000000000),
   price_unit    price_unit,
   price_negotiable boolean NOT NULL DEFAULT false,
   price_text    text NOT NULL DEFAULT '' CHECK (length(price_text) <= 40),
@@ -167,6 +172,14 @@ CREATE TABLE listings (
   CHECK (migrated OR length(title) >= 5),
   CHECK (migrated OR legacy_slug IS NULL),
   CHECK (min_order <= quantity OR quantity = 0),
+  -- The number and the seller's words cannot disagree. Both are app-writable —
+  -- the publish form types a number, and `price_text` carries what a legacy
+  -- `goods` row said — so without this a seller could show «5,000,000» and sort
+  -- first on «الأقل سعرًا» with `price = 1`. `sponsored_ads` is immune because
+  -- its column is generated; this is the same guarantee for a column that also
+  -- has to accept a typed number.
+  CHECK (price_text = '' OR parse_loose_price(price_text) IS NULL
+         OR price IS NOT DISTINCT FROM round(parse_loose_price(price_text), 2)),
   CHECK (status <> 'approved' OR reviewed_at IS NOT NULL)
 );
 
@@ -201,7 +214,14 @@ CREATE INDEX listings_board_cat   ON listings (offer_group, category_key, posted
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
 CREATE INDEX listings_board_city  ON listings (offer_group, city_id, posted_at DESC, id)
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+-- «الأقل سعرًا» — a plain ASC puts NULL last, which is where unpriced belongs.
 CREATE INDEX listings_board_price ON listings (offer_group, price, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+-- «الأعلى سعرًا» — DESC puts NULL FIRST by default, so unpriced would top the
+-- most-expensive board. Said out loud, the same way `rating_score DESC NULLS
+-- LAST` is in `0030`, and the index matches the order it serves.
+CREATE INDEX listings_board_price_desc
+  ON listings (offer_group, price DESC NULLS LAST, id)
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
 -- The four the board currently refines in memory, because a sixteenth index
 -- was not worth it.
