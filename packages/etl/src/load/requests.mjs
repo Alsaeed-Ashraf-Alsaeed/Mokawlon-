@@ -21,6 +21,10 @@ export const source = '*/askedServices';
 export const targets = ['requests', 'request_trades', 'request_photos', 'applications'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];
+// Tables this loader writes that carry an UPDATE-only trigger, and therefore
+// loads by presenting the transition rather than the end state. See
+// `src/transitions.mjs`.
+export const TRANSITIONS = ['applications'];
 export const APP_REASONS = ['orphan_application', 'self_application'];
 
 const MAX_TRADES = 5, MAX_PHOTOS = 6;

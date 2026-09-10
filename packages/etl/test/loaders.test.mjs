@@ -16,10 +16,11 @@
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { slugify, suffix } from '../src/slug.mjs';
 import { parseDate } from '../src/load/accounts.mjs';
 import { REASONS, FLAGS, Quarantine } from '../src/quarantine.mjs';
+import { NOT_YET_LOADED } from '../src/transitions.mjs';
 
 const UUID = '01a08c71-a615-7ee9-a609-ac975de7bbef';
 
@@ -430,5 +431,80 @@ describe('a verifier that passes over zero rows must still be able to fail', () 
     });
     assert.equal(r.ok, false);
     assert.match(r.detail[0], /4 non-legacy review\(s\) with no engagements/);
+  });
+});
+
+describe('where a trigger fires only on UPDATE, the loader must present the transition', () => {
+  // Read from the migrations rather than from a running database, so this runs
+  // wherever the tests do. The migrations are the source the database is built
+  // from, which is the same reason `schema-columns.mjs` reads
+  // `information_schema` rather than parsing them: use whichever is the
+  // authority for the question being asked. Here the question is "what does
+  // this schema declare", and that is the SQL.
+  const MIGRATIONS = new URL('../../db/migrations/', import.meta.url);
+
+  function updateOnlyTriggers() {
+    const out = new Map();
+    for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql'))) {
+      const sql = readFileSync(new URL(f, MIGRATIONS), 'utf8');
+      // `CREATE TRIGGER <name> BEFORE|AFTER UPDATE OF <col> ON <table>`
+      // Everything between the trigger name and `ON <table>` is the event
+      // list, and it contains lowercase column names — `UPDATE OF status ON
+      // applications` — so it cannot be matched with an uppercase-only class.
+      // The first version used one, found nothing, and reported that the four
+      // triggers had disappeared. Checked against the database's own answer:
+      // both say applications, messages, plan_stages, reviews.
+      const re = /CREATE TRIGGER\s+(\w+)\s+((?:BEFORE|AFTER|INSTEAD OF)[\s\S]*?)\s+ON\s+(\w+)/g;
+      let m;
+      while ((m = re.exec(sql)) !== null) {
+        const [, name, events, table] = m;
+        if (/UPDATE OF/.test(events) && !/\bINSERT\b/.test(events)) out.set(table, name);
+      }
+    }
+    return out;
+  }
+
+  test('the migrations declare exactly the four this package knows about', () => {
+    // Pinned so a fifth arrives as a failure rather than as a surprise in a
+    // loader six weeks from now.
+    const found = [...updateOnlyTriggers().keys()].sort();
+    assert.deepEqual(found, ['applications', 'messages', 'plan_stages', 'reviews'],
+      'the set of UPDATE-only triggers changed; src/transitions.mjs needs to say what to do '
+      + 'about the new one before a loader touches that table');
+  });
+
+  test('every such table is either loaded by transition or named as not yet loaded', async () => {
+    const triggers = updateOnlyTriggers();
+    const loaders = {};
+    for (const n of ['accounts', 'contractors', 'requests', 'engagements'])
+      loaders[n] = await import(`../src/load/${n}.mjs`);
+
+    for (const [table, trigger] of triggers) {
+      const owner = Object.entries(loaders).find(([, m]) => (m.targets ?? []).includes(table));
+      if (owner) {
+        const [name, mod] = owner;
+        assert.ok((mod.TRANSITIONS ?? []).includes(table),
+          `${name} writes ${table}, which has an UPDATE-only trigger (${trigger}), but does not `
+          + `declare it in TRANSITIONS. Inserting at the final state skips the trigger silently.`);
+      } else {
+        assert.ok(table in NOT_YET_LOADED,
+          `${table} has an UPDATE-only trigger (${trigger}) and no loader writes it yet — say so `
+          + 'in src/transitions.mjs with what the loader will have to do, or this becomes a '
+          + 'surprise when somebody writes it');
+      }
+    }
+  });
+
+  test('and nothing sits on the not-yet-loaded list once a loader targets it', async () => {
+    // The list shrinks by itself. A table that has a loader and is still
+    // described as unwritten is a stale note, which is the thing this whole
+    // package keeps finding.
+    const loaders = [];
+    for (const n of ['accounts', 'contractors', 'requests', 'engagements'])
+      loaders.push(await import(`../src/load/${n}.mjs`));
+    for (const table of Object.keys(NOT_YET_LOADED)) {
+      const owner = loaders.find((m) => (m.targets ?? []).includes(table));
+      assert.ok(!owner, `${table} is described as not yet loaded, but a loader targets it`);
+    }
   });
 });
