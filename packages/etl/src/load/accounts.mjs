@@ -1,0 +1,133 @@
+// منصة مقاولون — users → accounts. The first loader, and the one every other
+// one depends on: `migration_id_map` is written here, and after this every
+// later loader turns a phone number into a uuid by looking it up rather than
+// by knowing how.
+//
+// Two rules it follows deliberately.
+//
+// **Normalisation happens in SQL, not here.** `norm_phone()` and `ar_fold()`
+// already exist in the database and are already tested there. A second
+// implementation in JavaScript would agree with them until the day it did not,
+// which is precisely how `parse_loose_price` shipped parsing «5.000.000» as 5
+// against a test comparing the port to a second port. So the phone is
+// normalised inside the INSERT and the city is resolved by a query.
+//
+// **The document id is authoritative over `data.phone`.** The id is what every
+// other collection references — `applications/{contractorPhone}`,
+// `users/{phone}/goods/…` — so a row where they disagree must key on the one
+// the rest of the database uses.
+import { load } from '../verifiers.mjs';
+import { Quarantine } from '../quarantine.mjs';
+import { slugify } from '../slug.mjs';
+
+export const id = 'accounts';
+export const source = 'users';
+export const targets = ['accounts'];
+
+/** «الكل» and the empty string are placeholders the picker wrote, not places. */
+const SENTINEL = new Set(['', 'الكل', 'كل المدن', 'all']);
+
+export async function run({ sql, dir, runId, log }) {
+  const docs = load(source, dir);
+  const q = new Quarantine(sql, runId);
+
+  // Every distinct location resolved once, by the database, using the same
+  // `ar_fold` the schema's generated columns are built on. Exact name first,
+  // then a listed alias, then a fold of the city name — the order
+  // `city-aliases-drift` tests and `normalize_cities.js` used.
+  const places = [...new Set(docs.map((d) => (d.data.location ?? '').trim()))]
+    .filter((p) => !SENTINEL.has(p));
+  const cityOf = new Map();
+  if (places.length) {
+    const { rows } = await sql.query(`
+      WITH want(raw) AS (SELECT unnest($1::text[]))
+      SELECT w.raw, c.id, c.region_id
+        FROM want w
+        LEFT JOIN LATERAL (
+          SELECT c.id, c.region_id FROM cities c WHERE c.name_ar = w.raw
+          UNION ALL
+          SELECT c.id, c.region_id FROM place_aliases a JOIN cities c ON c.id = a.city_id
+           WHERE a.alias_folded = ar_fold(w.raw)
+          UNION ALL
+          SELECT c.id, c.region_id FROM cities c WHERE c.name_folded = ar_fold(w.raw)
+          LIMIT 1
+        ) c ON true`, [places]);
+    for (const r of rows) if (r.id !== null) cityOf.set(r.raw, { city: r.id, region: r.region_id });
+  }
+
+  let loaded = 0;
+  const seen = new Set();
+  for (const d of docs) {
+    const raw = d.id;                       // the document id, authoritative
+    const data = d.data ?? {};
+    const place = (data.location ?? '').trim();
+
+    // Normalised by the database so there is one definition of a phone number.
+    const { rows: [norm] } = await sql.query('SELECT norm_phone($1) AS p', [raw]);
+    const phone = norm.p;
+
+    if (!phone) q.flag('phone_invalid');
+    else if (seen.has(phone)) {
+      await q.add(source, d.path, 'phone_duplicate',
+                  `normalises to a phone already loaded from another document`,
+                  JSON.stringify(data));
+      continue;
+    }
+    if (phone) seen.add(phone);
+
+    let city = null, region = null;
+    if (SENTINEL.has(place)) q.flag('sentinel_city');
+    else if (cityOf.has(place)) ({ city, region } = cityOf.get(place));
+    else q.flag('city_unmapped');
+
+    const { rows: [row] } = await sql.query(
+      `INSERT INTO accounts (
+         phone, legacy_phone, name, slug, city_id, region_id, location_raw,
+         image_url, about_me, signed_up_as, legacy_serial, legacy_stars,
+         legacy_date_text, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
+               coalesce($14::timestamptz, now()))
+       RETURNING id`,
+      [phone, raw, (data.name ?? '').slice(0, 120),
+       // The slug needs the uuid the row is about to get, and the row does not
+       // exist yet. A placeholder here and a rewrite below is one extra
+       // statement per row and keeps the suffix derived from the real id
+       // rather than from something that only usually matches it.
+       `pending-${d.id.replace(/\W/g, '').slice(0, 40)}-${loaded}`,
+       city, region, SENTINEL.has(place) ? null : (city ? null : place),
+       data.imageUrl ?? '', (data.aboutMe ?? '').slice(0, 2000),
+       data.wasCustomer === false ? 'contractor' : 'customer',
+       data.serial ?? null, data.stars ?? null, data.date ?? null,
+       parseDate(data.date)]);
+
+    await sql.query('UPDATE accounts SET slug = $2 WHERE id = $1',
+                    [row.id, slugify(data.name, row.id)]);
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'accounts',$2,$3)`, [d.path, row.id, runId]);
+    loaded++;
+  }
+
+  log(`  quarantined: ${q.summary()}`);
+  log(`  flagged:     ${q.flagSummary()}`);
+  return { sourceRows: docs.length, loaded, quarantined: q.total, flags: q.flags };
+}
+
+/**
+ * The four date shapes this data uses, per the migration plan: a Dart
+ * `DateTime.now().toString()` with no zone (41 call sites), an ISO string with
+ * one, a Firestore Timestamp already flattened to `{$ts}` by the exporter, and
+ * epoch milliseconds. Anything else returns null and the raw text survives in
+ * `legacy_date_text`, which is why nothing is lost by failing here.
+ */
+export function parseDate(v) {
+  if (v == null) return null;
+  if (typeof v === 'object' && v.$ts) return v.$ts;
+  if (typeof v === 'number') return new Date(v < 1e11 ? v * 1000 : v).toISOString();
+  const s = String(v).trim();
+  if (!s) return null;
+  // `2026-07-15 19:33:53.661033` — no zone, written by a server in Riyadh.
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)) return s.replace(' ', 'T') + '+03:00';
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
