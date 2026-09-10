@@ -179,6 +179,52 @@ describe('the payment schedule takes no raw DML at all', () => {
   });
 });
 
+describe('the guards are asked through a definer, which is the only way to ask', () => {
+  // The textual audit — "no definer function reads `current_user`" — cannot see
+  // this, and that was demonstrated rather than argued: reverting the two
+  // helpers to `current_user` re-opens the self-issued badge and leaves both
+  // audit tests green, because the bug is never in a definer's body. It is in a
+  // plain function called FROM one, whose text is identical either way. The
+  // only thing that pins a property of evaluation context is evaluating it.
+  before(async () => {
+    await owner.query(`
+      CREATE OR REPLACE FUNCTION audit_guard_probe()
+      RETURNS TABLE (is_etl boolean, is_system boolean, is_moderator boolean)
+      LANGUAGE sql SECURITY DEFINER SET search_path = public AS
+      $fn$ SELECT app_is_etl(), app_is_system(), app_is_moderator() $fn$`);
+  });
+  after(() => owner.query('DROP FUNCTION IF EXISTS audit_guard_probe()'));
+
+  test('an app caller inside a definer is still not the ETL', async () => {
+    await asApp(fixture.customer, 'etl', async (q) => {
+      const g = (await q('SELECT * FROM audit_guard_probe()')).rows[0];
+      assert.equal(g.is_etl, false, 'app_is_etl() is true inside a definer');
+      assert.equal(g.is_system, false, 'app_is_system() is true inside a definer');
+      assert.equal(g.is_moderator, false);
+    });
+  });
+
+  test('and saying moderator does not make one either', async () => {
+    // `app_is_moderator()` keys on `app_account_id()`, a parameter SECURITY
+    // DEFINER does not touch — so it is safe for a different reason than the
+    // other two, and the probe asserts that rather than assuming it.
+    await asApp(fixture.customer, 'moderator', async (q) => {
+      const g = (await q('SELECT * FROM audit_guard_probe()')).rows[0];
+      assert.equal(g.is_moderator, false);
+    });
+  });
+
+  test('while the owner, saying it is the ETL, is the ETL', async () => {
+    // Two statements, not one: `set_config` in the same target list as the
+    // call has no defined order against it.
+    await owner.query('BEGIN');
+    await owner.query("SELECT set_config('app.role','etl',true)");
+    const g = (await owner.query('SELECT * FROM audit_guard_probe()')).rows[0];
+    await owner.query('ROLLBACK');
+    assert.equal(g.is_etl, true, 'the ETL cannot say it is the ETL');
+  });
+});
+
 describe('the worker is a login, not a second application role', () => {
   let worker;
   before(async () => {
