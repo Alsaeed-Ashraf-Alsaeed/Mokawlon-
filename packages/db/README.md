@@ -37,6 +37,31 @@ should be a test that makes the database refuse it, and when there is not, the
 sentence is a wish. That is the one rule from this package worth carrying into
 `packages/etl` and the API, where nothing refuses you at compile time.
 
+By its own standard that paragraph is a description, so here is the mechanism
+that enforces it. When a claim names a file and a string, pin it:
+
+```js
+assert.match(read('firestore.rules'), /allow get: if true;/);
+assert.match(read('packages/db/migrations/0190_rls.sql'),
+             /strictly stronger than the rule it ports/);
+```
+
+The claim now fails when its source stops saying what it reported. There are 77
+of these across 20 test files, pinning 41 different sources — `firestore.rules`
+21 times, `functions/index.js` 16, and 13 of this package's own migrations,
+which is prose holding itself to account. It is the only construct here that
+makes a *comment* falsifiable, and it does for prose what the drift tests do for
+the Dart enums.
+
+`assert.match` is the right primitive specifically because it fails on a miss.
+`replace`, `filter`, `find` and `grep` all return something plausible when they
+match nothing, which is the silent-success class behind the unapplied edit and
+both extractor bugs above. It will not cover every sentence and should not try —
+but a comment asserting a grant, an exemption stating a reason, or a header
+claiming a control all name a file and a string, and that is exactly what can be
+pinned. "Open the file" is advice; this is the thing that does it when nobody is
+looking. (`mokawlon-40`.)
+
 **1. No index without a query, no query without an index.**
 Every filter, sort and pagination shape the product actually issues has an
 index that serves it end to end. An index nobody queries is write amplification
