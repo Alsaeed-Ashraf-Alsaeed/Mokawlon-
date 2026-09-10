@@ -1,0 +1,132 @@
+// منصة مقاولون — properties → properties + property_images.
+//
+// The board REGA regulates. Every advertisement carries a licence number and
+// an expiry, and `المادة الثامنة` is why `ad_license_number`,
+// `ad_license_expiry`, `fal_license_number` and `has_disputes` are columns
+// rather than a `specs` blob: a regulator asks about them by name.
+//
+// All four triggers on this table fire on INSERT, so there is no transition to
+// present. The photo floor — at least three photos unless the advert is a
+// `wanted` — is a CONSTRAINT trigger, `DEFERRABLE INITIALLY DEFERRED`, so it
+// runs at COMMIT rather than at insert. That is what lets the images land
+// after the row they belong to; a non-deferred version would refuse every
+// advertisement at the moment it was created.
+import { load } from '../verifiers.mjs';
+import { Quarantine } from '../quarantine.mjs';
+import { insertRow, alreadyLoaded } from '../insert.mjs';
+import { placeResolver } from '../place.mjs';
+import { slugify } from '../slug.mjs';
+import { parseDate } from './accounts.mjs';
+
+export const id = 'properties';
+export const source = 'properties';
+export const targets = ['properties', 'property_images'];
+export const after = ['accounts'];
+export const REASONS_HERE = ['orphan_advert'];
+
+export async function run({ sql, dir, runId, log }) {
+  const done = await alreadyLoaded(sql, 'properties');
+  const docs = load(source, dir).filter((d) => !done.has(d.path));
+  if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
+  const q = new Quarantine(sql, runId);
+  const cleared = await q.clearOpen(source, docs.map((d) => d.path), REASONS_HERE);
+  if (cleared) log(`  cleared ${cleared} open quarantine row(s) from a previous run`);
+
+  const place = await placeResolver(sql);
+  const { rows: accs } = await sql.query(
+    'SELECT legacy_phone, id FROM accounts WHERE legacy_phone IS NOT NULL');
+  const byPhone = new Map(accs.map((a) => [a.legacy_phone, a.id]));
+
+  let loaded = 0, images = 0;
+  for (const d of docs) {
+    const data = d.data ?? {};
+    const owner = byPhone.get(data.ownerPhone);
+    if (!owner) {
+      await q.add(source, d.path, 'orphan_advert',
+                  'the account that published it did not load; see that account',
+                  JSON.stringify(data));
+      continue;
+    }
+
+    const { city, region, sentinel } = await place.city(data.city);
+    if (sentinel) q.flag('sentinel_city');
+    else if (city === null) q.flag('city_unmapped');
+    const district = await place.district(data.district, city);
+    if (data.district && district === null) q.flag('district_unmapped');
+
+    const posted = parseDate(data.date);
+    const row = await insertRow(sql, 'properties', {
+      owner_id: owner,
+      slug: `pending-${loaded}`,
+      legacy_key: d.id,
+      title: String(data.title ?? '').slice(0, 200),
+      description: String(data.description ?? '').slice(0, 4000),
+      contact_phone: data.contactPhone || null,
+      advertiser_role: data.advertiserRole || null,
+      property_type: data.propertyType || null,
+      offer_type: data.offerType || null,
+      offer_group: data.offerGroup || null,
+      city_id: city, region_id: region, district_id: district,
+      location_raw: city ? null : (isBlank(data.city) ? null : data.city),
+      district_raw: district ? null : (data.district || null),
+      // A pin only means something if both halves are there and inside the
+      // Kingdom; half a coordinate is worse than none, because it renders.
+      location: inKingdom(data.lat, data.lng) ? `(${data.lng},${data.lat})` : null,
+      location_url: data.locationUrl || null,
+      national_address: data.nationalAddress || null,
+      area: data.area ?? null,
+      price: data.price ?? null,
+      price_negotiable: data.priceNegotiable === true,
+      specs: data.specs && Object.keys(data.specs).length ? JSON.stringify(data.specs) : null,
+      ad_license_number: data.adLicenseNumber || null,
+      ad_license_expiry: parseDate(data.adLicenseExpiry),
+      fal_license_number: data.falLicenseNumber || null,
+      extra_license_number: data.extraLicenseNumber || null,
+      has_disputes: data.hasDisputes === true,
+      rights_notes: data.rightsNotes || null,
+      status: data.status || 'pending',
+      deal_status: data.dealStatus || null,
+      review_note: data.reviewNote || null,
+      reviewed_at: parseDate(data.reviewedAt),
+      reviewed_by: byPhone.get(data.reviewedBy) ?? null,
+      is_active: data.isActive !== false,
+      posted_at: posted, legacy_date_text: data.date ?? null,
+      expires_at: parseDate(data.expiresAt),
+    }, 'id', { status: 'moderation_status', deal_status: 'property_deal_status',
+               advertiser_role: 'advertiser_role', location: 'point' });
+
+    await sql.query('UPDATE properties SET slug = $2 WHERE id = $1',
+                    [row.id, slugify([data.propertyType, data.offerType, data.city, data.district]
+                      .filter(Boolean).join(' '), row.id)]);
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'properties',$2,$3)`, [d.path, row.id, runId]);
+
+    let n = 0;
+    for (const url of (Array.isArray(data.images) ? data.images : [])) {
+      if (typeof url !== 'string' || !url) continue;
+      await sql.query(
+        'INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,$2,$3)',
+        [row.id, ++n, url]);
+      images++;
+    }
+    // The floor is deferred to COMMIT, so a shortfall is not an error here —
+    // but it IS one at the end of the transaction, and a reader wants to know
+    // which advert before the whole load rolls back.
+    if (n < 3 && data.offerGroup !== 'wanted' && (data.status || 'pending') !== 'rejected') {
+      q.flag('under_photo_floor');
+    }
+    loaded++;
+  }
+
+  log(`  properties=${loaded} images=${images}`);
+  log(`  quarantined: ${q.summary()}`);
+  log(`  flagged:     ${q.flagSummary()}`);
+  return { sourceRows: docs.length, loaded, quarantined: q.total, flags: q.flags };
+}
+
+const isBlank = (s) => !String(s ?? '').trim();
+/** Roughly the Kingdom's bounding box — a pin outside it is a data error. */
+const inKingdom = (lat, lng) =>
+  typeof lat === 'number' && typeof lng === 'number'
+  && lat >= 15 && lat <= 33 && lng >= 34 && lng <= 56;

@@ -106,6 +106,22 @@ try {
   console.error(`\nFAILED: ${e.message}`);
   if (e.detail) console.error(`  ${e.detail}`);
 } finally {
+  // A dry run must test what a commit would, and it did not.
+  //
+  // The photo floor on `properties` and `listings` is a CONSTRAINT trigger
+  // with `DEFERRABLE INITIALLY DEFERRED`, so it fires at COMMIT — and a
+  // ROLLBACK skips it. So a dry run could report every advertisement loaded
+  // cleanly and the same load could fail the moment somebody typed --commit.
+  // Forcing the deferred checks first means the dry run either fails or is
+  // worth trusting.
+  if (ok) {
+    try { await sql.query('SET CONSTRAINTS ALL IMMEDIATE'); }
+    catch (e) {
+      ok = false;
+      console.error(`\nFAILED at the deferred constraints: ${e.message}`);
+      if (e.detail) console.error(`  ${e.detail}`);
+    }
+  }
   // A dry run rolls back even on success — that is what makes it dry.
   await sql.query(ok && COMMIT ? 'COMMIT' : 'ROLLBACK');
   log(ok && COMMIT ? '  COMMITTED' : (ok ? '  rolled back (dry run — pass --commit to keep it)' : '  rolled back'));

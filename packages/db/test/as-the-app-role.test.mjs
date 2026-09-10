@@ -57,7 +57,15 @@ before(async () => {
 
   const request = async (who) => (await owner.query(
     `INSERT INTO requests (customer_id, slug, details, city_id, region_id, status, published_at)
-     VALUES ($1, 'req-' || gen_random_uuid(), 'تشطيب شقة كاملة بحي الملقا', $2, $3,
+     -- Shaped like a real slug — Arabic words plus a six-character suffix —
+     -- rather than 'req-' || gen_random_uuid(). A uuid has seventeen digits
+     -- once the hyphens come out, so the ETL's slug check read it as a phone
+     -- number and failed on every database this suite had touched, CI's
+     -- included. The fixture is not the only place a uuid could reach a slug,
+     -- so the check strips them too; this just stops the test manufacturing
+     -- the one shape it is least like real data.
+     VALUES ($1, 'تشطيب-شقة-' || substr(md5(random()::text), 1, 6),
+             'تشطيب شقة كاملة بحي الملقا', $2, $3,
              'inProgress', now())
      RETURNING id`, [who, city.id, city.region_id])).rows[0].id;
   const mine = await request(customer);

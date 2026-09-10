@@ -232,9 +232,30 @@ export const noPhoneInSlugs = {
     // adjacent. That is a phone number and nothing else is.
     const bad = [];
     for (const t of ['accounts', 'requests', 'properties', 'listings']) {
+      // Uuids stripped BEFORE the digits are fused.
+      //
+      // Fusing is deliberate and load-bearing: it is what catches
+      // `duha-966-50-123-4567`, which a raw `[0-9]{9,}` match misses entirely.
+      // But a uuid survives fusing as seventeen adjacent digits, so any slug
+      // containing one matched — including `req-<uuid>` written by
+      // `as-the-app-role.test.mjs`, which means this verifier failed on every
+      // developer's database and on CI's, since both run the db suite.
+      //
+      // A verifier that fails on a correct database is one people learn to
+      // scroll past, and what this one guards is public and permanent.
+      //
+      // `mokawlon-40` found it, and nearly proposed narrowing the match to the
+      // raw slug instead — then tested and found that removes the separated-
+      // phone case the check was built for. Stripping uuids keeps every true
+      // positive, including a phone sitting next to a uuid.
       const { rows } = await sql.query(
         `SELECT slug FROM ${t}
-          WHERE regexp_replace(regexp_replace(slug, '-[a-z0-9]{6}$', ''), '[^0-9]', '', 'g')
+          WHERE regexp_replace(
+                  regexp_replace(
+                    regexp_replace(slug,
+                      '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '', 'g'),
+                    '-[a-z0-9]{6}$', ''),
+                  '[^0-9]', '', 'g')
                 ~ '[0-9]{7,}'
           LIMIT 5`);
       for (const r of rows) bad.push(`${t}.slug = ${shape(r.slug)}`);
