@@ -304,14 +304,25 @@ describe('the catalogue is read by everyone and written by no one', () => {
 
 describe('the seed is safe to re-run', () => {
   test('a second application changes no counts', async () => {
-    const before = await one(`SELECT jsonb_object_agg(relname, n_live_tup) AS v
-      FROM pg_stat_user_tables WHERE n_live_tup > 0`);
+    // Only the tables the seed writes, named by the seed itself. Comparing
+    // every table with rows in it made this fail on a re-run for a reason that
+    // has nothing to do with the seed: the other suites leave accounts behind,
+    // and a count that moves because something else moved it is noise.
+    const seeded = [...readFileSync(SEED, 'utf8').matchAll(/^-- (\w+): \d+ (?:row|spelling)/gm)]
+      .map((m) => m[1]);
+    assert.ok(seeded.length >= 20, 'could not read the table list out of the seed');
+    const counts = async () => one(
+      `SELECT jsonb_object_agg(c.relname, (SELECT count(*) FROM pg_class x WHERE x.oid = c.oid)) AS v
+         FROM pg_class c WHERE c.relname = ANY($1)`, [seeded]);
+    const tally = async () => {
+      const out = {};
+      for (const t of seeded) out[t] = await one(`SELECT count(*)::int AS v FROM ${t}`);
+      return out;
+    };
+    const before = await tally();
     // Through the connection rather than psql, so this runs anywhere the rest
     // of the suite does — CI has a Postgres service, not a docker CLI.
     await db.query(readFileSync(SEED, 'utf8'));
-    await db.query('ANALYZE');
-    const after = await one(`SELECT jsonb_object_agg(relname, n_live_tup) AS v
-      FROM pg_stat_user_tables WHERE n_live_tup > 0`);
-    assert.deepEqual(after, before);
+    assert.deepEqual(await tally(), before);
   });
 });

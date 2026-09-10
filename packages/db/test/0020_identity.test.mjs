@@ -34,6 +34,14 @@ before(async () => {
   db = new pg.Client({ connectionString: OWNER_URL });
   app = new pg.Client({ connectionString: APP_URL });
   await db.connect(); await app.connect();
+  // Start from nothing. The fixtures below use fixed phone numbers, so a
+  // second run would collide with the first — and `npm test` has to be
+  // runnable twice without resetting the container. Reference data is not
+  // reachable from `accounts`, so the cascade cannot touch the seed.
+  // `accounts` does not reach these: signup tickets and rate limits carry no
+  // foreign key to it by design — a limiter keyed on an IP has no account, and
+  // a ticket exists precisely because there is not one yet.
+  await db.query('TRUNCATE accounts, signup_tickets, rate_limits, otp_requests CASCADE');
   const { rows } = await db.query(
     `SELECT column_name FROM information_schema.columns WHERE table_name = 'accounts'`);
   columns = new Set(rows.map((r) => r.column_name));

@@ -8,7 +8,7 @@
     "bootstrap": "psql \"$DATABASE_URL_SUPER\" -v ON_ERROR_STOP=1 -f sql/bootstrap.sql",
     "migrate": "node-pg-migrate up -m migrations",
     "migrate:status": "node-pg-migrate --dry-run up -m migrations",
-    "test": "node --import ./seeds/ts-alias-hook.mjs --test \"test/**/*.test.mjs\"",
+    "test": "node --import ./seeds/ts-alias-hook.mjs --test --test-concurrency=1 \"test/**/*.test.mjs\"",
     "seed:gen": "node --import ./seeds/ts-alias-hook.mjs seeds/gen-seeds.mjs",
     "seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -f seeds/0010_reference.sql"
   },

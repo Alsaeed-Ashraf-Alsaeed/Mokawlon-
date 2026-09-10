@@ -205,6 +205,36 @@ The ledger is read from the model rather than written beside it, so a field
 added to the app later cannot quietly have no home. Every domain migration from
 here carries the same block.
 
+### Element-level coverage
+
+For a field that is an array of maps — `projects`, `jobsDone`, `comments` — "the
+field has a table" is not the guarantee wanted. Every KEY of every element needs
+a column, or the ETL silently drops half a portfolio entry. `0030`'s ledger
+therefore reads each element shape out of its own model (`ProjectEntry`,
+`CommentModel`, and the literal `recordCompletedJob` writes) and checks them key
+by key, failing if a key is unaccounted for **or** if the ledger names one the
+model does not have.
+
+That test caught its own bug twice, both the same shape: a lazy regex over Dart
+matched the closing brace of the named-PARAMETER list rather than the method
+body, parsed clean, and reported zero keys. A coverage test that finds nothing
+and passes is worse than no coverage test, so it now asserts the extracted body
+contains what it must before trusting it.
+
+## Running the suite twice
+
+`npm test` is re-runnable without resetting the container. Two things make it so,
+and both were failures first:
+
+- **`--test-concurrency=1`.** Node runs test files in parallel processes by
+  default, and they share one database. `rules-tests/package.json` serialises
+  for the same reason.
+- **Each suite truncates what it uses.** Fixtures use fixed phone numbers, so a
+  second run collides with the first. `TRUNCATE accounts CASCADE` does not reach
+  `signup_tickets` or `rate_limits` — neither carries a foreign key to an
+  account, by design: a limiter keyed on an IP has no account, and a ticket
+  exists precisely because there is not one yet.
+
 ## The tests read the original rather than restating it
 
 Every helper in `0001` is a port of code that is still live in `functions/` or
