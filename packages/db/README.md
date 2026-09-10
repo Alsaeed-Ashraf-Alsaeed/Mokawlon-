@@ -444,30 +444,37 @@ first ETL run.
   | `?trade&city` | 0.144 ms | 3 probes, sorts a tiny set |
   | `?minRating=4.5` | 0.085 ms | 20 probes, index-ordered |
 
-  A broad facet walks `contractor_profiles_rank` in order and stops at 20; a
-  narrow one fetches its small set and sorts it. Both ends are cheap, and the
-  planner picks between them correctly.
+  There are two behaviours, they have **opposite** sensitivity to how selective
+  a facet is, and the number that tells them apart is not the same number in
+  both. Measured at 12,501 rated contractors with rank independent of facet:
 
-  Losing that index is not by itself the expensive case either, because a facet
-  narrows the set before the policy sees it. Three tiers, and the probe count is
-  the whole story:
+  **The ordering index is usable.** The policy probes exactly one row per row
+  returned — a page, constant, whatever else is true. The cost is not constant:
+  it is how far down the ranked list the scan walks before twenty rows match,
+  which is `page ÷ facet fraction`.
 
-  | | probes | |
-  |---|---|---|
-  | rank index usable | 20 — the page | 0.107 ms |
-  | not usable, but a facet narrows first | 181 — the facet | 1.156 ms |
-  | neither | 12,502 — every contractor | 29.8 ms |
+  | facet | walked | predicted | probes | |
+  |---|---|---|---|---|
+  | 9,274 (74%) | 24 | 27 | 20 | 0.120 ms |
+  | 3,105 (25%) | 83 | 81 | 20 | 0.151 ms |
+  | 122 (1%) | 1,746 | 2,049 | 20 | 1.094 ms |
 
-  So the one shape that scales with the table rather than with something bounded
-  is an **unfaceted** board that cannot use `contractor_profiles_rank` — the
-  all-contractors, ordered, unfiltered listing written without `WHERE
-  is_available`. Found by `mokawlon-40` after both of us had described the
-  expensive class too broadly twice.
+  **The ordering index is not usable** — in practice, a board written without
+  `WHERE is_available`. Everything the filters leave is fetched, probed and
+  sorted, so probes equal the surviving set exactly and the cost tracks them:
+  122 → 0.912 ms, 3,106 → 4.204 ms, 12,502 → 27.2 ms.
 
-  The rule worth remembering is not about query shapes at all: **read the probe
-  count in the plan.** It separates all three tiers, it is the number the policy
-  actually costs, and it does not require anyone to know which index a facet
-  happens to hit.
+  So a **rare** facet is the expensive one in the first behaviour and the cheap
+  one in the second, and neither "a facet rescues it" nor "three tiers" survives
+  that. A board on a trade held by 1% of the directory walks 1,746 rows to fill
+  a page; one held by 0.1% would walk the table, while probing twenty.
+
+  Which makes the shortest correct rule two numbers rather than one: **actual
+  rows out of the node that supplies the `ORDER BY`, and `loops` on the policy's
+  own `SubPlan`.** The first is the walk, the second is the probe count, and in
+  the good behaviour only the first moves. Reading either alone gets a plausible
+  wrong answer — an earlier version of this entry said "read the probe count",
+  which is constant at 20 across a 9× spread in cost.
 
   Still unmeasured: the `engagement_parties`, `applications`/`requests` and
   `reviews` arms, which had only test-sized tables here and correctly chose
