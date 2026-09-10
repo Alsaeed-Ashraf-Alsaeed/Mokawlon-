@@ -20,7 +20,6 @@ import 'package:real_state/ui/widgets/home/recently_viewed.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
-import 'package:real_state/ui/widgets/properties/property_panel.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
@@ -143,19 +142,18 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           // never seen one this line costs a zero-height box. See
           // [SponsoredStrip].
           const SponsoredStrip(),
-          // The two things this platform is for.
+          // No «أضف عقارك» panel here, by the maintainer's decision.
           //
-          // Above the listings rather than inside them, because it is not a
-          // listing: it says what the product *is* to somebody looking at a
-          // feed of other people's ads.
+          // It has been two things in two days — `PropertyFlyover`, a
+          // twenty-second painted film, then `PropertyPanel`, a plain card —
+          // and both sat in the same place: directly under the sponsored strip,
+          // above the first real content section. The feed opens on somebody
+          // else's advert and then, before a single listing, asks the reader to
+          // post one of their own.
           //
-          // This was `PropertyFlyover`, a twenty-second painted film. It is a
-          // plain panel on the phone now and the website keeps its hero — see
-          // [PropertyPanel] for why that difference is allowed.
-          PropertyPanel(
-            onPublish: () => openPropertyComposer(context),
-            onBrowse: () => openPropertiesBoard(context),
-          ),
+          // Both routes it offered are already permanent: «أضف عقارك» is in the
+          // composer entry the header carries, and the board is one tap from
+          // the nav. Nothing was lost by removing the card except the ask.
           // قسم العقارات — directly below the sponsored ads, by design: the
           // ads are placements, the listings are the first content section.
           // Collapses with its header when there is nothing approved yet.

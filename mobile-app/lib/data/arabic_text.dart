@@ -24,6 +24,42 @@ String normalizeArabic(String input) {
   return out.toString().trim();
 }
 
+/// Arabic-Indic and Persian digits folded to ASCII `0-9`.
+///
+/// ## Why this is needed at all
+///
+/// An Arabic keyboard — the default on a great many phones in this product's
+/// own market — produces ٠١٢٣٤٥٦٧٨٩ (U+0660-U+0669), and a Persian or Urdu
+/// layout produces the visually near-identical ۰۱۲۳۴۵۶۷۸۹ (U+06F0-U+06F9).
+/// Neither is matched by Dart's `RegExp(r'[0-9]')`, which is exactly what
+/// `FilteringTextInputFormatter.digitsOnly` uses.
+///
+/// So every digit field in the app silently **deleted** what such a keyboard
+/// typed: the OTP box stayed empty while the code sat visible on the same
+/// screen, and the phone number could not be entered at all. The website hit
+/// the identical bug and fixed it in `webapp/src/lib/digits.ts`; this is the
+/// Dart half, and the two ranges are the same two.
+///
+/// [normalizeArabic] deliberately does NOT do this — it folds letters for
+/// search, where a digit is already itself. This converts digits; it does not
+/// parse numbers.
+String toLatinDigits(String input) {
+  final StringBuffer out = StringBuffer();
+  for (final int rune in input.runes) {
+    if (rune >= _arabicIndicZero && rune <= _arabicIndicZero + 9) {
+      out.writeCharCode(0x30 + (rune - _arabicIndicZero));
+    } else if (rune >= _persianZero && rune <= _persianZero + 9) {
+      out.writeCharCode(0x30 + (rune - _persianZero));
+    } else {
+      out.writeCharCode(rune);
+    }
+  }
+  return out.toString();
+}
+
+const int _arabicIndicZero = 0x0660; // ٠
+const int _persianZero = 0x06F0; // ۰
+
 const int _tatweel = 0x0640; // ـ
 const int _fathatan = 0x064B;
 const int _sukun = 0x0652;

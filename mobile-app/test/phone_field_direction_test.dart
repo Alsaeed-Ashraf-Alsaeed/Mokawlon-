@@ -73,15 +73,41 @@ void main() {
       (WidgetTester tester) async {
     await pumpPhoneField(tester);
 
-    // Arabic-Indic digits, a stray '+', spaces and letters all reach this
-    // field on a real keyboard; none of them belong in a number the dial code
-    // is already supplied for.
+    // A stray '+', spaces and letters all reach this field on a real keyboard
+    // and none of them belong in a number the dial code is already supplied
+    // for. An Arabic-Indic digit is the one thing in this string that DOES
+    // belong: it is a digit, and it folds to its ASCII twin rather than being
+    // deleted.
+    //
+    // This expectation used to be '966512' — the ٢ dropped on the floor. That
+    // was not a decision, it was `FilteringTextInputFormatter.digitsOnly`
+    // being `RegExp(r'[0-9]')`, which is ASCII-only, and the test written to
+    // match what the code did. On a keyboard set to Arabic numerals, which is
+    // the default on a great many phones in this product's own market, it made
+    // the phone number impossible to type: every keystroke vanished as it was
+    // made. The website hit the identical bug and fixed it — see the note at
+    // the top of `webapp/src/lib/digits.ts`.
     await tester.enterText(find.byType(TextField), '+966 5a1٢2b');
     await tester.pump();
 
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller?.text,
-      '966512',
+      '9665122',
+    );
+  });
+
+  testWidgets('a number typed entirely in Arabic numerals arrives intact',
+      (WidgetTester tester) async {
+    await pumpPhoneField(tester);
+
+    // ٥٠١٢٣٤٥٦٧ — what an Arabic keyboard actually produces. Before the fold
+    // this left the field completely empty.
+    await tester.enterText(find.byType(TextField), '٥٠١٢٣٤٥٦٧');
+    await tester.pump();
+
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text,
+      '501234567',
     );
   });
 }

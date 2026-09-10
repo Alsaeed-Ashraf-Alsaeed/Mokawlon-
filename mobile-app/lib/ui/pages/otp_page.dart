@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/arabic_text.dart';
+import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/main.dart';
@@ -127,6 +129,29 @@ class _OtpPageState extends State<OtpPage> {
     _startCooldown();
   }
 
+  /// Fills the boxes from the clipboard.
+  ///
+  /// Takes the digits and nothing else, so a code copied with its surrounding
+  /// sentence — "رمز الدخول 753965، لا تشاركه مع أحد" — still lands, which is
+  /// how a code actually arrives. Truncated to [_codeLength] rather than
+  /// refused when the clipboard holds more: a longer run of digits means the
+  /// message carried a phone number too, and the code is what was asked for.
+  Future<void> _pasteCode() async {
+    final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
+    final String digits = toLatinDigits(data?.text ?? '')
+        .replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      if (mounted) showAlertToast('لا يوجد رمز في الحافظة', context);
+      return;
+    }
+    final String code = digits.length > _codeLength
+        ? digits.substring(0, _codeLength)
+        : digits;
+    controller.text = code;
+    controller.selection = TextSelection.collapsed(offset: code.length);
+    setState(() {});
+  }
+
   Future<void> _confirm() async {
     setState(() => wasConfirming = true);
     await checkSmsCode();
@@ -226,7 +251,29 @@ class _OtpPageState extends State<OtpPage> {
                   enabled: !wasConfirming,
                   onSubmit: _confirm,
                 ),
-                SizedBox(height: 24.h),
+                SizedBox(height: 10.h),
+                // An explicit paste, because the field it would paste into is
+                // invisible.
+                //
+                // `enableInteractiveSelection` gives the boxes a long-press
+                // toolbar, but a toolbar anchored to a zero-opacity field is
+                // not something anyone discovers, and the commonest way to
+                // hold a six-digit code on a phone is on the clipboard — the
+                // reader has just long-pressed it in WhatsApp or the SMS app.
+                // Reading the clipboard on a button press keeps that one tap
+                // long, and folds Arabic-Indic digits on the way in for the
+                // same reason the keyboard path does.
+                if (!wasConfirming)
+                  TextButton.icon(
+                    onPressed: _pasteCode,
+                    icon: Icon(Icons.content_paste_rounded, size: 17.r),
+                    label: Text(
+                      'لصق الرمز',
+                      style: TextStyle(fontSize: 13.5.r),
+                    ),
+                    style: TextButton.styleFrom(foregroundColor: MyStyles.c2),
+                  ),
+                SizedBox(height: 14.h),
                 SizedBox(
                   height: 54.h,
                   child: ElevatedButton(
@@ -427,8 +474,20 @@ class _CodeBoxes extends StatelessWidget {
     final String value = controller.text;
 
     return GestureDetector(
-      // Tapping anywhere on the row focuses the hidden field.
-      onTap: () => focus.requestFocus(),
+      // Tapping anywhere on the row focuses the hidden field AND parks the
+      // caret after the last digit.
+      //
+      // The caret matters as much as the focus. The field is invisible, so
+      // there is no way to place the caret by eye; without this a tap could
+      // leave it wherever it happened to be and the next keystroke would be
+      // inserted mid-code, or backspace would delete the wrong digit. Parking
+      // it at the end is what makes typing and deleting behave the way the
+      // boxes look like they should.
+      onTap: () {
+        focus.requestFocus();
+        controller.selection =
+            TextSelection.collapsed(offset: controller.text.length);
+      },
       behavior: HitTestBehavior.opaque,
       child: Stack(
         alignment: Alignment.center,
@@ -466,7 +525,34 @@ class _CodeBoxes extends StatelessWidget {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => onSubmit(),
                 maxLength: length,
+                // **Left to right, even though the app is not.**
+                //
+                // Without this the field inherits the RTL of `Locale('ar')`,
+                // and the code came back REVERSED: 753965 was submitted as
+                // 569357 and the server rightly called it wrong. The digits
+                // looked correct on screen the whole time — the boxes read
+                // `value[i]` inside their own LTR Directionality — so the only
+                // evidence anything was wrong was a correct code being
+                // rejected, over and over.
+                //
+                // `AuthPhoneField` carries the same fix and says the same
+                // thing: a run of digits is one left-to-right run, whatever the
+                // language around it.
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.left,
+                // Lets the OS offer the code straight from the SMS instead of
+                // making the reader memorise six digits and switch apps.
+                autofillHints: const <String>[AutofillHints.oneTimeCode],
+                // Long-press to paste. The field is transparent rather than
+                // absent, so the selection toolbar has something to attach to.
+                enableInteractiveSelection: true,
                 inputFormatters: <TextInputFormatter>[
+                  // BEFORE `digitsOnly`, and that order is the whole point:
+                  // `digitsOnly` is `RegExp(r'[0-9]')`, which matches ASCII
+                  // only, so an Arabic-numeral keyboard — the default on a
+                  // great many phones here — had every keystroke deleted and
+                  // the box stayed empty.
+                  const LatinDigitsFormatter(),
                   FilteringTextInputFormatter.digitsOnly,
                 ],
                 decoration: const InputDecoration(

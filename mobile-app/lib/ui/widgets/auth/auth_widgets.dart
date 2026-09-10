@@ -7,6 +7,7 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/arabic_text.dart';
 import '../../../data/countries.dart';
 import '../../../styles/my_style.dart';
 import '../country_code_picker.dart';
@@ -159,6 +160,35 @@ class AuthField extends StatelessWidget {
   }
 }
 
+/// Folds Arabic-Indic and Persian digits to ASCII as they are typed.
+///
+/// Must run BEFORE `FilteringTextInputFormatter.digitsOnly`, and that order is
+/// the whole point: `digitsOnly` is `RegExp(r'[0-9]')`, which matches ASCII
+/// only. An Arabic-numeral keyboard — the default on a great many phones in
+/// this market — therefore had every keystroke silently deleted, so the phone
+/// number could not be typed and the OTP box stayed empty while the code sat
+/// visible on the same screen. The website fixed the identical bug in
+/// `webapp/src/lib/digits.ts`.
+class LatinDigitsFormatter extends TextInputFormatter {
+  const LatinDigitsFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final String folded = toLatinDigits(newValue.text);
+    if (folded == newValue.text) return newValue;
+    // Every folded digit is one rune in and one rune out, so offsets carry
+    // over unchanged and the caret does not jump.
+    return TextEditingValue(
+      text: folded,
+      selection: newValue.selection,
+      composing: TextRange.empty,
+    );
+  }
+}
+
 /// Phone entry: dial-code picker, divider, then the number left-to-right.
 class AuthPhoneField extends StatelessWidget {
   const AuthPhoneField({
@@ -212,6 +242,7 @@ class AuthPhoneField extends StatelessWidget {
                 // keystroke says the same thing sooner, and the dial code is
                 // already supplied by the picker to the left.
                 inputFormatters: <TextInputFormatter>[
+                  const LatinDigitsFormatter(),
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(15),
                 ],
