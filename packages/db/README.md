@@ -444,37 +444,52 @@ first ETL run.
   | `?trade&city` | 0.144 ms | 3 probes, sorts a tiny set |
   | `?minRating=4.5` | 0.085 ms | 20 probes, index-ordered |
 
-  There are two behaviours, they have **opposite** sensitivity to how selective
-  a facet is, and the number that tells them apart is not the same number in
-  both. Measured at 12,501 rated contractors with rank independent of facet:
+  There is one query and **two plans**, and the planner chooses between them
+  from its estimate of how selective the facet is. Swept across facet sizes at
+  12,501 rated contractors, with rank independent of facet:
 
-  **The ordering index is usable.** The policy probes exactly one row per row
-  returned — a page, constant, whatever else is true. The cost is not constant:
-  it is how far down the ranked list the scan walks before twenty rows match,
-  which is `page ÷ facet fraction`.
+  | facet | | plan | rows into the `ORDER BY` | probes | |
+  |---|---|---|---|---|---|
+  | 6,786 | 54% | walk rank index | 26 | 20 | 0.136 ms |
+  | 3,275 | 26% | walk rank index | 99 | 20 | 0.188 ms |
+  | 1,230 | 9.8% | walk rank index | 216 | 20 | 0.228 ms |
+  | 613 | 4.9% | walk rank index | 585 | 20 | 0.455 ms |
+  | 248 | 2.0% | walk rank index | 1,008 | 20 | 0.711 ms |
+  | 147 | 1.2% | walk rank index | 1,291 | 20 | 0.900 ms |
+  | **103** | **0.82%** | **walk rank index** | **3,079** | **20** | **2.062 ms** |
+  | 46 | 0.37% | facet-first → sort | 46 | 46 | 0.173 ms |
+  | 34 | 0.27% | facet-first → sort | 34 | 34 | 0.146 ms |
+  | 19 | 0.15% | facet-first → sort | 19 | 19 | 0.109 ms |
 
-  | facet | walked | predicted | probes | |
-  |---|---|---|---|---|
-  | 9,274 (74%) | 24 | 27 | 20 | 0.120 ms |
-  | 3,105 (25%) | 83 | 81 | 20 | 0.151 ms |
-  | 122 (1%) | 1,746 | 2,049 | 20 | 1.094 ms |
+  **Cost is not monotonic in anything.** It climbs as the facet gets rarer,
+  peaks just before the planner changes its mind, and falls twelvefold on the
+  other side. The expensive region is the band around the crossover — not the
+  common facets, not the rare ones. "Rare facets are expensive" and "rare facets
+  are cheap" are both true, on opposite sides of a switch point, which is why
+  four earlier versions of this entry each generalised one side of it.
 
-  **The ordering index is not usable** — in practice, a board written without
-  `WHERE is_available`. Everything the filters leave is fetched, probed and
-  sorted, so probes equal the surviving set exactly and the cost tracks them:
-  122 → 0.912 ms, 3,106 → 4.204 ms, 12,502 → 27.2 ms.
+  Two consequences that are easy to miss.
 
-  So a **rare** facet is the expensive one in the first behaviour and the cheap
-  one in the second, and neither "a facet rescues it" nor "three tiers" survives
-  that. A board on a trade held by 1% of the directory walks 1,746 rows to fill
-  a page; one held by 0.1% would walk the table, while probing twenty.
+  The switch point moves with the planner's **estimate**, so a stale `ANALYZE`
+  on `contractor_trades` relocates it. A board that is slow for this reason is a
+  statistics problem, not a query or policy one, and no amount of reading the
+  SQL will show it (`mokawlon-40`).
 
-  Which makes the shortest correct rule two numbers rather than one: **actual
-  rows out of the node that supplies the `ORDER BY`, and `loops` on the policy's
-  own `SubPlan`.** The first is the walk, the second is the probe count, and in
-  the good behaviour only the first moves. Reading either alone gets a plausible
-  wrong answer — an earlier version of this entry said "read the probe count",
-  which is constant at 20 across a 9× spread in cost.
+  And the node supplying the `ORDER BY` **changes identity** between the plans:
+  it is the `Index Only Scan` on `contractor_profiles_rank` in one and the
+  `Sort`'s input in the other. Someone looking for an index scan in the second
+  plan will not find one and may conclude the number does not apply.
+
+  So the shortest correct rule is still two numbers, now stated for both plans:
+  **actual rows into whatever supplies the `ORDER BY`, and `loops` on the
+  policy's own `SubPlan`.** The first is the work; the second is the policy's
+  share of it — pinned at a page in the first plan, equal to the surviving set
+  in the second. Reading either alone gives a plausible wrong answer: an earlier
+  version of this entry said "read the probe count", which is constant at 20
+  across a 15× spread in cost.
+
+  Dropping `WHERE is_available` forces the second plan with nothing filtering
+  it, which is the genuine worst case: 12,502 rows in, 12,502 probes, 27 ms.
 
   Still unmeasured: the `engagement_parties`, `applications`/`requests` and
   `reviews` arms, which had only test-sized tables here and correctly chose
