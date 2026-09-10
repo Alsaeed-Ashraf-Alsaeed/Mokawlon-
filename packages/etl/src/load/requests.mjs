@@ -20,6 +20,8 @@ export const id = 'requests';
 export const source = '*/askedServices';
 export const targets = ['requests', 'request_trades', 'request_photos', 'applications'];
 export const after = ['accounts'];
+export const REASONS_HERE = ['orphan_request', 'services_overflow'];
+export const APP_REASONS = ['orphan_application', 'self_application'];
 
 const MAX_TRADES = 5, MAX_PHOTOS = 6;
 
@@ -31,6 +33,9 @@ export async function run({ sql, dir, runId, log }) {
   if (doneReq.size || doneApp.size)
     log(`  resuming: ${doneReq.size} requests and ${doneApp.size} applications already loaded`);
   const q = new Quarantine(sql, runId);
+  const cleared = (await q.clearOpen(source, docs.map((d) => d.path), REASONS_HERE))
+                + (await q.clearOpen('*/applications', apps.map((a) => a.path), APP_REASONS));
+  if (cleared) log(`  cleared ${cleared} open quarantine row(s) from a previous run`);
 
   const { rows: idRows } = await sql.query(
     `SELECT source_path, entity_id FROM migration_id_map WHERE entity = 'accounts'`);

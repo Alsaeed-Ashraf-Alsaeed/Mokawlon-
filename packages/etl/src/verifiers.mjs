@@ -367,7 +367,6 @@ export const contractorsMatchSource = {
     const { rows: [{ n }] } = await sql.query('SELECT count(*)::int n FROM contractor_profiles');
     if (!n) return { skipped: true, detail: ['no contractors loaded yet'] };
 
-    const source = new Map(load('users', dir).map((d) => [d.path, d]));
     const { rows } = await sql.query(
       `SELECT m.source_path, p.account_id,
               p.is_available, p.hourly_rate_text, p.rating_count, p.rating_sum,
@@ -391,6 +390,9 @@ export const contractorsMatchSource = {
                         + 'contractor_profiles row that is not there'] };
     }
 
+    // The export is read AFTER the guard: it is the expensive half, and a
+    // check that cannot pass should not do the expensive half first.
+    const source = new Map(load('users', dir).map((d) => [d.path, d]));
     const bad = [];
     let checked = 0, arrays = 0;
     for (const r of rows) {

@@ -24,6 +24,10 @@ import { alreadyLoaded } from '../insert.mjs';
 export const id = 'accounts';
 export const source = 'users';
 export const targets = ['accounts'];
+// The reasons this loader can produce, and therefore the only ones it may
+// clear from a previous run. Declared rather than inferred, so a loader can
+// never wipe another's rows for a document they both read.
+export const REASONS_HERE = ['phone_duplicate'];
 
 /** «الكل» and the empty string are placeholders the picker wrote, not places. */
 const SENTINEL = new Set(['', 'الكل', 'كل المدن', 'all']);
@@ -36,6 +40,10 @@ export async function run({ sql, dir, runId, log }) {
   const docs = load(source, dir).filter((d) => !done.has(d.path));
   if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
   const q = new Quarantine(sql, runId);
+  // Clear the open rows for these documents before re-creating them, so a
+  // re-run replaces its own register entries instead of adding copies.
+  const cleared = await q.clearOpen(source, docs.map((d) => d.path), REASONS_HERE);
+  if (cleared) log(`  cleared ${cleared} open quarantine row(s) from a previous run`);
 
   // Every distinct location resolved once, by the database, using the same
   // `ar_fold` the schema's generated columns are built on. Exact name first,

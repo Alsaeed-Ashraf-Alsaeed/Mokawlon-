@@ -87,6 +87,50 @@ export class Quarantine {
     this.flags = new Map();    // loaded, with something to look at
   }
 
+  /**
+   * Clear this run's unresolved rows for the documents it is about to process.
+   *
+   * Called at the START of a loader, not the end — the `restore-drill.sh`
+   * pattern, so a run that dies partway leaves its evidence on the table
+   * rather than tidying it away.
+   *
+   * Without this a quarantined document is re-quarantined on every run, and
+   * nothing deduplicates: a quarantined document has no identity-map row by
+   * definition, so `alreadyLoaded()` never skips it, and `add()` is a plain
+   * INSERT against a table keyed on a surrogate id. Resumability turned
+   * re-running from an exception into the normal workflow, which is what makes
+   * this matter now — every re-run of `accounts` added three more rows, every
+   * re-run of `contractors` nine.
+   *
+   * `resolved_at IS NULL` is the important half. A row somebody has already
+   * worked through keeps its resolution; only the open ones are replaced. The
+   * alternative — a unique index with `ON CONFLICT DO UPDATE` — would need
+   * care not to clobber exactly that. (`mokawlon-40`, who found three
+   * identical rows in a container that had never run a loader.)
+   *
+   * `split_part(…, '#', 1)` because a part-of-a-document row is parked under
+   * `{path}#services[21..]`, and it belongs to the document it names.
+   */
+  async clearOpen(collection, paths, reasons) {
+    if (!paths.length || !reasons?.length) return 0;
+    // Scoped by REASON as well as collection and path, because `collection` is
+    // the Firestore collection and two loaders read the same one: `accounts`
+    // and `contractors` both process `users/{phone}`, so clearing by path
+    // alone had contractors delete accounts' `phone_duplicate` rows. The
+    // register lost three entries and said nothing, which is precisely the
+    // failure this method exists to prevent, arriving inside the fix for it.
+    //
+    // A loader declares the reasons it can produce, so it can only ever clear
+    // its own.
+    const { rowCount } = await this.sql.query(
+      `DELETE FROM migration_quarantine
+        WHERE resolved_at IS NULL AND collection = $1
+          AND reason = ANY($3)
+          AND split_part(source_path, '#', 1) = ANY($2)`,
+      [collection, paths, reasons]);
+    return rowCount;
+  }
+
   /** Park a row that did not load, loudly. Throws rather than inventing a reason. */
   async add(collection, sourcePath, reason, detail, sourceJson) {
     if (!REASONS[reason]) {

@@ -36,6 +36,14 @@ before(async () => {
   // than worked around, because the dependency is correct: somebody changed the
   // lever and the register should say who.
   await db.query('TRUNCATE accounts CASCADE');
+  // `migration_runs` and `migration_quarantine` hang off nothing, so CASCADE
+  // does not reach them and this suite's fixture rows survived every run. Three
+  // identical `phone_invalid` rows accumulated in a reviewer's container that
+  // had never run a loader — one per `npm test` — and they are what made the
+  // `LIMIT 1` read in this file pick somebody else's row. A test that writes
+  // to a shared table and does not clean up is how the next one gets written
+  // and passes for the wrong reason.
+  await db.query('TRUNCATE migration_quarantine, migration_id_map, migration_runs CASCADE');
   await db.query(`INSERT INTO app_version (platform, min_build, note) VALUES
     ('ios',0,''),('android',0,''),('web',0,'') ON CONFLICT DO NOTHING`);
   await db.query(`INSERT INTO app_config (key, value, note) VALUES

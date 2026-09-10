@@ -153,3 +153,97 @@ describe('quarantine and flags are closed vocabularies', () => {
     assert.match(q.flagSummary(), /sentinel_city=2/);
   });
 });
+
+describe('an inner join through the identity map is a silent filter', () => {
+  // Demonstrated by hand against real data — `mapRows=2517, followed=2516` —
+  // which is better evidence in one sense and worse in another: it happened
+  // once, on a machine, and left nothing behind that fails. This is the other
+  // sense. A stub stands in for the database so the test always runs.
+  const stub = (answers) => ({
+    query: async (text) => {
+      for (const [match, rows] of answers) if (text.includes(match)) return { rows };
+      return { rows: [] };
+    },
+  });
+
+  test('L1 fails when a map row points at an account that is not there', async () => {
+    const { accountsMatchSource } = await import('../src/verifiers.mjs');
+    const r = await accountsMatchSource.run({
+      dir: 'unused',
+      sql: stub([
+        // Two rows followed by the join…
+        ['JOIN accounts a', [
+          { source_path: 'users/+966550000001', id: 'a', phone: null, legacy_phone: null,
+            name: '', city_id: null, location_raw: null, signed_up_as: 'customer', slug: 's' },
+          { source_path: 'users/+966550000002', id: 'b', phone: null, legacy_phone: null,
+            name: '', city_id: null, location_raw: null, signed_up_as: 'customer', slug: 's' },
+        ]],
+        // …and three map rows claiming to exist.
+        ["entity = 'accounts'", [{ n: 3 }]],
+      ]),
+    });
+    assert.equal(r.ok, false, 'a map row with no account behind it was not noticed');
+    assert.match(r.detail[0], /identity-map row\(s\) point at an accounts row that is not there/);
+    assert.deepEqual(r.counts, { mapRows: 3, followed: 2 });
+  });
+
+  test('L2 fails the same way for contractor profiles', async () => {
+    const { contractorsMatchSource } = await import('../src/verifiers.mjs');
+    const r = await contractorsMatchSource.run({
+      dir: 'unused',
+      sql: stub([
+        ['count(*)::int n FROM contractor_profiles', [{ n: 5 }]],
+        ['JOIN migration_id_map m ON m.entity_id = p.account_id', [
+          { source_path: 'users/+966550000001', account_id: 'a' },
+        ]],
+        ["entity = 'contractor_profiles'", [{ n: 4 }]],
+      ]),
+    });
+    assert.equal(r.ok, false);
+    assert.match(r.detail[0], /contractor_profiles row that is not there/);
+  });
+
+  test('and both stay silent about it when the counts agree', async () => {
+    // The guard must not be the thing that makes them fail on healthy data.
+    const { accountsMatchSource } = await import('../src/verifiers.mjs');
+    const r = await accountsMatchSource.run({
+      dir: 'unused',
+      sql: stub([['JOIN accounts a', []], ["entity = 'accounts'", [{ n: 0 }]]]),
+    });
+    assert.equal(r.skipped, true, 'an empty database should skip, not fail');
+  });
+});
+
+describe('a re-run must not re-park what it already parked', () => {
+  test('clearOpen only ever deletes reasons the loader declares', async () => {
+    // `collection` is the Firestore collection, and two loaders read the same
+    // one: `accounts` and `contractors` both process `users/{phone}`. Clearing
+    // by collection and path alone had contractors delete accounts'
+    // `phone_duplicate` rows — the register silently lost three entries,
+    // inside the fix meant to stop the register filling with copies.
+    const seen = [];
+    const q = new Quarantine({ query: async (t, p) => { seen.push({ t, p }); return { rowCount: 0 }; } }, 'run');
+    await q.clearOpen('users', ['users/+966550000001'], ['phone_duplicate']);
+    assert.equal(seen.length, 1);
+    assert.match(seen[0].t, /reason = ANY\(\$3\)/, 'the delete was not scoped by reason');
+    assert.deepEqual(seen[0].p[2], ['phone_duplicate']);
+  });
+
+  test('and deletes nothing at all when a loader declares no reasons', async () => {
+    // A loader with nothing to clear must not clear everything, which is what
+    // an unscoped `ANY(NULL)` or a missing argument would quietly do.
+    const q = new Quarantine({ query: async () => { throw new Error('should not query'); } }, 'run');
+    assert.equal(await q.clearOpen('users', ['users/x'], []), 0);
+    assert.equal(await q.clearOpen('users', ['users/x'], undefined), 0);
+    assert.equal(await q.clearOpen('users', [], ['phone_duplicate']), 0);
+  });
+
+  test('it only touches rows nobody has resolved', async () => {
+    // A row somebody has already worked through keeps its resolution; only the
+    // open ones are replaced. Losing a resolution is worse than a duplicate.
+    const seen = [];
+    const q = new Quarantine({ query: async (t) => { seen.push(t); return { rowCount: 0 }; } }, 'run');
+    await q.clearOpen('users', ['users/x'], ['phone_duplicate']);
+    assert.match(seen[0], /resolved_at IS NULL/);
+  });
+});

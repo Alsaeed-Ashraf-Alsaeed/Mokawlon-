@@ -21,6 +21,7 @@ export const targets = ['contractor_profiles', 'contractor_trades', 'contractor_
                         'contractor_portfolio', 'contractor_comments_legacy',
                         'contractor_legacy_assessments', 'contractor_criteria_avg'];
 export const after = ['accounts'];
+export const REASONS_HERE = ['account_not_loaded', 'services_overflow', 'bad_element'];
 
 const MAX_TRADES = 20;
 
@@ -34,6 +35,10 @@ export async function run({ sql, dir, runId, log }) {
     .filter((d) => !done.has(d.path) && d.data?.wasCustomer === false);
   if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
   const q = new Quarantine(sql, runId);
+  // Clear the open rows for these documents before re-creating them, so a
+  // re-run replaces its own register entries instead of adding copies.
+  const cleared = await q.clearOpen(source, docs.map((d) => d.path), REASONS_HERE);
+  if (cleared) log(`  cleared ${cleared} open quarantine row(s) from a previous run`);
 
   // The identity map, not a recomputation of it. Every later loader turns a
   // source path into a uuid this way rather than by knowing how phones become
