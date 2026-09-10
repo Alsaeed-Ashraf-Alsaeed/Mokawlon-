@@ -395,7 +395,8 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'outbox', 'complaint_counters', 'migration_runs', 'migration_id_map',
     'migration_quarantine', 'moderators', 'signup_tickets', 'otp_requests',
-    'rate_limits', 'app_write_surface', 'legacy_slugs', 'push_quota']
+    'rate_limits', 'app_write_surface', 'legacy_slugs', 'push_quota',
+    'migration_files']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
   END LOOP;

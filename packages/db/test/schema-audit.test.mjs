@@ -16,7 +16,13 @@
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 let db;
 before(async () => {
@@ -837,6 +843,53 @@ describe('the indexes are the ones the README promises', () => {
     const total = boardish.filter((r) => !/ WHERE /.test(r.d)).map((r) => r.n);
     assert.deepEqual(total, [],
       `board indexes covering rows the board never returns: ${total.join(', ')}`);
+  });
+});
+
+describe('this database is the one these migrations describe', () => {
+  // `node-pg-migrate` matches applied migrations by NAME and stores no
+  // checksum, so a database that ran an older version of a file sees nothing
+  // to do and says nothing. §"When these files freeze" allows editing an
+  // applied migration in place until the first ETL run, and justifies it
+  // because "every database is one `./sql/dev-up.sh` away from being rebuilt
+  // from empty" — which is true, and leaves nothing to tell you WHICH database
+  // is one of the ones that needs it.
+  //
+  // Not hypothetical: `legacy_contact_phone` was added to three tables in
+  // place, and a reviewer's container ran 29 tests green against a schema
+  // without it. `sql/record-migrations.mjs` writes each hash the first time
+  // its migration is applied and never updates it, so the difference survives
+  // to be found here rather than by a loader three commits later.
+  test('every applied migration is the file that is on disk now', async () => {
+    const { rows } = await db.query(
+      `SELECT p.name, encode(f.sha256, 'hex') AS recorded
+         FROM pgmigrations p LEFT JOIN migration_files f ON f.name = p.name
+        ORDER BY p.name`);
+    const stale = [], unrecorded = [];
+    for (const r of rows) {
+      const file = join(REPO, 'packages/db/migrations', `${r.name}.sql`);
+      if (!existsSync(file)) continue;      // a migration whose file was renamed
+      if (!r.recorded) { unrecorded.push(r.name); continue; }
+      const now = createHash('sha256').update(readFileSync(file)).digest('hex');
+      if (now !== r.recorded) stale.push(r.name);
+    }
+    assert.deepEqual(unrecorded, [],
+      'these migrations ran before checksums existed; rebuild with ./sql/dev-up.sh');
+    assert.deepEqual(stale, [],
+      'THIS DATABASE IS STALE. These migration files changed after this database ran '
+      + 'them, so its schema is not what the repository says. Rebuild it: ./sql/dev-up.sh');
+  });
+
+  test('and every migration file on disk has been applied to it', async () => {
+    // The other direction: a file added since this database was built. Loud
+    // for a different reason — the first loader to use the new table fails
+    // pointing at itself rather than at the database.
+    const onDisk = readdirSync(join(REPO, 'packages/db/migrations'))
+      .filter((f) => f.endsWith('.sql')).map((f) => f.replace(/\.sql$/, ''));
+    const { rows } = await db.query('SELECT name FROM pgmigrations');
+    const applied = new Set(rows.map((r) => r.name));
+    assert.deepEqual(onDisk.filter((n) => !applied.has(n)), [],
+      'these migrations exist and have never run here; rebuild with ./sql/dev-up.sh');
   });
 });
 

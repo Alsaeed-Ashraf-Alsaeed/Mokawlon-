@@ -331,3 +331,58 @@ describe('the listing document is fully covered', () => {
     assert.match(sql, /ordinal BETWEEN 1 AND 10/);
   });
 });
+
+describe('the number a buyer dials, and the one the seller typed', () => {
+  // `contact_phone` is E.164 or nothing, which is right: a malformed number in
+  // that column is a button that does not dial. But 48 of 623 real listings
+  // carry one `norm_phone` refuses — «+966053 964 2311», the same trunk-zero
+  // shape as the 626 accounts — and dropping it makes the advertisement
+  // unreachable, which is most of what an advertisement is for.
+  //
+  // These tests exist because the column did not have any. A reviewer's
+  // container ran 29 of this file's tests green against a schema that had no
+  // `legacy_contact_phone` at all, since nothing mentioned it.
+
+  test('all three advert tables keep the raw string beside the normalised one', () => {
+    for (const t of ['listings', 'properties', 'sponsored_ads']) {
+      assert.ok(has(t, 'contact_phone'), `${t}.contact_phone`);
+      assert.ok(has(t, 'legacy_contact_phone'), `${t}.legacy_contact_phone`);
+    }
+  });
+
+  test('the normalised column still refuses anything that is not E.164', async () => {
+    const who = await owner();
+    await assert.rejects(() => db.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group,
+                             contact_phone, status)
+       VALUES ($1,'x-phone-1','بلك اسمنتي للبيع','cement','sale','sale','+966053 964 2311','pending')`,
+      [who]), (e) => e.code === '23514',
+      'a number with spaces was accepted into the column a buyer taps');
+  });
+
+  test('and the raw one accepts exactly what the normalised one refused', async () => {
+    const who = await owner();
+    await db.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group,
+                             contact_phone, legacy_contact_phone, status)
+       VALUES ($1,'x-phone-2','بلك اسمنتي للبيع','cement','sale','sale', norm_phone('+966053 964 2311'),
+               '+966053 964 2311','pending')`, [who]);
+    // `norm_phone` refuses the trunk-zero shape, so the dialable column is
+    // NULL and the evidence is still on the row rather than only in an export.
+    assert.equal(await one("SELECT contact_phone AS v FROM listings WHERE slug='x-phone-2'"), null);
+    assert.equal(await one("SELECT legacy_contact_phone AS v FROM listings WHERE slug='x-phone-2'"),
+                 '+966053 964 2311');
+  });
+
+  test('neither of them is readable by analytics', async () => {
+    // A phone number is a phone number whichever column it sits in, and the
+    // schema audit refused this addition until both were hidden.
+    for (const t of ['listings', 'properties', 'sponsored_ads']) {
+      for (const c of ['contact_phone', 'legacy_contact_phone']) {
+        assert.equal(
+          await one(`SELECT has_column_privilege('mokawlon_ro',$1,$2,'SELECT') AS v`, [t, c]),
+          false, `${t}.${c} is readable by analytics`);
+      }
+    }
+  });
+});

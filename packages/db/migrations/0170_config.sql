@@ -281,6 +281,33 @@ CREATE INDEX migration_runs_of ON migration_runs (collection, started_at DESC, i
 
 -- The identity map, and it is never dropped: it is the only thing that can
 -- answer "which row is `users/+966501234567` now" once the phones are gone.
+-- ---------------------------------------------------------------------------
+-- migration_files — the checksum `node-pg-migrate` does not keep
+--
+-- It matches applied migrations by NAME and stores nothing else, so a database
+-- that ran an older version of `0090_listings.sql` sees nothing to do and says
+-- nothing. §"When these files freeze" permits editing an applied migration in
+-- place until the first ETL run against real data, and justifies it because
+-- "every database is one `./sql/dev-up.sh` away from being rebuilt from
+-- empty" — which is true, and leaves nothing to tell you WHICH database is one
+-- of the ones that needs it.
+--
+-- That is not hypothetical: `legacy_contact_phone` was added to three tables
+-- in place, and a reviewer's container ran 29 tests green against a schema
+-- without it. The listings loader then dies with "column does not exist",
+-- which is loud and points at the loader rather than at the database.
+--
+-- So the hash is recorded when a migration is first applied and NEVER updated
+-- — `ON CONFLICT DO NOTHING` is the whole mechanism. A stale database keeps
+-- the old hash and `schema-audit` names the file on the next `npm test`,
+-- instead of a loader finding out three commits later.
+CREATE TABLE migration_files (
+  name        text PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 120),
+  sha256      bytea NOT NULL CHECK (length(sha256) = 32),
+  recorded_at timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON migration_files FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
+
 -- The key is (source_path, entity), not source_path alone.
 --
 -- One Firestore document becomes rows in several tables — that IS the

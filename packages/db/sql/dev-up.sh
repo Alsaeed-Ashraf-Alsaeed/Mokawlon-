@@ -35,6 +35,10 @@ docker exec -i "$CONTAINER" psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 <
 echo "==> migrations (mokawlon_owner)"
 DATABASE_URL="postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon" npm run --silent migrate
 
+# The checksum node-pg-migrate does not keep. Written once per migration, so a
+# database that ran an older version of a file keeps the old hash and says so.
+DATABASE_URL="postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon" node sql/record-migrations.mjs
+
 echo "==> reference seed"
 docker exec -i "$CONTAINER" psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 < seeds/0010_reference.sql
 # ANALYZE first: `reltuples` is -1 until autoanalyze runs, so straight after a
