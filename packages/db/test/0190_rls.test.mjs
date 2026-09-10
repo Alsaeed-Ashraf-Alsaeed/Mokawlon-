@@ -297,7 +297,14 @@ describe('the directory was a `get`, never a `list`', () => {
     mod        = await acc('+966558800204', 'مشرف');
     await own.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor]);
     // A legacy review, written the way the ETL writes the five hundred that
-    // have no engagement behind them.
+    // have no engagement behind them — and legacy ON PURPOSE, not for
+    // convenience. A review filed through `trg_reviews_gate` needs a completed
+    // engagement behind it, which would put its two parties in
+    // `engagement_parties` and make them visible to each other through THAT
+    // arm. The test would then pass with the review arm deleted. A review with
+    // no engagement is the only fixture that isolates the arm it is named for,
+    // so making this one "more realistic" would quietly stop it testing
+    // anything.
     await own.query('BEGIN');
     await own.query("SELECT set_config('app.role','etl',true)");
     await own.query(
@@ -391,6 +398,31 @@ describe('the directory was a `get`, never a `list`', () => {
     assert.equal(await asOwner('SELECT name AS v FROM accounts WHERE id = $1', [contractor]),
                  'مقاول');
   });
+
+  test('and this is the one policy in the port that is stricter than its rule',
+    async () => {
+      // Worth pinning, because every other finding this review turned up ran the
+      // other way: a port that was weaker than the thing it replaced. This one
+      // is not parity. `firestore.rules` allows a targeted read of ANY account —
+      // customer included — to anyone, signed out; only the bulk `list` was
+      // refused. A policy has no `get`, so the choice was between granting the
+      // `list` the rules refuse and refusing some of the `get` they allow.
+      //
+      // The second was chosen, which means a future reader comparing the two and
+      // finding they disagree is looking at a decision, not a bug. The original
+      // is read out of the file rather than remembered, so if that file ever
+      // says something else this stops being true out loud.
+      const rules = read('firestore.rules');
+      assert.match(rules, /allow get: if true;/);
+      assert.match(rules, /allow list: if \('wasCustomer' in resource\.data/);
+      assert.match(read('packages/db/migrations/0190_rls.sql'),
+                   /strictly stronger than the rule it ports/);
+
+      // And the divergence, as a number: a stranger with no relationship to a
+      // customer reads nothing here, where `get: if true` handed them the row.
+      assert.deepEqual(await seenBy('SELECT * FROM accounts WHERE id = $1', [subject]),
+                       { party: 0, stranger: 0, unset: 0 });
+    });
 
   test('the file no longer says the directory is a join with no discriminator', async () => {
     // It said that while the policy had no discriminator in it. The

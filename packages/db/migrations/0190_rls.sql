@@ -112,6 +112,15 @@ CREATE POLICY ideabook_items_own ON ideabook_items FOR ALL
 -- merely equal to it — a stranger can no longer resolve a customer they have
 -- never dealt with.
 --
+-- That is a deliberate divergence and the only one in the port that runs this
+-- way. `allow get: if true` let anyone, signed out, read any account document
+-- one at a time; only the bulk `list` was refused. Since a policy has no `get`,
+-- the choice was between granting the `list` the rules refuse and refusing some
+-- of the `get` they allow, and the second is the safe direction to be wrong in.
+-- A reader who compares the two and finds they disagree is looking at a
+-- decision. The test pins it by reading the original out of `firestore.rules`,
+-- so it stops being true out loud rather than quietly.
+--
 -- The cost is a predicate on the most-joined table in the schema. Every arm is
 -- an index lookup, and the directory arm — the one every board join takes —
 -- is a primary-key hit on `contractor_profiles` that short-circuits the rest.
