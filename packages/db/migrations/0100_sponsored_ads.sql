@@ -48,7 +48,7 @@ CREATE TABLE sponsored_ads (
   -- which is right, because a malformed number in that column is a button that
   -- does not dial. But 48 of 623 listings carry a contact number `norm_phone`
   -- refuses, and every one of them is the same shape as the 626 accounts:
-  -- `+966` followed by the trunk zero, often with spaces — «+966053 964 2311».
+  -- `+966` followed by the trunk zero, often with spaces — «+966050 000 0311».
   --
   -- Dropping it makes the advertisement unreachable, which is most of what an
   -- advertisement is for. So the raw string is kept beside the normalised one,

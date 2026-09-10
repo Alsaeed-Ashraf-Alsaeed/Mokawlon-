@@ -245,6 +245,25 @@ appear in the production data. So when you write a fixture that is meant to
 look like a phone number, use `+96650000000N` — obviously invented, and it
 cannot accidentally be somebody's.
 
+**Membership is necessary and is not sufficient, and finding that out cost a
+second incident.** A sweep ran exactly that test, found seven numbers, replaced
+them, and announced they were gone. Two were still there. The sweep matched the
+`+966NNNNNNNNN` form and replaced it; the same subscriber was also written with
+the trunk zero, bare with no country code, spaced in twos, spaced in threes,
+hyphenated, and in Arabic-Indic digits — and none of those contains the string
+the sweep searched for. A phone number is not a string, and comparing it as one
+will keep finding some of it.
+
+Writing the forms out with the real digits, in the document explaining their
+removal, is a mistake made twice here. The second time, the test below caught
+it. That is the argument for the test in one line.
+
+**Compare digits, never text.** Map Arabic-Indic to ASCII, drop every
+non-digit from both sides, then test whether one contains the other. That is
+what `npm test -w @mokawlon/etl` now does on every run, against the export when
+one is on disk — so this is enforced rather than remembered. If it ever fails,
+it prints the file and line, and the fix is the fixture, never the test.
+
 ### Outstanding: the Android signing key
 
 `mobile-app/upload-keystore.jks` and `mobile-app/android/key.properties` — the

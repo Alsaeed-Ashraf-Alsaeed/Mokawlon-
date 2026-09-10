@@ -145,7 +145,7 @@ describe('an account is what it claims to be', () => {
   };
 
   test('a phone must be E.164', async () => {
-    await assert.rejects(() => mk({ phone: '0555876185' }), (e) => e.code === '23514');
+    await assert.rejects(() => mk({ phone: '0500000185' }), (e) => e.code === '23514');
     await assert.rejects(() => mk({ phone: '966500000185' }), (e) => e.code === '23514');
   });
 

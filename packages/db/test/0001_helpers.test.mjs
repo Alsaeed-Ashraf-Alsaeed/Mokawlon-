@@ -184,8 +184,8 @@ describe('ar_digits — toLatinDigits, same file', () => {
 // ---------------------------------------------------------------------------
 
 const PHONES = [
-  '+966500000185', '966500000185', '0555876185', '555876185', '55 58 76 185',
-  '+966 55 587 6185', '00966500000185', '٠٥٥٥٨٧٦١٨٥',        // Arabic-Indic
+  '+966500000185', '966500000185', '0500000185', '500000185', '50 00 00 185',
+  '+966 50 000 0185', '00966500000185', '٠٥٠٠٠٠٠١٨٥',        // Arabic-Indic
   '9663000000000',                                             // the 401 from the gateway
   '966123456789', '96655587618', '9665000001850',              // wrong Saudi shapes
   '+393802027466', '00393802027466', '393802027466',           // the owner's Italian number
@@ -204,8 +204,8 @@ describe('norm_phone — functions/index.js normalizePhone, plus the + its calle
 
   test('does NOT compose Saudi local forms — the faithful behaviour', async () => {
     // Inventing this conversion would merge two accounts Firebase keeps apart.
-    assert.equal(await one('SELECT norm_phone($1) AS v', ['0555876185']), '+0555876185');
-    assert.notEqual(await one('SELECT norm_phone($1) AS v', ['0555876185']),
+    assert.equal(await one('SELECT norm_phone($1) AS v', ['0500000185']), '+0500000185');
+    assert.notEqual(await one('SELECT norm_phone($1) AS v', ['0500000185']),
                     await one('SELECT norm_phone($1) AS v', ['+966500000185']));
   });
 

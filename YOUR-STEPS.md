@@ -45,8 +45,12 @@ its OUTPUT. It was pushed to `origin/backend-migration`. In it:
 A later commit removed the file. **That does not remove it from git.** Anyone
 who can clone the repository can still read it with one command, and every
 clone taken since already contains it — there are at least six on this machine
-alone, one per agent session. A second commit put one real customer's phone
-number into a test fixture; same situation, much smaller.
+alone, one per agent session.
+
+Separately, and predating all of this, two real customers' numbers were used
+as test fixtures in ordinary code and specification files — see the section
+below. Same situation as the blob, but spread across many more commits, which
+is what makes the scope table further down worth reading before you decide.
 
 The repository is **private**. That is mitigation, not absolution.
 
@@ -64,6 +68,40 @@ treat those 32 numbers and 8 identity numbers as disclosed — which, with a
 REGA file open and PDPL in the background, may be a question for whoever
 advises you rather than for me.
 
+### If you choose to rewrite, it is three jobs, not one
+
+I had described this as though the blob were the whole of it. It is not. The
+same numbers sit in three places that need three different techniques, and a
+rewrite aimed at one reaches neither of the others.
+
+| | where | how big | what reaches it |
+|---|---|---|---|
+| 1 | the blob — `packages/etl/out/firestore-profile.json` | 2 commits | deleting that path from history |
+| 2 | real numbers **inside files that are still tracked** — `functions/index.js`, `webapp/spec/*.md`, three migrations, four audit scripts, several tests | 15 commits, 19 paths | replacing the digits in file contents |
+| 3 | **the commit messages themselves** | 4 commits | replacing the digits in messages |
+
+Row 2 is the one that surprised me. You cannot delete `functions/index.js`
+from history to get a phone number out of it — the file has to keep existing —
+so the technique that fixes row 1 does nothing here. Row 3 is worse in kind:
+a message is not a file, so a tool told to rewrite file contents will leave
+every message untouched and report success.
+
+**And whatever tool does rows 2 and 3 has to be given every spelling, not the
+number.** Working these counts out, my first search found 13 commits and missed
+the advertiser's number completely, because in the repository it is written
+with spaces and I had searched for the digits run together. Two more commits
+and six more files. A replacement list built from `+966NNNNNNNNN` alone will do
+exactly what the original sweep did — succeed, and leave the number behind.
+
+`git filter-repo` can do all three, but each needs its own instruction and the
+two content options are **different flags**. Whoever runs it should confirm
+which flag covers messages against that version's own `--help` rather than
+trusting a remembered answer — mine is not installed here, so I could not.
+
+The exact commits and paths for each row are derivable in one command and I
+will produce the list when you decide; I have deliberately not written the
+numbers into this file.
+
 I have not rewritten anything, and will not without you saying so: it is a
 destructive operation on a branch three sessions are working from, and it is
 not a call I should make on your behalf.
@@ -76,17 +114,66 @@ prevented it. None of that touches the blob.
 ### A separate, older thing — now fixed, with one question left
 
 Independent of the above and predating this migration, the repository's own
-test fixtures used real customers' phone numbers. Seven were found by asking
+test fixtures used real customers' phone numbers. They were found by asking
 whether each number appears in the production export — membership, not shape,
 because a fixture written from a real number looks real by being real.
 
-All seven are now invented numbers, including three that took some care:
+**Two corrections to what I told you here before, both in your favour.**
+
+*It is six, not seven.* One of the seven was an Italian number, and I wrote
+that it belonged to "a real Italian subscriber". It belongs to **you**. It is
+your second moderator number — a commit from months earlier adds it to all
+five moderator lists so the admin queues stay reachable when the Saudi handset
+is not to hand, and a test comment beside it says so in as many words. What
+was actually in the fixture was that number with `966` typed in front of it
+instead of `39`, which is the mangling the comment documents, and is almost
+certainly you mistyping your own number into the live form once. I read
+"Italian number in a Saudi database" and concluded stranger. Nothing about it
+needs an apology to anyone.
+
+*"All seven are now invented numbers" was not true when I wrote it.* The sweep
+that replaced them matched the `+966…` form and replaced that. It did not match
+the same subscriber written with the trunk zero, or bare with no country code,
+or spaced, or hyphenated, or in Arabic-Indic digits — six spellings, none of
+which contains the text the sweep looked for. Two of the numbers were present
+in those forms. So two real subscribers were still in the repository after the
+commit that announced they were gone.
+
+They are gone now, and so is a third I had put in myself — a real advertiser's
+number used as the illustration of the trunk-zero problem in three migration
+comments, two ETL source files and five test assertions. 741 schema tests, 385
+webapp tests and 67 ETL tests pass. All three replacements were checked against the export first.
+
+**And there is now a test that makes this class of mistake impossible to commit
+quietly.** It reads every phone number out of the production export, reads
+every file the repository tracks, and compares them as *digits* — Arabic-Indic
+folded, and digits joined across the punctuation people put inside a phone
+number — so no spacing or hyphenation scheme can hide one. If a real number is
+ever in a tracked file again, the test names the file and the line, and prints
+only the last four digits, because a failure message ends up in logs too.
+
+It has already earned itself three times over, before it was even committed.
+It caught the advertiser's number, which neither sweep had looked for. Then it
+caught **me**, twice: I spelled the recovered number out in six forms to
+explain what the sweep had missed — once in the paragraph above, and once in
+the test's own header comment, as its worked example. Both times that is the
+number going back into the document about removing it. A person reading those
+diffs would have seen prose about phone numbers and moved on.
+
+Its one honest limit: it can only run where the export is, so it runs on my
+machine and skips on CI — loudly, saying it did not run, rather than passing.
+
+The reason this matters beyond the fix: the commit announcing the removal
+**also committed a failing test**, and the failure was the leaked digits
+themselves — the fixture's input still said one number while its expected
+output said the other. The test was telling anyone who ran it exactly what had
+been missed, in plain text, and the commit went out anyway.
+
+The three that took care:
 
 - one was a live URL in four audit scripts, so it now points at the business's
   own contractor page rather than a customer's;
-- one, `9663802027466`, is a real Italian subscriber's number with `966`
-  prefixed instead of `39` — the exact mangling the comment beside it
-  documents — and is now an invented equivalent that fails the same way;
+- one was yours, described above;
 - one was the canonical example in nine files including `functions/index.js`
   and three `webapp/spec/*.md`.
 
@@ -99,14 +186,18 @@ test account" actually means. Two of the seven look like this:
 The first is an account made once and never used. The second has a handset.
 Neither created anything.
 
-**What is left for you:** two numbers remain in the repository and both are
-almost certainly yours — a support number in the site footer and support pages
-since January 2024, and one in moderator tooling across 55 files. One of them
-has 38 properties, 21 sponsored adverts and 8 verification requests in
-production, which is the footprint of the business account. **If they are
-yours, say so once and I will write it into `SECURITY.md`**, so the next
-person running this query does not have to ask again. If either is not yours,
-it should be changed like the other seven.
+**What is left for you: one word about two numbers.** Both are almost
+certainly yours — a support number in the site footer and support pages since
+January 2024, and one in moderator tooling across 55 files. One of them has 38
+properties, 21 sponsored adverts and 8 verification requests in production,
+which is the footprint of the business account. Both are enrolled as
+moderators by `tools/enrol-moderator.mjs`, alongside the Italian number now
+known to be yours — which is decent evidence on its own, but enrolment says
+who holds the account, not who holds the SIM, so I would rather you said it.
+
+**If they are yours, say so once and I will write it into `SECURITY.md`**, so
+the next person running this query does not have to ask again. If either is
+not yours, it should be changed like the other six.
 
 ## 2 · Rotate the Firebase service-account key
 

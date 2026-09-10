@@ -21,15 +21,15 @@ import { CITIES } from "@/lib/generated/geo";
  */
 test("composePhone matches the app for every documented shape", () => {
   const cases: Array<[string, string]> = [
-    ["555876185", "+966500000185"],
-    ["0555876185", "+966500000185"],
-    ["00555876185", "+966500000185"],
+    ["500000185", "+966500000185"],
+    ["0500000185", "+966500000185"],
+    ["00500000185", "+966500000185"],
     ["966500000185", "+966500000185"],
     ["+966500000185", "+966500000185"],
     // The dial-code strip is skipped here: only 3 characters would survive it,
     // and the rule requires at least 6.
     ["966555", "+966966555"],
-    [" 055 587-6185 ", "+966500000185"],
+    [" 050 000-0185 ", "+966500000185"],
   ];
   for (const [input, expected] of cases) {
     expect(composePhone(SAUDI, input), `input ${JSON.stringify(input)}`).toBe(
@@ -52,13 +52,13 @@ test("a Saudi number must be nine digits starting with 5", () => {
   expect(validatePhone("56549215", SAUDI)).toBe(
     "رقم الجوال السعودي يبدأ بـ 5 ويتكون من 9 أرقام",
   );
-  expect(validatePhone("556549215", SAUDI)).toBeNull();
+  expect(validatePhone("500000215", SAUDI)).toBeNull();
   // The same digits with the trunk zero or the dial code typed in.
-  expect(validatePhone("0556549215", SAUDI)).toBeNull();
+  expect(validatePhone("0500000215", SAUDI)).toBeNull();
   expect(validatePhone("966559020008", SAUDI)).toBeNull();
   expect(validatePhone("12345")).toBe("رقم الجوال غير صحيح");
   expect(validatePhone("1234567890123456")).toBe("رقم الجوال غير صحيح");
-  expect(validatePhone("555876185")).toBe(null);
+  expect(validatePhone("500000185")).toBe(null);
 });
 
 test("name validation switches only its empty message for a company", () => {
@@ -99,5 +99,5 @@ test("phone validation checks the number it will actually compose", () => {
   // Behind "+1" the same six digits compose to seven, which the session route
   // will not accept — so say so here, while it can still be corrected.
   expect(validatePhone("123456", SHORT)).toBe("رقم الجوال غير صحيح");
-  expect(validatePhone("555876185", SAUDI)).toBe(null);
+  expect(validatePhone("500000185", SAUDI)).toBe(null);
 });

@@ -93,7 +93,7 @@ export async function run({ sql, dir, runId, log }) {
       migrated,
       // Normalised by the database, and the raw string kept beside it. 48 of
       // 623 contact numbers are the trunk-zero shape the normaliser refuses —
-      // «+966053 964 2311» — and dropping one makes the advertisement
+      // «+966050 000 0311» — and dropping one makes the advertisement
       // unreachable, which is most of what an advertisement is for.
       contact_phone: null,   // set below, from norm_phone
       legacy_contact_phone: data.contactPhone || null,

@@ -1197,9 +1197,9 @@ Worked examples with `SA` / `+966` / `dialDigits = '966'`:
 
 | typed | result |
 | --- | --- |
-| `555876185` | `+966500000185` |
-| `0555876185` | `+966500000185` |
-| `00555876185` | `+966500000185` |
+| `500000185` | `+966500000185` |
+| `0500000185` | `+966500000185` |
+| `00500000185` | `+966500000185` |
 | `966500000185` | `+966500000185` |
 | `+966500000185` | `+966500000185` |
 | `966555` (only 3 left after stripping) | `+966966555` — the dial-code strip is skipped because `6 < 3 + 6` |
@@ -1723,7 +1723,7 @@ immediately after signing in.
     `AuthCubit()` there would hold no cooldown at all
     (comment, `auth_cubit.dart:251-253`).
 
-21. **Server-side normalisation collapses shapes.** `+966 555 876 185`,
+21. **Server-side normalisation collapses shapes.** `+966 500 000 185`,
     `966500000185` and `00966500000185` all normalise to the same
     `otp_requests` doc id — but only the last two also normalise identically on
     the *client*, because `composePhone` prepends the selected dial code. A user

@@ -335,7 +335,7 @@ describe('the listing document is fully covered', () => {
 describe('the number a buyer dials, and the one the seller typed', () => {
   // `contact_phone` is E.164 or nothing, which is right: a malformed number in
   // that column is a button that does not dial. But 48 of 623 real listings
-  // carry one `norm_phone` refuses — «+966053 964 2311», the same trunk-zero
+  // carry one `norm_phone` refuses — «+966050 000 0311», the same trunk-zero
   // shape as the 626 accounts — and dropping it makes the advertisement
   // unreachable, which is most of what an advertisement is for.
   //
@@ -355,7 +355,7 @@ describe('the number a buyer dials, and the one the seller typed', () => {
     await assert.rejects(() => db.query(
       `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group,
                              contact_phone, status)
-       VALUES ($1,'x-phone-1','بلك اسمنتي للبيع','cement','sale','sale','+966053 964 2311','pending')`,
+       VALUES ($1,'x-phone-1','بلك اسمنتي للبيع','cement','sale','sale','+966050 000 0311','pending')`,
       [who]), (e) => e.code === '23514',
       'a number with spaces was accepted into the column a buyer taps');
   });
@@ -366,15 +366,15 @@ describe('the number a buyer dials, and the one the seller typed', () => {
     // transaction and an advert inserted alone never reaches the assertion.
     await listing({ slug: 'x-phone-2',
                     contact_phone: null,
-                    legacy_contact_phone: '+966053 964 2311' });
+                    legacy_contact_phone: '+966050 000 0311' });
     // `norm_phone` refuses the trunk-zero shape, so the dialable column is
     // NULL and the evidence is still on the row rather than only in an export.
     assert.equal(await one("SELECT contact_phone AS v FROM listings WHERE slug='x-phone-2'"), null);
     assert.equal(await one("SELECT legacy_contact_phone AS v FROM listings WHERE slug='x-phone-2'"),
-                 '+966053 964 2311');
+                 '+966050 000 0311');
     // And what the loader actually writes: the normalised value, from the
     // database's own function, against the same raw string.
-    assert.equal(await one("SELECT norm_phone('+966053 964 2311') AS v"), null);
+    assert.equal(await one("SELECT norm_phone('+966050 000 0311') AS v"), null);
   });
 
   test('neither of them is readable by analytics', async () => {
