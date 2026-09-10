@@ -285,8 +285,15 @@ describe('the ETL keeps its own books', () => {
       `INSERT INTO migration_quarantine (run_id, collection, source_path, reason, source_json)
        VALUES ($1,'users','users/9663802027466','phone_invalid',$2)`,
       [run, JSON.stringify({ phone: '9663802027466', name: 'اختبار' })]);
+    // Selected by the path it was inserted with, not `LIMIT 1`. The first
+    // version read whichever row came back first, which is the row it inserted
+    // only while the table is empty — and the table stops being empty the
+    // moment an ETL run has touched this database, which is now an ordinary
+    // thing to have happened. It failed exactly that way and read a
+    // `phone_duplicate` row from a real load.
     const row = (await db.query(
-      `SELECT reason, source_json FROM migration_quarantine LIMIT 1`)).rows[0];
+      `SELECT reason, source_json FROM migration_quarantine
+        WHERE source_path = 'users/9663802027466'`)).rows[0];
     assert.equal(row.reason, 'phone_invalid');
     assert.equal(row.source_json.phone, '9663802027466');
   });
