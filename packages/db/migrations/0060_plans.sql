@@ -1,0 +1,341 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- Payment milestones — and the one place in this product where a wrong write
+-- moves money.
+--
+-- ## This closes an open hole
+--
+-- `SECURITY.md:18`, still open on the day this was written:
+--
+--   "The deployed rules let a client write `stages` on a project plan
+--    directly. So: a contractor can mark their own milestone approved, and
+--    mark it paid; a customer can walk the schedule forward to `paid` without
+--    the money moving. The matrix that decides who may move a milestone, and
+--    to what, runs on the phone of whoever wants to move it."
+--
+-- The fix is half-deployed: `moveProjectStage` and `savePlanStages` are live
+-- callables and both front ends call them, but the rules half cannot follow,
+-- because build `1.4.0+32` in both stores writes `stages` straight from the
+-- client and would break the moment the rules landed. `SECURITY.md:42` is blunt
+-- about why there is no middle course: "A rule cannot look inside a list and
+-- accept the old shape only when the move is legitimate — deciding that is
+-- precisely the matrix being moved to the server."
+--
+-- Here there is no client-writable path to close. The matrix is a table, the
+-- move is a trigger that reads it, and a stage cannot reach `paid` by any route
+-- that does not pass through both.
+--
+-- ## Why the stages were an array
+--
+-- `project_plan_firestore.dart:16-19`: "a subcollection would have billed one
+-- read per stage, so an eight-stage villa would cost eight reads every time
+-- either party looked". True, and the right call there. It also produced the
+-- bug at `functions/index.js:3893`: stage ids derived from list position meant
+-- "deleting a middle milestone and adding one produced two stages sharing an
+-- id — and every lookup by id then found the wrong one."
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- stage_transitions — the matrix, as data
+-- ---------------------------------------------------------------------------
+-- `allowedStageMove(role, from, next)` in `functions/index.js:3769`, which is
+-- itself the server-side copy of a matrix that also exists in Dart and in
+-- TypeScript. Five rows. A sixth is an INSERT rather than a deploy of three
+-- clients, and a transition nobody listed cannot happen at all.
+CREATE TABLE stage_transitions (
+  moved_by    party_role   NOT NULL,
+  from_status stage_status NOT NULL,
+  to_status   stage_status NOT NULL,
+  label_ar    text NOT NULL CHECK (length(label_ar) <= 60),
+  PRIMARY KEY (moved_by, from_status, to_status)
+);
+REVOKE INSERT, UPDATE, DELETE ON stage_transitions FROM mokawlon_app;
+
+INSERT INTO stage_transitions (moved_by, from_status, to_status, label_ar) VALUES
+  ('contractor', 'pending',    'inProgress', 'بدء التنفيذ'),
+  ('contractor', 'inProgress', 'submitted',  'تسليم المرحلة'),
+  ('customer',   'submitted',  'approved',   'اعتماد الإنجاز'),
+  ('customer',   'approved',   'paid',       'تأكيد السداد'),
+  -- «ليس بعد» — the customer sending a submitted stage back for more work.
+  ('customer',   'submitted',  'inProgress', 'ليس بعد');
+
+-- ---------------------------------------------------------------------------
+-- project_plans  (`askedServices/{date}/plan/agreement`)
+-- ---------------------------------------------------------------------------
+-- A subcollection holding exactly one document with a fixed id: a 1:1 wearing a
+-- collection, because Firestore had no other way to put a differently-permitted
+-- document beside a request.
+CREATE TABLE project_plans (
+  request_id    uuid PRIMARY KEY REFERENCES requests ON DELETE CASCADE,
+  -- [doc] contractorPhone
+  contractor_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  -- [derived] The hire this plan is the schedule for. NULL only while the ETL
+  -- is matching a legacy plan to one.
+  engagement_id uuid UNIQUE REFERENCES engagements ON DELETE SET NULL,
+  -- [doc] acceptedByContractor + acceptedAt, collapsed: a boolean and its
+  -- timestamp are one fact and two columns can disagree.
+  accepted_by_contractor_at timestamptz,
+  -- [doc] createdAt
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  -- [derived] Every stage paid. Set by the completion trigger, never by hand.
+  completed_at  timestamptz,
+  -- [new] What the schedule adds up to, maintained by trigger so a card does
+  -- not have to sum the stages to show a total.
+  total_amount  numeric(12,2) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+  paid_amount   numeric(12,2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+  CHECK (paid_amount <= total_amount)
+);
+CREATE INDEX project_plans_contractor ON project_plans (contractor_id);
+CREATE INDEX project_plans_engagement ON project_plans (engagement_id)
+  WHERE engagement_id IS NOT NULL;
+CREATE TRIGGER project_plans_touch BEFORE UPDATE ON project_plans
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+-- Structure is the customer's to draft and status is nobody's to set directly;
+-- both go through the functions below.
+SELECT app_lock_cols('project_plans',
+  ARRAY['request_id', 'contractor_id', 'engagement_id', 'created_at',
+        'completed_at', 'total_amount', 'paid_amount']);
+
+-- ---------------------------------------------------------------------------
+-- plan_stages
+-- ---------------------------------------------------------------------------
+CREATE TABLE plan_stages (
+  id         uuid PRIMARY KEY DEFAULT uuidv7(),
+  plan_id    uuid NOT NULL REFERENCES project_plans ON DELETE CASCADE,
+  ordinal    smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 30),   -- too_many_stages
+  -- [doc] `id` — client-generated, and NOT the primary key. It was derived
+  -- from list position once, which is how two stages came to share one.
+  stage_key  text NOT NULL CHECK (length(stage_key) BETWEEN 1 AND 60),
+  -- [doc] title, amount, status, note (280), dueAt, updatedAt
+  title      text NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  amount     numeric(12,2) NOT NULL DEFAULT 0 CHECK (amount BETWEEN 0 AND 100000000),
+  status     stage_status NOT NULL DEFAULT 'pending',
+  note       text NOT NULL DEFAULT '' CHECK (length(note) <= 280),
+  due_at     date,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  legacy_updated_text text CHECK (legacy_updated_text IS NULL
+                                  OR length(legacy_updated_text) <= 60),
+  UNIQUE (plan_id, ordinal) DEFERRABLE INITIALLY DEFERRED,
+  UNIQUE (plan_id, stage_key)
+);
+-- No index on (plan_id, ordinal): UNIQUE already builds one. Same for
+-- plan_stage_events below.
+CREATE INDEX plan_stages_due  ON plan_stages (due_at)
+  WHERE status <> 'paid' AND due_at IS NOT NULL;
+
+-- [doc] photos, capped at six (`functions/index.js:3818` — `.slice(0, 6)`).
+-- "Capped and type-filtered in the model because the rules cannot look inside a
+-- stage at all — they can only bound the `stages` list itself."
+CREATE TABLE plan_stage_photos (
+  stage_id uuid     NOT NULL REFERENCES plan_stages ON DELETE CASCADE,
+  ordinal  smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 6),
+  url      text     NOT NULL CHECK (length(url) BETWEEN 1 AND 800),
+  added_at timestamptz NOT NULL DEFAULT now(),
+  added_by uuid REFERENCES accounts ON DELETE SET NULL,
+  PRIMARY KEY (stage_id, ordinal)
+);
+CREATE INDEX plan_stage_photos_adder ON plan_stage_photos (added_by)
+  WHERE added_by IS NOT NULL;
+
+-- ---------------------------------------------------------------------------
+-- plan_stage_events — [new], the whole table
+-- ---------------------------------------------------------------------------
+-- A milestone moves and the document keeps only where it landed. Who moved it,
+-- when, and from what are not recorded anywhere — so a dispute over whether a
+-- payment stage was approved has no evidence on either side.
+--
+-- Append-only, and the ETL synthesises one row per non-pending stage so the
+-- history starts somewhere rather than empty.
+CREATE TABLE plan_stage_events (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  stage_id    uuid NOT NULL REFERENCES plan_stages ON DELETE CASCADE,
+  ordinal     int  NOT NULL,
+  from_status stage_status,               -- NULL for a synthesised opening row
+  to_status   stage_status NOT NULL,
+  moved_by    party_role,
+  actor_id    uuid REFERENCES accounts ON DELETE SET NULL,
+  note        text CHECK (note IS NULL OR length(note) <= 280),
+  at          timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (stage_id, ordinal)
+);
+CREATE INDEX plan_stage_events_actor ON plan_stage_events (actor_id)
+  WHERE actor_id IS NOT NULL;
+CREATE TRIGGER plan_stage_events_append_only
+  BEFORE UPDATE OR DELETE ON plan_stage_events
+  FOR EACH ROW EXECUTE FUNCTION deny_change();
+REVOKE INSERT, UPDATE, DELETE ON plan_stage_events FROM mokawlon_app;
+
+-- ---------------------------------------------------------------------------
+-- Who is the caller on this plan?
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION plan_role_of(p_plan uuid, p_account uuid DEFAULT NULL)
+RETURNS party_role LANGUAGE sql STABLE AS $$
+  SELECT CASE
+           WHEN r.customer_id  = coalesce(p_account, app_account_id()) THEN 'customer'::party_role
+           WHEN p.contractor_id = coalesce(p_account, app_account_id()) THEN 'contractor'::party_role
+         END
+    FROM project_plans p JOIN requests r ON r.id = p.request_id
+   WHERE p.request_id = p_plan
+$$;
+
+-- ---------------------------------------------------------------------------
+-- The matrix, enforced
+-- ---------------------------------------------------------------------------
+-- This is the whole hole, closed. A status change that is not in
+-- `stage_transitions` for the caller's role does not happen — not from a
+-- handler that forgot to check, not from a client, not from a moderator.
+--
+-- It also writes the event row, so the history cannot be forgotten by the code
+-- path that made it.
+CREATE FUNCTION trg_plan_stage_move() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE role_ party_role; actor uuid := app_account_id();
+BEGIN
+  IF app_role() = 'etl' THEN NEW.updated_at := now(); RETURN NEW; END IF;
+
+  role_ := plan_role_of(NEW.plan_id, actor);
+  IF role_ IS NULL THEN
+    RAISE EXCEPTION 'only the two parties to this project may move a milestone'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM stage_transitions
+                  WHERE moved_by = role_ AND from_status = OLD.status
+                    AND to_status = NEW.status) THEN
+    RAISE EXCEPTION 'a % may not move a milestone from % to %', role_, OLD.status, NEW.status
+      USING ERRCODE = '23514';
+  END IF;
+  NEW.updated_at := now();
+  INSERT INTO plan_stage_events (stage_id, ordinal, from_status, to_status, moved_by, actor_id, note)
+  SELECT NEW.id, coalesce(max(ordinal), 0) + 1, OLD.status, NEW.status, role_, actor,
+         nullif(NEW.note, OLD.note)
+    FROM plan_stage_events WHERE stage_id = NEW.id;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER plan_stage_move BEFORE UPDATE OF status ON plan_stages
+  FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
+  EXECUTE FUNCTION trg_plan_stage_move();
+
+-- The plan's totals, and the moment every milestone is paid. Derived, so a
+-- card never sums the stages and the two numbers cannot drift.
+CREATE FUNCTION trg_plan_totals() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE plan_ uuid := coalesce(NEW.plan_id, OLD.plan_id); total numeric; paid numeric; n_open int;
+BEGIN
+  SELECT coalesce(sum(amount), 0),
+         coalesce(sum(amount) FILTER (WHERE status = 'paid'), 0),
+         count(*) FILTER (WHERE status <> 'paid')
+    INTO total, paid, n_open
+    FROM plan_stages WHERE plan_id = plan_;
+
+  UPDATE project_plans
+     SET total_amount = total, paid_amount = paid,
+         completed_at = CASE WHEN n_open = 0 AND total > 0 THEN coalesce(completed_at, now()) END
+   WHERE request_id = plan_;
+
+  -- Every milestone paid finishes the work, on the request and on the hire.
+  IF n_open = 0 AND total > 0 THEN
+    UPDATE requests SET status = 'completed', completed_at = coalesce(completed_at, now())
+     WHERE id = plan_ AND status = 'inProgress';
+    UPDATE engagements e SET completed_at = coalesce(e.completed_at, now())
+      FROM project_plans p
+     WHERE p.request_id = plan_ AND e.id = p.engagement_id AND e.cancelled_at IS NULL;
+    INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title, completed_at, engagement_id)
+    SELECT p.contractor_id, 'plan:' || p.request_id::text, left(r.details, 200), now(), p.engagement_id
+      FROM project_plans p JOIN requests r ON r.id = p.request_id
+     WHERE p.request_id = plan_
+       AND EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = p.contractor_id)
+    ON CONFLICT (account_id, legacy_job_id) DO NOTHING;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER plan_totals AFTER INSERT OR DELETE OR UPDATE OF amount, status ON plan_stages
+  FOR EACH ROW EXECUTE FUNCTION trg_plan_totals();
+
+-- ---------------------------------------------------------------------------
+-- Drafting the schedule  (`savePlanStages`)
+-- ---------------------------------------------------------------------------
+-- The customer's to draft, and a stage that has been started may not be
+-- dropped: the status, note, photos and history of a surviving stage are kept
+-- by `stage_key`, which is why the key is not the primary key.
+--
+-- Editing the structure clears the contractor's acceptance, because a schedule
+-- they agreed to is not the schedule any more.
+CREATE FUNCTION plan_save_structure(p_plan uuid, p_stages jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE n int;
+BEGIN
+  IF app_role() <> 'etl' AND plan_role_of(p_plan) IS DISTINCT FROM 'customer' THEN
+    RAISE EXCEPTION 'drafting the schedule belongs to the customer' USING ERRCODE = '42501';
+  END IF;
+  n := jsonb_array_length(p_stages);
+  IF jsonb_typeof(p_stages) <> 'array' OR n < 1 OR n > 30 THEN
+    RAISE EXCEPTION 'too_many_stages' USING ERRCODE = '23514';
+  END IF;
+
+  CREATE TEMP TABLE _in ON COMMIT DROP AS
+    SELECT o::smallint AS ordinal,
+           coalesce(nullif(e->>'id', ''), e->>'title') AS stage_key,
+           left(coalesce(nullif(e->>'title', ''), 'مرحلة'), 120) AS title,
+           least(greatest(coalesce((e->>'amount')::numeric, 0), 0), 100000000) AS amount,
+           nullif(e->>'dueAt', '')::date AS due_at
+      FROM jsonb_array_elements(p_stages) WITH ORDINALITY AS a(e, o);
+
+  IF EXISTS (SELECT 1 FROM plan_stages s
+              WHERE s.plan_id = p_plan AND s.status <> 'pending'
+                AND NOT EXISTS (SELECT 1 FROM _in i WHERE i.stage_key = s.stage_key)) THEN
+    RAISE EXCEPTION 'a milestone that has been started cannot be removed' USING ERRCODE = '23514';
+  END IF;
+
+  DELETE FROM plan_stages s WHERE s.plan_id = p_plan
+     AND NOT EXISTS (SELECT 1 FROM _in i WHERE i.stage_key = s.stage_key);
+  UPDATE plan_stages s SET ordinal = i.ordinal, title = i.title,
+                           amount = i.amount, due_at = i.due_at
+    FROM _in i WHERE s.plan_id = p_plan AND s.stage_key = i.stage_key;
+  INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, due_at)
+  SELECT p_plan, i.ordinal, i.stage_key, i.title, i.amount, i.due_at FROM _in i
+   WHERE NOT EXISTS (SELECT 1 FROM plan_stages s
+                      WHERE s.plan_id = p_plan AND s.stage_key = i.stage_key);
+
+  UPDATE project_plans SET accepted_by_contractor_at = NULL WHERE request_id = p_plan;
+END $$;
+
+-- `moveProjectStage`: one milestone, one move, an optional note and photos.
+-- The matrix is checked by the trigger above, so this cannot bypass it.
+CREATE FUNCTION plan_stage_move(p_stage uuid, p_next stage_status,
+                                p_note text DEFAULT NULL, p_photos text[] DEFAULT NULL)
+RETURNS stage_status LANGUAGE plpgsql AS $$
+DECLARE n int;
+BEGIN
+  UPDATE plan_stages
+     SET status = p_next,
+         note = coalesce(left(regexp_replace(btrim(p_note), '\s+', ' ', 'g'), 280), note)
+   WHERE id = p_stage;
+  IF NOT FOUND THEN RAISE EXCEPTION 'no such milestone' USING ERRCODE = 'P0002'; END IF;
+
+  IF p_photos IS NOT NULL THEN
+    SELECT coalesce(max(ordinal), 0) INTO n FROM plan_stage_photos WHERE stage_id = p_stage;
+    INSERT INTO plan_stage_photos (stage_id, ordinal, url, added_by)
+    SELECT p_stage, (n + o)::smallint, u, app_account_id()
+      FROM unnest(p_photos) WITH ORDINALITY AS a(u, o)
+     WHERE n + o <= 6 AND length(u) BETWEEN 1 AND 800;
+  END IF;
+  RETURN p_next;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- The board a party actually looks at
+-- ---------------------------------------------------------------------------
+CREATE VIEW plan_board WITH (security_invoker = true) AS
+  SELECT p.request_id, p.contractor_id, r.customer_id, p.accepted_by_contractor_at,
+         p.total_amount, p.paid_amount, p.completed_at,
+         s.id AS stage_id, s.ordinal, s.stage_key, s.title, s.amount, s.status,
+         s.note, s.due_at, s.updated_at,
+         (SELECT count(*) FROM plan_stage_photos ph WHERE ph.stage_id = s.id) AS photo_count
+    FROM project_plans p
+    JOIN requests r    ON r.id = p.request_id
+    JOIN plan_stages s ON s.plan_id = p.request_id;

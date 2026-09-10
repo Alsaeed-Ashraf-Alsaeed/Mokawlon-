@@ -1,0 +1,378 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0060_plans.sql`.
+//
+// The first block is the one that matters: `SECURITY.md:18` describes a hole
+// that is open in production today — a contractor can mark their own milestone
+// approved and then paid — and it is open because the matrix deciding who may
+// move a milestone runs on the phone of whoever wants to move it.
+//
+// These tests are that hole, from both sides, asserted shut.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+
+let db, cols;
+before(async () => {
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  await db.connect();
+  await db.query('TRUNCATE accounts CASCADE');
+  const { rows } = await db.query(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'`);
+  cols = rows.reduce((m, r) => m.set(r.table_name,
+    (m.get(r.table_name) ?? new Set()).add(r.column_name)), new Map());
+});
+after(() => db?.end());
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+const has = (t, c) => cols.get(t)?.has(c) ?? false;
+
+/** A hired contractor, a customer, and a three-milestone schedule. */
+async function plan(tag) {
+  const [cu, co] = (await db.query(
+    `INSERT INTO accounts (phone) VALUES ($1),($2) RETURNING id`,
+    [`+96655420${tag}1`, `+96655420${tag}2`])).rows.map((r) => r.id);
+  await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [co]);
+  const req = (await db.query(
+    `INSERT INTO requests (customer_id, slug, details, status, published_at)
+     VALUES ($1,$2,'بناء عظم','open',now()) RETURNING id`, [cu, `r-plan-${tag}`])).rows[0].id;
+  const app = (await db.query(
+    `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,300000) RETURNING id`,
+    [req, co])).rows[0].id;
+  await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app]);
+  const eng = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [req]);
+  await db.query(
+    'INSERT INTO project_plans (request_id, contractor_id, engagement_id) VALUES ($1,$2,$3)',
+    [req, co, eng]);
+  // As the ETL — which is how plans will actually be loaded, and which the
+  // function refuses to do for anyone who is not the customer otherwise. The
+  // tests below drive it as a real party.
+  await db.query('BEGIN');
+  await db.query("SELECT set_config('app.role','etl',true)");
+  await db.query(`SELECT plan_save_structure($1, $2::jsonb)`, [req, JSON.stringify([
+    { id: 's1', title: 'الأساسات', amount: 100000 },
+    { id: 's2', title: 'العظم', amount: 120000 },
+    { id: 's3', title: 'التشطيب', amount: 80000 },
+  ])]);
+  await db.query('COMMIT');
+  const stages = (await db.query(
+    'SELECT id, stage_key FROM plan_stages WHERE plan_id=$1 ORDER BY ordinal', [req])).rows;
+  return { cu, co, req, eng, stages };
+}
+
+/** Move a milestone as a particular person, the way a request would. */
+async function moveAs(account, stageId, next) {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                   [account]);
+    await db.query('SELECT plan_stage_move($1, $2)', [stageId, next]);
+    await db.query('COMMIT');
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+
+// ---------------------------------------------------------------------------
+
+describe('the hole SECURITY.md describes is shut', () => {
+  let p;
+  before(async () => { p = await plan(1); });
+
+  test('the hole is still described as open in the repo', () => {
+    // If this stops matching, the Firebase side was fixed and this test should
+    // be re-read rather than deleted.
+    assert.match(read('SECURITY.md'), /OPEN — `stages` is client-writable in production/);
+    assert.match(read('SECURITY.md'), /a \*\*contractor\*\* can mark their own milestone approved/);
+  });
+
+  test('a contractor cannot approve their own milestone', async () => {
+    await moveAs(p.co, p.stages[0].id, 'inProgress');
+    await moveAs(p.co, p.stages[0].id, 'submitted');
+    await assert.rejects(() => moveAs(p.co, p.stages[0].id, 'approved'),
+      (e) => e.code === '23514' && /may not move a milestone from submitted to approved/.test(e.message));
+  });
+
+  test('and cannot mark it paid', async () => {
+    await assert.rejects(() => moveAs(p.co, p.stages[0].id, 'paid'), (e) => e.code === '23514');
+  });
+
+  test('a customer cannot walk a milestone straight to paid', async () => {
+    // "a customer can walk the schedule forward to `paid` without the money
+    // moving" — approved is reachable, paid only from approved.
+    await assert.rejects(() => moveAs(p.cu, p.stages[1].id, 'paid'), (e) => e.code === '23514');
+  });
+
+  test('a stranger cannot move anything at all', async () => {
+    const stranger = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966554299099') RETURNING id`)).rows[0].id;
+    await assert.rejects(() => moveAs(stranger, p.stages[0].id, 'approved'),
+      (e) => e.code === '42501');
+  });
+
+  test('the legitimate sequence works, end to end', async () => {
+    await moveAs(p.cu, p.stages[0].id, 'approved');
+    await moveAs(p.cu, p.stages[0].id, 'paid');
+    assert.equal(await one('SELECT status AS v FROM plan_stages WHERE id=$1', [p.stages[0].id]),
+                 'paid');
+  });
+
+  test('«ليس بعد» sends a submitted milestone back for more work', async () => {
+    await moveAs(p.co, p.stages[1].id, 'inProgress');
+    await moveAs(p.co, p.stages[1].id, 'submitted');
+    await moveAs(p.cu, p.stages[1].id, 'inProgress');
+    assert.equal(await one('SELECT status AS v FROM plan_stages WHERE id=$1', [p.stages[1].id]),
+                 'inProgress');
+  });
+
+  test('a paid milestone cannot be moved again by anyone', async () => {
+    for (const who of [p.cu, p.co]) {
+      for (const next of ['pending', 'inProgress', 'submitted', 'approved']) {
+        await assert.rejects(() => moveAs(who, p.stages[0].id, next),
+          (e) => e.code === '23514', `${next} should be refused`);
+      }
+    }
+  });
+});
+
+describe('the matrix is data, not code in three languages', () => {
+  test('it is exactly what allowedStageMove allows', async () => {
+    const js = /function allowedStageMove[\s\S]*?\n\}/.exec(read('functions/index.js'))[0];
+    const fromJs = [...js.matchAll(
+      /from === '(\w+)' && next === '(\w+)'/g)].map((m) => [m[1], m[2]]);
+    // The role each pair sits under, in source order: two contractor rules then
+    // three customer ones.
+    const roles = ['contractor', 'contractor', 'customer', 'customer', 'customer'];
+    const expected = fromJs.map(([f, t], i) => `${roles[i]}:${f}->${t}`).sort();
+    const stored = (await db.query(
+      `SELECT moved_by || ':' || from_status || '->' || to_status AS v
+         FROM stage_transitions ORDER BY 1`)).rows.map((r) => r.v).sort();
+    assert.deepEqual(stored, expected);
+  });
+
+  test('adding a transition is an INSERT, not a deploy of three clients', async () => {
+    assert.equal(await one('SELECT count(*)::int AS v FROM stage_transitions'), 5);
+    assert.equal(await one(
+      "SELECT has_table_privilege('mokawlon_app','stage_transitions','INSERT') AS v"), false);
+  });
+
+  test('every transition carries the Arabic the button says', async () => {
+    assert.equal(await one(
+      `SELECT label_ar AS v FROM stage_transitions
+        WHERE moved_by='customer' AND from_status='submitted' AND to_status='inProgress'`),
+      'ليس بعد');
+  });
+});
+
+describe('every move leaves a record, which the document never did', () => {
+  let p;
+  before(async () => { p = await plan(2); });
+
+  test('a move writes who, when, and from what', async () => {
+    await moveAs(p.co, p.stages[0].id, 'inProgress');
+    const e = (await db.query(
+      'SELECT * FROM plan_stage_events WHERE stage_id=$1 ORDER BY ordinal', [p.stages[0].id])).rows;
+    assert.equal(e.length, 1);
+    assert.equal(e[0].from_status, 'pending');
+    assert.equal(e[0].to_status, 'inProgress');
+    assert.equal(e[0].moved_by, 'contractor');
+    assert.equal(e[0].actor_id, p.co);
+  });
+
+  test('the history is gapless and append-only', async () => {
+    await moveAs(p.co, p.stages[0].id, 'submitted');
+    const ords = (await db.query(
+      'SELECT ordinal FROM plan_stage_events WHERE stage_id=$1 ORDER BY ordinal',
+      [p.stages[0].id])).rows.map((r) => r.ordinal);
+    assert.deepEqual(ords, [1, 2]);
+    await assert.rejects(() => db.query(
+      'UPDATE plan_stage_events SET to_status=$1 WHERE stage_id=$2', ['paid', p.stages[0].id]),
+      (e) => e.code === '42501');
+    await assert.rejects(() => db.query(
+      'DELETE FROM plan_stage_events WHERE stage_id=$1', [p.stages[0].id]), (e) => e.code === '42501');
+  });
+
+  test('and the app role cannot write one directly', async () => {
+    assert.equal(await one(
+      "SELECT has_table_privilege('mokawlon_app','plan_stage_events','INSERT') AS v"), false);
+    assert.equal(await one(
+      "SELECT has_table_privilege('mokawlon_app','plan_stage_events','SELECT') AS v"), true);
+  });
+});
+
+describe('the schedule is the customer’s to draft', () => {
+  let p;
+  before(async () => { p = await plan(3); });
+
+  const asRole = async (account, sql, params) => {
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                     [account]);
+      const r = await db.query(sql, params);
+      await db.query('COMMIT');
+      return r;
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+
+  test('a contractor cannot redraft it', async () => {
+    await assert.rejects(() => asRole(p.co,
+      'SELECT plan_save_structure($1, $2::jsonb)',
+      [p.req, JSON.stringify([{ id: 'x', title: 'كل شيء', amount: 300000 }])]),
+      (e) => e.code === '42501');
+  });
+
+  test('at most thirty milestones', async () => {
+    const many = Array.from({ length: 31 }, (_, i) => ({ id: `s${i}`, title: 'م', amount: 1 }));
+    await assert.rejects(() => asRole(p.cu,
+      'SELECT plan_save_structure($1, $2::jsonb)', [p.req, JSON.stringify(many)]),
+      (e) => e.code === '23514' && /too_many_stages/.test(e.message));
+  });
+
+  test('a started milestone cannot be dropped', async () => {
+    await moveAs(p.co, p.stages[0].id, 'inProgress');
+    await assert.rejects(() => asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [p.req, JSON.stringify([{ id: 's2', title: 'العظم', amount: 120000 }])]),
+      (e) => e.code === '23514');
+  });
+
+  test('a surviving milestone keeps its status and its history', async () => {
+    // Which is why `stage_key` is not the primary key: the row survives a
+    // redraft, and the status, note, photos and events survive with it.
+    await asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [p.req, JSON.stringify([
+      { id: 's1', title: 'الأساسات (معدّل)', amount: 110000 },
+      { id: 's3', title: 'التشطيب', amount: 80000 },
+    ])]);
+    const s = (await db.query(
+      'SELECT title, amount, status FROM plan_stages WHERE plan_id=$1 AND stage_key=$2',
+      [p.req, 's1'])).rows[0];
+    assert.equal(s.title, 'الأساسات (معدّل)');
+    assert.equal(Number(s.amount), 110000);
+    assert.equal(s.status, 'inProgress', 'the redraft must not reset progress');
+    assert.ok(await one(
+      'SELECT count(*)::int AS v FROM plan_stage_events WHERE stage_id=$1', [p.stages[0].id]) >= 1);
+  });
+
+  test('redrafting clears the contractor’s acceptance', async () => {
+    // A schedule they agreed to is not the schedule any more.
+    await db.query('UPDATE project_plans SET accepted_by_contractor_at = now() WHERE request_id=$1',
+                   [p.req]);
+    await asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [p.req, JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 100000 }])]);
+    assert.equal(await one(
+      'SELECT accepted_by_contractor_at AS v FROM project_plans WHERE request_id=$1', [p.req]), null);
+  });
+
+  test('two milestones cannot share a key', async () => {
+    // Stage ids were derived from list position once: "deleting a middle
+    // milestone and adding one produced two stages sharing an id, and every
+    // lookup by id then found the wrong one".
+    await assert.rejects(() => db.query(
+      `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount)
+       VALUES ($1, 9, 's1', 'مكرر', 1)`, [p.req]), (e) => e.code === '23505');
+  });
+});
+
+describe('the totals and the finish line are derived', () => {
+  let p;
+  before(async () => { p = await plan(4); });
+
+  test('the plan totals itself', async () => {
+    const row = (await db.query(
+      'SELECT total_amount, paid_amount FROM project_plans WHERE request_id=$1', [p.req])).rows[0];
+    assert.equal(Number(row.total_amount), 300000);
+    assert.equal(Number(row.paid_amount), 0);
+  });
+
+  test('paying a milestone moves the paid total', async () => {
+    await moveAs(p.co, p.stages[0].id, 'inProgress');
+    await moveAs(p.co, p.stages[0].id, 'submitted');
+    await moveAs(p.cu, p.stages[0].id, 'approved');
+    await moveAs(p.cu, p.stages[0].id, 'paid');
+    assert.equal(Number(await one(
+      'SELECT paid_amount AS v FROM project_plans WHERE request_id=$1', [p.req])), 100000);
+    assert.equal(await one(
+      'SELECT completed_at AS v FROM project_plans WHERE request_id=$1', [p.req]), null);
+  });
+
+  test('paid can never exceed the total', async () => {
+    await assert.rejects(() => db.query(
+      'UPDATE project_plans SET paid_amount = 999999 WHERE request_id=$1', [p.req]),
+      (e) => e.code === '23514');
+  });
+
+  test('the last milestone finishes the project, the hire and the job record', async () => {
+    for (const s of p.stages.slice(1)) {
+      await moveAs(p.co, s.id, 'inProgress');
+      await moveAs(p.co, s.id, 'submitted');
+      await moveAs(p.cu, s.id, 'approved');
+      await moveAs(p.cu, s.id, 'paid');
+    }
+    assert.ok(await one('SELECT completed_at AS v FROM project_plans WHERE request_id=$1', [p.req]));
+    assert.equal(await one('SELECT status AS v FROM requests WHERE id=$1', [p.req]), 'completed');
+    assert.ok(await one('SELECT completed_at AS v FROM engagements WHERE id=$1', [p.eng]));
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM contractor_jobs_done WHERE engagement_id=$1', [p.eng]), 1);
+  });
+});
+
+describe('the plan document is fully covered', () => {
+  const PLAN_LANDS = {
+    contractorPhone:     ['project_plans', 'contractor_id'],
+    stages:              ['plan_stages', 'stage_key'],
+    acceptedByContractor:['project_plans', 'accepted_by_contractor_at'],
+    acceptedAt:          ['project_plans', 'accepted_by_contractor_at'],
+    createdAt:           ['project_plans', 'created_at'],
+    updatedAt:           ['project_plans', 'updated_at'],
+  };
+  const PLAN_DROPPED = {
+    contractorName:   'a snapshot of accounts.name — JOIN',
+    ratedByCustomer:  'derived: a review exists with this engagement and this rater',
+    ratedByContractor:'derived: the same, from the other side',
+    jobRecorded:      'derived: a contractor_jobs_done row names this engagement',
+  };
+  const STAGE = { id: 'stage_key', title: 'title', amount: 'amount', status: 'status',
+                  updatedAt: 'updated_at', note: 'note', dueAt: 'due_at', photos: null };
+
+  test('every plan field lands or is dropped with a reason', () => {
+    const dart = read('mobile-app/lib/data/models/project_plan_model.dart');
+    const blocks = [...dart.matchAll(/Map<String, dynamic> toJson\(\) => <String, dynamic>\{([\s\S]*?)\n      \};/g)];
+    const planBlock = blocks.find((b) => b[1].includes('contractorPhone'));
+    assert.ok(planBlock, 'ProjectPlan.toJson not found');
+    const fields = [...new Set([...planBlock[1].matchAll(/'(\w+)':/g)].map((m) => m[1]))];
+    const unaccounted = fields.filter((f) => !(f in PLAN_LANDS) && !(f in PLAN_DROPPED));
+    assert.deepEqual(unaccounted, []);
+    for (const [f, [t, c]] of Object.entries(PLAN_LANDS)) assert.ok(has(t, c), `${f} -> ${t}.${c}`);
+  });
+
+  test('every stage key has a column', () => {
+    const ts = read('webapp/src/lib/models/projectPlan.ts');
+    const block = /export interface ProjectStage \{([\s\S]*?)\n\}/.exec(ts);
+    const keys = [...block[1].matchAll(/^\s{2}(\w+)\s*[?:]/gm)].map((m) => m[1]);
+    for (const k of keys) {
+      assert.ok(k in STAGE, `ProjectStage.${k} is not in the ledger`);
+      if (STAGE[k]) assert.ok(has('plan_stages', STAGE[k]), `${k} -> plan_stages.${STAGE[k]}`);
+    }
+    assert.ok(has('plan_stage_photos', 'url'), 'photos -> plan_stage_photos');
+    assert.deepEqual(keys.sort(), Object.keys(STAGE).sort());
+  });
+
+  test('the caps are the ones the callables enforce', () => {
+    assert.match(read('mobile-app/lib/data/models/project_plan_model.dart'),
+      /static const int maxNoteLength = 280/);
+    assert.match(read('functions/index.js'), /incoming\.length > 30/);
+    assert.match(read('functions/index.js'), /\.slice\(0, 6\)/);
+    const sql = read('packages/db/migrations/0060_plans.sql');
+    assert.match(sql, /length\(note\) <= 280/);
+    assert.match(sql, /ordinal BETWEEN 1 AND 30/);
+    assert.match(sql, /ordinal BETWEEN 1 AND 6/);
+  });
+});
