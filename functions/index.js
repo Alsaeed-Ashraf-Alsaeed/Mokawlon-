@@ -444,7 +444,7 @@ function normalizePhone(raw) {
   const digits = raw.replace(/\D/g, '');
   if (digits.length < 8 || digits.length > 15) return null;
   // A Saudi number must be 966 5XXXXXXXX. The generic length check let
-  // 9663802027466 through to the gateway, which refused to route it with a
+  // 9663000000000 through to the gateway, which refused to route it with a
   // bare 401 "Request Failed" — a paid round-trip to learn what this line
   // knows for free. Other dial codes pass untouched: their numbering plans
   // are not ours to encode.
@@ -1116,7 +1116,7 @@ exports.verifyOtp = onRequest(
     // a rule. It also cannot leak the way a token stored in `users/{phone}`
     // would: that document is `allow read: if true`.
     // The uid is the phone in the exact shape the app keys documents by, which
-    // is `+` followed by digits — `users/+966555876185`, never `966555876185`.
+    // is `+` followed by digits — `users/+966500000185`, never `966500000185`.
     // `normalizePhone` strips the `+` so that one number cannot open two OTP
     // records, but a uid that disagrees with the document key by a single
     // character would make `request.auth.uid == phone` false for *every* user

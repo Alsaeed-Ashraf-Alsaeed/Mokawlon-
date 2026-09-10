@@ -866,7 +866,7 @@ await dB.collection('users').doc(userModel.phone)
         .set(userModel.toJson(), SetOptions(merge: true));
 ```
 
-* Path: `users/{phone}` where `{phone}` is `+<digits>`, e.g. `users/+966555876185`.
+* Path: `users/{phone}` where `{phone}` is `+<digits>`, e.g. `users/+966500000185`.
 * **Merging**, deliberately: a non-merging `set` would erase the server-owned
   fields (`verificationStatus`, reputation aggregates, frozen legacy arrays).
 
@@ -1022,7 +1022,7 @@ the load balancer decodes as a throw → `'network'`.
 **Request**
 
 ```json
-{"phone": "+966555876185"}
+{"phone": "+966500000185"}
 ```
 
 `phone` is sent in whatever shape the client holds (with `+`); the server
@@ -1083,7 +1083,7 @@ constant for nothing at all (the OTP page shows no expiry countdown).
 **Request**
 
 ```json
-{"phone": "+966555876185", "code": "123456"}
+{"phone": "+966500000185", "code": "123456"}
 ```
 
 `code` must be a string; it is `.trim()`ed server-side.
@@ -1197,11 +1197,11 @@ Worked examples with `SA` / `+966` / `dialDigits = '966'`:
 
 | typed | result |
 | --- | --- |
-| `555876185` | `+966555876185` |
-| `0555876185` | `+966555876185` |
-| `00555876185` | `+966555876185` |
-| `966555876185` | `+966555876185` |
-| `+966555876185` | `+966555876185` |
+| `555876185` | `+966500000185` |
+| `0555876185` | `+966500000185` |
+| `00555876185` | `+966500000185` |
+| `966500000185` | `+966500000185` |
+| `+966500000185` | `+966500000185` |
 | `966555` (only 3 left after stripping) | `+966966555` — the dial-code strip is skipped because `6 < 3 + 6` |
 
 Server-side, `normalizePhone` (`index.js:103-108`) then reduces this to bare
@@ -1724,7 +1724,7 @@ immediately after signing in.
     (comment, `auth_cubit.dart:251-253`).
 
 21. **Server-side normalisation collapses shapes.** `+966 555 876 185`,
-    `966555876185` and `00966555876185` all normalise to the same
+    `966500000185` and `00966500000185` all normalise to the same
     `otp_requests` doc id — but only the last two also normalise identically on
     the *client*, because `composePhone` prepends the selected dial code. A user
     on the wrong country selection can therefore request a code for a number

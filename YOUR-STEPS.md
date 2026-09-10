@@ -73,25 +73,40 @@ export refuses to read the collections holding secrets, `out/` is
 gitignored deny-by-default, and `SECURITY.md` has the rule that would have
 prevented it. None of that touches the blob.
 
-### A separate, older thing you may want to look at
+### A separate, older thing — now fixed, with one question left
 
-Independent of the above, and predating this migration: **six phone numbers in
-the repository's own test fixtures belong to real accounts.** Two are plainly
-yours — the support number in the site footer and support pages since January
-2024, and one in moderator tooling across 48 files. The other four were added
-over the past fortnight as example numbers, and one of them sits in
-`functions/index.js` and three `webapp/spec/*.md` files as *the* canonical
-example.
+Independent of the above and predating this migration, the repository's own
+test fixtures used real customers' phone numbers. Seven were found by asking
+whether each number appears in the production export — membership, not shape,
+because a fixture written from a real number looks real by being real.
 
-Nobody here can tell whether that one is a test account of yours or a
-stranger's number picked as an example. Matching it against the export only
-proves somebody holds it. It is the same kind of judgment as the decision
-above, it changes nothing about the history question, and it is worth two
-minutes of your eye because you are the only person who knows.
+All seven are now invented numbers, including three that took some care:
 
-Two fixtures that were definitely a customer's have already been changed to
-invented numbers: one in `webapp/src/lib/__tests__/askedService.test.ts` and
-one in `rules-tests/reviews.test.js`.
+- one was a live URL in four audit scripts, so it now points at the business's
+  own contractor page rather than a customer's;
+- one, `9663802027466`, is a real Italian subscriber's number with `966`
+  prefixed instead of `39` — the exact mangling the comment beside it
+  documents — and is now an invented equivalent that fails the same way;
+- one was the canonical example in nine files including `functions/index.js`
+  and three `webapp/spec/*.md`.
+
+The activity footprint is worth seeing, because it answers what "is this a
+test account" actually means. Two of the seven look like this:
+
+    the canonical example      users only — no device, no notification, nothing created
+    the audit-script target    users, one registered device, two notifications
+
+The first is an account made once and never used. The second has a handset.
+Neither created anything.
+
+**What is left for you:** two numbers remain in the repository and both are
+almost certainly yours — a support number in the site footer and support pages
+since January 2024, and one in moderator tooling across 55 files. One of them
+has 38 properties, 21 sponsored adverts and 8 verification requests in
+production, which is the footprint of the business account. **If they are
+yours, say so once and I will write it into `SECURITY.md`**, so the next
+person running this query does not have to ask again. If either is not yours,
+it should be changed like the other seven.
 
 ## 2 · Rotate the Firebase service-account key
 

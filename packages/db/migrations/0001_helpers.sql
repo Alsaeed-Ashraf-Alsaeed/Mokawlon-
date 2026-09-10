@@ -101,7 +101,7 @@ $$ SELECT translate(t, U&'\0660\0661\0662\0663\0664\0665\0666\0667\0668\0669'
 -- ---------------------------------------------------------------------------
 -- `norm_phone` is `normalizePhone` (`functions/index.js`) plus the `+` its one
 -- caller prepends. Returning the composed form is what makes it the key shape:
--- a document id is `users/+966555876185`, and `verifyOtp` mints its uid as
+-- a document id is `users/+966500000185`, and `verifyOtp` mints its uid as
 -- `` `+${phone}` `` for exactly that reason. NULL means "not a number we accept".
 --
 -- Three faithful behaviours that look like bugs and are not:
@@ -117,7 +117,7 @@ $$ SELECT translate(t, U&'\0660\0661\0662\0663\0664\0665\0666\0667\0668\0669'
 --      does. Callers hand it text the client already ran through
 --      `toLatinDigits`; apply `ar_digits` yourself if yours might not have.
 --   3. A `966…` number that is not `9665` + eight digits is rejected outright.
---      The generic length check once let `9663802027466` through to the
+--      The generic length check once let `9663000000000` through to the
 --      WhatsApp gateway, which refused it with a bare 401 — a paid round trip
 --      to learn what this line knows for free.
 

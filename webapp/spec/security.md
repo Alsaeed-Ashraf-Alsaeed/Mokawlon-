@@ -134,7 +134,7 @@ the write from landing, so this is a client-side obligation, not a rule.
    (`otp-idempotency.test.js:104-111`).
 4. **The uid is minted as `` `+${phone}` `` (`functions/index.js:484`)** —
    `+` then digits, byte-identical to the Firestore document key
-   (`users/+966555876185`, never `966555876185`). A one-character disagreement
+   (`users/+966500000185`, never `966500000185`). A one-character disagreement
    would deny every write for every user once `.next` lands
    (`functions/index.js:478-483`).
 5. `createCustomToken(uid, {phone: uid})` (`functions/index.js:488`). Mint

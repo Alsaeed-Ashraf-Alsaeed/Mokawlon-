@@ -5,7 +5,7 @@ const enc = encodeURIComponent;
 const PAGES = [
   ["m-home", "/"],
   ["m-contractors", "/contractors"],
-  ["m-profile", `/contractor/${enc("+966556549215")}`],
+  ["m-profile", `/contractor/${enc("+966559020008")}`],
   ["m-marketplace", "/marketplace"],
   ["m-cost", "/cost-estimator"],
   ["m-ideas", "/ideas"],

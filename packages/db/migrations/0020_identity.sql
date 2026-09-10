@@ -75,7 +75,7 @@ CREATE TABLE accounts (
   -- by OTP, never a foreign key, and absent from every JWT.
   --
   -- Nullable, which looks wrong until you ask what the ETL does with a document
-  -- id `norm_phone` refuses — and it refuses real ones: `9663802027466` (the
+  -- id `norm_phone` refuses — and it refuses real ones: `9663000000000` (the
   -- number 0001's own comment says reached the WhatsApp gateway), a Riyadh
   -- landline `96612345678`, and anything typed in Arabic-Indic digits, since
   -- `norm_phone` strips them rather than folding them. `NOT NULL` there means
@@ -89,7 +89,7 @@ CREATE TABLE accounts (
   -- is recoverable, and a missing row is not.
   phone               text UNIQUE CHECK (phone IS NULL OR phone ~ '^\+[0-9]{6,15}$'),
   -- [doc] The document id verbatim, whatever shape it was in. UNIQUE, so two
-  -- ids that normalise to the same number — `+966555876185` and `966555876185`
+  -- ids that normalise to the same number — `+966500000185` and `966500000185`
   -- are two documents — both load, and the collision is a row to look at rather
   -- than a unique violation the loader might read as "already done".
   legacy_phone        text UNIQUE CHECK (legacy_phone IS NULL OR length(legacy_phone) <= 40),

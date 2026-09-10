@@ -66,7 +66,7 @@ const PAGES = [
   ["landing-small", `/contractors/${enc("جازان")}/${enc("كهربائي")}`],
   ["trades", "/trades"],
   ["trade", `/trades/${enc("مبلط")}`],
-  ["profile", `/contractor/${enc("+966556549215")}`],
+  ["profile", `/contractor/${enc("+966559020008")}`],
   ["marketplace", "/marketplace"],
   ["marketplace-city", `/marketplace?city=${enc("الرياض")}`],
   ["requests", "/requests"],
@@ -130,7 +130,7 @@ for (const [profile, opts] of [["desktop", DESKTOP], ["mobile", MOBILE]]) {
 
   // Profile: sections, share, chat redirect.
   p = await newPage(ctx, "flow-profile");
-  await p.goto(`${BASE}/contractor/${enc("+966556549215")}`, { waitUntil: "networkidle" });
+  await p.goto(`${BASE}/contractor/${enc("+966559020008")}`, { waitUntil: "networkidle" });
   for (const sec of ["التقييم", "أعمال منجزة", "التقييمات"]) {
     if (!(await p.locator(`text=${sec}`).first().isVisible().catch(() => false))) note("flow-profile", `section missing: ${sec}`);
   }

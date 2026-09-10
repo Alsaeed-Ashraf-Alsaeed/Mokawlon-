@@ -32,7 +32,7 @@ write. This is the source for the Next.js app's TypeScript type layer.
 | Firestore database location | `nam5` (US multi-region), addressed by Eventarc as `us-central1` | `functions/index.js:518-529` |
 | Node runtime | 22 | `functions/package.json` |
 | Moderator phones | `+966559020008`, `+966539783865` | `MODERATOR_PHONES` `index.js:99`; `Moderators.phones` `lib/data.dart:530-534`; `isModerator()` `firestore.rules.next:129-132` |
-| Firebase Auth uid | **is the phone number, `+` followed by digits** (`+966555876185`) | `verifyOtp`, `index.js:484` |
+| Firebase Auth uid | **is the phone number, `+` followed by digits** (`+966500000185`) | `verifyOtp`, `index.js:484` |
 
 ---
 
@@ -95,7 +95,7 @@ Everything in §2 follows from these, and the web app must preserve both:
    `https://us-central1-mokawlon-2c4da.cloudfunctions.net/requestOtp`, header
    `Content-Type: application/json`, 30 s timeout (`otp_api.dart:55-63`).
 2. **Branch — method.** `req.method !== 'POST'` → `405 {success:false, error:'method_not_allowed'}` (`index.js:340`).
-3. **Branch — phone shape.** `normalizePhone` strips every non-digit; result must be 8–15 digits, else `400 {success:false, error:'invalid_phone'}` (`index.js:129-134, 317-320`). **The `+` is stripped**, so the OTP document is keyed `966555876185`, not `+966555876185`.
+3. **Branch — phone shape.** `normalizePhone` strips every non-digit; result must be 8–15 digits, else `400 {success:false, error:'invalid_phone'}` (`index.js:129-134, 317-320`). **The `+` is stripped**, so the OTP document is keyed `966500000185`, not `+966500000185`.
 4. Reads `otp_requests/{digits}` once.
 5. **Branch — resend cooldown.** `prev.lastSentAt` exists and `now - lastSentAt < 60000` → `429 {success:false, error:'cooldown', retryAfterSeconds:<ceil((60000-elapsed)/1000)>}` (`index.js:355-358`).
 6. **Branch — per-phone daily cap.** `prev.dayStamp === todayUTC` and `prev.sendsToday >= 10` → `429 {success:false, error:'daily_limit'}` (`index.js:360-363`). `dayStamp()` is `new Date().toISOString().slice(0,10)` — a **UTC** day, so the counter rolls over at 03:00 Riyadh time (`index.js:147-149`).

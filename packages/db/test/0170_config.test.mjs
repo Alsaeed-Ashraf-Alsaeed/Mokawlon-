@@ -291,8 +291,8 @@ describe('the ETL keeps its own books', () => {
     const run = await one(`SELECT id AS v FROM migration_runs WHERE collection='users' LIMIT 1`);
     await db.query(
       `INSERT INTO migration_quarantine (run_id, collection, source_path, reason, source_json)
-       VALUES ($1,'users','users/9663802027466','phone_invalid',$2)`,
-      [run, JSON.stringify({ phone: '9663802027466', name: 'اختبار' })]);
+       VALUES ($1,'users','users/9663000000000','phone_invalid',$2)`,
+      [run, JSON.stringify({ phone: '9663000000000', name: 'اختبار' })]);
     // Selected by the path it was inserted with, not `LIMIT 1`. The first
     // version read whichever row came back first, which is the row it inserted
     // only while the table is empty — and the table stops being empty the
@@ -301,9 +301,9 @@ describe('the ETL keeps its own books', () => {
     // `phone_duplicate` row from a real load.
     const row = (await db.query(
       `SELECT reason, source_json FROM migration_quarantine
-        WHERE source_path = 'users/9663802027466'`)).rows[0];
+        WHERE source_path = 'users/9663000000000'`)).rows[0];
     assert.equal(row.reason, 'phone_invalid');
-    assert.equal(row.source_json.phone, '9663802027466');
+    assert.equal(row.source_json.phone, '9663000000000');
   });
 
   test('and a reason is a code, not a sentence', async () => {

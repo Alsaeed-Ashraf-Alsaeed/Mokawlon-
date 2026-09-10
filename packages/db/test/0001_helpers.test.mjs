@@ -184,10 +184,10 @@ describe('ar_digits — toLatinDigits, same file', () => {
 // ---------------------------------------------------------------------------
 
 const PHONES = [
-  '+966555876185', '966555876185', '0555876185', '555876185', '55 58 76 185',
-  '+966 55 587 6185', '00966555876185', '٠٥٥٥٨٧٦١٨٥',        // Arabic-Indic
-  '9663802027466',                                             // the 401 from the gateway
-  '966123456789', '96655587618', '9665558761850',              // wrong Saudi shapes
+  '+966500000185', '966500000185', '0555876185', '555876185', '55 58 76 185',
+  '+966 55 587 6185', '00966500000185', '٠٥٥٥٨٧٦١٨٥',        // Arabic-Indic
+  '9663000000000',                                             // the 401 from the gateway
+  '966123456789', '96655587618', '9665000001850',              // wrong Saudi shapes
   '+393802027466', '00393802027466', '393802027466',           // the owner's Italian number
   '1234567', '1234567890123456', '', '   ', 'abc', '+', '0', null,
 ];
@@ -206,15 +206,15 @@ describe('norm_phone — functions/index.js normalizePhone, plus the + its calle
     // Inventing this conversion would merge two accounts Firebase keeps apart.
     assert.equal(await one('SELECT norm_phone($1) AS v', ['0555876185']), '+0555876185');
     assert.notEqual(await one('SELECT norm_phone($1) AS v', ['0555876185']),
-                    await one('SELECT norm_phone($1) AS v', ['+966555876185']));
+                    await one('SELECT norm_phone($1) AS v', ['+966500000185']));
   });
 
   test('rejects a 966 number that is not 9665 plus eight digits', async () => {
-    assert.equal(await one('SELECT norm_phone($1) AS v', ['9663802027466']), null);
+    assert.equal(await one('SELECT norm_phone($1) AS v', ['9663000000000']), null);
   });
 
   test('returns the key shape documented at the uid site: + then digits', async () => {
-    assert.equal(await one('SELECT norm_phone($1) AS v', ['+966 555 876 185']), '+966555876185');
+    assert.equal(await one('SELECT norm_phone($1) AS v', ['+966 500 000 185']), '+966500000185');
   });
 });
 

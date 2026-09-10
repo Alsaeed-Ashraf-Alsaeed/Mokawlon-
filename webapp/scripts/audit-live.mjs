@@ -23,7 +23,7 @@ const PAGES = [
   ["city-trade", `/contractors/${enc("الرياض")}/${enc("كهربائي")}`],
   ["trades", "/trades"],
   ["trade-electrician", `/trades/${enc("كهربائي")}`],
-  ["contractor-profile", `/contractor/${enc("+966556549215")}`],
+  ["contractor-profile", `/contractor/${enc("+966559020008")}`],
   ["marketplace", "/marketplace"],
   ["ideas", "/ideas"],
   ["cost-estimator", "/cost-estimator"],

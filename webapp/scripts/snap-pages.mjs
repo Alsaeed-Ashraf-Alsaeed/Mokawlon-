@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 const BASE = "https://mokawlon.vercel.app";
 const b = await chromium.launch();
 const shots = [
-  ["profile", `/contractor/${encodeURIComponent("+966556549215")}`, 900],
+  ["profile", `/contractor/${encodeURIComponent("+966559020008")}`, 900],
   ["contractors-filter", "/contractors", 900],
   ["contractors-filtered", "/contractors?city=" + encodeURIComponent("الرياض"), 900],
 ];
