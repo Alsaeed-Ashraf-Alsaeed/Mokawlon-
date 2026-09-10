@@ -1,0 +1,562 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0110_verification.sql`.
+//
+// The badge is the one field in this database that customers act on, so the
+// tests are mostly about who cannot write it. The rest are the two defects the
+// Cloud Functions had to be rewritten to fix — a trigger that fired on its own
+// mirror write, and a moderator's name left on a decision they never took —
+// asked here as questions about the schema rather than about a handler.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+const DART = 'mobile-app/lib/data/models/verification.dart';
+const FUNCS = 'functions/index.js';
+const SQL = 'packages/db/migrations/0110_verification.sql';
+
+let db, cols;
+before(async () => {
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  await db.connect();
+  await db.query('TRUNCATE accounts CASCADE');
+  const { rows } = await db.query(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'`);
+  cols = rows.reduce((m, r) => m.set(r.table_name,
+    (m.get(r.table_name) ?? new Set()).add(r.column_name)), new Map());
+});
+after(() => db?.end());
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+const has = (t, c) => cols.get(t)?.has(c) ?? false;
+
+let seq = 0;
+const contractor = async () => (await db.query(
+  `INSERT INTO accounts (phone, name) VALUES ($1,'مؤسسة البناء الحديث') RETURNING id`,
+  [`+9665610${String(++seq).padStart(4, '0')}`])).rows[0].id;
+
+/** A submission as the form writes one: the seven fields the create rule pins. */
+async function submit(over = {}) {
+  const id = over.account_id ?? await contractor();
+  const base = { account_id: id, contractor_name: 'مؤسسة البناء الحديث',
+                 document: 'commercialRegistration', document_number: '1010101010', ...over };
+  const withDoc = base.document_ordinal !== null;
+  delete base.document_ordinal;
+  await db.query('BEGIN');
+  try {
+    if (withDoc) {
+      await db.query(
+        `INSERT INTO verification_documents (account_id, ordinal, object_path)
+         VALUES ($1, 1, $2)`, [id, `verification/${id}/cr.jpg`]);
+      base.document_ordinal = 1;
+    }
+    const k = Object.keys(base);
+    await db.query(
+      `INSERT INTO verification_requests (${k.join(',')}) VALUES (${k.map((_, i) => `$${i + 1}`)})`,
+      Object.values(base));
+    await db.query('COMMIT');
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+  return id;
+}
+async function elevate() {
+  const mod = await contractor();
+  await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+  const session = (await db.query(
+    `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+     VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day')
+     RETURNING id`, [mod])).rows[0].id;
+  await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+                  VALUES ($1,$2, now() + interval '1 hour')`, [mod, session]);
+  return mod;
+}
+const badge = (id) => one(
+  `SELECT verification_status::text AS v FROM accounts WHERE id=$1`, [id]);
+const state = async (id) => (await db.query(
+  `SELECT status::text, note, decided_by, decided_at, submissions, last_scan_at,
+          registry_outcome::text, number_well_formed, document_digits
+     FROM verification_requests WHERE account_id=$1`, [id])).rows[0];
+
+// ---------------------------------------------------------------------------
+
+describe('VerificationRules is one function now, not three copies', () => {
+  test('the numbers are the ones the Dart names', () => {
+    const dart = read(DART);
+    const cr = Number(/crLength = (\d+)/.exec(dart)[1]);
+    const lo = Number(/minFreelanceLength = (\d+)/.exec(dart)[1]);
+    const hi = Number(/maxFreelanceLength = (\d+)/.exec(dart)[1]);
+    assert.deepEqual([cr, lo, hi], [10, 6, 20]);
+    const sql = read(SQL);
+    assert.match(sql, new RegExp(`length\\(verification_digits\\(raw\\)\\) <> ${cr}`));
+    assert.match(sql, new RegExp(`NOT BETWEEN ${lo} AND ${hi}`));
+  });
+
+  test('and so are the Arabic sentences the contractor is shown', () => {
+    // Ported verbatim: a contractor rejected by the schema must read the same
+    // words as one rejected by the client, or the two look like two products.
+    const dart = read(DART);
+    for (const m of ["'أدخل رقم الوثيقة'", "'رقم الوثيقة غير صحيح'"]) {
+      assert.ok(dart.includes(m), `${m} is not in the Dart any more`);
+      assert.ok(read(SQL).includes(m.slice(1, -1)), `${m} is not in the SQL`);
+    }
+    assert.match(dart, /رقم السجل التجاري يتكون من \$crLength أرقام/);
+    assert.ok(read(SQL).includes('رقم السجل التجاري يتكون من 10 أرقام'));
+  });
+
+  test('a pasted number with spaces and dashes is a number', async () => {
+    assert.equal(await one("SELECT verification_digits('10-1010 1010') AS v"), '1010101010');
+    // "rejecting that would be pedantry, not validation"
+    assert.equal(await one(
+      "SELECT verification_number_ok('commercialRegistration','10-1010 1010') AS v"), true);
+  });
+
+  test('and so is one typed on an Arabic keyboard', async () => {
+    assert.equal(await one("SELECT verification_digits('١٠١٠١٠١٠١٠') AS v"), '1010101010');
+  });
+
+  test('nine digits is not a commercial registration', async () => {
+    assert.equal(await one(
+      "SELECT verification_number_ok('commercialRegistration','101010101') AS v"), false);
+    assert.equal(await one(
+      "SELECT verification_number_ok('freelanceCertificate','101010101') AS v"), true);
+  });
+
+  test('an empty number says so before it says anything else', async () => {
+    assert.equal(await one(
+      "SELECT verification_number_problem('commercialRegistration','---') AS v"),
+      'أدخل رقم الوثيقة');
+  });
+});
+
+describe('a client may only ever ask', () => {
+  test('the model says why', () => {
+    assert.match(read(DART), /every field a client can write is a field a client can/);
+  });
+
+  test('a submission is born pending, whatever it claims', async () => {
+    for (const over of [{ status: 'verified' }, { note: 'موثق' }, { last_scan_at: new Date() }]) {
+      await assert.rejects(() => submit(over), (e) => e.code === '23514',
+        `insert accepted ${Object.keys(over)[0]}`);
+    }
+    const id = await submit();
+    const r = await state(id);
+    assert.equal(r.status, 'pending');
+    assert.equal(r.note, 'تم استلام طلبك وهو قيد المراجعة');
+    assert.equal(await badge(id), 'pending');
+  });
+
+  test('and the badge is not a column the application role can write', async () => {
+    for (const col of ['verification_status', 'verified_at', 'verification_note']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_app','accounts',$1,'UPDATE') AS v`, [col]),
+        false, `accounts.${col} is writable by the app role`);
+    }
+    for (const col of ['status', 'note', 'decided_by', 'decided_at', 'registry_outcome',
+                       'registry_name', 'last_scan_at', 'submissions']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_app','verification_requests',$1,'UPDATE') AS v`,
+        [col]), false, `verification_requests.${col} is writable by the app role`);
+    }
+  });
+
+  test('but the submission itself stays the contractor’s own words', async () => {
+    for (const col of ['contractor_name', 'document', 'document_number',
+                       'document_ordinal', 'submitted_at']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_app','verification_requests',$1,'UPDATE') AS v`,
+        [col]), true, `${col} is not writable by the app role`);
+    }
+  });
+
+  test('a malformed number is refused for free, and says which way', async () => {
+    const id = await submit({ document_number: '123' });
+    const r = await state(id);
+    assert.equal(r.status, 'rejected');
+    assert.equal(r.note, 'رقم السجل التجاري يتكون من 10 أرقام');
+    assert.equal(r.number_well_formed, false);
+    assert.equal(await badge(id), 'rejected');
+    // And it is never worth paying to corroborate one.
+    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
+  });
+});
+
+describe('the trigger does not fire on its own mirror write', () => {
+  test('the function it replaces produced 167 notifications from one submission', () => {
+    assert.match(read(FUNCS), /produced 167 notifications/);
+  });
+
+  test('a mirror write is not a resubmission', async () => {
+    const id = await submit();
+    await db.query(`SELECT verification_record_registry($1,'nameMismatch','مؤسسة البناء الحديث ذ.م.م')`,
+                   [id]);
+    const r = await state(id);
+    assert.equal(r.submissions, 1, 'the mirror write counted as a submission');
+    assert.equal(r.registry_outcome, 'nameMismatch');
+    assert.equal(r.status, 'pending', 'a name mismatch escalates rather than refusing');
+  });
+
+  test('a new submitted_at is, and it resets every mirror', async () => {
+    const id = await submit();
+    await db.query(`SELECT verification_record_registry($1,'nameMismatch','X')`, [id]);
+    await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
+    const r = await state(id);
+    assert.equal(r.submissions, 2);
+    assert.equal(r.registry_outcome, null);
+    assert.equal(r.status, 'pending');
+    assert.equal(r.note, 'تم استلام طلبك وهو قيد المراجعة');
+  });
+
+  test('and it clears the moderator who decided the LAST one', async () => {
+    // "a second badge write, a second inbox row, and an audit trail naming a
+    // person who never looked at it."
+    const id = await submit();
+    const mod = await elevate();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
+                   [mod]);
+    await db.query(`SELECT verification_decide($1,'rejected','الصورة غير واضحة')`, [id]);
+    await db.query('COMMIT');
+    assert.equal((await state(id)).decided_by, mod);
+    await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
+    const r = await state(id);
+    assert.equal(r.decided_by, null, 'the previous verdict still names a moderator');
+    assert.equal(r.decided_at, null);
+  });
+});
+
+describe('the paid work has a ceiling', () => {
+  test('ten minutes, the number the function names', async () => {
+    const [, a, b] = /SCAN_COOLDOWN_MS = (\d+) \* (\d+) \* 1000;/.exec(read(FUNCS));
+    const minutes = (Number(a) * Number(b)) / 60;
+    assert.equal(minutes, 10);
+    assert.equal(await one('SELECT verification_scan_cooldown()::text AS v'), '00:10:00');
+  });
+
+  test('a fresh submission may pay', async () => {
+    assert.equal(await one('SELECT verification_may_scan($1) AS v', [await submit()]), true);
+  });
+
+  test('a resubmission inside the window may not — the cooldown survives it', async () => {
+    // "otherwise a caller could keep the window open forever by resubmitting
+    // into it."
+    const id = await submit();
+    await db.query(`SELECT verification_record_scan($1, true, true, 'match')`, [id]);
+    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
+    await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
+    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
+    assert.ok((await state(id)).last_scan_at, 'the cooldown was reset by a resubmission');
+  });
+
+  test('and once the window passes, it may pay again', async () => {
+    const id = await submit();
+    await db.query(`UPDATE verification_requests
+                      SET last_scan_at = now() - verification_scan_cooldown() - interval '1 second'
+                    WHERE account_id=$1`, [id]);
+    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), true);
+  });
+
+  test('a scan that does not find the number rejects; one that does, does not', async () => {
+    const mismatch = await submit();
+    await db.query(`SELECT verification_record_scan($1, true, false, 'number not found')`, [mismatch]);
+    assert.equal((await state(mismatch)).status, 'rejected');
+    assert.equal(await badge(mismatch), 'rejected');
+
+    const match = await submit();
+    await db.query(`SELECT verification_record_scan($1, true, true, 'match')`, [match]);
+    // "A match is corroboration, never proof." It stays pending, and a human decides.
+    assert.equal((await state(match)).status, 'pending');
+  });
+
+  test('a scan that failed is never held against the contractor', async () => {
+    const id = await submit();
+    await db.query(`SELECT verification_record_scan($1, false, false, 'no text found')`, [id]);
+    assert.equal((await state(id)).status, 'pending');
+    const d = (await db.query(
+      'SELECT scan_ok, scan_matched FROM verification_documents WHERE account_id=$1', [id])).rows[0];
+    assert.equal(d.scan_ok, false);
+    assert.equal(d.scan_matched, null, 'a failed scan reported a verdict');
+  });
+
+  test('and a submission with no document cannot be scanned at all', async () => {
+    const id = await submit({ document_ordinal: null });
+    await assert.rejects(() => db.query(
+      `SELECT verification_record_scan($1, true, true, 'match')`, [id]), (e) => e.code === '23514');
+  });
+});
+
+describe('what the registry says, and what it means, are two tables apart', () => {
+  test('every outcome wathq.js can answer has a row, and no others', async () => {
+    const js = [...read('functions/wathq.js')
+      .matchAll(/^\s{2}(?:CONFIRMED|NAME_MISMATCH|INACTIVE|NOT_FOUND|UNAVAILABLE|NOT_CONFIGURED): '(\w+)'/gm)]
+      .map((m) => m[1]);
+    assert.equal(js.length, 6);
+    const rows = (await db.query('SELECT outcome::text FROM registry_decisions ORDER BY 1')).rows
+      .map((r) => r.outcome);
+    assert.deepEqual(rows, [...js].sort());
+  });
+
+  test('only one of them approves, and it is the earned one', async () => {
+    const approving = (await db.query(
+      `SELECT outcome::text FROM registry_decisions WHERE decided = 'verified'`)).rows;
+    assert.deepEqual(approving.map((r) => r.outcome), ['confirmed']);
+    assert.match(read(FUNCS), /The only automatic approval/);
+    assert.match(read(FUNCS), /the only one that is actually earned/);
+  });
+
+  test('a confirmation verifies, and stamps the badge', async () => {
+    const id = await submit();
+    assert.equal(await one(
+      `SELECT verification_record_registry($1,'confirmed','مؤسسة البناء الحديث')::text AS v`, [id]),
+      'verified');
+    assert.equal(await badge(id), 'verified');
+    assert.ok(await one('SELECT verified_at AS v FROM accounts WHERE id=$1', [id]));
+    assert.equal(await one('SELECT verification_note AS v FROM accounts WHERE id=$1', [id]),
+                 'تم التحقق من السجل التجاري');
+  });
+
+  test('no such registration, or a cancelled one, refuses', async () => {
+    for (const [outcome, note] of [['notFound', 'لا يوجد سجل تجاري بهذا الرقم'],
+                                   ['inactive', 'السجل التجاري غير نشط']]) {
+      const id = await submit();
+      await db.query('SELECT verification_record_registry($1,$2)', [id, outcome]);
+      const r = await state(id);
+      assert.equal(r.status, 'rejected');
+      assert.equal(r.note, note);
+      assert.equal(await badge(id), 'rejected');
+    }
+  });
+
+  test('and a registry we could not reach decides nothing', async () => {
+    for (const outcome of ['unavailable', 'notConfigured']) {
+      const id = await submit();
+      await db.query('SELECT verification_record_registry($1,$2)', [id, outcome]);
+      const r = await state(id);
+      assert.equal(r.status, 'pending', `${outcome} decided something`);
+      assert.equal(r.note, 'تم استلام طلبك وهو قيد المراجعة');
+    }
+  });
+
+  test('an outcome the registry cannot return is not storable', async () => {
+    await assert.rejects(() => db.query(
+      "UPDATE verification_requests SET registry_outcome='notChecked'"), (e) => e.code === '22P02');
+    // "never scanned" is the absence of an answer, not one of them.
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM verification_requests WHERE registry_outcome IS NULL`) >= 1,
+      true);
+  });
+});
+
+describe('the human decision', () => {
+  test('a moderator decides, and signs it', async () => {
+    const id = await submit();
+    const mod = await elevate();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
+                   [mod]);
+    await db.query(`SELECT verification_decide($1,'verified')`, [id]);
+    await db.query('COMMIT');
+    const r = await state(id);
+    assert.equal(r.status, 'verified');
+    assert.equal(r.decided_by, mod);
+    assert.equal(r.note, 'تم توثيق حسابك بعد المراجعة');
+    assert.equal(await badge(id), 'verified');
+  });
+
+  test('and nobody else can, however the request is addressed', async () => {
+    const id = await submit();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                   [id]);
+    await assert.rejects(() => db.query(`SELECT verification_decide($1,'verified')`, [id]),
+      (e) => e.code === '42501');
+    await db.query('ROLLBACK');
+    assert.equal(await badge(id), 'pending');
+  });
+
+  test('a verdict is verified or rejected — never back to unverified', async () => {
+    const id = await submit();
+    const mod = await elevate();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
+                   [mod]);
+    await assert.rejects(() => db.query(`SELECT verification_decide($1,'unverified')`, [id]),
+      (e) => e.code === '23514');
+    await db.query('ROLLBACK');
+    // Nor is it a status a request can hold at all.
+    await assert.rejects(() => db.query(
+      "UPDATE verification_requests SET status='unverified' WHERE account_id=$1", [id]),
+      (e) => e.code === '23514');
+  });
+});
+
+describe('the papers stay papers', () => {
+  test('a download URL is not a storage path', async () => {
+    // "a Firebase download URL carries a token that grants access regardless of
+    // what storage.rules says, so persisting one would hand out exactly the
+    // access those rules deny."
+    const id = await contractor();
+    await assert.rejects(() => db.query(
+      `INSERT INTO verification_documents (account_id, ordinal, object_path)
+       VALUES ($1,1,'https://firebasestorage.googleapis.com/v0/b/x/o/verificationDocs%2Fa.jpg')`,
+      [id]), (e) => e.code === '23514');
+    await db.query(
+      `INSERT INTO verification_documents (account_id, ordinal, object_path)
+       VALUES ($1,1,'verification/abc/cr.jpg')`, [id]);
+  });
+
+  test('analytics keeps the funnel and none of the papers', async () => {
+    for (const col of ['document_number', 'document_digits', 'contractor_name',
+                       'registry_name', 'registry_detail', 'note']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_ro','verification_requests',$1,'SELECT') AS v`,
+        [col]), false, `analytics reads verification_requests.${col}`);
+    }
+    for (const col of ['status', 'submitted_at', 'decided_at', 'registry_outcome']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_ro','verification_requests',$1,'SELECT') AS v`,
+        [col]), true, `analytics cannot read verification_requests.${col}`);
+    }
+    assert.equal(await one(
+      "SELECT has_column_privilege('mokawlon_ro','verification_documents','object_path','SELECT') AS v"),
+      false);
+  });
+
+  test('every document ever attached is kept, not only the latest', async () => {
+    const id = await submit();
+    await db.query(
+      `INSERT INTO verification_documents (account_id, ordinal, object_path)
+       VALUES ($1, 2, $2)`, [id, `verification/${id}/cr-2.jpg`]);
+    await db.query(
+      'UPDATE verification_requests SET document_ordinal=2, submitted_at=now() WHERE account_id=$1',
+      [id]);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM verification_documents WHERE account_id=$1', [id]), 2);
+  });
+
+  test('and the same file cannot be filed twice', async () => {
+    const id = await submit();
+    await assert.rejects(() => db.query(
+      `INSERT INTO verification_documents (account_id, ordinal, object_path)
+       VALUES ($1, 2, $2)`, [id, `verification/${id}/cr.jpg`]), (e) => e.code === '23505');
+  });
+
+  test('a request cannot point at a document that is not there', async () => {
+    const id = await submit();
+    await assert.rejects(() => db.query(
+      'UPDATE verification_requests SET document_ordinal=9 WHERE account_id=$1', [id]),
+      (e) => e.code === '23503');
+  });
+
+  test('the papers go when the account goes', async () => {
+    const id = await submit();
+    await db.query('DELETE FROM accounts WHERE id=$1', [id]);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM verification_documents WHERE account_id=$1', [id]), 0);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM verification_requests WHERE account_id=$1', [id]), 0);
+  });
+});
+
+describe('the triage screen reads one row', () => {
+  test('the queue is oldest first, and the index says so', () => {
+    assert.match(read('webapp/src/lib/data/moderation.ts'),
+      /not the contractor who has been waiting\n\s*\/\/ a fortnight/);
+    assert.match(read(SQL),
+      /verification_queue_pending ON verification_requests \(submitted_at, account_id\)\s*\n\s*WHERE status = 'pending'/);
+  });
+
+  test('an unscanned request reads as the trigger reported one', async () => {
+    const id = await submit({ document_ordinal: null });
+    const row = (await db.query(
+      `SELECT document_scanned, document_matches, document_scan_note, document_path
+         FROM verification_queue WHERE account_id=$1`, [id])).rows[0];
+    assert.equal(row.document_scanned, false);
+    assert.equal(row.document_matches, null);
+    assert.equal(row.document_scan_note, 'not scanned');
+    assert.equal(row.document_path, null);
+  });
+
+  test('and a scanned one carries its evidence', async () => {
+    const id = await submit();
+    await db.query(`SELECT verification_record_scan($1, true, true, 'match')`, [id]);
+    const row = (await db.query(
+      `SELECT document_scanned, document_matches, document_scan_note, contractor_phone
+         FROM verification_queue WHERE account_id=$1`, [id])).rows[0];
+    assert.equal(row.document_scanned, true);
+    assert.equal(row.document_matches, true);
+    assert.equal(row.document_scan_note, 'match');
+    assert.match(row.contractor_phone, /^\+9665/);
+  });
+});
+
+describe('the verification document is fully covered', () => {
+  const LANDS = {
+    contractorPhone: ['verification_requests', 'account_id'],
+    contractorName: ['verification_requests', 'contractor_name'],
+    document: ['verification_requests', 'document'],
+    documentNumber: ['verification_requests', 'document_number'],
+    submittedAt: ['verification_requests', 'submitted_at'],
+    documentPath: ['verification_documents', 'object_path'],
+    status: ['verification_requests', 'status'],
+    note: ['verification_requests', 'note'],
+    documentScanned: ['verification_documents', 'scan_ok'],
+    documentMatches: ['verification_documents', 'scan_matched'],
+    documentScanNote: ['verification_documents', 'scan_note'],
+    registryOutcome: ['verification_requests', 'registry_outcome'],
+    registryName: ['verification_requests', 'registry_name'],
+    registryDetail: ['verification_requests', 'registry_detail'],
+    lastScanAt: ['verification_requests', 'last_scan_at'],
+    decidedBy: ['verification_requests', 'decided_by'],
+    decidedAt: ['verification_requests', 'decided_at'],
+  };
+
+  test('every field the Dart model reads back lands somewhere', () => {
+    const block = /factory VerificationRequest\.fromJson[\s\S]*?\n  \}/.exec(read(DART))[0];
+    const fields = [...new Set([...block.matchAll(/json\['(\w+)'\]/g)].map((m) => m[1]))];
+    assert.ok(fields.length >= 14, `fromJson parsed as ${fields.length} fields`);
+    const unaccounted = fields.filter((f) => !(f in LANDS));
+    assert.deepEqual(unaccounted, [], `unaccounted: ${unaccounted.join(', ')}`);
+    for (const [f, [t, c]] of Object.entries(LANDS)) assert.ok(has(t, c), `${f} -> ${t}.${c}`);
+  });
+
+  test('and so does every field the two triggers mirror', () => {
+    // The mirrors are written by the function, not the client, so they are not
+    // in `toJson` — they are the fields a moderator triages on.
+    const written = [...new Set([...read(FUNCS)
+      .matchAll(/^\s{6}(documentScanned|documentMatches|documentScanNote|registryOutcome|registryName|registryDetail|lastScanAt|decidedAt|decidedBy|status|note):/gm)]
+      .map((m) => m[1]))];
+    assert.ok(written.length >= 9, `the trigger mirror parsed as ${written.length} fields`);
+    const unaccounted = written.filter((f) => !(f in LANDS));
+    assert.deepEqual(unaccounted, [], `unaccounted: ${unaccounted.join(', ')}`);
+  });
+
+  test('and every field the website queue renders', () => {
+    const block = /export interface VerificationRow \{([\s\S]*?)\n\}/.exec(
+      read('webapp/src/lib/data/moderation.ts'));
+    const fields = [...block[1].matchAll(/^\s{2}(\w+):/gm)].map((m) => m[1]);
+    const unaccounted = fields.filter((f) => !(f in LANDS));
+    assert.deepEqual(unaccounted, [], `unaccounted: ${unaccounted.join(', ')}`);
+  });
+
+  test('the caps are the ones the rules enforce', () => {
+    const rules = /match \/verificationRequests\/\{contractorPhone\} \{[\s\S]*?\n    \}/
+      .exec(read('firestore.rules'))[0];
+    const sql = read(SQL);
+    assert.match(rules, /isString\('contractorName', 120\)/);
+    assert.match(sql, /length\(contractor_name\) <= 120/);
+    assert.match(rules, /isString\('documentNumber', 40\)/);
+    assert.match(sql, /length\(document_number\) <= 40/);
+    assert.match(rules, /isString\('documentPath', 400\)/);
+    assert.match(sql, /length\(object_path\) BETWEEN 1 AND 400/);
+    assert.match(rules, /isString\('note', 500\)/);
+    assert.match(sql, /length\(note\) <= 500/);
+  });
+});

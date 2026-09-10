@@ -1,0 +1,453 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- التوثيق — a contractor's claim to be who they say they are, and the evidence
+-- behind it.
+--
+-- `verification.dart:104` states the whole security model in one line: "every
+-- field a client can write is a field a client can lie about. That is fatal for
+-- a trust badge: a 'verified' flag the client sets is worth less than no flag at
+-- all, because customers act on it."
+--
+-- Firestore had no way to say that in a rule, so it was said in three places at
+-- once — a rule pinning `status == 'pending'`, a rule refusing
+-- `verificationStatus` on the user document forever, and two Cloud Functions
+-- bridging the gap with the Admin SDK. Here it is a column grant: the badge on
+-- `accounts` is not writable by the application role at all, and the only things
+-- that move it are the definer functions below.
+--
+-- What the two triggers cost to get right is worth recording, because the
+-- schema inherits both lessons:
+--
+--   * `onVerificationRequestCreated` fired on its own mirror write. "Measured,
+--     not theorised — the emulator test produced 167 notifications from a single
+--     submission before this existed." `submittedAt` was the discriminator. Here
+--     a resubmission is `submitted_at` changing, and a mirror write is an
+--     `UPDATE` of columns the submitter cannot name.
+--   * A moderator's `decidedBy` from a PREVIOUS submission stayed on the
+--     document, and the next automatic decision "read as that moderator deciding
+--     again: a second badge write, a second inbox row, and an audit trail naming
+--     a person who never looked at it". Cleared here, in the same trigger, so it
+--     cannot be forgotten.
+--
+-- Column origins: [doc] a field of the Firestore document · [derived] computed
+-- from one · [new] no source.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- VerificationRules, ported
+-- ---------------------------------------------------------------------------
+-- "Deliberately only a *format* check, and named so. A Saudi commercial
+-- registration is ten digits; confirming that a given ten digits belongs to this
+-- contractor needs the national registry (Wathq)."
+
+-- normalise(): "Strips anything that is not a digit — people paste these with
+-- spaces and dashes, and rejecting that would be pedantry, not validation."
+-- Arabic-Indic digits fold first, because a number typed on an Arabic keyboard
+-- is the same number.
+CREATE FUNCTION verification_digits(raw text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS
+$$ SELECT regexp_replace(ar_digits(raw), '[^0-9]', '', 'g') $$;
+
+-- describeProblem(), verbatim including the Arabic. NULL means the number is
+-- usable — the same shape the Dart returns.
+CREATE FUNCTION verification_number_problem(kind verification_document, raw text)
+RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$
+  SELECT CASE
+    WHEN verification_digits(coalesce(raw, '')) = '' THEN 'أدخل رقم الوثيقة'
+    WHEN kind = 'commercialRegistration'
+     AND length(verification_digits(raw)) <> 10
+      THEN 'رقم السجل التجاري يتكون من 10 أرقام'
+    WHEN kind = 'freelanceCertificate'
+     AND length(verification_digits(raw)) NOT BETWEEN 6 AND 20
+      THEN 'رقم الوثيقة غير صحيح'
+  END
+$$;
+
+CREATE FUNCTION verification_number_ok(kind verification_document, raw text)
+RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$ SELECT verification_number_problem(kind, raw) IS NULL $$;
+
+-- ---------------------------------------------------------------------------
+-- What the registry's answer means
+-- ---------------------------------------------------------------------------
+-- The `switch` in `functions/index.js:1697`, as data — the same move
+-- `stage_transitions` makes for the payment matrix. A NULL `decided` is
+-- "escalates rather than refusing": the request stays pending and a human
+-- decides. `notes` are the strings the contractor is actually shown.
+CREATE TABLE registry_decisions (
+  outcome  registry_outcome PRIMARY KEY,
+  decided  verification_status,
+  note_ar  text NOT NULL DEFAULT '' CHECK (length(note_ar) <= 500),
+  CHECK (decided IS NULL OR decided IN ('verified', 'rejected'))
+);
+INSERT INTO registry_decisions (outcome, decided, note_ar) VALUES
+  -- "Exists, active, and the name lines up. The only automatic approval in this
+  -- system, and the only one that is actually earned."
+  ('confirmed',    'verified', 'تم التحقق من السجل التجاري'),
+  ('notFound',     'rejected', 'لا يوجد سجل تجاري بهذا الرقم'),
+  ('inactive',     'rejected', 'السجل التجاري غير نشط'),
+  -- "often legitimate — a registry name carries legal boilerplate an app name
+  -- does not — so it escalates rather than refusing."
+  ('nameMismatch',  NULL,      'السجل التجاري قائم، وطلبك قيد المراجعة اليدوية'),
+  -- "A contractor is never refused because our integration was down or
+  -- misconfigured."
+  ('unavailable',   NULL,      ''),
+  ('notConfigured', NULL,      '');
+
+-- ---------------------------------------------------------------------------
+-- verification_requests  (`verificationRequests/{contractorPhone}`)
+-- ---------------------------------------------------------------------------
+-- The document id was the contractor, which is "one live request per
+-- contractor, so re-submitting replaces rather than queues" wearing a path.
+-- Here it is the primary key.
+CREATE TABLE verification_requests (
+  account_id      uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+
+  -- [doc] contractorName, 120. Kept, unlike the name snapshots the advert
+  -- boards drop: this one is evidence. The registry comparison that produced
+  -- `registry_outcome` was made against these words, and a name changed
+  -- afterwards must not silently rewrite what was checked.
+  contractor_name text NOT NULL DEFAULT '' CHECK (length(contractor_name) <= 120),
+
+  -- [doc] document / documentNumber, 40.
+  document        verification_document NOT NULL,
+  document_number text NOT NULL CHECK (length(document_number) <= 40),
+  -- [derived] normalise(), and describeProblem() == null.
+  document_digits text GENERATED ALWAYS AS (verification_digits(document_number)) STORED,
+  number_well_formed boolean
+                  GENERATED ALWAYS AS (verification_number_ok(document, document_number)) STORED,
+
+  -- [doc] documentPath — the file itself lives in `verification_documents`,
+  -- which keeps every one ever attached rather than only the latest.
+  document_ordinal smallint,
+
+  -- [doc] submittedAt. The contractor's own field, and necessarily so: it is
+  -- what tells a genuine resubmission from a mirror write.
+  submitted_at    timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text CHECK (legacy_date_text IS NULL OR length(legacy_date_text) <= 60),
+  -- [new] How many times this contractor has submitted. One row replaces the
+  -- last, as it always did; the count is the part that was being thrown away.
+  submissions     int NOT NULL DEFAULT 1 CHECK (submissions >= 1),
+
+  -- [doc] status / note. Never `unverified`: that is the absence of a request,
+  -- not a state one can be in.
+  status          verification_status NOT NULL DEFAULT 'pending'
+                    CHECK (status <> 'unverified'),
+  note            text NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+
+  -- [doc] registryOutcome / registryName / registryDetail. NULL outcome is
+  -- "never scanned" — the six values are what `wathq.js:160` can answer, and
+  -- a seventh for "we did not ask" would be a value the registry never returns.
+  registry_outcome registry_outcome REFERENCES registry_decisions,
+  registry_name   text NOT NULL DEFAULT '' CHECK (length(registry_name) <= 200),
+  registry_detail text NOT NULL DEFAULT '' CHECK (length(registry_detail) <= 500),
+  registry_checked_at timestamptz,
+
+  -- [doc] lastScanAt — the paid-work cooldown. "One account could hold the
+  -- button down on somebody else's invoice." Written only when money was
+  -- actually spent, and it survives a resubmission on purpose: otherwise a
+  -- caller keeps the window open forever by resubmitting into it.
+  last_scan_at    timestamptz,
+
+  -- [doc] decidedBy / decidedAt. Empty for automatic decisions.
+  decided_by      uuid REFERENCES accounts ON DELETE SET NULL,
+  decided_at      timestamptz,
+
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+
+  -- Bounded explicitly rather than transitively: `document_number` is capped
+  -- at 40 and folding only ever removes characters, but a reader of this table
+  -- should not have to prove that to know the width.
+  CHECK (length(document_digits) <= 40),
+  CHECK (status = 'pending' OR decided_at IS NOT NULL),
+  CHECK (decided_by IS NULL OR decided_at IS NOT NULL),
+  CHECK ((registry_outcome IS NULL) = (registry_checked_at IS NULL))
+);
+
+-- ---------------------------------------------------------------------------
+-- verification_documents
+-- ---------------------------------------------------------------------------
+-- Every file ever attached, not only the current one. A resubmission replaced
+-- the document in Firestore and the previous evidence was gone; a moderator
+-- deciding on the third attempt could not see the first two.
+--
+-- `object_path` is a storage **path**, never a download URL — `verification.dart:
+-- 186`: "a Firebase download URL carries a token that grants access regardless
+-- of what `storage.rules` says, so persisting one would hand out exactly the
+-- access those rules deny." That was a comment; here it is a CHECK.
+CREATE TABLE verification_documents (
+  account_id   uuid     NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  ordinal      smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 50),
+  object_path  text     NOT NULL
+                 CHECK (length(object_path) BETWEEN 1 AND 400
+                        AND object_path !~* '^[a-z][a-z0-9+.-]*:'),
+  content_type text     CHECK (content_type IS NULL OR length(content_type) <= 100),
+  bytes        bigint   CHECK (bytes IS NULL OR bytes BETWEEN 0 AND 8388608),
+  uploaded_at  timestamptz NOT NULL DEFAULT now(),
+
+  -- What the OCR pass concluded. "It is used in exactly one direction: as
+  -- grounds to reject." `scan_matched` is NULL when the scan never ran or
+  -- failed — unknown, not "no".
+  scanned_at   timestamptz,
+  scan_ok      boolean,
+  scan_matched boolean,
+  scan_note    text NOT NULL DEFAULT '' CHECK (length(scan_note) <= 300),
+
+  PRIMARY KEY (account_id, ordinal),
+  UNIQUE (account_id, object_path),
+  CHECK ((scanned_at IS NULL) = (scan_ok IS NULL)),
+  CHECK (scan_ok IS NOT FALSE OR scan_matched IS NULL)
+);
+
+ALTER TABLE verification_requests
+  ADD FOREIGN KEY (account_id, document_ordinal)
+      REFERENCES verification_documents (account_id, ordinal);
+
+-- The triage queue, with the current document's scan folded back into the shape
+-- the screen reads. A request with no document reads exactly as the trigger
+-- reported one: not scanned, and nothing held against it.
+CREATE VIEW verification_queue WITH (security_invoker = true) AS
+  SELECT r.*,
+         a.phone           AS contractor_phone,
+         a.name            AS account_name,
+         d.object_path     AS document_path,
+         coalesce(d.scanned_at IS NOT NULL AND d.scan_ok, false) AS document_scanned,
+         CASE WHEN d.scan_ok THEN d.scan_matched END AS document_matches,
+         coalesce(nullif(d.scan_note, ''), 'not scanned') AS document_scan_note,
+         rd.decided        AS registry_decision
+    FROM verification_requests r
+    JOIN accounts a ON a.id = r.account_id
+    LEFT JOIN verification_documents d
+           ON d.account_id = r.account_id AND d.ordinal = r.document_ordinal
+    LEFT JOIN registry_decisions rd ON rd.outcome = r.registry_outcome;
+
+-- "Oldest first ... *ascending* is the right discipline for a queue with a
+-- ceiling: when it truncates, what falls off the end is the requests that
+-- arrived a minute ago, not the contractor who has been waiting a fortnight."
+CREATE INDEX verification_queue_pending ON verification_requests (submitted_at, account_id)
+  WHERE status = 'pending';
+CREATE INDEX verification_decided ON verification_requests (decided_at DESC, account_id)
+  WHERE decided_at IS NOT NULL;
+CREATE INDEX verification_decider ON verification_requests (decided_by)
+  WHERE decided_by IS NOT NULL;
+CREATE INDEX verification_by_number ON verification_requests (document_digits);
+CREATE INDEX verification_registry ON verification_requests (registry_outcome)
+  WHERE registry_outcome IS NOT NULL;
+CREATE INDEX verification_documents_unscanned ON verification_documents (account_id, ordinal)
+  WHERE scanned_at IS NULL;
+
+CREATE TRIGGER verification_requests_touch BEFORE UPDATE ON verification_requests
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+-- "These are business identity papers." The queue is moderators only; analytics
+-- keeps the funnel — how many, how long, which way — and none of the papers.
+SELECT app_hide_cols('verification_requests', 'mokawlon_ro'::regrole, ARRAY[
+  'contractor_name', 'document_number', 'document_digits',
+  'registry_name', 'registry_detail', 'note']);
+SELECT app_hide_cols('verification_documents', 'mokawlon_ro'::regrole, ARRAY[
+  'object_path', 'scan_note']);
+
+-- Everything the trigger and the definer functions own. What is left is the
+-- submission itself: the seven fields the create rule pins, and nothing else.
+SELECT app_lock_cols('verification_requests', ARRAY[
+  'account_id', 'status', 'note', 'submissions',
+  'registry_outcome', 'registry_name', 'registry_detail', 'registry_checked_at',
+  'last_scan_at', 'decided_by', 'decided_at', 'created_at']);
+SELECT app_lock_cols('verification_documents', ARRAY[
+  'account_id', 'ordinal', 'object_path', 'uploaded_at',
+  'scanned_at', 'scan_ok', 'scan_matched', 'scan_note']);
+
+-- ---------------------------------------------------------------------------
+-- The submission
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION trg_verification_submit() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE problem text;
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+
+  -- A resubmission is `submitted_at` moving. Nothing else is: the mirrors below
+  -- are columns the submitter cannot name, so a mirror write cannot look like
+  -- one and re-run the paid checks.
+  IF TG_OP = 'UPDATE' AND NEW.submitted_at IS NOT DISTINCT FROM OLD.submitted_at THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' AND (NEW.status <> 'pending' OR NEW.note <> ''
+       OR NEW.decided_by IS NOT NULL OR NEW.decided_at IS NOT NULL
+       OR NEW.registry_outcome IS NOT NULL OR NEW.last_scan_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'a client may only ever ask; the platform decides'
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- Every mirror goes back to nothing — including `decided_by`, which is the
+  -- one that was left behind and made an automatic decision read as a
+  -- moderator's second look.
+  NEW.status := 'pending';
+  NEW.note := 'تم استلام طلبك وهو قيد المراجعة';
+  NEW.decided_by := NULL;
+  NEW.decided_at := NULL;
+  NEW.registry_outcome := NULL;
+  NEW.registry_name := '';
+  NEW.registry_detail := '';
+  NEW.registry_checked_at := NULL;
+  IF TG_OP = 'UPDATE' THEN
+    NEW.submissions := OLD.submissions + 1;
+    -- The cooldown is the one thing a resubmission does not reset.
+    NEW.last_scan_at := OLD.last_scan_at;
+  END IF;
+
+  -- "It rejects outright on a malformed number, which is most bad submissions
+  -- and costs nothing to catch." Free, certain, and in the same statement.
+  problem := verification_number_problem(NEW.document, NEW.document_number);
+  IF problem IS NOT NULL THEN
+    NEW.status := 'rejected';
+    NEW.note := problem;
+    NEW.decided_at := now();
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER verification_submit BEFORE INSERT OR UPDATE ON verification_requests
+  FOR EACH ROW EXECUTE FUNCTION trg_verification_submit();
+
+-- The badge follows the request, whatever moved it — the automatic path, the
+-- registry, or a moderator — so no caller can apply one and forget the other.
+-- SECURITY DEFINER because `accounts.verification_status` is not writable by
+-- the application role at all, which is the point.
+CREATE FUNCTION trg_verification_badge() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE accounts
+     SET verification_status = NEW.status,
+         verification_note = left(NEW.note, 500),
+         verified_at = CASE WHEN NEW.status = 'verified'
+                            THEN coalesce(verified_at, now()) END
+   WHERE id = NEW.account_id;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER verification_badge AFTER INSERT OR UPDATE OF status, note
+  ON verification_requests FOR EACH ROW EXECUTE FUNCTION trg_verification_badge();
+
+-- ---------------------------------------------------------------------------
+-- The paid checks
+-- ---------------------------------------------------------------------------
+-- SCAN_COOLDOWN_MS, `functions/index.js:1506`: "Ten minutes is far longer than
+-- the two paid calls take and far shorter than a person fixing a rejected
+-- number, so no genuine resubmission ever meets it."
+CREATE FUNCTION verification_scan_cooldown() RETURNS interval
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT interval '10 minutes' $$;
+
+CREATE FUNCTION verification_may_scan(p_account uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT r.number_well_formed
+     AND (r.last_scan_at IS NULL OR now() - r.last_scan_at >= verification_scan_cooldown())
+    FROM verification_requests r WHERE r.account_id = p_account
+$$;
+
+-- One OCR pass, recorded. "A document that does not contain the number the
+-- contractor typed is wrong, and saying so immediately is both certain and
+-- useful. A document that does contain it is merely consistent, and still goes
+-- to a human." A failed scan is never held against them.
+CREATE FUNCTION verification_record_scan(p_account uuid, p_ok boolean,
+                                         p_matched boolean, p_note text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ord smallint;
+BEGIN
+  SELECT document_ordinal INTO ord FROM verification_requests WHERE account_id = p_account;
+  IF ord IS NULL THEN
+    RAISE EXCEPTION 'no document to scan' USING ERRCODE = '23514';
+  END IF;
+  UPDATE verification_documents
+     SET scanned_at = now(), scan_ok = p_ok,
+         scan_matched = CASE WHEN p_ok THEN p_matched END,
+         scan_note = left(coalesce(p_note, ''), 300)
+   WHERE account_id = p_account AND ordinal = ord;
+  -- Money was spent whether or not the answer was useful.
+  UPDATE verification_requests SET last_scan_at = now() WHERE account_id = p_account;
+  IF p_ok AND NOT p_matched THEN
+    UPDATE verification_requests
+       SET status = 'rejected', decided_at = now(),
+           note = 'رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة.'
+     WHERE account_id = p_account AND status = 'pending';
+  END IF;
+END $$;
+
+-- The registry gets the last word, and what each word means is a row in
+-- `registry_decisions` rather than a branch in a handler.
+CREATE FUNCTION verification_record_registry(p_account uuid, p_outcome registry_outcome,
+                                             p_name text DEFAULT NULL,
+                                             p_detail text DEFAULT NULL)
+RETURNS verification_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE d registry_decisions%ROWTYPE; result verification_status;
+BEGIN
+  SELECT * INTO d FROM registry_decisions WHERE outcome = p_outcome;
+  UPDATE verification_requests
+     SET registry_outcome = p_outcome, registry_checked_at = now(),
+         registry_name = left(coalesce(p_name, ''), 200),
+         registry_detail = left(coalesce(p_detail, ''), 500),
+         last_scan_at = now(),
+         status = coalesce(d.decided, status),
+         note = CASE WHEN d.note_ar <> '' THEN d.note_ar ELSE note END,
+         decided_at = CASE WHEN d.decided IS NOT NULL THEN now() ELSE decided_at END
+   WHERE account_id = p_account AND status = 'pending'
+  RETURNING status INTO result;
+  RETURN result;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- The human decision
+-- ---------------------------------------------------------------------------
+-- Two Cloud Functions, an Eventarc redelivery guard, a `decidedBy` moderator
+-- re-check and a deterministic notification id existed to make this one
+-- statement idempotent and authorised. It is one statement.
+CREATE FUNCTION verification_decide(p_account uuid, p_status verification_status,
+                                    p_note text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_moderator() THEN
+    RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  IF p_status NOT IN ('verified', 'rejected') THEN
+    RAISE EXCEPTION 'a verdict is verified or rejected' USING ERRCODE = '23514';
+  END IF;
+  UPDATE verification_requests
+     SET status = p_status,
+         note = left(coalesce(nullif(btrim(coalesce(p_note, '')), ''),
+                              CASE WHEN p_status = 'verified'
+                                   THEN 'تم توثيق حسابك بعد المراجعة'
+                                   ELSE 'لم يتم قبول طلب التوثيق بعد المراجعة' END), 500),
+         decided_by = app_account_id(), decided_at = now()
+   WHERE account_id = p_account;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such verification request' USING ERRCODE = '23503';
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Where every field of a `verificationRequests` document lands
+-- ---------------------------------------------------------------------------
+--   contractorPhone   -> account_id (the document id, which was the phone)
+--   contractorName    -> contractor_name — evidence, so kept
+--   document          -> document
+--   documentNumber    -> document_number, and document_digits [derived]
+--   documentPath      -> verification_documents.object_path
+--   submittedAt       -> submitted_at + legacy_date_text
+--   status / note     -> status / note
+--   documentScanned   -> verification_documents.scan_ok
+--   documentMatches   -> verification_documents.scan_matched
+--   documentScanNote  -> verification_documents.scan_note
+--   registryOutcome   -> registry_outcome  (NULL = never asked)
+--   registryName      -> registry_name
+--   registryDetail    -> registry_detail
+--   lastScanAt        -> last_scan_at
+--   decidedBy         -> decided_by
+--   decidedAt         -> decided_at
+--
+-- The three scan fields move to the file they describe rather than being
+-- mirrored beside it: `verification_queue` puts them back under the names the
+-- triage screen reads, and one fact keeps one home.
