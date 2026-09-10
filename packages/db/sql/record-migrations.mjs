@@ -1,6 +1,16 @@
 // منصة مقاولون — record what each applied migration actually said.
 //
-// Run by `dev-up.sh` after the migrations, and by any deploy that runs them.
+// Run by `npm run migrate` itself, so recording follows MIGRATING rather than
+// the environment.
+//
+// It used to be a separate line in `dev-up.sh`, which meant only developer
+// laptops and CI recorded anything — and those are precisely the two
+// environments the freeze rule says do not need it. Its words: in-place
+// editing is survivable "while every database is one ./sql/dev-up.sh away from
+// being rebuilt from empty, and is data corruption once one of them holds the
+// only copy of anything." The db box will hold the only copy. It is the one
+// database that cannot be rebuilt to settle a disagreement, and it was the one
+// the checksum would never have been recorded on. (`mokawlon-40`.)
 // `ON CONFLICT DO NOTHING` is the entire mechanism: a hash is written the
 // first time a migration is applied and never updated, so a database that ran
 // an older version of a file keeps the old hash and `schema-audit` can name it.
