@@ -1,6 +1,43 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+//
+// ---------------------------------------------------------------------------
+// A DEPLOY THAT SAYS "No changes detected" ABOUT CODE THAT NEVER SHIPPED
+//
+// Worth knowing before you trust a green deploy, because it cost an hour here.
+//
+// Cloud Run refused twelve new revisions with "Quota exceeded for total
+// allowable CPU per project per region" — 31 services had accumulated 84
+// revisions, and the stale ones hold the allocation. Traffic stayed on the
+// previous good revision of each, so nothing went down and nothing looked
+// wrong.
+//
+// The trap is the NEXT deploy. Firebase records the uploaded source hash when
+// it *starts* a function's deploy, not when the revision becomes healthy, so
+// the second run reported "Skipped (No changes detected)" for all twelve while
+// production carried on serving the old code. A green "Deploy complete!" and a
+// function that never updated.
+//
+// How to tell, and it is the only reliable way — ask Cloud Run what is actually
+// serving rather than asking Firebase what it thinks it deployed:
+//
+//     gcloud run services describe <lowercased-name> --region us-central1 \
+//       --project mokawlon-2c4da --format='value(status.traffic[0].revisionName)'
+//
+// A `ready=False` beside a serving old revision means exactly this state.
+//
+// How to clear it:
+//   1. free the quota — delete every revision whose ACTIVE column is not "yes"
+//      (`gcloud run revisions list --region us-central1`); the failed newest
+//      one per service cannot be deleted directly and will be replaced;
+//   2. change this file, so the codebase hash moves and Firebase stops
+//      skipping;
+//   3. deploy, then verify with the command above rather than the summary.
+//
+// The durable fix is raising Cloud Run's "Total CPU allocation, per project per
+// region" for us-central1, which is what makes step 1 unnecessary.
+// ---------------------------------------------------------------------------
 const crypto = require('crypto');
 const {onRequest, onCall, HttpsError} = require('firebase-functions/v2/https');
 const totp = require('./totp');

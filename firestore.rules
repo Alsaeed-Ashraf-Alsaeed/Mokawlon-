@@ -1420,10 +1420,44 @@ service cloud.firestore {
           // from a stale local copy, where your next tap silently reverted the
           // stage the other party had just advanced, and the note and evidence
           // photographs attached to it.
+          // ⚠ PHASE ONE, AND IT IS DELIBERATELY NOT ENFORCEMENT.
+          //
+          // The strict form of these two — `!('stages' in …)` on create and
+          // `serverOwnedOnUpdate('stages')` on update — is written above and in
+          // 0c11af5, and it is the correct rule. It cannot be deployed yet.
+          //
+          // The build on both stores has the payment plan and writes `stages`
+          // straight from the client (`project_plan_firestore.dart` at
+          // a08e51d, which is build 32 — cut, never uploaded, so what is in the
+          // field is older still). Deploying the strict rule does not degrade
+          // those users, it BREAKS them: every «بدء التنفيذ», «اعتماد الإنجاز»
+          // and payment confirmation starts failing the moment it lands and
+          // keeps failing for as long as store review takes. Exactly the trap
+          // 1a28533 wrote down for `createStatusOk`.
+          //
+          // So this ships instead, and what it buys is everything ELSE in this
+          // file — `legacySlug` above most of all, where the hole is a
+          // permanent link-hijack that is exploitable today. The stages hole
+          // stays exactly as bad as it already is; nothing here makes it worse.
+          //
+          // Both shapes are accepted because both exist right now: the shipped
+          // app sends `stages`, and the site and build 33 do not — the server
+          // writes those through `savePlanStages`.
+          //
+          // **PHASE TWO IS A REAL TASK.** Restore the strict form once build 33
+          // is live on both stores and the older install base has drained. The
+          // test named "stages are still client-writable, deliberately, for
+          // now" is what fails when somebody does it, and it is there to make
+          // sure the person tightening this reads the paragraph above first.
+          function stagesShapeOk(data) {
+            return !('stages' in data)
+                || (data.stages is list && data.stages.size() <= 30);
+          }
+
           allow create: if sizeOk()
                         && planId == 'agreement'
                         && isOwner(phone)
-                        && !('stages' in request.resource.data)
+                        && stagesShapeOk(request.resource.data)
                         && isString('contractorPhone', 20)
                         && isString('contractorName', 120);
 
@@ -1431,7 +1465,7 @@ service cloud.firestore {
                         && planId == 'agreement'
                         && (isOwner(phone)
                             || isOwner(resource.data.contractorPhone))
-                        && serverOwnedOnUpdate('stages')
+                        && stagesShapeOk(request.resource.data)
                         && isString('contractorPhone', 20)
                         && isString('contractorName', 120);
 

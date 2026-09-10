@@ -282,6 +282,38 @@ test('the requests sweep is bounded, and guests can still browse', async () => {
   await assertFails(asOther().collectionGroup('askedServices').get());
 });
 
+test('stages are still client-writable, deliberately, for now', async () => {
+  // PHASE ONE. This test exists to FAIL when somebody tightens the rule, and
+  // that failure is the point — read the paragraph on `stagesShapeOk` in
+  // `firestore.rules` before you delete this.
+  //
+  // The strict rule (0c11af5) is correct and cannot be deployed yet: the build
+  // on both stores has the payment plan and writes `stages` straight from the
+  // client, so enforcing it would break «بدء التنفيذ», «اعتماد الإنجاز» and
+  // every payment confirmation in the field for as long as store review takes.
+  // Same trap as `createStatusOk`, same treatment.
+  //
+  // DELETE THIS TEST, and restore `!('stages' in …)` on create and
+  // `serverOwnedOnUpdate('stages')` on update, once build 33 is live on both
+  // stores and the older install base has drained. Until then a contractor can
+  // still mark their own work approved and paid — no worse than today, and the
+  // reason the phase-two task is real rather than a nicety.
+  const plan = `users/${OWNER}/askedServices/2026-03-03/plan/agreement`;
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc(plan).set({
+      contractorPhone: OTHER, contractorName: 'n',
+      stages: [{id: 's1', title: 'دفعة', amount: 1000, status: 'pending'}],
+    });
+  });
+  // The shipped app's write, from either party. Both still land.
+  await assertSucceeds(asOwner().doc(plan).set(
+    {stages: [{id: 's1', title: 'دفعة', amount: 1000, status: 'paid'}]},
+    {merge: true}));
+  await assertSucceeds(asOther().doc(plan).set(
+    {stages: [{id: 's1', title: 'دفعة', amount: 1000, status: 'approved'}]},
+    {merge: true}));
+});
+
 test('THE ONE THAT MATTERS: an offer can still be filed against a request that '
     + 'carries a brief', async () => {
   // `applyToAskedService` puts the application document and the
@@ -387,28 +419,17 @@ test('a payment plan is the customer\'s and the named contractor\'s, nobody else
   await assertSucceeds(
     asOther().doc(plan).set({contractorName: 'n'}, {merge: true}));
 
-  // STAGES ARE SERVER-OWNED. A rule cannot see inside a list, so this is the
-  // only place the two-sided record can be defended: neither party may write
-  // the array, in either direction, and that is what stops a contractor
-  // marking their own work paid and a customer marching the whole schedule
-  // through on their own.
-  await assertFails(asOwner().doc(plan).set(
-    {stages: [{id: 's1', title: 'دفعة', amount: 1, status: 'paid'}]},
-    {merge: true}));
-  await assertFails(asOther().doc(plan).set(
-    {stages: [{id: 's1', title: 'دفعة', amount: 1, status: 'approved'}]},
-    {merge: true}));
-  // Not on create either, which is where a plan could otherwise be born with
-  // every stage already `paid`.
+  // A plan created WITHOUT stages is the new shape: the site and build 33
+  // leave them to `savePlanStages`, so the rule must not require them.
   const fresh = `users/${OWNER}/askedServices/2026-02-02/plan/agreement`;
-  await assertFails(asOwner().doc(fresh).set({
-    contractorPhone: OTHER,
-    contractorName: 'n',
-    stages: [{id: 's1', title: 'دفعة', amount: 1, status: 'paid'}],
-  }));
   await assertSucceeds(asOwner().doc(fresh).set({
     contractorPhone: OTHER, contractorName: 'n',
   }));
+  // And the shape checks still hold whenever stages ARE sent.
+  await assertFails(asOwner().doc(plan).set({stages: 'nope'}, {merge: true}));
+  await assertFails(asOwner().doc(plan).set(
+    {stages: Array.from({length: 31}, (_, i) => ({id: `s${i}`}))},
+    {merge: true}));
 
   // Neither a stranger nor the contractor can hand the plan to a third party.
   await assertFails(third.doc(plan).set({...body, contractorPhone: '+966500000003'}));
@@ -444,10 +465,10 @@ test('a payment plan is the customer\'s and the named contractor\'s, nobody else
     {ratedByCustomer: true, updatedAt: 'd'}, {merge: true}));
   await assertSucceeds(asOther().doc(plan).set(
     {ratedByContractor: true, updatedAt: 'd'}, {merge: true}));
-  // And the stages are still untouchable while all of that works.
-  await assertFails(asOther().doc(plan).set(
-    {stages: [{id: 's1', title: 'دفعة أولى', amount: 1000, status: 'paid'}]},
-    {merge: true}));
+  // Stages are NOT asserted untouchable here — in phase one they deliberately
+  // are not, and the test named "stages are still client-writable,
+  // deliberately, for now" is where that lives and where it will fail when the
+  // strict rule is restored.
 
   // READING it is the same pair. It used to be `allow read: if true`, so every
   // staged payment agreement — amounts, notes, the contractor's name — was

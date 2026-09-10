@@ -19,6 +19,14 @@ import '../properties_cubit/properties_cubit.dart';
 import '../users_cubit/user_cubit.dart';
 import 'push_service.dart';
 
+/// One resolved link: which kind of page, and which document.
+class DeepLinkTarget {
+  const DeepLinkTarget(this.head, this.id);
+
+  final String head;
+  final String id;
+}
+
 /// Opens a `https://mokawlon.com/...` link inside the app.
 ///
 /// Every link this product shares opened a browser, including the ones sent
@@ -44,14 +52,6 @@ import 'push_service.dart';
 /// below the `MultiBlocProvider`. So the app-wide cubits are reachable from a
 /// tap that belongs to no screen of ours — the same trick the push handler
 /// uses, and the reason there is one navigator key rather than two.
-/// One resolved link: which kind of page, and which document.
-class DeepLinkTarget {
-  const DeepLinkTarget(this.head, this.id);
-
-  final String head;
-  final String id;
-}
-
 class DeepLinkService {
   DeepLinkService._();
 
