@@ -21,6 +21,7 @@ import { slugify, suffix } from '../src/slug.mjs';
 import { parseDate } from '../src/load/accounts.mjs';
 import { REASONS, FLAGS, Quarantine } from '../src/quarantine.mjs';
 import { NOT_YET_LOADED } from '../src/transitions.mjs';
+import { scanSql, scanMigrations } from '../src/trigger-scan.mjs';
 
 const UUID = '01a08c71-a615-7ee9-a609-ac975de7bbef';
 
@@ -443,26 +444,7 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
   // this schema declare", and that is the SQL.
   const MIGRATIONS = new URL('../../db/migrations/', import.meta.url);
 
-  function updateOnlyTriggers() {
-    const out = new Map();
-    for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql'))) {
-      const sql = readFileSync(new URL(f, MIGRATIONS), 'utf8');
-      // `CREATE TRIGGER <name> BEFORE|AFTER UPDATE OF <col> ON <table>`
-      // Everything between the trigger name and `ON <table>` is the event
-      // list, and it contains lowercase column names — `UPDATE OF status ON
-      // applications` — so it cannot be matched with an uppercase-only class.
-      // The first version used one, found nothing, and reported that the four
-      // triggers had disappeared. Checked against the database's own answer:
-      // both say applications, messages, plan_stages, reviews.
-      const re = /CREATE TRIGGER\s+(\w+)\s+((?:BEFORE|AFTER|INSTEAD OF)[\s\S]*?)\s+ON\s+(\w+)/g;
-      let m;
-      while ((m = re.exec(sql)) !== null) {
-        const [, name, events, table] = m;
-        if (/UPDATE OF/.test(events) && !/\bINSERT\b/.test(events)) out.set(table, name);
-      }
-    }
-    return out;
-  }
+  const updateOnlyTriggers = () => scanMigrations(MIGRATIONS);
 
   test('the migrations declare exactly the four this package knows about', () => {
     // Pinned so a fifth arrives as a failure rather than as a surprise in a
@@ -506,5 +488,50 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
       const owner = loaders.find((m) => (m.targets ?? []).includes(table));
       assert.ok(!owner, `${table} is described as not yet loaded, but a loader targets it`);
     }
+  });
+});
+
+describe('the trigger scanner survives the ways DDL actually gets written', () => {
+  // Four formattings, because the scanner is a regex over text and the thing
+  // it guards is the rule that keeps loaders from skipping triggers. It has
+  // already been wrong once — an uppercase-only class found nothing and
+  // reported all four triggers had vanished — and the dangerous direction is
+  // the silent one. (`mokawlon-40` tested exactly these.)
+  const one = (sql) => [...scanSql(sql).entries()];
+
+  test('uppercase, one line', () => {
+    assert.deepEqual(one(
+      'CREATE TRIGGER plan_stage_move BEFORE UPDATE OF status ON plan_stages FOR EACH ROW'),
+      [['plan_stages', 'plan_stage_move']]);
+  });
+
+  test('split across lines, the way this schema writes them', () => {
+    assert.deepEqual(one(
+      'CREATE TRIGGER reviews_reply BEFORE UPDATE OF reply\n  ON reviews\n  FOR EACH ROW'),
+      [['reviews', 'reviews_reply']]);
+  });
+
+  test('schema-qualified names the TABLE, not the schema', () => {
+    assert.deepEqual(one(
+      'CREATE TRIGGER t AFTER UPDATE OF deleted_at ON public.messages FOR EACH ROW'),
+      [['messages', 't']], 'the schema was captured instead of the table');
+  });
+
+  test('lowercase DDL is seen — the silent miss', () => {
+    // Without the `i` flag this returns nothing, the expected set still has
+    // exactly four entries, and the test reports the list complete while never
+    // having seen the fifth.
+    assert.deepEqual(one(
+      'create trigger t after update of status on plan_stages for each row'),
+      [['plan_stages', 't']]);
+  });
+
+  test('and a trigger that also fires on INSERT is not one of these', () => {
+    // The whole rule is about triggers a loader can skip by inserting the end
+    // state. One that fires on INSERT cannot be skipped that way.
+    assert.deepEqual(one(
+      'CREATE TRIGGER t AFTER INSERT OR UPDATE OF status ON listings FOR EACH ROW'), []);
+    assert.deepEqual(one(
+      'CREATE TRIGGER t BEFORE INSERT ON applications FOR EACH ROW'), []);
   });
 });

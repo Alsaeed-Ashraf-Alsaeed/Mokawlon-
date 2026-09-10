@@ -31,6 +31,10 @@
 // `TRANSITIONS`, and a table with no loader yet must be named below with the
 // reason. The list shrinks by itself — a table cannot stay on it once a loader
 // targets it.
+// `plan_stages` FIRST, deliberately, not in list order: it is the only one of
+// the three where a reader checking the obvious number gets the reassuring
+// answer. The money is right and the history that proves how it got there is
+// empty.
 export const NOT_YET_LOADED = {
   plan_stages: 'the plans loader is not written. When it is: insert each stage at its '
     + 'ORIGINAL status and move it through the matrix, so `plan_stage_events` records how '
