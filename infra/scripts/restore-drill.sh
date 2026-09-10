@@ -70,6 +70,35 @@ if ! counts=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tAF' ' -v ON_ERROR_S
 fi
 read -r accounts requests complaints <<<"$counts"
 
+# Proof that it landed WHERE IT WAS TOLD, not merely that it landed.
+#
+# Without this the drill asserts `accounts >= 1`, which is "a cluster came back
+# non-empty" — and every failure of the target is invisible to it. The one that
+# matters is landing LATER than asked: a base backup selected from after the
+# target, or a timezone misread in the argument, restores the state you were
+# trying to get behind. In an incident that means restoring the damage along
+# with the data, and reporting success while doing it.
+#
+# So: the newest row must not be newer than the instant requested. Two tables,
+# because one of them can be quiet across the window and prove nothing.
+# (Raised by `mokawlon-40`; the check existed only as something a human did by
+# hand once, which is the difference between an observation and an assertion.)
+newest=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -c \
+  "SELECT coalesce(max(t)::text,'') FROM (
+     SELECT max(created_at) AS t FROM accounts
+     UNION ALL SELECT max(posted_at) FROM requests) s" 2>/dev/null || echo '')
+if [ -n "$newest" ]; then
+  overshot=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -c \
+    "SELECT '$newest'::timestamptz > '$TARGET'::timestamptz")
+  if [ "$overshot" = "t" ]; then
+    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
+    alert "restore drill LANDED PAST ITS TARGET: newest row $newest > target $TARGET"
+    echo "FAILED: asked for $TARGET, restored data as new as $newest" >&2
+    exit 1
+  fi
+  echo "==> newest row $newest is at or before the target"
+fi
+
 sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null
 
 line="| $(date -u '+%Y-%m-%d %H:%M UTC') | $TARGET | ${elapsed}s | accounts $accounts · requests $requests · complaints $complaints |"
@@ -87,5 +116,7 @@ echo "$line" >> "$OPS"
 echo "==> recorded in $OPS"
 
 # The plan's own tripwire: a restore that cannot be done inside an hour stops
-# the migration where it stands.
+# the migration where it stands. Deliberately AFTER the OPS.md line is written
+# — a drill that was too slow is exactly the one whose number needs recording,
+# and failing before writing it would lose the evidence for the decision.
 [ "$elapsed" -lt 3600 ] || { alert "restore drill took ${elapsed}s — over the one hour tripwire"; exit 1; }

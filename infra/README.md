@@ -52,7 +52,7 @@ Nine things. Everything else is scripted.
 | `postgres/mokawlon.conf` | a Postgres 18 started on it and asked what it applied — all fifteen settings took |
 | `postgres/archiving.conf` | separated because half-applying it fills the disk; observed, not assumed |
 | `pgbackrest/pgbackrest.conf.example` | full backup → 3.2 MB, 991 objects into MinIO over TLS |
-| `scripts/restore-drill.sh` | ran unmodified: 10,000 rows, restored to a named instant, 500 rows back, `OPS.md` written |
+| `scripts/restore-drill.sh` | both directions: an honest target restores 500 of 10,000 rows and records itself; a target the restore lands *past* fails with exit 1 and writes nothing |
 | `caddy/Caddyfile.store` | `caddy validate` |
 | `scripts/pre-push` | run; builds and destroys its own database, leaves others alone |
 | `scripts/provision-db.sh`, `provision-store.sh` | **`bash -n` only.** They are apt and systemd on a real machine; they have never been executed |
@@ -70,6 +70,15 @@ WireGuard. This changed the design, not just a setting.
 **pgBackRest has no inline comments.** `repo1-s3-verify-tls=n  # because…`
 makes the value `n  # because…` and the option is rejected. Every comment in
 that file is on its own line for this reason.
+
+**A drill that proves restorability does not prove recovery.** The first
+version asserted only that a cluster came back with at least one account —
+which is "something restored", not "it restored to the instant I asked for".
+The dangerous direction is landing *later* than the target: a base backup
+chosen from after it, or a timezone misread in the argument. In an incident
+that restores the damage you were trying to get behind, and reports success.
+It now fails if the newest row is newer than the target, checked across two
+tables, and that failure is tested rather than reasoned about.
 
 **Postgres 18 moved `PGDATA`** to `/var/lib/postgresql/18/docker` in the
 official image. The first attempt at verifying `mokawlon.conf` wrote the
