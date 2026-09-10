@@ -861,10 +861,29 @@ describe('this database is the one these migrations describe', () => {
   // its migration is applied and never updates it, so the difference survives
   // to be found here rather than by a loader three commits later.
   test('every applied migration is the file that is on disk now', async () => {
-    const { rows } = await db.query(
-      `SELECT p.name, encode(f.sha256, 'hex') AS recorded
-         FROM pgmigrations p LEFT JOIN migration_files f ON f.name = p.name
-        ORDER BY p.name`);
+    let rows;
+    try {
+      ({ rows } = await db.query(
+        `SELECT p.name, encode(f.sha256, 'hex') AS recorded
+           FROM pgmigrations p LEFT JOIN migration_files f ON f.name = p.name
+          ORDER BY p.name`));
+    } catch (e) {
+      // `migration_files` is created by `0170_config.sql`, which was itself
+      // edited in place to add it. So a database that ran the old `0170` never
+      // gets the table — and the mechanism for detecting an in-place edit was
+      // therefore absent from exactly the population it exists for, reporting
+      // a Postgres internal about a missing relation instead of the two
+      // paragraphs of instruction written for this moment.
+      //
+      // The missing table is the strongest evidence there is rather than an
+      // obstacle: a database without it definitionally predates the current
+      // `0170`. (`mokawlon-40`, from the container that proved it.)
+      if (e.code === '42P01') {
+        assert.fail('THIS DATABASE IS STALE — it predates migration_files itself, which means '
+                    + 'it ran an older 0170_config.sql. Rebuild it: ./sql/dev-up.sh');
+      }
+      throw e;
+    }
     const stale = [], unrecorded = [];
     for (const r of rows) {
       const file = join(REPO, 'packages/db/migrations', `${r.name}.sql`);
@@ -880,10 +899,14 @@ describe('this database is the one these migrations describe', () => {
       + 'them, so its schema is not what the repository says. Rebuild it: ./sql/dev-up.sh');
   });
 
-  test('and every migration file on disk has been applied to it', async () => {
-    // The other direction: a file added since this database was built. Loud
-    // for a different reason — the first loader to use the new table fails
-    // pointing at itself rather than at the database.
+  test('and every migration file on disk has been applied here — by NAME, which is weaker', async () => {
+    // The other direction: a file added since this database was built.
+    //
+    // This is a NAME check and it is the weaker of the two, which matters
+    // because it is the one that greens. A stale container passes it happily —
+    // every migration name is recorded, and what changed is the content. The
+    // hash test above is the one that knows. Named so a reader checking the
+    // cheap one first is told which they are looking at.
     const onDisk = readdirSync(join(REPO, 'packages/db/migrations'))
       .filter((f) => f.endsWith('.sql')).map((f) => f.replace(/\.sql$/, ''));
     const { rows } = await db.query('SELECT name FROM pgmigrations');

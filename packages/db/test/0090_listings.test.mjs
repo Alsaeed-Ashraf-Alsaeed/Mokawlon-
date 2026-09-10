@@ -361,17 +361,20 @@ describe('the number a buyer dials, and the one the seller typed', () => {
   });
 
   test('and the raw one accepts exactly what the normalised one refused', async () => {
-    const who = await owner();
-    await db.query(
-      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group,
-                             contact_phone, legacy_contact_phone, status)
-       VALUES ($1,'x-phone-2','بلك اسمنتي للبيع','cement','sale','sale', norm_phone('+966053 964 2311'),
-               '+966053 964 2311','pending')`, [who]);
+    // Through the file's own fixture, which wraps the row and its photo in one
+    // transaction — the photo floor is deferred, so it fires at the end of the
+    // transaction and an advert inserted alone never reaches the assertion.
+    await listing({ slug: 'x-phone-2',
+                    contact_phone: null,
+                    legacy_contact_phone: '+966053 964 2311' });
     // `norm_phone` refuses the trunk-zero shape, so the dialable column is
     // NULL and the evidence is still on the row rather than only in an export.
     assert.equal(await one("SELECT contact_phone AS v FROM listings WHERE slug='x-phone-2'"), null);
     assert.equal(await one("SELECT legacy_contact_phone AS v FROM listings WHERE slug='x-phone-2'"),
                  '+966053 964 2311');
+    // And what the loader actually writes: the normalised value, from the
+    // database's own function, against the same raw string.
+    assert.equal(await one("SELECT norm_phone('+966053 964 2311') AS v"), null);
   });
 
   test('neither of them is readable by analytics', async () => {
