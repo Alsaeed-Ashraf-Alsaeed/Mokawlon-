@@ -48,3 +48,21 @@ export const NOT_YET_LOADED = {
     + 'message would arrive as the conversation preview — the defect `0150` fixed, '
     + 'reintroduced through the loader instead of the trigger.',
 };
+
+// ---------------------------------------------------------------------------
+// Loaders with no fidelity verifier, and why
+//
+// A fidelity verifier compares what landed against the document it came from.
+// The arithmetic gate and the runner's independent count already prove no row
+// went missing; this is the other question, and `L1` and `L2` are what it
+// looks like answered.
+//
+// A loader may be excused, and must say why. `test/loaders.test.mjs` fails if
+// one is neither covered nor listed here, and fails again if one is listed
+// here after gaining a verifier — so the list shrinks by itself.
+export const NO_FIDELITY_VERIFIER = {
+  engagements: 'it loads nothing and inserts nothing — it reconciles `hires` against approved '
+    + 'applications, and today there are none of either. `L` covers the structure and, more '
+    + 'usefully, states the relation `engagements = approved applications`, which begins '
+    + 'checking by itself the moment an approval exists. There are no rows to compare.',
+};

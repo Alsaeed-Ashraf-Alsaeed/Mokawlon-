@@ -535,3 +535,58 @@ describe('the trigger scanner survives the ways DDL actually gets written', () =
       'CREATE TRIGGER t BEFORE INSERT ON applications FOR EACH ROW'), []);
   });
 });
+
+describe('every loader has something checking what it wrote', () => {
+  // The arithmetic gate and the runner's independent count cover every loader,
+  // so no row goes missing. What they cannot see is whether a loaded row holds
+  // the SOURCE's values — a loader that wrote the name into the wrong column
+  // satisfies both perfectly. `L1` and `L2` were written for exactly that,
+  // after it was raised about `contractors`.
+  //
+  // Then four more loaders arrived without one. `listings` is the largest and
+  // has the most transformation in it — `legacy_contact_phone`, a generated
+  // price, the `goods` lineage — and therefore the most surface for a mapping
+  // to be quietly wrong. `sponsored_ads` had nothing looking at it at all.
+  //
+  // So this is the same move as `REASONS_HERE` and the trigger set: turn
+  // "remember to write the verifier" into a failing test. A loader may be
+  // exempt for a STATED reason — `engagements` is, because it loads nothing —
+  // it just must not be exempt by nobody noticing. (`mokawlon-40`.)
+  const LOADERS = ['accounts', 'contractors', 'requests', 'engagements',
+                   'properties', 'listings', 'ads'];
+
+  test('every loader is verified, or says why it is not', async () => {
+    const { DB_VERIFIERS } = await import('../src/verifiers.mjs');
+    const { NO_FIDELITY_VERIFIER } = await import('../src/transitions.mjs');
+    const covered = new Set(DB_VERIFIERS.flatMap((v) => v.covers ?? []));
+
+    const missing = [];
+    for (const name of LOADERS) {
+      if (covered.has(name)) continue;
+      if (name in NO_FIDELITY_VERIFIER) continue;
+      missing.push(name);
+    }
+    assert.deepEqual(missing, [],
+      `these loaders write rows nothing compares against their source: ${missing.join(', ')}. `
+      + 'Write a verifier and name it in `covers`, or put the loader in '
+      + 'NO_FIDELITY_VERIFIER with the reason.');
+  });
+
+  test('and nothing is exempt that already has a verifier', async () => {
+    // The list shrinks by itself, like NOT_YET_LOADED.
+    const { DB_VERIFIERS } = await import('../src/verifiers.mjs');
+    const { NO_FIDELITY_VERIFIER } = await import('../src/transitions.mjs');
+    const covered = new Set(DB_VERIFIERS.flatMap((v) => v.covers ?? []));
+    const stale = Object.keys(NO_FIDELITY_VERIFIER).filter((n) => covered.has(n));
+    assert.deepEqual(stale, [], `${stale.join(', ')} is excused and also verified`);
+  });
+
+  test('every verifier claims loaders that exist', async () => {
+    const { DB_VERIFIERS } = await import('../src/verifiers.mjs');
+    for (const v of DB_VERIFIERS) {
+      for (const n of v.covers ?? []) {
+        assert.ok(LOADERS.includes(n), `${v.id} claims to cover '${n}', which is not a loader`);
+      }
+    }
+  });
+});

@@ -289,6 +289,7 @@ export const noPhoneInSlugs = {
  */
 export const accountsMatchSource = {
   id: 'L1', name: 'every loaded account matches the document it came from',
+  covers: ['accounts'],
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: mapped } = await sql.query(
@@ -383,6 +384,7 @@ export const accountsMatchSource = {
  */
 export const contractorsMatchSource = {
   id: 'L2', name: 'every contractor row matches the document it came from',
+  covers: ['contractors'],
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [{ n }] } = await sql.query('SELECT count(*)::int n FROM contractor_profiles');
@@ -632,6 +634,183 @@ export const triggersAsExpected = {
   },
 };
 
+/**
+ * The shape L1 and L2 arrived at, made reusable — for the four loaders that
+ * came after them without one.
+ *
+ * Everything it does is what those two do by hand: assert the identity-map
+ * count against what the join could follow (an inner join through the map is a
+ * silent filter), then compare each loaded row against its source document.
+ * The COMPARISONS stay explicit per verifier, because a generic field map
+ * would be one more list that drifts from the code it describes.
+ */
+function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
+                   sql: query, compare }) {
+  return {
+    id, name, covers,
+    async run({ sql, dir }) {
+      if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+      const { rows: [n] } = await sql.query(
+        'SELECT count(*)::int n FROM migration_id_map WHERE entity = $1', [entity]);
+      if (!n.n) return { skipped: true, detail: [`no ${entity} loaded yet`] };
+
+      const { rows } = await sql.query(query);
+      if (rows.length !== n.n) {
+        return { ok: false, counts: { mapRows: n.n, followed: rows.length },
+                 detail: [`${n.n - rows.length} identity-map row(s) point at a ${entity} row `
+                          + 'that is not there'] };
+      }
+
+      // More than one source collection, because a table can be fed by two:
+      // `listings` comes from `listings` AND from the goods no listing claims.
+      // The first version of L5 scoped its query to `listings/%` and excluded
+      // the single row this loader builds from scratch — the one with the most
+      // transformation behind it and, until the map-count guard fired, nothing
+      // verifying it. Paths are unique across collections, so merging is safe.
+      const source = new Map();
+      for (const coll of [].concat(sourceCollection, sourceExtra)) {
+        for (const d of load(coll, dir)) source.set(d.path, d);
+      }
+      const bad = [];
+      let checked = 0;
+      for (const row of rows) {
+        const doc = source.get(row.source_path);
+        if (!doc) {
+          bad.push(`${shape(row.source_path)}: loaded from a document not in the export`);
+          continue;
+        }
+        checked++;
+        for (const [label, got, want] of compare(row, doc.data ?? {}, doc)) {
+          // `!=` deliberately: a numeric column comes back as a string from
+          // `pg`, and `0 !== '0'` would fail every row for the wrong reason.
+          /* eslint-disable-next-line eqeqeq */
+          if (got != want) {
+            bad.push(`${shape(doc.path)}: ${label} is ${shape(String(got))}, source says `
+                     + shape(String(want)));
+          }
+        }
+      }
+      return { ok: bad.length === 0, counts: { checked }, detail: bad.slice(0, 8) };
+    },
+  };
+}
+
+/** L3 — requests. */
+export const requestsMatchSource = fidelity({
+  id: 'L3', name: 'every request matches the document it came from',
+  covers: ['requests'], entity: 'requests', sourceCollection: '*/askedServices',
+  sql: `SELECT m.source_path, r.legacy_key, r.details, r.status::text AS status,
+               r.is_urgent, r.budget_min, r.budget_max, r.slug
+          FROM requests r
+          JOIN migration_id_map m ON m.entity_id = r.id AND m.entity = 'requests'`,
+  compare: (r, d) => [
+    ['legacy_key', r.legacy_key, d.date ?? null],
+    ['details', r.details, String(d.serviceDetails ?? '').slice(0, 4000)],
+    ['is_urgent', r.is_urgent, d.isUrgent === true],
+    // `budget_min` is NOT NULL with a default, so an absent source budget
+    // becomes 0 — which is the default doing its job, not a lost value.
+    ['budget_min', Number(r.budget_min), Number(d.budgetMin ?? 0)],
+    ['budget_max', Number(r.budget_max), Number(d.budgetMax ?? 0)],
+    ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
+  ],
+});
+
+/** L4 — properties. The board REGA regulates, so the licence fields are named. */
+export const propertiesMatchSource = fidelity({
+  id: 'L4', name: 'every property matches the document it came from',
+  covers: ['properties'], entity: 'properties', sourceCollection: 'properties',
+  sql: `SELECT m.source_path, p.legacy_key, p.title, p.status::text AS status,
+               p.property_type, p.offer_type, p.offer_group, p.area, p.price,
+               p.ad_license_number, p.has_disputes, p.slug,
+               (SELECT count(*)::int FROM property_images i WHERE i.property_id = p.id) AS images
+          FROM properties p
+          JOIN migration_id_map m ON m.entity_id = p.id AND m.entity = 'properties'`,
+  compare: (r, d) => [
+    ['legacy_key', r.legacy_key, d.id ?? r.legacy_key],
+    ['title', r.title, String(d.title ?? '').slice(0, 200)],
+    ['status', r.status, d.status || 'pending'],
+    ['property_type', r.property_type, d.propertyType || null],
+    ['offer_type', r.offer_type, d.offerType || null],
+    ['offer_group', r.offer_group, d.offerGroup || null],
+    ['area', Number(r.area), Number(d.area ?? 0)],
+    ['price', Number(r.price), Number(d.price ?? 0)],
+    // REGA asks about this one by name.
+    ['ad_license_number', r.ad_license_number ?? '', d.adLicenseNumber ?? ''],
+    ['has_disputes', r.has_disputes, d.hasDisputes === true],
+    ['images', r.images, (d.images ?? []).filter((u) => typeof u === 'string' && u).length],
+    ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
+  ],
+});
+
+/** L5 — listings. The largest loader and the one with the most transformation. */
+export const listingsMatchSource = fidelity({
+  id: 'L5', name: 'every listing matches the document it came from',
+  covers: ['listings'], entity: 'listings', sourceCollection: 'listings',
+  sourceExtra: ['*/goods'],
+  sql: `SELECT m.source_path, l.legacy_slug, l.title, l.status::text AS status,
+               l.category_key, l.offer_type, l.migrated, l.price_text,
+               l.was_large_equipment, l.legacy_contact_phone, l.slug,
+               (SELECT count(*)::int FROM listing_images i WHERE i.listing_id = l.id) AS images
+          FROM listings l
+          JOIN migration_id_map m ON m.entity_id = l.id AND m.entity = 'listings'`,
+  compare: (r, d, doc) => {
+    // A listing built from a good compares against the GOOD's fields, which
+    // are different fields. Branching on the path rather than sniffing the
+    // shape, because the path is what says where the row came from.
+    if (doc.path.includes('/goods/')) {
+      const heavy = d.wasLargeEquipment === true;
+      return [
+        ['title', r.title, String(d.name ?? '').slice(0, 200)],
+        ['category_key', r.category_key, heavy ? 'excavator' : 'cement'],
+        ['was_large_equipment', r.was_large_equipment, heavy],
+        ['migrated', r.migrated, true],
+        ['offer_type', r.offer_type, 'sale'],
+        ['legacy_slug', r.legacy_slug, `${doc.path.split('/')[1]}__${doc.id}`],
+        ['images', r.images, d.imagesUrl ? 1 : 0],
+        ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
+      ];
+    }
+    return [
+      ['legacy_slug', r.legacy_slug, d.legacySlug || null],
+      ['title', r.title, String(d.title ?? '').slice(0, 200)],
+      ['status', r.status, d.status || 'pending'],
+      ['category_key', r.category_key, d.category || null],
+      ['offer_type', r.offer_type, d.offerType || null],
+      // `specs.migrated` became a column; the flag must have survived the move.
+      ['migrated', r.migrated, d.specs?.migrated === true],
+      ['price_text', r.price_text ?? '', d.priceText ?? ''],
+      // The raw number is kept whether or not it normalises.
+      ['legacy_contact_phone', r.legacy_contact_phone ?? '', d.contactPhone ?? ''],
+      ['images', r.images, (d.images ?? []).filter((u) => typeof u === 'string' && u).length],
+      ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
+    ];
+  },
+});
+
+/** L6 — sponsored ads. */
+export const adsMatchSource = fidelity({
+  id: 'L6', name: 'every sponsored advert matches the document it came from',
+  covers: ['ads'], entity: 'sponsored_ads', sourceCollection: 'sponsoredAds',
+  sql: `SELECT m.source_path, a.legacy_key, a.title, a.details, a.kind::text AS kind,
+               a.status::text AS status, a.is_active, a.price_text, a.price, a.slug,
+               (SELECT count(*)::int FROM sponsored_ad_images i WHERE i.ad_id = a.id) AS images,
+               (SELECT count(*)::int FROM sponsored_ad_trades t WHERE t.ad_id = a.id) AS trades
+          FROM sponsored_ads a
+          JOIN migration_id_map m ON m.entity_id = a.id AND m.entity = 'sponsored_ads'`,
+  compare: (r, d) => [
+    ['legacy_key', r.legacy_key, d.id ?? r.legacy_key],
+    ['title', r.title, String(d.title ?? '').slice(0, 200)],
+    ['details', r.details, String(d.details ?? '').slice(0, 2000)],
+    ['kind', r.kind, d.kind || null],
+    ['status', r.status, d.status || 'pending'],
+    ['is_active', r.is_active, d.isActive !== false],
+    ['price_text', r.price_text ?? '', d.price ?? ''],
+    ['images', r.images, (d.images ?? []).filter((u) => typeof u === 'string' && u).length],
+    ['slug is real', r.slug?.startsWith('pending-') ? 'placeholder' : 'ok', 'ok'],
+  ],
+});
+
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
-export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected];
+export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
+  requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];
