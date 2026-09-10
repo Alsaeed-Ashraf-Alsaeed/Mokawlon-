@@ -40,63 +40,63 @@ REVOKE INSERT, UPDATE, DELETE ON app_write_surface FROM mokawlon_app;
 INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   -- Identity. The account writes its own profile; everything about its standing
   -- — the badge, the suspension, the phone it proved — is column-locked.
-  ('accounts',                 false, true,  true,  'a person edits their own profile; the badge and the suspension are locked columns'),
-  ('account_identity',         false, true,  true,  'written by the Nafath callback; the app may only clear its own'),
-  ('sessions',                 false, true,  true,  'the auth path creates and revokes; the expiry is absolute and locked'),
-  ('otp_requests',             false, true,  true,  'the OTP counters, charged in the request transaction'),
-  ('nafath_transactions',      false, true,  true,  'one row per verification attempt, consumed exactly once'),
+  ('accounts',                 true,  true,  true,  'a person edits their own profile; the badge and the suspension are locked columns'),
+  ('account_identity',         true,  true,  true,  'written by the Nafath callback; the app may only clear its own'),
+  ('sessions',                 true,  true,  true,  'the auth path creates and revokes; the expiry is absolute and locked'),
+  ('otp_requests',             true,  true,  true,  'the OTP counters, charged in the request transaction'),
+  ('nafath_transactions',      true,  true,  true,  'one row per verification attempt, consumed exactly once'),
   ('signup_tickets',           true,  true,  true,  'a fifteen-minute single-use ticket between verify and register'),
   ('rate_limits',              true,  true,  true,  'the counters every ceiling in the product is charged against'),
 
   -- The directory.
-  ('contractor_profiles',      false, true,  true,  'a contractor edits their own rate and availability; every aggregate is locked'),
-  ('contractor_trades',        false, true,  true,  'the trades a contractor offers'),
-  ('contractor_service_areas', false, true,  true,  'the cities a contractor will travel to'),
-  ('contractor_portfolio',     false, true,  true,  'the past work a contractor has published'),
-  ('contractor_jobs_done',     false, true,  true,  'the count is written by the two completion doors; the app may only hide a row'),
+  ('contractor_profiles',      true,  true,  true,  'a contractor edits their own rate and availability; every aggregate is locked'),
+  ('contractor_trades',        true,  true,  true,  'the trades a contractor offers'),
+  ('contractor_service_areas', true,  true,  true,  'the cities a contractor will travel to'),
+  ('contractor_portfolio',     true,  true,  true,  'the past work a contractor has published'),
+  ('contractor_jobs_done',     true,  true,  true,  'the count is written by the two completion doors; the app may only hide a row'),
 
   -- Projects and quotes.
-  ('requests',                 false, true,  true,  'a customer edits their own project; the lifecycle is request_review and request_complete'),
-  ('request_trades',           false, true,  true,  'the trades a project is asking for'),
-  ('request_photos',           false, true,  true,  'the site as it stands, and the look the customer wants'),
-  ('applications',             false, true,  true,  'a contractor edits their own quote until it is decided'),
-  ('proposed_stages',          false, true,  true,  'the payment schedule a quote proposes'),
+  ('requests',                 true,  true,  true,  'a customer edits their own project; the lifecycle is request_review and request_complete'),
+  ('request_trades',           true,  true,  true,  'the trades a project is asking for'),
+  ('request_photos',           true,  true,  true,  'the site as it stands, and the look the customer wants'),
+  ('applications',             true,  true,  true,  'a contractor edits their own quote until it is decided'),
+  ('proposed_stages',          true,  true,  true,  'the payment schedule a quote proposes'),
   ('negotiation_rounds',       true,  false, false, 'append-only: a round is a record of an offer, not a working copy'),
-  ('project_plans',            false, true,  true,  'the plan header; the money is plan_save_structure and plan_stage_move'),
-  ('plan_stage_photos',        false, true,  true,  'evidence attached through plan_stage_move'),
+  ('project_plans',            true,  true,  true,  'the plan header; the money is plan_save_structure and plan_stage_move'),
+  ('plan_stage_photos',        true,  true,  true,  'evidence attached through plan_stage_move'),
 
   -- Reputation.
-  ('reviews',                  false, true,  false, 'a review is filed and replied to once; removing one is a moderator function'),
+  ('reviews',                  true,  true,  false, 'a review is filed and replied to once; removing one is a moderator function'),
   ('review_criteria_scores',   true,  false, false, 'the per-criterion scores, written once with the review'),
 
   -- The three boards.
-  ('properties',               false, true,  true,  'an owner edits their own advert; status, licence and expiry are locked'),
-  ('property_images',          false, true,  true,  'the photos on a property advertisement'),
-  ('listings',                 false, true,  true,  'a seller edits their own listing; status and expiry are locked'),
-  ('listing_images',           false, true,  true,  'the photos on a marketplace listing'),
-  ('sponsored_ads',            false, true,  true,  'a publisher edits their own announcement; status and priority are locked'),
-  ('sponsored_ad_images',      false, true,  true,  'the photos on a sponsored announcement'),
-  ('sponsored_ad_trades',      false, true,  true,  'the trades a sponsored announcement is about'),
+  ('properties',               true,  true,  true,  'an owner edits their own advert; status, licence and expiry are locked'),
+  ('property_images',          true,  true,  true,  'the photos on a property advertisement'),
+  ('listings',                 true,  true,  true,  'a seller edits their own listing; status and expiry are locked'),
+  ('listing_images',           true,  true,  true,  'the photos on a marketplace listing'),
+  ('sponsored_ads',            true,  true,  true,  'a publisher edits their own announcement; status and priority are locked'),
+  ('sponsored_ad_images',      true,  true,  true,  'the photos on a sponsored announcement'),
+  ('sponsored_ad_trades',      true,  true,  true,  'the trades a sponsored announcement is about'),
 
   -- Verification.
-  ('verification_requests',    false, true,  true,  'a contractor submits and resubmits; every mirror is the worker''s'),
-  ('verification_documents',   false, true,  true,  'the papers they attach; the scan result is the worker''s'),
+  ('verification_requests',    true,  true,  true,  'a contractor submits and resubmits; every mirror is the worker''s'),
+  ('verification_documents',   true,  true,  true,  'the papers they attach; the scan result is the worker''s'),
 
   -- Reports.
   ('reports',                  true,  false, false, 'filed once and closed by report_resolve: a report that can vanish is not a log'),
 
   -- Messaging.
   ('conversations',            false, false, true,  'opened by conversation_open; every column is maintained by a trigger'),
-  ('messages',                 false, false, false, 'sent through an insert grant on three columns, and immutable after'),
+  ('messages',                 true,  false, false, 'sent through an insert grant on three columns, and immutable after'),
 
   -- What a person keeps to themselves.
-  ('blocks',                   false, false, true,  'set and lifted by the person it protects, and by nobody else'),
+  ('blocks',                   true,  false, true,  'set and lifted by the person it protects, and by nobody else'),
   ('saved_contractors',        true,  false, true,  'saved or unsaved; there is nothing in one to edit'),
   ('saved_listings',           true,  false, true,  'a bookmarked listing, saved or unsaved and never edited'),
   ('saved_requests',           true,  false, true,  'a bookmarked project, saved or unsaved and never edited'),
   ('saved_properties',         true,  false, true,  'a bookmarked property, saved or unsaved and never edited'),
-  ('ideabooks',                false, true,  true,  'a person names and deletes their own idea books'),
-  ('ideabook_items',           false, true,  true,  'the photos a person has saved into their own books'),
+  ('ideabooks',                true,  true,  true,  'a person names and deletes their own idea books'),
+  ('ideabook_items',           true,  true,  true,  'the photos a person has saved into their own books'),
 
   -- Devices and views.
   ('push_tokens',              true,  false, true,  'registered and forgotten by the device; the dead flag is the sender''s'),
@@ -105,15 +105,23 @@ INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
 -- ---------------------------------------------------------------------------
 -- And the declaration is checked against the database
 -- ---------------------------------------------------------------------------
--- Column-level UPDATE is what `app_lock_cols` grants, so "may update" is asked
--- as "holds an UPDATE on any column" rather than at table level, where it would
--- read false for every table this schema protects properly.
+-- Both questions are asked at COLUMN level, because that is what
+-- `app_lock_cols` grants — for INSERT as well as UPDATE, which was the whole
+-- point of giving it an insert half. Asked at table level, `ins` read false for
+-- every table this schema protects properly, and the declaration was written to
+-- match: it said the application could not create an account, send a message,
+-- file a review or block anybody. A declaration that is wrong is worse than the
+-- eighteen files it replaces, because it is the thing people trust instead of
+-- looking. `column_privileges` also covers table-level grants expanded per
+-- column, so this is strictly more correct rather than a different rule.
 DO $$
 DECLARE bad text;
 BEGIN
   WITH actual AS (
     SELECT c.relname AS t,
-           has_table_privilege('mokawlon_app', c.oid, 'INSERT') AS ins,
+           EXISTS (SELECT 1 FROM information_schema.column_privileges p
+                    WHERE p.grantee = 'mokawlon_app' AND p.table_name = c.relname
+                      AND p.privilege_type = 'INSERT') AS ins,
            EXISTS (SELECT 1 FROM information_schema.column_privileges p
                     WHERE p.grantee = 'mokawlon_app' AND p.table_name = c.relname
                       AND p.privilege_type = 'UPDATE') AS upd,
@@ -168,12 +176,31 @@ BEGIN
     RAISE EXCEPTION 'mokawlon_worker holds write privileges: %', bad;
   END IF;
 
-  -- And nothing anywhere is granted to PUBLIC, which is how a definer function
-  -- came to be callable by the read-only role.
+  -- No table is granted to PUBLIC.
   SELECT string_agg(DISTINCT table_name, ', ') INTO bad
     FROM information_schema.role_table_grants WHERE grantee = 'PUBLIC';
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'PUBLIC holds table privileges: %', bad;
+  END IF;
+
+  -- And no function THIS SCHEMA creates is executable by PUBLIC, which is how a
+  -- definer function came to be callable by the read-only role.
+  --
+  -- Scoped to what the event trigger in `bootstrap.sql` can reach, and said that
+  -- way rather than as "nothing anywhere", because that would not be true:
+  -- `pgcrypto` and `pg_trgm` install into this schema before the trigger exists
+  -- and their 68 functions keep the default grant. They are named here rather
+  -- than glossed over — a claim wider than its assertion is the shape three of
+  -- this schema's worst defects wore.
+  SELECT string_agg(p.proname, ', ') INTO bad
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND has_function_privilege('public', p.oid, 'EXECUTE')
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.objid = p.oid AND d.deptype = 'e')
+     AND p.prorettype <> 'event_trigger'::regtype;
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'PUBLIC can execute functions this schema created: %', bad;
   END IF;
 END $$;
 

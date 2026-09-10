@@ -44,7 +44,14 @@ describe('the write surface is one list, and the database agrees with it', () =>
     const drift = await db.query(`
       WITH actual AS (
         SELECT c.relname AS t,
-               has_table_privilege('mokawlon_app', c.oid, 'INSERT') AS ins,
+               -- Both at column level, because that is what app_lock_cols
+               -- grants. Asked at table level, ins reads false for every table
+               -- this schema protects properly, and the declaration was written
+               -- to match: it said the application could not create an account
+               -- or send a message.
+               EXISTS (SELECT 1 FROM information_schema.column_privileges p
+                        WHERE p.grantee = 'mokawlon_app' AND p.table_name = c.relname
+                          AND p.privilege_type = 'INSERT') AS ins,
                EXISTS (SELECT 1 FROM information_schema.column_privileges p
                         WHERE p.grantee = 'mokawlon_app' AND p.table_name = c.relname
                           AND p.privilege_type = 'UPDATE') AS upd,
@@ -110,10 +117,24 @@ describe('the three other roles are rules, not lists', () => {
        WHERE grantee='mokawlon_worker' AND privilege_type IN ('INSERT','UPDATE','DELETE')`), 0);
   });
 
-  test('and PUBLIC holds nothing at all', async () => {
+  test('PUBLIC holds no table, and no function this schema created', async () => {
     assert.equal(await one(`SELECT count(*)::int AS v FROM information_schema.role_table_grants
        WHERE grantee='PUBLIC'`), 0);
-    // Which is how a definer function came to be callable by the read-only role.
+    // Scoped, and said that way. `pgcrypto` and `pg_trgm` install into this
+    // schema before bootstrap's event trigger exists, so their functions keep
+    // the default grant — which is not a hole (analytics can call `hmac()` with
+    // nothing to compare against, because it cannot read a hash) and is not
+    // something this assertion should pretend it covers.
+    assert.equal(await one(`SELECT count(*)::int AS v FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname='public' AND has_function_privilege('public', p.oid, 'EXECUTE')
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype='e')
+        AND p.prorettype <> 'event_trigger'::regtype`), 0);
+    assert.ok(await one(`SELECT count(*)::int AS v FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname='public' AND has_function_privilege('public', p.oid, 'EXECUTE')
+        AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype='e')`) > 0,
+      'the extension functions this exclusion names are not there');
     assert.match(read('packages/db/sql/bootstrap.sql'), /No function is born public/);
   });
 });
