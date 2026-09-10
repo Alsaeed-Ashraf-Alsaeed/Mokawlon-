@@ -30,12 +30,14 @@ const OWNER = process.env.DATABASE_URL
   || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
 const APP = OWNER.replace('mokawlon_owner', 'mokawlon_app');
 
-let owner, app, fixture;
+let owner, app, ro, fixture;
 before(async () => {
   owner = new pg.Client({ connectionString: OWNER });
+  ro = new pg.Client({ connectionString: OWNER.replace('mokawlon_owner', 'mokawlon_ro') });
   app = new pg.Client({ connectionString: APP });
   await owner.connect();
   await app.connect();
+  await ro.connect();
   await owner.query('TRUNCATE accounts CASCADE');
 
   // One engagement with a two-milestone plan, built by the owner the way the
@@ -79,7 +81,7 @@ before(async () => {
   await owner.query('COMMIT');
   fixture = { customer, contractor, stranger, mine, theirs };
 });
-after(async () => { await app?.end(); await owner?.end(); });
+after(async () => { await app?.end(); await ro?.end(); await owner?.end(); });
 
 /** Runs `body` as the app role with a request context, and always rolls back.
  *
@@ -157,6 +159,19 @@ describe('the payment schedule takes no raw DML at all', () => {
     const totals = (await owner.query(
       'SELECT request_id, total_amount FROM project_plans ORDER BY request_id')).rows;
     assert.deepEqual(totals.map((t) => Number(t.total_amount)), [100000, 100000]);
+  });
+
+  test('and a stranger cannot finish somebody else’s project', async () => {
+    // The customer's «تم إنجاز المشروع» button. It writes the completed-job
+    // credit a contractor's public count is built from, so who presses it
+    // matters as much as the payment schedule does.
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q('SELECT request_complete($1)', [fixture.mine]),
+        refused(['42501']));
+    });
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM contractor_jobs_done WHERE account_id=$1`,
+      [fixture.contractor]), 0);
   });
 
   test('the matrix still refuses a move by somebody who is not a party', async () => {
@@ -338,6 +353,52 @@ describe('the badge answers to the worker, not to a caller', () => {
       await assert.rejects(() => q(
         `UPDATE accounts SET verification_status='verified' WHERE id=$1`, [pending]),
         refused(['42501']));
+    });
+  });
+});
+
+describe('every definer door the app can reach is knocked on', () => {
+  test('the internal ones are not reachable at all, from any role', async () => {
+    // `REVOKE ... FROM PUBLIC`, not from one role: PostgreSQL grants EXECUTE on
+    // a new function to PUBLIC, so "the app cannot call it" is never true until
+    // somebody writes it down. `complaint_stage` was a definer INSERT into an
+    // append-only register — a forged «لم يثبت وجود مخالفة» that not even the
+    // owner could delete afterwards — and the audit exempted it by believing a
+    // comment that said it had been revoked.
+    const internal = [
+      [`SELECT complaint_stage(gen_random_uuid(),'resolved','noViolationFound','platform','مزور',NULL)`, []],
+      [`SELECT plan_recount(gen_random_uuid())`, []],
+    ];
+    for (const client of [app, ro]) {
+      for (const [sql, params] of internal) {
+        await assert.rejects(() => client.query(sql, params), refused(['42501']),
+          `reachable: ${sql.slice(0, 50)}`);
+      }
+    }
+  });
+
+  test('and the ones it may call all refuse it', async () => {
+    // Driven for real rather than read out of `pg_proc`: the table grants pass
+    // in every one of these cases, so a table-level test sees nothing.
+    await asApp(fixture.stranger, 'user', async (q) => {
+      for (const [sql, params] of [
+        [`SELECT verification_decide($1,'verified')`, [fixture.contractor]],
+        [`SELECT request_review($1,'open')`, [fixture.theirs]],
+        [`SELECT moderator_elevate(gen_random_uuid())`, []],
+        [`SELECT moderator_enrol(sha256('x'))`, []],
+        [`SELECT complaint_decide('MK-2026-000001','resolved')`, []],
+        [`SELECT report_resolve(gen_random_uuid(),'dismissed')`, []],
+        [`SELECT report_restore(gen_random_uuid())`, []],
+        [`SELECT review_delete(gen_random_uuid())`, []],
+        [`SELECT ad_review(gen_random_uuid(),'approved')`, []],
+        [`SELECT property_review(gen_random_uuid(),'approved')`, []],
+        [`SELECT listing_review(gen_random_uuid(),'approved')`, []],
+        [`SELECT verification_record_scan($1,true,false,'x')`, [fixture.contractor]],
+        [`SELECT verification_record_registry($1,'confirmed')`, [fixture.contractor]],
+      ]) {
+        await assert.rejects(() => q(sql, params), refused(['42501']),
+          `did not refuse: ${sql.slice(0, 46)}`);
+      }
     });
   });
 });

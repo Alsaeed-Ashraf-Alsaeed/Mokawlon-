@@ -64,7 +64,14 @@ CREATE TABLE sponsored_ads (
   -- behaviour of GoodPrice.numericPrice — both delegate", so the number is
   -- [derived] from the seller's words rather than stored beside them.
   price_text    text NOT NULL DEFAULT '' CHECK (length(price_text) <= 40),
-  price         numeric GENERATED ALWAYS AS (parse_loose_price(price_text)) STORED,
+  -- Bounded like every other money column here. A parse that lands outside the
+  -- range reads as no usable number rather than refusing the whole
+  -- advertisement — which is already what `numericPrice` means for text it
+  -- cannot parse, and this is a free-text field whose whole point is that it
+  -- often holds «قابل للتفاوض» instead of a number.
+  price         numeric(15,2) GENERATED ALWAYS AS
+                  (CASE WHEN parse_loose_price(price_text) BETWEEN 0 AND 100000000000
+                        THEN round(parse_loose_price(price_text), 2) END) STORED,
 
   -- [doc] status / isActive / views / reviewNote / reviewedAt / reviewedBy.
   -- The last four are the ones `firestore.rules:1702` refuses on create by

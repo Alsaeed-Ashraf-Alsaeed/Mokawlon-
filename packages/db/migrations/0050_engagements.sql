@@ -86,7 +86,9 @@ CREATE INDEX engagements_open       ON engagements (contractor_id, hired_at DESC
   WHERE completed_at IS NULL AND cancelled_at IS NULL;
 CREATE INDEX engagements_canceller  ON engagements (cancelled_by) WHERE cancelled_by IS NOT NULL;
 
--- Written only by `engagement_open` / `engagement_close` below. `hires` is
+-- Written only by `trg_application_approval` below — and `completed_at` by the
+-- plan's own trigger in `0060` and by `request_complete()` in `0040`, which are
+-- the two doors a project finishes through. `hires` is
 -- `allow write: if false` in the rules for the same reason: an entitlement a
 -- client can mint is not an entitlement.
 REVOKE INSERT, UPDATE, DELETE ON engagements FROM mokawlon_app;

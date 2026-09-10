@@ -73,7 +73,26 @@ CREATE TABLE accounts (
 
   -- [doc] The document id today, and still the thing a person proves. Verified
   -- by OTP, never a foreign key, and absent from every JWT.
-  phone               text NOT NULL UNIQUE CHECK (phone ~ '^\+[0-9]{6,15}$'),
+  --
+  -- Nullable, which looks wrong until you ask what the ETL does with a document
+  -- id `norm_phone` refuses — and it refuses real ones: `9663802027466` (the
+  -- number 0001's own comment says reached the WhatsApp gateway), a Riyadh
+  -- landline `96612345678`, and anything typed in Arabic-Indic digits, since
+  -- `norm_phone` strips them rather than folding them. `NOT NULL` there means
+  -- the account does not load, and an account that does not load takes its
+  -- requests, its reviews and its chats with it.
+  --
+  -- This is the shape the schema already uses for a place that will not
+  -- resolve: `city_id` is nullable and `location_raw` keeps what was stored.
+  -- The same answer, applied to identity. A row with no `phone` exists, owns
+  -- its history, and cannot sign in until somebody corrects the number — which
+  -- is recoverable, and a missing row is not.
+  phone               text UNIQUE CHECK (phone IS NULL OR phone ~ '^\+[0-9]{6,15}$'),
+  -- [doc] The document id verbatim, whatever shape it was in. UNIQUE, so two
+  -- ids that normalise to the same number — `+966555876185` and `966555876185`
+  -- are two documents — both load, and the collision is a row to look at rather
+  -- than a unique violation the loader might read as "already done".
+  legacy_phone        text UNIQUE CHECK (legacy_phone IS NULL OR length(legacy_phone) <= 40),
   -- [derived] When the OTP that proved it was accepted. NULL for a row the ETL
   -- created from a document whose owner has not signed in since.
   phone_verified_at   timestamptz,
@@ -175,6 +194,8 @@ CREATE TABLE accounts (
 
   CHECK (verification_status <> 'verified' OR verified_at IS NOT NULL),
   CHECK ((previous_phone IS NULL) = (phone_changed_at IS NULL)),
+  -- Every row has an identity of one kind or the other.
+  CHECK (phone IS NOT NULL OR legacy_phone IS NOT NULL),
   CHECK (suspended_at IS NOT NULL OR (suspended_until IS NULL AND suspended_by IS NULL
                                       AND suspension_reason IS NULL)),
   CHECK (city_id IS NULL OR location_raw IS NULL)   -- resolved, or kept raw, never both
@@ -208,7 +229,7 @@ CREATE TRIGGER accounts_touch BEFORE UPDATE ON accounts
 -- them in an UPDATE at all — not with the right WHERE clause, not from a
 -- handler that forgot a check. This is `serverOwnedOnUpdate` as a grant.
 SELECT app_lock_cols('accounts', ARRAY[
-  'id', 'phone', 'phone_verified_at', 'previous_phone', 'phone_changed_at',
+  'id', 'phone', 'legacy_phone', 'phone_verified_at', 'previous_phone', 'phone_changed_at',
   'slug', 'signed_up_as',
   'verification_status', 'verified_at', 'verification_note', 'nafath_verified_at',
   'email_verified_at',
@@ -444,7 +465,24 @@ REVOKE ALL ON nafath_transactions FROM mokawlon_ro;
 -- The analytics role gets everything about an account except the ways to
 -- contact or identify the person behind it.
 SELECT app_hide_cols('accounts', 'mokawlon_ro'::regrole, ARRAY[
-  'phone', 'previous_phone', 'email', 'suspension_reason', 'deletion_reason']);
+  'phone', 'legacy_phone', 'previous_phone', 'email', 'suspension_reason',
+  'deletion_reason']);
+
+-- An account created by the product has a number it proved. Only the ETL may
+-- write one without, and the rows it writes that way are findable rather than
+-- silent: they are the ones somebody has to go and fix a phone number for.
+CREATE FUNCTION trg_accounts_identity() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT app_is_etl() AND NEW.phone IS NULL THEN
+    RAISE EXCEPTION 'an account signs up with a number it can prove'
+      USING ERRCODE = '23502';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER accounts_identity BEFORE INSERT OR UPDATE OF phone ON accounts
+  FOR EACH ROW EXECUTE FUNCTION trg_accounts_identity();
+CREATE INDEX accounts_unresolved_phone ON accounts (legacy_phone) WHERE phone IS NULL;
 -- ## The rows that say who somebody is
 --
 -- A grant that lets the application role rewrite a parent key is a grant that
@@ -469,6 +507,84 @@ REVOKE INSERT, UPDATE, DELETE ON moderator_elevations FROM mokawlon_app;
 -- And analytics has no business knowing which moderator was elevated, from
 -- which address, when.
 REVOKE ALL ON moderator_elevations FROM mokawlon_ro;
+
+-- ## Where the second factor is actually checked, and where it is not
+--
+-- Not here, and it cannot be: the TOTP secret is encrypted with a key this
+-- database does not hold — `TOTP_KEK` lives in sops and the API decrypts with
+-- it — so the code is verified by the process that can read the secret. Saying
+-- otherwise would be theatre.
+--
+-- What the database enforces is everything else, and it is not nothing: that
+-- the account is on the moderators list and has not been revoked, that it has
+-- actually enrolled a second factor, that the session being elevated belongs to
+-- that same account and is live, that the window cannot exceed twelve hours,
+-- and that an elevation cannot be renewed while one is already running — which
+-- is the difference between a twelve-hour window and a permanent one.
+--
+-- Revoking the table without writing this left `app_is_moderator()` false for
+-- everybody, forever, and every moderation entry point unreachable. A lock with
+-- no key is not a lock, it is a wall.
+CREATE FUNCTION moderator_elevate(p_session uuid, p_ip inet DEFAULT NULL)
+RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE me uuid := app_account_id(); until timestamptz := now() + interval '12 hours';
+BEGIN
+  IF me IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM moderators m
+                  WHERE m.account_id = me AND m.revoked_at IS NULL) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM moderators m
+                  WHERE m.account_id = me AND m.enrolled_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'not_enrolled' USING ERRCODE = '42883';
+  END IF;
+  -- The elevation belongs to the device that passed the code, so a SIM-swapped
+  -- second session gets a session and no elevation.
+  IF NOT EXISTS (SELECT 1 FROM sessions s
+                  WHERE s.id = p_session AND s.account_id = me
+                    AND s.revoked_at IS NULL AND s.expires_at > now()) THEN
+    RAISE EXCEPTION 'session_invalid' USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM moderator_elevations e
+              WHERE e.session_id = p_session AND e.revoked_at IS NULL
+                AND e.expires_at > now()) THEN
+    RAISE EXCEPTION 'already_elevated' USING ERRCODE = '23505';
+  END IF;
+
+  INSERT INTO moderator_elevations (account_id, session_id, expires_at, ip)
+  VALUES (me, p_session, until, p_ip);
+  RETURN until;
+END $$;
+
+-- Enrolling the second factor, which is the moderator's own act in the app —
+-- the secret arrives already encrypted, for the same reason the code is checked
+-- outside: the key is not here. Re-enrolment while one is live is refused, so a
+-- taken-over session cannot quietly replace the factor it could not pass.
+CREATE FUNCTION moderator_enrol(p_secret_enc bytea)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE me uuid := app_account_id();
+BEGIN
+  IF me IS NULL OR NOT EXISTS (SELECT 1 FROM moderators m
+                                WHERE m.account_id = me AND m.revoked_at IS NULL) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  UPDATE moderators
+     SET totp_secret_enc = p_secret_enc, enrolled_at = now()
+   WHERE account_id = me AND enrolled_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'already_enrolled' USING ERRCODE = '23505';
+  END IF;
+END $$;
+
+-- Signing out of the elevation, which is the one thing the holder may do to it.
+CREATE FUNCTION moderator_step_down(p_session uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE moderator_elevations SET revoked_at = now()
+   WHERE session_id = p_session AND account_id = app_account_id() AND revoked_at IS NULL;
+END $$;
 SELECT app_lock_cols('nafath_transactions', ARRAY[
   'id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip']);
 SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request_ip']);

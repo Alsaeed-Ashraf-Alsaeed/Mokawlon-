@@ -37,6 +37,10 @@ DATABASE_URL="postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon" npm run --
 
 echo "==> reference seed"
 docker exec -i "$CONTAINER" psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 < seeds/0010_reference.sql
+# ANALYZE first: `reltuples` is -1 until autoanalyze runs, so straight after a
+# seed this block printed nothing at all — a seed that inserted nothing looked
+# exactly like one that worked.
+docker exec "$CONTAINER" psql -U mokawlon_owner -d mokawlon -qc 'ANALYZE' >/dev/null
 docker exec "$CONTAINER" psql -U mokawlon_owner -d mokawlon -tAc \
   "SELECT '    ' || rpad(c.relname, 24) || to_char(c.reltuples::bigint, 'FM999G999')
      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

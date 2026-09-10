@@ -38,6 +38,29 @@ const REFERENCE_TABLES = [
   'project_type_trades', 'project_type_scopes', 'spec_fields', 'reject_reasons',
 ];
 
+// Tables with no row-level security yet. Every name here is a table whose
+// rows are currently readable by the application role regardless of who is
+// asking — `0190_rls` is what shortens this list, and nothing else should.
+const RLS_DEBT = new Set([
+    'account_identity', 'accounts', 'applications', 'complaint_actions',
+    'complaint_categories', 'complaint_counters', 'complaint_evidence',
+    'complaint_statuses', 'complaint_timeline', 'complaints',
+    'contractor_comments_legacy', 'contractor_criteria_avg',
+    'contractor_jobs_done', 'contractor_legacy_assessments',
+    'contractor_portfolio', 'contractor_profiles',
+    'contractor_service_areas', 'contractor_trades', 'engagement_parties',
+    'engagements', 'listing_images', 'listings', 'moderator_elevations',
+    'moderators', 'nafath_transactions', 'negotiation_rounds',
+    'otp_requests', 'plan_stage_events', 'plan_stage_photos',
+    'plan_stages', 'project_plans', 'properties', 'property_images',
+    'proposed_stages', 'rate_limits', 'registry_decisions',
+    'report_reasons', 'report_targets', 'reports', 'request_photos',
+    'request_trades', 'requests', 'review_criteria_scores', 'reviews',
+    'sessions', 'signup_tickets', 'sponsored_ad_images',
+    'sponsored_ad_trades', 'sponsored_ads', 'stage_transitions',
+    'verification_documents', 'verification_requests',
+]);
+
 // ---------------------------------------------------------------------------
 
 describe('every foreign key can be followed cheaply', () => {
@@ -114,16 +137,32 @@ describe('every table can be addressed and secured', () => {
     assert.deepEqual(notFk, []);
   });
 
-  test('every table is RLS-enabled or named as deliberately public', async () => {
+  test('the RLS debt only ever shrinks — no table has a policy yet', async () => {
     const unprotected = (await rows(`
       SELECT c.relname AS tbl FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
        ORDER BY 1`)).map((r) => r.tbl).filter((t) => !NO_RLS_NEEDED.has(t));
-    // Not yet: RLS lands per domain, and this list is the running debt.
-    // It must only ever shrink.
-    assert.ok(unprotected.length <= 52,
-      `RLS debt grew instead of shrinking: ${unprotected.length} tables\n  ${unprotected.join('\n  ')}`);
+    // Row-level security has NOT landed. Zero tables have it enabled and
+    // `pg_policy` is empty; the whole row-filtering half of the authorization
+    // model arrives in `0190_rls`. What is real today is the grant half —
+    // column locks, definer functions, and the role split — and it is what the
+    // rest of this file measures.
+    //
+    // This assertion is a ratchet pinned at today's number, and the name says
+    // so: three reviewers each had to work out for themselves that a green line
+    // reading "every table is RLS-enabled" was naming a control that does not
+    // exist. A green line for a control you have not built is worse than a red
+    // one.
+    // A NAMED list, not a number. The number went 38 → 39 → 42 → 45 → 52,
+    // raised each time it was in the way, which is the one thing a debt ceiling
+    // must not do. A name has to be typed; a threshold can be nudged.
+    const surprises = unprotected.filter((t) => !RLS_DEBT.has(t));
+    const gone = [...RLS_DEBT].filter((t) => !unprotected.includes(t));
+    assert.deepEqual(surprises, [],
+      `new tables with no RLS and no entry in RLS_DEBT:\n  ${surprises.join('\n  ')}`);
+    assert.deepEqual(gone, [],
+      `these have RLS now — take them out of RLS_DEBT:\n  ${gone.join('\n  ')}`);
   });
 
   test('the deliberately-public list names only tables that exist', async () => {
@@ -303,14 +342,7 @@ describe('nothing is declared and then forgotten', () => {
     // Types for tables that have not landed yet. The list shrinks as they do,
     // and an enum on it that is never used is one nobody needed.
     const RESERVED = new Set([
-      'request_status', 'request_photo_kind', 'application_status', 'visit_status',
-      'round_kind', 'negotiation_status', 'quote_materials', 'quote_vat',
-      'stage_status', 'moderation_status', 'property_deal_status', 'listing_deal_status',
-      'advertiser_role', 'ad_kind', 'listing_condition', 'price_unit', 'delivery_scope',
-      'verification_document', 'registry_outcome', 'report_kind', 'report_reason',
-      'report_status', 'complaint_status', 'complaint_category', 'complaint_action',
-      'complaint_actor', 'notification_type', 'notification_target', 'saved_kind',
-      'outbox_status',
+      'notification_type', 'notification_target', 'saved_kind', 'outbox_status',
     ]);
     const unused = (await rows(`
       SELECT t.typname AS e FROM pg_type t
@@ -337,6 +369,9 @@ describe('nothing is declared and then forgotten', () => {
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
       'app_is_etl', 'app_is_system',                      // the two role-backed gates
+      'trg_accounts_identity',                            // only the ETL may load a phoneless row
+      'moderator_elevate', 'moderator_enrol', 'moderator_step_down',
+      'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
@@ -449,6 +484,24 @@ describe('a grant cannot be talked into anything', () => {
     assert.deepEqual(wrong, [], `these read current_user inside a definer: ${wrong.join(', ')}`);
   });
 
+  test('no guard compares the caller with = or <>', async () => {
+    // `x <> app_account_id()` is NULL when no context is set, and plpgsql does
+    // not take a NULL branch — so a guard written that way refuses everyone who
+    // identifies themselves and admits the caller who does not. Which is the
+    // caller it was written for. `IS DISTINCT FROM` is the only safe form.
+    //
+    // Only `<>` is flagged. `=` against a context function is either an
+    // assignment or a SQL lookup, and a lookup fails CLOSED on NULL: no rows
+    // match, so EXISTS is false. It is the plpgsql IF branch that fails open.
+    const loose = (await rows(`
+      SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND p.prosrc ~ '<>[[:space:]]*app_account_id'
+       ORDER BY 1`)).map((r) => r.f);
+    assert.deepEqual(loose, [],
+      `these compare the caller with = or <> instead of IS DISTINCT FROM: ${loose.join(', ')}`);
+  });
+
   test('no CHECK constraint is a tautology', async () => {
     // `... OR true` reads in `\\d` as a live rule and enforces nothing. There
     // was one, on `applications`, with no comment beside it.
@@ -465,18 +518,26 @@ describe('a grant cannot be talked into anything', () => {
     // A SECURITY DEFINER function runs as the owner. If the app role may
     // execute it and it checks nothing, it IS the hole the column grants were
     // put there to close.
+    // A function is guarded if it asks one of the named guards, or if it
+    // derives the caller itself and refuses somebody — the moderator
+    // enrolment family does the second, keying on `app_account_id()` and a
+    // `moderators` lookup that fails closed on a NULL context.
     const CHECKS = /app_is_moderator|app_is_etl|app_is_system|plan_role_of|complaint_open/;
+    const DERIVES = (src) => /app_account_id\(\)/.test(src) && /42501/.test(src);
     const OPEN_BY_DESIGN = {
       complaint_register: 'anyone may file a complaint — that is the whole point of the register',
       complaint_processing: 'reads one row and returns a duration',
       complaint_digest: 'a pure hash of its arguments',
-      complaint_stage: 'internal; EXECUTE is revoked from the app role',
-      plan_recount: 'recomputes from the rows that are there; it cannot invent one',
+      // Nothing here may claim to be unreachable — a function whose EXECUTE is
+      // actually revoked never reaches this filter, so an entry saying so is
+      // the shape that hid `complaint_stage`: an unguarded definer INSERT into
+      // an append-only register, exempted by a comment that was not true.
       retire_expired_ads: 'touches only rows whose own expiry has passed',
       retire_expired_listings: 'the same, for listings',
       retire_expired_properties: 'the same, for properties',
       app_is_moderator: 'the check itself',
       complaint_open: 'the credential IS the pair it takes — a case number and the phone it was filed under',
+      moderator_step_down: 'scoped to the caller own elevation by its WHERE; with no context it matches nothing',
     };
     const unguarded = (await rows(`
       SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
@@ -485,7 +546,7 @@ describe('a grant cannot be talked into anything', () => {
          AND p.prorettype <> 'trigger'::regtype
          AND has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
        ORDER BY 1`))
-      .filter((r) => !CHECKS.test(r.src) && !(r.f in OPEN_BY_DESIGN))
+      .filter((r) => !CHECKS.test(r.src) && !DERIVES(r.src) && !(r.f in OPEN_BY_DESIGN))
       .map((r) => r.f);
     assert.deepEqual(unguarded, [],
       `definer functions with no caller check:\n  ${unguarded.join('\n  ')}`);

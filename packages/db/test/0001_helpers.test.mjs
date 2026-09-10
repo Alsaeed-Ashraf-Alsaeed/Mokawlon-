@@ -142,10 +142,23 @@ describe('ar_fold — mobile-app/lib/data/arabic_text.dart normalizeArabic', () 
                  await one('SELECT ar_fold($1) AS v', ['جدة']));
   });
 
-  test('leaves Latin text and digits alone, and is idempotent', async () => {
-    assert.equal(await one('SELECT ar_fold($1) AS v', ['Riyadh 2026']), 'Riyadh 2026');
+  test('lowercases Latin, keeps digits, and is idempotent', async () => {
+    // `lower()` is a no-op on Arabic and is what makes `name_folded` usable for
+    // the Latin names the directory also carries: without it the folded column
+    // only helps a query that remembers `ILIKE`.
+    assert.equal(await one('SELECT ar_fold($1) AS v', ['Riyadh 2026']), 'riyadh 2026');
     const once = await one('SELECT ar_fold($1) AS v', ['  أإآ ة ى ئ ؤ ء  ']);
     assert.equal(await one('SELECT ar_fold($1) AS v', [once]), once);
+  });
+
+  test('collapses an internal run of whitespace, as canonicalCity does', async () => {
+    // `city_aliases.js:230` — `raw.trim().replace(/\s+/g, ' ')`. A location
+    // typed with two spaces should resolve to a city rather than land in
+    // `location_raw` for somebody to repair by hand.
+    assert.equal(await one('SELECT ar_fold($1) AS v', ['دومة  الجندل']),
+                 await one('SELECT ar_fold($1) AS v', ['دومة الجندل']));
+    assert.match(read('webapp/src/lib/cities.ts') + read('functions/city_aliases.js'),
+                 /replace\(\/\\s\+\/g, ' '\)/);
   });
 
   test('trims the whitespace Dart trims, including U+00A0', async () => {

@@ -156,7 +156,11 @@ BEGIN
   IF OLD.reply IS NOT NULL THEN
     RAISE EXCEPTION 'a reply is given once' USING ERRCODE = '23505';
   END IF;
-  IF NEW.subject_id <> app_account_id() THEN
+  -- `IS DISTINCT FROM`, not `<>`: with no request context `app_account_id()` is
+  -- NULL, `<>` yields NULL, and plpgsql does not take a NULL branch — so the
+  -- guard refused every caller who said who they were and let through the one
+  -- who did not. That is the caller this check exists for.
+  IF NEW.subject_id IS DISTINCT FROM app_account_id() THEN
     RAISE EXCEPTION 'only the reviewed party may reply' USING ERRCODE = '42501';
   END IF;
   NEW.replied_at := now();

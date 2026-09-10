@@ -527,10 +527,20 @@ $$;
 -- ---------------------------------------------------------------------------
 -- The stages
 -- ---------------------------------------------------------------------------
--- Appends one stage. `max(ordinal) + 1` is only safe under a lock, so **every
--- caller takes `FOR UPDATE` on the complaint row first** — two attachments in
--- flight, or an attachment racing a decision, would otherwise collide on the
--- primary key.
+-- Appends one stage. Internal: its EXECUTE is revoked below, and it has to be,
+-- for two separate reasons.
+--
+-- It is a SECURITY DEFINER INSERT into a table that `0131` makes append-only —
+-- so a row written through it can never be removed, by anyone, including the
+-- owner. An unrevoked EXECUTE therefore let any role that could connect write a
+-- permanent «لم يثبت وجود مخالفة» into a REGA-facing register, attributed to
+-- the platform, and analytics could do it too: PostgreSQL grants EXECUTE on new
+-- functions to PUBLIC by default, so "the app cannot call it" is never true
+-- until somebody writes the REVOKE.
+--
+-- And `max(ordinal) + 1` is only safe under a lock, so **every caller takes
+-- `FOR UPDATE` on the complaint row first** — a discipline that only holds
+-- while the guarded functions are the only way in.
 CREATE FUNCTION complaint_stage(p_id uuid, p_status complaint_status,
                                 p_action complaint_action, p_actor complaint_actor,
                                 p_note text, p_by uuid DEFAULT NULL)
@@ -804,6 +814,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT p.* FROM complaints_public p
    WHERE p.id = complaint_open(p_case, p_phone)
 $$;
+
+-- ---------------------------------------------------------------------------
+-- The doors that are not doors
+-- ---------------------------------------------------------------------------
+-- `FROM PUBLIC`, not from one role: a new function is granted EXECUTE to PUBLIC
+-- by default, so revoking it from `mokawlon_app` leaves it open to the worker
+-- and to analytics — which is a read-only role writing to an audit trail.
+REVOKE ALL ON FUNCTION complaint_stage(uuid, complaint_status, complaint_action,
+                                       complaint_actor, text, uuid)
+  FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 
 -- The moderator's queue, with the live clock and the things a complainant is
 -- not shown.

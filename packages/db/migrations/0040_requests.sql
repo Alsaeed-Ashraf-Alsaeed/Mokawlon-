@@ -402,3 +402,89 @@ SELECT app_lock_cols('request_trades', ARRAY['request_id']);
 SELECT app_lock_cols('request_photos', ARRAY['request_id']);
 SELECT app_lock_cols('proposed_stages', ARRAY['id', 'application_id']);
 REVOKE UPDATE, DELETE ON negotiation_rounds FROM mokawlon_app;
+
+-- ---------------------------------------------------------------------------
+-- The two doors a request leaves through
+-- ---------------------------------------------------------------------------
+-- `status` and `published_at` are server-owned, which left the board with no
+-- way to be reached: a request was born `pending` and nothing in the schema
+-- could move it to `open`. Every other moderated surface got its review
+-- function — `property_review`, `listing_review`, `ad_review` — and this one
+-- did not, so the marketplace stopped at its first step.
+--
+-- `firestore.rules:1138`: a moderator may move `status` among pending/open/
+-- rejected, may write `reviewNote` and `reviewedAt`, and "must not be able to
+-- rewrite what they are approving in the same write" — which is the `hasOnly`,
+-- and here is the fact that this function names four columns and no others.
+CREATE FUNCTION request_review(p_id uuid, p_status request_status,
+                               p_note text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_moderator() THEN
+    RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  IF p_status NOT IN ('pending', 'open', 'rejected') THEN
+    RAISE EXCEPTION 'a review opens a project or refuses it' USING ERRCODE = '23514';
+  END IF;
+  UPDATE requests
+     SET status = p_status,
+         review_note = coalesce(left(p_note, 500), review_note),
+         reviewed_at = now(), reviewed_by = app_account_id(),
+         -- `open` requires it, and it is the moment the project became
+         -- visible rather than the moment it was written.
+         published_at = CASE WHEN p_status = 'open'
+                             THEN coalesce(published_at, now()) ELSE published_at END
+   WHERE id = p_id AND status IN ('pending', 'open', 'rejected');
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no project awaiting review here' USING ERRCODE = '23503';
+  END IF;
+END $$;
+
+-- ## One key, both doors
+--
+-- A project finishes either because its last milestone was paid or because the
+-- customer pressed «تم إنجاز المشروع», and `project_plan_cubit.dart:88` is
+-- explicit that these are "the same transition". Both call `recordCompletedJob`
+-- with the SAME id — `'{customerPhone}|{serviceDate}'` at
+-- `user_cubit.dart:1692` and `project_plan_cubit.dart:475` — so a project
+-- finished through both doors counts once. Two keys would count it twice, on
+-- the number a contractor's profile is built from.
+--
+-- So the key is derived in one place and both doors call it. The ETL rewrites
+-- the legacy `{phone}|{date}` ids through the same function wherever it can
+-- resolve the request, for the same reason.
+CREATE FUNCTION job_key(p_request uuid) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT 'request:' || p_request::text $$;
+
+-- The customer's button. `completeAskedServiceFromCubit` — which, unlike the
+-- payment plan, is the only route for a hire that never had one, and there are
+-- more of those than not.
+CREATE FUNCTION request_complete(p_id uuid, p_title text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r requests%ROWTYPE;
+BEGIN
+  SELECT * INTO r FROM requests WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such project' USING ERRCODE = '23503';
+  END IF;
+  IF NOT app_is_etl() AND r.customer_id IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'finishing a project belongs to the customer who asked for it'
+      USING ERRCODE = '42501';
+  END IF;
+  IF r.status <> 'inProgress' THEN
+    RAISE EXCEPTION 'only a project in progress finishes' USING ERRCODE = '23514';
+  END IF;
+
+  UPDATE requests SET status = 'completed', completed_at = coalesce(completed_at, now())
+   WHERE id = p_id;
+  UPDATE engagements e SET completed_at = coalesce(e.completed_at, now())
+   WHERE e.request_id = p_id AND e.cancelled_at IS NULL;
+  INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title, completed_at, engagement_id)
+  SELECT e.contractor_id, job_key(p_id),
+         left(coalesce(nullif(btrim(coalesce(p_title, '')), ''), r.details), 200),
+         now(), e.id
+    FROM engagements e
+   WHERE e.request_id = p_id AND e.cancelled_at IS NULL
+     AND EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = e.contractor_id)
+  ON CONFLICT (account_id, legacy_job_id) DO NOTHING;
+END $$;

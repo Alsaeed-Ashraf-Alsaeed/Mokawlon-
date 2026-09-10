@@ -63,12 +63,15 @@ $$ SELECT coalesce(nullif(current_setting('app.role', true), ''), 'anon') $$;
 CREATE FUNCTION ar_fold(t text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS
 $$
-  SELECT btrim(
+  SELECT lower(
            regexp_replace(
-             translate(t, U&'\0623\0625\0622\0671\0621\0629\0649\0626\0624',
-                          U&'\0627\0627\0627\0627\0627\0647\064A\064A\0648'),
-             U&'[\0640\064B-\0652]', '', 'g'),
-           U&' \0009\000A\000D\00A0\200B\FEFF')
+             btrim(
+               regexp_replace(
+                 translate(t, U&'\0623\0625\0622\0671\0621\0629\0649\0626\0624',
+                              U&'\0627\0627\0627\0627\0627\0647\064A\064A\0648'),
+                 U&'[\0640\064B-\0652]', '', 'g'),
+               U&' \0009\000A\000D\00A0\200B\FEFF'),
+             '[[:space:]]+', ' ', 'g'))
 $$;
 
 -- `toLatinDigits`, same file. Arabic-Indic (U+0660-0669) and Persian/Urdu

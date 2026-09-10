@@ -276,13 +276,21 @@ BEGIN
       FROM project_plans p
      WHERE p.request_id = plan_ AND e.id = p.engagement_id AND e.cancelled_at IS NULL;
     INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title, completed_at, engagement_id)
-    SELECT p.contractor_id, 'plan:' || p.request_id::text, left(r.details, 200), now(), p.engagement_id
+    -- `job_key`, not a key of this door's own: the customer's «تم إنجاز
+    -- المشروع» button finishes the same project, and two keys would count it
+    -- twice on the contractor's public completed count.
+    SELECT p.contractor_id, job_key(p.request_id), left(r.details, 200), now(), p.engagement_id
       FROM project_plans p JOIN requests r ON r.id = p.request_id
      WHERE p.request_id = plan_
        AND EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = p.contractor_id)
     ON CONFLICT (account_id, legacy_job_id) DO NOTHING;
   END IF;
 END $$;
+
+-- Internal, for the same reason `complaint_stage` is: it is a definer that
+-- writes `project_plans`, `requests`, `engagements` and `contractor_jobs_done`.
+REVOKE ALL ON FUNCTION plan_recount(uuid)
+  FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 
 CREATE FUNCTION trg_plan_totals() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$

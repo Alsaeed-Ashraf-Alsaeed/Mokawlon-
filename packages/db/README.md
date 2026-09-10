@@ -95,15 +95,28 @@ accumulated by hand.
 | role | what it is | what it may do |
 |---|---|---|
 | `mokawlon_owner` | owns every object; runs migrations; the ETL | everything |
-| `mokawlon_app` | the API and the worker | DML only, RLS FORCEd, no DDL |
+| `mokawlon_app` | the API | DML only, no DDL, minus every column lock below |
+| `mokawlon_worker` | the outbox worker and the cron jobs | SELECT and EXECUTE, and no write grant of its own |
 | `mokawlon_ro` | analytics | SELECT, minus every personal-data column |
 
 `mokawlon_app` owns nothing, and that is the point: a table's owner bypasses
 its own row-level policies, so an app role that could create a table could
-create one nothing constrains. Later migrations add `FORCE ROW LEVEL SECURITY`
-and column-level grants on top; the result is that a handler which forgets a
-check still cannot read another account's rows or write a server-owned column,
-whatever its `WHERE` clause says.
+create one nothing constrains.
+
+**Row-level security has not landed yet.** Zero tables have it enabled and
+`pg_policy` is empty; it arrives in `0190_rls`, and until then a handler that
+forgets a `WHERE` can read another account's rows. What is real today is the
+other half — `app_lock_cols` on every server-owned column, `REVOKE` on every
+table whose writes go through a definer function, and the role split — so a
+handler that forgets a check still cannot *write* a server-owned column,
+whatever its `WHERE` clause says. Both halves are needed and only one is here.
+
+The ETL is the owner **and has to say so**: `app_is_etl()` is
+`session_user = 'mokawlon_owner' AND app_role() = 'etl'`. Neither half alone —
+`app.role` is a parameter any role may set, and ownership is inherited by every
+psql session. `session_user`, not `current_user`, because inside a
+`SECURITY DEFINER` function `current_user` is the definer, which makes any
+predicate written that way true for every caller.
 
 The app role defaults to `app.role = 'anon'`, so a connection that forgets to
 set a request context is treated as a stranger rather than as a trusted caller.
@@ -337,3 +350,21 @@ purpose and each says so at the call site:
 
 Improvements to any of these are welcome — as their own change, with their own
 test, after the data has landed.
+
+## What has not landed yet
+
+The ledger discipline runs to the edge of each table, and stops there: nothing
+in this package says which Firestore collections have no table at all. So:
+
+| not yet | arrives in |
+|---|---|
+| `chats`, `chats/*/messages` | `0140_messaging` |
+| `users/*/saved*`, `blocked`, `ideabooks` | `0150_social` |
+| `users/*/notifications`, `fcmTokens`, the outbox, `contentViews` | `0160_notifications` |
+| `config/serverConfig`, `config/appVersion`, `legacy_slugs`, the migration tables | `0170_config` |
+| every `GRANT`/`REVOKE` gathered into one reviewable file | `0180_grants` |
+| **row-level security — every policy, on all 45 tables** | `0190_rls` |
+
+`goods` is not on the list: it folds into `listings` read-only, and
+`listings_awaiting_category` is where its 624 rows surface for a category they
+never had.
