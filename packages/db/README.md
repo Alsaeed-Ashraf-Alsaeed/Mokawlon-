@@ -46,12 +46,21 @@ assert.match(read('packages/db/migrations/0190_rls.sql'),
              /strictly stronger than the rule it ports/);
 ```
 
-The claim now fails when its source stops saying what it reported. There are 77
-of these across 20 test files, pinning 41 different sources — `firestore.rules`
-21 times, `functions/index.js` 16, and 13 of this package's own migrations,
-which is prose holding itself to account. It is the only construct here that
-makes a *comment* falsifiable, and it does for prose what the drift tests do for
-the Dart enums.
+The claim now fails when its source stops saying what it reported. The suite is
+full of these — most heavily against `firestore.rules` and `functions/index.js`,
+the two files this schema is a port of, and a good number against this package's
+own migrations, which is prose holding itself to account. It is the only
+construct here that makes a *comment* falsifiable, and it does for prose what
+the drift tests do for the Dart enums.
+
+An earlier version of this paragraph gave exact counts. They were wrong, and
+more to the point they were unpinnable: a count names no file and no string, so
+nothing here can fail when the suite grows, and it grows most days. Worse, no
+count of this kind is even obtainable — under half the `read()` calls in the
+suite take a literal path, and the rest are variables or built paths that no
+search can attribute. The numbers were doing rhetorical work, making the
+mechanism sound established, which is the exact thing this section warns about
+paying for in claims nobody will re-check (`mokawlon-40`, who counted them).
 
 `assert.match` is the right primitive specifically because it fails on a miss.
 `replace`, `filter`, `find` and `grep` all return something plausible when they
