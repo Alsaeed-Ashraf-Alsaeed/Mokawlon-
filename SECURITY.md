@@ -1,14 +1,105 @@
 # Security notes
 
-What guards this product, and — for the two changes that can lock you out if
-they land in the wrong order — the sequence to deploy them in.
+What guards this product, what is currently **not** guarded and why, and — for
+the changes that can lock you out if they land in the wrong order — the sequence
+to deploy them in.
+
+**If you read one thing here, read section 1.** It describes a hole that is open
+right now, on purpose, because closing it in the wrong order breaks payments for
+every installed user.
 
 Read [AGENTS.md](AGENTS.md) first. `firestore.rules` is the only thing between
 the database and the open internet; everything here assumes that.
 
 ---
 
-## 1. Deploy order for moderator two-factor — READ THIS BEFORE DEPLOYING RULES
+---
+
+## 1. OPEN — `stages` is client-writable in production, and the fix cannot ship yet
+
+**Status: open as of 10 September 2026.** This is not a design note. It is a
+live hole with a known fix that is deliberately not deployed, and this section
+exists so that nobody deploys `firestore.rules` without understanding why.
+
+### What is wrong
+
+The deployed rules let a client write `stages` on a project plan directly. So:
+
+* a **contractor** can mark their own milestone approved, and mark it paid;
+* a **customer** can walk the schedule forward to `paid` without the money
+  moving.
+
+The matrix that decides who may move a milestone, and to what, runs on the phone
+of whoever wants to move it.
+
+### The fix exists and is already half-deployed
+
+`0c11af5` moves that matrix to the server: `moveProjectStage` and
+`savePlanStages` become callables, and `stages` becomes server-owned in the
+rules. **The functions are deployed** (10 September 2026) and both front ends
+call them. The rules half is not deployed.
+
+### Why the rules half cannot follow yet
+
+The app in both stores is `1.4.0+32` and older. It writes `stages` straight from
+the client, because it predates the callables. The moment the rules land, every
+«بدء التنفيذ», «اعتماد الإنجاز» and payment confirmation in that binary starts
+failing, and keeps failing until the user updates.
+
+**There is no compatibility door here**, unlike `createStatusOk`. A rule cannot
+look inside a list and accept the old shape "only when the move is legitimate" —
+deciding that is precisely the matrix being moved to the server. Either clients
+may write `stages` or they may not.
+
+So the exposure is real and it is a choice: a hole that requires an account on
+the platform and only touches that account's own projects, versus breaking
+payments for every installed user for the length of a store review.
+
+### The sequence out
+
+1. ~~Deploy the functions.~~ Done, 10 September 2026.
+2. ~~Deploy the site.~~ Done, 10 September 2026 — `PlanBoard` already calls the
+   callables, so the site is better behaved than the rules require.
+3. **Upload build 33 to Google Play and cut an iOS build.** `1.4.0+33` is built
+   and signed; it is the first binary that calls the callables. This is the
+   whole of the critical path and it is a human step.
+4. **Force the old builds out** — see below. Without this, step 5 waits on
+   however long people take to update, which is not a number anyone controls.
+5. **Only then** `firebase deploy --only firestore:rules`.
+
+### The lever that shortens the exposure — and its trap
+
+`config/appVersion` already drives a forced-update wall (`AppVersionGate` in
+`mobile-app/lib/data/web_services/users_firestore/app_version_gate.dart`). It is
+live and currently reads:
+
+```json
+{ "minBuildAndroid": 20, "minBuildIos": 20,
+  "updateUrl": "https://play.google.com/store/apps/details?id=com.mokawlon78.real_state" }
+```
+
+Raising `minBuildAndroid` to 33 once 33 is live turns "wait for organic
+updates" into "one app open", which is the difference between an exposure
+measured in weeks and one measured in days.
+
+**The trap: `updateUrlIos` is absent.** The gate reads the per-platform URL
+first and falls back to `updateUrl`, which is a Google Play link. Raise
+`minBuildIos` before setting `updateUrlIos` and every iPhone user is walled out
+of the app with a button that sends them to a store they cannot install from.
+Set the App Store URL first, in the same edit.
+
+Raise each platform only after that platform's build is actually live in its
+store. A minimum above what the store is serving locks out users who have no way
+to comply.
+
+### How to know step 5 is safe
+
+Play Console → Statistics → active users by app version. Wait until `1.4.0+32`
+and below are negligible. The forced-update wall makes that fast; without it,
+guessing is how payments break for the people who update least often, who are
+disproportionately the ones on the worst connections.
+
+## 2. Deploy order for moderator two-factor — READ THIS BEFORE DEPLOYING RULES
 
 `isModerator()` in `firestore.rules` and the `verificationDocs/` read in
 `storage.rules` now require **two** things: the phone number, and a live
@@ -82,7 +173,7 @@ revoke and no cleanup job.
 **If you lose an authenticator**, re-run `enrol-moderator.mjs` for that number.
 It issues a new secret and invalidates the old one.
 
-## 2. App Check is in MONITOR mode. Do not switch it on yet
+## 3. App Check is in MONITOR mode. Do not switch it on yet
 
 The clients attach an App Check token and the server logs what it sees. Nothing
 is refused. `APPCHECK_ENFORCE=true` in `functions/.env` is the switch, and
@@ -100,7 +191,7 @@ The complaints endpoints stay exempt even under enforcement. A complainant may
 be signed out on any browser, and المادة الثامنة asks for a channel, not a gated
 one.
 
-## 3. Things that are not in the repository, and must not be
+## 4. Things that are not in the repository, and must not be
 
 | What | Where it lives |
 |---|---|
@@ -137,7 +228,7 @@ ssh root@130.94.59.228 passwd
 systemctl reload ssh && ufw allow 22,80,443/tcp && ufw enable
 ```
 
-## 4. The shape of the thing
+## 5. The shape of the thing
 
 * **`firestore.rules` is the authority.** Both front ends write through the
   client SDK; there are no server actions on the site. If a rule does not

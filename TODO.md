@@ -66,6 +66,30 @@ it is `rega-evidence/domain-registrar.pdf`.
 
 ## 🔴 NOW — today
 
+- [ ] **11a.** 👤 🚨 **Upload build 33 to Google Play.** `1.4.0+33` is built,
+      signed and verified at
+      `mobile-app/build/app/outputs/bundle/release/app-release.aab`
+      (sha256 `29e8f8fb…b767`, built from a clean worktree at `218265d`).
+      **This is not a routine release.** It is the only thing standing between
+      production and closing an OPEN security hole: the deployed rules let a
+      contractor mark their own work approved and paid, and the fix cannot
+      deploy until the binary that writes `stages` from the client has drained
+      from both stores. Build 32 is useless for this — it was cut 14 commits
+      before the callables existed. Full sequence and reasoning in
+      **[SECURITY.md](SECURITY.md) section 1** — read it before deploying rules
+- [ ] **11b.** 🤖 Cut an iOS build of `1.4.0+33` and submit it. Same purpose as
+      11a; the last upload was rejected with ITMS-90683, fixed in `4b58fb5`
+- [ ] **11c.** 👤 **After both stores are serving 33**, set `config/appVersion`
+      → `minBuildAndroid: 33`, and `updateUrlIos` to the App Store link
+      **before** `minBuildIos: 33`. Today that document carries only a Play
+      URL, so raising the iOS minimum first walls every iPhone user out of the
+      app with a button to a store they cannot install from. This is the lever
+      that turns the exposure window from weeks into days
+- [ ] **11d.** 🤖 **Only once 32-and-below are negligible in Play Console:**
+      `npx firebase deploy --only firestore:rules`. This is what actually
+      closes the hole. Deploying it before 11a–11c breaks «بدء التنفيذ» and
+      every payment confirmation in the installed app
+
 - [x] **12.** 👤 ~~Check WhatsApp on **0559020008**~~ ✅ **CONFIRMED WORKING**
       — the acknowledgement arrived. The WhatsApp channel carrying the case
       number, the date and the tracking link is proven end to end
