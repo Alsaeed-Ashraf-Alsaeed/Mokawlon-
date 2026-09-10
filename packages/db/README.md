@@ -446,12 +446,28 @@ first ETL run.
 
   A broad facet walks `contractor_profiles_rank` in order and stops at 20; a
   narrow one fetches its small set and sorts it. Both ends are cheap, and the
-  planner picks between them correctly. The 38 ms case is narrower than "a
-  filtered board": it is a board that cannot use `contractor_profiles_rank` at
-  all — writing the same query without `WHERE is_available` materialises all
-  12,502 rows before the limit and takes the policy with it, 200× slower. So
-  the thing to watch is not facets but any board that loses that index, and
-  `probes` in a plan is the number that tells you.
+  planner picks between them correctly.
+
+  Losing that index is not by itself the expensive case either, because a facet
+  narrows the set before the policy sees it. Three tiers, and the probe count is
+  the whole story:
+
+  | | probes | |
+  |---|---|---|
+  | rank index usable | 20 — the page | 0.107 ms |
+  | not usable, but a facet narrows first | 181 — the facet | 1.156 ms |
+  | neither | 12,502 — every contractor | 29.8 ms |
+
+  So the one shape that scales with the table rather than with something bounded
+  is an **unfaceted** board that cannot use `contractor_profiles_rank` — the
+  all-contractors, ordered, unfiltered listing written without `WHERE
+  is_available`. Found by `mokawlon-40` after both of us had described the
+  expensive class too broadly twice.
+
+  The rule worth remembering is not about query shapes at all: **read the probe
+  count in the plan.** It separates all three tiers, it is the number the policy
+  actually costs, and it does not require anyone to know which index a facet
+  happens to hit.
 
   Still unmeasured: the `engagement_parties`, `applications`/`requests` and
   `reviews` arms, which had only test-sized tables here and correctly chose
