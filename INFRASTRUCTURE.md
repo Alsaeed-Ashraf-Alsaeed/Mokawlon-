@@ -34,6 +34,19 @@ There is no arrangement where every byte sits in the Kingdom while the project
 stays on Firebase. Do not raise this with the Authority unprompted; answer
 honestly if asked.
 
+> **Superseded in part, 10 September 2026.** The paragraph above was written
+> when staying on Firebase was the assumption. The migration to Riyadh removes
+> Firestore, Storage and Functions from the question entirely, and **Firebase
+> Auth goes with them**: OTP moves to WhatsApp via Appsender plus a Saudi SMS
+> provider still to be chosen, so identity stops being a Google service at all.
+>
+> That leaves **FCM alone**, for Android push, where there is no alternative.
+> The owner's decision is that this does not warrant approaching the Authority:
+> no letter, and the position stated in `requests/rega-reply.md` stands —
+> answer directly if asked, volunteer nothing that was not raised. The
+> difference from before is that the honest answer is now "everything is in the
+> Kingdom except push notifications" rather than "identity and push are not".
+
 A Firestore database **does** already exist in Dammam — `mokawlon-ksa`,
 `me-central2`, empty — created while establishing what Google would allow.
 Costs nothing while empty. Keep it; it is the target if the data layer ever

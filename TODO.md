@@ -301,9 +301,13 @@ LightNode VPS in Riyadh instead. See `INFRASTRUCTURE.md`.
       minimum build so old versions retire
 - [ ] **68.** 🤖 Delete the old functions in `us-central1`
 - [ ] **69.** 👤 Retire the old database after a safe period — keep an export
-- [ ] **70.** 👤 🚨 **Ask REGA about Auth and FCM.** They are global Google
-      services with no region setting. Everything else can be in Dammam; these
-      cannot, short of leaving Firebase. Get the answer **in writing**
+- [x] **70.** ~~🚨 **Ask REGA about Auth and FCM.**~~ **Decided 10 Sep 2026: do
+      not ask.** The migration takes Firebase Auth out of the picture — OTP
+      moves to WhatsApp (Appsender) plus a Saudi SMS provider — so the only
+      Google service left is FCM for Android push, which has no alternative.
+      One narrow exception is not worth opening a correspondence a licence
+      application does not require. `requests/rega-reply.md` already sets the
+      rule: answer directly if asked, volunteer nothing unprompted
 
 ---
 
