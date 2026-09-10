@@ -42,7 +42,8 @@ const REFERENCE_TABLES = [
 // rows are currently readable by the application role regardless of who is
 // asking — `0190_rls` is what shortens this list, and nothing else should.
 const RLS_DEBT = new Set([
-    'conversations', 'messages',
+    'conversations', 'messages', 'blocks', 'ideabooks', 'ideabook_items',
+    'saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties',
     'account_identity', 'accounts', 'applications', 'complaint_actions',
     'complaint_categories', 'complaint_counters', 'complaint_evidence',
     'complaint_statuses', 'complaint_timeline', 'complaints',
@@ -405,7 +406,8 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_evidence_guard',
       'conversation_has', 'conversation_open', 'conversation_mark_read',
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
-      'trg_messages_immutable',
+      'trg_messages_immutable', 'trg_messages_withdrawn',
+      'blocked_between', 'trg_ideabooks_cap', 'trg_ideabook_items_touch',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.

@@ -1,0 +1,307 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- The three things a person keeps to themselves: who they will not hear from,
+-- what they are considering, and what they are planning.
+--
+-- `firestore.rules:22` on all three at once: "shortlists and ideabooks are the
+-- owner's alone. Every *write* must come from the owner." A shortlist "says who
+-- somebody is considering hiring"; a book "is a record of what somebody is
+-- planning for their own home; the photos in it are public, the selection is
+-- not."
+--
+-- ## One snapshot in this schema is kept on purpose
+--
+-- Every other denormalised copy here has been dropped for a join —
+-- `publisherName`, `ownerImageUrl`, `participantNames`. `ideabook_items` keeps
+-- one, and `idea_model.dart:53` is explicit that it is the feature rather than
+-- an optimisation: the portfolio entry "stays the single source of truth, so a
+-- contractor editing or deleting a project does not leave a stale copy
+-- somewhere else — **except inside a saved IdeaItem, which is deliberate**".
+--
+-- A customer's mood board must survive the contractor taking the photo down. So
+-- the item carries the projection, and the foreign key to the live row beside
+-- it is `ON DELETE SET NULL`: the link while there is one, the copy always.
+--
+-- Column origins: [doc] a field of the Firestore document · [derived] computed
+-- from one · [new] no source.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- blocks  (`users/{phone}/blocked/{blockedPhone}`)
+-- ---------------------------------------------------------------------------
+-- "Unblocking is a first-class action, so delete stays open" — which is the one
+-- place in this schema where a DELETE is the point rather than a risk.
+CREATE TABLE blocks (
+  blocker_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  blocked_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  at         timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (blocker_id, blocked_id),
+  CHECK (blocker_id <> blocked_id)
+);
+-- "Has this person blocked me?" is asked from the other side — by the push
+-- fan-out, which suppresses a notification the sender is never told about — so
+-- both directions are indexed.
+CREATE INDEX blocks_by_blocked ON blocks (blocked_id, blocker_id);
+
+-- Either direction. `hasBlocked(recipient, sender)` asks one way; a chat list
+-- hiding a thread asks both, because a conversation with someone you blocked is
+-- as unwanted as one with someone who blocked you.
+CREATE FUNCTION blocked_between(p_a uuid, p_b uuid) RETURNS boolean
+LANGUAGE sql STABLE PARALLEL SAFE AS $$
+  SELECT EXISTS (SELECT 1 FROM blocks
+                  WHERE (blocker_id = p_a AND blocked_id = p_b)
+                     OR (blocker_id = p_b AND blocked_id = p_a))
+$$;
+
+-- ## Where a block is enforced, and where it deliberately is not
+--
+-- Opening a conversation is refused; sending into one that already exists is
+-- not. That asymmetry is the product's, not an omission —
+-- `functions/index.js:2388`: "The message is still written — the thread is a
+-- shared record and the sender is not told they have been blocked — but it does
+-- not light up the recipient's phone."
+--
+-- Refusing the send would tell the sender they had been blocked, which is
+-- exactly what a silent block exists to avoid. So the send path stays open, the
+-- push is suppressed where the push is built (`0160`), and the list hides the
+-- thread. `conversation_open` is the one door that refuses, which is what the
+-- plan's J2 says too.
+CREATE OR REPLACE FUNCTION conversation_open(p_other uuid, p_summary text DEFAULT '',
+                                             p_request uuid DEFAULT NULL)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE me uuid := app_account_id(); lo uuid; hi uuid; found uuid;
+BEGIN
+  IF me IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
+  IF p_other IS NULL OR p_other = me THEN
+    RAISE EXCEPTION 'a conversation has two people in it' USING ERRCODE = '23514';
+  END IF;
+  lo := least(me, p_other); hi := greatest(me, p_other);
+
+  SELECT id INTO found FROM conversations WHERE party_low = lo AND party_high = hi;
+  IF found IS NOT NULL THEN RETURN found; END IF;
+
+  -- Only on the way in. An existing thread is a shared record.
+  IF blocked_between(me, p_other) THEN
+    RAISE EXCEPTION 'blocked' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO conversations (party_low, party_high, project_summary, request_id)
+  VALUES (lo, hi, left(coalesce(p_summary, ''), 200), p_request)
+  ON CONFLICT (party_low, party_high) DO UPDATE SET party_low = EXCLUDED.party_low
+  RETURNING id INTO found;
+  RETURN found;
+END $$;
+
+-- The list, with the threads a block has taken out of it. `chat.ts` filters
+-- these in the handler today; here the filter is the query.
+CREATE VIEW chat_threads_open WITH (security_invoker = true) AS
+  SELECT t.* FROM chat_threads t
+   WHERE NOT blocked_between(t.party_low, t.party_high);
+
+-- ---------------------------------------------------------------------------
+-- The four shortlists
+-- ---------------------------------------------------------------------------
+-- `saved`, `savedGoods`, `savedRequests`, `savedProperties` — four
+-- subcollections that "carry nothing but a timestamp" because the document id
+-- was the whole content. Four tables rather than one polymorphic one, because
+-- the id being a real foreign key is what makes a shortlist entry disappear
+-- when the thing it points at does. In Firestore it did not: the entry stayed,
+-- and the client discovered the absence on read.
+CREATE TABLE saved_contractors (
+  account_id    uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  contractor_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  at            timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, contractor_id),
+  CHECK (account_id <> contractor_id)
+);
+CREATE TABLE saved_listings (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  listing_id uuid NOT NULL REFERENCES listings ON DELETE CASCADE,
+  at         timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, listing_id)
+);
+CREATE TABLE saved_requests (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  request_id uuid NOT NULL REFERENCES requests ON DELETE CASCADE,
+  at         timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, request_id)
+);
+CREATE TABLE saved_properties (
+  account_id  uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  property_id uuid NOT NULL REFERENCES properties ON DELETE CASCADE,
+  at          timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, property_id)
+);
+-- A shortlist entry is saved or unsaved; there is nothing in one to edit. So
+-- UPDATE is revoked outright rather than locked column by column — otherwise an
+-- entry could be re-pointed, which is somebody else's shortlist wearing yours.
+REVOKE UPDATE ON saved_contractors, saved_listings, saved_requests, saved_properties
+  FROM mokawlon_app;
+
+-- The child side of every one, so deleting a listing does not scan four tables.
+CREATE INDEX saved_contractors_target ON saved_contractors (contractor_id);
+CREATE INDEX saved_listings_target    ON saved_listings (listing_id);
+CREATE INDEX saved_requests_target    ON saved_requests (request_id);
+CREATE INDEX saved_properties_target  ON saved_properties (property_id);
+
+-- `GET /me/saved/:kind` asks one of the four; the app's cold start asks for all
+-- of them at once, and this is that question. `saved_kind` is the enum the
+-- clients already switch on.
+CREATE VIEW saved_all WITH (security_invoker = true) AS
+  SELECT account_id, 'contractor'::saved_kind AS kind, contractor_id AS target_id, at
+    FROM saved_contractors
+  UNION ALL
+  SELECT account_id, 'listing', listing_id, at FROM saved_listings
+  UNION ALL
+  SELECT account_id, 'request', request_id, at FROM saved_requests
+  UNION ALL
+  SELECT account_id, 'property', property_id, at FROM saved_properties;
+
+-- ---------------------------------------------------------------------------
+-- دفاتر الأفكار
+-- ---------------------------------------------------------------------------
+CREATE TABLE ideabooks (
+  id         uuid PRIMARY KEY DEFAULT uuidv7(),
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  -- [doc] title, 60 (kMaxIdeabookTitleLength)
+  title      text NOT NULL CHECK (length(title) BETWEEN 1 AND 60),
+  -- [doc] createdAt / updatedAt
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  legacy_key text CHECK (legacy_key IS NULL OR length(legacy_key) <= 120),
+  UNIQUE (account_id, legacy_key)
+);
+CREATE INDEX ideabooks_of ON ideabooks (account_id, updated_at DESC, id);
+
+-- [doc] items — capped at 60 in the document because the photos are stored
+-- *inside* the book, "so opening a book costs exactly one read no matter how
+-- full it is" and a full book is ~30 KB against Firestore's 1 MB ceiling.
+--
+-- Neither of those reasons survives the move: rows have no document ceiling and
+-- a book is one query either way. The cap is kept anyway, because it is also
+-- what `IdeabooksStore` enforces on save and what the rules validate — three
+-- places agreeing on 60, and a fourth disagreeing would be the drift this
+-- schema keeps closing.
+CREATE TABLE ideabook_items (
+  book_id     uuid NOT NULL REFERENCES ideabooks ON DELETE CASCADE,
+  ordinal     smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 60),
+
+  -- The projection, kept on purpose. See the header.
+  image_url   text NOT NULL CHECK (length(image_url) BETWEEN 1 AND 800),
+  title       text NOT NULL DEFAULT '' CHECK (length(title) <= 120),
+  photo_note  text NOT NULL DEFAULT '' CHECK (length(photo_note) <= 2000),
+  contractor_name     text NOT NULL DEFAULT '' CHECK (length(contractor_name) <= 120),
+  contractor_image_url text NOT NULL DEFAULT '' CHECK (length(contractor_image_url) <= 800),
+  contractor_location text NOT NULL DEFAULT '' CHECK (length(contractor_location) <= 60),
+  contractor_verified boolean NOT NULL DEFAULT false,
+  trades      text[] NOT NULL DEFAULT '{}' CHECK (cardinality(trades) <= 20),
+  legacy_date_text text CHECK (legacy_date_text IS NULL OR length(legacy_date_text) <= 60),
+
+  -- The live rows, when they still exist. `SET NULL` rather than `CASCADE`:
+  -- a contractor deleting the photo must not delete it out of the books people
+  -- saved it into — that is the whole reason the copy is here.
+  contractor_id uuid REFERENCES accounts ON DELETE SET NULL,
+  portfolio_id  uuid REFERENCES contractor_portfolio ON DELETE SET NULL,
+
+  -- [doc] note — "the customer's own note: «مثل هذا لكن رخام أفتح»", 200.
+  note        text NOT NULL DEFAULT '' CHECK (length(note) <= 200),
+  -- [doc] savedAt
+  saved_at    timestamptz NOT NULL DEFAULT now(),
+  legacy_saved_text text CHECK (legacy_saved_text IS NULL OR length(legacy_saved_text) <= 60),
+
+  PRIMARY KEY (book_id, ordinal),
+  -- `IdeaPhoto.id` is keyed on the stored object, because "the object name IS
+  -- the photo's identity" and two projects published in the same millisecond —
+  -- "which a double-tap can produce" — do not collide. Saving the same photo
+  -- into the same book twice is the same save.
+  UNIQUE (book_id, image_url)
+);
+CREATE INDEX ideabook_items_contractor ON ideabook_items (contractor_id)
+  WHERE contractor_id IS NOT NULL;
+CREATE INDEX ideabook_items_portfolio ON ideabook_items (portfolio_id)
+  WHERE portfolio_id IS NOT NULL;
+
+-- kMaxIdeabooks — "not a licensing limit; it bounds the cold-launch read in
+-- `IdeabooksStore.syncFromServer`, which pulls every book at once."
+CREATE FUNCTION trg_ideabooks_cap() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_is_etl() THEN RETURN NEW; END IF;
+  IF (SELECT count(*) FROM ideabooks WHERE account_id = NEW.account_id) >= 20 THEN
+    RAISE EXCEPTION 'twenty books is the shelf' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER ideabooks_cap BEFORE INSERT ON ideabooks
+  FOR EACH ROW EXECUTE FUNCTION trg_ideabooks_cap();
+
+CREATE TRIGGER ideabooks_touch BEFORE UPDATE ON ideabooks
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+-- An item changing is the book changing: the cover is the newest item, and the
+-- list is ordered by when the book last moved.
+CREATE FUNCTION trg_ideabook_items_touch() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE ideabooks SET updated_at = now()
+   WHERE id = coalesce(NEW.book_id, OLD.book_id);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER ideabook_items_touch AFTER INSERT OR UPDATE OR DELETE ON ideabook_items
+  FOR EACH ROW EXECUTE FUNCTION trg_ideabook_items_touch();
+
+SELECT app_lock_cols('ideabooks', ARRAY['id', 'account_id', 'created_at', 'legacy_key'],
+                     ARRAY['id', 'account_id']::text[]);
+-- The two live links are the projection's, not the saver's: re-pointing a
+-- saved photo at a different contractor would put somebody else's name under a
+-- picture they did not take.
+SELECT app_lock_cols('ideabook_items',
+  ARRAY['book_id', 'saved_at', 'legacy_saved_text', 'contractor_id', 'portfolio_id'],
+  ARRAY['book_id', 'contractor_id', 'portfolio_id']::text[]);
+SELECT app_lock_cols('blocks', ARRAY['blocker_id', 'blocked_id', 'at'],
+                     ARRAY['blocker_id', 'blocked_id']::text[]);
+-- What somebody is considering, and what they will not hear from, are theirs.
+-- Analytics gets that the row exists and whose it is, and nothing about the
+-- board a person is building for their own home.
+SELECT app_hide_cols('ideabooks', 'mokawlon_ro'::regrole, ARRAY['title']);
+SELECT app_hide_cols('ideabook_items', 'mokawlon_ro'::regrole,
+                     ARRAY['note', 'photo_note', 'title', 'contractor_name',
+                           'contractor_location']);
+
+-- The book, with the live rows joined where they survive. `still_published`
+-- is the honest version of a saved photo: the copy is always there, and this
+-- says whether the original still is.
+CREATE VIEW ideabook_contents WITH (security_invoker = true) AS
+  SELECT b.id AS book_id, b.account_id, b.title AS book_title, b.updated_at,
+         i.ordinal, i.image_url, i.title, i.note, i.photo_note, i.saved_at,
+         i.contractor_id, i.contractor_name, i.contractor_verified,
+         i.trades, i.portfolio_id,
+         (p.id IS NOT NULL AND NOT p.is_hidden) AS still_published
+    FROM ideabooks b
+    LEFT JOIN ideabook_items i ON i.book_id = b.id
+    LEFT JOIN contractor_portfolio p ON p.id = i.portfolio_id;
+
+-- ---------------------------------------------------------------------------
+-- Where every field lands
+-- ---------------------------------------------------------------------------
+--   blocked/{blockedPhone}   -> blocks (blocker_id, blocked_id)
+--   saved/{contractorPhone}  -> saved_contractors
+--   savedGoods/{ownerPhone|date}     -> saved_listings, by the row it names
+--   savedRequests/{customerPhone|date} -> saved_requests, likewise
+--   savedProperties/{propertyId}     -> saved_properties
+--   ideabooks/{id}: title, createdAt, updatedAt -> the columns of that name
+--   ideabooks.items[]        -> ideabook_items, one row each, ordinal 1..60
+--     item.note              -> note        item.savedAt -> saved_at
+--     item.photo.imageUrl    -> image_url   .title -> title   .note -> photo_note
+--     .contractorPhone       -> contractor_id (SET NULL) + contractor_name
+--     .contractorImageUrl .contractorLocation .contractorVerified .trades .date
+--                            -> the columns of the same name
+--
+-- Nothing is dropped. The three keys that were composite strings — the two
+-- shortlists and the photo's identity — become the foreign keys they were
+-- standing in for.

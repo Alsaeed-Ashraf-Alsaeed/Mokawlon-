@@ -1,0 +1,291 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0150_social.sql`.
+//
+// Three private things: who a person will not hear from, what they are
+// considering, and what they are planning. `firestore.rules:22` — "shortlists
+// and ideabooks are the owner's alone."
+//
+// The one test worth reading first is the ideabook snapshot. Every other
+// denormalised copy in this schema has been dropped for a join; this one is
+// kept, because `idea_model.dart:53` says it is the feature — a mood board has
+// to survive the contractor taking the photo down.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+const IDEA = 'mobile-app/lib/data/models/idea_model.dart';
+
+let db, a, b, c, city;
+before(async () => {
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  await db.connect();
+  await db.query('TRUNCATE accounts CASCADE');
+  const acc = async (p, n) => (await db.query(
+    `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;
+  a = await acc('+966552200001', 'أحمد');
+  b = await acc('+966552200002', 'بدر');
+  c = await acc('+966552200003', 'كريم');
+  city = (await db.query("SELECT id, region_id FROM cities WHERE name_ar='الرياض'")).rows[0];
+});
+after(() => db?.end());
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+async function as(who, body) {
+  await db.query('BEGIN');
+  await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                 [who]);
+  try { const out = await body(); await db.query('COMMIT'); return out; }
+  catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+
+// ---------------------------------------------------------------------------
+
+describe('a block is silent, and it works in both directions', () => {
+  before(() => db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, b]));
+  after(() => db.query('DELETE FROM blocks'));
+
+  test('asked either way round, because both parties are affected', async () => {
+    assert.equal(await one('SELECT blocked_between($1,$2) AS v', [a, b]), true);
+    assert.equal(await one('SELECT blocked_between($1,$2) AS v', [b, a]), true);
+    assert.equal(await one('SELECT blocked_between($1,$2) AS v', [a, c]), false);
+  });
+
+  test('nobody blocks themselves', async () => {
+    await assert.rejects(() => db.query(
+      'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$1)', [a]),
+      (e) => e.code === '23514');
+  });
+
+  test('unblocking is a first-class action, so the delete stays open', async () => {
+    assert.equal(await one(
+      "SELECT has_table_privilege('mokawlon_app','blocks','DELETE') AS v"), true);
+    assert.match(read('firestore.rules'), /Unblocking is a first-class action/);
+  });
+
+  test('a blocked pair cannot open a new conversation', async () => {
+    await assert.rejects(() => as(a, () => db.query('SELECT conversation_open($1)', [b])),
+      (e) => e.message === 'blocked');
+  });
+
+  test('but an existing thread stays sendable, because a block is silent', async () => {
+    // "The message is still written — the thread is a shared record and the
+    // sender is not told they have been blocked — but it does not light up the
+    // recipient's phone." Refusing the send would tell them.
+    await db.query('DELETE FROM blocks');
+    const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [b, 'مشروع']));
+    await db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, b]);
+    await as(b, () => db.query(
+      `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'مرحبا')`,
+      [conv, b]));
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM messages WHERE conversation_id=$1', [conv]), 1);
+    assert.match(read('functions/index.js'), /sender is not told they have been blocked/);
+  });
+
+  test('and the thread leaves the list while the block stands', async () => {
+    assert.equal(await one('SELECT count(*)::int AS v FROM chat_threads'), 1);
+    assert.equal(await one('SELECT count(*)::int AS v FROM chat_threads_open'), 0);
+    await db.query('DELETE FROM blocks');
+    assert.equal(await one('SELECT count(*)::int AS v FROM chat_threads_open'), 1);
+  });
+});
+
+describe('a shortlist entry disappears with the thing it points at', () => {
+  test('which it did not in Firestore — the id was a string', async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    const listing = (await db.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group,
+                             city_id, region_id, migrated)
+       VALUES ($1,'l-saved','أسمنت مقاوم','cement','sale','sale',$2,$3,true) RETURNING id`,
+      [b, city.id, city.region_id])).rows[0].id;
+    await db.query('COMMIT');
+    await db.query('INSERT INTO saved_listings (account_id, listing_id) VALUES ($1,$2)',
+                   [a, listing]);
+    assert.equal(await one('SELECT count(*)::int AS v FROM saved_listings'), 1);
+    await db.query('DELETE FROM listings WHERE id=$1', [listing]);
+    assert.equal(await one('SELECT count(*)::int AS v FROM saved_listings'), 0);
+  });
+
+  test('saving twice is one save', async () => {
+    await db.query('INSERT INTO saved_contractors (account_id, contractor_id) VALUES ($1,$2)',
+                   [a, b]);
+    await assert.rejects(() => db.query(
+      'INSERT INTO saved_contractors (account_id, contractor_id) VALUES ($1,$2)', [a, b]),
+      (e) => e.code === '23505');
+  });
+
+  test('and there is nothing in one to edit', async () => {
+    for (const t of ['saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties']) {
+      assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,'UPDATE') AS v`, [t]),
+                   false, `${t} is updatable`);
+      assert.equal(await one(`SELECT has_table_privilege('mokawlon_app',$1,'DELETE') AS v`, [t]),
+                   true, `${t} cannot be unsaved`);
+    }
+  });
+
+  test('the four read as one list, in the vocabulary the clients switch on', async () => {
+    const kinds = (await db.query(
+      'SELECT DISTINCT kind::text FROM saved_all ORDER BY 1')).rows.map((r) => r.kind);
+    assert.deepEqual(kinds, ['contractor']);
+    const all = (await db.query(
+      `SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid
+        WHERE t.typname='saved_kind' ORDER BY e.enumsortorder`)).rows.map((r) => r.enumlabel);
+    assert.deepEqual(all, ['contractor', 'listing', 'request', 'property']);
+  });
+});
+
+describe('a دفتر أفكار keeps its photos when the contractor takes them down', () => {
+  let book, photo;
+  before(async () => {
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [b]);
+    photo = (await db.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url)
+       VALUES ($1, 1, 'فيلا بالملقا', 'https://files.mokawlon.com/public/images/v.webp')
+       RETURNING id`, [b])).rows[0].id;
+    book = await as(a, async () => (await db.query(
+      `INSERT INTO ideabooks (account_id, title) VALUES ($1,'مطبخي') RETURNING id`, [a]))
+      .rows[0].id);
+    await db.query(
+      `INSERT INTO ideabook_items (book_id, ordinal, image_url, title, contractor_id,
+                                   contractor_name, portfolio_id, note)
+       VALUES ($1,1,'https://files.mokawlon.com/public/images/v.webp','فيلا بالملقا',
+               $2,'بدر',$3,'مثل هذا لكن رخام أفتح')`, [book, b, photo]);
+  });
+
+  test('the copy is the feature, and the model says so', () => {
+    assert.match(read(IDEA), /except inside a saved \[IdeaItem\], which is deliberate/);
+  });
+
+  test('so deleting the portfolio photo empties the link and keeps the item', async () => {
+    await db.query('DELETE FROM contractor_portfolio WHERE id=$1', [photo]);
+    const row = (await db.query(
+      `SELECT image_url, contractor_name, note, portfolio_id, still_published
+         FROM ideabook_contents WHERE book_id=$1`, [book])).rows[0];
+    assert.equal(row.image_url, 'https://files.mokawlon.com/public/images/v.webp');
+    assert.equal(row.contractor_name, 'بدر');
+    assert.equal(row.note, 'مثل هذا لكن رخام أفتح');
+    assert.equal(row.portfolio_id, null, 'the link survived a photo that did not');
+    assert.equal(row.still_published, false);
+  });
+
+  test('and deleting the contractor keeps it too', async () => {
+    await db.query(
+      `INSERT INTO ideabook_items (book_id, ordinal, image_url, contractor_id, contractor_name)
+       VALUES ($1,2,'https://files.mokawlon.com/public/images/w.webp',$2,'كريم')`, [book, c]);
+    await db.query('DELETE FROM accounts WHERE id=$1', [c]);
+    assert.equal(await one(
+      `SELECT contractor_name AS v FROM ideabook_items WHERE book_id=$1 AND ordinal=2`, [book]),
+      'كريم');
+  });
+
+  test('the same photo is not saved into one book twice', async () => {
+    await assert.rejects(() => db.query(
+      `INSERT INTO ideabook_items (book_id, ordinal, image_url)
+       VALUES ($1, 3, 'https://files.mokawlon.com/public/images/v.webp')`, [book]),
+      (e) => e.code === '23505');
+  });
+
+  test('sixty photos, the number three other places already agree on', async () => {
+    const cap = Number(/kMaxIdeabookItems = (\d+)/.exec(read(IDEA))[1]);
+    assert.equal(cap, 60);
+    assert.match(read('firestore.rules'), new RegExp(`isBoundedList\\('items', ${cap}\\)`));
+    await assert.rejects(() => db.query(
+      `INSERT INTO ideabook_items (book_id, ordinal, image_url)
+       VALUES ($1, $2, 'https://x/over.webp')`, [book, cap + 1]), (e) => e.code === '23514');
+  });
+
+  test('and twenty books, which bounds the cold start', async () => {
+    const cap = Number(/kMaxIdeabooks = (\d+)/.exec(read(IDEA))[1]);
+    assert.equal(cap, 20);
+    for (let i = (await one(
+      'SELECT count(*)::int AS v FROM ideabooks WHERE account_id=$1', [a])); i < cap; i++) {
+      await db.query('INSERT INTO ideabooks (account_id, title) VALUES ($1,$2)', [a, `دفتر ${i}`]);
+    }
+    await assert.rejects(() => db.query(
+      'INSERT INTO ideabooks (account_id, title) VALUES ($1,$2)', [a, 'واحد أكثر']),
+      (e) => e.code === '23514');
+  });
+
+  test('an item moving moves the book, because the cover is its newest photo', async () => {
+    const before = await one('SELECT updated_at AS v FROM ideabooks WHERE id=$1', [book]);
+    await db.query('DELETE FROM ideabook_items WHERE book_id=$1 AND ordinal=2', [book]);
+    assert.ok(await one('SELECT updated_at AS v FROM ideabooks WHERE id=$1', [book]) > before);
+  });
+
+  test('and the selection is private even though the photos are not', async () => {
+    for (const col of ['title']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_ro','ideabooks',$1,'SELECT') AS v`, [col]), false);
+    }
+    for (const col of ['note', 'photo_note', 'contractor_name']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_ro','ideabook_items',$1,'SELECT') AS v`, [col]),
+        false, `analytics reads ideabook_items.${col}`);
+    }
+    assert.match(read('firestore.rules'), /the photos in it are public, the selection is not/);
+  });
+});
+
+describe('a withdrawn message leaves the preview as well as the thread', () => {
+  let d;
+  before(async () => {
+    // A fresh counterparty: `c` was deleted above, to prove a saved photo
+    // outlives the person who took it.
+    d = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966552200004','دانة') RETURNING id`))
+      .rows[0].id;
+  });
+
+  test('which is the half a complainant actually sees', async () => {
+    const conv = await as(a, () => one('SELECT conversation_open($1,$2) AS v', [d, 'مشروع']));
+    await as(a, () => db.query(
+      `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'الأولى')`,
+      [conv, a]));
+    await as(a, () => db.query(
+      `INSERT INTO messages (conversation_id, sender_id, text) VALUES ($1,$2,'رسالة مسيئة')`,
+      [conv, a]));
+    const bad = await one(
+      'SELECT id AS v FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1', [conv]);
+    const before = (await db.query(
+      'SELECT last_message_text, unread_low, unread_high FROM conversations WHERE id=$1',
+      [conv])).rows[0];
+    assert.equal(before.last_message_text, 'رسالة مسيئة');
+
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('UPDATE messages SET deleted_at = now() WHERE id=$1', [bad]);
+    await db.query('COMMIT');
+
+    const after = (await db.query(
+      'SELECT last_message_text, unread_low, unread_high FROM conversations WHERE id=$1',
+      [conv])).rows[0];
+    assert.equal(after.last_message_text, 'الأولى', 'the removed text is still on the list screen');
+    const recipientBefore = before.party_low === a ? before.unread_high : before.unread_low;
+    void recipientBefore;
+    assert.ok((after.unread_low + after.unread_high) < (before.unread_low + before.unread_high),
+      'the badge still counts a message that no longer exists');
+  });
+
+  test('and putting it back puts the preview back', async () => {
+    const bad = await one(
+      'SELECT id AS v FROM messages WHERE deleted_at IS NOT NULL ORDER BY id DESC LIMIT 1');
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('UPDATE messages SET deleted_at = NULL WHERE id=$1', [bad]);
+    await db.query('COMMIT');
+    assert.equal(await one(
+      `SELECT last_message_text AS v FROM conversations
+        WHERE id = (SELECT conversation_id FROM messages WHERE id=$1)`, [bad]), 'رسالة مسيئة');
+  });
+});

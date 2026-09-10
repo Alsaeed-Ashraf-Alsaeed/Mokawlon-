@@ -375,12 +375,10 @@ in this package says which Firestore collections have no table at all. So:
 
 | not yet | arrives in |
 |---|---|
-| `chats`, `chats/*/messages` | `0140_messaging` |
-| `users/*/saved*`, `blocked`, `ideabooks` | `0150_social` |
 | `users/*/notifications`, `fcmTokens`, the outbox, `contentViews` | `0160_notifications` |
 | `config/serverConfig`, `config/appVersion`, `legacy_slugs`, the migration tables | `0170_config` |
 | every `GRANT`/`REVOKE` gathered into one reviewable file | `0180_grants` |
-| **row-level security — every policy, on all 45 tables** | `0190_rls` |
+| **row-level security — every policy, on all 61 tables** | `0190_rls` |
 
 `goods` is not on the list: it folds into `listings` read-only, and
 `listings_awaiting_category` is where its 624 rows surface for a category they

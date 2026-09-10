@@ -253,6 +253,41 @@ END $$;
 CREATE TRIGGER messages_fanout AFTER INSERT ON messages
   FOR EACH ROW EXECUTE FUNCTION trg_messages_fanout();
 
+-- A withdrawn message has to leave the preview too, and that is not a
+-- decrement — it is a recompute, for the same reason `trg_reviews_aggregate`
+-- recomputes rather than adjusts. Without it a message taken down for abuse
+-- stays on the chat-list screen of both parties, in full, including the person
+-- it was aimed at, until somebody happens to send another one. That is the half
+-- of a takedown a complainant actually sees.
+--
+-- Keyed on `deleted_at` changing in either direction, so `report_restore` puts
+-- the preview back the same way it puts the message back.
+CREATE FUNCTION trg_messages_withdrawn() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE latest messages%ROWTYPE;
+BEGIN
+  SELECT * INTO latest FROM messages m
+   WHERE m.conversation_id = NEW.conversation_id AND m.deleted_at IS NULL
+   ORDER BY m.id DESC LIMIT 1;
+
+  UPDATE conversations c SET
+    last_message_text   = coalesce(message_preview(latest.text, latest.image_url), ''),
+    last_message_at     = latest.sent_at,
+    last_message_sender = latest.sender_id,
+    -- The counter belonged to whoever did not send it, so it is theirs to lose.
+    unread_low  = greatest(0, c.unread_low  - CASE
+                    WHEN NEW.deleted_at IS NOT NULL AND NEW.sender_id = c.party_high
+                    THEN 1 ELSE 0 END),
+    unread_high = greatest(0, c.unread_high - CASE
+                    WHEN NEW.deleted_at IS NOT NULL AND NEW.sender_id = c.party_low
+                    THEN 1 ELSE 0 END)
+  WHERE c.id = NEW.conversation_id;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER messages_withdrawn AFTER UPDATE OF deleted_at ON messages
+  FOR EACH ROW WHEN (OLD.deleted_at IS DISTINCT FROM NEW.deleted_at)
+  EXECUTE FUNCTION trg_messages_withdrawn();
+
 -- `markRead` — "one write, and only when it would change".
 CREATE FUNCTION conversation_mark_read(p_conversation uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
