@@ -34,7 +34,8 @@
 /** The row is not in the database. */
 export const REASONS = {
   phone_duplicate: 'Two source documents normalise to the same E.164. Only the first loads. Look at both before deciding which one is the account.',
-  services_overflow: 'More services than the schema allows. The first N load in order; the rest are here.',
+  services_overflow: 'More services than the schema allows. The contractor loaded and the first N services with them; the rest are here, in order, with the whole list in source_json. Decide whether any of the overflow is a trade the directory should be filtering on, because right now nobody can search for it.',
+  account_not_loaded: 'This document has a contractor profile to build and its account row is not there — so it was quarantined by `accounts` first, and the reason it gives is the one to read. Fixing that reason fixes this row too; nothing here needs a separate decision.',
   orphan_request: 'The request names a customer that did not load — almost always one of the phone shapes `norm_phone` refuses. Check the customer first: if that account is recoverable, this row is too, and reloading it is cheaper than deciding the request never happened.',
   orphan_application: 'The application names a request or a contractor that did not load. Look at which of the two is missing before deciding: a missing request means the customer deleted it, and a missing contractor is usually a phone shape, which is recoverable.',
   self_application: 'A contractor applied to their own request. The schema forbids it and Firestore did not, so this exists. Almost certainly a test account or somebody exploring the app; confirm it is not two people sharing a number before discarding it.',
@@ -72,13 +73,16 @@ export const FLAGS = {
     done afterwards. Whether to compose them is the owner's call, and until it
     is made the raw value is in legacy_phone where a later pass can find it.`,
   unknown_trade: 'A service string matching no trade and no fold of one. Loaded into services_freetext rather than dropped.',
+  partial_document: 'The document loaded but part of it did not — an overflowing list, an array element that was not a map. The missing piece is in migration_quarantine under its own reason with a `#field[n]` source_path, so it is findable rather than gone. Count of documents affected, not of pieces.',
+  field_truncated: 'A free-text field longer than its column allows. The row loaded with the value cut to the limit; the whole of it is in the export, keyed by the same source_path. Worth looking at only if the field turns out to matter — `hourlyRate` holds one 215-character greeting, which is somebody misusing a box rather than data anybody needs.',
   bad_date: 'A date in none of the four shapes this data uses. Loaded; the raw text is in the legacy_*_text column beside it.',
 };
 
 export class Quarantine {
   constructor(sql, runId) {
     this.sql = sql; this.runId = runId;
-    this.counts = new Map();   // did NOT load — counted by the run's arithmetic
+    this.counts = new Map();   // whole documents that did NOT load
+    this.parts = new Map();    // pieces of a document that did not, while it did
     this.flags = new Map();    // loaded, with something to look at
   }
 
@@ -99,6 +103,29 @@ export class Quarantine {
       [this.runId, collection, sourcePath, reason, detail ?? '', sourceJson ?? null]);
   }
 
+  /**
+   * Part of a document did not load, but the document did.
+   *
+   * A third case, and the CHECK is what surfaced it: `services_overflow`
+   * parks the twenty-first service while the contractor loads perfectly, so
+   * counting it as a quarantined DOCUMENT made `2517 + 9 ≠ 2520` and the run
+   * refused to close — correctly, because the arithmetic is over source
+   * documents and that document is on both sides of it.
+   *
+   * So the row is recorded in `migration_quarantine` with its own
+   * `source_path` (`{doc}#services[21]`), which is what makes the lost part
+   * findable, and it does NOT count toward the run's document arithmetic. The
+   * document is also flagged, so the count of "documents with something
+   * missing" is reported rather than buried in a row count.
+   */
+  async addPart(collection, sourcePath, reason, detail, sourceJson, flagAs) {
+    const before = this.counts.get(reason) ?? 0;
+    await this.add(collection, sourcePath, reason, detail, sourceJson);
+    this.counts.set(reason, before);          // recorded, not counted as a document
+    this.parts.set(reason, (this.parts.get(reason) || 0) + 1);
+    if (flagAs) this.flag(flagAs);
+  }
+
   /** The row is in the database and somebody should still look at it. */
   flag(reason) {
     if (!FLAGS[reason]) {
@@ -112,6 +139,11 @@ export class Quarantine {
 
   get total() { return [...this.counts.values()].reduce((a, b) => a + b, 0); }
   get flagged() { return [...this.flags.values()].reduce((a, b) => a + b, 0); }
-  summary() { return [...this.counts].map(([r, n]) => `${r}=${n}`).join(' ') || 'none'; }
+  get partial() { return [...this.parts.values()].reduce((a, b) => a + b, 0); }
+  summary() {
+    const whole = [...this.counts].filter(([, n]) => n > 0).map(([r, n]) => `${r}=${n}`);
+    const parts = [...this.parts].map(([r, n]) => `${r}=${n}(parts)`);
+    return [...whole, ...parts].join(' ') || 'none';
+  }
   flagSummary() { return [...this.flags].map(([r, n]) => `${r}=${n}`).join(' ') || 'none'; }
 }

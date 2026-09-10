@@ -16,11 +16,29 @@
 import pg from 'pg';
 import { EXPORT_DIR } from './verifiers.mjs';
 
-const which = process.argv[2];
+// Several loaders, one transaction. The plan groups them that way — steps 1-4
+// together, 5-10 together — because a half-migrated contractor is worse than
+// none: a profile row with no trades appears in the directory and matches no
+// filter. Either the whole group lands or none of it does.
+const names = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const COMMIT = process.argv.includes('--commit');
-if (!which) { console.error('usage: node src/load.mjs <loader> [--commit]'); process.exit(2); }
+if (!names.length) { console.error('usage: node src/load.mjs <loader…> [--commit]'); process.exit(2); }
 
-const mod = await import(`./load/${which}.mjs`);
+const mods = [];
+for (const n of names) mods.push(await import(`./load/${n}.mjs`));
+// A loader that declares `after` must not run before what it names. Stated in
+// the loader rather than in the caller, so the order cannot be got wrong by
+// typing the arguments in a different sequence.
+const done = new Set();
+for (const m of mods) {
+  for (const need of m.after ?? []) {
+    if (!done.has(need)) {
+      console.error(`${m.id} must run after ${need}, which is not in this run`);
+      process.exit(2);
+    }
+  }
+  done.add(m.id);
+}
 const sql = new pg.Client({
   connectionString: process.env.DATABASE_URL
     || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon',
@@ -36,23 +54,25 @@ try {
   // account load, and a legacy review exist, both key on it.
   await sql.query("SELECT set_config('app.role','etl',true)");
 
-  const { rows: [run] } = await sql.query(
-    `INSERT INTO migration_runs (collection) VALUES ($1) RETURNING id`, [mod.source]);
-  log(`\n${which}: ${mod.source} → ${mod.targets.join(', ')}   run ${run.id.slice(0, 8)}`);
+  for (const mod of mods) {
+    const { rows: [run] } = await sql.query(
+      `INSERT INTO migration_runs (collection) VALUES ($1) RETURNING id`, [mod.source]);
+    log(`\n${mod.id}: ${mod.source} → ${mod.targets.join(', ')}`);
 
-  const t0 = Date.now();
-  const r = await mod.run({ sql, dir: EXPORT_DIR, runId: run.id, log });
-  const notes = [...(r.flags ?? new Map())].map(([k, n]) => `${k}=${n}`).join(' ');
+    const t0 = Date.now();
+    const r = await mod.run({ sql, dir: EXPORT_DIR, runId: run.id, log });
+    const notes = [...(r.flags ?? new Map())].map(([k, n]) => `${k}=${n}`).join(' ');
 
-  await sql.query(
-    `UPDATE migration_runs
-        SET finished_at = now(), source_rows = $2, loaded_rows = $3,
-            quarantined = $4, notes = $5
-      WHERE id = $1`,
-    [run.id, r.sourceRows, r.loaded, r.quarantined, `flags: ${notes || 'none'}`]);
+    await sql.query(
+      `UPDATE migration_runs
+          SET finished_at = now(), source_rows = $2, loaded_rows = $3,
+              quarantined = $4, notes = $5
+        WHERE id = $1`,
+      [run.id, r.sourceRows, r.loaded, r.quarantined, `flags: ${notes || 'none'}`]);
 
-  log(`  ${r.sourceRows} source → ${r.loaded} loaded + ${r.quarantined} quarantined` +
-      `  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    log(`  ${r.sourceRows} source → ${r.loaded} loaded + ${r.quarantined} quarantined` +
+        `  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  }
   ok = true;
 } catch (e) {
   console.error(`\nFAILED: ${e.message}`);

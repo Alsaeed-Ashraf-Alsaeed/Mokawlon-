@@ -37,11 +37,9 @@ export async function run({ sql, dir, runId, log }) {
   // Trades resolved by the database's own fold, for the same reason the city
   // was: `ar_fold` is already defined and already tested there.
   const { rows: tradeRows } = await sql.query(
-    `SELECT id, label_ar, ar_fold(label_ar) AS folded FROM trades`);
-  const tradeExact = new Map(tradeRows.map((t) => [t.label_ar, t.id]));
-  const { rows: foldRows } = await sql.query(
-    `SELECT ar_fold($1::text[]) IS NULL AS ignored`, [[]]).catch(() => ({ rows: [] }));
-  const tradeFolded = new Map(tradeRows.map((t) => [t.folded, t.id]));
+    `SELECT id, label, label_folded FROM trades`);
+  const tradeExact = new Map(tradeRows.map((t) => [t.label, t.id]));
+  const tradeFolded = new Map(tradeRows.map((t) => [t.label_folded, t.id]));
 
   const counts = { profiles: 0, trades: 0, areas: 0, portfolio: 0,
                    comments: 0, assessments: 0, criteria: 0, freetext: 0 };
@@ -54,7 +52,19 @@ export async function run({ sql, dir, runId, log }) {
     // not in the directory, and `paginateAllWorkers` never returned it either.
     if (data.wasCustomer !== false) continue;
     const account = accountOf.get(d.path);
-    if (!account) continue;   // its account did not load; `accounts` said why
+    if (!account) {
+      // NOT a silent `continue`. The first version of this line skipped these
+      // and counted them nowhere, so `loaded` came up three short of
+      // `considered` and `migration_runs_check` refused the run — which is the
+      // gate doing precisely the job the previous commit had accidentally made
+      // impossible for it. A document this loader was asked about and did not
+      // load is quarantined, with the reason pointing at the row that explains
+      // it rather than restating it.
+      await q.add(source, d.path, 'account_not_loaded',
+                  'its accounts row was quarantined; see that reason',
+                  JSON.stringify({ wasCustomer: data.wasCustomer }));
+      continue;
+    }
 
     await sql.query(
       `INSERT INTO contractor_profiles (
@@ -63,7 +73,7 @@ export async function run({ sql, dir, runId, log }) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [account,
        data.isAvailable !== false,
-       data.hourlyRate ?? null,
+       rateText(data.hourlyRate, q),
        // Every one of these is 0 across all 3,053 documents that have them —
        // nobody has ever been rated. Carried anyway rather than defaulted,
        // because "the source said zero" and "we assumed zero" are different
@@ -84,9 +94,9 @@ export async function run({ sql, dir, runId, log }) {
       const name = String(raw ?? '').trim();
       if (!name) continue;
       if (ordinal >= MAX_TRADES) {
-        await q.add(source, d.path, 'services_overflow',
-                    `more than ${MAX_TRADES} services; the rest are in the source_json`,
-                    JSON.stringify(services.slice(MAX_TRADES)));
+        await q.addPart(source, `${d.path}#services[${MAX_TRADES + 1}..]`, 'services_overflow',
+                        `more than ${MAX_TRADES} services; the whole list is in source_json`,
+                        JSON.stringify(services), 'partial_document');
         break;
       }
       let tradeId = tradeExact.get(name);
@@ -157,9 +167,43 @@ export async function run({ sql, dir, runId, log }) {
   log(`  ${Object.entries(counts).map(([k, n]) => `${k}=${n}`).join(' ')}`);
   log(`  quarantined: ${q.summary()}`);
   log(`  flagged:     ${q.flagSummary()}`);
-  // A contractor's profile is the source row; the arrays hang off it. So the
-  // arithmetic this run has to close is over user documents, not over rows.
-  return { sourceRows: docs.length, loaded: docs.length - q.total, quarantined: q.total, flags: q.flags };
+
+  // `loaded` is COUNTED, not derived.
+  //
+  // The first version returned `docs.length - q.total`, which makes
+  // `migration_runs_check` — `source_rows = loaded_rows + quarantined` —
+  // arithmetically true for every possible input:
+  //
+  //     docs.length = (docs.length − q.total) + q.total
+  //
+  // So the strongest control in this pipeline could not fail for this loader.
+  // Inserting zero profiles, throwing partway through a document and
+  // swallowing it, skipping every document missing a field: all of them
+  // commit. The check was real and its two sides were the same number.
+  // (`mokawlon-40`.)
+  //
+  // A source document that is a customer is neither loaded nor quarantined —
+  // it has no contractor row by design — so it is subtracted from the source
+  // count rather than counted as loaded. That keeps the arithmetic honest in
+  // both directions: `considered` is what this loader was actually asked about.
+  const considered = docs.filter((d) => d.data?.wasCustomer === false).length;
+  return { sourceRows: considered, loaded: counts.profiles, quarantined: q.total,
+           flags: q.flags, rows: counts };
+}
+
+/**
+ * `hourlyRate` is free text and people put things in it. 80 of the 87
+ * non-empty values are a bare number; one is 215 characters of «السلام عليكم»
+ * — a greeting typed into a rate field. The column caps at 40, so the choice
+ * is truncate or refuse, and refusing loses a contractor over a field nobody
+ * reads. Truncated and flagged, with the full value still in the export.
+ */
+function rateText(v, q) {
+  if (v == null || v === '') return null;
+  const s = String(v);
+  if (s.length <= 40) return s;
+  q.flag('field_truncated');
+  return s.slice(0, 40);
 }
 
 /** An array of maps becomes rows. A non-map element is parked, not skipped. */
@@ -169,9 +213,9 @@ async function loadArray(sql, q, doc, arr, field, insert) {
   for (const el of arr) {
     ordinal++;
     if (!el || typeof el !== 'object' || Array.isArray(el)) {
-      await q.add('users', `${doc.path}#${field}[${ordinal}]`, 'bad_element',
-                  `${field}[${ordinal}] is ${el === null ? 'null' : typeof el}, not a map`,
-                  JSON.stringify(el));
+      await q.addPart('users', `${doc.path}#${field}[${ordinal}]`, 'bad_element',
+                      `${field}[${ordinal}] is ${el === null ? 'null' : typeof el}, not a map`,
+                      JSON.stringify(el), 'partial_document');
       continue;
     }
     await insert(el, ordinal);

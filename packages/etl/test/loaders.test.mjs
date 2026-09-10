@@ -34,11 +34,26 @@ describe('the slug is a public URL, so it must not carry a phone number', () => 
     }
   });
 
+  test('a number written with spaces is still a number', () => {
+    // The first version stripped runs of seven DIGITS, so «+966 55 123 4567»
+    // — runs of 3, 2, 3, 4 — survived intact and went into the URL once the
+    // separators became hyphens. Verifier J was catching those only by
+    // accident, through a `LIKE '%966%'` that also flagged a random suffix.
+    for (const name of ['مؤسسة +966 55 123 4567 للمقاولات', 'شركة ٠٥٥-١٢٣-٤٥٦٧',
+                        'أحمد (055) 123-4567', '966 55 123 4567']) {
+      const stem = slugify(name, UUID).replace(/-[a-z0-9]{6}$/, '');
+      const digits = (stem.match(/[0-9٠-٩]/g) || []).length;
+      assert.ok(digits < 7, `${name} → ${slugify(name, UUID)} kept ${digits} digits`);
+    }
+  });
+
   test('but a short number in a trade name survives, because it is a name', () => {
     // Seven digits, not four: a year or a model number is part of what a
     // business is called, and stripping it makes the URL worse for no gain.
     assert.match(slugify('Ceramic 3D', UUID), /Ceramic-3D/);
     assert.match(slugify('مؤسسة 2010 للمقاولات', UUID), /2010/);
+    // Two short numbers with a space between them are «24 7», not a phone.
+    assert.match(slugify('بناء 24 7', UUID), /24-7/);
   });
 
   test('a name that is nothing but a phone number still gets a usable slug', () => {

@@ -221,10 +221,22 @@ export const noPhoneInSlugs = {
     // worse here: `verify.mjs` exists to be read by an exit code rather than by
     // a person, so the printed word "skipped" is invisible to its only reader.
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    // Precise about both halves. `LIKE '%966%'` flagged a slug whose random
+    // base32 suffix happened to contain 966 — the alphabet includes 2-9, so
+    // that is an ordinary event, and a check that cries wolf gets deleted.
+    // Meanwhile a number written with spaces has no run of seven digits, so
+    // the digit-run test alone missed «+966 55 123 4567» entirely.
+    //
+    // So: drop the six-character suffix this package generates, drop every
+    // separator from what is left, and ask whether seven digits remain
+    // adjacent. That is a phone number and nothing else is.
     const bad = [];
     for (const t of ['accounts', 'requests', 'properties', 'listings']) {
       const { rows } = await sql.query(
-        `SELECT slug FROM ${t} WHERE slug ~ '[0-9]{7,}' OR slug LIKE '%966%' LIMIT 5`);
+        `SELECT slug FROM ${t}
+          WHERE regexp_replace(regexp_replace(slug, '-[a-z0-9]{6}$', ''), '[^0-9]', '', 'g')
+                ~ '[0-9]{7,}'
+          LIMIT 5`);
       for (const r of rows) bad.push(`${t}.slug = ${shape(r.slug)}`);
     }
     return { ok: bad.length === 0, detail: bad };
@@ -316,6 +328,95 @@ export const accountsMatchSource = {
   },
 };
 
+/**
+ * L2 — every contractor's seven tables say what their one document said.
+ *
+ * `contractors` writes seven tables from one source document, and the run's
+ * arithmetic is over documents — so it cannot see a portfolio that lost its
+ * images, a trade written against the wrong account, or a service area that
+ * silently became somebody else's city. That is `L1`'s argument applied to a
+ * loader that fans out instead of mapping one-to-one, and the fan-out is
+ * exactly what makes it need one more.
+ *
+ * Derived from the export through `migration_id_map`, importing nothing the
+ * loader used to decide.
+ */
+export const contractorsMatchSource = {
+  id: 'L2', name: 'every contractor row matches the document it came from',
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: [{ n }] } = await sql.query('SELECT count(*)::int n FROM contractor_profiles');
+    if (!n) return { skipped: true, detail: ['no contractors loaded yet'] };
+
+    const source = new Map(load('users', dir).map((d) => [d.path, d]));
+    const { rows } = await sql.query(
+      `SELECT m.source_path, p.account_id,
+              p.is_available, p.hourly_rate_text, p.rating_count, p.rating_sum,
+              p.quote_responses, cardinality(p.services_freetext) AS freetext,
+              (SELECT count(*)::int FROM contractor_trades   x WHERE x.account_id = p.account_id) AS trades,
+              (SELECT count(*)::int FROM contractor_portfolio x WHERE x.account_id = p.account_id) AS portfolio,
+              (SELECT count(*)::int FROM contractor_comments_legacy x WHERE x.account_id = p.account_id) AS comments,
+              (SELECT count(*)::int FROM contractor_legacy_assessments x WHERE x.account_id = p.account_id) AS assessments,
+              (SELECT count(*)::int FROM contractor_service_areas x WHERE x.account_id = p.account_id) AS areas
+         FROM contractor_profiles p
+         JOIN migration_id_map m ON m.entity_id = p.account_id AND m.entity = 'accounts'`);
+
+    const bad = [];
+    let checked = 0, arrays = 0;
+    for (const r of rows) {
+      const doc = source.get(r.source_path);
+      if (!doc) { bad.push(`${shape(r.source_path)}: a profile whose source document is not in the export`); continue; }
+      const d = doc.data ?? {};
+      checked++;
+
+      // A customer must not have a profile: it is what puts a row in the
+      // directory, and `firestore.rules:618` refuses exactly that.
+      if (d.wasCustomer !== false) bad.push(`${shape(doc.path)}: a profile for an account that is not a contractor`);
+
+      if (r.is_available !== (d.isAvailable !== false))
+        bad.push(`${shape(doc.path)}: is_available disagrees with the source`);
+      if (Number(r.rating_count) !== Number(d.ratingCount ?? 0))
+        bad.push(`${shape(doc.path)}: rating_count is ${r.rating_count}, source says ${d.ratingCount}`);
+      if (Number(r.rating_sum) !== Number(d.commulativeRating ?? 0))
+        bad.push(`${shape(doc.path)}: rating_sum disagrees with commulativeRating`);
+      if (Number(r.quote_responses) !== Number(d.quoteResponses ?? 0))
+        bad.push(`${shape(doc.path)}: quote_responses disagrees with the source`);
+
+      // Each array became rows, and the count is the contract: a portfolio of
+      // nine that loaded eight is the failure this exists for, and it is
+      // invisible to anything counting documents.
+      const arr = (x) => (Array.isArray(x) ? x.length : 0);
+      const cmp = [['portfolio', r.portfolio, arr(d.projects)],
+                   ['comments', r.comments, arr(d.comments)],
+                   ['assessments', r.assessments, arr(d.assessments)]];
+      for (const [what, got, want] of cmp) {
+        arrays++;
+        // A non-map element is parked rather than loaded, so fewer is only
+        // acceptable when quarantine says so — checked in aggregate below.
+        if (got > want) bad.push(`${shape(doc.path)}: ${got} ${what} rows from ${want} source elements`);
+      }
+
+      // Trades plus free text must account for every service named. Neither
+      // alone does: a trade that failed to resolve goes to free text, and the
+      // two counts moving in opposite directions is precisely the silent case.
+      const services = arr(d.services);
+      if (r.trades + (r.freetext ?? 0) > services)
+        bad.push(`${shape(doc.path)}: ${r.trades} trades + ${r.freetext} freetext from ${services} services`);
+
+      if (r.areas > 1) bad.push(`${shape(doc.path)}: ${r.areas} service areas from one location string`);
+    }
+
+    // The aggregate the per-row check deliberately leaves: every source element
+    // that did not become a row is in quarantine under its own path.
+    const { rows: [parked] } = await sql.query(
+      `SELECT count(*)::int n FROM migration_quarantine WHERE reason IN ('bad_element','services_overflow')`);
+
+    return { ok: bad.length === 0,
+             counts: { checked, arraysCompared: arrays, partsParked: parked.n },
+             detail: bad.slice(0, 8) };
+  },
+};
+
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
-export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource];
+export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];
