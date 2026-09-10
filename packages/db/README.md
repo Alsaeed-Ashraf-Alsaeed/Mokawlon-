@@ -172,6 +172,39 @@ Numbered 0015 rather than 0004 as the plan had it, because 0010 was already
 applied and a migration inserted below the highest applied one runs out of
 order. **Never take a number lower than a migration that has shipped.**
 
+## Completeness: every column has a stated origin
+
+From `0020_identity` on, every column is marked in the migration as one of:
+
+- **`[doc]`** — the field exists in the Firestore document today; the ETL fills it.
+- **`[derived]`** — computed from something that does: a folded name, a city id
+  resolved from a stored string, a timestamp parsed from a stamp.
+- **`[new]`** — capacity this product needs and has nowhere to put today. It is
+  NULL after the ETL and stays NULL until something writes it.
+
+The third mark is the one that earns its keep. A nullable column nobody writes
+looks exactly like a column nobody has written *yet*, and the difference
+between "not implemented" and "genuinely empty" is not recoverable later.
+Suspension, email, versioned consent and phone-change history are all `[new]`:
+the terms of use already promise account suspension
+(`data.dart:528` — «يحق للمنصة إيقاف حسابك»), and there is no field for it, so
+today a suspension is a moderator remembering.
+
+### The coverage ledger
+
+`test/0020_identity.test.mjs` opens with a ledger over the live user document.
+Every field `CompanyModel.fromJson` reads is listed as landing in a named
+column, deferred to a named later migration, or dropped with a reason — and the
+test fails three ways:
+
+1. a document field in none of the three lists (**nothing has nowhere to go**);
+2. a ledger entry naming a field the model does not read (no phantom columns);
+3. a promised column that does not exist.
+
+The ledger is read from the model rather than written beside it, so a field
+added to the app later cannot quietly have no home. Every domain migration from
+here carries the same block.
+
 ## The tests read the original rather than restating it
 
 Every helper in `0001` is a port of code that is still live in `functions/` or

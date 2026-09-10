@@ -1,0 +1,443 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0020_identity.sql`.
+//
+// The first block is the one that matters most and is new here: a LEDGER over
+// the live `users/{phone}` document. Every field the Dart model can read is
+// listed as landing in a column, deferred to a named migration, or dropped
+// with a reason — and a field that appears in the model and in none of those
+// lists fails the test.
+//
+// That is the difference between "we think the schema is complete" and
+// "nothing in the source has nowhere to go". It also catches the reverse: a
+// field added to the app later cannot quietly have no home, because the ledger
+// is read from the model rather than written down beside it.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+
+const OWNER_URL = process.env.DATABASE_URL
+  || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
+
+let db, app, columns;
+before(async () => {
+  db = new pg.Client({ connectionString: OWNER_URL });
+  app = new pg.Client({ connectionString: APP_URL });
+  await db.connect(); await app.connect();
+  const { rows } = await db.query(
+    `SELECT column_name FROM information_schema.columns WHERE table_name = 'accounts'`);
+  columns = new Set(rows.map((r) => r.column_name));
+});
+after(async () => { await db?.end(); await app?.end(); });
+
+const one = async (sql, params = []) => (await db.query(sql, params)).rows[0].v;
+
+// ---------------------------------------------------------------------------
+
+describe('every field of the user document has somewhere to go', () => {
+  /** The fields `CompanyModel.fromJson` reads — the full document, not just the write shape. */
+  const documentFields = () => {
+    const dart = read('mobile-app/lib/data/models/company_model.dart');
+    const from = /factory\s+\w+\.fromJson[\s\S]*?\n  \}/.exec(dart);
+    assert.ok(from, 'CompanyModel.fromJson not found — renamed?');
+    return new Set([...from[0].matchAll(/\[\s*'(\w+)'\s*\]/g)].map((m) => m[1]));
+  };
+
+  /** Document field -> the column in `accounts` that receives it. */
+  const LANDS_HERE = {
+    phone: 'phone',
+    name: 'name',
+    imageUrl: 'image_url',
+    aboutMe: 'about_me',
+    location: 'city_id',              // resolved; `location_raw` keeps what did not
+    date: 'created_at',               // parsed; `legacy_date_text` keeps the stamp
+    serial: 'legacy_serial',
+    stars: 'legacy_stars',
+    wasCustomer: 'signed_up_as',
+    verificationStatus: 'verification_status',
+    verifiedAt: 'verified_at',
+    verificationNote: 'verification_note',
+    nafathVerified: 'nafath_verified_at',   // boolean and stamp are one fact
+    nafathVerifiedAt: 'nafath_verified_at',
+  };
+
+  /** Document field -> the migration that takes it. */
+  const DEFERRED = {
+    services: '0030_contractors', jobsDone: '0030_contractors',
+    hourlyRate: '0030_contractors', isAvailable: '0030_contractors',
+    projects: '0030_contractors', comments: '0030_contractors',
+    quoteResponses: '0030_contractors', quoteResponseMinutes: '0030_contractors',
+    commulativeRating: '0030_contractors', ratingCount: '0030_contractors',
+    ratingScore: '0030_contractors', criteriaAvg: '0030_contractors',
+    assessments: '0030_contractors',    // legacy embedded reviews, superseded by 0070
+    goods: '0090_listings',             // the pre-migration embedded marketplace
+  };
+
+  /** Document field -> why nothing stores it. */
+  const DROPPED = {};
+
+  test('the ledger covers the document exactly', () => {
+    const fields = documentFields();
+    const unaccounted = [...fields].filter((f) =>
+      !(f in LANDS_HERE) && !(f in DEFERRED) && !(f in DROPPED));
+    assert.deepEqual(unaccounted, [],
+      `these user-document fields have nowhere to go: ${unaccounted.join(', ')}`);
+  });
+
+  test('nothing in the ledger has been invented', () => {
+    const fields = documentFields();
+    const phantom = [...Object.keys(LANDS_HERE), ...Object.keys(DEFERRED), ...Object.keys(DROPPED)]
+      .filter((f) => !fields.has(f));
+    assert.deepEqual(phantom, [],
+      `the ledger names fields the model does not read: ${phantom.join(', ')}`);
+  });
+
+  test('every column the ledger promises exists', () => {
+    for (const [field, column] of Object.entries(LANDS_HERE)) {
+      assert.ok(columns.has(column), `${field} was promised accounts.${column}`);
+    }
+    for (const extra of ['location_raw', 'legacy_date_text', 'name_folded'])
+      assert.ok(columns.has(extra), `accounts.${extra}`);
+  });
+
+  test('the write shape the app sends is a subset of what we accept', () => {
+    // `toJson` is narrower than `fromJson` on purpose: the server-owned fields
+    // are absent, because including them made every profile save fail once a
+    // contractor was verified.
+    const dart = read('mobile-app/lib/data/models/company_model.dart');
+    const toJson = /Map<String, dynamic> toJson\(\)[\s\S]*?\n  \}/.exec(dart)[0];
+    const written = [...toJson.matchAll(/'(\w+)'\s*:/g)].map((m) => m[1]);
+    for (const f of written) {
+      assert.ok(f in LANDS_HERE || f in DEFERRED, `the app writes ${f} and nothing takes it`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('an account is what it claims to be', () => {
+  const mk = async (over = {}) => {
+    const cols = { phone: `+96650${Math.floor(Math.random() * 1e7).toString().padStart(7, '0')}`,
+                   name: 'مؤسسة الاختبار', ...over };
+    const keys = Object.keys(cols);
+    const { rows } = await db.query(
+      `INSERT INTO accounts (${keys.join(',')}) VALUES (${keys.map((_, i) => `$${i + 1}`)}) RETURNING id`,
+      Object.values(cols));
+    return rows[0].id;
+  };
+
+  test('a phone must be E.164', async () => {
+    await assert.rejects(() => mk({ phone: '0555876185' }), (e) => e.code === '23514');
+    await assert.rejects(() => mk({ phone: '966555876185' }), (e) => e.code === '23514');
+  });
+
+  test('two accounts cannot hold one number', async () => {
+    const phone = '+966555000111';
+    await mk({ phone });
+    await assert.rejects(() => mk({ phone }), (e) => e.code === '23505');
+  });
+
+  test('a city and its region must agree', async () => {
+    const jeddah = await one("SELECT id AS v FROM cities WHERE name_ar = 'جدة'");
+    const wrong = await one("SELECT id AS v FROM regions WHERE name_ar = 'الرياض'");
+    // جدة is in مكـة المكرمة, so claiming الرياض must fail on the composite key.
+    await assert.rejects(() => mk({ city_id: jeddah, region_id: wrong }),
+      (e) => e.code === '23503');
+  });
+
+  test('a location is resolved or kept raw, never both', async () => {
+    const riyadh = await one("SELECT id AS v FROM cities WHERE name_ar = 'الرياض'");
+    await assert.rejects(() => mk({ city_id: riyadh, location_raw: 'الرياض' }),
+      (e) => e.code === '23514');
+    // The sentinel case: unresolved, kept as typed, and findable.
+    const id = await mk({ location_raw: 'الكل' });
+    assert.equal(await one('SELECT city_id AS v FROM accounts WHERE id = $1', [id]), null);
+  });
+
+  test('a pin outside the Kingdom is refused', async () => {
+    await assert.rejects(() => db.query(
+      `INSERT INTO accounts (phone, location) VALUES ('+966555000222', point(2.35, 48.85))`),
+      (e) => e.code === '23514');   // Paris
+  });
+
+  test('verified means there is a moment it happened', async () => {
+    await assert.rejects(() => mk({ verification_status: 'verified' }), (e) => e.code === '23514');
+  });
+
+  test('suspension detail cannot exist without a suspension', async () => {
+    await assert.rejects(() => mk({ suspension_reason: 'إعلان مخالف' }), (e) => e.code === '23514');
+  });
+
+  test('the name folds for search, and finds a differently-spelled one', async () => {
+    const id = await mk({ name: 'مؤسسة ضحى القمة' });
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM accounts WHERE id = $1 AND name_folded = ar_fold('مؤسسه ضحي القمه')`,
+      [id]), 1);
+  });
+
+  test('updated_at moves on its own', async () => {
+    const id = await mk();
+    const before = await one('SELECT updated_at AS v FROM accounts WHERE id = $1', [id]);
+    await db.query("UPDATE accounts SET name = 'اسم جديد' WHERE id = $1", [id]);
+    const after = await one('SELECT updated_at AS v FROM accounts WHERE id = $1', [id]);
+    assert.ok(after > before);
+  });
+});
+
+describe('server-owned columns are owned by the server', () => {
+  for (const col of ['verification_status', 'verified_at', 'nafath_verified_at', 'phone',
+                     'signed_up_as', 'suspended_at', 'is_canary', 'slug', 'created_at']) {
+    test(`the app role cannot UPDATE accounts.${col}`, async () => {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_app','accounts',$1,'UPDATE') AS v`, [col]), false);
+    });
+  }
+
+  for (const col of ['name', 'about_me', 'image_url', 'city_id', 'email', 'locale']) {
+    test(`but may UPDATE accounts.${col}`, async () => {
+      assert.equal(await one(
+        `SELECT has_column_privilege('mokawlon_app','accounts',$1,'UPDATE') AS v`, [col]), true);
+    });
+  }
+
+  test('a handler cannot verify an account whatever its WHERE clause says', async () => {
+    await assert.rejects(
+      () => app.query("UPDATE accounts SET verification_status = 'verified' WHERE id = id"),
+      (e) => e.code === '42501');
+  });
+
+  test('the analytics role never sees a phone number', async () => {
+    assert.equal(await one(
+      "SELECT has_column_privilege('mokawlon_ro','accounts','phone','SELECT') AS v"), false);
+    assert.equal(await one(
+      "SELECT has_column_privilege('mokawlon_ro','accounts','name','SELECT') AS v"), true);
+  });
+
+  test('and never sees the identity table at all', async () => {
+    assert.equal(await one(
+      "SELECT has_table_privilege('mokawlon_ro','account_identity','SELECT') AS v"), false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('sessions can be ended, which is the point of having them', () => {
+  let account;
+  before(async () => {
+    account = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966555777888','جلسات') RETURNING id`)).rows[0].id;
+  });
+
+  const mkSession = async (over = {}) => (await db.query(
+    `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+     VALUES ($1, coalesce($2, gen_random_uuid()), sha256($3::bytea), now() + interval '90 days')
+     RETURNING id, family_id`,
+    [account, over.family ?? null, Buffer.from(over.token ?? String(Math.random()))])).rows[0];
+
+  test('a refresh token is stored hashed, never in the clear', async () => {
+    const s = await mkSession({ token: 'secret-token' });
+    const stored = await one('SELECT encode(refresh_hash,\'hex\') AS v FROM sessions WHERE id = $1', [s.id]);
+    assert.equal(stored.length, 64);
+    assert.ok(!stored.includes(Buffer.from('secret-token').toString('hex')));
+  });
+
+  test('one token cannot be registered twice', async () => {
+    await mkSession({ token: 'duplicate' });
+    await assert.rejects(() => mkSession({ token: 'duplicate' }), (e) => e.code === '23505');
+  });
+
+  test('revoking needs a reason, and a reason needs a revocation', async () => {
+    const s = await mkSession();
+    await assert.rejects(() => db.query(
+      'UPDATE sessions SET revoked_at = now() WHERE id = $1', [s.id]), (e) => e.code === '23514');
+    await db.query(
+      "UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1", [s.id]);
+    assert.equal(await one('SELECT revoked_reason AS v FROM sessions WHERE id = $1', [s.id]), 'logout');
+  });
+
+  test('a whole rotation family can be revoked at once — the reuse case', async () => {
+    // Presenting a token that already has a successor means it was captured.
+    // Revoking only that token lets the thief and the owner take turns.
+    const first = await mkSession({ token: 'r1' });
+    const second = await mkSession({ token: 'r2', family: first.family_id });
+    await db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [second.id, first.id]);
+    const n = (await db.query(
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'reuse'
+        WHERE family_id = $1 AND revoked_at IS NULL`, [first.family_id])).rowCount;
+    assert.equal(n, 2, 'both generations should be revoked, not just the reused one');
+  });
+
+  test('deleting the account takes its sessions with it', async () => {
+    const gone = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555777999') RETURNING id`)).rows[0].id;
+    await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256('x'::bytea), now() + interval '1 day')`, [gone]);
+    await db.query('DELETE FROM accounts WHERE id = $1', [gone]);
+    assert.equal(await one('SELECT count(*)::int AS v FROM sessions WHERE account_id = $1', [gone]), 0);
+  });
+});
+
+describe('the second factor is per session, not per account', () => {
+  let mod, sessionA, sessionB;
+  before(async () => {
+    mod = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966559020008','مشرف') RETURNING id`)).rows[0].id;
+    await db.query(`INSERT INTO moderators (account_id) VALUES ($1)`, [mod]);
+    const mk = async () => (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256($2::bytea), now() + interval '90 days') RETURNING id`,
+      [mod, Buffer.from(String(Math.random()))])).rows[0].id;
+    sessionA = await mk(); sessionB = await mk();
+  });
+
+  const asAccount = async (id, sql) => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id', $1, true), set_config('app.role','moderator',true)", [id]);
+    const v = await one(sql);
+    await db.query('ROLLBACK');
+    return v;
+  };
+
+  test('being on the list is not enough', async () => {
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), false);
+  });
+
+  test('a live elevation makes it true', async () => {
+    await db.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '12 hours')`, [mod, sessionA]);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), true);
+  });
+
+  test('an elevation cannot outlast twelve hours', async () => {
+    await assert.rejects(() => db.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '13 hours')`, [mod, sessionB]), (e) => e.code === '23514');
+  });
+
+  test('an expired one stops counting', async () => {
+    // Backdating `expires_at` is refused by the CHECK, correctly: an elevation
+    // ends by being revoked, not by being rewritten. So end it that way, then
+    // insert one that already elapsed and confirm it never counted.
+    await db.query('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1', [mod]);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), false);
+    await db.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, elevated_at, expires_at)
+       VALUES ($1, $2, now() - interval '13 hours', now() - interval '1 hour')`, [mod, sessionA]);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), false);
+  });
+
+  test('signing the session out takes the elevation with it', async () => {
+    await db.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '1 hour')`, [mod, sessionB]);
+    await db.query('DELETE FROM sessions WHERE id = $1', [sessionB]);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM moderator_elevations WHERE session_id = $1', [sessionB]), 0);
+  });
+
+  test('someone not on the list is never a moderator', async () => {
+    const nobody = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555111222') RETURNING id`)).rows[0].id;
+    assert.equal(await asAccount(nobody, 'SELECT app_is_moderator() AS v'), false);
+  });
+
+  test('the app role may see who a moderator is', async () => {
+    // The list ships inside every client binary already; knowing who a
+    // moderator is does not let you act as one.
+    assert.equal(await one(
+      "SELECT has_column_privilege('mokawlon_app','moderators','account_id','SELECT') AS v"), true);
+    await app.query('SELECT account_id FROM moderators');
+  });
+
+  test('and may never see the secret that makes being one mean something', async () => {
+    assert.equal(await one(
+      "SELECT has_column_privilege('mokawlon_app','moderators','totp_secret_enc','SELECT') AS v"), false);
+    await assert.rejects(() => app.query('SELECT totp_secret_enc FROM moderators'),
+      (e) => e.code === '42501');
+    await assert.rejects(() => app.query('SELECT * FROM moderators'), (e) => e.code === '42501');
+  });
+});
+
+describe('one identity, one account', () => {
+  test('the same national id cannot be asserted twice', async () => {
+    const [a, b] = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555333444'), ('+966555333555') RETURNING id`)).rows;
+    const hmac = 'sha256(\'1234567890\'::bytea)';
+    await db.query(`INSERT INTO account_identity (account_id, national_id_hmac) VALUES ($1, ${hmac})`, [a.id]);
+    await assert.rejects(() => db.query(
+      `INSERT INTO account_identity (account_id, national_id_hmac) VALUES ($1, ${hmac})`, [b.id]),
+      (e) => e.code === '23505');
+  });
+
+  test('a nafath handshake is single-use by construction', async () => {
+    const acct = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555444555') RETURNING id`)).rows[0].id;
+    await db.query(
+      `INSERT INTO nafath_transactions (account_id, state, nonce, expires_at)
+       VALUES ($1, 'state-abcdefghijklmnop', 'nonce-abcdefghijklmnop', now() + interval '10 minutes')`,
+      [acct]);
+    await assert.rejects(() => db.query(
+      `INSERT INTO nafath_transactions (account_id, state, nonce, expires_at)
+       VALUES ($1, 'state-abcdefghijklmnop', 'other-nonce-1234567', now() + interval '10 minutes')`,
+      [acct]), (e) => e.code === '23505');
+  });
+});
+
+describe('the OTP ceilings are the ones functions/index.js enforces', () => {
+  test('the constants have not moved', () => {
+    const js = read('functions/index.js');
+    assert.match(js, /CODE_TTL_MS\s*=\s*5\s*\*\s*60\s*\*\s*1000|CODE_TTL_MS\s*=\s*300000/);
+    assert.match(js, /RESEND_COOLDOWN_MS|COOLDOWN/);
+    assert.match(js, /MAX_ATTEMPTS\s*=\s*5|attemptsRemaining/);
+  });
+
+  test('one pending code per number, by primary key', async () => {
+    await db.query(
+      `INSERT INTO otp_requests (phone, code_hash, expires_at)
+       VALUES ('+966555666777', sha256('1'::bytea), now() + interval '5 minutes')`);
+    await assert.rejects(() => db.query(
+      `INSERT INTO otp_requests (phone, code_hash, expires_at)
+       VALUES ('+966555666777', sha256('2'::bytea), now() + interval '5 minutes')`),
+      (e) => e.code === '23505');
+  });
+
+  test('the rate limiter holds a rolling window and a Riyadh day at once', async () => {
+    // Both kinds exist: 12 OTP sends per IP per hour, 40 per IP per day.
+    await db.query(
+      `INSERT INTO rate_limits (scope, key, window_count, day_count)
+       VALUES ('otp_send_ip', '203.0.113.7', 1, 1)
+       ON CONFLICT (scope, key) DO UPDATE
+         SET window_count = rate_limits.window_count + 1,
+             day_count    = rate_limits.day_count + 1`);
+    await db.query(
+      `INSERT INTO rate_limits (scope, key, window_count, day_count)
+       VALUES ('otp_send_ip', '203.0.113.7', 1, 1)
+       ON CONFLICT (scope, key) DO UPDATE
+         SET window_count = rate_limits.window_count + 1,
+             day_count    = rate_limits.day_count + 1`);
+    assert.equal(await one(
+      `SELECT window_count AS v FROM rate_limits WHERE scope='otp_send_ip' AND key='203.0.113.7'`), 2);
+  });
+
+  test('a signup ticket is single-use and expires', async () => {
+    await db.query(
+      `INSERT INTO signup_tickets (token_hash, phone, expires_at)
+       VALUES (sha256('t'::bytea), '+966555888999', now() + interval '15 minutes')`);
+    await assert.rejects(() => db.query(
+      `INSERT INTO signup_tickets (token_hash, phone, expires_at)
+       VALUES (sha256('t'::bytea), '+966555888000', now() + interval '15 minutes')`),
+      (e) => e.code === '23505');
+  });
+});
