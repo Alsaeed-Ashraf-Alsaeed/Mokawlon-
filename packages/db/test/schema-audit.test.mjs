@@ -340,6 +340,8 @@ describe('nothing is declared and then forgotten', () => {
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
+      'trg_engagement_parties', 'trg_application_approval',
+      'engagement_between',                               // asked directly by the API
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.

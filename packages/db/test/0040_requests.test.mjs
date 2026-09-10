@@ -375,15 +375,26 @@ describe('a quote is filed once, by someone else, on an open project', () => {
   });
 
   test('a decision needs a moment, which the document never recorded', async () => {
+    // On its own quote: approving one now rejects its rivals through the
+    // trigger in 0050, decided_at and all, so `other` is no longer pending and
+    // an UPDATE on it would violate nothing.
+    const third = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966552100004') RETURNING id`)).rows[0].id;
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [third]);
+    const fresh = (await db.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1,'r-decide','x','open',now()) RETURNING id`, [customer])).rows[0].id;
+    await db.query(
+      'INSERT INTO applications (request_id, contractor_id) VALUES ($1,$2)', [fresh, third]);
     await assert.rejects(() => db.query(
-      "UPDATE applications SET status='rejected' WHERE contractor_id=$1", [other]),
+      "UPDATE applications SET status='rejected' WHERE request_id=$1", [fresh]),
       (e) => e.code === '23514');
   });
 
   test('a visit status other than none needs a time', async () => {
     await assert.rejects(() => db.query(
-      "UPDATE applications SET visit_status='proposed' WHERE contractor_id=$1", [other]),
-      (e) => e.code === '23514');
+      "UPDATE applications SET visit_status='proposed' WHERE request_id=$1 AND contractor_id=$2",
+      [req, other]), (e) => e.code === '23514');
   });
 });
 
