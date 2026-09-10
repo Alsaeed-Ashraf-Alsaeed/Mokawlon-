@@ -30,6 +30,24 @@ initializeApp({ credential: cert(JSON.parse(readFileSync(KEY, 'utf8'))) });
 const db = getFirestore();
 const only = process.argv[2];
 
+/**
+ * This profile is committed. The data it profiles is not, and must not be:
+ * every account's name and phone number is in that database, and an earlier
+ * version of this file wrote 152 phone numbers and 322 names into a file that
+ * reached git. What a loader needs from a profile is the SHAPE — how long, what
+ * pattern, how many distinct — and never the value.
+ *
+ * So a string is reduced to its shape before it is recorded: digits become 9,
+ * Arabic letters ا, Latin letters a. `+966551234567` becomes `+9999999999999`,
+ * which still says "E.164, thirteen characters" and no longer says whose.
+ * Run with PROFILE_RAW=1 to keep values, and do not commit the result.
+ */
+const RAW = process.env.PROFILE_RAW === '1';
+const shape = (s) => RAW ? s : s
+  .replace(/[0-9\u0660-\u0669]/g, '9')
+  .replace(/[\u0621-\u064A]/g, 'ا')
+  .replace(/[A-Za-z]/g, 'a');
+
 /** The type name that matters to a loader, not the one JavaScript reports. */
 function kindOf(v) {
   if (v === null) return 'null';
@@ -51,8 +69,8 @@ class Field {
     this.kinds.set(k, (this.kinds.get(k) || 0) + 1);
     if (typeof v === 'string') {
       this.maxLen = Math.max(this.maxLen, v.length);
-      if (this.values.size < 60) this.values.add(v);
-      if (this.examples.length < 3 && v) this.examples.push(v.slice(0, 60));
+      if (this.values.size < 60) this.values.add(shape(v));
+      if (this.examples.length < 3 && v) this.examples.push(shape(v.slice(0, 60)));
     } else if (typeof v === 'number') {
       this.min = this.min === null ? v : Math.min(this.min, v);
       this.max = this.max === null ? v : Math.max(this.max, v);
@@ -62,9 +80,9 @@ class Field {
       if (this.max === null || t > this.max) this.max = t;
     } else if (Array.isArray(v)) {
       this.maxLen = Math.max(this.maxLen, v.length);
-      if (this.examples.length < 2) this.examples.push(JSON.stringify(v).slice(0, 80));
+      if (this.examples.length < 2) this.examples.push(shape(JSON.stringify(v).slice(0, 80)));
     } else if (v && typeof v === 'object' && this.examples.length < 2) {
-      this.examples.push(JSON.stringify(v).slice(0, 120));
+      this.examples.push(shape(JSON.stringify(v).slice(0, 120)));
     }
   }
 }
@@ -122,7 +140,13 @@ async function profile(ref, label, out) {
     if (snap.empty) break;
     for (const d of snap.docs) {
       docs++;
-      if (ids.length < 8) ids.push(d.id);
+      // Document ids ARE phone numbers in this database — `users/{phone}`,
+      // `applications/{contractorPhone}`, `verificationRequests/{phone}` — so
+      // an id list is a list of people. Shaped like every other string; the
+      // point of keeping them at all is "what does an id look like here",
+      // which survives redaction. (Missed by the first version of this fix,
+      // which redacted the values and left the ids; found by `mokawlon-40`.)
+      if (ids.length < 8) ids.push(shape(d.id));
       walk(d.data(), fields);
       if (docs <= SUBCOLLECTION_SWEEP) {
         for (const c of await d.ref.listCollections()) {

@@ -1,0 +1,14 @@
+# منصة مقاولون — the export is production data and never goes near git.
+#
+# These files hold every account's name and phone number, the national ID on a
+# complaint, and the text of two REGA register entries. They exist so the rest
+# of this package can work against a frozen copy of production without reading
+# it repeatedly; they are not an artefact to share, and a private repository is
+# not a reason to relax that.
+#
+# The manifest is committed on purpose — counts and hashes, no content — so a
+# later run can be checked against the one the loaders were written for.
+out/export/*.jsonl
+out/firestore-profile.json
+out/schema-columns.json
+node_modules/

@@ -201,6 +201,36 @@ one.
 | Service account JSON | `webapp/service-account.json`, gitignored; `/opt/mokawlon/` on the server, 600 |
 | Moderator TOTP secrets | `serverConfig/moderatorTotp`, denied to every client |
 | Moderator TOTP attempt counters | `serverConfig/moderatorTotpAttempts`, same |
+| **Production personal data, in any form** | **Nowhere in this repository — see below** |
+
+### Personal data is not a secret, which is why this row was missing
+
+Every entry above is a credential. The list was written by asking "what could
+somebody use to break in", and personal data is not that, so it was not
+considered — and on 10 September 2026 a schema profiler wrote a summary of
+production Firestore into `packages/etl/out/` and it was committed and pushed:
+152 phone numbers, hundreds of names, and the `documentNumber` of seven
+verification requests, which are national ID and iqama numbers. The repository
+is private, and that is mitigation rather than absolution.
+
+The rule, stated so the next tool does not have to rediscover it: **no output
+derived from production data enters this repository — not an export, not a
+sample, not a profile, not a fixture, and not a test failure message.** A
+private repository is not an exception, because a repository is copied to
+laptops and CI runners and stays copied.
+
+What makes this trap easy to walk into is that the tool was correct. A profiler
+that reads production and writes nothing to it is exactly the right shape; the
+failure was treating its OUTPUT as a build artefact rather than as a copy of
+the thing it summarised. So the defence is at the source rather than at the
+sink: `packages/etl/src/profile.mjs` reduces every string to its shape —
+digits to 9, Arabic to ا, Latin to a — before recording it, so
+`+966551234567` is stored as `+9999999999999`, which still says "E.164,
+thirteen characters" and no longer says whose. Document ids get the same
+treatment, because in this database an id IS a phone number.
+
+Found by a reviewer session reading the committed file rather than the code
+that produced it.
 
 ### Outstanding: the Android signing key
 
