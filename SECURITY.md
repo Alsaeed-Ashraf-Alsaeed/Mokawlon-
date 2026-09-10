@@ -232,6 +232,19 @@ treatment, because in this database an id IS a phone number.
 Found by a reviewer session reading the committed file rather than the code
 that produced it.
 
+**And the specific way it keeps happening, which a pattern check cannot
+catch.** Two fixtures in this repository used a real customer's phone number,
+and both were in tests ABOUT not exposing phone numbers: one asserting a
+request slug never carries its owner's number, one asserting a verifier prints
+shapes rather than values. Writing a redaction test means reaching for a
+realistic value, and the most realistic one to hand is a real one.
+
+A check for sequential fixtures will not find these, because the number looks
+real because it is. The only test that works is membership: does this number
+appear in the production data. So when you write a fixture that is meant to
+look like a phone number, use `+96650000000N` — obviously invented, and it
+cannot accidentally be somebody's.
+
 ### Outstanding: the Android signing key
 
 `mobile-app/upload-keystore.jks` and `mobile-app/android/key.properties` — the

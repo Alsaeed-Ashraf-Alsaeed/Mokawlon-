@@ -372,7 +372,11 @@ test('a customer cannot file an offer on a contractor\'s behalf', async () => {
   // review that contractor — permanently, and once per date they made up.
   // `hires` is `allow write: if false` to stop exactly this; the route ran
   // around it through the trigger.
-  const victim = '+966500000099';
+  // Changed from a number that also appears in the production reports
+// collection. The shape is synthetic and it was almost certainly invented,
+// but "almost certainly" is not the standard for a number in a public
+// repository, and the cost of picking a different one is nil.
+const victim = '+966500000098';
   const forged = `users/${CUST}/askedServices/${PROJ}/applications/${victim}`;
   await assertFails(as(CUST).doc(forged).set({
     contractorPhone: victim, contractorName: 'ضحية', contractorImageUrl: '',

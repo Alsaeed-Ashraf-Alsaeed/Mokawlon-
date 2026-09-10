@@ -73,6 +73,26 @@ export refuses to read the collections holding secrets, `out/` is
 gitignored deny-by-default, and `SECURITY.md` has the rule that would have
 prevented it. None of that touches the blob.
 
+### A separate, older thing you may want to look at
+
+Independent of the above, and predating this migration: **six phone numbers in
+the repository's own test fixtures belong to real accounts.** Two are plainly
+yours — the support number in the site footer and support pages since January
+2024, and one in moderator tooling across 48 files. The other four were added
+over the past fortnight as example numbers, and one of them sits in
+`functions/index.js` and three `webapp/spec/*.md` files as *the* canonical
+example.
+
+Nobody here can tell whether that one is a test account of yours or a
+stranger's number picked as an example. Matching it against the export only
+proves somebody holds it. It is the same kind of judgment as the decision
+above, it changes nothing about the history question, and it is worth two
+minutes of your eye because you are the only person who knows.
+
+Two fixtures that were definitely a customer's have already been changed to
+invented numbers: one in `webapp/src/lib/__tests__/askedService.test.ts` and
+one in `rules-tests/reviews.test.js`.
+
 ## 2 · Rotate the Firebase service-account key
 
 This is the genuinely urgent one and it has nothing to do with the migration.

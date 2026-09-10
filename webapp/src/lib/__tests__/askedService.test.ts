@@ -198,9 +198,18 @@ describe("riyadhStamp", () => {
 
 describe("request slugs", () => {
   it("carry the date and never the owner", () => {
-    const r = base({ date: "2026-07-15 19:33:53.661033", customerPhone: "+966530915030" });
+    // A made-up number. This test used a REAL customer's — one that is in the
+    // production users collection — which is the same shape as a fixture in
+    // the ETL package that copied a real number out of an export while testing
+    // that real numbers are not printed.
+    //
+    // Two independent instances is a mechanism rather than a coincidence: when
+    // you write a test about redaction you reach for a realistic value, and
+    // the most realistic one to hand is a real one. A check for sequential
+    // fixtures will not catch it, because the number looks real because it is.
+    const r = base({ date: "2026-07-15 19:33:53.661033", customerPhone: "+966500000001" });
     const slug = requestSlugFor(r.date);
-    expect(slug).not.toContain("966530915030");
+    expect(slug).not.toContain("966500000001");
     expect(parseRequestSlug(slug)).toBe(r.date);
   });
 
