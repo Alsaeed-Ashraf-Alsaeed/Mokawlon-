@@ -131,6 +131,14 @@ export function PropertyFlyover() {
         m.on("load", () => {
           if (cancelled) return;
           map.current = m;
+          // The map is built from an idle callback, which lands while the hero
+          // above it is still settling — so GL measures a panel that is not yet
+          // its final height and leaves a canvas short of the bottom edge, with
+          // the poster showing through as a black band. GL's own `trackResize`
+          // misses it: the growth happens between construction and the observer
+          // being wired up. Measure once here, then keep measuring, so the map
+          // fills the panel whatever the layout does afterwards.
+          m.resize();
           setMapReady(true);
         });
       });
@@ -143,8 +151,15 @@ export function PropertyFlyover() {
     const handle = idle
       ? window.requestIdleCallback(build, { timeout: 1800 })
       : window.setTimeout(build, 600);
+    // The panel is `aspect-[16/10] sm:aspect-[2/1]`, so its height moves with
+    // the viewport as well as with the page settling — one observer covers
+    // both, and the breakpoint change too.
+    const ro = new ResizeObserver(() => map.current?.resize());
+    if (canvas.current) ro.observe(canvas.current);
+
     return () => {
       cancelled = true;
+      ro.disconnect();
       if (idle) window.cancelIdleCallback(handle);
       else window.clearTimeout(handle);
       map.current?.remove();
