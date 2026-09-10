@@ -59,3 +59,25 @@ export async function insertRow(sql, table, values, returning = null, casts = {}
   const { rows } = await sql.query(sqlText, params);
   return rows[0];
 }
+
+/**
+ * The source paths this entity has already loaded.
+ *
+ * Resume is explicit rather than `ON CONFLICT DO NOTHING` on the insert.
+ * Two reasons, and the second is the one that matters.
+ *
+ * A conflict clause makes the loader silent about what it skipped, so a re-run
+ * that quietly does nothing looks identical to one that had nothing to do —
+ * and the run's arithmetic then reports a source count it did not process.
+ * Skipping here instead means the loader knows, and can say.
+ *
+ * And a mapped insert with `ON CONFLICT DO NOTHING` is exactly what reopens
+ * the gap L1 and L2 now guard: the identity-map row lands, the domain row
+ * silently does not, and an inner join through the map drops it without
+ * failing. Making resume explicit keeps the two writes together.
+ */
+export async function alreadyLoaded(sql, entity) {
+  const { rows } = await sql.query(
+    'SELECT source_path FROM migration_id_map WHERE entity = $1', [entity]);
+  return new Set(rows.map((r) => r.source_path));
+}

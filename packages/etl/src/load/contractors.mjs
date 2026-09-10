@@ -13,6 +13,7 @@
 import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { parseDate } from './accounts.mjs';
+import { alreadyLoaded } from '../insert.mjs';
 
 export const id = 'contractors';
 export const source = 'users';
@@ -24,7 +25,14 @@ export const after = ['accounts'];
 const MAX_TRADES = 20;
 
 export async function run({ sql, dir, runId, log }) {
-  const docs = load(source, dir);
+  const done = await alreadyLoaded(sql, 'contractor_profiles');
+  // Filtered by BOTH conditions before it is counted. A customer document is
+  // not "to go" — this loader produces nothing from it by design — and a log
+  // line saying 556 remain when three do is the same imprecision this package
+  // keeps finding in its assertions, arriving in its output.
+  const docs = load(source, dir)
+    .filter((d) => !done.has(d.path) && d.data?.wasCustomer === false);
+  if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
   const q = new Quarantine(sql, runId);
 
   // The identity map, not a recomputation of it. Every later loader turns a
@@ -50,7 +58,6 @@ export async function run({ sql, dir, runId, log }) {
     // `0030_contractors.sql` turns into a row: a contractor is an account with
     // a profile. Absent means customer — an account that predates the field is
     // not in the directory, and `paginateAllWorkers` never returned it either.
-    if (data.wasCustomer !== false) continue;
     const account = accountOf.get(d.path);
     if (!account) {
       // NOT a silent `continue`. The first version of this line skipped these
@@ -205,8 +212,10 @@ export async function run({ sql, dir, runId, log }) {
   // it has no contractor row by design — so it is subtracted from the source
   // count rather than counted as loaded. That keeps the arithmetic honest in
   // both directions: `considered` is what this loader was actually asked about.
-  const considered = docs.filter((d) => d.data?.wasCustomer === false).length;
-  return { sourceRows: considered, loaded: counts.profiles, quarantined: q.total,
+  // `docs` is already only the contractor documents this run had to consider,
+  // so the source count is its length rather than a second filter that could
+  // disagree with the loop above it.
+  return { sourceRows: docs.length, loaded: counts.profiles, quarantined: q.total,
            flags: q.flags, rows: counts };
 }
 

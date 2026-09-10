@@ -19,6 +19,7 @@
 import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { slugify } from '../slug.mjs';
+import { alreadyLoaded } from '../insert.mjs';
 
 export const id = 'accounts';
 export const source = 'users';
@@ -28,7 +29,12 @@ export const targets = ['accounts'];
 const SENTINEL = new Set(['', 'الكل', 'كل المدن', 'all']);
 
 export async function run({ sql, dir, runId, log }) {
-  const docs = load(source, dir);
+  const done = await alreadyLoaded(sql, 'accounts');
+  // A resumed run reports on what it processed, not on what exists. Counting
+  // skipped documents as source rows would make the arithmetic describe a
+  // load that did not happen this time.
+  const docs = load(source, dir).filter((d) => !done.has(d.path));
+  if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
   const q = new Quarantine(sql, runId);
 
   // Every distinct location resolved once, by the database, using the same
@@ -56,7 +62,17 @@ export async function run({ sql, dir, runId, log }) {
   }
 
   let loaded = 0;
-  const seen = new Set();
+  // Seeded from the database, not empty.
+  //
+  // A quarantined document is retried on a resume, which is right — a fix to
+  // `norm_phone` or a merge decision could make it loadable. But the duplicate
+  // check only remembered phones seen in THIS run, so on the second run the
+  // three `phone_duplicate` documents no longer looked like duplicates and
+  // collided with the rows loaded the first time. The unique index caught it,
+  // which is the index doing its job and the loader not doing its own.
+  const { rows: have } = await sql.query(
+    'SELECT phone FROM accounts WHERE phone IS NOT NULL');
+  const seen = new Set(have.map((r) => r.phone));
   for (const d of docs) {
     const raw = d.id;                       // the document id, authoritative
     const data = d.data ?? {};

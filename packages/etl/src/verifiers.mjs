@@ -277,6 +277,25 @@ export const accountsMatchSource = {
         WHERE m.entity = 'accounts'`);
     if (!mapped.length) return { skipped: true, detail: ['no accounts loaded yet'] };
 
+    // An inner join through the identity map is always a silent filter: a map
+    // row whose domain row is missing is dropped by the join, `checked` comes
+    // out quietly lower, and nothing fails. Two accidental properties make
+    // that unreachable today — the load is one transaction, and no mapped
+    // insert uses `ON CONFLICT` — and neither is written down as a
+    // requirement. `ON CONFLICT DO NOTHING` is an ordinary thing to add for
+    // idempotency, and it already appears on the array tables in
+    // `contractors.mjs`, so this stops being latent the moment somebody makes
+    // a mapped insert idempotent. (`mokawlon-40`.)
+    //
+    // So the count is asserted rather than the guarantee assumed.
+    const { rows: [mapped_n] } = await sql.query(
+      `SELECT count(*)::int n FROM migration_id_map WHERE entity = 'accounts'`);
+    if (mapped.length !== mapped_n.n) {
+      return { ok: false, counts: { mapRows: mapped_n.n, followed: mapped.length },
+               detail: [`${mapped_n.n - mapped.length} identity-map row(s) point at an `
+                        + 'accounts row that is not there'] };
+    }
+
     const source = new Map(load('users', dir).map((d) => [d.path, d]));
     const bad = [];
     let checked = 0, resolved = 0, sentinel = 0, unmapped = 0;
@@ -361,6 +380,16 @@ export const contractorsMatchSource = {
          FROM contractor_profiles p
          JOIN migration_id_map m ON m.entity_id = p.account_id
                                  AND m.entity = 'contractor_profiles'`);
+
+    // Same guard, same reason: this join is a filter too, and `count(*) FROM
+    // contractor_profiles` above is only a skip test.
+    const { rows: [mapped_n] } = await sql.query(
+      `SELECT count(*)::int n FROM migration_id_map WHERE entity = 'contractor_profiles'`);
+    if (rows.length !== mapped_n.n) {
+      return { ok: false, counts: { mapRows: mapped_n.n, followed: rows.length },
+               detail: [`${mapped_n.n - rows.length} identity-map row(s) point at a `
+                        + 'contractor_profiles row that is not there'] };
+    }
 
     const bad = [];
     let checked = 0, arrays = 0;

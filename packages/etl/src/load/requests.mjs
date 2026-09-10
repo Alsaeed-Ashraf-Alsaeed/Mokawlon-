@@ -14,7 +14,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { slugify } from '../slug.mjs';
 import { parseDate } from './accounts.mjs';
-import { insertRow } from '../insert.mjs';
+import { insertRow, alreadyLoaded } from '../insert.mjs';
 
 export const id = 'requests';
 export const source = '*/askedServices';
@@ -24,8 +24,12 @@ export const after = ['accounts'];
 const MAX_TRADES = 5, MAX_PHOTOS = 6;
 
 export async function run({ sql, dir, runId, log }) {
-  const docs = load(source, dir);
-  const apps = load('*/applications', dir);
+  const doneReq = await alreadyLoaded(sql, 'requests');
+  const doneApp = await alreadyLoaded(sql, 'applications');
+  const docs = load(source, dir).filter((d) => !doneReq.has(d.path));
+  const apps = load('*/applications', dir).filter((a) => !doneApp.has(a.path));
+  if (doneReq.size || doneApp.size)
+    log(`  resuming: ${doneReq.size} requests and ${doneApp.size} applications already loaded`);
   const q = new Quarantine(sql, runId);
 
   const { rows: idRows } = await sql.query(
@@ -46,7 +50,11 @@ export async function run({ sql, dir, runId, log }) {
   const tradeFolded = new Map(tradeRows.map((t) => [t.label_folded, t.id]));
 
   const counts = { requests: 0, trades: 0, photos: 0, applications: 0 };
-  const requestOf = new Map();          // source path → uuid, for the applications below
+  // Seeded from the map, not only from this run: on a resume the applications
+  // still need their request's uuid, and that request loaded last time.
+  const { rows: priorReq } = await sql.query(
+    `SELECT source_path, entity_id FROM migration_id_map WHERE entity = 'requests'`);
+  const requestOf = new Map(priorReq.map((r) => [r.source_path, r.entity_id]));
 
   for (const d of docs) {
     const data = d.data ?? {};
