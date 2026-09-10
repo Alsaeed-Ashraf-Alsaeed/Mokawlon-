@@ -35,13 +35,13 @@
 export const REASONS = {
   phone_duplicate: 'Two source documents normalise to the same E.164. Only the first loads. Look at both before deciding which one is the account.',
   services_overflow: 'More services than the schema allows. The first N load in order; the rest are here.',
-  orphan_request: 'The request references a customer that did not load.',
-  orphan_application: 'The application references a request or a contractor that did not load.',
-  self_application: 'A contractor applied to their own request. The schema forbids it; the source did not.',
+  orphan_request: 'The request names a customer that did not load — almost always one of the phone shapes `norm_phone` refuses. Check the customer first: if that account is recoverable, this row is too, and reloading it is cheaper than deciding the request never happened.',
+  orphan_application: 'The application names a request or a contractor that did not load. Look at which of the two is missing before deciding: a missing request means the customer deleted it, and a missing contractor is usually a phone shape, which is recoverable.',
+  self_application: 'A contractor applied to their own request. The schema forbids it and Firestore did not, so this exists. Almost certainly a test account or somebody exploring the app; confirm it is not two people sharing a number before discarding it.',
   hire_without_approval: 'A hires row with no approved application behind it. Expected to be ALL of them — that is the proof the review gate was never opened.',
-  review_orphan_rater: 'A review whose author did not load.',
-  self_review: 'Subject and rater are the same account.',
-  bad_element: 'An array element that is not the map its siblings are.',
+  review_orphan_rater: 'A review whose author did not load. The review text is in source_json and is worth reading before it is dropped — a review is an account of work that was done, and the subject may still be in the directory relying on it.',
+  self_review: 'Subject and rater are the same account, which the schema refuses with a CHECK. Worth looking at rather than discarding: it is either a test row or evidence that somebody was rating themselves, and the second is a moderation matter rather than a migration one.',
+  bad_element: 'An array element that is not the map its siblings are — usually a null or a bare string left by an old client. The element is in source_json; decide whether it was ever meaningful, and if not, this row is safe to close.',
   complaint_check_relaxed: 'A complaint that failed a CHECK and was loaded anyway under the owner session, because a register row is never dropped. Read this one.',
 };
 

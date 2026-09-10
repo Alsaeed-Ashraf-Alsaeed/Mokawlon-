@@ -231,6 +231,91 @@ export const noPhoneInSlugs = {
   },
 };
 
+/**
+ * L1 — every loaded account says what its source document said.
+ *
+ * The loader's `S`. `migration_runs_check` — `source_rows = loaded_rows +
+ * quarantined`, enforced in-transaction — is a strong control and it answers
+ * one question: is every source row accounted for. It never asks whether a
+ * loaded row is RIGHT. A loader that wrote the name into the wrong column,
+ * mapped every account to one city, truncated every name at the schema limit,
+ * or normalised the wrong field satisfies that CHECK perfectly and commits,
+ * because the counts were never the thing at risk.
+ *
+ * That is the A-and-F gap moved one stage down the pipeline: a check comparing
+ * the loader's tally against the loader's own output. So this derives the
+ * answer a second way — from the export, through `migration_id_map`, without
+ * importing anything the loader used to decide.
+ *
+ * It DOES call the database's `norm_phone()`, which is not a second
+ * implementation but the same one the loader called. That is deliberate: the
+ * failure being hunted is "the loader normalised the wrong field", and
+ * re-normalising the right field catches it. Writing a JavaScript
+ * normalisation to compare against would be the `parse_loose_price` mistake —
+ * two ports agreeing until they do not. (`mokawlon-40`.)
+ */
+export const accountsMatchSource = {
+  id: 'L1', name: 'every loaded account matches the document it came from',
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: mapped } = await sql.query(
+      `SELECT m.source_path, a.id, a.phone, a.legacy_phone, a.name, a.city_id,
+              a.location_raw, a.signed_up_as::text AS signed_up_as, a.slug
+         FROM migration_id_map m JOIN accounts a ON a.id = m.entity_id
+        WHERE m.entity = 'accounts'`);
+    if (!mapped.length) return { skipped: true, detail: ['no accounts loaded yet'] };
+
+    const source = new Map(load('users', dir).map((d) => [d.path, d]));
+    const bad = [];
+    let checked = 0, resolved = 0, sentinel = 0, unmapped = 0;
+
+    for (const row of mapped) {
+      const doc = source.get(row.source_path);
+      if (!doc) { bad.push(`${shape(row.source_path)}: loaded from a document not in the export`); continue; }
+      checked++;
+      const d = doc.data ?? {};
+
+      // The id is what every other collection references, so this is the
+      // mapping everything downstream rests on.
+      if (row.legacy_phone !== doc.id) bad.push(`${shape(doc.path)}: legacy_phone is not the document id`);
+
+      const { rows: [n] } = await sql.query('SELECT norm_phone($1) AS p', [doc.id]);
+      if (row.phone !== n.p) bad.push(`${shape(doc.path)}: phone is ${shape(row.phone)}, norm_phone(id) is ${shape(n.p)}`);
+
+      const expectName = (d.name ?? '').slice(0, 120);
+      if (row.name !== expectName) bad.push(`${shape(doc.path)}: name does not match the source`);
+
+      const expectRole = d.wasCustomer === false ? 'contractor' : 'customer';
+      if (row.signed_up_as !== expectRole) bad.push(`${shape(doc.path)}: signed_up_as is ${row.signed_up_as}, wasCustomer says ${expectRole}`);
+
+      // The slug is a public URL and `J` polices its content; this polices that
+      // it exists and is this row's, since the loader writes a placeholder
+      // first and rewrites it, and a crash between the two leaves the placeholder.
+      if (!row.slug || row.slug.startsWith('pending-')) bad.push(`${shape(doc.path)}: slug is still the placeholder`);
+
+      // The city contract, stated by the flags: every account is resolved,
+      // sentinel, or unmapped, and a resolved one folds back to its source.
+      const place = (d.location ?? '').trim();
+      if (row.city_id !== null) {
+        resolved++;
+        const { rows: [ok] } = await sql.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM cities c WHERE c.id = $1
+              AND (c.name_ar = $2 OR c.name_folded = ar_fold($2)
+                   OR EXISTS (SELECT 1 FROM place_aliases a
+                               WHERE a.city_id = c.id AND a.alias_folded = ar_fold($2)))) AS v`,
+          [row.city_id, place]);
+        if (!ok.v) bad.push(`${shape(doc.path)}: city_id does not resolve from its own location string`);
+      } else if (place === '' || place === 'الكل') sentinel++;
+      else unmapped++;
+    }
+
+    return { ok: bad.length === 0,
+             counts: { checked, resolved, sentinel, unmapped },
+             detail: bad.slice(0, 8) };
+  },
+};
+
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
-export const DB_VERIFIERS = [noPhoneInSlugs];
+export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];
