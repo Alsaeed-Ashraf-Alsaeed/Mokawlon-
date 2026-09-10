@@ -158,39 +158,63 @@ describe('a redirect points at your own row, or at none', () => {
     }
   });
 
-  test('and the door refuses to send an old URL at somebody else’s row', async () => {
+  test('the slug is derived from the row, so there is none to claim', async () => {
+    // The first version took the old slug as a parameter and checked only the
+    // destination — so any account could claim any address in the sitemap,
+    // pointed at its own page, and a genuine ETL run afterwards was discarded
+    // silently. The value is in the slug, not the destination.
+    assert.equal(await one(`SELECT count(*)::int AS v FROM pg_proc
+       WHERE proname = 'slug_retire' AND pronargs <> 2`), 0,
+      'slug_retire still accepts a slug string');
+  });
+
+  test('and the door refuses to retire somebody else’s address', async () => {
     await assert.rejects(() => as(a, () => db.query(
-      `SELECT slug_retire('sponsoredAd','old-url-1',$1)`, [theirs])),
-      (e) => e.code === '42501', 'a crawler could be pointed at another owner’s advert');
+      `SELECT slug_retire('sponsoredAd',$1)`, [theirs])),
+      (e) => e.code === '42501', 'an address its owner earned could be taken');
   });
 
   test('but the owner may retire their own', async () => {
-    await as(a, () => db.query(`SELECT slug_retire('sponsoredAd','old-url-2',$1)`, [mine]));
+    const slug = await as(a, () => one(`SELECT slug_retire('sponsoredAd',$1) AS v`, [mine]));
+    assert.equal(slug, 'mine-now');
     assert.equal(await one(
-      `SELECT entity_id AS v FROM legacy_slugs WHERE old_slug='old-url-2'`), mine);
+      `SELECT entity_id AS v FROM legacy_slugs WHERE old_slug='mine-now'`), mine);
   });
 
-  test('one old URL has one destination, and retiring twice is idempotent', async () => {
-    await as(a, () => db.query(`SELECT slug_retire('sponsoredAd','old-url-2',$1)`, [mine]));
+  test('retiring twice is idempotent', async () => {
+    await as(a, () => db.query(`SELECT slug_retire('sponsoredAd',$1)`, [mine]));
     assert.equal(await one(
-      `SELECT count(*)::int AS v FROM legacy_slugs WHERE old_slug='old-url-2'`), 1);
+      `SELECT count(*)::int AS v FROM legacy_slugs WHERE old_slug='mine-now'`), 1);
   });
 
-  test('and a redirect to a row that is not there is refused', async () => {
-    await assert.rejects(() => as(a, () => db.query(
-      `SELECT slug_retire('sponsoredAd','old-url-3',gen_random_uuid())`)),
-      (e) => e.code === '23503');
-  });
-
-  test('the ETL may point anything anywhere, because it is rebuilding the map', async () => {
+  test('and a clash with an address that already redirects is refused, not swallowed', async () => {
+    // `ON CONFLICT DO NOTHING` returning success is how a real mapping was lost
+    // without the loader being told — and `migration_runs`' acceptance check
+    // would have counted the row as loaded.
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.role','etl',true)");
-    await db.query(`SELECT slug_retire('sponsoredAd','/marketplace/+966501234567__2024-01-01',$1)`,
-                   [theirs]);
+    await db.query(
+      `INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('sponsoredAd','theirs-now',$1)`,
+      [mine]);
+    await db.query('COMMIT');
+    await assert.rejects(() => as(b, () => db.query(
+      `SELECT slug_retire('sponsoredAd',$1)`, [theirs])), (e) => e.code === '23505');
+  });
+
+  test('a redirect from a row that is not there is refused', async () => {
+    await assert.rejects(() => as(a, () => db.query(
+      `SELECT slug_retire('sponsoredAd',gen_random_uuid())`)), (e) => e.code === '23503');
+  });
+
+  test('and the ETL writes the legacy map directly, because only it knows what a path meant', async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query(
+      `INSERT INTO legacy_slugs (entity, old_slug, entity_id)
+       VALUES ('listing','/marketplace/+966501234567__2024-01-01',$1)`, [theirs]);
     await db.query('COMMIT');
     assert.equal(await one(
-      `SELECT count(*)::int AS v FROM legacy_slugs
-        WHERE old_slug LIKE '/marketplace/%'`), 1);
+      `SELECT count(*)::int AS v FROM legacy_slugs WHERE old_slug LIKE '/marketplace/%'`), 1);
   });
 });
 

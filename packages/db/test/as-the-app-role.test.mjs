@@ -39,6 +39,11 @@ before(async () => {
   await app.connect();
   await ro.connect();
   await owner.query('TRUNCATE accounts CASCADE');
+  // The truncate reaches `app_version` and `app_config` through `updated_by`.
+  // Restored here so the suite does not finish with the force-update lever
+  // empty — an assertion about a control over zero rows says nothing.
+  await owner.query(`INSERT INTO app_version (platform, min_build) VALUES
+    ('ios',0),('android',0),('web',0) ON CONFLICT DO NOTHING`);
 
   // One engagement with a two-milestone plan, built by the owner the way the
   // ETL will: a customer, a contractor, an approved application.

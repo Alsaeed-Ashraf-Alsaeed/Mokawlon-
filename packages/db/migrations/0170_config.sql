@@ -48,6 +48,11 @@ CREATE TABLE app_version (
   update_url   text NOT NULL DEFAULT '' CHECK (length(update_url) <= 500),
   note         text NOT NULL DEFAULT '' CHECK (length(note) <= 200),
   updated_at   timestamptz NOT NULL DEFAULT now(),
+  -- A real reference rather than a bare uuid, and `ON DELETE SET NULL` so it
+  -- tolerates the account being gone: "who last raised the minimum build" is a
+  -- question that should join to a person, and this is the one lever in the
+  -- product where that answer is worth having. The cost is that these tables
+  -- become cascade dependents of `accounts` — see the note above the seed.
   updated_by   uuid REFERENCES accounts ON DELETE SET NULL,
 
   -- The trap, closed. A minimum with no destination is a wall with no door.
@@ -119,10 +124,12 @@ CREATE TRIGGER app_version_touch BEFORE UPDATE ON app_version
 -- is 624 more; `/requests/{date}` is a timestamp with spaces in it. They keep
 -- working, as 301s, for at least a year.
 --
--- The application role cannot write this table at all, which is the answer to
--- the obvious attack: a redirect somebody can re-point is a redirect that sends
--- a crawler — and a customer — at a row its owner does not own. A slug's
--- destination is set by the ETL and by `slug_retire()`, and by nothing else.
+-- The application role cannot write this table at all, and `slug_retire()` —
+-- the only door — derives the slug from the row rather than accepting one. Both
+-- halves are needed: a redirect somebody can re-point sends a crawler at a row
+-- its owner does not own, and a redirect somebody can CLAIM takes an address
+-- its owner earned. The second is the one worth more, because the sitemap
+-- publishes the addresses.
 CREATE TABLE legacy_slugs (
   entity      notification_target NOT NULL,
   old_slug    text NOT NULL CHECK (length(old_slug) BETWEEN 1 AND 200),
@@ -135,31 +142,57 @@ CREATE TABLE legacy_slugs (
 CREATE INDEX legacy_slugs_target ON legacy_slugs (entity, entity_id);
 REVOKE INSERT, UPDATE, DELETE ON legacy_slugs FROM mokawlon_app;
 
--- Retiring a slug: the row's current slug becomes a redirect to itself, and the
--- new one takes its place. Definer, because the table is closed to the app —
--- and it refuses to point an old URL at a row somebody else owns, which is the
--- one thing a redirect table must never be talked into.
-CREATE FUNCTION slug_retire(p_entity notification_target, p_old text, p_id uuid)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE owner_ uuid;
+-- Retiring a slug. **The slug is derived from the row, never supplied**, and
+-- that is the whole guard rather than a detail of it.
+--
+-- The first version took `p_old` and checked only that the row it pointed AT
+-- belonged to the caller. But the value here is in the slug, not the
+-- destination: the sitemap publishes 2,513 contractor URLs, so an attacker does
+-- not have to guess which strings are worth taking — they are listed. Claiming
+-- every one of them, pointed at your own page, was a single `generate_series`,
+-- and a genuine ETL run afterwards was discarded by `ON CONFLICT DO NOTHING`
+-- without being told. A year of inbound links and all the crawler equity for
+-- those contractors would have redirected to the squatter.
+--
+-- A slug you can only register if your row already holds it cannot be squatted,
+-- and there is no string left to validate. The ETL does not call this at all —
+-- it owns the table and writes the legacy map directly, which is right, because
+-- it is the only thing that knows what a Firestore path used to mean.
+CREATE FUNCTION slug_retire(p_entity notification_target, p_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE owner_ uuid; slug_ text; held uuid;
 BEGIN
-  owner_ := CASE p_entity
-    WHEN 'request'     THEN (SELECT customer_id  FROM requests      WHERE id = p_id)
-    WHEN 'property'    THEN (SELECT owner_id     FROM properties    WHERE id = p_id)
-    WHEN 'listing'     THEN (SELECT owner_id     FROM listings      WHERE id = p_id)
-    WHEN 'sponsoredAd' THEN (SELECT publisher_id FROM sponsored_ads WHERE id = p_id)
-    WHEN 'worker'      THEN (SELECT id           FROM accounts      WHERE id = p_id)
-  END;
+  SELECT o, s INTO owner_, slug_ FROM (
+    SELECT customer_id  AS o, slug AS s FROM requests      WHERE p_entity = 'request'     AND id = p_id
+    UNION ALL
+    SELECT owner_id,     slug           FROM properties    WHERE p_entity = 'property'    AND id = p_id
+    UNION ALL
+    SELECT owner_id,     slug           FROM listings      WHERE p_entity = 'listing'     AND id = p_id
+    UNION ALL
+    SELECT publisher_id, slug           FROM sponsored_ads WHERE p_entity = 'sponsoredAd' AND id = p_id
+    UNION ALL
+    SELECT id,           slug           FROM accounts      WHERE p_entity = 'worker'      AND id = p_id
+  ) row_;
   IF owner_ IS NULL THEN
-    RAISE EXCEPTION 'no such row to redirect to' USING ERRCODE = '23503';
+    RAISE EXCEPTION 'no such row to redirect from' USING ERRCODE = '23503';
   END IF;
   IF NOT app_is_etl() AND owner_ IS DISTINCT FROM app_account_id() THEN
-    RAISE EXCEPTION 'a redirect points at your own row, or at none'
-      USING ERRCODE = '42501';
+    RAISE EXCEPTION 'a redirect is retired by the row that holds it' USING ERRCODE = '42501';
   END IF;
+
+  -- And a conflict is never silent. Two rows cannot hold one slug — each table
+  -- has a UNIQUE on it — so a clash means this string already redirects
+  -- somewhere else, and discarding that quietly is how a real mapping is lost.
+  SELECT entity_id INTO held FROM legacy_slugs
+   WHERE entity = p_entity AND old_slug = slug_;
+  IF held IS NOT NULL AND held <> p_id THEN
+    RAISE EXCEPTION 'that address already redirects somewhere else' USING ERRCODE = '23505';
+  END IF;
+
   INSERT INTO legacy_slugs (entity, old_slug, entity_id)
-  VALUES (p_entity, p_old, p_id)
+  VALUES (p_entity, slug_, p_id)
   ON CONFLICT (entity, old_slug) DO NOTHING;
+  RETURN slug_;
 END $$;
 
 -- ---------------------------------------------------------------------------

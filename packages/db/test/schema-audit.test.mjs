@@ -27,6 +27,7 @@ before(async () => {
 after(() => db?.end());
 
 const rows = async (sql, params = []) => (await db.query(sql, params)).rows;
+const one = async (sql, params = []) => (await db.query(sql, params)).rows[0]?.v;
 
 /** Written by a seed, never deleted, joined by nearly every query. */
 const REFERENCE_TABLES = [
@@ -621,6 +622,21 @@ describe('a grant cannot be talked into anything', () => {
        ORDER BY 1`)).map((r) => r.f);
     assert.deepEqual(reachable, [],
       `analytics or PUBLIC can execute:\n  ${reachable.join('\n  ')}`);
+  });
+
+  test('the seeded rows survived the run', async () => {
+    // `TRUNCATE accounts CASCADE` — which every test file opens with — reaches
+    // `app_version` and `app_config` through `updated_by`. A reviewer's first
+    // pass at the force-update trap ran against an emptied table and every probe
+    // came back ACCEPTED, because `UPDATE … WHERE platform='ios'` matched
+    // nothing. An assertion about a control, over zero rows, is the same
+    // vacuity the drift test grew a detector for.
+    for (const [tbl, n] of [['app_version', 3], ['view_targets', 4],
+                            ['report_targets', 10], ['registry_decisions', 6],
+                            ['stage_transitions', 5], ['complaint_statuses', 7]]) {
+      assert.equal(await one(`SELECT count(*)::int AS v FROM ${tbl}`), n,
+        `${tbl} was emptied by the run — an assertion over it would say nothing`);
+    }
   });
 
   test('every generated column matches the expression that generates it', async () => {
