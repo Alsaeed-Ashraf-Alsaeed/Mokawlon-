@@ -19,7 +19,12 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 fail=0
-run() { printf '  %-34s' "$1"; shift; if "$@" >/tmp/mk-prepush.log 2>&1; then echo ok; else echo FAILED; tail -20 /tmp/mk-prepush.log | sed 's/^/    /'; fail=1; fi; }
+# `mktemp`, not a fixed path: more than one agent works in this repository at
+# once, and a shared log means the failure you read may not be the failure your
+# push wrote.
+log=$(mktemp -t mk-prepush.XXXXXX)
+trap 'rm -f "$log"' EXIT
+run() { printf '  %-34s' "$1"; shift; if "$@" >"$log" 2>&1; then echo ok; else echo FAILED; tail -20 "$log" | sed 's/^/    /'; fail=1; fi; }
 
 echo "pre-push:"
 run "webapp typecheck"    sh -c 'cd webapp && npx tsc --noEmit'
@@ -27,13 +32,29 @@ run "webapp tests"        sh -c 'cd webapp && npm test --silent'
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 run "legacy JS parses"    sh -c "find functions tools rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 -P4 node --check"
 
-# Only if a database is already up. Starting one here would make the hook slow
-# enough to be disabled, and a schema change without a database in front of it
-# is exactly what the workflow catches.
-if docker exec mk-pg pg_isready -U postgres >/dev/null 2>&1; then
-  run "packages/db tests"  sh -c 'cd packages/db && npm test --silent'
+# The database suite needs a database it is allowed to empty: nineteen of its
+# files begin with TRUNCATE. The first version of this hook looked for a
+# container called `mk-pg` and ran against it if found, which was a trap rather
+# than a feature. There are usually several of these containers on this machine
+# — one per agent, each deliberately on its own port so nobody clears anybody
+# else's working data — and `mk-pg` is somebody's. Reusing it would have made
+# `git push` silently destructive, intermittently, on whichever database
+# happened to be up, with the destructive path being the one that looked like
+# the more thorough run. (Found by `mokawlon-40`, who declined to run it.)
+#
+# So: never reuse a container, never guess a URL. Opt in, and the hook builds
+# and destroys its own on a port nothing else uses. Measured rather than
+# guessed: the whole hook including that build is ~18s, so it stays inside the
+# budget that keeps a hook from being bypassed.
+if [ "${MK_PREPUSH_DB:-0}" = "1" ]; then
+  C=mk-pg-prepush; P=55499
+  U="postgres://mokawlon_owner:dev@localhost:$P/mokawlon"
+  echo "  packages/db: building $C on $P; $U"
+  trap 'docker rm -f '"$C"' >/dev/null 2>&1 || true; rm -f "$log"' EXIT
+  run "packages/db build"  sh -c "cd packages/db && CONTAINER=$C PORT=$P ./sql/dev-up.sh"
+  run "packages/db tests"  sh -c "cd packages/db && DATABASE_URL='$U' npm test --silent"
 else
-  printf '  %-34s%s\n' "packages/db tests" "skipped — no mk-pg container"
+  printf '  %-34s%s\n' "packages/db tests" "skipped — MK_PREPUSH_DB=1 to run (builds its own)"
 fi
 
 [ "$fail" -eq 0 ] || { echo "pre-push: refused. --no-verify to override."; exit 1; }
