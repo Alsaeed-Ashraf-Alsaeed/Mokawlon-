@@ -411,13 +411,34 @@ first ETL run.
 - **The counter-sweep exemption list is 28 tables in three categories** and is
   written as a list of names, not as a reason a test can check. `mokawlon-90`
   proposed the sharper version: tables with zero INSERT column grants.
-- **No query plan has been measured against realistic row counts.** Every index
-  this package promises exists and every FK is followable, both asserted — but a
-  dev database with ten rows plans a sequential scan for everything, so "the
-  directory arm short-circuits" is a claim about the plan shape, not a
-  measurement. The `accounts` read policy in particular is now a six-arm
-  predicate on the most-joined table in the schema. First thing to check against
-  `mokawlon_staging` once the ETL has filled it.
+- **Query plans are measured for `accounts`, and for nothing else.** At 50,004
+  accounts, 12,502 contractors and 100k conversations, `ANALYZE`d, read as
+  `mokawlon_app` with a stranger's context:
+
+  | | |
+  |---|---|
+  | targeted read of a contractor | short-circuits — four of six arms `never executed` |
+  | targeted read of a customer, no relationship | 0.094 ms, every arm runs, 0 rows |
+  | chat counterparty, caller holding 500 threads | 0.044 ms, Index Only Scan on `(party_low, party_high)` |
+  | directory board, 20 rows | 0.229 ms |
+  | a `WHERE`-less `SELECT * FROM accounts` | 552 ms, **12,504 rows not 50,004** |
+
+  So the six-arm predicate is not the cost the earlier version of this entry
+  feared. Three things are worth keeping in view. The board's `LIMIT` pushes into
+  the nested loop, so the policy re-checks `contractor_profiles` once per
+  returned row rather than once per contractor — redundant, since the join has
+  already proved it, but bounded by page size and ~0.08 ms at 20 (raised by
+  `mokawlon-40`). That bound depends on the query using
+  `contractor_profiles_rank`: the same board written without `WHERE
+  is_available` cannot, and costs 38 ms because it materialises all 12,502
+  before the limit. And the last row is the file's whole thesis as a number —
+  a forgotten `WHERE` now returns the public directory instead of the customer
+  database, and is slow enough to be its own alarm.
+
+  Still unmeasured: the `engagement_parties`, `applications`/`requests` and
+  `reviews` arms, which had only test-sized tables here and correctly chose
+  sequential scans for their size. Re-measure against `mokawlon_staging` once
+  the ETL has filled them — and re-measure every board, not just this one.
 - **"Load `legacy_slugs` early" lives in a SQL comment** and needs to reach the
   cutover runbook, where the person doing the cutover will actually read it.
 - **Calling `mokawlon_no_public_functions()` directly should raise** — it is an
