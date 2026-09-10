@@ -1,0 +1,249 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- The helper functions every later migration builds on: the request context
+-- RLS reads, the Arabic folding search and the city loader depend on, the two
+-- phone normalisers, and the small trigger utilities.
+--
+-- Every function here that has a counterpart in the Firebase code is a port,
+-- not a redesign. Where the port is faithful to a behaviour that looks wrong,
+-- that is deliberate and said so at the site: the ETL has to reproduce the
+-- decisions that produced today's documents, or accounts merge and split in
+-- ways nobody can audit afterwards. Improvements come later, as their own
+-- change, with their own test.
+--
+-- `packages/db/test/0001_helpers.test.mjs` pins each one against the JavaScript
+-- it came from.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- Request context
+-- ---------------------------------------------------------------------------
+-- The API opens a transaction and does
+--   SELECT set_config('app.account_id', $1, true), set_config('app.role', $2, true);
+-- `true` makes both transaction-scoped, so they vanish at COMMIT and a pooled
+-- connection cannot carry one caller's identity into the next caller's query.
+--
+-- Missing or empty reads as anonymous rather than as an error, so a policy on a
+-- table reached without a context denies instead of throwing — fail closed.
+
+CREATE FUNCTION app_account_id() RETURNS uuid
+LANGUAGE sql STABLE PARALLEL SAFE AS
+$$ SELECT nullif(current_setting('app.account_id', true), '')::uuid $$;
+
+CREATE FUNCTION app_role() RETURNS text
+LANGUAGE sql STABLE PARALLEL SAFE AS
+$$ SELECT coalesce(nullif(current_setting('app.role', true), ''), 'anon') $$;
+
+-- ---------------------------------------------------------------------------
+-- Arabic text
+-- ---------------------------------------------------------------------------
+-- A faithful port of `normalizeArabic` in
+-- `mobile-app/lib/data/arabic_text.dart` — the same nine letter foldings and
+-- the same two strip ranges, in the same order:
+--
+--   أ إ آ ٱ ء -> ا      (U+0623 U+0625 U+0622 U+0671 U+0621 -> U+0627)
+--   ة        -> ه      (U+0629 -> U+0647)
+--   ى ئ      -> ي      (U+0649 U+0626 -> U+064A)
+--   ؤ        -> و      (U+0624 -> U+0648)
+--   dropped: tatweel U+0640, and U+064B..U+0652 (fathatan through sukun,
+--            shadda included) — decoration a fast typist simply omits.
+--
+-- IMMUTABLE, which is the point: it can carry a GENERATED column and a GIN
+-- index. `simple`, never the `arabic` text-search configuration — its snowball
+-- stemmer over-stems Saudi trade names, and this folding is the one already
+-- proven against the product's own data.
+--
+-- The trim is wider than Dart's `.trim()` looks: Dart trims per the Unicode
+-- White_Space property, which includes U+00A0, and `btrim` does not. A name
+-- pasted from a web page routinely carries one.
+
+CREATE FUNCTION ar_fold(t text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS
+$$
+  SELECT btrim(
+           regexp_replace(
+             translate(t, U&'\0623\0625\0622\0671\0621\0629\0649\0626\0624',
+                          U&'\0627\0627\0627\0627\0627\0647\064A\064A\0648'),
+             U&'[\0640\064B-\0652]', '', 'g'),
+           U&' \0009\000A\000D\00A0\200B\FEFF')
+$$;
+
+-- `toLatinDigits`, same file. Arabic-Indic (U+0660-0669) and Persian/Urdu
+-- (U+06F0-06F9) digits to ASCII.
+--
+-- Deliberately NOT folded into `ar_fold`: that one folds letters for search,
+-- where a digit is already itself. This converts digits; it does not parse
+-- numbers, and it is not applied by `norm_phone` — see there.
+
+CREATE FUNCTION ar_digits(t text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS
+$$ SELECT translate(t, U&'\0660\0661\0662\0663\0664\0665\0666\0667\0668\0669'
+                     || U&'\06F0\06F1\06F2\06F3\06F4\06F5\06F6\06F7\06F8\06F9',
+                        '01234567890123456789') $$;
+
+-- ---------------------------------------------------------------------------
+-- Phone numbers — two functions, because production has two
+-- ---------------------------------------------------------------------------
+-- `norm_phone` is `normalizePhone` (`functions/index.js`) plus the `+` its one
+-- caller prepends. Returning the composed form is what makes it the key shape:
+-- a document id is `users/+966555876185`, and `verifyOtp` mints its uid as
+-- `` `+${phone}` `` for exactly that reason. NULL means "not a number we accept".
+--
+-- Three faithful behaviours that look like bugs and are not:
+--
+--   1. It does NOT compose Saudi local forms. `0512345678` is ten digits, does
+--      not start with 966, passes the length check, and comes back as
+--      `+0512345678`. That is what production does, so that is what the ETL
+--      must reproduce — inventing the conversion here would silently merge two
+--      accounts that Firebase has always kept apart. `complaint_phone` below is
+--      the one place composition is correct, and it is a separate function in
+--      production too.
+--   2. It strips non-ASCII digits rather than converting them, because JS `\D`
+--      does. Callers hand it text the client already ran through
+--      `toLatinDigits`; apply `ar_digits` yourself if yours might not have.
+--   3. A `966…` number that is not `9665` + eight digits is rejected outright.
+--      The generic length check once let `9663802027466` through to the
+--      WhatsApp gateway, which refused it with a bare 401 — a paid round trip
+--      to learn what this line knows for free.
+
+CREATE FUNCTION norm_phone(t text) RETURNS text
+LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+DECLARE d text;
+BEGIN
+  IF t IS NULL THEN RETURN NULL; END IF;
+  d := regexp_replace(t, '[^0-9]', '', 'g');
+  IF length(d) < 8 OR length(d) > 15 THEN RETURN NULL; END IF;
+  IF d LIKE '966%' AND d !~ '^9665[0-9]{8}$' THEN RETURN NULL; END IF;
+  RETURN '+' || d;
+END $$;
+
+-- `complaintPhone` (`functions/complaints.js:553`). The complaint form has no
+-- country picker — it asks a person for their number and they write
+-- `0512345678`, the way it is on every business card in the country. Passed
+-- through `norm_phone` that becomes `+0512345678`: a number matching no
+-- account, that no moderator can dial, and that the complainant could only
+-- track their own case with by repeating the mistake.
+--
+-- The composition is deliberately narrow — nine digits beginning with 5, after
+-- the trunk zero — so a foreign number that also carries a leading zero is not
+-- silently rewritten as Saudi.
+
+CREATE FUNCTION complaint_phone(t text) RETURNS text
+LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+DECLARE d text; local_part text;
+BEGIN
+  IF t IS NULL THEN RETURN NULL; END IF;
+  d := regexp_replace(t, '[^0-9]', '', 'g');
+  IF d LIKE '00%' THEN d := substr(d, 3); END IF;       -- dialled out of landline habit
+  local_part := regexp_replace(d, '^0+', '');
+  IF d NOT LIKE '966%' AND local_part ~ '^5[0-9]{8}$' THEN
+    d := '966' || local_part;
+  END IF;
+  RETURN norm_phone(d);
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Numbers and dates
+-- ---------------------------------------------------------------------------
+
+CREATE FUNCTION jsonb_key_count(j jsonb) RETURNS int
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$ SELECT CASE WHEN jsonb_typeof(j) = 'object'
+                THEN (SELECT count(*)::int FROM jsonb_object_keys(j))
+                ELSE 0 END $$;
+
+-- `ratingScoreFor` (`functions/index.js:2616`), with RATING_PRIOR_MEAN = 4.0
+-- (:2533) and RATING_PRIOR_WEIGHT = 5 (:2553):
+--
+--   (average * count + 4.0 * 5) / (count + 5)
+--
+-- The directory's sort key, not the displayed rating. It pulls a single
+-- five-star review toward the mean so one review cannot outrank a contractor
+-- with forty — and NULL at zero reviews is load-bearing: `ORDER BY rating_score
+-- DESC NULLS LAST` then places unrated accounts last instead of at 0.0, which
+-- is the behaviour the trigger got by *deleting* the field in Firestore.
+
+CREATE FUNCTION rating_score(n int, avg_rate numeric) RETURNS numeric
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$ SELECT CASE WHEN n > 0 AND avg_rate IS NOT NULL
+                THEN round((avg_rate * n + 4.0 * 5) / (n + 5), 4) END $$;
+
+-- `addBusinessDays` (`functions/complaints.js`). Advances in exact 24-hour
+-- steps, keeping the time of day, and counts a day only when it is not a
+-- Riyadh Friday or Saturday. `extract(dow)` numbers days the same way
+-- `riyadhWeekday` does — 0 = Sunday — so 5 and 6 are the weekend in both.
+--
+-- Public holidays are not modelled, faithfully: Eid moves with the lunar
+-- calendar and a hardcoded table goes stale silently, which is worse than a due
+-- date that is occasionally strict. The plan adds a `non_business_days` table
+-- later; that is a change to the published SLA and needs its own decision, not
+-- a quiet default.
+--
+-- STABLE, not IMMUTABLE: converting to a named zone reads the tz database.
+
+CREATE FUNCTION add_business_days(from_ts timestamptz, days int) RETURNS timestamptz
+LANGUAGE plpgsql STABLE PARALLEL SAFE AS $$
+DECLARE out_ts timestamptz := from_ts; left_n int := days;
+BEGIN
+  WHILE left_n > 0 LOOP
+    out_ts := out_ts + interval '1 day';
+    IF extract(dow FROM (out_ts AT TIME ZONE 'Asia/Riyadh')) NOT IN (5, 6) THEN
+      left_n := left_n - 1;
+    END IF;
+  END LOOP;
+  RETURN out_ts;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Trigger and grant utilities
+-- ---------------------------------------------------------------------------
+
+-- Append-only guard. Attached BEFORE UPDATE OR DELETE on the tables where a row
+-- is a record of something that happened — negotiation rounds, stage events,
+-- the complaints timeline. The ETL runs as the owner and is let through, which
+-- is why the loader can write history the application never could.
+CREATE FUNCTION deny_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF current_user = 'mokawlon_owner' THEN RETURN coalesce(NEW, OLD); END IF;
+  RAISE EXCEPTION 'append_only: % is a record, not a working copy', TG_TABLE_NAME
+    USING ERRCODE = '42501';
+END $$;
+
+CREATE FUNCTION touch_updated_at() RETURNS trigger
+LANGUAGE plpgsql AS
+$$ BEGIN NEW.updated_at := now(); RETURN NEW; END $$;
+
+-- Column-level UPDATE locking.
+--
+-- This exists because PostgreSQL grants do not subtract: a table-level
+-- `GRANT UPDATE` — which every table gets from the default privileges in
+-- bootstrap.sql — cannot be narrowed by revoking one column. The only way to
+-- express "every column except these" is to revoke the table grant and re-grant
+-- the columns you meant, which is a list nobody will keep current by hand as
+-- tables gain columns.
+--
+-- So later migrations say what is *server-owned* and this computes the rest:
+--
+--   SELECT app_lock_cols('accounts', '{id,phone,created_at,verification_status}');
+--
+-- After it, `UPDATE accounts SET verification_status = 'verified'` from the app
+-- role fails on the grant, whatever the WHERE clause says and whatever a
+-- handler forgot to check. Generated columns are skipped — they cannot be
+-- granted and including one raises.
+CREATE FUNCTION app_lock_cols(tbl regclass, locked text[]) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE cols text;
+BEGIN
+  SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols
+    FROM pg_attribute
+   WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped
+     AND attgenerated = '' AND attname <> ALL (locked);
+  EXECUTE format('REVOKE UPDATE ON %s FROM mokawlon_app', tbl);
+  IF cols IS NOT NULL THEN
+    EXECUTE format('GRANT UPDATE (%s) ON %s TO mokawlon_app', cols, tbl);
+  END IF;
+END $$;

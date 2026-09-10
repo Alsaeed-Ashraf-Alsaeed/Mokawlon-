@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# منصة مقاولون — a local Postgres 18 matching production, from nothing.
+#
+# Idempotent and destructive: it drops the container and starts again, so the
+# schema you test against is the one the migrations produce and never one that
+# accumulated by hand. Run it from `packages/db`.
+#
+#   ./sql/dev-up.sh && npm test
+set -euo pipefail
+
+CONTAINER=${CONTAINER:-mk-pg}
+PORT=${PORT:-55432}
+IMAGE=${IMAGE:-postgres:18-alpine}
+
+echo "==> resetting $CONTAINER"
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+docker run -d --name "$CONTAINER" \
+  -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=mokawlon \
+  -p "$PORT":5432 "$IMAGE" >/dev/null
+
+printf '==> waiting for postgres'
+for _ in $(seq 1 60); do
+  docker exec "$CONTAINER" pg_isready -U postgres -d mokawlon >/dev/null 2>&1 && break
+  printf '.'; sleep 1
+done
+echo " up: $(docker exec "$CONTAINER" psql -U postgres -d mokawlon -tAc 'select version()' | cut -d, -f1)"
+
+echo "==> bootstrap (superuser)"
+docker exec -i "$CONTAINER" psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 < sql/bootstrap.sql
+docker exec -i "$CONTAINER" psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 < sql/dev-passwords.sql
+
+echo "==> migrations (mokawlon_owner)"
+DATABASE_URL="postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon" npm run --silent migrate
+
+cat <<MSG
+
+ready.
+  owner  postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon
+  app    postgres://mokawlon_app:dev@localhost:$PORT/mokawlon
+  ro     postgres://mokawlon_ro:dev@localhost:$PORT/mokawlon
+
+  DATABASE_URL=postgres://mokawlon_owner:dev@localhost:$PORT/mokawlon npm test
+MSG

@@ -1,0 +1,19 @@
+{
+  "name": "@mokawlon/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Postgres schema for Mokawlon: bootstrap, forward-only SQL migrations, and the tests that pin them against the Firebase code they are ported from.",
+  "scripts": {
+    "bootstrap": "psql \"$DATABASE_URL_SUPER\" -v ON_ERROR_STOP=1 -f sql/bootstrap.sql",
+    "migrate": "node-pg-migrate up -m migrations",
+    "migrate:status": "node-pg-migrate --dry-run up -m migrations",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "node-pg-migrate": "^7.9.1"
+  }
+}
