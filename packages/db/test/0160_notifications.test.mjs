@@ -305,6 +305,36 @@ describe('a view no longer touches the row it is a view of', () => {
       `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad]), '2');
   });
 
+  test('and a signed-in viewer cannot choose its own key', async () => {
+    // The other coalesce order let one account count itself fifty-one times by
+    // rotating a device string it made up — against a delivery number an
+    // advertiser may pay for.
+    const before = Number(await one(
+      `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad]));
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [b]);
+    for (let i = 0; i < 20; i++) {
+      await db.query(`SELECT content_view('sponsoredAd',$1,$2)`,
+                     [ad, `device-${i}`.padEnd(12, 'x')]);
+    }
+    await db.query('COMMIT');
+    assert.equal(Number(await one(
+      `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad])), before + 1,
+      'a signed-in caller inflated the counter with keys of its own');
+  });
+
+  test('a guest still counts, and that ceiling is best-effort by nature', async () => {
+    // A guest key is a device string and a device can always send a new one.
+    // Written down rather than implied: a guest can inflate a number and can
+    // never read one, and the boards are readable signed out.
+    const before = Number(await one(
+      `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad]));
+    await db.query(`SELECT content_view('sponsoredAd',$1,'guest-device-1')`, [ad]);
+    await db.query(`SELECT content_view('sponsoredAd',$1,'guest-device-2')`, [ad]);
+    assert.equal(Number(await one(
+      `SELECT views AS v FROM content_view_counts WHERE content_id=$1`, [ad])), before + 2);
+  });
+
   test('which is the dedup that used to live on the device', () => {
     assert.match(read('mobile-app/lib/data/models/sponsored_ad_model.dart'),
       /Deduplicated per device in `shared_preferences`/);

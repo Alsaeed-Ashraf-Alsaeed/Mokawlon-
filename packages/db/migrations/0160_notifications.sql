@@ -382,8 +382,15 @@ INSERT INTO view_targets (target, target_table) VALUES
 
 -- The ledger: one row per viewer per thing per day, which is the dedup the app
 -- does in `shared_preferences` today — "so it costs at most one write per user
--- per ad, ever". A device that clears its storage no longer double-counts,
--- because the ceiling is here rather than on the device.
+-- per ad, ever".
+--
+-- For a signed-in viewer the ceiling is real and the caller cannot move it: the
+-- key is the account, not anything the client sends. For a guest it is
+-- best-effort, because a guest key is a device string and a device can always
+-- send a new one — but a guest can only inflate a number, never read one, and
+-- the boards are readable signed out, so a view by somebody who never signs in
+-- is still a view worth counting. That distinction is the honest version and it
+-- is why the two are not written as one rule.
 CREATE TABLE content_views (
   target     notification_target NOT NULL REFERENCES view_targets,
   content_id uuid NOT NULL,
@@ -425,8 +432,13 @@ REVOKE INSERT, UPDATE, DELETE ON content_view_counts FROM mokawlon_app;
 CREATE FUNCTION content_view(p_target notification_target, p_content uuid,
                              p_viewer text DEFAULT NULL) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE key text := coalesce(nullif(btrim(coalesce(p_viewer, '')), ''),
-                             app_account_id()::text);
+-- The account first, and the supplied key only when there is no account. The
+-- other order let a signed-in caller choose its own dedup key and count itself
+-- fifty times against one advertisement — a delivery number an advertiser may
+-- pay against, moved by the client being measured, and an unbounded row count
+-- on the most frequent write in the product.
+DECLARE key text := coalesce(app_account_id()::text,
+                             nullif(btrim(coalesce(p_viewer, '')), ''));
 BEGIN
   IF key IS NULL THEN RETURN false; END IF;
   INSERT INTO content_views (target, content_id, viewer_key)
