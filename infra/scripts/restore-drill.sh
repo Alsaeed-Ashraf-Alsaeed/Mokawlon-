@@ -83,13 +83,34 @@ read -r accounts requests complaints <<<"$counts"
 # because one of them can be quiet across the window and prove nothing.
 # (Raised by `mokawlon-40`; the check existed only as something a human did by
 # hand once, which is the difference between an observation and an assertion.)
-newest=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -c \
+# A bare `|| echo` with stderr discarded would make a broken query look like an
+# empty result, and an empty result skips the guard — so a renamed column would
+# silently downgrade this drill back to "a cluster came back non-empty" while
+# still printing counts and writing OPS.md. `created_at` and `posted_at` are
+# ordinary columns in a schema that is still moving, and expand/contract
+# explicitly permits renaming them once the old shape is unused. So: stop on
+# error, test the exit status, and let an EMPTY result mean only what it should
+# — both tables genuinely have no rows, legitimate for a very early target.
+# (`mokawlon-40`, who found this fifteen lines below the comment saying not to.)
+if ! newest=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
   "SELECT coalesce(max(t)::text,'') FROM (
      SELECT max(created_at) AS t FROM accounts
-     UNION ALL SELECT max(posted_at) FROM requests) s" 2>/dev/null || echo '')
+     UNION ALL SELECT max(posted_at) FROM requests) s" 2>&1); then
+  sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
+  alert "restore drill: the target check could not run — $newest"
+  echo "FAILED: target check did not run, so the target is unverified: $newest" >&2
+  exit 1
+fi
 if [ -n "$newest" ]; then
-  overshot=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -c \
-    "SELECT '$newest'::timestamptz > '$TARGET'::timestamptz")
+  # Same treatment: a malformed $TARGET makes this error, and an unchecked
+  # empty answer is not 't', so it would pass.
+  if ! overshot=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+    "SELECT '$newest'::timestamptz > '$TARGET'::timestamptz" 2>&1); then
+    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
+    alert "restore drill: could not compare against the target — $overshot"
+    echo "FAILED: could not compare '$newest' with '$TARGET': $overshot" >&2
+    exit 1
+  fi
   if [ "$overshot" = "t" ]; then
     sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
     alert "restore drill LANDED PAST ITS TARGET: newest row $newest > target $TARGET"
@@ -97,6 +118,8 @@ if [ -n "$newest" ]; then
     exit 1
   fi
   echo "==> newest row $newest is at or before the target"
+else
+  echo "==> both tables are empty at this target, which is a legitimate answer"
 fi
 
 sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null
