@@ -1,0 +1,339 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- سوق المواد والمعدات — the materials and equipment marketplace, and the
+-- `goods` subcollection it grew out of.
+--
+-- ## Two collections, one table
+--
+-- `users/{phone}/goods/{date}` is the original: ten fields, a free-text price,
+-- one image, and a boolean for whether the thing was heavy. `/listings` is what
+-- replaced it — a 146-type catalogue with per-type specs — and
+-- `tools/migrate_goods.mjs` moved 624 documents across. The old subcollection is
+-- still there on a 90-day purge hold.
+--
+-- Both land here. A migrated row carries `migrated = true` and its
+-- `legacy_slug` (`{ownerPhone}__{date}`), which is what the 624 live links
+-- redirect through — `proxy.ts:861` recomputes the migrated id from the pair
+-- rather than looking it up, "which is what lets this run in middleware at all".
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- parse_loose_price
+-- ---------------------------------------------------------------------------
+-- `parseLoosePrice` (`json_parsing.dart`) and the copy in `migrate_goods.mjs`.
+-- The `price` on a good is free text and production holds «قابل للتفاوض»,
+-- «على السوم» and «عند الطلب» in it alongside numbers — `goodes_page.dart:40`:
+-- "price is stored as free text, so **Firestore cannot order on it at all**".
+--
+-- Folds Arabic-Indic and Persian digits, the Arabic decimal separator ٫ and the
+-- Arabic thousands separator ٬, then takes the first number. A comma followed
+-- by exactly three digits is a thousands mark; any other comma is a decimal
+-- comma — «1,5» is one and a half, «1,500» is fifteen hundred.
+--
+-- IMMUTABLE because `0100_sponsored_ads` carries it in a generated column.
+CREATE FUNCTION parse_loose_price(raw text) RETURNS numeric
+LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+DECLARE folded text; num text;
+BEGIN
+  IF raw IS NULL OR btrim(raw) = '' THEN RETURN NULL; END IF;
+  folded := translate(ar_digits(raw), U&'\066B\066C' || '''', '.,,');
+  num := (regexp_match(folded, '\d+(?:[.,]\d+)*'))[1];
+  IF num IS NULL THEN RETURN NULL; END IF;
+
+  IF position(',' in num) > 0 THEN
+    IF num ~ '^\d{1,3}(,\d{3})+(\.\d+)?$' THEN
+      num := replace(num, ',', '');          -- thousands
+    ELSE
+      num := replace(num, ',', '.');         -- a decimal comma
+    END IF;
+  END IF;
+  -- More than one dot left means it was never a number.
+  IF (length(num) - length(replace(num, '.', ''))) > 1 THEN
+    num := split_part(num, '.', 1);
+  END IF;
+  RETURN least(num::numeric, 100000000000);
+EXCEPTION WHEN others THEN RETURN NULL;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- listings
+-- ---------------------------------------------------------------------------
+CREATE TABLE listings (
+  id            uuid PRIMARY KEY DEFAULT uuidv7(),
+  owner_id      uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  slug          text NOT NULL UNIQUE
+                  CHECK (length(slug) BETWEEN 1 AND 120 AND slug !~ '[/[:space:]]'),
+  -- [doc] legacySlug — `{ownerPhone}__{date}`, the key the 624 live
+  -- `/marketplace/{phone}__{date}` links redirect through.
+  legacy_slug   text UNIQUE CHECK (legacy_slug IS NULL OR length(legacy_slug) <= 120),
+  legacy_key    text CHECK (legacy_key IS NULL OR length(legacy_key) <= 200),
+  -- [derived] Whether this row came from `goods` rather than being published
+  -- into `/listings`. It changes what may be assumed about it: a migrated row
+  -- has no category the seller chose and no specs at all.
+  migrated      boolean NOT NULL DEFAULT false,
+
+  -- [doc] contactPhone — the number on the advert, which need not be the login.
+  contact_phone text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[0-9]{6,15}$'),
+
+  -- [doc] title / description. The floor is 5 for a published listing and the
+  -- migrated ones are shorter by design (`migrate_goods.mjs:446`), so the
+  -- check is conditional on where the row came from.
+  title         text NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+  description   text NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
+  -- [doc] category / offerType / offerGroup — the pair is a composite key.
+  category_key  text NOT NULL REFERENCES listing_types,
+  offer_type    text NOT NULL,
+  offer_group   text NOT NULL,
+  -- [doc] condition / brand / model
+  condition     listing_condition,
+  brand         text NOT NULL DEFAULT '' CHECK (length(brand) <= 40),
+  model         text NOT NULL DEFAULT '' CHECK (length(model) <= 40),
+
+  -- [doc] quantity / unit / minOrder
+  quantity      numeric(14,3) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit_key      text REFERENCES listing_units,
+  unit_raw      text CHECK (unit_raw IS NULL OR length(unit_raw) <= 24),
+  min_order     numeric(14,3) NOT NULL DEFAULT 0 CHECK (min_order >= 0),
+  -- [doc] price / priceUnit / priceNegotiable / priceText / vatIncluded.
+  -- `price` is the parsed number and `price_text` is what the seller typed,
+  -- kept "whenever it says more than the number does — a range, a word, a
+  -- unit". A bare «14» is fully carried by the number and is not kept twice.
+  price         numeric(15,2) NOT NULL DEFAULT 0 CHECK (price BETWEEN 0 AND 100000000000),
+  price_unit    price_unit,
+  price_negotiable boolean NOT NULL DEFAULT false,
+  price_text    text NOT NULL DEFAULT '' CHECK (length(price_text) <= 40),
+  vat_included  boolean NOT NULL DEFAULT false,
+
+  -- [doc] region / city / district / lat / lng / locationUrl. `placeTags` is
+  -- dropped for the reason `0080_properties` gives.
+  city_id       smallint REFERENCES cities,
+  region_id     smallint REFERENCES regions,
+  district_id   int,
+  location_raw  text CHECK (location_raw IS NULL OR length(location_raw) <= 60),
+  district_raw  text CHECK (district_raw IS NULL OR length(district_raw) <= 60),
+  location      point CHECK (location IS NULL OR
+                  (location[1] BETWEEN 15 AND 33 AND location[0] BETWEEN 34 AND 56)),
+  location_url  text NOT NULL DEFAULT '' CHECK (length(location_url) <= 500),
+  -- [doc] deliveryScope. `deliveryAvailable` is derived from it rather than
+  -- stored beside it: two columns for one fact can disagree.
+  delivery_scope delivery_scope,
+  delivery_available boolean GENERATED ALWAYS AS
+                  (delivery_scope IS NOT NULL AND delivery_scope NOT IN ('none', 'unstated')) STORED,
+
+  -- [doc] specs — ≤60 keys, more than a property because the catalogue is
+  -- bigger and the questions are finer.
+  specs         jsonb NOT NULL DEFAULT '{}'
+                  CHECK (jsonb_typeof(specs) = 'object' AND jsonb_key_count(specs) <= 60),
+
+  -- [doc] status / dealStatus / reviewNote / reviewedAt / reviewedBy / isActive / views
+  status        moderation_status NOT NULL DEFAULT 'pending',
+  deal_status   listing_deal_status NOT NULL DEFAULT 'available',
+  review_note   text NOT NULL DEFAULT '' CHECK (length(review_note) <= 300),
+  reviewed_at   timestamptz,
+  reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
+  is_active     boolean NOT NULL DEFAULT true,
+  views         int NOT NULL DEFAULT 0 CHECK (views >= 0),
+
+  -- [doc] date / expiresAt. LISTING_DURATION_DAYS is 90.
+  posted_at     timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text CHECK (legacy_date_text IS NULL OR length(legacy_date_text) <= 60),
+  expires_at    timestamptz,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  deleted_at    timestamptz,
+
+  search        tsvector GENERATED ALWAYS AS
+                  (to_tsvector('simple', ar_fold(title) || ' ' || ar_fold(description)
+                               || ' ' || ar_fold(brand) || ' ' || ar_fold(model))) STORED,
+
+  FOREIGN KEY (offer_type, offer_group) REFERENCES listing_offer_types (key, group_key),
+  FOREIGN KEY (category_key, unit_key)  REFERENCES listing_type_units (type_key, unit_key),
+  FOREIGN KEY (city_id, region_id)      REFERENCES cities (id, region_id),
+  FOREIGN KEY (district_id, city_id)    REFERENCES districts (id, city_id),
+  CHECK (city_id IS NULL OR location_raw IS NULL),
+  CHECK (unit_key IS NULL OR unit_raw IS NULL),
+  -- A published listing has a real title; a migrated one carries whatever the
+  -- `name` field held, which was often shorter.
+  CHECK (migrated OR length(title) >= 5),
+  CHECK (migrated OR legacy_slug IS NULL),
+  CHECK (min_order <= quantity OR quantity = 0),
+  CHECK (status <> 'approved' OR reviewed_at IS NOT NULL)
+);
+
+-- [doc] images, ≥1 unless «مطلوب» (listingPhotosOk), ≤10.
+CREATE TABLE listing_images (
+  listing_id uuid     NOT NULL REFERENCES listings ON DELETE CASCADE,
+  ordinal    smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 10),
+  url        text     NOT NULL CHECK (length(url) BETWEEN 1 AND 800),
+  PRIMARY KEY (listing_id, ordinal)
+);
+
+-- `isLive` — four predicates, no licence: a listing is not a regulated advert.
+CREATE VIEW listings_live WITH (security_invoker = true) AS
+  SELECT l.* FROM listings l
+   WHERE l.status = 'approved'
+     AND l.is_active
+     AND l.deal_status <> 'sold'
+     AND l.deleted_at IS NULL
+     AND (l.expires_at IS NULL OR l.expires_at > now());
+
+-- The board. `listings.ts:9` counts what this replaces out loud: "2 (place or
+-- not) x 2 (category or not) x 3 (orders) + 3 maintenance = 15 [composite
+-- indexes] … A third optional server-side filter would make it 24. That is why
+-- condition, brand, delivery and the quantity window refine each fetched page
+-- instead."
+--
+-- Here every one of those is a WHERE clause on an ordinary index, and adding a
+-- sixteenth filter costs nothing.
+CREATE INDEX listings_board       ON listings (offer_group, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX listings_board_cat   ON listings (offer_group, category_key, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX listings_board_city  ON listings (offer_group, city_id, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX listings_board_price ON listings (offer_group, price, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+-- The four the board currently refines in memory, because a sixteenth index
+-- was not worth it.
+CREATE INDEX listings_board_cond  ON listings (offer_group, condition, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL AND condition IS NOT NULL;
+CREATE INDEX listings_board_deliv ON listings (offer_group, posted_at DESC, id)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL AND delivery_available;
+CREATE INDEX listings_brand_trgm  ON listings USING gin (ar_fold(brand) gin_trgm_ops)
+  WHERE brand <> '';
+
+CREATE INDEX listings_owner    ON listings (owner_id, posted_at DESC, id);
+CREATE INDEX listings_queue    ON listings (posted_at, id) WHERE status = 'pending';
+CREATE INDEX listings_reviewer ON listings (reviewed_by) WHERE reviewed_by IS NOT NULL;
+CREATE INDEX listings_search   ON listings USING gin (search);
+CREATE INDEX listings_specs    ON listings USING gin (specs jsonb_path_ops);
+CREATE INDEX listings_geo      ON listings USING gist (location)
+  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+CREATE INDEX listings_expiry   ON listings (expires_at)
+  WHERE status = 'approved' AND is_active AND expires_at IS NOT NULL;
+CREATE INDEX listings_unit     ON listings (unit_key) WHERE unit_key IS NOT NULL;
+
+CREATE TRIGGER listings_touch BEFORE UPDATE ON listings
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole, ARRAY['contact_phone']);
+SELECT app_lock_cols('listings', ARRAY[
+  'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
+  'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
+  'views', 'expires_at', 'deleted_at']);
+
+-- Same shape as a property advertisement, and the same three exclusions from
+-- the "this was edited" comparison — including the moderation fields, without
+-- which approving a listing reads as an edit and resets it to pending.
+CREATE FUNCTION trg_listings_publish() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' THEN
+      RAISE EXCEPTION 'a listing is published for review, not approved' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.migrated OR NEW.legacy_slug IS NOT NULL THEN
+      RAISE EXCEPTION 'only the migration may author a migrated listing' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+                    - 'delivery_available' - 'status' - 'review_note' - 'reviewed_at'
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at')
+     IS DISTINCT FROM
+     (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'views' - 'updated_at' - 'search'
+                    - 'delivery_available' - 'status' - 'review_note' - 'reviewed_at'
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at') THEN
+    NEW.status := 'pending';
+    NEW.review_note := '';
+    NEW.reviewed_at := NULL;
+    NEW.reviewed_by := NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER listings_publish BEFORE INSERT OR UPDATE ON listings
+  FOR EACH ROW EXECUTE FUNCTION trg_listings_publish();
+
+-- listingPhotosOk(): one photo unless «مطلوب». A migrated good may have none —
+-- `imagesUrl` was a single optional string — so the floor applies to what was
+-- published here.
+CREATE FUNCTION trg_listing_photo_floor() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE l listings%ROWTYPE; target uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'listing_images' THEN
+    target := coalesce(NEW.listing_id, OLD.listing_id);
+  ELSE
+    target := coalesce(NEW.id, OLD.id);
+  END IF;
+  SELECT * INTO l FROM listings WHERE id = target;
+  IF NOT FOUND OR l.deleted_at IS NOT NULL OR l.migrated THEN RETURN NULL; END IF;
+  IF l.offer_group <> 'wanted' AND l.status <> 'rejected'
+     AND NOT EXISTS (SELECT 1 FROM listing_images WHERE listing_id = l.id) THEN
+    RAISE EXCEPTION 'a listing needs at least one photo' USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER listing_photo_floor
+  AFTER INSERT OR UPDATE OF offer_group, status ON listings
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_listing_photo_floor();
+CREATE CONSTRAINT TRIGGER listing_photo_floor_images
+  AFTER DELETE ON listing_images
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_listing_photo_floor();
+
+CREATE FUNCTION listing_review(p_id uuid, p_status moderation_status,
+                               p_note text DEFAULT NULL, p_run_days int DEFAULT 90)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_moderator() THEN
+    RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  UPDATE listings
+     SET status = p_status, review_note = coalesce(left(p_note, 300), ''),
+         reviewed_at = now(), reviewed_by = app_account_id(),
+         expires_at = CASE WHEN p_status = 'approved'
+                           THEN now() + make_interval(days => p_run_days)
+                           ELSE expires_at END
+   WHERE id = p_id;
+END $$;
+
+-- The 90-day run window, swept. Unlike a property this is not a regulatory
+-- deadline, so an expired listing simply leaves the board.
+CREATE FUNCTION retire_expired_listings(p_limit int DEFAULT 200)
+RETURNS TABLE (id uuid, owner_id uuid, title text)
+LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  UPDATE listings l SET is_active = false
+   WHERE l.id IN (SELECT q.id FROM listings q
+                   WHERE q.status = 'approved' AND q.is_active
+                     AND q.expires_at IS NOT NULL AND q.expires_at <= now()
+                   ORDER BY q.expires_at LIMIT p_limit)
+  RETURNING l.id, l.owner_id, l.title
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Where a legacy `goods` document lands
+-- ---------------------------------------------------------------------------
+-- `{name, user, date, phone, comment, price, imagesUrl, wasLargeEquipment,
+--   location, isAvailable}` — ten fields, and every one has somewhere to go:
+--
+--   name              -> title (overflow past 80 chars to description)
+--   comment           -> description
+--   price             -> price + price_text + price_negotiable + price_unit
+--   phone             -> contact_phone
+--   user              -> dropped: a snapshot of the seller's name
+--   imagesUrl         -> listing_images, one row
+--   wasLargeEquipment -> category_key, one of the two holding categories
+--   location          -> city_id / location_raw
+--   date              -> posted_at + legacy_date_text, and half of legacy_slug
+--   isAvailable       -> deal_status
+--
+-- The two holding categories `migrate_goods.mjs` assigns are recorded here so
+-- the moderation queue can find the 624 rows that need a real one — 60% of them
+-- were miscategorised even before the move (`listings_admin_page.dart:23`).
+CREATE VIEW listings_awaiting_category WITH (security_invoker = true) AS
+  SELECT l.* FROM listings l
+   WHERE l.migrated AND l.category_key IN ('otherMiscGeneral', 'excavator', 'cement')
+     AND l.deleted_at IS NULL;

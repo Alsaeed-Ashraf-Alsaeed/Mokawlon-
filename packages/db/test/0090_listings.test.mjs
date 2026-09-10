@@ -1,0 +1,333 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Tests for `migrations/0090_listings.sql`.
+//
+// Two collections land in this table, so the ledger covers both: the `/listings`
+// document and the older `users/{phone}/goods/{date}` one that
+// `tools/migrate_goods.mjs` moved 624 rows out of. `parse_loose_price` is
+// tested against the JavaScript it was ported from, on the strings production
+// actually holds.
+
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import pg from 'pg';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (p) => readFileSync(join(REPO, p), 'utf8');
+
+let db, cols, riyadh;
+before(async () => {
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  await db.connect();
+  await db.query('TRUNCATE accounts CASCADE');
+  const { rows } = await db.query(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'`);
+  cols = rows.reduce((m, r) => m.set(r.table_name,
+    (m.get(r.table_name) ?? new Set()).add(r.column_name)), new Map());
+  riyadh = (await db.query("SELECT id, region_id FROM cities WHERE name_ar='الرياض'")).rows[0];
+});
+after(() => db?.end());
+
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
+const has = (t, c) => cols.get(t)?.has(c) ?? false;
+
+let seq = 0;
+const owner = async () => (await db.query(
+  `INSERT INTO accounts (phone) VALUES ($1) RETURNING id`,
+  [`+9665570${String(++seq).padStart(4, '0')}`])).rows[0].id;
+
+async function listing(over = {}) {
+  const o = over.owner_id ?? await owner();
+  const base = { owner_id: o, slug: `l-${++seq}`, title: 'أسمنت مقاوم للكبريتات',
+                 category_key: 'cement', offer_type: 'sale', offer_group: 'sale',
+                 city_id: riyadh.id, region_id: riyadh.region_id, price: 22, ...over };
+  const k = Object.keys(base);
+  await db.query('BEGIN');
+  try {
+    const id = (await db.query(
+      `INSERT INTO listings (${k.join(',')}) VALUES (${k.map((_, i) => `$${i + 1}`)}) RETURNING id`,
+      Object.values(base))).rows[0].id;
+    if (base.offer_group !== 'wanted' && !base.migrated) {
+      await db.query(
+        `INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`,
+        [id]);
+    }
+    await db.query('COMMIT');
+    return id;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+const approve = (id, days = 90) => db.query(
+  `UPDATE listings SET status='approved', reviewed_at=now(),
+     expires_at = now() + make_interval(days => $2) WHERE id=$1`, [id, days]);
+
+// ---------------------------------------------------------------------------
+
+describe('parse_loose_price matches the JavaScript it came from', () => {
+  /** `parseLoosePrice`, reimplemented from the Dart's own description. */
+  const js = (raw) => {
+    if (!raw || !raw.trim()) return null;
+    let folded = '';
+    for (const ch of raw.trim()) {
+      const c = ch.codePointAt(0);
+      if (c >= 0x0660 && c <= 0x0669) folded += String.fromCharCode(c - 0x0660 + 0x30);
+      else if (c >= 0x06F0 && c <= 0x06F9) folded += String.fromCharCode(c - 0x06F0 + 0x30);
+      else if (c === 0x066B) folded += '.';
+      else if (c === 0x066C || c === 0x0027) folded += ',';
+      else folded += ch;
+    }
+    const m = /\d+(?:[.,]\d+)*/.exec(folded);
+    if (!m) return null;
+    let n = m[0];
+    if (n.includes(',')) {
+      n = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(n) ? n.replace(/,/g, '') : n.replace(/,/g, '.');
+    }
+    if ((n.match(/\./g) ?? []).length > 1) n = n.split('.')[0];
+    return Math.min(Number(n), 100000000000);
+  };
+
+  test('agrees on the strings production actually holds', async () => {
+    const corpus = ['22', '1,500', '1,5', '١٥٠', '۱۵۰', '١٫٥', '150 ريال', 'قابل للتفاوض',
+                    'على السوم', 'عند الطلب', '', '   ', 'من 500 إلى 1000', '2,500.75',
+                    '14/كيس', 'حسب الكمية', '100000000000000'];
+    for (const raw of corpus) {
+      const got = await one('SELECT parse_loose_price($1) AS v', [raw]);
+      const want = js(raw);
+      assert.equal(got === null ? null : Number(got), want,
+        `parse_loose_price(${JSON.stringify(raw)})`);
+    }
+  });
+
+  test('a comma with three digits after it is a thousands mark', async () => {
+    assert.equal(Number(await one("SELECT parse_loose_price('1,500') AS v")), 1500);
+    assert.equal(Number(await one("SELECT parse_loose_price('1,5') AS v")), 1.5);
+  });
+
+  test('Arabic-Indic digits and the Arabic decimal separator fold', async () => {
+    assert.equal(Number(await one("SELECT parse_loose_price('١٥٠') AS v")), 150);
+    assert.equal(Number(await one("SELECT parse_loose_price('١٫٥') AS v")), 1.5);
+  });
+
+  test('a range takes the lower bound, and words take nothing', async () => {
+    assert.equal(Number(await one("SELECT parse_loose_price('من 500 إلى 1000') AS v")), 500);
+    assert.equal(await one("SELECT parse_loose_price('قابل للتفاوض') AS v"), null);
+  });
+
+  test('it is IMMUTABLE, so a generated column can carry it', async () => {
+    assert.equal(await one(
+      "SELECT provolatile AS v FROM pg_proc WHERE proname='parse_loose_price'"), 'i');
+  });
+
+  test('and the field it exists for is still free text', () => {
+    // goodes_page.dart:40 — "price is stored as free text (production documents
+    // hold «قابل للتفاوض» as well as numbers), so Firestore cannot order on it
+    // at all".
+    assert.match(read('mobile-app/lib/ui/pages/goodes_page.dart'), /قابل للتفاوض|free text/);
+  });
+});
+
+describe('the board stops refining four filters in memory', () => {
+  test('the fifteen-index arithmetic is still written down', () => {
+    assert.match(read('webapp/src/lib/data/listings.ts'), /2 \(place or not\)/);
+    assert.match(read('webapp/src/lib/data/listings.ts'), /would make it 24/);
+  });
+
+  test('condition, delivery and brand are queries now', async () => {
+    const id = await listing({ condition: 'isNew', delivery_scope: 'city', brand: 'أسمنت اليمامة' });
+    await approve(id);
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM listings_live
+        WHERE offer_group='sale' AND condition='isNew' AND delivery_available
+          AND ar_fold(brand) LIKE '%' || ar_fold('اليمامه') || '%' AND id=$1`, [id]), 1);
+  });
+
+  test('delivery_available is derived, so it cannot disagree with the scope', async () => {
+    const id = await listing({ delivery_scope: 'none' });
+    assert.equal(await one('SELECT delivery_available AS v FROM listings WHERE id=$1', [id]), false);
+    await db.query("UPDATE listings SET delivery_scope='kingdom' WHERE id=$1", [id]);
+    assert.equal(await one('SELECT delivery_available AS v FROM listings WHERE id=$1', [id]), true);
+  });
+
+  test('a quantity window and a price range work together', async () => {
+    // Firestore allows one range field per query; this needs two.
+    const id = await listing({ quantity: 500, min_order: 50, price: 22 });
+    await approve(id);
+    assert.equal(await one(
+      `SELECT count(*)::int AS v FROM listings_live
+        WHERE quantity >= 100 AND price BETWEEN 10 AND 50 AND id=$1`, [id]), 1);
+  });
+
+  test('a unit must be one the category actually sells in', async () => {
+    // listing_type_units is a composite key: cement is sold by كيس, طبلية, طن,
+    // وحدة — not by the hour.
+    const good = await listing({ unit_key: 'كيس' });
+    assert.ok(good);
+    await assert.rejects(() => listing({ unit_key: 'ساعة' }), (e) => e.code === '23503');
+  });
+
+  test('the type and the offer cannot disagree', async () => {
+    await assert.rejects(() => listing({ offer_type: 'sale', offer_group: 'rent' }),
+      (e) => e.code === '23503');
+  });
+});
+
+describe('a listing is live, or it is not', () => {
+  for (const [what, patch] of [
+    ['not approved',    "status='pending', reviewed_at=NULL"],
+    ['paused',          'is_active=false'],
+    ['sold',            "deal_status='sold'"],
+    ['run window over', "expires_at = now() - interval '1 day'"],
+    ['deleted',         'deleted_at = now()'],
+  ]) {
+    test(`${what} is not live`, async () => {
+      const id = await listing();
+      await approve(id);
+      await db.query(`UPDATE listings SET ${patch} WHERE id=$1`, [id]);
+      assert.equal(await one('SELECT count(*)::int AS v FROM listings_live WHERE id=$1', [id]), 0);
+    });
+  }
+
+  test('the four predicates are the four in the model', () => {
+    const body = /export function isLive[\s\S]*?\n\}/.exec(read('webapp/src/lib/models/listing.ts'))[0];
+    for (const p of ['status !== "approved"', '!l.isActive', 'dealStatus === "sold"', 'expires'])
+      assert.ok(body.includes(p), `isLive should test ${p}`);
+    // And no licence: a listing is not a regulated advertisement.
+    assert.ok(!body.includes('Licence') && !body.includes('licence'));
+  });
+
+  test('the run window sweeper works', async () => {
+    const id = await listing();
+    await approve(id);
+    await db.query("UPDATE listings SET expires_at = now() - interval '1 hour' WHERE id=$1", [id]);
+    const rows = (await db.query('SELECT * FROM retire_expired_listings(200)')).rows;
+    assert.ok(rows.some((r) => r.id === id));
+    assert.equal(await one('SELECT is_active AS v FROM listings WHERE id=$1', [id]), false);
+  });
+
+  test('approving does not read as an edit', async () => {
+    // The bug 0080 shipped with for one commit: leaving the moderation fields
+    // in the "was this edited" diff means nothing can ever be approved.
+    const id = await listing();
+    await approve(id);
+    assert.equal(await one('SELECT status AS v FROM listings WHERE id=$1', [id]), 'approved');
+  });
+
+  test('but an edit to the content does', async () => {
+    const id = await listing();
+    await approve(id);
+    await db.query("UPDATE listings SET price = 25 WHERE id=$1", [id]);
+    assert.equal(await one('SELECT status AS v FROM listings WHERE id=$1', [id]), 'pending');
+  });
+});
+
+describe('the legacy goods land here too', () => {
+  test('a client cannot author a migrated row', async () => {
+    await assert.rejects(() => listing({ migrated: true, legacy_slug: '+966555000000__x' }),
+      (e) => e.code === '42501');
+  });
+
+  test('but the ETL can, and it keeps the key the 624 links redirect through', async () => {
+    const o = await owner();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    const id = (await db.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group,
+                             migrated, legacy_slug, price, price_text, price_negotiable)
+       VALUES ($1,'l-legacy','شيول', 'excavator','sale','sale', true,
+               '+966555000000__2025-03-02 10:00:00.000000', 0, 'قابل للتفاوض', true)
+       RETURNING id`, [o])).rows[0].id;
+    await db.query('COMMIT');
+    assert.ok(id);
+    assert.equal(await one('SELECT price_negotiable AS v FROM listings WHERE id=$1', [id]), true);
+  });
+
+  test('the migrated row needs no photo, because a good often had none', async () => {
+    // `imagesUrl` was a single optional string.
+    assert.equal(await one(
+      "SELECT count(*)::int AS v FROM listing_images WHERE listing_id=(SELECT id FROM listings WHERE slug='l-legacy')"),
+      0);
+  });
+
+  test('and it may carry the short title a `name` field held', async () => {
+    assert.equal(await one("SELECT length(title)::int AS v FROM listings WHERE slug='l-legacy'"), 4);
+    // A published listing may not.
+    await assert.rejects(() => listing({ title: 'شيول' }), (e) => e.code === '23514');
+  });
+
+  test('the holding categories are findable, because 60% were miscategorised', async () => {
+    // listings_admin_page.dart:23 — 624 listings, 60% miscategorised, one
+    // account posted the same advert 43 times.
+    assert.ok(await one('SELECT count(*)::int AS v FROM listings_awaiting_category') >= 1);
+    assert.match(read('mobile-app/lib/ui/pages/listings_admin_page.dart'), /624|60/);
+  });
+
+  test('every field of a good has somewhere to go', () => {
+    const dart = read('mobile-app/lib/data/models/good_model.dart');
+    const block = /Map<String, dynamic> toJson\(\)[\s\S]*?\n  \}/.exec(dart)[0];
+    const fields = [...new Set([...block.matchAll(/'(\w+)':/g)].map((m) => m[1]))];
+    const LANDS = {
+      name: 'title', comment: 'description', price: 'price', phone: 'contact_phone',
+      imagesUrl: null, wasLargeEquipment: 'category_key', location: 'city_id',
+      date: 'posted_at', isAvailable: 'deal_status',
+    };
+    const DROPPED = { user: 'a snapshot of the seller name — JOIN' };
+    const unaccounted = fields.filter((f) => !(f in LANDS) && !(f in DROPPED));
+    assert.deepEqual(unaccounted, [], `good fields with nowhere to go: ${unaccounted.join(', ')}`);
+    for (const [f, c] of Object.entries(LANDS)) {
+      if (c) assert.ok(has('listings', c), `${f} -> listings.${c}`);
+    }
+    assert.ok(has('listing_images', 'url'), 'imagesUrl -> listing_images');
+  });
+});
+
+describe('the listing document is fully covered', () => {
+  const LANDS = {
+    id: ['listings', 'legacy_key'], ownerPhone: ['listings', 'owner_id'],
+    contactPhone: ['listings', 'contact_phone'], title: ['listings', 'title'],
+    description: ['listings', 'description'], category: ['listings', 'category_key'],
+    offerType: ['listings', 'offer_type'], offerGroup: ['listings', 'offer_group'],
+    condition: ['listings', 'condition'], brand: ['listings', 'brand'],
+    model: ['listings', 'model'], quantity: ['listings', 'quantity'],
+    unit: ['listings', 'unit_key'], minOrder: ['listings', 'min_order'],
+    price: ['listings', 'price'], priceUnit: ['listings', 'price_unit'],
+    priceNegotiable: ['listings', 'price_negotiable'], priceText: ['listings', 'price_text'],
+    vatIncluded: ['listings', 'vat_included'], region: ['listings', 'region_id'],
+    city: ['listings', 'city_id'], district: ['listings', 'district_id'],
+    lat: ['listings', 'location'], lng: ['listings', 'location'],
+    locationUrl: ['listings', 'location_url'],
+    deliveryAvailable: ['listings', 'delivery_available'],
+    deliveryScope: ['listings', 'delivery_scope'], images: ['listing_images', 'url'],
+    specs: ['listings', 'specs'], date: ['listings', 'posted_at'],
+    expiresAt: ['listings', 'expires_at'], status: ['listings', 'status'],
+    dealStatus: ['listings', 'deal_status'], reviewNote: ['listings', 'review_note'],
+    reviewedAt: ['listings', 'reviewed_at'], reviewedBy: ['listings', 'reviewed_by'],
+    isActive: ['listings', 'is_active'], views: ['listings', 'views'],
+    legacySlug: ['listings', 'legacy_slug'],
+  };
+  const DROPPED = {
+    ownerName:     'a snapshot of accounts.name — JOIN',
+    ownerImageUrl: 'a snapshot of accounts.image_url — JOIN',
+    placeTags:     'an index, not a field: city_id, region_id and district_id hold everything it did',
+  };
+
+  test('every field lands or is dropped with a reason', () => {
+    const block = /export interface Listing \{([\s\S]*?)\n\}/.exec(read('webapp/src/lib/models/listing.ts'));
+    const fields = [...block[1].matchAll(/^\s{2}(\w+)\s*[?:]/gm)].map((m) => m[1]);
+    const unaccounted = fields.filter((f) => !(f in LANDS) && !(f in DROPPED));
+    assert.deepEqual(unaccounted, [], `unaccounted: ${unaccounted.join(', ')}`);
+    for (const [f, [t, c]] of Object.entries(LANDS)) assert.ok(has(t, c), `${f} -> ${t}.${c}`);
+  });
+
+  test('the caps are the ones the rules enforce', () => {
+    const sql = read('packages/db/migrations/0090_listings.sql');
+    assert.match(sql, /jsonb_key_count\(specs\) <= 60/);
+    assert.match(sql, /length\(description\) <= 2000/);
+    assert.match(sql, /length\(price_text\) <= 40/);
+    assert.match(sql, /ordinal BETWEEN 1 AND 10/);
+  });
+});
