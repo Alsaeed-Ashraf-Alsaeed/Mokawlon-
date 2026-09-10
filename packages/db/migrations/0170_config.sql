@@ -341,6 +341,44 @@ CREATE TABLE migration_quarantine (
   collection  text NOT NULL CHECK (length(collection) BETWEEN 1 AND 60),
   source_path text NOT NULL CHECK (length(source_path) BETWEEN 1 AND 300),
   reason      text NOT NULL CHECK (reason ~ '^[a-z][a-z_]{3,40}$'),
+  -- THREE kinds of not-loaded, not two.
+  --
+  -- `migration_runs_check` says every source document is loaded or quarantined,
+  -- and the word "quarantined" carries "somebody has to look at this". Most
+  -- documents a loader produces nothing from need no look: `contractors` reads
+  -- `users` and 548 of them are customers, which is the data being correct.
+  -- Filtering them before counting was the original bug — the loader chose its
+  -- own denominator, so `2521 = 2518 + 3` balanced regardless of what the
+  -- filter dropped, and five documents matching neither `wasCustomer === false`
+  -- nor `=== true` fell through a strict equality into nothing at all.
+  --
+  -- Recording them instead makes the arithmetic cover every source document.
+  -- `kind` is what keeps the register readable afterwards: without it, three
+  -- rows a person must decide about sit among 553 they must not, which is the
+  -- same "counted and undecided reads as handled" this table was built against.
+  --
+  --   blocked  — a real thing is missing. Decide what to do about it.
+  --   expected — the loader correctly produced nothing. Recorded so it can be
+  --              counted and audited, not so it can be read every morning.
+  --
+  -- Text plus a CHECK rather than an enum with a vocabulary table, which is
+  -- what `complaint_statuses` and `report_targets` next door do. Deliberate:
+  -- those exist because a label has to be rendered to a user in Arabic, and
+  -- nothing renders this — it is an operator's word, it has two values, and
+  -- `reason` beside it is already text plus a regex.
+  kind        text NOT NULL DEFAULT 'blocked' CHECK (kind IN ('blocked','expected')),
+  -- A DIFFERENT question from `kind`, and the reason it is a second column.
+  --
+  --   kind               — must a person decide about this row?
+  --   counts_as_document — is this row a source document?
+  --
+  -- `addPart` records `{doc}#services[21]` for a service that did not load
+  -- while its contractor did. That row is `blocked` (somebody should look) and
+  -- is NOT a document: the document is on both sides of the arithmetic, so
+  -- counting it would make the run refuse to close. Both facts were carried by
+  -- one column and a `#` in a string, which is a convention to grep, not a
+  -- thing to build a gate on. (`mokawlon-90`.)
+  counts_as_document boolean NOT NULL DEFAULT true,
   detail      text NOT NULL DEFAULT '' CHECK (length(detail) <= 2000),
   -- The line as exported. A quarantined row that does not carry its own source
   -- is a row nobody can re-decide about.
@@ -350,8 +388,12 @@ CREATE TABLE migration_quarantine (
   resolution  text NOT NULL DEFAULT '' CHECK (length(resolution) <= 300)
 );
 CREATE INDEX migration_quarantine_reason ON migration_quarantine (reason, at DESC, id);
+-- The queue a person actually works: open AND blocked. Partial on both, so the
+-- 553 expected rows are not paged through to find the three that matter.
 CREATE INDEX migration_quarantine_open ON migration_quarantine (collection, at DESC, id)
-  WHERE resolved_at IS NULL;
+  WHERE resolved_at IS NULL AND kind = 'blocked';
+CREATE INDEX migration_quarantine_kind ON migration_quarantine (run_id, kind)
+  WHERE run_id IS NOT NULL;
 CREATE INDEX migration_quarantine_run ON migration_quarantine (run_id) WHERE run_id IS NOT NULL;
 
 -- None of it is the application's, in either direction: these tables name

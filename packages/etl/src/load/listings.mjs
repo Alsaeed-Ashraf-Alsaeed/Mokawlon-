@@ -31,9 +31,15 @@ import { parseDate } from './accounts.mjs';
 
 export const id = 'listings';
 export const source = 'listings';
+// BOTH collections, because both hold source documents this loader answers
+// for. `sourceRows` was `docs.length + unmigrated.length`, which silently
+// excluded the 623 goods that a listing already names — a denominator the
+// loader chose for itself. Every good is now either loaded or recorded as
+// already-a-listing, and the arithmetic covers all 1,247 documents.
+export const sources = ['listings', '*/goods'];
 export const targets = ['listings', 'listing_images'];
 export const after = ['accounts'];
-export const REASONS_HERE = ['orphan_advert'];
+export const REASONS_HERE = ['orphan_advert', 'good_already_a_listing'];
 
 const HOLDING_EQUIPMENT = 'excavator';
 const HOLDING_MATERIAL = 'cement';
@@ -51,11 +57,18 @@ export async function run({ sql, dir, runId, log }) {
   const unmigrated = goods
     .filter((g) => !claimed.has(`${g.path.split('/')[1]}__${g.id}`))
     .filter((g) => !done.has(g.path));
+  // The rest of `goods` — the ones a listing already names. They are in the
+  // database as those listings, so this loader creates nothing from them, and
+  // that is a decision worth a row rather than a subtraction.
+  const claimedGoods = goods.filter((g) => !unmigrated.includes(g));
 
   if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length + unmigrated.length} to go`);
   const q = new Quarantine(sql, runId);
   const cleared = await q.clearOpen(source, docs.map((d) => d.path), REASONS_HERE)
-                + await q.clearOpen('*/goods', unmigrated.map((g) => g.path), REASONS_HERE);
+                // EVERY good, not just the unmigrated ones: the claimed ones now
+                // leave a row too, and a re-run that clears only half of what it
+                // writes accumulates the other half on every pass.
+                + await q.clearOpen('*/goods', goods.map((g) => g.path), REASONS_HERE);
   if (cleared) log(`  cleared ${cleared} open quarantine row(s) from a previous run`);
 
   const place = await placeResolver(sql);
@@ -188,6 +201,12 @@ export async function run({ sql, dir, runId, log }) {
   log(`  listings=${loaded} (${fromGoods} from unmigrated goods) images=${images}`);
   log(`  quarantined: ${q.summary()}`);
   log(`  flagged:     ${q.flagSummary()}`);
-  return { sourceRows: docs.length + unmigrated.length, loaded,
+  // Recorded last, so a failure earlier does not leave 623 rows behind.
+  for (const g of claimedGoods) {
+    await q.expected('*/goods', g.path, 'good_already_a_listing',
+                     'a listings document names it through legacySlug', null);
+  }
+
+  return { sourceRows: docs.length + goods.length, loaded,
            quarantined: q.total, flags: q.flags };
 }

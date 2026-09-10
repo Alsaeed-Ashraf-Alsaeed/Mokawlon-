@@ -21,18 +21,30 @@ export const targets = ['contractor_profiles', 'contractor_trades', 'contractor_
                         'contractor_portfolio', 'contractor_comments_legacy',
                         'contractor_legacy_assessments', 'contractor_criteria_avg'];
 export const after = ['accounts'];
-export const REASONS_HERE = ['account_not_loaded', 'services_overflow', 'bad_element'];
+export const REASONS_HERE = ['account_not_loaded', 'services_overflow', 'bad_element',
+                             // The two `expected` reasons. They write register rows
+                             // like any other, so they must be cleared like any other.
+                             'customer', 'no_was_customer_flag'];
 
 const MAX_TRADES = 20;
 
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'contractor_profiles');
-  // Filtered by BOTH conditions before it is counted. A customer document is
-  // not "to go" — this loader produces nothing from it by design — and a log
-  // line saying 556 remain when three do is the same imprecision this package
-  // keeps finding in its assertions, arriving in its output.
-  const docs = load(source, dir)
-    .filter((d) => !done.has(d.path) && d.data?.wasCustomer === false);
+  // EVERY user document, not the ones this loader likes.
+  //
+  // This was `.filter(d => !done.has(d.path) && d.data?.wasCustomer === false)`,
+  // and the length of what survived became `sourceRows`. So the gate
+  // `source_rows = loaded_rows + quarantined` was reconciling a population the
+  // loader had already chosen: `2521 = 2518 + 3` balances whatever the filter
+  // dropped. The runner refuses to take the loader's word for `loaded` and was
+  // still taking its word for the denominator — the tautology surviving in the
+  // operand nobody changed. (`mokawlon-3a`, who checked that one.)
+  //
+  // And `=== false` / `=== true` partition nothing: five documents matched
+  // neither, because an absent field satisfies neither, and left the arithmetic
+  // on neither side. They are junk in this export. That is a fact about this
+  // export, not a property of the pipeline.
+  const docs = load(source, dir).filter((d) => !done.has(d.path));
   if (done.size) log(`  resuming: ${done.size} already loaded, ${docs.length} to go`);
   const q = new Quarantine(sql, runId);
   // Clear the open rows for these documents before re-creating them, so a
@@ -63,6 +75,27 @@ export async function run({ sql, dir, runId, log }) {
     // `0030_contractors.sql` turns into a row: a contractor is an account with
     // a profile. Absent means customer — an account that predates the field is
     // not in the directory, and `paginateAllWorkers` never returned it either.
+    // Recorded, not filtered. "This user is a customer" is a decision, and a
+    // decision that leaves no row is a subtraction nobody can audit. Both land
+    // as `kind='expected'`, so they count toward the arithmetic without burying
+    // the handful of rows a person actually has to read.
+    if (data.wasCustomer !== false) {
+      // TWO calls with LITERAL reasons rather than one with a ternary. The
+      // declaration test reads these statically and cannot verify a computed
+      // reason — which is the right rule: a reason that is only knowable at
+      // run time cannot be checked against what the loader declares it clears.
+      const src = JSON.stringify({ wasCustomer: data.wasCustomer ?? null,
+                                  name: data.name ?? null });
+      if (data.wasCustomer === true) {
+        await q.expected(source, d.path, 'customer',
+                         'wasCustomer is true — no directory profile to build', src);
+      } else {
+        await q.expected(source, d.path, 'no_was_customer_flag',
+                         'wasCustomer is neither true nor false; treated as a customer, '
+                         + 'which is what the old filter did without saying so', src);
+      }
+      continue;
+    }
     const account = accountOf.get(d.path);
     if (!account) {
       // NOT a silent `continue`. The first version of this line skipped these

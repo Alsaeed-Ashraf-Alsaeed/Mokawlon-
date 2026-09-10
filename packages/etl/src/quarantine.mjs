@@ -31,6 +31,34 @@
 // What it needs is COUNTING, so a run says how many rows a person still owes
 // an opinion on rather than leaving that to be noticed.
 
+/**
+ * The loader correctly produced nothing from this document.
+ *
+ * A THIRD kind, and the arithmetic is what forced it. `contractors` reads
+ * `users` and most users are not contractors; it filtered them out before
+ * counting, so `sourceRows` was the population the loader had already chosen.
+ * `2521 = 2518 + 3` then balanced no matter what the filter dropped — the
+ * denominator was self-selected, which is the tautology the runner's
+ * independent `loaded` count was written to kill, surviving in the other
+ * operand. (`mokawlon-3a`, who checked the operand I had not changed.)
+ *
+ * What it hid: five documents matched neither `wasCustomer === false` nor
+ * `=== true`, because a field that is absent, null, `0` or the string
+ * `"false"` satisfies neither. All five are junk in this export. That is a
+ * fact about this export, not a property of the pipeline: a real contractor
+ * whose flag was never written would vanish from the directory with every
+ * check green.
+ *
+ * These are recorded, not quarantined. `kind = 'expected'` keeps them out of
+ * the queue a person works while keeping them inside the arithmetic — no
+ * document leaves the source without a row saying where it went.
+ */
+export const EXPECTED = {
+  customer: 'A user who is not a contractor. `wasCustomer === true`, so there is no directory profile to build and nothing is missing. Here to be counted, not read.',
+  good_already_a_listing: 'A `goods` document that a `listings` document already names through its legacySlug. It is in the database — as that listing, loaded from the newer copy which is the better source — so this loader creates nothing from it. Recorded because the arithmetic is over source documents and 623 of the 624 goods are in this state; without a row each they would simply be missing from it.',
+  no_was_customer_flag: 'A user whose `wasCustomer` is neither true nor false — absent, null, or some other value. Treated as "not a contractor", which is what the old filter did silently. READ THESE: if one has services, projects or a rating, the flag is wrong and a real contractor is being left out of the directory.',
+};
+
 /** The row is not in the database. */
 export const REASONS = {
   phone_duplicate: 'Two source documents normalise to the same E.164. Only the first loads. Look at both before deciding which one is the account.',
@@ -93,6 +121,9 @@ export class Quarantine {
     this.counts = new Map();   // whole documents that did NOT load
     this.parts = new Map();    // pieces of a document that did not, while it did
     this.flags = new Map();    // loaded, with something to look at
+    // A subset of `counts`: documents the loader was RIGHT to produce nothing
+    // from. Counted for the arithmetic, subtracted for the log line.
+    this.expectedCounts = new Map();
   }
 
   /**
@@ -157,6 +188,31 @@ export class Quarantine {
   }
 
   /**
+   * Record a document the loader correctly produced nothing from.
+   *
+   * Counts toward the run's arithmetic exactly like `add`, so every source
+   * document is accounted for — and is marked `expected`, so the register a
+   * person opens in the morning holds the three rows that need a decision
+   * rather than those three among five hundred and fifty-three that do not.
+   */
+  async expected(collection, sourcePath, reason, detail, sourceJson) {
+    if (!EXPECTED[reason]) {
+      throw new Error(
+        `expected-reason '${reason}' is not declared in src/quarantine.mjs.\n` +
+        'This vocabulary is for documents a loader is RIGHT to produce nothing ' +
+        'from. If a real thing is missing, that is add(). Declared: ' +
+        Object.keys(EXPECTED).join(', '));
+    }
+    this.counts.set(reason, (this.counts.get(reason) || 0) + 1);
+    await this.sql.query(
+      `INSERT INTO migration_quarantine
+         (run_id, collection, source_path, reason, detail, source_json, kind)
+       VALUES ($1,$2,$3,$4,$5,$6,'expected')`,
+      [this.runId, collection, sourcePath, reason, detail ?? '', sourceJson ?? null]);
+    this.expectedCounts.set(reason, (this.expectedCounts.get(reason) || 0) + 1);
+  }
+
+  /**
    * Part of a document did not load, but the document did.
    *
    * A third case, and the CHECK is what surfaced it: `services_overflow`
@@ -175,6 +231,13 @@ export class Quarantine {
     const before = this.counts.get(reason) ?? 0;
     await this.add(collection, sourcePath, reason, detail, sourceJson);
     this.counts.set(reason, before);          // recorded, not counted as a document
+    // And say so in the row, not only in this counter. The runner reconciles
+    // `quarantined` against the register now, so "is this a document" has to be
+    // a column it can filter on rather than a `#` somebody remembers to look for.
+    await this.sql.query(
+      `UPDATE migration_quarantine SET counts_as_document = false
+        WHERE run_id IS NOT DISTINCT FROM $1 AND collection = $2 AND source_path = $3`,
+      [this.runId, collection, sourcePath]);
     this.parts.set(reason, (this.parts.get(reason) || 0) + 1);
     if (flagAs) this.flag(flagAs);
   }
@@ -191,6 +254,12 @@ export class Quarantine {
   }
 
   get total() { return [...this.counts.values()].reduce((a, b) => a + b, 0); }
+  get expectedTotal() {
+    return [...this.expectedCounts.values()].reduce((a, b) => a + b, 0);
+  }
+  /** Rows a person has to decide about: the total less the ones that are the
+   *  data being correct. This is the number worth putting in a log line. */
+  get blocked() { return this.total - this.expectedTotal; }
   get flagged() { return [...this.flags.values()].reduce((a, b) => a + b, 0); }
   get partial() { return [...this.parts.values()].reduce((a, b) => a + b, 0); }
   summary() {

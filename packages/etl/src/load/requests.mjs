@@ -18,6 +18,10 @@ import { insertRow, alreadyLoaded } from '../insert.mjs';
 
 export const id = 'requests';
 export const source = '*/askedServices';
+// A genuine composite: a request and the applications filed against it are
+// both source documents, and this loader is the only one that answers for
+// either. Declared so the runner can total them from the manifest.
+export const sources = ['*/askedServices', '*/applications'];
 export const targets = ['requests', 'request_trades', 'request_photos', 'applications'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];

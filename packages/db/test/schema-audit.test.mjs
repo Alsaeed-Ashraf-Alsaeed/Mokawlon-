@@ -141,7 +141,10 @@ describe('every table can be addressed and secured', () => {
     // (true)` on the directory and the catalogue is the product; anywhere else
     // it is a policy that looks like a control and is not one.
     const PUBLIC_BY_DESIGN = new Set([
-      'accounts', 'applications', 'contractor_profiles', 'contractor_trades',
+        // `applications` was here and is not any more: its quote was readable by
+        // every rival contractor. Being on this list is a claim that public is the
+        // product, and for a price it never was.
+        'accounts', 'contractor_profiles', 'contractor_trades',
       'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
       'contractor_criteria_avg', 'contractor_comments_legacy',
       'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
@@ -156,6 +159,64 @@ describe('every table can be addressed and secured', () => {
       .map((r) => `${r.t}.${r.p}`);
     assert.deepEqual(open, [],
       `present and filtering nothing:\n  ${open.join('\n  ')}`);
+  });
+
+  test('and no table is more readable than its own children', async () => {
+    // The check that would have named `applications` on the day 0190 landed.
+    //
+    // Being on the list above is a judgement — "public is the product here" —
+    // and a judgement is what a reviewer confirms by agreeing with it. Three
+    // sessions read `applications_read USING (true)`, checked it against
+    // `firestore.rules:1172`, found `allow read: if true`, and marked it
+    // faithful. Faithfulness is a FLOOR: it detects a port weaker than the rule
+    // it replaces and is silent when the rule was itself wrong.
+    //
+    // This is the complement, and it needs no judgement. If a table is readable
+    // by everyone while a table holding a foreign key TO it is scoped, the
+    // schema disagrees with itself, and the child is the half that thought about
+    // it. `negotiation_rounds` and `proposed_stages` both carried the party
+    // predicate in full while their parent was open: the answer sat two policies
+    // below the question. (`mokawlon-3a`, who proposed it as a query rather than
+    // a habit.)
+    const CHILD_MAY_BE_STRICTER = new Map([
+      ['complaint_actions', 'a vocabulary; the complaints referencing it are private'],
+      ['complaint_categories', 'a vocabulary; the complaints referencing it are private'],
+      ['complaint_statuses', 'a vocabulary; the complaints referencing it are private'],
+      ['registry_decisions', 'a vocabulary; verification requests referencing it are private'],
+      ['report_reasons', 'a vocabulary; the reports referencing it are private'],
+      ['report_targets', 'a vocabulary; the reports referencing it are private'],
+      ['view_targets', 'a vocabulary; content_views rows are per-viewer'],
+      ['contractor_portfolio', 'a published photo; the ideabook entry naming it is private'],
+    ]);
+    const pairs = await rows(`
+      SELECT parent.relname AS parent, child.relname AS child
+        FROM pg_constraint fk
+        JOIN pg_class child  ON child.oid  = fk.conrelid
+        JOIN pg_class parent ON parent.oid = fk.confrelid
+        JOIN pg_namespace n  ON n.oid = child.relnamespace
+       WHERE fk.contype = 'f' AND n.nspname = 'public'
+         AND parent.relname <> child.relname
+         AND EXISTS (SELECT 1 FROM pg_policies p
+                      WHERE p.schemaname = 'public' AND p.tablename = parent.relname
+                        AND p.cmd IN ('SELECT','ALL') AND p.qual = 'true')
+         AND child.relrowsecurity
+         AND NOT EXISTS (SELECT 1 FROM pg_policies p
+                          WHERE p.schemaname = 'public' AND p.tablename = child.relname
+                            AND p.cmd IN ('SELECT','ALL') AND p.qual = 'true')
+       GROUP BY 1, 2 ORDER BY 1, 2`);
+    const unexplained = pairs
+      .filter((r) => !CHILD_MAY_BE_STRICTER.has(r.parent))
+      .map((r) => `${r.parent} is public but ${r.child}, which references it, is scoped`);
+    assert.deepEqual(unexplained, [],
+      'a parent more readable than its own child is where a sensitive value hides behind '
+      + `a table that looks like a lookup:\n  ${unexplained.join('\n  ')}`);
+
+    // The list only shrinks: an exemption for a pair that no longer exists is an
+    // exemption nobody rechecked.
+    const parents = new Set(pairs.map((r) => r.parent));
+    const stale = [...CHILD_MAY_BE_STRICTER.keys()].filter((k) => !parents.has(k));
+    assert.deepEqual(stale, [],
+      `these exemptions no longer describe anything: ${stale.join(', ')}`);
   });
 
   test('and no view runs as its definer, which would bypass every one of them', async () => {

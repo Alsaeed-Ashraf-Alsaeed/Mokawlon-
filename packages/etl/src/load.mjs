@@ -14,7 +14,7 @@
 // CHECK is inside the same transaction, a loader that lost rows cannot commit.
 // The arithmetic is the gate, not the log line.
 import pg from 'pg';
-import { EXPORT_DIR, DB_VERIFIERS } from './verifiers.mjs';
+import { EXPORT_DIR, DB_VERIFIERS, manifest } from './verifiers.mjs';
 
 // Several loaders, one transaction. The plan groups them that way — steps 1-4
 // together, 5-10 together — because a half-migrated contractor is worse than
@@ -47,6 +47,11 @@ await sql.connect();
 
 const log = (s) => console.log(s);
 let ok = false;
+// The export's own record of what it exported, counted against Firestore's
+// server-side count at export time. Read once: it is the denominator for every
+// loader, and no loader may influence it.
+const mf = manifest(EXPORT_DIR);
+
 try {
   await sql.query('BEGIN');
   // `app_is_etl()` is the owner login AND this declaration — neither half is
@@ -91,14 +96,69 @@ try {
         '  Both are bugs; neither is a number to write into migration_runs.');
     }
 
+    // AND COUNT WHAT WAS THERE. The fix above left the other operands alone.
+    //
+    // `source_rows = loaded_rows + quarantined` has three terms. Making
+    // `loaded` independent killed the tautology in one and left it living in
+    // the other two. `sourceRows` was `docs.length` — the length of whatever
+    // the loader chose to read, so `contractors` filtering to `wasCustomer ===
+    // false` made `2521 = 2518 + 3` balance regardless of what the filter
+    // dropped, and five documents matching neither branch of a strict equality
+    // were on neither side of the equation. (`mokawlon-3a`.)
+    //
+    // The denominator now comes from the export manifest, written by the
+    // exporter against Firestore's own server-side count. A loader declares
+    // WHICH collections it consumes; it does not get to say how many documents
+    // are in them.
+    const consumed = mod.sources ?? [mod.source];
+    const inSource = consumed.reduce((n, c) => {
+      const entry = mf.collections[c];
+      if (!entry) {
+        throw new Error(
+          `${mod.id} declares source '${c}', which is not in the export manifest.`);
+      }
+      return n + entry.count;
+    }, 0);
+    if (inSource !== r.sourceRows) {
+      throw new Error(
+        `${mod.id} reported ${r.sourceRows} source rows; the manifest says ` +
+        `${inSource} across ${consumed.join(' + ')}.\n` +
+        '  A loader may not choose its own denominator. If it legitimately reads\n' +
+        '  only part of a collection, the rest still has to be accounted for:\n' +
+        '  record it with q.expected() rather than filtering it away.');
+    }
+
+    // And the third term, from the register rather than a counter in memory.
+    // `migration_quarantine` is the same kind of table as `migration_id_map` —
+    // written by the loader, summarised by nobody — and until now it was the
+    // one the CHECK trusted a self-report about. A run could close saying five
+    // documents were parked with nothing parked. (`mokawlon-90`, who tried it.)
+    const { rows: [parked] } = await sql.query(
+      `SELECT count(*) FILTER (WHERE kind = 'blocked')::int  AS blocked,
+              count(*) FILTER (WHERE kind = 'expected')::int AS expected
+         FROM migration_quarantine
+        WHERE run_id = $1 AND counts_as_document`, [run.id]);
+    const parkedTotal = parked.blocked + parked.expected;
+    if (parkedTotal !== r.quarantined) {
+      throw new Error(
+        `${mod.id} reported ${r.quarantined} quarantined but wrote ${parkedTotal} ` +
+        'register rows that count as documents.\n' +
+        '  Part-of-document rows are excluded from both sides by ' +
+        '`counts_as_document`, not by a `#` in the path.');
+    }
+
+
     await sql.query(
       `UPDATE migration_runs
           SET finished_at = now(), source_rows = $2, loaded_rows = $3,
               quarantined = $4, notes = $5
         WHERE id = $1`,
-      [run.id, r.sourceRows, r.loaded, r.quarantined, `flags: ${notes || 'none'}`]);
+      [run.id, inSource, landed.n, parkedTotal, `flags: ${notes || 'none'}`]);
 
-    log(`  ${r.sourceRows} source → ${r.loaded} loaded + ${r.quarantined} quarantined` +
+    // The two kinds separately. "556 quarantined" reads as a disaster when
+    // three rows need a person and 553 are the data being correct.
+    log(`  ${inSource} source → ${landed.n} loaded + ${parked.blocked} blocked` +
+        (parked.expected ? ` + ${parked.expected} expected` : '') +
         `  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   }
   ok = true;

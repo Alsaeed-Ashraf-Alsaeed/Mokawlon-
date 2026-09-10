@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { slugify, suffix } from '../src/slug.mjs';
 import { parseDate } from '../src/load/accounts.mjs';
-import { REASONS, FLAGS, Quarantine } from '../src/quarantine.mjs';
+import { REASONS, FLAGS, EXPECTED, Quarantine } from '../src/quarantine.mjs';
 import { NOT_YET_LOADED } from '../src/transitions.mjs';
 import { scanSql, scanMigrations } from '../src/trigger-scan.mjs';
 
@@ -357,7 +357,10 @@ describe('the reasons a loader declares are the reasons a loader produces', () =
   function producedBy(rawSrc, file) {
     const src = stripComments(rawSrc);
     const found = new Set();
-    const call = /q\.(add|addPart)\s*\(/g;
+    // `expected` too: it writes a register row and is cleared by the same
+    // declaration list, so a reason it produces undeclared duplicates on every
+    // re-run exactly like an `add` would.
+    const call = /q\.(add|addPart|expected)\s*\(/g;
     let m;
     while ((m = call.exec(src)) !== null) {
       const open = m.index + m[0].length - 1;
@@ -397,7 +400,8 @@ describe('the reasons a loader declares are the reasons a loader produces', () =
     for (const name of LOADERS) {
       const mod = LOADERS_CACHE[name];
       for (const r of [...(mod.REASONS_HERE ?? []), ...(mod.APP_REASONS ?? [])]) {
-        assert.ok(r in REASONS, `${name} declares '${r}', which is not in REASONS`);
+        assert.ok(r in REASONS || r in EXPECTED,
+            `${name} declares '${r}', which is in neither REASONS nor EXPECTED`);
       }
     }
   });
