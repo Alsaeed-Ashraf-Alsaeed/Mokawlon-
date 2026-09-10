@@ -151,9 +151,9 @@ describe('every surface that can be reported has a kind, and every kind a home',
     const pending = (await db.query(
       'SELECT kind::text FROM report_targets WHERE target_table IS NULL ORDER BY 1')).rows
       .map((r) => r.kind);
-    // `chatMessage` waits for `0140_messaging`. When that lands and fills the
-    // row in, this list is empty and this test says so.
-    assert.deepEqual(pending, ['chatMessage']);
+    // `chatMessage` waited for `0140_messaging`, which filled its row in — so
+    // this list is empty, which is what it was written to say.
+    assert.deepEqual(pending, []);
   });
 });
 

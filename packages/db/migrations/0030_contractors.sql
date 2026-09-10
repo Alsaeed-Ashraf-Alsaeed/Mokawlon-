@@ -123,7 +123,18 @@ CREATE TRIGGER contractor_profiles_touch BEFORE UPDATE ON contractor_profiles
 -- covered these in the rules; here the app role cannot name them.
 SELECT app_lock_cols('contractor_profiles', ARRAY[
   'account_id', 'rating_count', 'rating_sum', 'rating_avg', 'rating_score',
-  'rating_updated_at', 'quote_responses', 'quote_response_minutes', 'created_at'], '{}');
+  'rating_updated_at', 'quote_responses', 'quote_response_minutes', 'created_at'],
+  -- `account_id` is the primary key: NOT NULL, no default. Locked with nothing
+  -- insertable, the app could neither supply it nor omit it, and no definer
+  -- function creates the row either — so after cutover no account could ever
+  -- become a contractor. And it would have failed quietly: a contractor with no
+  -- profile row still quotes, still gets hired, still gets reviewed, and simply
+  -- never appears in the directory, because the aggregate trigger updates no
+  -- rows and both completion doors guard the credit on the profile existing.
+  --
+  -- The identity of the row is exactly what the third list is for. The
+  -- aggregates stay locked, which is what the empty list was protecting.
+  ARRAY['account_id']::text[]);
 -- Two more ways to reach a person. Analytics has no business with either, and
 -- a column-level REVOKE would not have worked — see `app_hide_cols`.
 SELECT app_hide_cols('contractor_profiles', 'mokawlon_ro'::regrole,

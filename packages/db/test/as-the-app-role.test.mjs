@@ -272,6 +272,30 @@ describe('the worker is a login, not a second application role', () => {
     const { rows } = await worker.query('SELECT app_is_system() AS v');
     assert.equal(rows[0].v, true);
   });
+
+  test('it cannot name itself a person, however it asks', async () => {
+    // The only thing containing the worker's definer surface is that
+    // `app_account_id()` is NULL for it, so every guard deriving a person
+    // refuses. That was an argument and not an assertion until now.
+    await worker.query('BEGIN');
+    await worker.query("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
+    await worker.query("SELECT set_config('app.role','moderator',true)");
+    const { rows } = await worker.query(
+      'SELECT app_account_id() AS who, app_is_moderator() AS mod, app_is_etl() AS etl');
+    assert.equal(rows[0].who, null, 'the worker named itself a person');
+    assert.equal(rows[0].mod, false);
+    assert.equal(rows[0].etl, false);
+    // And the doors that derive one refuse it. A savepoint per statement, or
+    // the first refusal aborts the transaction and the rest read as refused
+    // without ever running.
+    for (const sql of [`SELECT request_complete('${fixture.mine}')`,
+                       `SELECT moderator_elevate(gen_random_uuid())`]) {
+      await worker.query('SAVEPOINT w');
+      await assert.rejects(() => worker.query(sql), refused(['42501']));
+      await worker.query('ROLLBACK TO SAVEPOINT w');
+    }
+    await worker.query('ROLLBACK');
+  });
 });
 
 describe('declaring yourself the ETL is not being the ETL', () => {

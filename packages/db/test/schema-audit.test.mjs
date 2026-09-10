@@ -42,6 +42,7 @@ const REFERENCE_TABLES = [
 // rows are currently readable by the application role regardless of who is
 // asking — `0190_rls` is what shortens this list, and nothing else should.
 const RLS_DEBT = new Set([
+    'conversations', 'messages',
     'account_identity', 'accounts', 'applications', 'complaint_actions',
     'complaint_categories', 'complaint_counters', 'complaint_evidence',
     'complaint_statuses', 'complaint_timeline', 'complaints',
@@ -402,6 +403,9 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
       'complaint_evidence_guard',
+      'conversation_has', 'conversation_open', 'conversation_mark_read',
+      'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
+      'trg_messages_immutable',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -482,6 +486,35 @@ describe('a grant cannot be talked into anything', () => {
       .map((r) => `${r.tbl}.${r.col}`);
     assert.deepEqual(born, [],
       `these are refused to an UPDATE and handed to an INSERT:\n  ${born.join('\n  ')}`);
+  });
+
+  test('and the ordinary row can still be created', async () => {
+    // The other half of the lock. Tightening a grant has now broken a legitimate
+    // path twice — `moderator_elevations` revoked with no elevation function,
+    // and `contractor_profiles` locked so that no account could ever become a
+    // contractor — and both failed quietly. A required column the app cannot
+    // supply is either a definer function's to write, named here, or a lockout.
+    const WRITTEN_BY_A_FUNCTION = {
+      'contractor_jobs_done.account_id': 'request_complete() and the plan trigger',
+      'contractor_jobs_done.legacy_job_id': 'the same two, through job_key()',
+      'plan_stage_photos.stage_id': 'plan_stage_move()',
+      'plan_stage_photos.ordinal': 'plan_stage_move()',
+    };
+    const locked = (await rows(`
+      SELECT c.relname AS tbl, a.attname AS col
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+             AND NOT a.attisdropped AND a.attgenerated = '' AND a.attnotnull
+       WHERE n.nspname = 'public' AND c.relkind = 'r'
+         AND NOT EXISTS (SELECT 1 FROM pg_attrdef d
+                          WHERE d.adrelid = c.oid AND d.adnum = a.attnum)
+         AND has_table_privilege('mokawlon_app', c.oid, 'INSERT')
+         AND NOT has_column_privilege('mokawlon_app', c.oid, a.attname, 'INSERT')
+       ORDER BY 1, 2`))
+      .map((r) => `${r.tbl}.${r.col}`)
+      .filter((k) => !(k in WRITTEN_BY_A_FUNCTION));
+    assert.deepEqual(locked, [],
+      `required, and the app cannot supply it — a lock with no key:\n  ${locked.join('\n  ')}`);
   });
 
   test('no column naming a parent or an owner is app-updatable', async () => {
@@ -576,17 +609,35 @@ describe('a grant cannot be talked into anything', () => {
        WHERE n.nspname = 'public' AND a.attgenerated = 's' AND c.relkind = 'r'
        ORDER BY 1, 2`);
     assert.ok(cols.length >= 10, `only ${cols.length} generated columns found`);
-    const stale = [];
+    // A count over an empty table is trivially zero, so the columns that were
+    // compared against no rows are named rather than counted as covered. The
+    // reference seed is what gives this test its teeth: 830 folded rows across
+    // cities, districts and trades, which is where the live `ar_fold` problem
+    // would have shown.
+    const NO_ROWS_IN_A_FRESH_DATABASE = new Set([
+      'listings.search', 'listings.delivery_available',
+      'properties.search', 'requests.search',
+      'sponsored_ads.search', 'sponsored_ads.price',
+      'contractor_portfolio.search', 'complaints.case_number',
+    ]);
+    const stale = [], vacuous = [];
     for (const { tbl, col, expr } of cols) {
       const { rows: [r] } = await db.query(
-        `SELECT count(*)::int AS n FROM ${tbl} WHERE ${col} IS DISTINCT FROM (${expr})`);
-      if (r.n > 0) stale.push(`${tbl}.${col} (${r.n} rows)`);
+        `SELECT count(*)::int AS n,
+                count(*) FILTER (WHERE ${col} IS DISTINCT FROM (${expr}))::int AS bad
+           FROM ${tbl}`);
+      if (r.bad > 0) stale.push(`${tbl}.${col} (${r.bad} of ${r.n} rows)`);
+      if (r.n === 0 && !NO_ROWS_IN_A_FRESH_DATABASE.has(`${tbl}.${col}`)) {
+        vacuous.push(`${tbl}.${col}`);
+      }
     }
     assert.deepEqual(stale, [],
       `these were computed by a different definition:\n  ${stale.join('\n  ')}`);
+    assert.deepEqual(vacuous, [],
+      `checked against zero rows, so this assertion said nothing:\n  ${vacuous.join('\n  ')}`);
   });
 
-  test('every definer function the app can call authorises its own caller', async () => {
+  test('every definer function the APP OR THE WORKER can call authorises its caller', async () => {
     // A SECURITY DEFINER function runs as the owner. If the app role may
     // execute it and it checks nothing, it IS the hole the column grants were
     // put there to close.
@@ -616,7 +667,8 @@ describe('a grant cannot be talked into anything', () => {
         JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prosecdef AND p.prokind = 'f'
          AND p.prorettype <> 'trigger'::regtype
-         AND has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
+         AND (has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
+              OR has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE'))
        ORDER BY 1`))
       .filter((r) => !CHECKS.test(r.src) && !DERIVES(r.src) && !(r.f in OPEN_BY_DESIGN))
       .map((r) => r.f);
