@@ -14,8 +14,9 @@
 // Nothing here touches production data. The loader has to meet real rows
 // somewhere, but a test does not, and every fixture in this file is invented.
 
-import { test, describe } from 'node:test';
+import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { slugify, suffix } from '../src/slug.mjs';
 import { parseDate } from '../src/load/accounts.mjs';
 import { REASONS, FLAGS, Quarantine } from '../src/quarantine.mjs';
@@ -245,5 +246,108 @@ describe('a re-run must not re-park what it already parked', () => {
     const q = new Quarantine({ query: async (t) => { seen.push(t); return { rowCount: 0 }; } }, 'run');
     await q.clearOpen('users', ['users/x'], ['phone_duplicate']);
     assert.match(seen[0], /resolved_at IS NULL/);
+  });
+});
+
+describe('the reasons a loader declares are the reasons a loader produces', () => {
+  // `REASONS_HERE` is a hand-maintained list beside the code it describes, and
+  // both drift directions are silent and harmful.
+  //
+  // A reason produced but not declared is never cleared, so those rows
+  // duplicate on every re-run — the original bug, restricted to one reason,
+  // and hidden because the others keep working. A reason declared but not
+  // produced deletes ANOTHER loader's rows for it on the same collection —
+  // the data-loss bug that `contractors` caused to `accounts`, reintroduced.
+  // `users` is read by two loaders, so that collision is available rather
+  // than theoretical.
+  //
+  // This is the shape that has recurred most across this whole migration:
+  // `complaint_stage`'s exemption claiming a REVOKE that did not exist, an
+  // allowlist covering one of its two tables, a README's pin counts. Every one
+  // was a list written beside what it described, correct when written.
+  //
+  // So it is derived rather than trusted, the way `0015_enums.test.mjs` reads
+  // the Dart at run time. It has to be static: clearing happens before any
+  // `add()` runs, which is exactly why the list exists and exactly why it
+  // cannot be checked at run time. (`mokawlon-40`.)
+  const LOADERS = ['accounts', 'contractors', 'requests'];
+
+  /**
+   * Every reason literal passed to q.add / q.addPart in a loader's source.
+   *
+   * The reason is the THIRD argument, and it has to be found by splitting
+   * arguments rather than by taking the first string that looks like a reason.
+   * The first version did the latter and read the COLLECTION — `q.addPart(
+   * 'users', …)` — reporting that `contractors` parks a reason called `users`.
+   * A test that reads the wrong thing is the failure it exists to catch.
+   */
+  function argsOf(src, open) {
+    // A hand-rolled split, because the second argument is routinely a template
+    // literal containing commas, parentheses and `${}`.
+    const args = [];
+    let depth = 0, start = open + 1, i = open + 1, quote = null;
+    for (; i < src.length; i++) {
+      const c = src[i], prev = src[i - 1];
+      if (quote) { if (c === quote && prev !== '\\') quote = null; continue; }
+      if (c === "'" || c === '"' || c === '`') { quote = c; continue; }
+      if ('([{'.includes(c)) depth++;
+      else if (')]}'.includes(c)) {
+        if (c === ')' && depth === 0) { args.push(src.slice(start, i)); return args; }
+        depth--;
+      } else if (c === ',' && depth === 0) { args.push(src.slice(start, i)); start = i + 1; }
+    }
+    return args;
+  }
+
+  function producedBy(src, file) {
+    const found = new Set();
+    const call = /q\.(add|addPart)\s*\(/g;
+    let m;
+    while ((m = call.exec(src)) !== null) {
+      const open = m.index + m[0].length - 1;
+      const args = argsOf(src, open);
+      const third = (args[2] ?? '').trim();
+      const lit = third.match(/^['"]([a-z][a-z_]{3,40})['"]$/);
+      assert.ok(lit, `${file}: q.${m[1]}()'s reason argument is ${third || '(missing)'}, not a `
+                   + 'literal — this test cannot verify a computed reason, so it must not be one');
+      found.add(lit[1]);
+    }
+    return found;
+  }
+
+  for (const name of LOADERS) {
+    test(`${name} declares exactly what it parks`, async () => {
+      const file = `src/load/${name}.mjs`;
+      const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      const mod = await import(`../${file}`);
+      const declared = new Set([...(mod.REASONS_HERE ?? []), ...(mod.APP_REASONS ?? [])]);
+      const produced = producedBy(src, file);
+
+      const undeclared = [...produced].filter((r) => !declared.has(r));
+      const unproduced = [...declared].filter((r) => !produced.has(r));
+
+      assert.deepEqual(undeclared, [],
+        `${file} parks ${undeclared.join(', ')} without declaring it: those rows are never `
+        + 'cleared and duplicate on every re-run');
+      assert.deepEqual(unproduced, [],
+        `${file} declares ${unproduced.join(', ')} without parking it: it will delete another `
+        + "loader's rows for that reason on the same collection");
+    });
+  }
+
+  test('and every declared reason is one the vocabulary knows', () => {
+    // A loader could otherwise declare a reason that `add()` would refuse,
+    // which would look like a working clear and never match anything.
+    for (const name of LOADERS) {
+      const mod = LOADERS_CACHE[name];
+      for (const r of [...(mod.REASONS_HERE ?? []), ...(mod.APP_REASONS ?? [])]) {
+        assert.ok(r in REASONS, `${name} declares '${r}', which is not in REASONS`);
+      }
+    }
+  });
+
+  const LOADERS_CACHE = {};
+  before(async () => {
+    for (const n of LOADERS) LOADERS_CACHE[n] = await import(`../src/load/${n}.mjs`);
   });
 });
