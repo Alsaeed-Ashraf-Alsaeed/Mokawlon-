@@ -123,7 +123,7 @@ CREATE TRIGGER contractor_profiles_touch BEFORE UPDATE ON contractor_profiles
 -- covered these in the rules; here the app role cannot name them.
 SELECT app_lock_cols('contractor_profiles', ARRAY[
   'account_id', 'rating_count', 'rating_sum', 'rating_avg', 'rating_score',
-  'rating_updated_at', 'quote_responses', 'quote_response_minutes', 'created_at']);
+  'rating_updated_at', 'quote_responses', 'quote_response_minutes', 'created_at'], '{}');
 -- Two more ways to reach a person. Analytics has no business with either, and
 -- a column-level REVOKE would not have worked — see `app_hide_cols`.
 SELECT app_hide_cols('contractor_profiles', 'mokawlon_ro'::regrole,
@@ -318,8 +318,11 @@ CREATE VIEW contractor_directory WITH (security_invoker = true) AS
 -- Reputation is attached to an account and nothing may re-point it at another
 -- one: a portfolio photo, a trade, a service area and a finished job are each a
 -- claim about a person.
-SELECT app_lock_cols('contractor_trades', ARRAY['account_id']);
-SELECT app_lock_cols('contractor_service_areas', ARRAY['account_id']);
-SELECT app_lock_cols('contractor_portfolio', ARRAY['id', 'account_id', 'created_at']);
+SELECT app_lock_cols('contractor_trades', ARRAY['account_id'],
+  ARRAY['account_id']::text[]);
+SELECT app_lock_cols('contractor_service_areas', ARRAY['account_id'],
+  ARRAY['account_id']::text[]);
+SELECT app_lock_cols('contractor_portfolio', ARRAY['id', 'account_id', 'created_at'],
+  ARRAY['id', 'account_id', 'created_at']::text[]);
 SELECT app_lock_cols('contractor_jobs_done', ARRAY[
-  'id', 'account_id', 'legacy_job_id', 'engagement_id', 'recorded_by']);
+  'id', 'account_id', 'legacy_job_id', 'engagement_id', 'recorded_by'], '{}');

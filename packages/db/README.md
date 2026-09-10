@@ -208,6 +208,23 @@ read as a dependency chain — `0010` reference tables, `0020` identity, `0040`
 requests, `0050` engagements — and a timestamp prefix would scramble that back
 into arrival order. Do not rename them to silence the warning.
 
+### When these files freeze
+
+Nine applied migrations were edited in place in one commit, deliberately, and
+that is allowed **until the first ETL run against real data** and forbidden
+afterwards. `node-pg-migrate` matches applied migrations by name and stores no
+checksum, so a database that ran the old file sees nothing to do — which is
+survivable while every database is one `./sql/dev-up.sh` away from being rebuilt
+from empty, and is data corruption once one of them holds the only copy of
+anything.
+
+`ar_fold` is the case that makes the rule concrete: it is frozen into ten
+generated STORED columns across eight tables, Postgres does not recompute a
+STORED column when the function under it changes, and the schema-audit test
+`every generated column matches the expression that generates it` is what tells
+a stale database from a fresh one. Before the ETL, changing it is one line.
+After it, it is a rewrite of the three advert boards.
+
 ### Forward-only, expand/contract
 
 Migrations have no `Down`. Rolling back a deploy must never mean rolling back

@@ -257,10 +257,12 @@ SELECT app_hide_cols('verification_documents', 'mokawlon_ro'::regrole, ARRAY[
 SELECT app_lock_cols('verification_requests', ARRAY[
   'account_id', 'status', 'note', 'submissions',
   'registry_outcome', 'registry_name', 'registry_detail', 'registry_checked_at',
-  'last_scan_at', 'decided_by', 'decided_at', 'created_at']);
+  'last_scan_at', 'decided_by', 'decided_at', 'created_at'],
+  ARRAY['account_id']::text[]);
 SELECT app_lock_cols('verification_documents', ARRAY[
   'account_id', 'ordinal', 'object_path', 'uploaded_at',
-  'scanned_at', 'scan_ok', 'scan_matched', 'scan_note']);
+  'scanned_at', 'scan_ok', 'scan_matched', 'scan_note'],
+  ARRAY['account_id', 'ordinal', 'object_path', 'uploaded_at']::text[]);
 
 -- ---------------------------------------------------------------------------
 -- The submission

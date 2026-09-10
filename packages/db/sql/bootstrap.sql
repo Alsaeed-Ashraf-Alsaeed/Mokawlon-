@@ -96,7 +96,42 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO mokawlon_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
-  GRANT EXECUTE ON FUNCTIONS TO mokawlon_app, mokawlon_worker, mokawlon_ro;
+  GRANT EXECUTE ON FUNCTIONS TO mokawlon_app, mokawlon_worker;
+
+-- ---------------------------------------------------------------------------
+-- No function is born public
+-- ---------------------------------------------------------------------------
+-- PostgreSQL grants EXECUTE on every new function to PUBLIC, which is how 36 of
+-- 38 SECURITY DEFINER functions came to be callable by the read-only analytics
+-- role. A definer runs as its owner, so two of them were enough for
+-- `mokawlon_ro` to complete a stranger's project and mint the completed-job
+-- credit a contractor's reputation is built from — on a connection that cannot
+-- UPDATE a single table directly.
+--
+-- `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` does not
+-- do it: the world grant is applied separately from the default ACL, and a
+-- function created afterwards still carries `=X`. Verified here, not assumed.
+--
+-- So it is an event trigger, which is the only mechanism in this schema that
+-- the next migration cannot forget. Every function created from this point on
+-- is reachable by the application and the worker and by nobody else; one that
+-- analytics genuinely needs is granted by name, visibly.
+CREATE OR REPLACE FUNCTION mokawlon_no_public_functions() RETURNS event_trigger
+LANGUAGE plpgsql AS $ddl$
+DECLARE obj record;
+BEGIN
+  FOR obj IN SELECT * FROM pg_event_trigger_ddl_commands()
+              WHERE command_tag IN ('CREATE FUNCTION', 'CREATE PROCEDURE')
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, mokawlon_ro',
+                   obj.object_identity);
+  END LOOP;
+END $ddl$;
+
+DROP EVENT TRIGGER IF EXISTS mokawlon_functions_not_public;
+CREATE EVENT TRIGGER mokawlon_functions_not_public ON ddl_command_end
+  WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE')
+  EXECUTE FUNCTION mokawlon_no_public_functions();
 
 -- The default request context. A connection that forgets to SET LOCAL app.role
 -- is treated as an anonymous visitor rather than as a trusted caller, so a

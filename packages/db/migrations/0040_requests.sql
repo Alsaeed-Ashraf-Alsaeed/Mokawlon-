@@ -150,7 +150,8 @@ CREATE TRIGGER requests_touch BEFORE UPDATE ON requests
 SELECT app_lock_cols('requests', ARRAY[
   'id', 'customer_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'reject_reason_ordinal',
-  'published_at', 'completed_at', 'applications_count', 'views', 'deleted_at']);
+  'published_at', 'completed_at', 'applications_count', 'views', 'deleted_at'],
+  ARRAY['id', 'customer_id', 'slug']::text[]);
 
 -- The trades wanted, capped at five: MAX_TRADES_PER_PROJECT in
 -- `functions/index.js:1187`, which is also why the fan-out ran at most five
@@ -257,7 +258,8 @@ CREATE TRIGGER applications_touch BEFORE UPDATE ON applications
 
 SELECT app_lock_cols('applications', ARRAY[
   'id', 'request_id', 'contractor_id', 'filed_at', 'legacy_date_text',
-  'decided_at', 'withdrawn_at', 'visit_proposed_by']);
+  'decided_at', 'withdrawn_at', 'visit_proposed_by'],
+  ARRAY['id', 'request_id', 'contractor_id', 'filed_at']::text[]);
 
 -- ---------------------------------------------------------------------------
 -- negotiation_rounds  (`rounds`, ≤8)
@@ -398,9 +400,12 @@ CREATE VIEW request_board WITH (security_invoker = true) AS
 -- A photo, a wanted trade and a proposed milestone all belong to the row they
 -- were filed under. `negotiation_rounds` already refuses UPDATE and DELETE by
 -- trigger; the grant is taken away too so the two say the same thing.
-SELECT app_lock_cols('request_trades', ARRAY['request_id']);
-SELECT app_lock_cols('request_photos', ARRAY['request_id']);
-SELECT app_lock_cols('proposed_stages', ARRAY['id', 'application_id']);
+SELECT app_lock_cols('request_trades', ARRAY['request_id'],
+  ARRAY['request_id']::text[]);
+SELECT app_lock_cols('request_photos', ARRAY['request_id'],
+  ARRAY['request_id']::text[]);
+SELECT app_lock_cols('proposed_stages', ARRAY['id', 'application_id'],
+  ARRAY['id', 'application_id']::text[]);
 REVOKE UPDATE, DELETE ON negotiation_rounds FROM mokawlon_app;
 
 -- ---------------------------------------------------------------------------

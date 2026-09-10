@@ -31,7 +31,16 @@
 
 CREATE FUNCTION app_account_id() RETURNS uuid
 LANGUAGE sql STABLE PARALLEL SAFE AS
-$$ SELECT nullif(current_setting('app.account_id', true), '')::uuid $$;
+$$
+  -- The claim is only believed from a login entitled to make it — the same
+  -- binding `app_is_etl()` uses, and for the same reason. `app.account_id` is
+  -- a parameter any role may set, so without this line the read-only analytics
+  -- role could name itself a customer and every definer function that derives
+  -- the caller from it would agree. The worker is deliberately not on the list:
+  -- it acts as the system, never as a person.
+  SELECT CASE WHEN session_user IN ('mokawlon_app', 'mokawlon_owner')
+              THEN nullif(current_setting('app.account_id', true), '')::uuid END
+$$;
 
 CREATE FUNCTION app_role() RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS
@@ -270,32 +279,60 @@ $$ BEGIN NEW.updated_at := now(); RETURN NEW; END $$;
 --
 -- So later migrations say what is *server-owned* and this computes the rest:
 --
---   SELECT app_lock_cols('accounts', '{id,phone,created_at,verification_status}');
+--   SELECT app_lock_cols('accounts',
+--            '{id,phone,created_at,verification_status}',   -- server-owned
+--            '{id,phone}');                                 -- ...but set at signup
 --
 -- After it, `UPDATE accounts SET verification_status = 'verified'` from the app
 -- role fails on the grant, whatever the WHERE clause says and whatever a
--- handler forgot to check. Generated columns are skipped — they cannot be
--- granted and including one raises.
-CREATE FUNCTION app_lock_cols(tbl regclass, locked text[]) RETURNS void
+-- handler forgot to check — and so does an INSERT that names it, which is the
+-- half the first version of this function did not have. Generated columns are
+-- skipped: they cannot be granted and including one raises.
+CREATE FUNCTION app_lock_cols(tbl regclass, locked text[],
+                              insertable text[] DEFAULT '{}') RETURNS void
 LANGUAGE plpgsql AS $$
-DECLARE cols text; missing text;
+DECLARE upd text; ins text; missing text;
 BEGIN
-  -- A name in `locked` that is not a column of `tbl` would silently leave the
-  -- column it was meant to protect writable. Fail-open is the one behaviour
+  -- A name in either array that is not a column of `tbl` would silently leave
+  -- the column it was meant to protect writable. Fail-open is the one behaviour
   -- this function must not have.
-  SELECT string_agg(l.n, ', ') INTO missing FROM unnest(locked) AS l(n)
+  SELECT string_agg(l.n, ', ') INTO missing
+    FROM unnest(locked || insertable) AS l(n)
    WHERE NOT EXISTS (SELECT 1 FROM pg_attribute
                       WHERE attrelid = tbl AND attname = l.n
                         AND attnum > 0 AND NOT attisdropped);
   IF missing IS NOT NULL THEN
     RAISE EXCEPTION 'app_lock_cols(%): no such column: %', tbl, missing;
   END IF;
-  SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols
+  SELECT string_agg(i.n, ', ') INTO missing FROM unnest(insertable) AS i(n)
+   WHERE i.n <> ALL (locked);
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'app_lock_cols(%): % is not locked, so naming it insertable says nothing',
+      tbl, missing;
+  END IF;
+
+  SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO upd
     FROM pg_attribute
    WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped
      AND attgenerated = '' AND attname <> ALL (locked);
-  EXECUTE format('REVOKE UPDATE ON %s FROM mokawlon_app', tbl);
-  IF cols IS NOT NULL THEN
-    EXECUTE format('GRANT UPDATE (%s) ON %s TO mokawlon_app', cols, tbl);
+  -- The INSERT half. A column locked against UPDATE but grantable at INSERT is
+  -- a column the row can simply be BORN with, which is how an account could be
+  -- created already verified, a contractor profile created holding a perfect
+  -- rating, and a request created straight onto the board — every one of them
+  -- past a lock that looked closed. So `insertable` is the list of locked
+  -- columns a row may nevertheless be created with — its identity, usually —
+  -- and everything else locked is refused at creation too.
+  SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO ins
+    FROM pg_attribute
+   WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped
+     AND attgenerated = ''
+     AND (attname <> ALL (locked) OR attname = ANY (insertable));
+
+  EXECUTE format('REVOKE UPDATE, INSERT ON %s FROM mokawlon_app', tbl);
+  IF upd IS NOT NULL THEN
+    EXECUTE format('GRANT UPDATE (%s) ON %s TO mokawlon_app', upd, tbl);
+  END IF;
+  IF ins IS NOT NULL THEN
+    EXECUTE format('GRANT INSERT (%s) ON %s TO mokawlon_app', ins, tbl);
   END IF;
 END $$;

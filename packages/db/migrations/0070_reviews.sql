@@ -102,7 +102,8 @@ CREATE INDEX reviews_awaiting_reply ON reviews (subject_id, written_at DESC, id)
 SELECT app_lock_cols('reviews', ARRAY[
   'id', 'subject_id', 'rater_id', 'engagement_id', 'legacy', 'rate', 'body',
   'written_at', 'legacy_date_text', 'legacy_key',
-  'deleted_at', 'deleted_by', 'delete_reason', 'replied_at']);
+  'deleted_at', 'deleted_by', 'delete_reason', 'replied_at'],
+  ARRAY['id', 'subject_id', 'rater_id', 'engagement_id', 'rate', 'body', 'written_at']::text[]);
 REVOKE DELETE ON reviews FROM mokawlon_app;
 
 -- [doc] criteria — a map, ≤8 keys in the rules, four values in the enum. The

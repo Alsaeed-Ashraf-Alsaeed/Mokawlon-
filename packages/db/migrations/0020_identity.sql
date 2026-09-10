@@ -235,7 +235,8 @@ SELECT app_lock_cols('accounts', ARRAY[
   'email_verified_at',
   'legacy_serial', 'legacy_stars', 'legacy_date_text',
   'suspended_at', 'suspended_until', 'suspended_by', 'suspension_reason',
-  'is_canary', 'created_at', 'deleted_at', 'deletion_reason']);
+  'is_canary', 'created_at', 'deleted_at', 'deletion_reason'],
+  ARRAY['id', 'phone', 'legacy_phone', 'slug', 'signed_up_as', 'phone_verified_at']::text[]);
 
 -- ---------------------------------------------------------------------------
 -- account_identity — رقم الهوية الوطنية
@@ -491,13 +492,15 @@ CREATE INDEX accounts_unresolved_phone ON accounts (legacy_phone) WHERE phone IS
 -- elevation belongs to the moderator it was issued to — clearing its own
 -- `revoked_at` is precisely what a moderator who has just lost it would want.
 SELECT app_lock_cols('account_identity', ARRAY[
-  'account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at']);
+  'account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at'],
+  ARRAY['account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at']::text[]);
 -- `expires_at` is locked because 0020 says the ninety days are "absolute, never
 -- slid" — and sliding it is exactly what a refresh handler does by accident.
 -- `revoked_at` stays writable: that is sign-out.
 SELECT app_lock_cols('sessions', ARRAY[
   'id', 'account_id', 'family_id', 'refresh_hash', 'created_at', 'platform',
-  'app_build', 'expires_at']);
+  'app_build', 'expires_at'],
+  ARRAY['id', 'account_id', 'family_id', 'refresh_hash', 'created_at', 'platform', 'app_build', 'expires_at']::text[]);
 -- Locking the columns is not enough here, because the attack is an INSERT: a
 -- taken-over session belonging to a moderator could write its own elevation row
 -- and buy the twelve hours that `elevateModerator` sells for a TOTP code. The
@@ -558,7 +561,12 @@ BEGIN
   RETURN until;
 END $$;
 
--- Enrolling the second factor, which is the moderator's own act in the app —
+-- Enrolling the second factor, which is the moderator's own act in the app.
+-- There is deliberately no way to *un*-enrol: `totp_secret_enc` and
+-- `enrolled_at` are owner-only, so a moderator who loses their authenticator is
+-- restored by hand, out of band. Self-service re-enrolment would be a way past
+-- the factor for whoever holds the session.
+--
 -- the secret arrives already encrypted, for the same reason the code is checked
 -- outside: the key is not here. Re-enrolment while one is live is refused, so a
 -- taken-over session cannot quietly replace the factor it could not pass.
@@ -586,5 +594,7 @@ BEGIN
    WHERE session_id = p_session AND account_id = app_account_id() AND revoked_at IS NULL;
 END $$;
 SELECT app_lock_cols('nafath_transactions', ARRAY[
-  'id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip']);
-SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request_ip']);
+  'id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip'],
+  ARRAY['id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip']::text[]);
+SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request_ip'],
+  ARRAY['phone', 'request_ip']::text[]);

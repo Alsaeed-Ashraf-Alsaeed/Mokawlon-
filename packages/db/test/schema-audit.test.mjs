@@ -401,6 +401,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_appeal', 'complaint_withdraw', 'complaint_attach', 'complaint_track',
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
+      'complaint_evidence_guard',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -408,6 +409,10 @@ describe('nothing is declared and then forgotten', () => {
       SELECT DISTINCT p.proname AS f FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prokind = 'f'
+         -- bootstrap's event-trigger function, not a migration's: it is what
+         -- keeps a new function from being born executable by PUBLIC, and the
+         -- superuser owns it.
+         AND p.proname <> 'mokawlon_no_public_functions'
          AND NOT EXISTS (SELECT 1 FROM pg_depend d
                           WHERE d.objid = p.oid AND d.deptype = 'e')
        ORDER BY 1`)).map((r) => r.f);
@@ -450,6 +455,33 @@ describe('a grant cannot be talked into anything', () => {
        WHERE grantee = 'mokawlon_app' AND privilege_type IN ('INSERT','UPDATE','DELETE')`);
     assert.deepEqual(extra, [],
       `the worker can write what the app cannot:\n  ${extra.map((r) => `${r.t} ${r.p}`).join('\n  ')}`);
+  });
+
+  test('a column the app cannot update, it cannot create either', async () => {
+    // The insert-side twin of the sweep below. `app_lock_cols` revoked UPDATE
+    // and nothing else, so 218 columns it had "locked" could still be set at
+    // creation — which is a row simply being born in the state the lock exists
+    // to prevent. Each of these is a column a row legitimately arrives with:
+    // its identity, its parent, the moment it was made.
+    const ARRIVES_WITH = /^(id|.*_id|slug|phone|legacy_phone|signed_up_as|ordinal|kind|\w*created_at|filed_at|uploaded_at|written_at|asserted_at|phone_verified_at|expires_at|refresh_hash|family_id|platform|app_build|state|nonce|provider|ip|request_ip|object_path|rate|body)$/;
+    const born = (await rows(`
+      SELECT c.relname AS tbl, a.attname AS col
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+             AND NOT a.attisdropped AND a.attgenerated = ''
+       WHERE n.nspname = 'public' AND c.relkind = 'r'
+         AND NOT has_column_privilege('mokawlon_app', c.oid, a.attname, 'UPDATE')
+         AND has_column_privilege('mokawlon_app', c.oid, a.attname, 'INSERT')
+         -- Only tables the app may update at all: where UPDATE is revoked
+         -- wholesale the row is append-only by design (negotiation_rounds,
+         -- reports, account_identity) and every column reads as locked, which
+         -- says nothing about the pattern this is looking for.
+         AND has_table_privilege('mokawlon_app', c.oid, 'UPDATE')
+       ORDER BY 1, 2`))
+      .filter((r) => !ARRIVES_WITH.test(r.col))
+      .map((r) => `${r.tbl}.${r.col}`);
+    assert.deepEqual(born, [],
+      `these are refused to an UPDATE and handed to an INSERT:\n  ${born.join('\n  ')}`);
   });
 
   test('no column naming a parent or an owner is app-updatable', async () => {
@@ -512,6 +544,46 @@ describe('a grant cannot be talked into anything', () => {
          AND pg_get_constraintdef(c.oid) ~* '(OR true|OR 1 ?= ?1|AND false)'
        ORDER BY 1`)).map((r) => r.k);
     assert.deepEqual(fake, [], `constraints that cannot fail: ${fake.join(', ')}`);
+  });
+
+  test('no definer function is reachable by analytics or by PUBLIC', async () => {
+    // A definer runs as its owner, so who may call it is the whole question.
+    // PostgreSQL grants EXECUTE on a new function to PUBLIC, which made 36 of
+    // 38 of them callable by the read-only role — and two of those were enough
+    // to complete a stranger's project from an analytics connection.
+    const reachable = (await rows(`
+      SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prosecdef
+         AND (has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE')
+              OR has_function_privilege('public', p.oid, 'EXECUTE'))
+       ORDER BY 1`)).map((r) => r.f);
+    assert.deepEqual(reachable, [],
+      `analytics or PUBLIC can execute:\n  ${reachable.join('\n  ')}`);
+  });
+
+  test('every generated column matches the expression that generates it', async () => {
+    // Postgres does not recompute a STORED column when the function under it
+    // changes, and `node-pg-migrate` matches applied migrations by name with no
+    // checksum — so a database that ran an older `ar_fold` keeps folding by the
+    // old rules, silently, in ten columns across eight tables, while reporting
+    // every test green. This is the one check that can tell the two apart.
+    const cols = await rows(`
+      SELECT c.relname AS tbl, a.attname AS col, pg_get_expr(d.adbin, d.adrelid) AS expr
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+       WHERE n.nspname = 'public' AND a.attgenerated = 's' AND c.relkind = 'r'
+       ORDER BY 1, 2`);
+    assert.ok(cols.length >= 10, `only ${cols.length} generated columns found`);
+    const stale = [];
+    for (const { tbl, col, expr } of cols) {
+      const { rows: [r] } = await db.query(
+        `SELECT count(*)::int AS n FROM ${tbl} WHERE ${col} IS DISTINCT FROM (${expr})`);
+      if (r.n > 0) stale.push(`${tbl}.${col} (${r.n} rows)`);
+    }
+    assert.deepEqual(stale, [],
+      `these were computed by a different definition:\n  ${stale.join('\n  ')}`);
   });
 
   test('every definer function the app can call authorises its own caller', async () => {

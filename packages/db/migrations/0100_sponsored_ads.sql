@@ -175,9 +175,12 @@ SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole, ARRAY['contact_pho
 SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'priority',
-  'expires_at', 'deleted_at']);
-SELECT app_lock_cols('sponsored_ad_images', ARRAY['ad_id']);
-SELECT app_lock_cols('sponsored_ad_trades', ARRAY['ad_id']);
+  'expires_at', 'deleted_at'],
+  ARRAY['id', 'publisher_id', 'slug']::text[]);
+SELECT app_lock_cols('sponsored_ad_images', ARRAY['ad_id'],
+  ARRAY['ad_id']::text[]);
+SELECT app_lock_cols('sponsored_ad_trades', ARRAY['ad_id'],
+  ARRAY['ad_id']::text[]);
 
 -- The three writers of `firestore.rules:1706-1748`, as one trigger: a reader
 -- counting a view, the author pausing or editing, an admin deciding. The

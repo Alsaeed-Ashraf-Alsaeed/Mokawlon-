@@ -241,8 +241,21 @@ CREATE TABLE complaints (
   complainant_email text NOT NULL DEFAULT '' CHECK (length(complainant_email) <= 120),
   -- Optional, and it stays optional: "demanding a national ID from someone
   -- reporting a fraudulent listing turns a complaints channel into an identity
-  -- check." Encrypted at rest with `pgp_sym_encrypt` under a key the database
-  -- does not hold, so a dump is not a list of national identity numbers.
+  -- check."
+  --
+  -- **Arrives already encrypted.** The first version took the key as an
+  -- argument and encrypted here, which is the pattern `moderator_enrol` was
+  -- deliberately built to avoid — and the consequence is sharper than it looks:
+  -- Postgres logs the whole statement, parameters included, whenever one
+  -- raises, and `complaint_register` raises on every routine form-validation
+  -- failure. A complainant typing a four-character subject would have written
+  -- the key that protects every national ID ever collected into the log, next
+  -- to the plaintext one. `log_min_duration_statement = 200` does the same
+  -- thing with no error at all, and this function contends on a single counter
+  -- row per year, so slow calls are expected rather than exceptional.
+  --
+  -- The shape check moved with the plaintext: `invalid_national_id` is the
+  -- API's to raise, because the API is the only thing that can see the digits.
   complainant_national_id_enc bytea,
 
   -- Who it is against, when it is against somebody here.
@@ -431,10 +444,9 @@ $$;
 CREATE FUNCTION complaint_register(
   p_name text, p_phone text, p_category complaint_category,
   p_subject text, p_details text,
-  p_email text DEFAULT '', p_national_id text DEFAULT NULL,
+  p_email text DEFAULT '', p_national_id_enc bytea DEFAULT NULL,
   p_against_phone text DEFAULT NULL, p_reference text DEFAULT '',
-  p_source text DEFAULT 'web', p_ip inet DEFAULT NULL,
-  p_nid_key text DEFAULT NULL)
+  p_source text DEFAULT 'web', p_ip inet DEFAULT NULL)
 RETURNS TABLE (case_number text, registered_at timestamptz, due_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
@@ -446,7 +458,6 @@ DECLARE
   v_name text := left(btrim(coalesce(p_name, '')), 80);
   v_phone text := complaint_phone(p_phone);
   v_email text := left(btrim(coalesce(p_email, '')), 120);
-  v_nid text := regexp_replace(coalesce(p_national_id, ''), '[^0-9]', '', 'g');
   v_subject text := left(btrim(coalesce(p_subject, '')), 120);
   v_details text := left(btrim(coalesce(p_details, '')), 2000);
   v_reference text := left(btrim(coalesce(p_reference, '')), 200);
@@ -464,9 +475,6 @@ BEGIN
   END IF;
   IF v_email <> '' AND v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[a-zA-Z]{2,}$' THEN
     RAISE EXCEPTION 'invalid_email' USING ERRCODE = '23514';
-  END IF;
-  IF v_nid <> '' AND v_nid !~ '^[12][0-9]{9}$' THEN
-    RAISE EXCEPTION 'invalid_national_id' USING ERRCODE = '23514';
   END IF;
   IF length(v_subject) < 5 THEN
     RAISE EXCEPTION 'invalid_subject' USING ERRCODE = '23514';
@@ -489,8 +497,7 @@ BEGIN
     intake_ip, source_digest)
   VALUES (
     v_year, v_seq, case_token(), v_name, v_phone, v_email,
-    CASE WHEN v_nid <> '' AND p_nid_key IS NOT NULL
-         THEN pgp_sym_encrypt(v_nid, p_nid_key) END,
+    p_national_id_enc,
     (SELECT id FROM accounts WHERE phone = v_against AND deleted_at IS NULL),
     coalesce(v_against, ''),
     p_category, v_subject, v_details, v_reference,

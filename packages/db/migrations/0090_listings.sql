@@ -214,6 +214,26 @@ CREATE INDEX listings_board_cat   ON listings (offer_group, category_key, posted
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
 CREATE INDEX listings_board_city  ON listings (offer_group, city_id, posted_at DESC, id)
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+-- ## Paging a board whose sort key can be NULL
+--
+-- README rule 4 says every page is a keyset with an `id` tiebreak, and the
+-- obvious form of that is a row comparison:
+--
+--   WHERE (price, id) > ($1, $2)      -- WRONG once price is nullable
+--
+-- A row comparison against a NULL member yields NULL, so the unpriced tail —
+-- «قابل للتفاوض», «حسب الطلب», the rows made nullable above precisely so they
+-- sort last — is returned by an unpaged ORDER BY and by NO page. It disappears
+-- exactly where it is hardest to notice. The predicate the handler wants:
+--
+--   WHERE (price IS NOT NULL AND (price, id) > ($1, $2))
+--      OR (price IS NULL AND $1 IS NOT NULL)
+--      OR (price IS NULL AND $1 IS NULL AND id > $2)
+--
+-- written out rather than as a row comparison, because only the expanded form
+-- is an index range condition. The index needs nothing: ASC NULLS LAST scanned
+-- forward already IS `(price IS NULL), price, id` order.
+--
 -- «الأقل سعرًا» — a plain ASC puts NULL last, which is where unpriced belongs.
 CREATE INDEX listings_board_price ON listings (offer_group, price, id)
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
@@ -250,8 +270,10 @@ SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole, ARRAY['contact_phone'])
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
-  'views', 'expires_at', 'deleted_at']);
-SELECT app_lock_cols('listing_images', ARRAY['listing_id']);
+  'views', 'expires_at', 'deleted_at'],
+  ARRAY['id', 'owner_id', 'slug']::text[]);
+SELECT app_lock_cols('listing_images', ARRAY['listing_id'],
+  ARRAY['listing_id']::text[]);
 
 -- Same shape as a property advertisement, and the same three exclusions from
 -- the "this was edited" comparison — including the moderation fields, without

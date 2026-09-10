@@ -77,6 +77,24 @@ CREATE TRIGGER complaint_timeline_append_only
   BEFORE UPDATE OR DELETE ON complaint_timeline
   FOR EACH ROW EXECUTE FUNCTION deny_change();
 
+-- The key has the right shape by CHECK, but a CHECK sees only its own row — so
+-- the shape said «evidence/MK-…» and nothing said WHICH case. `complaint_attach`
+-- builds the key from the case it just authenticated, so the product path is
+-- safe; this is what makes the table safe.
+CREATE FUNCTION complaint_evidence_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE want text;
+BEGIN
+  SELECT 'evidence/' || case_number || '/' INTO want
+    FROM complaints WHERE id = NEW.complaint_id;
+  IF want IS NULL OR position(want in NEW.object_path) <> 1 THEN
+    RAISE EXCEPTION 'that file is filed under another case' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER complaint_evidence_own_case BEFORE INSERT ON complaint_evidence
+  FOR EACH ROW EXECUTE FUNCTION complaint_evidence_guard();
+
 -- Evidence is what a decision was taken on. A file that can be swapped after
 -- the decision is not evidence of anything.
 CREATE TRIGGER complaint_evidence_append_only

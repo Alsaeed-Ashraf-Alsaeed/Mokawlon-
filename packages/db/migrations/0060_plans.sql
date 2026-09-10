@@ -99,7 +99,8 @@ CREATE TRIGGER project_plans_touch BEFORE UPDATE ON project_plans
 -- both go through the functions below.
 SELECT app_lock_cols('project_plans',
   ARRAY['request_id', 'contractor_id', 'engagement_id', 'created_at',
-        'completed_at', 'total_amount', 'paid_amount']);
+        'completed_at', 'total_amount', 'paid_amount'],
+  ARRAY['request_id', 'contractor_id', 'engagement_id', 'created_at']::text[]);
 
 -- ---------------------------------------------------------------------------
 -- plan_stages
@@ -167,7 +168,7 @@ CREATE INDEX plan_stage_photos_adder ON plan_stage_photos (added_by)
   WHERE added_by IS NOT NULL;
 -- Evidence for a payment milestone is a record too: the photos go in through
 -- `plan_stage_move`, and nothing re-points one at another milestone afterwards.
-SELECT app_lock_cols('plan_stage_photos', ARRAY['stage_id', 'ordinal', 'added_at', 'added_by']);
+SELECT app_lock_cols('plan_stage_photos', ARRAY['stage_id', 'ordinal', 'added_at', 'added_by'], '{}');
 
 -- ---------------------------------------------------------------------------
 -- plan_stage_events — [new], the whole table

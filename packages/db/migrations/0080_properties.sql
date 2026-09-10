@@ -177,6 +177,8 @@ CREATE INDEX properties_board_dist  ON properties (offer_group, district_id, pos
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL AND district_id IS NOT NULL;
 -- The price orders. Firestore allows ONE range field per query, so a price sort
 -- FORCES dropping the `postedAfter` filter (`properties.ts:171`). Both here.
+-- Nullable sort key, same trap: see the note above the price indexes in
+-- `0090_listings` for the keyset predicate a page on this index needs.
 CREATE INDEX properties_board_price ON properties (offer_group, price, id)
   WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
 CREATE INDEX properties_board_area  ON properties (offer_group, area, id)
@@ -207,9 +209,11 @@ SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole, ARRAY['contact_phone'
 SELECT app_lock_cols('properties', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'views', 'expires_at',
-  'licence_retired_at', 'licence_retired_expiry', 'deleted_at']);
+  'licence_retired_at', 'licence_retired_expiry', 'deleted_at'],
+  ARRAY['id', 'owner_id', 'slug']::text[]);
 -- A photo belongs to the advertisement it was uploaded for.
-SELECT app_lock_cols('property_images', ARRAY['property_id']);
+SELECT app_lock_cols('property_images', ARRAY['property_id'],
+  ARRAY['property_id']::text[]);
 
 -- ---------------------------------------------------------------------------
 -- «فوراً» becomes zero seconds

@@ -403,6 +403,50 @@ describe('every definer door the app can reach is knocked on', () => {
   });
 });
 
+describe('a locked column cannot be walked around by being born with it', () => {
+  test('none of the six states a row could simply arrive in', async () => {
+    // `app_lock_cols` revoked UPDATE and never touched INSERT, so every column
+    // it "locked" was settable at creation: an account born verified, a profile
+    // born holding a perfect rating on the directory's sort key, a request born
+    // on the board past the review function, a fabricated completed job, and
+    // fifty thousand views or a hundred-year placement on an advert whose
+    // status the publish trigger correctly refused to fake.
+    await asApp(fixture.stranger, 'user', async (q) => {
+      for (const [what, sql] of [
+        ['an account born verified',
+         `INSERT INTO accounts (phone, verification_status, verified_at)
+          VALUES ('+966559998881','verified',now())`],
+        ['a profile born five-star',
+         `INSERT INTO contractor_profiles (account_id, rating_count, rating_score)
+          VALUES (gen_random_uuid(), 250, 5.0)`],
+        ['a request born on the board',
+         `INSERT INTO requests (customer_id, slug, details, status, published_at)
+          VALUES (gen_random_uuid(),'x','تفاصيل المشروع كاملة هنا','open',now())`],
+        ['a fabricated completed job',
+         `INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title)
+          VALUES (gen_random_uuid(),'k','t')`],
+        ['an advert born with fifty thousand views',
+         `INSERT INTO sponsored_ads (publisher_id, slug, title, views)
+          VALUES (gen_random_uuid(),'y','إعلان',50000)`],
+        ['a hundred-year placement nobody paid for',
+         `INSERT INTO sponsored_ads (publisher_id, slug, title, expires_at)
+          VALUES (gen_random_uuid(),'z','إعلان','2125-01-01')`],
+      ]) {
+        await assert.rejects(() => q(sql), refused(['42501']), what);
+      }
+    });
+  });
+
+  test('but the columns a row legitimately arrives with still work', async () => {
+    await asApp(fixture.stranger, 'user', async (q) => {
+      const { rows } = await q(
+        `INSERT INTO accounts (phone, name, slug) VALUES ('+966559998882','جديد','new-1')
+         RETURNING verification_status::text AS v`);
+      assert.equal(rows[0].v, 'unverified');
+    });
+  });
+});
+
 describe('the register takes nothing from the application role', () => {
   test('not an insert, not an update, not a delete', async () => {
     await asApp(fixture.customer, 'user', async (q) => {
