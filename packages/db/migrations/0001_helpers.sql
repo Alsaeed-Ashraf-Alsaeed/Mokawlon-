@@ -203,12 +203,17 @@ END $$;
 
 -- Append-only guard. Attached BEFORE UPDATE OR DELETE on the tables where a row
 -- is a record of something that happened — negotiation rounds, stage events,
--- the complaints timeline. The ETL runs as the owner and is let through, which
--- is why the loader can write history the application never could.
+-- the complaints timeline.
+--
+-- The ETL is let through, and it has to SAY it is the ETL: `SET LOCAL app.role
+-- = 'etl'`, not merely connect as the owner. Ownership alone was the first
+-- version and it is too wide — every psql session poking at the database
+-- inherits it, and so does every test, which is how a whole set of gate tests
+-- came to pass without ever running the gate.
 CREATE FUNCTION deny_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF current_user = 'mokawlon_owner' THEN RETURN coalesce(NEW, OLD); END IF;
+  IF app_role() = 'etl' THEN RETURN coalesce(NEW, OLD); END IF;
   RAISE EXCEPTION 'append_only: % is a record, not a working copy', TG_TABLE_NAME
     USING ERRCODE = '42501';
 END $$;

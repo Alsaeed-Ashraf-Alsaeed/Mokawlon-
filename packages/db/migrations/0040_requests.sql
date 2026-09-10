@@ -1,0 +1,394 @@
+-- منصة مقاولون
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- The core marketplace entity: a customer's project brief, and the quotes
+-- contractors answer it with.
+--
+-- Column marks as before: [doc] exists in the document, [derived] computed
+-- from one that does, [new] capacity with nowhere to live today.
+--
+-- ## What this replaces
+--
+-- `users/{phone}/askedServices/{date}` and its `applications` subcollection,
+-- both browsed through collection-group queries. `webapp/src/lib/data/requests.ts:19`
+-- states the cost of that arrangement: "firestore.indexes.json has NO composite
+-- index on askedServices. Every filter below therefore runs in memory" — so the
+-- board walks up to `MAX_SCANS = 6` underlying pages, discarding rows that do
+-- not match the trade or the city, to fill one page of results.
+--
+-- Here trade and city are columns with an index, and the board is one query.
+--
+-- ## The document id was a timestamp
+--
+-- `askedServices/{date}` keys on `DateTime.now().toString()`, which is also the
+-- sort key the app has always ordered by, and which reaches the site's URLs as
+-- `/requests/2026-09-04%2009%3A15%3A22.418000`. `legacy_key` keeps it — for the
+-- 301 and for the ETL's joins — and `slug` replaces it.
+
+-- Up Migration
+
+-- ---------------------------------------------------------------------------
+-- requests  (askedServices)
+-- ---------------------------------------------------------------------------
+CREATE TABLE requests (
+  id               uuid PRIMARY KEY DEFAULT uuidv7(),
+  -- [doc] The parent path: `users/{customerPhone}/askedServices/{date}`.
+  customer_id      uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  -- [derived] The public URL. Replaces a path carrying a phone and a timestamp
+  -- with spaces and microseconds in it.
+  slug             text NOT NULL UNIQUE
+                     CHECK (length(slug) BETWEEN 1 AND 120 AND slug !~ '[/[:space:]]'),
+  -- [doc] The document id, kept: it is the ETL's join key, the 301's source,
+  -- and the id `jobsDone` and `hires.serviceDates` both refer to.
+  legacy_key       text,
+
+  -- [doc] serviceDetails, 4000 (firestore.rules:1044)
+  details          text NOT NULL DEFAULT '' CHECK (length(details) <= 4000),
+  -- [derived] `location` is a city name matched against the catalogue; NULL
+  -- means it did not resolve, and `location_raw` keeps what was stored.
+  city_id          smallint REFERENCES cities,
+  region_id        smallint REFERENCES regions,
+  district_id      int,
+  location_raw     text CHECK (location_raw IS NULL OR length(location_raw) <= 60),
+  -- [doc] locationUrl, 500 — a maps link the customer pasted.
+  location_url     text NOT NULL DEFAULT '' CHECK (length(location_url) <= 500),
+  -- [new] The pin itself. A request has a maps URL and no coordinates, so the
+  -- board cannot show one on a map and a contractor cannot filter by distance.
+  location         point CHECK (location IS NULL OR
+                     (location[1] BETWEEN 15 AND 33 AND location[0] BETWEEN 34 AND 56)),
+
+  -- [doc] projectType / contractScope, 40 each, both from the catalogue.
+  project_type_key text REFERENCES project_types,
+  contract_scope   text REFERENCES project_scopes,
+  -- [doc] specs, ≤50 keys (isBoundedMap('specs', 50)). The per-type answers.
+  specs            jsonb NOT NULL DEFAULT '{}'
+                     CHECK (jsonb_typeof(specs) = 'object' AND jsonb_key_count(specs) <= 50),
+
+  -- [doc] budgetMin / budgetMax, 0..100,000,000 (isNumberInRange)
+  budget_min       numeric(12,2) NOT NULL DEFAULT 0 CHECK (budget_min BETWEEN 0 AND 100000000),
+  budget_max       numeric(12,2) NOT NULL DEFAULT 0 CHECK (budget_max BETWEEN 0 AND 100000000),
+  -- [doc] isUrgent
+  is_urgent        boolean NOT NULL DEFAULT false,
+
+  -- [doc] status. `isOpen` is deliberately not a column: it is a getter in the
+  -- Dart today (`status.isPublished`) and was a stored boolean before that —
+  -- which is why `tools/backfill_asked_service_status.js` exists at all. Two
+  -- representations of one fact is what made a server-side filter hide the
+  -- entire production backlog: `where('isOpen', == true)` does not match a
+  -- document that LACKS the field, so such a row was not `false`, it was
+  -- invisible.
+  status           request_status NOT NULL DEFAULT 'pending',
+  -- [doc] reviewNote / reviewedAt. Server-owned; the moderator's words.
+  review_note      text NOT NULL DEFAULT '' CHECK (length(review_note) <= 500),
+  reviewed_at      timestamptz,
+  -- [new] Which moderator. The document records the decision and not who made
+  -- it, and `REGA_COMPLIANCE.md:144` is explicit that an audit trail the
+  -- audited party maintains is not evidence.
+  reviewed_by      uuid REFERENCES accounts ON DELETE SET NULL,
+  reject_reason_ordinal smallint,
+
+  -- [doc] completedAt
+  completed_at     timestamptz,
+  -- [doc] applicationsCount — maintained by trigger below, never counted.
+  applications_count int NOT NULL DEFAULT 0 CHECK (applications_count >= 0),
+  -- [doc] views
+  views            int NOT NULL DEFAULT 0 CHECK (views >= 0),
+
+  -- [doc] `date`, the document id, parsed. `published_at` is when it reached
+  -- the board, which is a different moment from when it was written and the one
+  -- the board actually orders by.
+  posted_at        timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text,
+  published_at     timestamptz,
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  -- [new] Soft delete, so an application that referenced it still resolves.
+  deleted_at       timestamptz,
+
+  search           tsvector GENERATED ALWAYS AS
+                     (to_tsvector('simple', ar_fold(details))) STORED,
+
+  FOREIGN KEY (city_id, region_id) REFERENCES cities (id, region_id),
+  FOREIGN KEY (district_id, city_id) REFERENCES districts (id, city_id),
+  CHECK (city_id IS NULL OR location_raw IS NULL),
+  CHECK (budget_max = 0 OR budget_min = 0 OR budget_max >= budget_min),
+  CHECK (status <> 'completed' OR completed_at IS NOT NULL),
+  CHECK (status <> 'rejected'  OR reviewed_at IS NOT NULL),
+  -- A request cannot be on the board without a moment it got there.
+  CHECK (status NOT IN ('open', 'inProgress', 'completed') OR published_at IS NOT NULL),
+  UNIQUE (customer_id, legacy_key)
+);
+
+-- The board: open requests, newest first, optionally narrowed by city or by
+-- project type. Partial on `status = 'open'` so the index holds only what the
+-- board can return — pending, rejected, closed and completed rows accumulate
+-- forever and none of them is ever shown. Every one ends in `id`, because
+-- keyset pagination reads `WHERE (published_at, id) < ($1, $2)` and two
+-- requests posted in the same millisecond would otherwise skip a row.
+CREATE INDEX requests_board      ON requests (published_at DESC, id)
+  WHERE status = 'open' AND deleted_at IS NULL;
+CREATE INDEX requests_board_city ON requests (city_id, published_at DESC, id)
+  WHERE status = 'open' AND deleted_at IS NULL;
+CREATE INDEX requests_board_type ON requests (project_type_key, published_at DESC, id)
+  WHERE status = 'open' AND deleted_at IS NULL;
+CREATE INDEX requests_board_urgent ON requests (published_at DESC, id)
+  WHERE status = 'open' AND is_urgent AND deleted_at IS NULL;
+-- The moderation queue, oldest first: a request waiting longest is reviewed next.
+CREATE INDEX requests_queue    ON requests (posted_at, id) WHERE status = 'pending';
+CREATE INDEX requests_customer ON requests (customer_id, posted_at DESC, id);
+CREATE INDEX requests_reviewer ON requests (reviewed_by) WHERE reviewed_by IS NOT NULL;
+CREATE INDEX requests_search   ON requests USING gin (search);
+CREATE INDEX requests_specs    ON requests USING gin (specs jsonb_path_ops);
+CREATE INDEX requests_geo      ON requests USING gist (location)
+  WHERE status = 'open' AND deleted_at IS NULL;
+CREATE INDEX requests_unresolved_city ON requests (location_raw)
+  WHERE city_id IS NULL AND location_raw IS NOT NULL;
+
+CREATE TRIGGER requests_touch BEFORE UPDATE ON requests
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+SELECT app_lock_cols('requests', ARRAY[
+  'id', 'customer_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
+  'status', 'review_note', 'reviewed_at', 'reviewed_by', 'reject_reason_ordinal',
+  'published_at', 'completed_at', 'applications_count', 'views', 'deleted_at']);
+
+-- The trades wanted, capped at five: MAX_TRADES_PER_PROJECT in
+-- `functions/index.js:1187`, which is also why the fan-out ran at most five
+-- `array-contains` queries. One join replaces all five.
+CREATE TABLE request_trades (
+  request_id uuid     NOT NULL REFERENCES requests ON DELETE CASCADE,
+  trade_id   smallint NOT NULL REFERENCES trades,
+  ordinal    smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 5),
+  PRIMARY KEY (request_id, trade_id),
+  UNIQUE (request_id, ordinal) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX request_trades_by_trade ON request_trades (trade_id, request_id);
+
+-- [doc] images and inspirationImages, six each. Two lists rather than one,
+-- deliberately: `images` is the state of the site as it stands and
+-- `inspirationImages` is what the customer would like it to look like, and a
+-- contractor has to be able to tell which is which.
+CREATE TABLE request_photos (
+  request_id uuid     NOT NULL REFERENCES requests ON DELETE CASCADE,
+  kind       request_photo_kind NOT NULL,
+  ordinal    smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 6),
+  url        text     NOT NULL CHECK (length(url) BETWEEN 1 AND 800),
+  PRIMARY KEY (request_id, kind, ordinal)
+);
+
+-- ---------------------------------------------------------------------------
+-- applications  (the quotes)
+-- ---------------------------------------------------------------------------
+-- `applications/{contractorPhone}` — the document id was the contractor, which
+-- is the uniqueness constraint "one quote per contractor per request" wearing a
+-- path. Here it is a UNIQUE.
+CREATE TABLE applications (
+  id             uuid PRIMARY KEY DEFAULT uuidv7(),
+  request_id     uuid NOT NULL REFERENCES requests ON DELETE CASCADE,
+  contractor_id  uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+
+  -- [doc] message, 1000
+  message        text NOT NULL DEFAULT '' CHECK (length(message) <= 1000),
+  -- [doc] price, and the four-way breakdown beneath it.
+  price          numeric(12,2) NOT NULL DEFAULT 0 CHECK (price BETWEEN 0 AND 100000000),
+  cost_labour    numeric(12,2) NOT NULL DEFAULT 0 CHECK (cost_labour BETWEEN 0 AND 100000000),
+  cost_materials numeric(12,2) NOT NULL DEFAULT 0 CHECK (cost_materials BETWEEN 0 AND 100000000),
+  cost_equipment numeric(12,2) NOT NULL DEFAULT 0 CHECK (cost_equipment BETWEEN 0 AND 100000000),
+  cost_other     numeric(12,2) NOT NULL DEFAULT 0 CHECK (cost_other BETWEEN 0 AND 100000000),
+  -- [doc] materials / vat / vatRate. Two enums that look like one and are not:
+  -- materials reads included-or-excluded and VAT excluded-or-included, in that
+  -- order, because that is the order each question is asked in.
+  materials      quote_materials NOT NULL DEFAULT 'unspecified',
+  vat            quote_vat       NOT NULL DEFAULT 'unspecified',
+  vat_rate       numeric(4,2) NOT NULL DEFAULT 0 CHECK (vat_rate BETWEEN 0 AND 15),
+  -- [doc] durationDays / validDays — how long the work takes, how long the
+  -- price stands.
+  duration_days  smallint NOT NULL DEFAULT 0 CHECK (duration_days BETWEEN 0 AND 3650),
+  valid_days     smallint NOT NULL DEFAULT 0 CHECK (valid_days BETWEEN 0 AND 3650),
+
+  -- [doc] The site visit. `none` is a state, not a null: no visit proposed is
+  -- a different answer from one proposed and declined.
+  visit_at          timestamptz,
+  visit_status      visit_status NOT NULL DEFAULT 'none',
+  visit_proposed_by uuid REFERENCES accounts ON DELETE SET NULL,
+
+  -- [doc] status / negotiation
+  status         application_status NOT NULL DEFAULT 'pending',
+  negotiation    negotiation_status NOT NULL DEFAULT 'none',
+  -- [derived] `date`, the moment the quote was filed.
+  filed_at       timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text,
+  -- [new] When it was decided, which the document never recorded — it changed
+  -- `status` and kept no moment, so "how long did the customer take" has no
+  -- answer today.
+  decided_at     timestamptz,
+  withdrawn_at   timestamptz,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+
+  -- One quote per contractor per request: the document id, as a constraint.
+  UNIQUE (request_id, contractor_id),
+  CHECK (contractor_id <> visit_proposed_by OR visit_proposed_by IS NULL OR true),
+  CHECK (visit_status = 'none' OR visit_at IS NOT NULL),
+  CHECK (status <> 'withdrawn' OR withdrawn_at IS NOT NULL),
+  CHECK (status NOT IN ('approved', 'rejected') OR decided_at IS NOT NULL)
+);
+
+-- One approved quote per request, and the database is what says so. Today
+-- `approveApplication` is a client-side batch that sets the chosen offer to
+-- approved and every rival to rejected — and when those were three separate
+-- writes, `users_firestore.dart:1198` records what shipped: "a hired contractor
+-- on a request still advertised as open, rivals waiting forever on offers that
+-- had already lost".
+CREATE UNIQUE INDEX applications_one_approved ON applications (request_id)
+  WHERE status = 'approved';
+
+CREATE INDEX applications_for_request ON applications (request_id, status, filed_at DESC, id);
+CREATE INDEX applications_mine        ON applications (contractor_id, filed_at DESC, id);
+CREATE INDEX applications_visit       ON applications (visit_at)
+  WHERE visit_status IN ('proposed', 'confirmed');
+CREATE INDEX applications_proposer    ON applications (visit_proposed_by)
+  WHERE visit_proposed_by IS NOT NULL;
+
+CREATE TRIGGER applications_touch BEFORE UPDATE ON applications
+  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+SELECT app_lock_cols('applications', ARRAY[
+  'id', 'request_id', 'contractor_id', 'filed_at', 'legacy_date_text',
+  'decided_at', 'withdrawn_at']);
+
+-- ---------------------------------------------------------------------------
+-- negotiation_rounds  (`rounds`, ≤8)
+-- ---------------------------------------------------------------------------
+-- `{by, kind, price, durationDays, note, at}`. The rules enforce this with
+-- `roundsAppendOnly()` and `roundsFrozenAfterDecision()`, both of which can only
+-- compare the LIST'S LENGTH — a rules-language limitation, not a design. Here
+-- append-only is a revoked grant and frozen-after-decision is a trigger that
+-- can actually read the parent's status.
+CREATE TABLE negotiation_rounds (
+  id             uuid PRIMARY KEY DEFAULT uuidv7(),
+  application_id uuid NOT NULL REFERENCES applications ON DELETE CASCADE,
+  ordinal        smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 8),
+  by_id          uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  by_role        party_role NOT NULL,
+  kind           round_kind NOT NULL,
+  price          numeric(12,2) NOT NULL DEFAULT 0 CHECK (price BETWEEN 0 AND 100000000),
+  duration_days  smallint NOT NULL DEFAULT 0 CHECK (duration_days BETWEEN 0 AND 3650),
+  note           text NOT NULL DEFAULT '' CHECK (length(note) <= 280),
+  at             timestamptz NOT NULL DEFAULT now(),
+  legacy_date_text text,
+  UNIQUE (application_id, ordinal)
+);
+CREATE INDEX negotiation_rounds_by ON negotiation_rounds (by_id);
+CREATE TRIGGER negotiation_rounds_append_only
+  BEFORE UPDATE OR DELETE ON negotiation_rounds
+  FOR EACH ROW EXECUTE FUNCTION deny_change();
+
+-- A round may not be added once the quote has been decided. `roundsFrozenAfterDecision`
+-- in the rules could only assert the list had not grown; this reads the status.
+CREATE FUNCTION trg_rounds_frozen() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE parent applications%ROWTYPE;
+BEGIN
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  SELECT * INTO parent FROM applications WHERE id = NEW.application_id FOR SHARE;
+  IF parent.status <> 'pending' THEN
+    RAISE EXCEPTION 'the negotiation closed when the quote was %', parent.status
+      USING ERRCODE = '23514';
+  END IF;
+  IF NEW.ordinal <> coalesce(
+       (SELECT max(ordinal) FROM negotiation_rounds WHERE application_id = NEW.application_id), 0) + 1 THEN
+    RAISE EXCEPTION 'negotiation rounds are gapless and in order' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER negotiation_rounds_frozen BEFORE INSERT ON negotiation_rounds
+  FOR EACH ROW EXECUTE FUNCTION trg_rounds_frozen();
+
+-- ---------------------------------------------------------------------------
+-- proposed_stages  (`proposedStages`, ≤12)
+-- ---------------------------------------------------------------------------
+-- `{id, title, amount, durationDays, note}` — the contractor's suggested
+-- payment schedule, offered with the quote and distinct from the agreed plan
+-- in `0060_plans`. The `id` is client-generated and was derived from list
+-- position in an earlier version, which produced two stages sharing an id and
+-- every lookup finding the wrong one (`functions/index.js:3893`).
+CREATE TABLE proposed_stages (
+  id             uuid PRIMARY KEY DEFAULT uuidv7(),
+  application_id uuid NOT NULL REFERENCES applications ON DELETE CASCADE,
+  ordinal        smallint NOT NULL CHECK (ordinal BETWEEN 1 AND 12),
+  stage_key      text NOT NULL CHECK (length(stage_key) BETWEEN 1 AND 60),
+  title          text NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  amount         numeric(12,2) NOT NULL DEFAULT 0 CHECK (amount BETWEEN 0 AND 100000000),
+  duration_days  smallint NOT NULL DEFAULT 0 CHECK (duration_days BETWEEN 0 AND 3650),
+  note           text NOT NULL DEFAULT '' CHECK (length(note) <= 280),
+  UNIQUE (application_id, ordinal) DEFERRABLE INITIALLY DEFERRED,
+  UNIQUE (application_id, stage_key)
+);
+
+-- ---------------------------------------------------------------------------
+-- The counter, and the response clock
+-- ---------------------------------------------------------------------------
+-- `applicationsCount` is incremented client-side today, in the same batch as
+-- the application, "so the counter can never drift away from the subcollection"
+-- (`users_firestore.dart:1002`). Same guarantee, moved somewhere a client
+-- cannot forget it — and the column is revoked from the app role, so a handler
+-- cannot set it directly either.
+--
+-- `quoteResponses` / `quoteResponseMinutes` on the contractor are the two
+-- halves of "usually replies within a day", and they were maintained by a
+-- separate client call that could simply not happen.
+CREATE FUNCTION trg_applications_count() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE published timestamptz;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    UPDATE requests SET applications_count = applications_count + 1
+     WHERE id = NEW.request_id RETURNING published_at INTO published;
+    IF published IS NOT NULL THEN
+      UPDATE contractor_profiles
+         SET quote_responses = quote_responses + 1,
+             quote_response_minutes = quote_response_minutes
+               + greatest(0, extract(epoch FROM NEW.filed_at - published) / 60)
+       WHERE account_id = NEW.contractor_id;
+    END IF;
+    RETURN NULL;
+  END IF;
+  UPDATE requests SET applications_count = greatest(0, applications_count - 1)
+   WHERE id = OLD.request_id;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER applications_count AFTER INSERT OR DELETE ON applications
+  FOR EACH ROW EXECUTE FUNCTION trg_applications_count();
+
+-- A contractor may not quote on their own project, and a quote may only be
+-- filed against a request that is on the board.
+CREATE FUNCTION trg_applications_gate() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE parent requests%ROWTYPE;
+BEGIN
+  SELECT * INTO parent FROM requests WHERE id = NEW.request_id FOR SHARE;
+  IF parent.customer_id = NEW.contractor_id THEN
+    RAISE EXCEPTION 'a contractor cannot quote on their own project' USING ERRCODE = '23514';
+  END IF;
+  IF app_role() = 'etl' THEN RETURN NEW; END IF;
+  IF NEW.status <> 'pending' THEN
+    RAISE EXCEPTION 'a quote is filed pending' USING ERRCODE = '23514';
+  END IF;
+  IF parent.status <> 'open' OR parent.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'that project is not open for quotes' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER applications_gate BEFORE INSERT ON applications
+  FOR EACH ROW EXECUTE FUNCTION trg_applications_gate();
+
+-- ---------------------------------------------------------------------------
+-- The board, as one view
+-- ---------------------------------------------------------------------------
+CREATE VIEW request_board WITH (security_invoker = true) AS
+  SELECT r.id, r.slug, r.details, r.city_id, r.region_id, r.district_id,
+         r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
+         r.is_urgent, r.specs, r.applications_count, r.views, r.published_at,
+         r.location, r.search, r.customer_id
+    FROM requests r
+   WHERE r.status = 'open' AND r.deleted_at IS NULL;

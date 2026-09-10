@@ -367,8 +367,16 @@ describe('deny_change — the append-only guard', () => {
   });
   after(() => db.query('DROP TABLE IF EXISTS append_probe'));
 
-  test('lets the owner through, so the ETL can load history', async () => {
+  test('lets the ETL through, and only when it says it is the ETL', async () => {
+    // Ownership alone is not the bypass: a psql session poking at the database
+    // would inherit it, and so does every test — which is how a set of gate
+    // tests once passed without ever running a gate.
+    await assert.rejects(() => db.query("UPDATE append_probe SET note = 'x' WHERE id = 1"),
+      (e) => e.code === '42501');
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role', 'etl', true)");
     await db.query("UPDATE append_probe SET note = 'loaded' WHERE id = 1");
+    await db.query('COMMIT');
     assert.equal(await one('SELECT note AS v FROM append_probe WHERE id = 1'), 'loaded');
   });
 
