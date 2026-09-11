@@ -288,19 +288,18 @@ contradicted that decision: a reviewer who read this file first did exactly what
 key ever needs replacing, it is replaced in place and the Play Console upload
 key is reset to match — the maintainer's call, not a remediation waiting here.
 
-### Outstanding: the server's root password
+### Kept by the owner's decision: the service-account key and the root password
 
-`INFRASTRUCTURE.md` records that the Riyadh box's root password was shared in
-chat during setup and has never been changed. Deploys use the key, so changing
-it costs nothing:
+Two credentials were exposed and have not been changed. Both were decided on
+11 September 2026: kept as they are (`YOUR-STEPS.md`, items 2 and 3). They are
+recorded here so that nobody reads the silence as a rotation.
 
-```bash
-ssh root@130.94.59.228 passwd
-# then, in /etc/ssh/sshd_config:
-#   PermitRootLogin prohibit-password
-#   PasswordAuthentication no
-systemctl reload ssh && ufw allow 22,80,443/tcp && ufw enable
-```
+* **The Firebase service-account key** is the database owner, not a user: it
+  bypasses `firestore.rules` completely. A copy was shared in a chat log. It
+  lives where the table above says.
+* **The Riyadh box's root password** was shared in chat during setup
+  (`INFRASTRUCTURE.md`) and has never been changed. Deploys use the key, not
+  the password.
 
 ## 5. The shape of the thing
 

@@ -40,6 +40,13 @@ below keep their reasoning, and each now opens with what was decided.
 | suspension · who may suspend an account | moderators, with a reason and an optional end date, recorded, and never an account they are party to | to build, with L |
 | re-signup · a deleted account's phone number | stays taken: the deleted record keeps it, and it cannot sign up again | to build, with L |
 
+## Still to ask: two questions the decisions above opened
+
+These go on the decisions page in the next round. Neither blocks anything being built now.
+
+1. **The same person on a new number.** A deleted account keeps its Nafath identity, and one identity can belong to one account. So a person who deleted their account and signs up again on a different number can never pass Nafath again, and posting a property needs it. Either that is what "cannot sign up again" means (the person, not only the number), and the refusal says so plainly, or the identity is released when the account is deleted and they may come back. (`mokawlon-2f`.)
+2. **What the privacy text says about a deleted number.** Keeping the phone number after someone asks to be deleted is personal data kept on purpose. The privacy policy should say it is kept so the number cannot register again; the wording is yours to approve. (`mokawlon-e6`.)
+
 ## Read this first: almost none of it is now
 
 An earlier version of this file listed ten steps as though they were all
@@ -248,11 +255,11 @@ not yours, it should be changed like the other six.
 
 ## 2 · Rotate the Firebase service-account key
 
-**Decided 11 Sep 2026:** kept as it is.
+**Decided 11 Sep 2026:** kept as it is, and recorded as such in `SECURITY.md` §4.
 
 ## 3 · Change the web box root password
 
-**Decided 11 Sep 2026:** kept as it is.
+**Decided 11 Sep 2026:** kept as it is, and recorded as such in `SECURITY.md` §4.
 
 ---
 
@@ -717,6 +724,7 @@ I'll prepare it and walk you through the deploy.
 
 **Decided 11 Sep 2026:** block, then tombstone: a soft delete that stamps `deleted_at`, and the record is never removed.
 A reviewer found the same day that neither a deletion nor a suspension reached the person's sessions, so both will end every session and refuse sign-in. Asked who may suspend, the owner chose moderators, with a reason and an optional end date, recorded, and never an account they are party to. And a deleted account's phone number stays with the deleted record: the same number cannot sign up again.
+Built with it (`mokawlon-e6`, `mokawlon-2f`): a number held by a deleted account meets the same words as any number that cannot register, with a way to reach support, and never learns that the number had an account here, because that is the previous holder's business. Carriers do reassign numbers, so a moderator can release a deleted account's number with a recorded reason; the deleted record keeps its history, and every open complaint naming the number is pinned to that record before the number moves.
 
 In the new database, deleting an account fails for anyone who has ever sent or
 received a chat message, moved or paid a payment milestone, negotiated a quote,
@@ -785,6 +793,7 @@ nothing already built. One word from you and I'll change it.
 
 **Decided 11 Sep 2026:** refuse while a complaint is open.
 Asked the same day whether a complaint nobody has reviewed yet should count, since anyone can file one without an account and could keep one open by re-filing: yes, any open complaint blocks the deletion, reviewed or not. The owner accepted that trade. A complaint about content counts against the content's owner (`mokawlon-2f`).
+Built with it, so the refusal is an answer rather than a wall (`mokawlon-e6`): the person is told that a complaint about them is open and by when the register has to close it; a deletion blocked this way puts those cases in front of a moderator, grouped by account, so a run of re-filed complaints is closed as duplicates in one pass; and once they are closed the deletion goes through.
 
 Right now they cannot, and nobody decided that.
 
