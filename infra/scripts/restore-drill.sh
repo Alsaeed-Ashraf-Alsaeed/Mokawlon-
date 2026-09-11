@@ -17,6 +17,7 @@ set -euo pipefail
 STANZA=${STANZA:-main}
 DRILL=${DRILL:-/var/lib/postgresql/18/drill}
 PORT=${PORT:-5433}
+PRIMARY_PORT=${PRIMARY_PORT:-5432}
 BIN=${BIN:-/usr/lib/postgresql/18/bin}
 OPS=${OPS:-/opt/mokawlon/OPS.md}
 TARGET=${1:-$(date -u -d '30 minutes ago' '+%Y-%m-%d %H:%M:%S+00')}
@@ -216,21 +217,48 @@ fi
 # before the target" is ordinary. The count ratchet is the load-bearing one, and
 # both are kept because they fail on different things — a timeline that stopped
 # early, versus a base backup that was short at a correct target.
+# Ask the primary how many accounts existed at the target. See `ledger_floor`
+# for why this is a better floor than a previous drill, and why it is asked
+# `created_at <= target` rather than as a live count.
+#
+# A failure here is loud. By this point the RESTORED cluster has answered the
+# same question about the same table, so a primary that cannot is an anomaly —
+# a renamed column under expand/contract, a stanza that backs up some other
+# cluster, or a primary that is down. None of those should stop a drill, which
+# is most wanted during an incident, but none of them should pass quietly
+# either.
+primary_floor=''
+if ! primary_floor=$(sudo -u postgres psql -p "$PRIMARY_PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+  "SELECT count(*) FROM accounts WHERE created_at <= '$TARGET'::timestamptz" 2>&1); then
+  alert "restore drill: no floor from the primary on $PRIMARY_PORT — $primary_floor"
+  echo "==> could not ask the primary how many accounts existed at $TARGET: $primary_floor" >&2
+  primary_floor=''
+fi
+
 ledger_seed_from_ops "$LEDGER" "$OPS"
-prev=${DRILL_BASELINE:-$(ledger_prev "$LEDGER" "$target_epoch")}
+if [ -n "${DRILL_BASELINE:-}" ]; then
+  prev=$DRILL_BASELINE; prev_src='DRILL_BASELINE, set by hand for this run'
+else
+  read -r prev prev_src <<<"$(ledger_floor "$LEDGER" "$target_epoch" "$primary_floor")"
+fi
 if [ -n "${prev:-}" ] && [ "$prev" -gt 0 ]; then
   # Integer arithmetic, floor at 80%: a live database grows, so any real fall is
   # worth stopping for. The slack is for deletions and account closures.
   floor=$(( prev * 80 / 100 ))
   if [ "$accounts" -lt "$floor" ]; then
-    alert "restore drill RESTORED LESS THAN LAST TIME: $accounts accounts, previous $prev"
-    echo "FAILED: $accounts accounts against $prev at the last drill — the restore is short," >&2
-    echo "        and every other check in this script passes on a short restore." >&2
+    alert "restore drill RESTORED LESS THAN IT SHOULD: $accounts accounts, floor $floor (from $prev, $prev_src)"
+    echo "FAILED: $accounts accounts against a floor of $floor — $prev per $prev_src." >&2
+    echo "        The restore is short, and every other check in this script passes on a" >&2
+    echo "        short restore." >&2
     exit 1
   fi
-  echo "==> $accounts accounts, high-water mark $prev"
+  echo "==> $accounts accounts, floor $floor ($prev per $prev_src)"
 else
-  echo "==> no previous drill to compare against; this run becomes the baseline"
+  # Reached only when the ledger is empty AND the primary could not answer —
+  # the primary failure has already alerted. A drill with no floor at all is
+  # worth saying out loud rather than reporting as a clean pass.
+  alert "restore drill ran with NO count floor: no ledger, and no answer from the primary"
+  echo "==> no floor available from either the ledger or the primary; this run is a baseline" >&2
 fi
 
 

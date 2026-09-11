@@ -132,6 +132,21 @@ printf '%s\n' "$LEDGER_HEADER" > "$T/l.tsv"; printf 'garbage\n\n1\t2\n' >> "$T/l
 is "short and garbage lines are skipped, not coerced to 0" \
                                                   "$(ledger_prev "$T/l.tsv" "$NOW")" "3074"
 
+echo "== the floor, from whichever source is strongest"
+mk; row 100 100 3074
+is "primary beats a weaker ledger"       "$(ledger_floor "$T/l.tsv" "$NOW" 3200)" "3200 the primary, counted at this target"
+is "ledger beats a weaker primary"       "$(ledger_floor "$T/l.tsv" "$NOW" 3000)" "3074 the previous drills"
+is "ledger alone when the primary is silent" "$(ledger_floor "$T/l.tsv" "$NOW" "")" "3074 the previous drills"
+is "a primary count of 0 is not a floor" "$(ledger_floor "$T/l.tsv" "$NOW" 0)" "3074 the previous drills"
+rm -f "$T/l.tsv"
+is "primary alone on a fresh box — the drill that gates Phase A" \
+                                         "$(ledger_floor "$T/l.tsv" "$NOW" 3000)" "3000 the primary, counted at this target"
+is "neither source has anything to say"  "$(ledger_floor "$T/l.tsv" "$NOW" "")" ""
+is "a fresh box whose target predates the database" "$(ledger_floor "$T/l.tsv" "$NOW" 0)" ""
+mk; row 100 100 3074
+is "an old target still gets the primary's answer for that instant" \
+                                         "$(ledger_floor "$T/l.tsv" 50 12)" "12 the primary, counted at this target"
+
 echo "== the seed happens once, and then OPS.md has no authority at all"
 rm -f "$T/OPS.md" "$T/drill-history.tsv"
 printf '%s\n' "# OPS
@@ -163,6 +178,20 @@ is "the undershoot check runs while the cluster is still up" \
 # ...and must refuse, not pass, when its query cannot run.
 is "a psql that cannot answer the undershoot check is a refusal" \
    "$(grep -c 'if ! behind=' restore-drill.sh)" "1"
+# The primary's floor must be counted AT THE TARGET. A live count would need an
+# argument about growth between the target and now, and that argument would be
+# made once in a comment and never checked again.
+is "the primary is counted at the target, not live" \
+   "$(grep -c "FROM accounts WHERE created_at <= '\$TARGET'::timestamptz" restore-drill.sh)" "1"
+# ...and the answer must reach the floor. The query existing proves nothing if
+# its result is dropped on the way — which is how the lower bound on the target
+# came to be written, run, and ignored.
+is "the primary's answer is what the floor is computed from" \
+   "$(grep -c 'ledger_floor "\$LEDGER" "\$target_epoch" "\$primary_floor"' restore-drill.sh)" "1"
+# A drill with no floor at all must say so out loud. It is the state the whole
+# finding was about, and printing it to stdout is not the same as raising it.
+is "a drill with no floor from either source alerts" \
+   "$(awk '/no floor available from either/ { print prev } { prev = $0 }' restore-drill.sh | grep -c 'alert ')" "1"
 
 echo
 echo "$pass passed, $fail failed"

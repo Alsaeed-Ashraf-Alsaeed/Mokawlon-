@@ -512,7 +512,15 @@ it that could be tested were tested:
 - the target you type was only ever checked for being a real date if the
   restored database had rows in it.
 
-All three are fixed and the fixes are tested. But they were found by tracing the
+- and the check against restoring too little could not fire on the one drill
+  that matters most: the first one on a fresh box, where there is no history to
+  compare against. That is the run that licenses the whole migration. It now
+  asks the live database how many accounts existed at the instant being
+  restored to, and holds the restore to that — so the first drill is the
+  strongest rather than the weakest. You don't have to do anything for this;
+  it just needs the live cluster reachable on 5432, which it will be.
+
+All four are fixed and the fixes are tested. But they were found by tracing the
 script by hand, and that does not scale. **The drill has still never been run
 once end to end on a real box, and it is the half of this system with a parser
 in it.** Everything else here waits behind it anyway, so running it is the

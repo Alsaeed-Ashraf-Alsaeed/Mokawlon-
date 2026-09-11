@@ -81,3 +81,36 @@ ledger_append() {
   local IFS=$'\t'
   printf '%s\n' "$*" >> "$ledger"
 }
+
+# The floor, from the strongest evidence available rather than from one source.
+#
+# `mokawlon-90`: the ratchet is inert on exactly one drill — the first on a
+# fresh box, where there is no ledger and no OPS.md to seed from — and that is
+# the drill that gates Phase A. The check that catches "a base backup that was
+# short at a correct target" printed an informational line on the run that
+# licenses the migration.
+#
+# The primary is a better witness than any previous drill, because the drill is
+# restoring THAT database: ask it how many accounts existed at the instant being
+# restored to, rather than taking another restore's word for it. Counting by
+# `created_at <= target` instead of counting live rows means the answer needs no
+# reasoning about growth between the target and now — and deletions since the
+# target make it an UNDERCOUNT, never an over-count, which is the safe direction
+# for a floor.
+#
+# Taken as a max alongside the ledger so it strengthens every drill, not only
+# the first. Prints the source, because "3074, and here is who says so" is the
+# line you want at 3am.
+ledger_floor() { # ledger_floor <ledger> <target_epoch> <primary_count|""> -> "<n> <source>"
+  local ledger=$1 target_epoch=$2 primary=${3:-}
+  local best src
+  best=$(ledger_prev "$ledger" "$target_epoch")
+  src='the previous drills'
+  # No `$primary -gt 0` guard: a primary count of 0 — a target predating the
+  # database — cannot clear `-gt ${best:-0}` and so cannot become a floor.
+  if [ -n "$primary" ] && [ "$primary" -gt "${best:-0}" ]; then
+    best=$primary
+    src='the primary, counted at this target'
+  fi
+  [ -n "${best:-}" ] && printf '%s %s\n' "$best" "$src"
+}
