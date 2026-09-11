@@ -469,6 +469,19 @@ BEGIN
   IF NOT app_is_system() THEN
     RAISE EXCEPTION 'the push meter answers to the worker' USING ERRCODE = '42501';
   END IF;
+  -- THE SAME NULL CEILING, in the function that spent the week being cited as
+  -- the one that got this right. `p_limit` NULL: the INSERT below has no WHERE
+  -- to satisfy so the first take of the day lands, and afterwards
+  -- `sent < NULL` is NULL so the ON CONFLICT can never admit — "the first push
+  -- of the day works and nothing after it does".
+  --
+  -- No regex over `IF` was ever going to find it, because this ceiling is not
+  -- in an `IF` at all; it is in a `WHERE`. Third instance of one shape in three
+  -- functions, and the third spelling of it. (`mokawlon-40`, who went looking
+  -- for the class rather than the pattern.)
+  IF p_limit IS NULL OR p_limit < 1 THEN
+    RAISE EXCEPTION 'a push meter with no ceiling is not a meter' USING ERRCODE = '22023';
+  END IF;
   -- The system and an actorless notification are both outside the ceiling, and
   -- neither consumes it.
   IF p_by_system OR p_actor IS NULL THEN RETURN true; END IF;

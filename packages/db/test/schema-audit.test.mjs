@@ -940,7 +940,55 @@ describe('every table can be addressed and secured', () => {
     });
   });
 
-  test('and no plpgsql guard compares a parameter without saying what NULL means', () => {
+  test('no function that takes a ceiling treats a missing one as no limit', async () => {
+    // THE CLASS, not the spelling. Three functions take a ceiling where NULL
+    // would silently mean "no limit", and all three shipped with the same bug
+    // in three different spellings — an `IF <param> < 1`, an `IF <param> >
+    // <param>`, and a `WHERE <col> < <param>` that was never in any `IF` at
+    // all. The lint above found two of the three and could not have found the
+    // third, because it checks the head of an `IF`. (`mokawlon-40`, who went
+    // looking for the class after the second instance.)
+    //
+    // The population is deliberately not "every plpgsql function taking a
+    // parameter" — that is 48, and most would raise on a NOT NULL column
+    // anyway. It is functions where a missing ceiling reads as permission, and
+    // three is the same size as the six-definer test, with the same
+    // relationship to the lint: a cheap wide net over one spelling, and a small
+    // behavioural check over what actually matters.
+    const CEILINGS = [
+      ["rate_limit_take('probe','k',NULL,NULL,NULL)", 'rate_limit_take: p_per_day'],
+      ["rate_limit_take('probe','k',3,NULL,10)", 'rate_limit_take: p_window with a per-window cap'],
+      ["otp_issue('+966555000998', sha256('x'), 'whatsapp', interval '5 min', NULL)",
+       'otp_issue: p_cooldown'],
+      ["otp_issue('+966555000998', sha256('x'), 'whatsapp', NULL, interval '60 sec')",
+       'otp_issue: p_ttl'],
+      ['push_quota_take($1, NULL)', 'push_quota_take: p_limit'],
+    ];
+    const acct = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966550000905','سقف') RETURNING id`)).rows[0].id;
+    const permitted = [];
+    try {
+      for (const [call, what] of CEILINGS) {
+        const n = (call.match(/\$\d/g) || []).length;
+        try {
+          await db.query(`SELECT ${call}`, n ? [acct] : []);
+          permitted.push(what);
+        } catch (e) {
+          if (e.code !== '22023') permitted.push(`${what} (raised ${e.code}, not 22023)`);
+        }
+      }
+    } finally {
+      await db.query('BEGIN');
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query('DELETE FROM accounts WHERE id = $1', [acct]);
+      await db.query('COMMIT');
+    }
+    assert.deepEqual(permitted, [],
+      'these accepted a missing ceiling, so a meter with no limit is a meter that '
+      + `permits: \n  ${permitted.join('\n  ')}`);
+  });
+
+  test('and no plpgsql IF compares a parameter without saying what NULL means', () => {
     // The blind spot the lint below cannot see, with two real instances in two
     // days: `IF p_per_day < 1 THEN RETURN false` (a NULL ceiling let the first
     // take of the day through and refused every one after it, forever) and
@@ -969,12 +1017,24 @@ describe('every table can be addressed and secured', () => {
         JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public',
         LATERAL regexp_matches(
           ${stripComments('p.prosrc')},
+          -- CHECKS THE HEAD OF AN IF, AND ONLY THAT. Adding IS NULL to a guard
+          -- moves it OUT of this pattern, so a repaired guard leaves coverage
+          -- and the next comparison appended to one is unguarded and unseen.
+          -- (Still no backticks in here. Five and counting.)
+          -- And a ceiling enforced in a WHERE rather than an IF was never in
+          -- scope at all, which is how push_quota_take carried the same bug
+          -- through three days of this. The class is closed by the behavioural
+          -- test below; this is the cheap wide net over one spelling, and its
+          -- name says so. (mokawlon-40.)
+          --
           -- A parenthesised prefix, not an optional NOT: IF NOT (p_x >= 1) and
           -- IF (p_x < 1) both got past the first version, and parenthesising a
-          -- condition is ordinary rather than an evasion. A line-split guard and
-          -- a block comment above one were already covered, since [[:space:]]
-          -- spans newlines. No backticks in here: this is inside a JS template
-          -- literal, which has now eaten four SQL comments.
+          -- condition is ordinary rather than an evasion. Those two were mine;
+          -- 40 found the block comment and confirmed the line splits, and said
+          -- so rather than let the attribution set in a comment. A line-split
+          -- guard was already covered, since [[:space:]] spans newlines. No
+          -- backticks in here: this is inside a JS template literal, which has
+          -- now eaten four SQL comments.
           '(IF[[:space:]]+((NOT|[(])[[:space:]]*)*p_[a-z_]+[[:space:]]*(<|>|<=|>=|=|<>)[^` + String.fromCharCode(92) + `n]{0,40})',
           'g') m
        WHERE p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
