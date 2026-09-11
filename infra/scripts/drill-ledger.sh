@@ -24,6 +24,23 @@
 #   run_at_epoch  run_at_iso  target_epoch  target_iso  elapsed_s \
 #   accounts  requests  complaints  newest  stanza
 
+# ONE definition of "not a data row", and one of the mark, used by every reader.
+#
+# Three functions depended on `^#` meaning "comment" and a fourth on
+# `^# carried-from-ops:` meaning "already carried", and nothing said so once.
+# `mokawlon-3a` made them disagree five ways — no space after the hash, a
+# leading space, a tab, a capital — and every disagreement lands in the silent
+# direction: the mark is not found, the seed carries OPS.md again, and if OPS.md
+# still holds a poisoned row the drill re-wedges. A marker with a LEADING SPACE
+# is worse: `ledger_prev` parses it as a data row, harmless only by the accident
+# that `$6` is empty and 0 cannot win a max.
+#
+# The marker made the FACT explicit and left its ENCODING implicit, which is a
+# smaller version of the same mistake. So: one pattern, and `ledger_lint` below
+# refuses anything outside the grammar rather than letting it read as a comment.
+LEDGER_COMMENT_RE='^#'
+LEDGER_MARK_RE='^# carried-from-ops: [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$'
+
 LEDGER_HEADER='# restore-drill history — written by restore-drill.sh, read by its count ratchet.
 # Do not hand-edit: the drill trusts this file and nothing else for the floor.
 # To correct a bad one-time carry-over from OPS.md — a note shaped like a drill
@@ -50,8 +67,8 @@ LEDGER_HEADER='# restore-drill history — written by restore-drill.sh, read by 
 ledger_prev() {
   local ledger=$1 target_epoch=$2
   [ -f "$ledger" ] || return 0
-  awk -F'\t' -v t="$target_epoch" '
-    /^#/ { next }
+  awk -F'\t' -v t="$target_epoch" -v c="$LEDGER_COMMENT_RE" '
+    $0 ~ c { next }
     $3 + 0 <= t + 0 && $6 + 0 > m { m = $6 + 0 }
     END { if (m > 0) print m }   # no field-count guard: $6 of a short line is
                                  # empty, empty+0 is 0, and 0 cannot win a max
@@ -67,7 +84,8 @@ ledger_prev() {
 ledger_data_rows() {
   local ledger=$1
   [ -f "$ledger" ] || { echo 0; return 0; }
-  awk '/^#/ { next } NF > 0 { n++ } END { print n + 0 }' "$ledger" 2>/dev/null || echo 0
+  awk -v c="$LEDGER_COMMENT_RE" '$0 ~ c { next } NF > 0 { n++ } END { print n + 0 }' \
+    "$ledger" 2>/dev/null || echo 0
 }
 
 # The anchored drill rows of an OPS.md, as `target<TAB>accounts`.
@@ -134,7 +152,7 @@ ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
   # the header's instructions true: delete the DATA rows and the marker survives,
   # so nothing is re-carried and the floor comes from the primary, which is the
   # better source anyway.
-  grep -q '^# carried-from-ops:' "$ledger" 2>/dev/null && return 0
+  grep -qE "$LEDGER_MARK_RE" "$ledger" 2>/dev/null && return 0
   [ -f "$ops" ] || { _ledger_mark_carried "$ledger"; return 0; }
   local rows; rows=$(ops_drill_rows "$ops")
   if [ -z "${rows:-}" ]; then _ledger_mark_carried "$ledger"; return 0; fi
@@ -224,4 +242,41 @@ ledger_floor() { # ledger_floor <ledger> <target_epoch> <primary_count|""> -> "<
     src='the primary, counted at this target'
   fi
   [ -n "${best:-}" ] && printf '%s %s\n' "$best" "$src"
+}
+
+# The grammar, refused rather than reinterpreted.
+#
+# This file has three kinds of line and nothing else: comment lines, one
+# well-formed carry mark, and TSV rows of exactly ten fields. Anything else used
+# to be READ as one of them — a mark with a leading space became a data row, a
+# mark with no space after the hash became an ordinary comment — and both
+# failures are silent and both end in the drill re-carrying a poisoned floor.
+#
+# A malformed line stops the drill. That is the house rule applied to the one
+# file the drill trusts for its floor: a record it cannot parse is a record it
+# must not act on. (`mokawlon-3a`, who produced the five ways to mangle it.)
+ledger_lint() { # ledger_lint <ledger> -> prints the offending lines, exits 1
+  local ledger=$1
+  [ -f "$ledger" ] || return 0
+  awk -F'\t' -v c="$LEDGER_COMMENT_RE" -v m="$LEDGER_MARK_RE" '
+    /^[ \t]*$/ { next }
+    $0 ~ c {
+      # A comment that is TRYING to be the mark and failing is the dangerous
+      # case: it reads as an ordinary comment, so the mark is not found and the
+      # seed carries again. Case-insensitive on purpose — a capitalised mark is
+      # one of the ways this went unnoticed.
+      #
+      # ANCHORED, because the first version tested whether a comment merely
+      # CONTAINED the string, and the header six lines above explains the mark
+      # by name. The lint failed the drill over its own documentation — the same
+      # shape as the query extraction that read a paragraph about
+      # `max(created_at)` as a query using it, found twice in one day.
+      if (tolower($0) ~ /^#[ \t]*carried-from-ops/ && $0 !~ m) {
+        printf "  line %d is not a well-formed carry mark: %s\n", NR, $0; bad++
+      }
+      next
+    }
+    NF != 10 { printf "  line %d has %d fields, not 10: %s\n", NR, NF, $0; bad++ }
+    END { exit (bad ? 1 : 0) }
+  ' "$ledger"
 }

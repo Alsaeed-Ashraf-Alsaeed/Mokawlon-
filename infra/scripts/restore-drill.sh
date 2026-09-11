@@ -374,6 +374,24 @@ if ! primary_floor=$(sudo -u postgres psql -p "$PRIMARY_PORT" -d "$DB" -tA -v ON
   primary_floor=''
 fi
 
+# The file the floor comes from has to parse before it is trusted.
+#
+# Every way of mangling it lands in the silent direction: a carry mark with a
+# leading space is read as a data row, one with no space after the hash is read
+# as an ordinary comment, and either way the mark is not found, the seed carries
+# OPS.md again, and a poisoned row goes back in. So a line outside the grammar
+# stops the drill rather than being reinterpreted — the same rule this script
+# applies to a query it cannot run. (`mokawlon-3a`.)
+if ! lint=$(ledger_lint "$LEDGER"); then
+  alert "restore drill: $LEDGER does not parse — the floor cannot be trusted"
+  echo "FAILED: $LEDGER has lines outside its own format:" >&2
+  printf '%s\n' "$lint" >&2
+  echo "        The drill trusts this file for its floor, so it will not guess." >&2
+  echo "        Fix or delete the offending lines; comment lines and ten-field" >&2
+  echo "        rows are the only two kinds there are." >&2
+  exit 1
+fi
+
 # The authority on what a target means, for the one-time OPS.md carry-over:
 # the same `timestamptz` parser every comparison in this script uses. `:'tgt'`
 # rather than string interpolation, because this argument comes out of a file

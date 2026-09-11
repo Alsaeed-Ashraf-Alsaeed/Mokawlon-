@@ -354,10 +354,25 @@ CREATE TRIGGER notifications_emit AFTER INSERT ON notifications
 -- finish.
 CREATE FUNCTION push_allowed(p_actor uuid, p_recipient uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  -- THE PERMIT BRANCH IS THE `WHEN`, AND REFUSAL IS THE `ELSE`. It was written
+  -- the other way round — `WHEN NOT (app_is_system() OR app_account_id() IN
+  -- (...)) THEN false` — and that guard could not fire for the caller who had
+  -- proved least: with no session `app_account_id()` is NULL, `NULL IN (...)`
+  -- is NULL, `false OR NULL` is NULL, `NOT NULL` is NULL, and `CASE WHEN NULL`
+  -- is not `WHEN true`, so it fell to the ELSE and answered. Measured: a
+  -- signed-out caller reads zero rows from `blocks` and gets the whole graph
+  -- back through this function, direction intact. (`mokawlon-90`.)
+  --
+  -- Written this way the safe answer is the default of the construct rather
+  -- than something a reader has to notice is needed — the same argument as the
+  -- event trigger in `bootstrap.sql` over a rule each migration must remember.
+  -- `coalesce(..., false)` would also work and is the version you have to know
+  -- to add.
   SELECT CASE
-    WHEN NOT (app_is_system() OR app_account_id() IN (p_actor, p_recipient)) THEN false
-    ELSE NOT EXISTS (SELECT 1 FROM blocks
-                      WHERE blocker_id = p_recipient AND blocked_id = p_actor)
+    WHEN app_is_system() OR app_account_id() IN (p_actor, p_recipient)
+      THEN NOT EXISTS (SELECT 1 FROM blocks
+                        WHERE blocker_id = p_recipient AND blocked_id = p_actor)
+    ELSE false
   END
 $$;
 REVOKE EXECUTE ON FUNCTION push_allowed(uuid, uuid)

@@ -72,6 +72,44 @@ describe('a block is silent, and it works in both directions', () => {
     assert.equal(await one('SELECT blocked_between($1,$2) AS v', [a, c]), false);
   });
 
+  test('and a caller who is neither party learns nothing — signed in or not', async () => {
+    // It is a definer over a table whose whole design is that the blocked
+    // person cannot see the block, `mokawlon_app` holds EXECUTE, and it takes
+    // two arbitrary ids. The caller check was `WHEN NOT (app_is_system() OR
+    // app_account_id() IN (p_a, p_b)) THEN false`, which could not fire for the
+    // caller who had proved least: with no session `app_account_id()` is NULL,
+    // the whole expression is NULL, and `CASE WHEN NULL` takes the ELSE. A
+    // signed-out caller read zero rows from `blocks` and got the graph back
+    // through this function with the direction intact. (`mokawlon-90`.)
+    const url = (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+      .replace('mokawlon_owner', 'mokawlon_app');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    const ask = async (x, y) =>
+      (await client.query('SELECT blocked_between($1,$2) AS v', [x, y])).rows[0].v;
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.role','guest',true)");
+      assert.equal(await ask(a, b), false, 'a signed-out caller read the block graph');
+      assert.equal(await ask(b, a), false);
+      await client.query('ROLLBACK');
+
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.role','user',true)");
+      await client.query("SELECT set_config('app.account_id',$1,true)", [c]);
+      assert.equal(await ask(a, b), false, 'a stranger read a block they are not in');
+      await client.query('ROLLBACK');
+
+      // ...and a party still gets the truth, or the guard has eaten the feature.
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.role','user',true)");
+      await client.query("SELECT set_config('app.account_id',$1,true)", [b]);
+      assert.equal(await ask(a, b), true, 'the blocked party cannot see their own block');
+      await client.query('ROLLBACK');
+    } finally { await client.end(); }
+  });
+
   test('nobody blocks themselves', async () => {
     await assert.rejects(() => block(a, a), (e) => e.code === '23514');
   });

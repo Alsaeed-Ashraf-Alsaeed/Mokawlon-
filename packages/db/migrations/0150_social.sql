@@ -119,11 +119,26 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   -- this person", and the answer for a pair the caller is not in is nobody's
   -- business. `app_is_system()` is the worker, which enforces blocks on push and
   -- whose `app_account_id()` is NULL by design.
+  -- THE PERMIT BRANCH IS THE `WHEN`, AND REFUSAL IS THE `ELSE`. It was written
+  -- the other way round — `WHEN NOT (app_is_system() OR app_account_id() IN
+  -- (...)) THEN false` — and that guard could not fire for the caller who had
+  -- proved least: with no session `app_account_id()` is NULL, `NULL IN (...)`
+  -- is NULL, `false OR NULL` is NULL, `NOT NULL` is NULL, and `CASE WHEN NULL`
+  -- is not `WHEN true`, so it fell to the ELSE and answered. Measured: a
+  -- signed-out caller reads zero rows from `blocks` and gets the whole graph
+  -- back through this function, direction intact. (`mokawlon-90`.)
+  --
+  -- Written this way the safe answer is the default of the construct rather
+  -- than something a reader has to notice is needed — the same argument as the
+  -- event trigger in `bootstrap.sql` over a rule each migration must remember.
+  -- `coalesce(..., false)` would also work and is the version you have to know
+  -- to add.
   SELECT CASE
-    WHEN NOT (app_is_system() OR app_account_id() IN (p_a, p_b)) THEN false
-    ELSE EXISTS (SELECT 1 FROM blocks
-                  WHERE (blocker_id = p_a AND blocked_id = p_b)
-                     OR (blocker_id = p_b AND blocked_id = p_a))
+    WHEN app_is_system() OR app_account_id() IN (p_a, p_b)
+      THEN EXISTS (SELECT 1 FROM blocks
+                    WHERE (blocker_id = p_a AND blocked_id = p_b)
+                       OR (blocker_id = p_b AND blocked_id = p_a))
+    ELSE false
   END
 $$;
 

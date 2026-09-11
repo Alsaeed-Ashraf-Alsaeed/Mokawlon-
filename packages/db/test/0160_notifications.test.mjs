@@ -276,7 +276,27 @@ describe('the two ceilings are two functions, because they fail opposite ways', 
       assert.equal(await ask(a, b), false,
         'the two directions differ for a stranger, which is the disclosure itself');
       await app.query('ROLLBACK');
+
+      // AND THE CALLER WITH NO IDENTITY AT ALL, which the version above missed.
+      // The guard was `WHEN NOT (app_is_system() OR app_account_id() IN (…))`,
+      // and for a signed-out caller `app_account_id()` is NULL, so the whole
+      // expression is NULL and `CASE WHEN NULL` is not `WHEN true` — it fell to
+      // the ELSE and answered. Picking a STRANGER to test with hid it, because
+      // signing in is the step that turned the guard on. (`mokawlon-90`.)
+      await app.query('BEGIN');
+      await app.query("SELECT set_config('app.role','guest',true)");
+      assert.equal(await ask(b, a), false);
+      assert.equal(await ask(a, b), false,
+        'a signed-out caller read the block graph, direction intact');
+      await app.query('ROLLBACK');
     } finally {
+      // If this never runs — the process dies mid-test — the grant leaks into
+      // the next run against this database. The net is a DIFFERENT test in this
+      // file, 'and the application role cannot ask it anything at all', which
+      // goes red on the next run rather than letting a leaked grant pass
+      // unnoticed. Named here because deleting that test would remove this
+      // one's safety without touching this one. (`mokawlon-40`, who leaked the
+      // grant deliberately to check the net catches it.)
       await db.query('REVOKE EXECUTE ON FUNCTION push_allowed(uuid, uuid) FROM mokawlon_app');
     }
     // ...while the worker, who the function is for, still gets the truth.
