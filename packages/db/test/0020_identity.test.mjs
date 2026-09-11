@@ -369,7 +369,7 @@ describe('the second factor is per session, not per account', () => {
     assert.deepEqual([row.session_id, row.family_id], [null, family]);
   });
 
-  test('a refresh keeps the elevation, and signing out ends it', async () => {
+  test('a refresh keeps the elevation, whatever order it writes in, and signing out ends it', async () => {
     // The sign-in is the family: a refresh mints a successor and stamps
     // `replaced_by`, so an elevation bound to the row would die at every refresh
     // (`mokawlon-e6`, `mokawlon-2f`, before it landed). And signing out REVOKES
@@ -381,48 +381,116 @@ describe('the second factor is per session, not per account', () => {
     await db.query(
       `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
        VALUES ($1, $2, now() + interval '1 hour')`, [mod, sessionA]);
-    const refresh = async (parent) => {
-      const next = (await db.query(
-        `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
-         VALUES ($1, $2, sha256(gen_random_bytes(16)), now() + interval '90 days') RETURNING id`,
-        [mod, family])).rows[0].id;
-      await db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [next, parent]);
-      return next;
-    };
+    const mint = async () => (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, $2, sha256(gen_random_bytes(16)), now() + interval '90 days') RETURNING id`,
+      [mod, family])).rows[0].id;
+    const link = (parent, next) =>
+      db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [next, parent]);
+    const revoke = (row, reason) => db.query(
+      'UPDATE sessions SET revoked_at = now(), revoked_reason = $1 WHERE id = $2', [reason, row]);
     const elevatedOn = (session) => asAccount(mod, 'SELECT app_is_moderator() AS v', session);
-    let head = await refresh(sessionA);
+
+    let head = await mint();
+    await link(sessionA, head);
     assert.equal(await elevatedOn(head), true, 'an ordinary refresh dropped the elevation');
-    // Retiring a REPLACED row ends nothing, whatever the reason: a sweep marking
-    // it expired (`mokawlon-e6`), or a refresh that revokes the parent as it
-    // mints the successor (`mokawlon-2f` measured that as 'logout'). Only
-    // revoking the family's head ends the sign-in. Every reason is read from the
-    // table, so one added later is covered the day it is added.
+
+    // Retiring a REPLACED row ends nothing, whatever the reason — a sweep marking
+    // it expired (`mokawlon-e6`), or a refresh revoking the parent as it mints
+    // the successor (`mokawlon-2f` measured that as 'logout') — and whatever
+    // order the refresh writes the link and the revocation in. Revoke-then-link
+    // used to end it (`mokawlon-2f`, `mokawlon-e6`). Every reason is read from
+    // the table, so one added later is covered the day it is added.
     const reasons = (await db.query(
       `SELECT m[1] AS v FROM pg_constraint c,
               regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') AS m
         WHERE c.conname = 'sessions_revoked_reason_check'`)).rows.map((r) => r.v);
     assert.ok(reasons.length >= 8 && reasons.includes('expired') && reasons.includes('logout'),
       `the reasons were not read from the table: ${reasons}`);
-    for (const reason of reasons) {
+    const orders = {
+      'link, then revoke': async (parent, next, reason) => {
+        await link(parent, next); await revoke(parent, reason);
+      },
+      'revoke, then link': async (parent, next, reason) => {
+        await revoke(parent, reason); await link(parent, next);
+      },
+      'one statement': (parent, next, reason) => db.query(
+        `UPDATE sessions SET replaced_by = $1, revoked_at = now(), revoked_reason = $2
+          WHERE id = $3`, [next, reason, parent]),
+    };
+    const shapes = Object.keys(orders);
+    for (const [n, reason] of reasons.entries()) {
+      const shape = shapes[n % shapes.length];
       const parent = head;
-      head = await refresh(parent);
-      await db.query(
-        'UPDATE sessions SET revoked_at = now(), revoked_reason = $1 WHERE id = $2', [reason, parent]);
+      head = await mint();
+      await orders[shape](parent, head, reason);
       assert.equal(await elevatedOn(head), true,
-        `revoking a replaced row as '${reason}' ended the elevation on the live successor`);
+        `a refresh writing '${shape}', revoking the parent as '${reason}', ended the elevation`);
     }
+
+    // Two rows born in one transaction share `created_at`, and the later one is
+    // still the newer: the uuidv7 id breaks the tie.
+    await db.query('BEGIN');
+    let twin;
+    try {
+      twin = await mint();
+      await link(head, twin);
+      const younger = await mint();
+      await link(twin, younger);
+      await db.query('COMMIT');
+      [head, twin] = [younger, twin];
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal(await one(
+      'SELECT count(DISTINCT created_at)::int AS v FROM sessions WHERE id IN ($1, $2)', [twin, head]), 1);
+    await revoke(twin, 'logout');
+    assert.equal(await elevatedOn(head), true, 'a row born in the same transaction was not the newer');
+
     // sessionA was replaced but never revoked — an access token minted before
     // the first refresh is still inside its fifteen minutes — so it carries the
     // elevation until the sign-in ends, and then it must not.
     assert.equal(await elevatedOn(sessionA), true);
-    await db.query(
-      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1`, [head]);
+    await revoke(head, 'logout');
     assert.equal(await elevatedOn(head), false);
     assert.equal(await elevatedOn(sessionA), false,
       'the older row of a signed-out sign-in still carried the elevation');
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM moderator_elevations WHERE family_id = $1 AND revoked_at IS NULL',
       [family]), 0, 'signing out left the elevation live in the table');
+  });
+
+  test('an elevation made on an older row after the head signed out ends when that row does', async () => {
+    // Why the link is not a filter on the revocation. P0 -> P1 -> H, nothing
+    // revoked on rotation, and H signs out. P1 is still live for its access
+    // token's minutes and can be elevated again. Revoking P1 must end that, but
+    // P1 HAS a successor, so "only a row with no `replaced_by`" kept it — live
+    // on P0 as well.
+    const family = await one('SELECT gen_random_uuid() AS v');
+    const mint = async () => (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, $2, sha256(gen_random_bytes(16)), now() + interval '90 days') RETURNING id`,
+      [mod, family])).rows[0].id;
+    const p0 = await mint();
+    const p1 = await mint();
+    const h = await mint();
+    await db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [p1, p0]);
+    await db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [h, p1]);
+    const elevate = (session) => db.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '1 hour')`, [mod, session]);
+    const elevatedOn = (session) => asAccount(mod, 'SELECT app_is_moderator() AS v', session);
+    const logout = (row) => db.query(
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1`, [row]);
+    await db.query(
+      'UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL',
+      [mod]);
+    await elevate(h);
+    await logout(h);
+    assert.equal(await elevatedOn(p0), false);
+    await elevate(p1);
+    assert.equal(await elevatedOn(p0), true);
+    await logout(p1);
+    assert.equal(await elevatedOn(p0), false,
+      'the elevation outlived the row it was made on, with the head already signed out');
   });
 
   test('someone not on the list is never a moderator', async () => {
@@ -1094,11 +1162,17 @@ describe('the second factor is a counted attempt, spent once, by the sign-in tha
     await app.query(ctx, [m.id, m.s1]);
     try {
       await db.query('SELECT moderator_elevate($1, $2)', [c.challenge, step]);
-      const second = app.query('SELECT moderator_elevate($1, $2)', [c.challenge, step]);
+      // The outcome is captured when the query starts. The handler used to be
+      // attached only after the COMMIT, so the rejection could arrive first on
+      // the other socket, and node:test failed a test the database had passed
+      // (`mokawlon-2f`).
+      const second = app.query('SELECT moderator_elevate($1, $2)', [c.challenge, step])
+        .then(() => null, (e) => e);
       await new Promise((resolve) => setTimeout(resolve, 150));
       await db.query('COMMIT');
-      await assert.rejects(() => second,
-        (e) => /challenge_invalid|already_elevated/.test(e.message));
+      const err = await second;
+      assert.ok(err && /challenge_invalid|already_elevated/.test(err.message),
+        `the second elevation was not refused: ${err}`);
     } finally {
       await db.query('ROLLBACK').catch(() => {});
       await app.query('ROLLBACK').catch(() => {});

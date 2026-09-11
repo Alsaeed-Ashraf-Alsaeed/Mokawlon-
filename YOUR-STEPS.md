@@ -356,6 +356,18 @@ that sticks.
 
 **What I need from you:** which.
 
+**Something the same takeover can do whichever you pick — nothing to decide, just
+so you know.** The limit of five wrong attempts at the authenticator code counts
+per moderator, not per sign-in. That is on purpose: whoever holds a taken-over
+number can open as many sign-ins as they like, so a per-sign-in limit would be no
+limit. The flip side is that the same person can keep the REAL moderator out, by
+asking for five codes every fifteen minutes and never answering them — nobody can
+switch into moderator mode on that number while they do. It is not new (five
+wrong codes did the same before). The fix is the fix for the takeover itself: get
+the number back from the carrier, then sign out every session on it. Until the
+number is back they can sign in again and keep it up. So a SIM takeover can
+freeze moderation, not only abuse it. (Raised by `mokawlon-e6`.)
+
 ---
 
 ## W · Can a moderator decide a case they are part of?

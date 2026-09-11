@@ -512,11 +512,14 @@ silence:
 - **Every request sets `app.session_id` beside `app.account_id`**, from the access
   token's `sid`. Without it `app_is_moderator()` is false for everyone, which
   fails closed.
-- **A refresh stamps `replaced_by` on the parent.** The schema ends a moderator's
-  elevation only when a family's HEAD is revoked, so a refresh that also revokes
-  the parent, or a sweep that marks old rows `expired`, costs no one their
-  elevation (`mokawlon-2f`, `mokawlon-e6`). The other half is the API's:
-  **logout revokes the family's head, found from the `sid`'s family — never the
+- **A refresh inserts the successor before it revokes the parent.** The schema
+  ends a moderator's elevation only when the family's newest live row is
+  revoked, so a refresh may link and revoke the parent in either order or in
+  one statement, and a sweep may mark old rows `expired`, without costing anyone
+  their elevation (`mokawlon-2f`, `mokawlon-e6`). Revoking the parent BEFORE the
+  successor exists leaves the parent as the newest row, and ends it: the one
+  order the table cannot rescue.
+- **Logout revokes the family's head, found from the `sid`'s family — never the
   `sid` row alone.** An access token minted before a refresh still names the
   replaced row for up to fifteen minutes, and revoking only that row would leave
   the head, and its elevation, signed in.

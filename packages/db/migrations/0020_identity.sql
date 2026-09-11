@@ -490,24 +490,41 @@ CREATE TRIGGER moderator_elevations_family BEFORE INSERT
 -- `session_id` never fired and an elevation outlived the sign-in it belonged to
 -- (`mokawlon-2f`). Rotation only stamps `replaced_by`, so a refresh keeps it.
 --
--- ONLY THE FAMILY'S HEAD ENDS IT. Every refresh leaves a replaced row behind
--- with its own, older expiry, and the first sweep marking one `expired` — or a
--- refresh that revokes the parent as it mints the successor, which is common —
--- ended the elevation on the live successor, mid-window (`mokawlon-e6`,
--- `mokawlon-2f`). Revoking a replaced row ends nothing, and loses nothing: reuse
--- detection and sign-out-everywhere revoke the head as well, and logout revokes
--- the head — found from the family, since an access token from before a refresh
--- still names the replaced row, which is the API's to resolve (README).
+-- ONLY THE FAMILY'S HEAD ENDS IT, AND THE HEAD IS ITS NEWEST LIVE ROW. Every
+-- refresh leaves a replaced row behind with its own, older expiry, and the
+-- first sweep marking one `expired` — or a refresh that revokes the parent as
+-- it mints the successor, which is common — ended the elevation on the live
+-- successor, mid-window (`mokawlon-e6`, `mokawlon-2f`).
+--
+-- The head was first "the row with no `replaced_by`", read at the moment of the
+-- revoke, and that made a refresh depend on statement order: revoke the parent,
+-- then link it, and the parent still looked like the head (`mokawlon-2f` and
+-- `mokawlon-e6`, independently). So the rule does not read the link: a
+-- revocation ends the sign-in only when no NEWER row of the family is still
+-- live. A refresh that inserts the successor first keeps the elevation whatever
+-- order it links and revokes in. Reuse detection and sign-out-everywhere leave
+-- no live row, and an AFTER ROW trigger sees the whole statement. Logout
+-- revokes the head, which the API finds from the family (README).
+--
+-- NEWER, not any: an older replaced row still inside its access token's fifteen
+-- minutes must not keep a signed-out head elevated. And the link is not a
+-- filter on the trigger either, or an elevation made on such an older row after
+-- the head signed out would outlive that row as well. `created_at` orders the
+-- family, and the uuidv7 id breaks the tie between rows born in one transaction.
 CREATE FUNCTION trg_sessions_revoke_elevations() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  IF EXISTS (SELECT 1 FROM sessions s
+              WHERE s.family_id = NEW.family_id AND s.revoked_at IS NULL
+                AND (s.created_at, s.id) > (NEW.created_at, NEW.id)) THEN
+    RETURN NULL;
+  END IF;
   UPDATE moderator_elevations SET revoked_at = NEW.revoked_at
    WHERE family_id = NEW.family_id AND account_id = NEW.account_id AND revoked_at IS NULL;
   RETURN NULL;
 END $$;
 CREATE TRIGGER sessions_revoke_elevations AFTER UPDATE OF revoked_at ON sessions
-  FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL
-                     AND NEW.replaced_by IS NULL)
+  FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
   EXECUTE FUNCTION trg_sessions_revoke_elevations();
 
 -- A counted attempt at the second factor. The code is checked by the process
