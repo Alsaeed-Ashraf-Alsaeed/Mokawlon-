@@ -251,6 +251,23 @@ CREATE TRIGGER accounts_touch BEFORE UPDATE ON accounts
 CREATE TRIGGER accounts_row_arrival BEFORE INSERT OR UPDATE ON accounts
   FOR EACH ROW EXECUTE FUNCTION row_arrival();
 
+-- A CHANGED ADDRESS IS AN UNVERIFIED ADDRESS. `email` is the person's own to
+-- change and `email_verified_at` is locked from them, so nothing cleared it:
+-- the first verified user to change their email would have kept the verified
+-- flag on an address nobody verified (`mokawlon-3a`). Compared by value, so it
+-- holds however the statement is spelled. A statement that sets both — the
+-- verification step, which only a definer can write — is left alone.
+CREATE FUNCTION trg_accounts_email_unverified() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.email_verified_at := NULL;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER accounts_email_unverified BEFORE UPDATE ON accounts
+  FOR EACH ROW WHEN (OLD.email IS DISTINCT FROM NEW.email
+                     AND NEW.email_verified_at IS NOT DISTINCT FROM OLD.email_verified_at)
+  EXECUTE FUNCTION trg_accounts_email_unverified();
+
 -- Server-owned columns, enumerated once. After this the app role cannot name
 -- them in an UPDATE at all — not with the right WHERE clause, not from a
 -- handler that forgot a check. This is `serverOwnedOnUpdate` as a grant.
@@ -259,6 +276,10 @@ SELECT app_lock_cols('accounts', ARRAY[
   'slug', 'signed_up_as',
   'verification_status', 'verified_at', 'verification_note', 'nafath_verified_at',
   'email_verified_at',
+  -- Consent is recorded by `account_accept_terms` (0170), never written: in the
+  -- grant, a client could date its acceptance 2000 or 2099, to a terms version
+  -- nobody published (`mokawlon-3a`).
+  'terms_accepted_at', 'terms_version', 'privacy_accepted_at',
   'legacy_serial', 'legacy_stars', 'legacy_date_text',
   'suspended_at', 'suspended_until', 'suspended_by', 'suspension_reason',
   'is_canary', 'created_at', 'row_created_at', 'deleted_at', 'deletion_reason'],

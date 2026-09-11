@@ -204,7 +204,8 @@ describe('an account is what it claims to be', () => {
 
 describe('server-owned columns are owned by the server', () => {
   for (const col of ['verification_status', 'verified_at', 'nafath_verified_at', 'phone',
-                     'signed_up_as', 'suspended_at', 'is_canary', 'slug', 'created_at']) {
+                     'signed_up_as', 'suspended_at', 'is_canary', 'slug', 'created_at',
+                     'email_verified_at', 'terms_accepted_at', 'terms_version', 'privacy_accepted_at']) {
     test(`the app role cannot UPDATE accounts.${col}`, async () => {
       assert.equal(await one(
         `SELECT has_column_privilege('mokawlon_app','accounts',$1,'UPDATE') AS v`, [col]), false);
@@ -293,6 +294,52 @@ describe('sessions can be ended, which is the point of having them', () => {
        VALUES ($1, gen_random_uuid(), sha256('x'::bytea), now() + interval '1 day')`, [gone]);
     await db.query('DELETE FROM accounts WHERE id = $1', [gone]);
     assert.equal(await one('SELECT count(*)::int AS v FROM sessions WHERE account_id = $1', [gone]), 0);
+  });
+});
+
+describe('a changed email is an unverified email', () => {
+  // `mokawlon-3a`: `email` is the person's own to change and `email_verified_at`
+  // is locked from them, so nothing cleared it — the first verified user to
+  // change their email kept the flag on an address nobody verified.
+  let seq = 0;
+  const person = async () => {
+    const n = String(++seq).padStart(5, '0');
+    const id = (await db.query(
+      `INSERT INTO accounts (phone, email, email_verified_at) VALUES ($1, $2, now()) RETURNING id`,
+      [`+9665594${n}`, `first${n}@mokawlon.example`])).rows[0].id;
+    return { id, email: `first${n}@mokawlon.example`, n };
+  };
+  const asOwnerOf = async (id, sql, params) => {
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [id]);
+      const r = await app.query(sql, params);
+      await app.query('COMMIT');
+      return r;
+    } catch (e) { await app.query('ROLLBACK'); throw e; }
+  };
+  const verified = (id) => one('SELECT email_verified_at IS NOT NULL AS v FROM accounts WHERE id = $1', [id]);
+
+  test('changing the address clears its verification', async () => {
+    const p = await person();
+    assert.equal(await verified(p.id), true);
+    await asOwnerOf(p.id, 'UPDATE accounts SET email = $2 WHERE id = $1', [p.id, `second${p.n}@mokawlon.example`]);
+    assert.equal(await verified(p.id), false, 'a verified flag survived a change of address');
+  });
+
+  test('but writing the same address back, or changing something else, leaves it', async () => {
+    const p = await person();
+    await asOwnerOf(p.id, `UPDATE accounts SET email = $2, name = 'مؤسسة الاختبار' WHERE id = $1`, [p.id, p.email]);
+    assert.equal(await verified(p.id), true, 'an unchanged address lost its verification');
+  });
+
+  test('and the statement that verifies a new address as it sets it keeps the stamp', async () => {
+    // The verification step itself: only a definer can write
+    // `email_verified_at`, and it sets both at once.
+    const p = await person();
+    await db.query('UPDATE accounts SET email = $2, email_verified_at = now() WHERE id = $1',
+      [p.id, `third${p.n}@mokawlon.example`]);
+    assert.equal(await verified(p.id), true);
   });
 });
 

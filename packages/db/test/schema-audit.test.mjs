@@ -217,6 +217,7 @@ const APP_DEFINERS = [
     open: 'refreshing is what a caller whose access token expired does; it is found by the hash and answers an outcome' },
   { sig: 'session_logout()', call: 'session_logout()', open: null },
   { sig: 'session_logout_all()', call: 'session_logout_all()', open: null },
+  { sig: 'account_accept_terms(text)', call: "account_accept_terms('x')", open: null },
   { sig: 'slug_resolve(notification_target,text)',
     call: "slug_resolve('request'::notification_target,'x')",
     open: 'resolving a published address is what following a year-old link does' },
@@ -1828,6 +1829,7 @@ describe('nothing is declared and then forgotten', () => {
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down', 'moderator_totp_challenge',
       'moderator_totp_fail', 'trg_moderator_elevations_family', 'trg_sessions_revoke_elevations',
       'session_start', 'session_rotate', 'session_logout', 'session_logout_all', 'session_expire_due',
+      'account_accept_terms', 'trg_accounts_email_unverified',
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL

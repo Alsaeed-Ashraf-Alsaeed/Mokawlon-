@@ -106,6 +106,51 @@ INSERT INTO app_config (key, value, note) VALUES
 CREATE INDEX app_config_editor  ON app_config  (updated_by) WHERE updated_by IS NOT NULL;
 CREATE INDEX app_version_editor ON app_version (updated_by) WHERE updated_by IS NOT NULL;
 
+-- ---------------------------------------------------------------------------
+-- Consent, recorded rather than written
+-- ---------------------------------------------------------------------------
+-- The three consent columns on `accounts` were in the app's UPDATE grant, so a
+-- client could record acceptance dated 2000, or 2099, of a terms version never
+-- published (`mokawlon-3a`). Production has never recorded consent at all — the
+-- «الموافقة على الشروط» checkbox is local widget state — so these rows are the
+-- first consent record the platform will have. They carry the server's clock
+-- and the version actually published.
+--
+-- THE VERSION NAMES THE TEXTS. The terms are undated, so their half is a
+-- fingerprint of the generated copy the sign-up screen shows; the privacy
+-- policy's half is its own «آخر تحديث». Change either text and the test that
+-- reads them fails until this row changes with it, which is exactly the moment
+-- consent has to be asked for again.
+INSERT INTO app_config (key, value, note) VALUES
+  ('legal', jsonb_build_object('version', 'terms-6b5c2e4f8c80+privacy-2026-08-29'),
+   'the terms and privacy policy a sign-up accepts, named by their texts');
+
+-- The caller names the version it showed, and one that is not the published
+-- version is refused, so a screen still showing yesterday's terms cannot
+-- consent to today's.
+CREATE FUNCTION account_accept_terms(p_version text) RETURNS timestamptz
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE me uuid := app_account_id(); published text; stamped timestamptz;
+BEGIN
+  IF me IS NULL THEN
+    RAISE EXCEPTION 'consent belongs to a signed-in account' USING ERRCODE = '42501';
+  END IF;
+  IF p_version IS NULL THEN
+    RAISE EXCEPTION 'consent names the version it was shown' USING ERRCODE = '22023';
+  END IF;
+  SELECT c.value->>'version' INTO published FROM app_config c WHERE c.key = 'legal';
+  IF published IS NULL OR p_version <> published THEN
+    RAISE EXCEPTION 'that is not the version currently published; show the current terms again'
+      USING ERRCODE = '23514';
+  END IF;
+  UPDATE accounts
+     SET terms_accepted_at = now(), privacy_accepted_at = now(), terms_version = published
+   WHERE id = me
+  RETURNING terms_accepted_at INTO stamped;
+  RETURN stamped;
+END $$;
+GRANT EXECUTE ON FUNCTION account_accept_terms(text) TO mokawlon_app;
+
 CREATE VIEW app_config_public WITH (security_invoker = true) AS
   SELECT key, value FROM app_config WHERE is_public;
 

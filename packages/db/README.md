@@ -593,6 +593,10 @@ silence:
   scan only beside the submission it answered (`scan_submissions`), so a
   resubmission that kept the file reads "not scanned" until its own scan lands.
   (`mokawlon-e6`.)
+- **Consent is recorded with `account_accept_terms(version)`**, passing the
+  version the screen showed, read from `app_config.legal`. A refusal means the
+  published texts changed under the screen: show the current ones again. The
+  consent columns cannot be written any other way. (`mokawlon-3a`.)
 - **Nafath answers one of three ways, and none is an error.** `nafath_assert`
   returns `verified`; `identity_taken` when another account holds that
   identity, including one claiming it at the same moment; or
