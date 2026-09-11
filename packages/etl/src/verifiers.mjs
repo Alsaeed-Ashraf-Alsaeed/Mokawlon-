@@ -885,6 +885,20 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
           const want = places.get(
             `${String(pick(d, placeFrom.city) ?? '').trim()}\u0000`
             + (placeFrom.district ? String(pick(d, placeFrom.district) ?? '').trim() : ''));
+          // A CACHE MISS IS A FAILURE, not a skip.
+          //
+          // `want` being undefined means the preload and the comparison disagree
+          // about what a document is — which is exactly the bug class this
+          // verifier exists to catch, and the one state in which it could not.
+          // It cannot happen today: both sides call `normaliseDoc`, the
+          // normaliser is pure, and the keys are computed identically. It is
+          // here because "treat not-found as a pass" is the rule the trigger
+          // guards were just fixed for, inside the check that was just fixed for
+          // being a no-op. (`mokawlon-90`.)
+          if (!want) {
+            bad.push(`${shape(row.source_path)}: this document was not in the place `
+                     + 'preload — the two sides disagree about its shape');
+          }
           if (want && want.city !== row.city_id) {
             bad.push(`${shape(row.source_path)}: city_id is not what the resolver produces `
                      + 'from its own location string');

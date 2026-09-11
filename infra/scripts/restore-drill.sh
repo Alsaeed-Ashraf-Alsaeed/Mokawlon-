@@ -133,6 +133,63 @@ if [ "${accounts:-0}" -lt 1 ]; then
   exit 1
 fi
 
+# DID IT RESTORE ENOUGH? The check above asks whether it restored too much.
+#
+# Overshoot announces itself: you asked for 14:00, you got 14:30, the rows you
+# were trying to get behind are in front of you and somebody notices in minutes.
+# Undershoot is silent — WAL replay stopping early on a missing segment, a base
+# backup selected correctly but the archive short, a target landing at the end
+# of available WAL instead of the instant asked for. You asked for 14:00, you
+# got 09:00, and every assertion above passes: the cluster answers, nothing is
+# newer than the target, `accounts` is comfortably over 1, and this writes a PASS
+# line recording a number that is five hours light.
+#
+# In an incident that is the worse failure, because you ACT on it. Overshoot
+# makes you look again; undershoot makes you go live on a database missing a
+# morning's work with a green drill behind you.
+#
+# The evidence was already here and unread. Every run has appended a row count
+# to OPS.md since the first drill, and the only assertion over it was `>= 1` —
+# the same shape as `partsParked` in L2: a number computed, recorded in the
+# report, and compared to nothing. (`mokawlon-3a`, reading the script rather
+# than running it, and saying which it was.)
+#
+# A TIME bound is the obvious fix and is weak HERE: at ~3,000 accounts over three
+# years this database goes quiet for days, so "the newest row is five hours
+# before the target" is ordinary. The count ratchet is the load-bearing one, and
+# both are kept because they fail on different things — a timeline that stopped
+# early, versus a base backup that was short at a correct target.
+prev=$(grep -oE 'accounts [0-9]+' "$OPS" 2>/dev/null | tail -1 | awk '{print $2}' || true)
+if [ -n "${prev:-}" ]; then
+  # Integer arithmetic, floor at 80%: a live database grows, so any real fall is
+  # worth stopping for. The slack is for deletions and account closures.
+  floor=$(( prev * 80 / 100 ))
+  if [ "$accounts" -lt "$floor" ]; then
+    alert "restore drill RESTORED LESS THAN LAST TIME: $accounts accounts, previous $prev"
+    echo "FAILED: $accounts accounts against $prev at the last drill — the restore is short," >&2
+    echo "        and every other check in this script passes on a short restore." >&2
+    exit 1
+  fi
+  echo "==> $accounts accounts, previous drill $prev"
+else
+  echo "==> no previous drill to compare against; this run becomes the baseline"
+fi
+
+# And the target from BELOW, with a deliberately generous window. It catches a
+# replay that stopped hours or days early; it cannot catch one that stopped
+# minutes early, and at this write volume nothing time-based could.
+if [ -n "$newest" ]; then
+  if behind=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+      "SELECT extract(epoch FROM ('$TARGET'::timestamptz - '$newest'::timestamptz))::bigint" 2>&1); then
+    if [ "$behind" -gt "${DRILL_MAX_BEHIND:-604800}" ]; then
+      alert "restore drill LANDED FAR SHORT: newest row $newest, target $TARGET (${behind}s behind)"
+      echo "FAILED: asked for $TARGET and the newest row is $newest — ${behind}s short" >&2
+      exit 1
+    fi
+  fi
+fi
+
+
 install -d "$(dirname "$OPS")"
 [ -f "$OPS" ] || printf '# OPS\n\n## Restore drills\n\n| run | target | wall clock | rows |\n|---|---|---|---|\n' > "$OPS"
 echo "$line" >> "$OPS"

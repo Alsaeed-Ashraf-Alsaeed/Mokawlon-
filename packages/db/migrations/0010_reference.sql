@@ -112,7 +112,23 @@ CREATE TABLE districts (
   UNIQUE (id, city_id),                      -- FK target for (city_id, district_id)
   UNIQUE (city_id, ordinal) DEFERRABLE INITIALLY DEFERRED
 );
-CREATE INDEX districts_folded ON districts (city_id, name_folded);
+-- UNIQUE, for the reason `cities_folded` is, and the asymmetry was the bug.
+--
+-- `UNIQUE (city_id, name_ar)` constrains the RAW name and `placeResolver`
+-- matches on the FOLDED one with `LIMIT 1` and no ORDER BY. So «البوادي» and
+-- «البوادى» in one city satisfy the existing constraint, collide on the column
+-- actually queried, and the resolver hands back whichever row comes first —
+-- which is how a contractor's neighbourhood changes between re-seeds.
+--
+-- The collision arrives through the mechanism the column exists to serve: a
+-- seed correction adding a second spelling is an ordinary edit, and folding the
+-- two together is what `ar_fold` is FOR. Zero collisions today, which is the
+-- state `cities` was in one commit ago.
+--
+-- The test for this resolver hit the same hazard and fixed it there — its first
+-- version had `LIMIT 1` with no ORDER BY and passed, then failed, on identical
+-- code. The test learned it; the function it tests did not. (`mokawlon-40`.)
+CREATE UNIQUE INDEX districts_folded ON districts (city_id, name_folded);
 
 -- The spelling table. Keyed on the FOLDED alias, so one row covers every way
 -- the harakat and hamza carriers can be typed and `ar_fold` does the rest —
