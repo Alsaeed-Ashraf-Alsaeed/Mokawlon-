@@ -593,6 +593,13 @@ silence:
   scan only beside the submission it answered (`scan_submissions`), so a
   resubmission that kept the file reads "not scanned" until its own scan lands.
   (`mokawlon-e6`.)
+- **Nafath answers one of three ways, and none is an error.** `nafath_assert`
+  returns `verified`; `identity_taken` when another account holds that
+  identity, including one claiming it at the same moment; or
+  `identity_mismatch` when this account is already bound to a different
+  identity, refused until the owner decides otherwise (YOUR-STEPS, "Still to
+  ask"). The callback records the outcome in `nafath_transactions.outcome` and
+  shows each its own words. (`mokawlon-e6`.)
 
 ### Carried debt inside this package
 

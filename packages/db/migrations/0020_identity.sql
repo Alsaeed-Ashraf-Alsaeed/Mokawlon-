@@ -279,7 +279,13 @@ SELECT app_lock_cols('accounts', ARRAY[
 -- callback's key, and `0180_grants` takes SELECT on it away from the app role.
 CREATE TABLE account_identity (
   account_id        uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
-  national_id_hmac  bytea NOT NULL UNIQUE CHECK (length(national_id_hmac) = 32),
+  -- The uniqueness is named, because `nafath_assert` (0170) tells a second
+  -- claim of one identity from every other violation by this name, and a name
+  -- Postgres generates can change under a rename without anything saying so
+  -- (`mokawlon-e6`).
+  national_id_hmac  bytea NOT NULL
+                    CONSTRAINT account_identity_national_id_hmac_key UNIQUE
+                    CHECK (length(national_id_hmac) = 32),
   national_id_enc   bytea,
   -- [doc-ish] The name the state returned, which is not always the name the
   -- account chose — that difference is the point of asserting identity.
@@ -845,7 +851,7 @@ CREATE TABLE nafath_transactions (
   consumed_at timestamptz,
   outcome     text CHECK (outcome IS NULL OR outcome IN
                 ('ok', 'unknown_state', 'state_used', 'state_expired', 'nonce_mismatch',
-                 'bad_code', 'no_identity', 'identity_taken', 'error')),
+                 'bad_code', 'no_identity', 'identity_taken', 'identity_mismatch', 'error')),
   ip          inet,
   CHECK (expires_at > created_at)
 );
@@ -897,8 +903,15 @@ CREATE INDEX accounts_unresolved_phone ON accounts (legacy_phone) WHERE phone IS
 -- session's account; a Nafath identity never moves between accounts; and an
 -- elevation belongs to the moderator it was issued to — clearing its own
 -- `revoked_at` is precisely what a moderator who has just lost it would want.
+-- `full_name_ar` is the name the state returned, and it was the one column
+-- left off this list, so the app could rewrite a Nafath-asserted legal name to
+-- whatever a client sent (`mokawlon-90`, `mokawlon-3a`). Production refuses every
+-- client write to `users/{phone}/private/identity` (`firestore.rules:1634`), for
+-- the reason written at 679-686: REGA Article 8/2 requires a property advertiser
+-- to be identified through Nafath, and an identity claim a client can write is
+-- not an identity claim. `nafath_assert` is the only writer, and runs as owner.
 SELECT app_lock_cols('account_identity', ARRAY[
-  'account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at'],
+  'account_id', 'national_id_hmac', 'national_id_enc', 'full_name_ar', 'provider', 'asserted_at'],
   ARRAY['account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at']::text[]);
 -- The app role writes nothing in `sessions`: the functions above are the whole
 -- lifecycle (`mokawlon-2f`). The columns used to be locked one by one —

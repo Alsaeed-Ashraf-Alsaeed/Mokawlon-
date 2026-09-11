@@ -914,6 +914,28 @@ describe('a record the platform wrote about you is not content you may destroy',
       'SELECT count(*) AS v FROM account_identity WHERE account_id=$1', [fixture.customer])), 1);
   });
 
+  test('and the name the state returned is not the user’s to rewrite', async () => {
+    // `mokawlon-90`, `mokawlon-3a`: `full_name_ar` was the one column the lock
+    // list left open, and the app rewrote a Nafath-asserted legal name, 1 row.
+    // Production refuses every client write to the identity record.
+    const before = await one('SELECT full_name_ar AS v FROM account_identity WHERE account_id=$1',
+      [fixture.customer]);
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `UPDATE account_identity SET full_name_ar = 'اسم اختاره صاحب الحساب' WHERE account_id=$1`,
+        [fixture.customer]), refused(['42501']), 'the app rewrote a Nafath-asserted name');
+      // ...and the row is still the caller's to read.
+      const { rows } = await q('SELECT count(*)::int AS n FROM account_identity WHERE account_id=$1',
+        [fixture.customer]);
+      assert.equal(rows[0].n, 1);
+    });
+    assert.equal(await one('SELECT full_name_ar AS v FROM account_identity WHERE account_id=$1',
+      [fixture.customer]), before);
+    assert.equal(await one(
+      `SELECT has_column_privilege('mokawlon_app', 'account_identity', 'full_name_ar', 'UPDATE') AS v`),
+      false);
+  });
+
   test('and an approved quote outlives the wish of either party to remove it', async () => {
     // AN RLS REFUSAL ON DELETE DOES NOT RAISE — it deletes zero rows. So this
     // asserts the row survives rather than expecting 42501, which would pass

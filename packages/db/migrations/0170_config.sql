@@ -488,18 +488,54 @@ REVOKE ALL ON migration_runs, migration_id_map, migration_quarantine
 -- because only the definer sets the trust column, but is still a row claiming
 -- an identity provider asserted something it did not.
 --
--- UPDATE is left alone deliberately: 3a's measurement covers INSERT and DELETE,
--- the column grants already bound what an UPDATE may touch, and widening past
--- what was measured is how a declaration stops describing a decision.
+-- UPDATE was left to the column grants, on the grounds that 3a's measurement
+-- covered INSERT and DELETE, and those grants still reached `full_name_ar`: the
+-- app rewrote a Nafath-asserted name, one row (`mokawlon-90`, then `mokawlon-3a`
+-- measuring the fix). It is closed at its cause, the lock list in `0020`, which
+-- now names that column too, so the app holds no UPDATE here at all. One
+-- mechanism rather than a second REVOKE beside it, so that each is a guard a
+-- test can see go.
 REVOKE INSERT, DELETE ON account_identity FROM mokawlon_app;
 
 CREATE FUNCTION nafath_assert(p_account uuid, p_hmac bytea, p_enc bytea,
                               p_name text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE holder uuid;
+DECLARE holder uuid; bound bytea; broken text;
 BEGIN
   IF NOT app_is_system() AND NOT app_is_etl() THEN
     RAISE EXCEPTION 'the identity provider answers to the worker' USING ERRCODE = '42501';
+  END IF;
+  IF p_account IS NULL OR p_hmac IS NULL THEN
+    RAISE EXCEPTION 'an assertion names the account it binds and the identity it binds it to'
+      USING ERRCODE = '22023';
+  END IF;
+  -- ONE ASSERTION PER ACCOUNT AT A TIME. Everything below reads the binding and
+  -- then writes it, and two assertions for one account in flight together each
+  -- read "no binding yet", so the second's upsert replaced the first's identity
+  -- instead of being told it differs (`mokawlon-e6`). Holding the account row
+  -- makes the second wait, and then read what the first wrote. An account that
+  -- is not there is refused here by name, rather than by a constraint on the
+  -- insert.
+  --
+  -- LOCK ORDER: `accounts`, then `account_identity`. Anything else that writes
+  -- both, such as an identity loader or the deletion tombstone, takes them in
+  -- this order, or two of them can deadlock.
+  PERFORM 1 FROM accounts WHERE id = p_account FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such account' USING ERRCODE = '23503';
+  END IF;
+  -- A DIFFERENT PERSON IS NOT A NEW NAME. An account bound to one identity that
+  -- passed Nafath as another was silently re-bound by the upsert below: the
+  -- person behind every listing it holds changed, with no record that the first
+  -- ever held it, and the first identity was freed for another account
+  -- (`mokawlon-e6`). Whether a re-bind should ever be allowed is the owner's
+  -- question (YOUR-STEPS, "Still to ask"); until it is answered it is refused,
+  -- which is the side that loses nothing. Asked before the holder check, so the
+  -- answer describes this account's own binding and never confirms that the
+  -- other identity belongs to somebody.
+  SELECT i.national_id_hmac INTO bound FROM account_identity i WHERE i.account_id = p_account;
+  IF bound IS NOT NULL AND bound IS DISTINCT FROM p_hmac THEN
+    RETURN 'identity_mismatch';
   END IF;
   SELECT account_id INTO holder FROM account_identity WHERE national_id_hmac = p_hmac;
   -- `IS DISTINCT FROM`, not `<>`, and `holder IS NOT NULL AND` is not enough:
@@ -516,14 +552,30 @@ BEGIN
     RETURN 'identity_taken';
   END IF;
 
-  INSERT INTO account_identity (account_id, national_id_hmac, national_id_enc,
-                                full_name_ar, provider, asserted_at)
-  VALUES (p_account, p_hmac, p_enc, left(coalesce(p_name, ''), 120), 'nafath', now())
-  ON CONFLICT (account_id) DO UPDATE
-    SET national_id_hmac = EXCLUDED.national_id_hmac,
-        national_id_enc = EXCLUDED.national_id_enc,
-        full_name_ar = EXCLUDED.full_name_ar,
-        asserted_at = now();
+  -- AND ONE ACCOUNT PER IDENTITY, EVEN AT THE SAME MOMENT. The holder check
+  -- cannot see a claim of the same identity still in flight for another
+  -- account, so the second insert waited on the unique index and then failed
+  -- with a raw unique violation: a person who tapped Nafath on two devices got
+  -- an error instead of this function's answer (`mokawlon-e6`). The index stays
+  -- the arbiter, and its refusal is translated by the constraint's declared
+  -- name, so any other violation still surfaces as itself. The name is kept to
+  -- the column's own width.
+  BEGIN
+    INSERT INTO account_identity (account_id, national_id_hmac, national_id_enc,
+                                  full_name_ar, provider, asserted_at)
+    VALUES (p_account, p_hmac, p_enc, left(coalesce(p_name, ''), 200), 'nafath', now())
+    ON CONFLICT (account_id) DO UPDATE
+      SET national_id_hmac = EXCLUDED.national_id_hmac,
+          national_id_enc = EXCLUDED.national_id_enc,
+          full_name_ar = EXCLUDED.full_name_ar,
+          asserted_at = now();
+  EXCEPTION WHEN unique_violation THEN
+    GET STACKED DIAGNOSTICS broken = CONSTRAINT_NAME;
+    IF broken = 'account_identity_national_id_hmac_key' THEN
+      RETURN 'identity_taken';
+    END IF;
+    RAISE;
+  END;
 
   UPDATE accounts SET nafath_verified_at = now() WHERE id = p_account;
   RETURN 'verified';

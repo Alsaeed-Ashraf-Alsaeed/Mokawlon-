@@ -420,6 +420,15 @@ describe('one identity, one account', () => {
       [a, hmac, null, 'أحمد بن سعيد'])).rows[0].v, 'verified');
     assert.equal((await db.query('SELECT nafath_assert($1,$2,$3,$4) AS v',
       [b, hmac, null, 'بدر'])).rows[0].v, 'identity_taken');
+    // The provider is the one writer of the name, and a fresh assertion carries
+    // a fresh one — the other side of the app losing the column
+    // (`mokawlon-3a`).
+    assert.equal(await one('SELECT full_name_ar AS v FROM account_identity WHERE account_id=$1', [a]),
+      'أحمد بن سعيد');
+    assert.equal((await db.query('SELECT nafath_assert($1,$2,$3,$4) AS v',
+      [a, hmac, null, 'أحمد بن سعيد القحطاني'])).rows[0].v, 'verified');
+    assert.equal(await one('SELECT full_name_ar AS v FROM account_identity WHERE account_id=$1', [a]),
+      'أحمد بن سعيد القحطاني');
     await db.query('COMMIT');
     assert.ok(await one('SELECT nafath_verified_at IS NOT NULL AS v FROM accounts WHERE id=$1', [a]));
     assert.equal(await one('SELECT nafath_verified_at IS NULL AS v FROM accounts WHERE id=$1', [b]),
@@ -439,6 +448,104 @@ describe('one identity, one account', () => {
 
   test('the blind index is what makes the answer possible without a lookup table', () => {
     assert.match(read('packages/db/migrations/0020_identity.sql'),
-      /national_id_hmac  bytea NOT NULL UNIQUE/);
+      /national_id_hmac  bytea NOT NULL\s+CONSTRAINT account_identity_national_id_hmac_key UNIQUE/);
+  });
+
+  let seq = 0;
+  const account = async () => (await db.query(
+    `INSERT INTO accounts (phone, name) VALUES ($1, 'حساب') RETURNING id`,
+    [`+9665596${String(++seq).padStart(5, '0')}`])).rows[0].id;
+  const identity = (mark) => Buffer.from(String(mark).repeat(32));
+  const assertAs = (client, who, hmac, name = null) => client.query(
+    'SELECT nafath_assert($1,$2,NULL,$3) AS v', [who, hmac, name]).then((r) => r.rows[0].v);
+  // `one` answers undefined for no row; a binding that is not there reads as null.
+  const bound = async (who) => (await one(
+    `SELECT encode(national_id_hmac, 'escape') AS v FROM account_identity WHERE account_id = $1`, [who])) ?? null;
+
+  // Two assertions in flight together: the first holds its transaction open,
+  // and it commits only once pg_locks shows the second waiting (or the second
+  // has finished without waiting, which the assertions then catch).
+  async function inFlight(firstCall, secondCall) {
+    const first = new pg.Client({ connectionString: process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    await first.connect();
+    try {
+      await first.query('BEGIN');
+      const firstAnswer = await firstCall(first);
+      let settled = false;
+      const second = secondCall(db).finally(() => { settled = true; });
+      second.catch(() => {});
+      for (const until = Date.now() + 5000; !settled && Date.now() < until;) {
+        if ((await first.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted) AS v',
+          [db.processID])).rows[0].v) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await first.query('COMMIT');
+      return [firstAnswer, await second];
+    } finally {
+      await first.query('ROLLBACK').catch(() => {});
+      await first.end();
+    }
+  }
+
+  test('two accounts claiming one identity at the same moment: the second is told, not errored', async () => {
+    // The holder check cannot see a claim still in flight, so the second insert
+    // waited on the unique index and failed raw (`mokawlon-e6`).
+    const x = await account();
+    const y = await account();
+    const [firstAnswer, secondAnswer] = await inFlight(
+      (c) => assertAs(c, x, identity(7)), (c) => assertAs(c, y, identity(7)));
+    assert.equal(firstAnswer, 'verified');
+    assert.equal(secondAnswer, 'identity_taken', 'a concurrent claim got an error instead of an answer');
+    assert.equal(await bound(y), null);
+    assert.equal(await one('SELECT nafath_verified_at IS NULL AS v FROM accounts WHERE id = $1', [y]), true);
+  });
+
+  test('an account bound to one identity is not re-bound to another', async () => {
+    const x = await account();
+    assert.equal(await assertAs(db, x, identity(6), 'الأول'), 'verified');
+    assert.equal(await assertAs(db, x, identity(5), 'الثاني'), 'identity_mismatch',
+      'passing Nafath as a different person replaced the identity silently');
+    assert.equal(await bound(x), '6'.repeat(32));
+    assert.equal(await one('SELECT full_name_ar AS v FROM account_identity WHERE account_id = $1', [x]),
+      'الأول');
+  });
+
+  test('not even when the two assertions arrive together', async () => {
+    const x = await account();
+    const [firstAnswer, secondAnswer] = await inFlight(
+      (c) => assertAs(c, x, identity(4)), (c) => assertAs(c, x, identity(3)));
+    assert.equal(firstAnswer, 'verified');
+    assert.equal(secondAnswer, 'identity_mismatch',
+      'the second assertion read no binding and replaced the first');
+    assert.equal(await bound(x), '4'.repeat(32));
+  });
+
+  test('the mismatch is answered before the holder, so it never says who holds the other identity', async () => {
+    const x = await account();
+    const y = await account();
+    assert.equal(await assertAs(db, y, identity(2)), 'verified');
+    assert.equal(await assertAs(db, x, identity(1)), 'verified');
+    assert.equal(await assertAs(db, x, identity(2)), 'identity_mismatch');
+  });
+
+  test('an assertion names a real account and an identity, and is refused by name when it does not', async () => {
+    const nobody = await one('SELECT gen_random_uuid() AS v');
+    await assert.rejects(() => assertAs(db, null, identity('a')),
+      (e) => e.code === '22023', 'an assertion for no account reached the insert');
+    await assert.rejects(() => db.query('SELECT nafath_assert($1,NULL,NULL,NULL)', [a]),
+      (e) => e.code === '22023', 'an assertion of no identity reached the insert');
+    await assert.rejects(() => assertAs(db, nobody, identity('b')),
+      (e) => e.code === '23503' && /no such account/.test(e.message),
+      'an assertion for an account that does not exist failed on a constraint instead');
+  });
+
+  test('the name the state returned is kept whole, to the column’s own width', async () => {
+    const x = await account();
+    const long = 'عبدالرحمن '.repeat(15).trim();
+    assert.equal(await assertAs(db, x, identity('c'), long), 'verified');
+    assert.equal(await one(
+      'SELECT length(full_name_ar) AS v FROM account_identity WHERE account_id = $1', [x]), long.length);
   });
 });
