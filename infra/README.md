@@ -52,7 +52,7 @@ Nine things. Everything else is scripted.
 | `postgres/mokawlon.conf` | a Postgres 18 started on it and asked what it applied — all fifteen settings took |
 | `postgres/archiving.conf` | separated because half-applying it fills the disk; observed, not assumed |
 | `pgbackrest/pgbackrest.conf.example` | full backup → 3.2 MB, 991 objects into MinIO over TLS |
-| `scripts/restore-drill.sh` | both directions: an honest target restores 500 of 10,000 rows and records itself; a target the restore lands *past* fails with exit 1 and writes nothing |
+| `scripts/restore-drill.sh` | both directions: an honest target restores 500 of 10,000 rows and records itself; a target the restore lands *past* fails with exit 1 and writes nothing. **The two checks added in `0aa84d0` are NOT covered by that run** — the count ratchet and the lower bound on the target were written afterwards, and only the ratchet's arithmetic has been exercised, in isolation against a hand-written `OPS.md`. The next real drill is what tests them |
 | `caddy/Caddyfile.store` | `caddy validate` |
 | `scripts/pre-push` | run; builds and destroys its own database, leaves others alone |
 | `scripts/provision-db.sh`, `provision-store.sh` | **`bash -n` only.** They are apt and systemd on a real machine; they have never been executed |
