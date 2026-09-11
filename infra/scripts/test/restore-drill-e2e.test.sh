@@ -227,10 +227,16 @@ cat > "$SCEN/OPS.md" <<'OPS'
 | 2026-09-01 03:00 UTC | 2099-01-01 00:00:00+00 | 412s | accounts 9999999 · requests 5 · complaints 2 |
 OPS
 go
-is "a future-dated OPS.md row is refused"          "$rc" "1"
-is "...naming the row rather than the ledger"      "$(echo "$out" | grep -c 'after the run that recorded it')" "1"
-# The run after must not inherit a corrupt file. Clear OPS.md and the ledger
-# should still be parseable — the seed marked itself, so nothing is re-carried.
+# The drill SUCCEEDS, and that is the fix working rather than a miss: the row is
+# refused where rows are made, so it never enters the file and there is nothing
+# for the lint to refuse the run over. Moving the lint after the seed made the
+# error arrive on the right run; putting the grammar in `ledger_append` removed
+# the error.
+is "the drill is not stopped by a bad OPS.md row"  "$rc" "0"
+is "...the row never enters the ledger"            "$(grep -c '9999999' "$SCEN/drill-history.tsv")" "0"
+is "...and the operator is told it was refused"    "$(echo "$out" | grep -c 'REFUSED 1 OPS.md row')" "1"
+# And the run after is not wedged, which is the failure 3a traced: a corrupt
+# ledger refusing everything one run later, pointing at a line no human typed.
 rm -f "$SCEN/OPS.md"; go
 is "...and the next run is not wedged by it"       "$rc" "0"
 
@@ -274,7 +280,7 @@ printf '\n%s\n' "$pass passed, $fail failed"
 # purpose. A count is the cheapest detector there is for a path nobody runs any
 # more, and it belongs in the file whose change should move it — adding a test
 # is then a one-line edit in the file you were already editing.
-[ "$fail" -eq 0 ] && [ "$pass" -eq 61 ] || {
-  [ "$fail" -eq 0 ] && echo "expected 61 assertions, ran $pass — update the count in this file" >&2
+[ "$fail" -eq 0 ] && [ "$pass" -eq 62 ] || {
+  [ "$fail" -eq 0 ] && echo "expected 62 assertions, ran $pass — update the count in this file" >&2
   exit 1
 }

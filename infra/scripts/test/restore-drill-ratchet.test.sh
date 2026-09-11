@@ -31,6 +31,7 @@ resolve() {
     2026-08-01*) echo 1785898800 ;;
     2026-09-01*) echo 1788577200 ;;
     2020-01-01*) echo 1577836800 ;;
+    2099-01-01*) echo 4070908800 ;;
     *) return 1 ;;
   esac
 }
@@ -299,7 +300,39 @@ $TABLE" > "$T/OPS.md"; seed_once
 is "...so its own row is not carried back as a duplicate" \
                                                    "$(awk '/^#/{next} NF{n++} END{print n+0}' "$T/r.tsv")" "1"
 
-echo "== the seed happens once, and then OPS.md has no authority at all"echo "== the seed happens once, and then OPS.md has no authority at all"
+echo "== mokawlon-3a: the seed reports what landed, not what it attempted"
+# `carried` was incremented unconditionally while `ledger_append` can refuse, so
+# the summary said "carried 2" over one written row — `contractors` returning
+# `docs.length - quarantined` again, in a different file. The three numbers and
+# the file now have to agree.
+seedreport() { # seedreport <ops-content> -> "carried/skipped/refused/written"
+  local ops="$T/sr.md" led="$T/sr.tsv" out
+  rm -f "$ops" "$led"; printf '%s\n' "$1" > "$ops"
+  out=$(ledger_seed_from_ops "$led" "$ops" resolve 2>&1)
+  printf '%s/%s/%s/%s' \
+    "$(printf '%s' "$out" | grep -oE 'carried [0-9]+' | awk '{print $2}' || true)" \
+    "$(printf '%s' "$out" | grep -oE 'skipped [0-9]+' | awk '{print $2}' || true)" \
+    "$(printf '%s' "$out" | grep -oE 'REFUSED [0-9]+' | awk '{print $2}' || true)" \
+    "$(ledger_data_rows "$led")"
+}
+GOOD="| 2026-09-01 03:00 UTC | 2026-09-01 02:30:00+00 | 412s | accounts 3074 · requests 5 · complaints 2 |"
+HEAD2="| run | target | wall clock | rows |
+|---|---|---|---|"
+is "one good row: carried one, wrote one"          "$(seedreport "$HEAD2
+$GOOD")" "1///1"
+# A future-dated target is refused by the GRAMMAR; an unreadable one is skipped
+# by the RESOLVER. Different things, and an operator would act on them
+# differently, so they are counted apart.
+is "a future target is refused, not counted as carried" \
+   "$(seedreport "$HEAD2
+$GOOD
+| 2026-09-02 03:00 UTC | 2099-01-01 00:00:00+00 | 412s | accounts 9999 · requests 5 · complaints 2 |")" "1//1/1"
+is "an unreadable target is skipped, which is the other thing" \
+   "$(seedreport "$HEAD2
+$GOOD
+| 2026-09-03 03:00 UTC | last tuesday | 412s | accounts 1 · requests 5 · complaints 2 |")" "1/1//1"
+
+echo "== the seed happens once, and then OPS.md has no authority at all"
 rm -f "$T/OPS.md" "$T/drill-history.tsv"
 printf '%s\n' "# OPS
 
@@ -384,7 +417,7 @@ echo "$pass passed, $fail failed"
 # purpose. A count is the cheapest detector there is for a path nobody runs any
 # more, and it belongs in the file whose change should move it — adding a test
 # is then a one-line edit in the file you were already editing.
-[ "$fail" -eq 0 ] && [ "$pass" -eq 52 ] || {
-  [ "$fail" -eq 0 ] && echo "expected 52 assertions, ran $pass — update the count in this file" >&2
+[ "$fail" -eq 0 ] && [ "$pass" -eq 55 ] || {
+  [ "$fail" -eq 0 ] && echo "expected 55 assertions, ran $pass — update the count in this file" >&2
   exit 1
 }

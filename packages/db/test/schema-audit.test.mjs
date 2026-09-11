@@ -702,7 +702,19 @@ describe('every table can be addressed and secured', () => {
       all_reach AS (
         SELECT fn, proname, rel FROM reach
         UNION SELECT fn, proname, rel FROM reach2
-        UNION SELECT r.fn, r.proname, vd.base FROM reach r JOIN viewdep vd ON vd.root = r.rel)
+        UNION SELECT r.fn, r.proname, vd.base FROM reach r JOIN viewdep vd ON vd.root = r.rel
+        -- BOTH SIDES. The view expansion was applied to the direct reach and
+        -- not to the indirect one, so policy -> helper -> helper -> view ->
+        -- table walked past: both of the hops at once, and by the argument for
+        -- each of them separately — if you extract a lookup into a helper, the
+        -- read view is what you reach for, so the combination is likelier than
+        -- either alone rather than rarer. (mokawlon-40, who built it and
+        -- watched it blow the stack.)
+        --
+        -- This does not widen the stated boundary. It is still one function
+        -- hop; the exact half now reaches wherever the text half does.
+        UNION SELECT r2.fn, r2.proname, vd.base
+          FROM reach2 r2 JOIN viewdep vd ON vd.root = r2.rel)
       SELECT DISTINCT p.tablename || '.' || p.policyname || ' -> ' || a.proname || '()' AS hit
         FROM pg_policies p
         JOIN pg_class pc ON pc.relname = p.tablename

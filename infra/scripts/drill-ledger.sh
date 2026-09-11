@@ -156,7 +156,18 @@ ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
   [ -f "$ops" ] || { _ledger_mark_carried "$ledger"; return 0; }
   local rows; rows=$(ops_drill_rows "$ops")
   if [ -z "${rows:-}" ]; then _ledger_mark_carried "$ledger"; return 0; fi
-  local target n epoch carried=0 skipped=0
+  # COUNT WHAT LANDED, NOT WHAT WAS ATTEMPTED. `carried` was incremented
+  # unconditionally while `ledger_append` can refuse — a future-dated target, or
+  # a field with a tab in it — so the summary said "carried 2" over one written
+  # row, and the refusal went to stderr where it can be interleaved or lost
+  # while the confident line stayed. That is `contractors` returning
+  # `docs.length - quarantined` again: a number reported without being measured.
+  # (`mokawlon-3a`.)
+  #
+  # `refused` is separate from `skipped` because they are different things to
+  # act on: a target that would not parse is a row this script could not read,
+  # and a refusal is a row the grammar would not take.
+  local target n epoch carried=0 skipped=0 refused=0
   while IFS=$'\t' read -r target n; do
     [ -n "${target:-}" ] && [ -n "${n:-}" ] || continue
     if ! epoch=$("$resolve" "$target") || [ -z "${epoch:-}" ]; then
@@ -167,12 +178,16 @@ ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
     # point after it ran — and a placeholder of 0 makes every carried row
     # violate it. The carry time is the honest answer anyway: the original run
     # time is not in OPS.md's row, and this is the instant this line appeared.
-    ledger_append "$ledger" "$(date -u +%s)" '(carried from OPS.md)' \
-      "$epoch" "$target" 0 "$n" 0 0 - '-'
-    carried=$((carried + 1))
+    if ledger_append "$ledger" "$(date -u +%s)" '(carried from OPS.md)' \
+         "$epoch" "$target" 0 "$n" 0 0 - '-'; then
+      carried=$((carried + 1))
+    else
+      refused=$((refused + 1))
+    fi
   done <<<"$rows"
   [ "$carried" -gt 0 ] && echo "==> carried $carried drill row(s) over from $ops into $ledger" >&2
   [ "$skipped" -gt 0 ] && echo "==> skipped $skipped OPS.md row(s) whose target would not parse" >&2
+  [ "$refused" -gt 0 ] && echo "==> REFUSED $refused OPS.md row(s) the ledger grammar would not take" >&2
   _ledger_mark_carried "$ledger"
   return 0
 }
