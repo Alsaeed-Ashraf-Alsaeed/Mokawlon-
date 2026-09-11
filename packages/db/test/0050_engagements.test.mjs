@@ -156,12 +156,24 @@ describe('approving a quote lands as one transaction', () => {
   });
 
   test('the agreed price was frozen at the moment of hiring', async () => {
-    // The quote can still be edited; what the two parties shook on should not.
+    // What the two parties shook on is copied onto the engagement at hire…
     assert.equal(Number(await one(
       'SELECT agreed_price AS v FROM engagements WHERE request_id=$1', [s.req])), 250000);
-    await db.query('UPDATE applications SET price = 999999 WHERE id=$1', [s.app]);
-    assert.equal(Number(await one(
-      'SELECT agreed_price AS v FROM engagements WHERE request_id=$1', [s.req])), 250000);
+    // …and the quote it came from no longer moves either. This test used to
+    // edit the hired quote's price to show the engagement kept its figure,
+    // which was only worth showing because the quote could still be edited
+    // after the hire — and it should not have been (`mokawlon-e6`).
+    await assert.rejects(() => db.query('UPDATE applications SET price = 999999 WHERE id=$1', [s.app]),
+      (e) => e.code === '23514' && /terms no longer change/.test(e.message));
+    // The loader is the one writer the freeze lets through, and even then the
+    // engagement keeps what was agreed.
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query('UPDATE applications SET price = 999999 WHERE id=$1', [s.app]);
+      assert.equal(Number(await one(
+        'SELECT agreed_price AS v FROM engagements WHERE request_id=$1', [s.req])), 250000);
+    } finally { await db.query('ROLLBACK'); }
   });
 
   test('both party rows exist, one per direction', async () => {

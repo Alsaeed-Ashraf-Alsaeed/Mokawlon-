@@ -413,14 +413,37 @@ describe('the negotiation is append-only and closes with the quote', () => {
       [req, contractor])).rows[0].id;
   });
 
-  const round = (n, by, role) => db.query(
-    `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price)
-     VALUES ($1,$2,$3,$4,'counter',85000)`, [app_, n, by, role]);
+  // Offered AS somebody: a round is in its maker's own name now, and the
+  // trigger asks the session who that is.
+  const round = async (n, by, role, as = by) => {
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.account_id',$1,true)", [as]);
+      const r = await db.query(
+        `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price)
+         VALUES ($1,$2,$3,$4,'counter',85000)`, [app_, n, by, role]);
+      await db.query('COMMIT');
+      return r;
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
 
   test('rounds are gapless and in order', async () => {
     await round(1, customer, 'customer');
     await assert.rejects(() => round(3, contractor, 'contractor'), (e) => e.code === '23514');
     await round(2, contractor, 'contractor');
+  });
+
+  test('a round is offered in its maker’s own name, from their own side', async () => {
+    // Either party could write a round as the other one (`mokawlon-2f`).
+    await assert.rejects(() => round(3, customer, 'customer', contractor),
+      (e) => e.code === '42501' && /in your own name/.test(e.message),
+      'a contractor wrote the customer’s round');
+    await assert.rejects(() => round(3, contractor, 'contractor', customer),
+      (e) => e.code === '42501' && /in your own name/.test(e.message),
+      'a customer wrote the contractor’s round');
+    await assert.rejects(() => round(3, customer, 'contractor', customer),
+      (e) => e.code === '42501' && /as the side you are on/.test(e.message),
+      'a customer offered from the contractor’s side');
   });
 
   test('a round cannot be edited or removed once made', async () => {

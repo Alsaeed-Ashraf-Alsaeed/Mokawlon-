@@ -281,6 +281,17 @@ BEGIN
     RETURNING id INTO eng;
 
   ELSIF OLD.status = 'approved' THEN
+    -- A FINISHED HIRE IS NOT UN-HIRED. The engagement's own CHECK refused it
+    -- already — completed and cancelled cannot both be set — but as «violates
+    -- check constraint "engagements_check1"», which is what reached the
+    -- customer (`mokawlon-e6`). Said in words, and before the plan guard below,
+    -- which would answer a fully paid plan with a sentence about work starting.
+    IF EXISTS (SELECT 1 FROM engagements e
+                WHERE e.request_id = NEW.request_id AND e.contractor_id = NEW.contractor_id
+                  AND e.cancelled_at IS NULL AND e.completed_at IS NOT NULL) THEN
+      RAISE EXCEPTION 'this hire is finished, and a finished project is not un-hired'
+        USING ERRCODE = '23514';
+    END IF;
     -- NOT ONCE WORK HAS STARTED. Un-hiring a contractor who has moved a
     -- milestone is a dispute, and money may already have moved on it.
     -- `mokawlon-e6` showed what the unguarded button did: the un-hired

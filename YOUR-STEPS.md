@@ -334,6 +334,117 @@ Nothing is blocked on either answer.
 
 ---
 
+## U · Can work continue on a project after it's marked finished?
+
+Today nothing stops it. Once a project is completed, the customer can still add a
+milestone to its payment plan, and the contractor can start it and be paid — the
+project stays "completed" while its plan says money is moving, and the plan's own
+"finished" flag switches off and back on. A reviewer walked it end to end.
+
+**What I'm building unless you say otherwise:** a finished project's plan is
+closed — no new milestones, no moves. Extra work after handover becomes a new
+project.
+
+**What I need from you:** do customers actually need "extra work on the same
+project after handover"? If yes, it should be its own visible state, not a
+finished project quietly reopening.
+
+---
+
+## T · Does a contractor have to accept the payment plan before starting work?
+
+The plan records the moment the contractor accepted it, and when the customer
+edits the plan that moment is cleared — "a schedule they agreed to is not the
+schedule any more". But nothing reads it:
+
+- a contractor can start a milestone on a plan they never accepted, and
+- a customer can delete the unpaid milestones from a plan, and the project then
+  finishes by itself: the contractor is credited and the rest of the agreed price
+  is simply gone. A reviewer measured it; it's the next thing I'm fixing.
+
+**What I'm building:** the contractor accepts the plan explicitly, starting the
+first milestone needs that acceptance, and a plan only finishes on a schedule the
+contractor accepted. A customer who removes unpaid milestones then waits for the
+contractor to agree to the smaller job.
+
+The alternative is "starting a milestone counts as accepting". It's simpler, but
+a contractor who starts after the customer quietly lowered an amount would have
+"accepted" the lower amount.
+
+One consequence for projects moving over from the current app: a plan the
+contractor never formally accepted would need one tap on "accept" before its next
+milestone. I'd have the migration count a plan as accepted if work on it had
+already started.
+
+**What I need from you:** OK to require acceptance?
+
+---
+
+## S · A started job has no way out when one side stops
+
+Two reviewers found the same dead end from opposite sides:
+
+- **The contractor starts a milestone and disappears.** The customer can't finish
+  the project (milestones unpaid), can't remove the milestone (started), can't
+  approve it (never submitted), and can't un-hire (work has started).
+- **The customer stops paying after the contractor submits.** The contractor is
+  owed, and nothing can close the job.
+
+Each refusal is right on its own. Together they leave no exit, and the error
+messages promise "a dispute to resolve" when nothing in the system can resolve
+one. No moderator action can cancel or settle a started job, and the complaints
+register records an outcome without touching the plan.
+
+| option | what it means |
+|---|---|
+| **A moderator settles it** (my recommendation) | an action tied to a complaint that either cancels the job with a written record, or closes it at an agreed amount |
+| **Automatic after inactivity** | e.g. the customer may cancel if the contractor hasn't moved anything for N days; the contractor may escalate if a submitted milestone waits N days |
+| **Both** | inactivity escalates the job into the moderator's queue |
+
+**What I need from you:** which, and for the automatic kind, how many days.
+
+---
+
+## R · The tests that guard the live Firebase rules are run by nobody
+
+`firestore.rules` is the whole security layer of the app people use today, and
+`rules-tests/` has twenty-five test suites for it. Nineteen of those need the
+Firebase emulator, and they run only when someone runs them by hand: CI runs the
+other six, and the pre-push hook only checks that the files parse. The CI file
+already says so — «a gap, named rather than hidden» — and expects it to close in
+Phase D, when the suites move to the new API.
+
+Until then the rules keep changing (item K is a rules change waiting on you),
+and a change that breaks one of those nineteen guards can ship with every check
+green.
+
+| option | cost |
+|---|---|
+| **Add an emulator job to CI** (my recommendation) | a few minutes of GitHub Actions per push |
+| **Run `npm run test:all` in `rules-tests/` by hand** before every rules deploy | nothing, until the one time it's skipped |
+
+**What I need from you:** yes or no to the CI job. The minutes are free on a
+public repository and count against the monthly allowance on a private one.
+
+---
+
+## Q · A plot of land has to say whether it's new or used
+
+The property form asks every listing for its condition — new, used, under
+construction, or shell (عظم) — and won't submit without an answer. That's right
+for a flat or a villa. It's wrong for the seven types that have no condition:
+the five kinds of land, parking (موقف / كراج) and advertising space (مساحة
+إعلانية). An honest seller of a plot has to pick an answer that isn't true.
+
+It happens because the form adds the same shared questions to every property
+type (`mobile-app/lib/data/properties/property_schema.dart`, lines 1093 and
+1128).
+
+**What I need from you:** which types should be asked. My suggestion: buildings
+and units yes; land, parking and advertising space no.
+
+---
+
 ## P · A blocked person can keep sending messages to whoever blocked them
 
 When someone blocks another person today, the thread disappears from their list

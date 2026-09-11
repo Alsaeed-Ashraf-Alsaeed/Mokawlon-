@@ -114,7 +114,7 @@ const APP_DEFINERS = [
     open: 'takes a hash and returns an outcome; the stored hash never leaves the database' },
   { sig: 'otp_bind_account(text,uuid)', call: 'otp_bind_account($1::text,$2)',
     open: 'binds an account to a code already verified; a no-op for anything else' },
-  // The two doors on a quote. Both refuse a caller who is not the right party,
+  // The three doors on a quote. Each refuses a caller who is not the right party,
   // and that is proven in `as-the-app-role.test.mjs` with real quotes and real
   // session identities. Said plainly because this entry cannot prove it: the
   // no-session probe only has ACCOUNT ids to bind, so it passes one as the quote
@@ -124,6 +124,7 @@ const APP_DEFINERS = [
   { sig: 'application_decide(uuid,application_status)',
     call: "application_decide($1, 'approved'::application_status)", open: null },
   { sig: 'application_withdraw(uuid)', call: 'application_withdraw($1)', open: null },
+  { sig: 'application_requote(uuid)', call: 'application_requote($1)', open: null },
   { sig: 'rate_limit_take(text,text,integer,interval,integer)',
     call: "rate_limit_take('probe','k',1000,interval '1 hour',1000)",
     open: 'a ceiling charged against a key the caller supplies, counted inside' },
@@ -162,7 +163,7 @@ const APP_DEFINERS = [
   { sig: 'plan_save_structure(uuid,jsonb)', call: "plan_save_structure($1, '[]'::jsonb)",
     open: null },
   // Refused with no session, and not by the check that matters, for the reason
-  // given for the two quote doors above: the probe binds an ACCOUNT id, so there
+  // given for the quote doors above: the probe binds an ACCOUNT id, so there
   // is no such milestone and no such project. Their party checks are proven in
   // `as-the-app-role.test.mjs`, by message.
   { sig: 'plan_stage_move(uuid,stage_status,text,text[])',
@@ -1787,7 +1788,8 @@ describe('nothing is declared and then forgotten', () => {
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
-      'application_decide', 'application_withdraw',
+      'application_decide', 'application_withdraw', 'application_requote',
+      'trg_applications_hired_terms', 'trg_proposed_stages_hired',
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
       'trg_application_approval',
       'engagement_between',                               // asked directly by the API

@@ -883,4 +883,125 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       assert.ok(r.withdrawn_at, 'withdrawing did not stamp withdrawn_at');
     });
   });
+
+  test('a turned-down contractor quotes again, as production lets them', async () => {
+    // Locking `status` made `rejected` and `withdrawn` terminal for the
+    // contractor, which `firestore.rules` never was (`mokawlon-3a`, by value).
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await q('SELECT application_requote($1)', [rivalApp]);
+      assert.equal((await q('SELECT status::text AS v FROM applications WHERE id=$1', [rivalApp]))
+        .rows[0].v, 'pending');
+    });
+    // And a contractor who withdrew by mistake is not locked out either.
+    const another = (await owner.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1, 'دهان-فيلا-' || substr(md5(random()::text), 1, 6), 'دهان فيلا', 'open', now())
+       RETURNING id`, [fixture.customer])).rows[0].id;
+    const q3 = (await owner.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,20000) RETURNING id`,
+      [another, fixture.contractor])).rows[0].id;
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await q('SELECT application_withdraw($1)', [q3]);
+      await q('SELECT application_requote($1)', [q3]);
+      assert.equal((await q('SELECT status::text AS v FROM applications WHERE id=$1', [q3]))
+        .rows[0].v, 'pending');
+    });
+  });
+
+  test('but nobody re-files for them, and only a turned-down quote is re-filed', async () => {
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
+        (e) => e.code === '42501' && /only the contractor who filed/.test(e.message));
+    });
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await assert.rejects(() => q('SELECT application_requote($1)', [mine]),
+        (e) => e.code === '23514' && /only a rejected or withdrawn quote/.test(e.message));
+    });
+  });
+
+  test('and not onto a project that has already hired', async () => {
+    await asApp(fixture.customer, 'user', async (q) => {
+      await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      await q("SELECT set_config('app.account_id',$1,true)", [fixture.stranger]);
+      await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
+        (e) => e.code === '23514' && /not open for quotes/.test(e.message));
+    });
+  });
+
+  test('hiring needs a project that is open and not deleted', async () => {
+    // An old pending quote approved on a closed project made a live hire on it,
+    // and on a deleted one flipped the project back to `inProgress` with
+    // `deleted_at` still set (`mokawlon-2f`).
+    const shut = [];
+    for (const how of [`status = 'closed'`, 'deleted_at = now()']) {
+      const r = (await owner.query(
+        `INSERT INTO requests (customer_id, slug, details, status, published_at)
+         VALUES ($1, 'مستودع-' || substr(md5(random()::text), 1, 6), 'بناء مستودع', 'open', now())
+         RETURNING id`, [fixture.customer])).rows[0].id;
+      shut.push((await owner.query(
+        `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,70000) RETURNING id`,
+        [r, fixture.contractor])).rows[0].id);
+      await owner.query(`UPDATE requests SET ${how} WHERE id = $1`, [r]);
+    }
+    await asApp(fixture.customer, 'user', async (q) => {
+      for (const a of shut) {
+        await assert.rejects(() => q(`SELECT application_decide($1, 'approved')`, [a]),
+          (e) => e.code === '23514' && /only an open project can hire/.test(e.message));
+        // Turning a quote down creates nothing, so that stays possible.
+        await q(`SELECT application_decide($1, 'rejected')`, [a]);
+      }
+    });
+  });
+
+  test('a second hire, and un-hiring a finished job, are refused in words', async () => {
+    // Both were refused already — as a unique index's name and a CHECK
+    // constraint's name, which is what reached the customer (`mokawlon-e6`).
+    await asApp(fixture.customer, 'user', async (q) => {
+      await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      await q(`SELECT application_decide($1, 'pending')`, [rivalApp]);
+      await assert.rejects(() => q(`SELECT application_decide($1, 'approved')`, [rivalApp]),
+        (e) => e.code === '23505' && /already has a hired contractor/.test(e.message));
+      await q('SELECT request_complete($1)', [req]);
+      await assert.rejects(() => q(`SELECT application_decide($1, 'pending')`, [mine]),
+        (e) => e.code === '23514' && /finished project is not un-hired/.test(e.message));
+    });
+  });
+
+  test('a hired quote’s terms and milestones are frozen for the contractor', async () => {
+    // After approval the contractor could raise the price on their own row while
+    // the engagement kept the figure that was hired (`mokawlon-e6`, `mokawlon-2f`).
+    await asApp(fixture.customer, 'user', async (q) => {
+      await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      await q("SELECT set_config('app.account_id',$1,true)", [fixture.contractor]);
+      await assert.rejects(() => q('UPDATE applications SET price = 900000 WHERE id = $1', [mine]),
+        (e) => e.code === '23514' && /terms no longer change/.test(e.message));
+      await assert.rejects(() => q(
+        `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
+         VALUES ($1, 1, 'extra', 'دفعة إضافية', 1)`, [mine]),
+        (e) => e.code === '23514' && /schedule that was agreed/.test(e.message));
+    });
+    // Undecided, it is still the contractor's to edit.
+    await asApp(fixture.contractor, 'user', async (q) => {
+      assert.equal((await q('UPDATE applications SET price = 55000 WHERE id = $1', [mine])).rowCount, 1);
+    });
+  });
+
+  test('and a negotiation round is offered in its maker’s own name, as the app', async () => {
+    const offer = (by, role) => [
+      `INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price)
+       VALUES ($1, 1, $2, $3, 'accepted', 1)`, [mine, by, role]];
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await assert.rejects(() => q(...offer(fixture.customer, 'customer')),
+        (e) => e.code === '42501' && /in your own name/.test(e.message));
+      await q(...offer(fixture.contractor, 'contractor'));
+    });
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(...offer(fixture.contractor, 'contractor')),
+        (e) => e.code === '42501' && /in your own name/.test(e.message));
+    });
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q(...offer(fixture.stranger, 'contractor')),
+        (e) => e.code === '42501' && /only the two parties/.test(e.message));
+    });
+  });
 });

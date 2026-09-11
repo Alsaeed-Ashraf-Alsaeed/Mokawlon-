@@ -290,6 +290,33 @@ SELECT app_lock_cols('applications', ARRAY[
   'status', 'decided_at', 'withdrawn_at', 'visit_proposed_by'],
   ARRAY['id', 'request_id', 'contractor_id', 'filed_at']::text[]);
 
+-- AND A HIRED QUOTE IS THE DEAL. «A contractor edits their own quote until it
+-- is decided» is what `app_write_surface` says, and nothing held the second
+-- half. After approval the contractor could `UPDATE … SET price = 900000,
+-- duration_days = 90` on their own row while `engagements.agreed_price` kept
+-- the 300,000 that was hired (`mokawlon-e6`; `mokawlon-2f` measured the same).
+-- Two records of one deal then disagree, and whatever reads the quote after
+-- the hire — the customer's «the offer I accepted», a plan seeded from it —
+-- reads the new number. Inherited: `firestore.rules` restricts only the status
+-- move on an approved quote. The terms freeze at approval. The visit and the
+-- negotiation are not terms, and are not frozen here.
+CREATE FUNCTION trg_applications_hired_terms() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_etl()
+     AND (NEW.message, NEW.price, NEW.cost_labour, NEW.cost_materials, NEW.cost_equipment,
+          NEW.cost_other, NEW.materials, NEW.vat, NEW.vat_rate, NEW.duration_days, NEW.valid_days)
+         IS DISTINCT FROM
+         (OLD.message, OLD.price, OLD.cost_labour, OLD.cost_materials, OLD.cost_equipment,
+          OLD.cost_other, OLD.materials, OLD.vat, OLD.vat_rate, OLD.duration_days, OLD.valid_days) THEN
+    RAISE EXCEPTION 'a hired quote is the deal that was agreed, and its terms no longer change'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER applications_hired_terms BEFORE UPDATE ON applications
+  FOR EACH ROW WHEN (OLD.status = 'approved') EXECUTE FUNCTION trg_applications_hired_terms();
+
 -- THE CUSTOMER DECIDES. Approve, reject, or reconsider — and only the customer
 -- who asked, the way `request_complete` is the customer's. `firestore.rules`
 -- lets only the request owner move an APPROVED quote, and the approval trigger
@@ -298,7 +325,7 @@ SELECT app_lock_cols('applications', ARRAY[
 -- contractor has started work (YOUR-STEPS item J).
 CREATE FUNCTION application_decide(p_application uuid, p_status application_status)
 RETURNS application_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE a applications%ROWTYPE; cust uuid;
+DECLARE a applications%ROWTYPE; r requests%ROWTYPE;
 BEGIN
   IF p_application IS NULL OR p_status IS NULL THEN
     RAISE EXCEPTION 'a decision needs a quote and a status' USING ERRCODE = '22023';
@@ -307,8 +334,8 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'no such quote' USING ERRCODE = '23503';
   END IF;
-  SELECT customer_id INTO cust FROM requests WHERE id = a.request_id;
-  IF NOT app_is_etl() AND cust IS DISTINCT FROM app_account_id() THEN
+  SELECT * INTO r FROM requests WHERE id = a.request_id FOR UPDATE;
+  IF NOT app_is_etl() AND r.customer_id IS DISTINCT FROM app_account_id() THEN
     RAISE EXCEPTION 'deciding a quote belongs to the customer who asked for it'
       USING ERRCODE = '42501';
   END IF;
@@ -319,6 +346,29 @@ BEGIN
        OR (a.status = 'rejected' AND p_status = 'pending')) THEN
     RAISE EXCEPTION 'a quote cannot move from % to %', a.status, p_status
       USING ERRCODE = '23514';
+  END IF;
+  -- HIRING NEEDS A PROJECT THAT CAN HIRE. Filing a quote already asks for an
+  -- open, undeleted project (`trg_applications_gate`); deciding one did not. An
+  -- old pending quote could be approved on a project the customer had closed —
+  -- a live engagement on a closed request — or on one they had deleted, which
+  -- the approval trigger then flipped to `inProgress` with `deleted_at` still
+  -- set: a hire carrying plan and review rights on a project no board shows.
+  -- Measured as the app role (`mokawlon-2f`). Rejecting stays allowed on
+  -- either, because a rejection creates nothing.
+  --
+  -- And the second hire is refused in words. The unique index already refused
+  -- it, as «duplicate key value violates unique constraint
+  -- "applications_one_approved"», and that is what reached the customer
+  -- (`mokawlon-e6`). 23505 either way, so the API's mapping is unchanged.
+  IF p_status = 'approved' THEN
+    IF EXISTS (SELECT 1 FROM applications o
+                WHERE o.request_id = a.request_id AND o.status = 'approved' AND o.id <> a.id) THEN
+      RAISE EXCEPTION 'this project already has a hired contractor; un-hire them before hiring another'
+        USING ERRCODE = '23505';
+    END IF;
+    IF r.status IS DISTINCT FROM 'open' OR r.deleted_at IS NOT NULL THEN
+      RAISE EXCEPTION 'only an open project can hire' USING ERRCODE = '23514';
+    END IF;
   END IF;
   UPDATE applications
      SET status = p_status,
@@ -356,6 +406,48 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION application_withdraw(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION application_withdraw(uuid) TO mokawlon_app;
+
+-- AND A CONTRACTOR MAY QUOTE AGAIN. Locking `status` made `rejected` and
+-- `withdrawn` terminal for the contractor, which production never was: the
+-- unique key refuses a second row, `application_decide` is the customer's, and
+-- `application_withdraw` takes only a pending quote. So a contractor who was
+-- turned down, or who withdrew by mistake, could never quote on that project
+-- again (`mokawlon-3a`, by value). `firestore.rules` lets a contractor move
+-- their own quote back to pending unless it is approved, and says why:
+-- `applyToAskedService` re-files with `status: 'pending'`, so «a flat "the
+-- status may not change" rule would deny a contractor re-quoting after a
+-- rejection». `scrubRefilePayload` says it from the client's side: a withdrawn
+-- offer being re-filed «genuinely is a fresh pending offer».
+--
+-- Only onto a project that still takes quotes, by the test filing uses: a
+-- quote re-filed on a project that has hired is a quote nobody can accept.
+CREATE FUNCTION application_requote(p_application uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE a applications%ROWTYPE; r requests%ROWTYPE;
+BEGIN
+  IF p_application IS NULL THEN
+    RAISE EXCEPTION 're-filing needs a quote' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO a FROM applications WHERE id = p_application FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such quote' USING ERRCODE = '23503';
+  END IF;
+  IF NOT app_is_etl() AND a.contractor_id IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'only the contractor who filed a quote may re-file it'
+      USING ERRCODE = '42501';
+  END IF;
+  IF a.status NOT IN ('rejected', 'withdrawn') THEN
+    RAISE EXCEPTION 'only a rejected or withdrawn quote is re-filed; this one is %', a.status
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT * INTO r FROM requests WHERE id = a.request_id;
+  IF r.status IS DISTINCT FROM 'open' OR r.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'that project is not open for quotes' USING ERRCODE = '23514';
+  END IF;
+  UPDATE applications SET status = 'pending' WHERE id = p_application;
+END $$;
+REVOKE ALL ON FUNCTION application_requote(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION application_requote(uuid) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- negotiation_rounds  (`rounds`, ≤8)
@@ -401,7 +493,7 @@ CREATE TRIGGER negotiation_rounds_append_only
 -- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_rounds_frozen() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE parent applications%ROWTYPE;
+DECLARE parent applications%ROWTYPE; me uuid := app_account_id(); role_ party_role;
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;
   SELECT * INTO parent FROM applications WHERE id = NEW.application_id FOR SHARE;
@@ -410,6 +502,25 @@ BEGIN
   -- there would be accepted. Same rule as `trg_applications_gate` above.
   IF NOT FOUND THEN
     RAISE EXCEPTION 'that quote does not exist' USING ERRCODE = '23503';
+  END IF;
+  -- IN YOUR OWN NAME. The policy asks whether the caller is a party to the
+  -- quote and this trigger asked whether the quote is still open; neither asked
+  -- whose round it is. Either party could write a round in the OTHER's name — a
+  -- contractor filing «the customer accepted 1 SAR», a customer filing the
+  -- contractor's acceptance — and rounds are append-only because they are the
+  -- record of what each side offered, so a forged one is permanent evidence a
+  -- moderator reads in the dispute (`mokawlon-2f`, both directions, as the app
+  -- role). Refused rather than overwritten, so a client sending the wrong name
+  -- finds out.
+  SELECT CASE WHEN me = parent.contractor_id THEN 'contractor'::party_role
+              WHEN me = q.customer_id       THEN 'customer'::party_role END
+    INTO role_ FROM requests q WHERE q.id = parent.request_id;
+  IF role_ IS NULL THEN
+    RAISE EXCEPTION 'only the two parties to a quote negotiate it' USING ERRCODE = '42501';
+  END IF;
+  IF NEW.by_id IS DISTINCT FROM me OR NEW.by_role IS DISTINCT FROM role_ THEN
+    RAISE EXCEPTION 'a round is offered in your own name, as the side you are on'
+      USING ERRCODE = '42501';
   END IF;
   IF parent.status <> 'pending' THEN
     RAISE EXCEPTION 'the negotiation closed when the quote was %', parent.status
@@ -444,6 +555,25 @@ CREATE TABLE proposed_stages (
   UNIQUE (application_id, ordinal) DEFERRABLE INITIALLY DEFERRED,
   UNIQUE (application_id, stage_key)
 );
+
+-- The milestones a hired quote proposed are part of what was agreed, for the
+-- reason its terms are and for the same reader: a plan seeded from them. `IN
+-- (OLD…, NEW…)` because one of the two is NULL on an insert or a delete, and
+-- an update could move a milestone between quotes.
+CREATE FUNCTION trg_proposed_stages_hired() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT app_is_etl()
+     AND EXISTS (SELECT 1 FROM applications a
+                  WHERE a.status = 'approved'
+                    AND a.id IN (OLD.application_id, NEW.application_id)) THEN
+    RAISE EXCEPTION 'a hired quote''s milestones are the schedule that was agreed, and no longer change'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN coalesce(NEW, OLD);
+END $$;
+CREATE TRIGGER proposed_stages_hired BEFORE INSERT OR UPDATE OR DELETE ON proposed_stages
+  FOR EACH ROW EXECUTE FUNCTION trg_proposed_stages_hired();
 
 -- ---------------------------------------------------------------------------
 -- The counter, and the response clock
