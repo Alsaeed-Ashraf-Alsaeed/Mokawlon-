@@ -724,6 +724,57 @@ REVOKE SELECT ON
   saved_contractors, saved_listings, saved_properties, saved_requests
   FROM mokawlon_ro;
 
+-- ---------------------------------------------------------------------------
+-- MEASURED, AND UNRESOLVED: analytics' whole person-level surface is dead
+-- ---------------------------------------------------------------------------
+-- Everything above is right on its own. So are the 35 column grants `ro` holds
+-- on `accounts`, and the fourteen RLS policies that name `mokawlon_ro`. The
+-- defect is only in the relation between them, which is why no review of either
+-- half could see it and one live query found it at once (`mokawlon-3a`).
+--
+-- Connected AS `mokawlon_ro` and reading every relation it holds a grant on:
+--   mokawlon_app     readable 115   refused 0
+--   mokawlon_worker  readable 118   refused 0
+--   mokawlon_ro      readable  77   refused 18
+-- Its 77 are reference and lookup tables. Not one row of person-level data.
+--
+-- The eighteen are `accounts`, and seventeen views: contractor_directory,
+-- listings_live, properties_live, sponsored_ads_live, complaints_public,
+-- complaint_queue, complaint_evidence_public, complaint_timeline_public,
+-- plan_board, report_queue, verification_queue, hire_history, chat_threads,
+-- chat_threads_open, saved_all, ideabook_contents, listings_awaiting_category.
+--
+-- TWO CAUSES, AND THEY WANT OPPOSITE REMEDIES — which is the part worth having
+-- written down, because fixing the loud one makes the other sixteen look fixed:
+--   1. `accounts`. `ro` has the grants, but `accounts_read`'s body does EXISTS
+--      over engagement_parties, contractor_profiles, conversations and requests.
+--      A policy qual is evaluated with the CALLER's privileges, so it cannot be
+--      evaluated at all and the read ERRORS rather than returning fewer rows.
+--      The remedy is SECURITY DEFINER helpers, as `plan_role_of` and
+--      `app_is_moderator` already are, for exactly this reason.
+--   2. The seventeen views. All carry `security_invoker`, over base tables `ro`
+--      has no privilege on whatever. Definer helpers in `accounts_read` fix NONE
+--      of them; the remedy is the opposite — grant `ro` SELECT on those base
+--      tables and let the policies that already name it do the filtering they
+--      were written for.
+--
+-- WHY IT IS NOT FIXED HERE. Decision G is answered — "the money and the public
+-- boards" — and contractor_directory, listings_live, properties_live and
+-- sponsored_ads_live ARE that surface, so this is not a question of scope but a
+-- decision already taken and not yet built. It belongs to G's commit, with its
+-- own tests and its own mutation round, rather than bolted onto a suspension
+-- change. Until then the status is: answered, unbuilt, and currently
+-- unbuildable — worse than unbuilt, because nothing signals it and G's first
+-- day would be spent assuming a misconfiguration.
+--
+-- FOR WHOEVER BUILDS IT. A standing audit — "every column grant is a real read"
+-- — is the durable form, and it must cover relkind IN ('r','v','m') and EXECUTE
+-- AS the role rather than passing its name to `has_column_privilege`. Both
+-- mistakes were made while measuring this and both produced a clean zero. The
+-- test for the fix must assert a live SELECT returning rows, never
+-- `has_column_privilege`: that function is the proxy that hid this, and a test
+-- built on it goes green on the broken state.
+
 GRANT EXECUTE ON FUNCTION conversation_has(uuid, uuid) TO mokawlon_ro;
 GRANT EXECUTE ON FUNCTION plan_role_of(uuid) TO mokawlon_ro;
 GRANT EXECUTE ON FUNCTION app_account_id() TO mokawlon_ro;
