@@ -296,6 +296,439 @@ describe('sessions can be ended, which is the point of having them', () => {
   });
 });
 
+describe('a session is made, rotated and ended by functions, and written by nothing else', () => {
+  let seq = 0;
+  const account = async () => (await db.query(
+    'INSERT INTO accounts (phone) VALUES ($1) RETURNING id',
+    [`+9665593${String(++seq).padStart(5, '0')}`])).rows[0].id;
+  const phoneOf = (id) => one('SELECT phone AS v FROM accounts WHERE id = $1', [id]);
+  const token = async () => (await db.query('SELECT gen_random_bytes(32) AS v')).rows[0].v;
+  // A request context on the app role, committed: these functions are the
+  // writes under test.
+  const asApp = async ({ account: who = null, session = null } = {}, sql, params = []) => {
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.role', $1, true)", [who ? 'user' : 'anon']);
+      if (who) await app.query("SELECT set_config('app.account_id', $1, true)", [who]);
+      if (session) await app.query("SELECT set_config('app.session_id', $1, true)", [session]);
+      const r = await app.query(sql, params);
+      await app.query('COMMIT');
+      return r;
+    } catch (e) { await app.query('ROLLBACK'); throw e; }
+  };
+  const issue = (phone, code) => asApp({},
+    `SELECT outcome FROM otp_issue($1, $2, 'whatsapp', interval '5 minutes', interval '60 seconds')`,
+    [phone, code]);
+  // What a sign-in route does before `session_start`: a code for the account's
+  // own number, issued and verified through the real functions.
+  const verify = async (who) => {
+    const phone = await phoneOf(who);
+    await db.query(
+      `UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [phone]);
+    const code = await token();
+    assert.equal((await issue(phone, code)).rows[0].outcome, 'sent');
+    assert.equal((await asApp({}, 'SELECT outcome FROM otp_verify($1, $2)', [phone, code]))
+      .rows[0].outcome, 'ok');
+  };
+  const start = async (who, tok = null) => {
+    await verify(who);
+    const t = tok ?? await token();
+    return (await asApp({ account: who }, 'SELECT * FROM session_start($1)', [t])).rows[0].session_id;
+  };
+  const rotate = async (presented, next) =>
+    (await asApp({}, 'SELECT * FROM session_rotate($1, $2)', [presented, next])).rows[0];
+  const moderator = async () => {
+    const m = await account();
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [m]);
+    return m;
+  };
+  const elevateOn = (m, session) => db.query(
+    `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+     VALUES ($1, $2, now() + interval '1 hour')`, [m, session]);
+  const moderatorOn = async (m, session) => {
+    await db.query('BEGIN');
+    try {
+      await db.query(
+        "SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+        [m, session]);
+      return (await db.query('SELECT app_is_moderator() AS v')).rows[0].v;
+    } finally { await db.query('ROLLBACK'); }
+  };
+  const familyOf = (session) => one('SELECT family_id AS v FROM sessions WHERE id = $1', [session]);
+  const liveIn = (family) => one(
+    'SELECT count(*)::int AS v FROM sessions WHERE family_id = $1 AND revoked_at IS NULL', [family]);
+  // Two app connections doing the same thing at the same moment.
+  const atOnce = async (work) => {
+    const clients = await Promise.all([0, 1].map(async () => {
+      const c = new pg.Client({ connectionString: APP_URL });
+      await c.connect();
+      return c;
+    }));
+    try {
+      return await Promise.allSettled(clients.map(async (c, k) => {
+        await c.query('BEGIN');
+        try {
+          const r = await work(c, k);
+          await c.query('COMMIT');
+          return r;
+        } catch (e) { await c.query('ROLLBACK'); throw e; }
+      }));
+    } finally { await Promise.all(clients.map((c) => c.end())); }
+  };
+
+  test('the app role cannot write a session row: one naming an elevated family was a moderator without a code', async () => {
+    // `mokawlon-2f`: in a second sign-in's context the app role inserted a row
+    // into the first sign-in's elevated family, and `app_is_moderator()` was
+    // true on it — no challenge, no code — and, being the newest live row, it
+    // outlived the real device's logout.
+    const m = await moderator();
+    const s1 = await start(m);
+    await elevateOn(m, s1);
+    const s2 = await start(m);
+    const family = await familyOf(s1);
+    const writes = [
+      ['insert a row into an elevated family',
+        `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+         VALUES ($1, $2, gen_random_bytes(32), now() + interval '30 days')`, [m, family]],
+      ['revoke a session',
+        `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1`, [s1]],
+      ['link a session', 'UPDATE sessions SET replaced_by = $1 WHERE id = $2', [s2, s1]],
+      ['delete a session', 'DELETE FROM sessions WHERE id = $1', [s1]],
+    ];
+    for (const [what, sql, params] of writes) {
+      await assert.rejects(() => asApp({ account: m, session: s2 }, sql, params),
+        (e) => e.code === '42501', `the app role could ${what}`);
+    }
+    assert.equal(await liveIn(family), 1, 'a refused write left something behind');
+    assert.equal(await moderatorOn(m, s1), true, 'the real elevation is gone');
+    assert.equal(await moderatorOn(m, s2), false);
+    assert.deepEqual((await db.query(
+      `SELECT a.attname FROM pg_attribute a
+        WHERE a.attrelid = 'sessions'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+          AND (has_column_privilege('mokawlon_app', 'sessions', a.attname, 'INSERT')
+            OR has_column_privilege('mokawlon_app', 'sessions', a.attname, 'UPDATE'))`)).rows, []);
+  });
+
+  test('and the stored hash cannot be read back, because presenting it is a refresh', async () => {
+    // `mokawlon-2f`: `session_rotate` finds a row by that hash with no account
+    // context, so a hash one user-context query could read was a bearer token.
+    const a = await account();
+    const s = await start(a);
+    await assert.rejects(
+      () => asApp({ account: a, session: s }, 'SELECT refresh_hash FROM sessions WHERE id = $1', [s]),
+      (e) => e.code === '42501', 'the app role read a refresh hash');
+    // The rest of your own sessions stays readable: that is the devices list.
+    const mine = (await asApp({ account: a, session: s },
+      'SELECT id, platform, created_at, last_used_at, expires_at FROM sessions')).rows;
+    assert.deepEqual(mine.map((r) => r.id), [s]);
+    for (const role of ['mokawlon_app', 'mokawlon_worker']) {
+      assert.equal(await one(
+        `SELECT has_column_privilege($1, 'sessions', 'refresh_hash', 'SELECT') AS v`, [role]),
+        false, `${role} can read the refresh hash`);
+    }
+  });
+
+  test('signing in needs a code the account’s own number just verified, and each one signs in once', async () => {
+    // `mokawlon-2f`: a request context is whatever the API set, so one bug in a
+    // sign-in route minted a login for any account it named.
+    const t1 = await token();
+    const t2 = await token();
+    const startWith = (who, t) => asApp({ account: who }, 'SELECT * FROM session_start($1)', [t]);
+    await assert.rejects(() => asApp({}, 'SELECT * FROM session_start($1)', [t1]),
+      (e) => e.code === '42501', 'a session was made for nobody');
+    const a = await account();
+    await assert.rejects(() => startWith(a, t1), (e) => e.code === '42501',
+      'a session was made without a verified code');
+    const b = await account();
+    await verify(b);
+    await assert.rejects(() => startWith(a, t1), (e) => e.code === '42501',
+      'another number’s verified code signed this account in');
+    await verify(a);
+    const x = (await asApp({ account: a }, 'SELECT * FROM session_start($1, $2, $3, $4, $5)',
+      [t1, 'android', 34, 'Mokawlon/34', '10.0.0.7'])).rows[0].session_id;
+    await assert.rejects(() => startWith(a, t2), (e) => e.code === '42501',
+      'one verification signed in twice');
+    await verify(a);
+    await db.query(
+      `UPDATE otp_requests SET verified_at = now() - interval '16 minutes' WHERE phone = $1`,
+      [await phoneOf(a)]);
+    await assert.rejects(() => startWith(a, t2), (e) => e.code === '42501',
+      'a verification sixteen minutes old signed in');
+    await verify(a);
+    const y = (await startWith(a, t2)).rows[0].session_id;
+    const rows = (await db.query(
+      `SELECT id, family_id, expires_at - created_at = interval '90 days' AS ninety,
+              platform::text, app_build, user_agent, host(ip) AS ip
+         FROM sessions WHERE id = ANY($1)`, [[x, y]])).rows;
+    assert.equal(rows.length, 2);
+    assert.notEqual(rows[0].family_id, rows[1].family_id, 'two sign-ins share a family');
+    assert.ok(rows.every((r) => r.ninety), 'the ninety days were not decided by the server');
+    const xr = rows.find((r) => r.id === x);
+    assert.deepEqual([xr.platform, xr.app_build, xr.user_agent, xr.ip],
+      ['android', 34, 'Mokawlon/34', '10.0.0.7']);
+  });
+
+  test('two sign-ins racing on one verification make one session', async () => {
+    // `mokawlon-e6`: a double tap, or a retry, must not open two families from
+    // one code. Checked and spent in one statement.
+    const a = await account();
+    await verify(a);
+    const toks = [await token(), await token()];
+    const results = await atOnce(async (c, k) => {
+      await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [a]);
+      return (await c.query('SELECT * FROM session_start($1)', [toks[k]])).rows[0];
+    });
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'one code signed in twice');
+    assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === '42501'));
+    assert.equal(await one('SELECT count(*)::int AS v FROM sessions WHERE account_id = $1', [a]), 1);
+  });
+
+  test('a number the API did not normalise is refused when the code is issued, not at sign-in', async () => {
+    // `mokawlon-2f`: the proof compares the account's number with the verified
+    // one, so two spellings of one number would read as no proof. They cannot
+    // both be stored: `otp_issue` refuses anything not in E.164.
+    const a = await account();
+    const digits = (await phoneOf(a)).slice(1);
+    for (const spelling of [`0${digits.slice(3)}`, digits]) {
+      const code = await token();
+      await assert.rejects(() => issue(spelling, code), (e) => e.code === '23514',
+        `${spelling.length}-digit spelling was accepted for a code`);
+    }
+    // ...and the E.164 spelling of the same number goes on to sign in.
+    assert.ok(await start(a));
+  });
+
+  test('a refresh is the one way into a family: same family, same expiry, and the elevation with it', async () => {
+    const m = await moderator();
+    const t0 = await token();
+    const s0 = await start(m, t0);
+    await elevateOn(m, s0);
+    const r = await rotate(t0, await token());
+    assert.equal(r.outcome, 'rotated');
+    assert.equal(r.account_id, m);
+    const row = async (id) => (await db.query(
+      'SELECT family_id, expires_at, replaced_by, rotated_from, revoked_at FROM sessions WHERE id = $1',
+      [id])).rows[0];
+    const parent = await row(s0);
+    const child = await row(r.session_id);
+    assert.equal(child.family_id, parent.family_id);
+    assert.equal(child.rotated_from, s0);
+    assert.equal(child.expires_at.getTime(), parent.expires_at.getTime(), 'a refresh slid the ninety days');
+    assert.equal(new Date(r.valid_until).getTime(), parent.expires_at.getTime());
+    assert.equal(parent.replaced_by, r.session_id);
+    assert.equal(parent.revoked_at, null, 'rotation revoked the parent');
+    assert.equal(await moderatorOn(m, r.session_id), true, 'a refresh dropped the elevation');
+  });
+
+  test('presenting a token again after its refresh is a theft: the whole sign-in ends, elevation and all', async () => {
+    const m = await moderator();
+    const t0 = await token();
+    const s0 = await start(m, t0);
+    await elevateOn(m, s0);
+    const r = await rotate(t0, await token());
+    await db.query(`UPDATE sessions SET created_at = created_at - interval '31 seconds' WHERE id = $1`,
+      [r.session_id]);
+    const again = await rotate(t0, await token());
+    assert.equal(again.outcome, 'reuse');
+    assert.equal(again.session_id, null, 'a captured token was given a session');
+    const family = await familyOf(s0);
+    assert.equal(await liveIn(family), 0);
+    assert.equal(await one(
+      "SELECT count(*)::int AS v FROM sessions WHERE family_id = $1 AND revoked_reason = 'reuse'",
+      [family]), 2);
+    assert.equal(await moderatorOn(m, r.session_id), false);
+    assert.equal(await one('SELECT count(*)::int AS v FROM sessions WHERE account_id = $1', [m]), 2,
+      'a reuse minted a session');
+  });
+
+  test('the same refresh arriving twice at once is not a theft: a sibling, not a sign-out', async () => {
+    // `mokawlon-e6`: a retry after a lost response, or a page whose parallel
+    // requests carry one refresh cookie, presents a token that was just
+    // replaced. Two connections, one token, at the same moment.
+    const a = await account();
+    const t0 = await token();
+    const s0 = await start(a, t0);
+    const nexts = [await token(), await token()];
+    const settled = await atOnce(async (c, k) =>
+      (await c.query('SELECT * FROM session_rotate($1, $2)', [t0, nexts[k]])).rows[0]);
+    const results = settled.map((r) => r.value);
+    assert.deepEqual(results.map((r) => r?.outcome), ['rotated', 'rotated']);
+    assert.notEqual(results[0].session_id, results[1].session_id);
+    const family = await familyOf(s0);
+    assert.equal(await liveIn(family), 3, 'the parent and both successors should be live');
+    // The parent still names the FIRST successor, and the window is counted from
+    // it; once it is thirty seconds old, the same token is a theft.
+    const link = await one('SELECT replaced_by AS v FROM sessions WHERE id = $1', [s0]);
+    assert.ok(results.some((r) => r.session_id === link), 'the parent names neither successor');
+    await db.query(`UPDATE sessions SET created_at = created_at - interval '31 seconds' WHERE id = $1`,
+      [link]);
+    assert.equal((await rotate(t0, await token())).outcome, 'reuse');
+    assert.equal(await liveIn(family), 0);
+  });
+
+  test('and forgives at most two duplicates: the next inside the window is a theft', async () => {
+    // `mokawlon-2f`, `mokawlon-e6`: uncapped, a token replayed inside the window
+    // minted as many live sessions as it was presented.
+    const a = await account();
+    const t0 = await token();
+    const s0 = await start(a, t0);
+    const outcomes = [];
+    for (let i = 0; i < 4; i++) outcomes.push((await rotate(t0, await token())).outcome);
+    assert.deepEqual(outcomes, ['rotated', 'rotated', 'rotated', 'reuse']);
+    assert.equal(await liveIn(await familyOf(s0)), 0);
+  });
+
+  test('but a sign-in holding a live elevation forgives nothing: a second presentation ends it', async () => {
+    // `mokawlon-2f`: a sibling is a moderator the moment it exists, so a window
+    // would hand moderator access, without a code, to whoever replays inside it.
+    const m = await moderator();
+    const t0 = await token();
+    const s0 = await start(m, t0);
+    await elevateOn(m, s0);
+    const r = await rotate(t0, await token());
+    assert.equal(r.outcome, 'rotated');
+    assert.equal((await rotate(t0, await token())).outcome, 'reuse');
+    assert.equal(await liveIn(await familyOf(s0)), 0);
+    assert.equal(await moderatorOn(m, r.session_id), false);
+  });
+
+  test('using one sibling retires the others, and presenting a retired one is a theft', async () => {
+    // `mokawlon-e6`: reuse detection fires only on a replaced token presented
+    // again, and a sibling nobody holds is never presented.
+    const m = await moderator();
+    const t0 = await token();
+    await start(m, t0);
+    const tA = await token();
+    const tB = await token();
+    const A = (await rotate(t0, tA)).session_id;
+    const B = (await rotate(t0, tB)).session_id;
+    await elevateOn(m, A);
+    const r = await rotate(tA, await token());
+    assert.equal(r.outcome, 'rotated');
+    assert.equal(await one('SELECT revoked_reason AS v FROM sessions WHERE id = $1', [B]), 'superseded');
+    assert.equal(await one('SELECT revoked_at IS NULL AS v FROM sessions WHERE id = $1', [r.session_id]), true);
+    assert.equal(await moderatorOn(m, r.session_id), true, 'retiring a sibling ended the elevation');
+    // Only a second holder of the parent can present the sibling that lost, so
+    // presenting it is the theft: the whole family goes, the chain that won
+    // with it (`mokawlon-e6`). Answered as merely 'revoked', the real client
+    // was the one signed out and the thief kept the family.
+    assert.equal((await rotate(tB, await token())).outcome, 'reuse');
+    assert.equal(await liveIn(await familyOf(A)), 0);
+    assert.equal(await moderatorOn(m, r.session_id), false);
+  });
+
+  test('and a token whose successor has already been refreshed is a theft, however soon', async () => {
+    const a = await account();
+    const t0 = await token();
+    const s0 = await start(a, t0);
+    const t1 = await token();
+    await rotate(t0, t1);
+    assert.equal((await rotate(t1, await token())).outcome, 'rotated');
+    assert.equal((await rotate(t0, await token())).outcome, 'reuse');
+    assert.equal(await liveIn(await familyOf(s0)), 0);
+  });
+
+  test('a refresh with a revoked, expired or unknown token writes nothing', async () => {
+    const a = await account();
+    const revokedTok = await token();
+    const sR = await start(a, revokedTok);
+    await db.query(`UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1`, [sR]);
+    const expiredTok = await token();
+    const sE = await start(a, expiredTok);
+    await db.query(
+      `UPDATE sessions SET created_at = now() - interval '91 days', expires_at = now() - interval '1 day'
+        WHERE id = $1`, [sE]);
+    const count = () => one('SELECT count(*)::int AS v FROM sessions WHERE account_id = $1', [a]);
+    const before = await count();
+    const unknownTok = await token();
+    for (const [presented, expected] of [
+      [revokedTok, 'revoked'], [expiredTok, 'expired'], [unknownTok, 'unknown']]) {
+      const r = await rotate(presented, await token());
+      assert.deepEqual([r.outcome, r.session_id, r.account_id], [expected, null, null]);
+    }
+    assert.equal(await count(), before, 'a refused refresh minted a session');
+    await assert.rejects(() => asApp({}, 'SELECT * FROM session_rotate($1, NULL)', [revokedTok]),
+      (e) => e.code === '22023');
+  });
+
+  test('signing out ends every row of the sign-in, from whichever row the token names, and twice is not an error', async () => {
+    // An access token minted before a refresh names the replaced row. Revoking
+    // only that row left the head live and elevated; revoking only the head
+    // left the older row live, and elevatable again inside its fifteen minutes
+    // (`mokawlon-e6`).
+    const m = await moderator();
+    const t0 = await token();
+    const s0 = await start(m, t0);
+    await elevateOn(m, s0);
+    const head = (await rotate(t0, await token())).session_id;
+    const family = await familyOf(s0);
+    const other = await account();
+    await assert.rejects(() => asApp({ account: other, session: head }, 'SELECT session_logout()'),
+      (e) => e.code === '42501' && /session_invalid/.test(e.message),
+      'somebody else’s session id signed them out');
+    assert.equal(await liveIn(family), 2);
+    await assert.rejects(() => asApp({ account: m }, 'SELECT session_logout()'),
+      (e) => e.code === '42501');
+    assert.equal((await asApp({ account: m, session: s0 }, 'SELECT session_logout() AS v')).rows[0].v, 2);
+    assert.equal(await liveIn(family), 0);
+    assert.equal(await moderatorOn(m, head), false);
+    assert.equal(await moderatorOn(m, s0), false);
+    assert.equal((await asApp({ account: m, session: head }, 'SELECT session_logout() AS v')).rows[0].v,
+      0, 'a second sign-out was not a quiet 0');
+    // A purged row is refused rather than signing nobody out in silence
+    // (`mokawlon-2f`).
+    await db.query('DELETE FROM sessions WHERE id = $1', [s0]);
+    await assert.rejects(() => asApp({ account: m, session: s0 }, 'SELECT session_logout()'),
+      (e) => /session_invalid/.test(e.message));
+  });
+
+  test('signing out everywhere needs a live session of your own, and ends only that account’s sign-ins', async () => {
+    const a = await account();
+    const b = await account();
+    const sa = await start(a);
+    await start(a);
+    const sb = await start(b);
+    await assert.rejects(() => asApp({ account: a }, 'SELECT session_logout_all()'),
+      (e) => e.code === '42501', 'an account context with no session signed every device out');
+    await assert.rejects(() => asApp({ account: a, session: sb }, 'SELECT session_logout_all()'),
+      (e) => e.code === '42501', 'somebody else’s session signed this account out everywhere');
+    assert.equal((await asApp({ account: a, session: sa }, 'SELECT session_logout_all() AS v'))
+      .rows[0].v, 2);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM sessions WHERE account_id = $1 AND revoked_at IS NULL', [a]), 0);
+    assert.equal(await one(
+      "SELECT count(*)::int AS v FROM sessions WHERE account_id = $1 AND revoked_reason = 'logout_all'",
+      [a]), 2);
+    assert.equal(await liveIn(await familyOf(sb)), 1);
+  });
+
+  test('the worker marks expired sessions in bounded batches, and the app role cannot', async () => {
+    // A reason in the CHECK with no writer is a promise nobody keeps
+    // (`mokawlon-e6`). The worker's own login, as in production.
+    const a = await account();
+    const due = [await start(a), await start(a)];
+    const fresh = await start(a);
+    await db.query(
+      `UPDATE sessions SET created_at = now() - interval '91 days', expires_at = now() - interval '1 day'
+        WHERE id = ANY($1)`, [due]);
+    await assert.rejects(() => asApp({ account: a, session: fresh }, 'SELECT session_expire_due(10)'),
+      (e) => e.code === '42501', 'the app role ran the sweep');
+    const worker = new pg.Client({ connectionString: APP_URL.replace('mokawlon_app', 'mokawlon_worker') });
+    await worker.connect();
+    try {
+      await assert.rejects(() => worker.query('SELECT session_expire_due(NULL)'),
+        (e) => e.code === '22023');
+      assert.equal((await worker.query('SELECT session_expire_due(1) AS v')).rows[0].v, 1,
+        'a batch of one marked more than one');
+      await worker.query('SELECT session_expire_due(100000)');
+    } finally { await worker.end(); }
+    assert.deepEqual((await db.query(
+      'SELECT revoked_reason FROM sessions WHERE id = ANY($1)', [due])).rows.map((r) => r.revoked_reason),
+      ['expired', 'expired']);
+    assert.equal(await one('SELECT revoked_at IS NULL AS v FROM sessions WHERE id = $1', [fresh]), true);
+  });
+});
+
 describe('the second factor is per session, not per account', () => {
   let mod, sessionA, sessionB;
   before(async () => {

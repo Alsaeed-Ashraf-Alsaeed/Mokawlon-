@@ -339,6 +339,35 @@ Nothing is blocked on either answer.
 
 ---
 
+## Z · In the live app, a verified contractor can keep the badge on details nobody checked, or with nothing behind it
+
+Two ways, both found by reading the live rules and functions (not tried against
+production), and both already closed in the new system:
+
+1. **Change the details without "resubmitting".** The rules let a contractor edit
+   their verification request — the name, the document type, the number, the
+   file — as long as it goes back to "pending". But the function that re-checks
+   a request runs only when the submission date changes, and the badge on the
+   public profile is rewritten only when a moderator decides. The app always
+   sets a new date, so ordinary users never hit this; a crafted write can swap
+   the registration number under a live "verified" badge until a moderator gets
+   to the request.
+2. **Delete the request.** The rules let a contractor delete their own
+   verification request, and nothing takes the badge away when they do. The
+   profile keeps "verified" with no record behind it, and nothing left for a
+   moderator to look at.
+
+| option | effect |
+|---|---|
+| **Fix the live rules now** (my recommendation) | refuse deleting a verification request, and refuse an edit that does not carry a new submission date. I prepare it on this branch; it goes live only when you say |
+| **Wait for the new system** | both stay open until the switch |
+
+**What I need from you:** which. (Raised by `mokawlon-e6`; the first one was
+found in the new schema by `mokawlon-90` and confirmed in the live code by
+`mokawlon-e6`.)
+
+---
+
 ## Y · A verified contractor can change their name and keep the badge
 
 The verified badge is given after a moderator, or the commercial registry,

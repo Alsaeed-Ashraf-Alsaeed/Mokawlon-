@@ -510,19 +510,53 @@ silence:
   `moderator_totp_fail`. (`mokawlon-e6` accepted the design on exactly that
   condition; verifying in SQL would put the key in the statement logs.)
 - **Every request sets `app.session_id` beside `app.account_id`**, from the access
-  token's `sid`. Without it `app_is_moderator()` is false for everyone, which
-  fails closed.
-- **A refresh inserts the successor before it revokes the parent.** The schema
-  ends a moderator's elevation only when the family's newest live row is
-  revoked, so a refresh may link and revoke the parent in either order or in
-  one statement, and a sweep may mark old rows `expired`, without costing anyone
-  their elevation (`mokawlon-2f`, `mokawlon-e6`). Revoking the parent BEFORE the
-  successor exists leaves the parent as the newest row, and ends it: the one
-  order the table cannot rescue.
-- **Logout revokes the family's head, found from the `sid`'s family — never the
-  `sid` row alone.** An access token minted before a refresh still names the
-  replaced row for up to fifteen minutes, and revoking only that row would leave
-  the head, and its elevation, signed in.
+  token's `sid` and from nothing else. Without it `app_is_moderator()` is false
+  for everyone, which fails closed. The database trusts it exactly as it trusts
+  `app.account_id`: an API that took it from anywhere but a verified token could
+  name a real elevated session, and no schema can see that.
+- **Sessions go through `session_start`, `session_rotate`, `session_logout`,
+  `session_logout_all` and the worker's `session_expire_due`. Nothing else
+  writes `sessions`, and the refresh hash cannot be read back** (`mokawlon-2f`,
+  `mokawlon-e6`).
+  - A2/A3 call `session_start` after `otp_verify`: it spends the verification of
+    the account's own number (within fifteen minutes, once). A response lost
+    after it ran means asking for a new code; the verify idempotency still
+    covers a failure before it.
+  - A4 calls `session_rotate` with the refresh token's hash and no account
+    context, and maps the outcome: `rotated` mints tokens for the session it
+    returns; `reuse` answers `session_revoked {reason: 'reuse'}` (the family is
+    already revoked, and the account can be told); `revoked`, `expired` and
+    `unknown` answer 401. The same token presented again within thirty seconds
+    of its first refresh gets a sibling, at most two of them. That grace is for
+    what a single flight cannot cover — a response lost on its way to a native
+    client, two web instances before they share a lock — and is no substitute
+    for one: the web tier makes EVERY sign-in's refreshes single-flight per
+    family, server-side. It resolves the family from the presented token's
+    hash and takes the lock on `family_id`, not on the cookie's value, because
+    a request already carrying the successor would take a different lock; and
+    it hands every waiter the family's CURRENT head cookie rather than the one
+    the first request set. Without that, parallel responses landing out of
+    order can leave a browser holding a sibling that was already retired, and
+    presenting it is reuse, which signs the whole family out (`mokawlon-2f`).
+    A sign-in holding a live elevation gets no grace at all, and two /admin
+    tabs share one cookie, so for a moderator the flight is all that stands
+    between a second tab and being signed out (`mokawlon-e6`). The refresh
+    route's test owns it: two concurrent refreshes presenting DIFFERENT tokens
+    of one elevated family, a parent and its successor, make one rotation and
+    no revocation, and both responses carry the same newest cookie. Hashing
+    stays in the API: the raw token never enters SQL, where slow statements
+    are logged with their parameters.
+  - A1/A2 normalise the number once, with the same function that wrote
+    `accounts.phone`: the sign-in proof compares the two. `otp_issue` refuses a
+    number that is not E.164, so a local form fails when the code is issued
+    rather than reading as "no proof" at sign-in (`mokawlon-2f`).
+  - A5 is `session_logout()`, which ends the whole family from whichever of its
+    rows the token names (`mokawlon-e6`) and answers 0 when it had already
+    ended. `session_invalid` means the row is gone or not the caller's, and the
+    API says so rather than reporting a sign-out that did not happen. A6 is
+    `session_logout_all()`, from a live session.
+  - **Never purge a replaced row younger than an access token's life plus clock
+    skew**, or a logout carrying that row's id finds nothing to end.
 - **Q2–Q6 carry the per-address ceiling, all five of them**, not only Q1. The
   pair (case number, phone) is the credential, and the database answers a wrong
   pair with the same nothing as a missing case, which stops enumeration by
@@ -536,6 +570,11 @@ silence:
   reused, and the bucket refuses a PUT to a key that already exists (object
   lock, or an upload policy with no overwrite). That matters most for the
   complaint keys, because they are predictable. (`mokawlon-2f`.)
+- **A resubmission that is refused says why, beside the field.** A verified
+  contractor who mistypes their number is rejected at once, badge included,
+  until they resubmit: the badge honestly following the request. The request's
+  `note` carries the reason (`verification_number_problem`), so the app shows it
+  where the number is typed rather than as a lost badge. (`mokawlon-e6`.)
 
 ### Carried debt inside this package
 

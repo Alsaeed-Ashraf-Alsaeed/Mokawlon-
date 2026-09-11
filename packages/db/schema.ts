@@ -1206,6 +1206,7 @@ export interface OtpRequests {
   attempts: Generated<number>;
   channel: Generated<OtpChannel>;
   codeHash: Buffer;
+  consumedAt: Timestamp | null;
   expiresAt: Timestamp;
   isDemo: Generated<boolean>;
   lastSentAt: Generated<Timestamp>;
@@ -1740,6 +1741,7 @@ export interface Sessions {
   replacedBy: string | null;
   revokedAt: Timestamp | null;
   revokedReason: string | null;
+  rotatedFrom: string | null;
   userAgent: string | null;
 }
 

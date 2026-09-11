@@ -206,6 +206,17 @@ const APP_DEFINERS = [
   { sig: 'moderator_totp_fail(uuid)', call: 'moderator_totp_fail($1)', open: null },
   { sig: 'moderator_enrol(bytea)', call: "moderator_enrol(sha256('x'))", open: null },
   { sig: 'moderator_step_down(uuid)', call: 'moderator_step_down($1)', open: null },
+  // The session lifecycle, the only writer of `sessions` (`mokawlon-2f`). A
+  // refresh is pre-identity by nature — the access token may have expired, so
+  // the refresh token's hash is all the caller has — and like `otp_verify` it
+  // answers an outcome and never hands back what it was given.
+  { sig: 'session_start(bytea,device_platform,integer,text,inet)',
+    call: "session_start(sha256('x'))", open: null },
+  { sig: 'session_rotate(bytea,bytea,integer,text,inet)',
+    call: "session_rotate(sha256('x'), sha256('y'))",
+    open: 'refreshing is what a caller whose access token expired does; it is found by the hash and answers an outcome' },
+  { sig: 'session_logout()', call: 'session_logout()', open: null },
+  { sig: 'session_logout_all()', call: 'session_logout_all()', open: null },
   { sig: 'slug_resolve(notification_target,text)',
     call: "slug_resolve('request'::notification_target,'x')",
     open: 'resolving a published address is what following a year-old link does' },
@@ -704,7 +715,7 @@ describe('every table can be addressed and secured', () => {
     // editing this can see it is the three tables they just revoked rather than
     // counting to a hundred and twelve. (`mokawlon-40`, who caught it stale.)
     const EXPECTED_READABLE = {
-      mokawlon_app: 112, mokawlon_worker: 117, mokawlon_ro: 77,
+      mokawlon_app: 111, mokawlon_worker: 116, mokawlon_ro: 77,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -1816,6 +1827,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_accounts_identity',                            // only the ETL may load a phoneless row
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down', 'moderator_totp_challenge',
       'moderator_totp_fail', 'trg_moderator_elevations_family', 'trg_sessions_revoke_elevations',
+      'session_start', 'session_rotate', 'session_logout', 'session_logout_all', 'session_expire_due',
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
@@ -1903,8 +1915,6 @@ describe('a grant cannot be talked into anything', () => {
   const MAY_MOVE = {
     'verification_requests.document_ordinal':
       'points at one of this account own documents; the account is the primary key',
-    'sessions.replaced_by':
-      'the rotation chain, written by the refresh path on every rotation; it names a successor in the same family, not an owner',
   };
 
   test('the worker writes nothing of its own', async () => {
@@ -2238,6 +2248,7 @@ describe('a grant cannot be talked into anything', () => {
       otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
       rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
       signup_ticket_issue: 'writes a ticket for a phone the caller supplies and returns only its expiry; A2 is what decides a ticket may be issued',
+      session_rotate: 'the credential IS the hash it takes — the refresh token only its holder has, unreadable to both roles — and it answers an outcome, never a stored hash',
       signup_ticket_claim: 'a single-use token IS the credential, and the claim is the UPDATE that consumes it',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',

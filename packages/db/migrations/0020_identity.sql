@@ -306,6 +306,10 @@ CREATE TABLE sessions (
   family_id      uuid NOT NULL,
   refresh_hash   bytea NOT NULL UNIQUE CHECK (length(refresh_hash) = 32),
   replaced_by    uuid REFERENCES sessions ON DELETE SET NULL,
+  -- [new] The token this row was minted from, on every refresh. `replaced_by`
+  -- names only a parent's FIRST successor; this counts its siblings, and is
+  -- what retires the ones nobody used (`session_rotate`).
+  rotated_from   uuid REFERENCES sessions ON DELETE SET NULL,
   platform       device_platform,
   app_build      int CHECK (app_build IS NULL OR app_build > 0),
   user_agent     text CHECK (user_agent IS NULL OR length(user_agent) <= 400),
@@ -316,7 +320,9 @@ CREATE TABLE sessions (
   revoked_at     timestamptz,
   revoked_reason text CHECK (revoked_reason IS NULL OR revoked_reason IN
                    ('logout', 'logout_all', 'reuse', 'deleted', 'suspended',
-                    'password_change', 'expired', 'admin')),
+                    'password_change', 'expired', 'admin',
+                    -- a sibling nobody used, retired when another was
+                    'superseded')),
   CHECK (expires_at > created_at),
   CHECK ((revoked_at IS NULL) = (revoked_reason IS NULL))
 );
@@ -324,6 +330,7 @@ CREATE INDEX sessions_live    ON sessions (account_id, last_used_at DESC, id) WH
 CREATE INDEX sessions_family  ON sessions (family_id);
 CREATE INDEX sessions_expiry  ON sessions (expires_at) WHERE revoked_at IS NULL;
 CREATE INDEX sessions_replaced ON sessions (replaced_by) WHERE replaced_by IS NOT NULL;
+CREATE INDEX sessions_rotated_from ON sessions (rotated_from) WHERE rotated_from IS NOT NULL;
 REVOKE ALL ON sessions FROM mokawlon_ro;
 
 -- ---------------------------------------------------------------------------
@@ -370,8 +377,12 @@ CREATE TABLE otp_requests (
   is_demo          boolean NOT NULL DEFAULT false,
   verified_at      timestamptz,
   verified_account uuid REFERENCES accounts ON DELETE SET NULL,
+  -- [new] When `session_start` spent this verification: one verified code signs
+  -- in once (`mokawlon-2f`). `otp_issue` clears it with the rest.
+  consumed_at      timestamptz,
   request_ip       inet,
-  CHECK ((verified_at IS NULL) OR (verified_at <= expires_at + interval '1 day'))
+  CHECK ((verified_at IS NULL) OR (verified_at <= expires_at + interval '1 day')),
+  CHECK (consumed_at IS NULL OR verified_at IS NOT NULL)
 );
 CREATE INDEX otp_requests_expiry  ON otp_requests (expires_at);
 CREATE INDEX otp_requests_account ON otp_requests (verified_account) WHERE verified_account IS NOT NULL;
@@ -502,9 +513,10 @@ CREATE TRIGGER moderator_elevations_family BEFORE INSERT
 -- `mokawlon-e6`, independently). So the rule does not read the link: a
 -- revocation ends the sign-in only when no NEWER row of the family is still
 -- live. A refresh that inserts the successor first keeps the elevation whatever
--- order it links and revokes in. Reuse detection and sign-out-everywhere leave
--- no live row, and an AFTER ROW trigger sees the whole statement. Logout
--- revokes the head, which the API finds from the family (README).
+-- order it links and revokes in. Reuse detection, sign-out and
+-- sign-out-everywhere leave no live row (`session_rotate`, `session_logout`,
+-- `session_logout_all`, below), and an AFTER ROW trigger sees the whole
+-- statement.
 --
 -- NEWER, not any: an older replaced row still inside its access token's fifteen
 -- minutes must not keep a signed-out head elevated. And the link is not a
@@ -526,6 +538,246 @@ END $$;
 CREATE TRIGGER sessions_revoke_elevations AFTER UPDATE OF revoked_at ON sessions
   FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
   EXECUTE FUNCTION trg_sessions_revoke_elevations();
+
+-- ---------------------------------------------------------------------------
+-- A session is made, rotated and ended here, and written by nothing else
+-- ---------------------------------------------------------------------------
+-- The app role could INSERT a row, and `family_id` was one of the columns it
+-- could name. So a request context could mint a new member of its own elevated
+-- family, and that row was a moderator without a code — no challenge, no step —
+-- and the newest live row besides, so it outlived the real device's logout
+-- (`mokawlon-2f`). A family is a sign-in, and the only legitimate way into one
+-- is rotating its live head. So the app role writes nothing in `sessions`, and
+-- the functions below are the whole lifecycle. `id`, `created_at` and
+-- `expires_at` are decided here, so neither the order the revoke rule reads nor
+-- the ninety days ("absolute, never slid") can be chosen by a writer. Revoking
+-- for a moderator's or an administrator's reason ('suspended', 'admin',
+-- 'deleted') happens inside definers, which run as the owner, so it needs no
+-- door of its own.
+--
+-- What this does NOT change: the database trusts `app.session_id` exactly as it
+-- trusts `app.account_id`. An API that set it from anything but a verified
+-- access token could name the real elevated session. What is refused here is
+-- MAKING a new one.
+
+-- Signing in, which has to be proven here and not only asserted. The account is
+-- the request context's, but a context is whatever the API set, and one bug in a
+-- sign-in route would mint a login for any account it named (`mokawlon-2f`). So
+-- the account's own phone must have verified a code within fifteen minutes —
+-- the signup ticket's life, so a slow signup form still signs in — and each
+-- verification signs in once, checked and spent in one statement so that two
+-- sign-ins racing on one code cannot both find it unspent (`mokawlon-e6`).
+-- Keyed on the account's phone rather than on `otp_requests.verified_account`,
+-- which a caller binds without the database checking the number is that
+-- account's. A demo number verifies through the same row, so it proves itself
+-- the same way. The cost: a response lost AFTER this ran means a new code.
+CREATE FUNCTION session_start(p_refresh_hash bytea,
+                              p_platform device_platform DEFAULT NULL,
+                              p_app_build int DEFAULT NULL,
+                              p_user_agent text DEFAULT NULL,
+                              p_ip inet DEFAULT NULL)
+RETURNS TABLE (session_id uuid, valid_until timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE me uuid := app_account_id(); proof text;
+BEGIN
+  IF me IS NULL THEN
+    RAISE EXCEPTION 'a session belongs to a signed-in account' USING ERRCODE = '42501';
+  END IF;
+  UPDATE otp_requests o SET consumed_at = now()
+    FROM accounts a
+   WHERE a.id = me AND a.phone = o.phone
+     AND o.verified_at > now() - interval '15 minutes' AND o.consumed_at IS NULL
+  RETURNING o.phone INTO proof;
+  IF proof IS NULL THEN
+    RAISE EXCEPTION 'a sign-in needs a code this number verified, and each verification signs in once'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+    INSERT INTO sessions AS s (account_id, family_id, refresh_hash, platform, app_build,
+                               user_agent, ip, expires_at)
+    VALUES (me, gen_random_uuid(), p_refresh_hash, p_platform, p_app_build, p_user_agent,
+            p_ip, now() + interval '90 days')
+    RETURNING s.id, s.expires_at;
+END $$;
+GRANT EXECUTE ON FUNCTION session_start(bytea, device_platform, int, text, inet) TO mokawlon_app;
+
+-- Refreshing, and the only way into an existing family. The refresh token is
+-- all the caller has — the access token may have expired — so the row is found
+-- by its hash, like `otp_verify`, and the answer is an outcome rather than an
+-- error, because one outcome writes: a token that already has a successor was
+-- captured, so the whole family is revoked, and an exception would roll that
+-- back.
+--
+--   rotated  a successor in the parent's family, with the parent's expiry
+--   reuse    the token had a successor: every live row of the family is revoked
+--   revoked  the sign-in had already ended                    nothing written
+--   expired  its ninety days are over                         nothing written
+--   unknown  no such token                                    nothing written
+--
+-- THE SAME REFRESH, ARRIVING TWICE, IS NOT A THEFT — WITHIN LIMITS. A retry
+-- after a lost response, two requests that expired together, a web page whose
+-- parallel requests carry one refresh cookie: each presents a token that has
+-- just been replaced (`mokawlon-e6`). The first successor cannot be handed back
+-- — only its hash is kept (`mokawlon-2f`) — so the parent mints a SIBLING
+-- instead, but only while all of this holds:
+--   * the first successor is under thirty seconds old, counted from it, so
+--     presenting the parent again cannot stretch the window;
+--   * none of the parent's successors has been used or ended;
+--   * the parent has fewer than three successors, so a replay gets at most two
+--     rather than as many as it likes (`mokawlon-2f`, `mokawlon-e6`);
+--   * the family holds no live elevation, because a sibling is a moderator the
+--     moment it exists; a moderator refreshes single-flight (`mokawlon-2f`).
+-- Anything else is reuse. And using any successor retires its siblings that
+-- were never used, so a sibling nobody holds cannot live out the ninety days
+-- where reuse detection would never see it; presenting a retired one later is
+-- reuse too, because only a second holder has it (`mokawlon-e6`). The price,
+-- accepted: a token captured and replayed inside those thirty seconds, on a
+-- sign-in with no elevation, gets a sibling rather than tripping the alarm —
+-- until either side uses theirs.
+--
+-- The account comes back only where the API has a use for it: to mint tokens
+-- after a rotation, and to tell the account after a reuse.
+CREATE FUNCTION session_rotate(p_presented bytea, p_next bytea,
+                               p_app_build int DEFAULT NULL,
+                               p_user_agent text DEFAULT NULL,
+                               p_ip inet DEFAULT NULL)
+RETURNS TABLE (outcome text, session_id uuid, account_id uuid, valid_until timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE parent sessions%ROWTYPE; forgiven boolean;
+BEGIN
+  IF p_presented IS NULL OR p_next IS NULL THEN
+    RAISE EXCEPTION 'a refresh presents one token and brings the next' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO parent FROM sessions s WHERE s.refresh_hash = p_presented FOR UPDATE;
+  IF NOT FOUND THEN
+    outcome := 'unknown';
+    RETURN NEXT; RETURN;
+  END IF;
+  -- A sibling retired because another was used is not merely ended. An honest
+  -- client keeps one token — the app its single-flight result, a browser the
+  -- one the web tier's per-family single flight hands every request (README;
+  -- without that flight, responses landing out of order could leave a browser
+  -- holding the loser, `mokawlon-2f`) — so only a second holder of the parent
+  -- presents the sibling that lost. It falls through to reuse below: the one
+  -- moment the database can see two holders (`mokawlon-e6`).
+  IF parent.revoked_at IS NOT NULL AND parent.revoked_reason <> 'superseded' THEN
+    outcome := 'revoked';
+    RETURN NEXT; RETURN;
+  END IF;
+  IF parent.expires_at <= now() THEN
+    outcome := 'expired';
+    RETURN NEXT; RETURN;
+  END IF;
+  IF parent.revoked_at IS NOT NULL OR parent.replaced_by IS NOT NULL THEN
+    IF parent.revoked_at IS NULL THEN
+      SELECT count(*) < 3
+             AND bool_and(c.replaced_by IS NULL AND c.revoked_at IS NULL)
+             AND min(c.created_at) > now() - interval '30 seconds'
+        INTO forgiven
+        FROM sessions c WHERE c.rotated_from = parent.id;
+    END IF;
+    IF NOT coalesce(forgiven, false)
+       OR EXISTS (SELECT 1 FROM moderator_elevations e
+                   WHERE e.family_id = parent.family_id AND e.revoked_at IS NULL
+                     AND e.expires_at > now()) THEN
+      UPDATE sessions s SET revoked_at = now(), revoked_reason = 'reuse'
+       WHERE s.family_id = parent.family_id AND s.revoked_at IS NULL;
+      outcome := 'reuse';
+      account_id := parent.account_id;
+      RETURN NEXT; RETURN;
+    END IF;
+  END IF;
+  INSERT INTO sessions AS s (account_id, family_id, refresh_hash, rotated_from, platform,
+                             app_build, user_agent, ip, expires_at)
+  VALUES (parent.account_id, parent.family_id, p_next, parent.id, parent.platform,
+          coalesce(p_app_build, parent.app_build), p_user_agent, p_ip, parent.expires_at)
+  RETURNING s.id INTO session_id;
+  -- The first rotation links the parent; a sibling leaves the link where it was.
+  UPDATE sessions s SET replaced_by = coalesce(s.replaced_by, session_id), last_used_at = now()
+   WHERE s.id = parent.id;
+  -- Using this token proves which of its parent's successors the client holds,
+  -- so the others that were never used are duplicates.
+  UPDATE sessions s SET revoked_at = now(), revoked_reason = 'superseded'
+   WHERE s.rotated_from = parent.rotated_from AND s.id <> parent.id
+     AND s.replaced_by IS NULL AND s.revoked_at IS NULL;
+  outcome := 'rotated';
+  account_id := parent.account_id;
+  valid_until := parent.expires_at;
+  RETURN NEXT;
+END $$;
+GRANT EXECUTE ON FUNCTION session_rotate(bytea, bytea, int, text, inet) TO mokawlon_app;
+
+-- Signing out ends the sign-in: every live row of the caller's family. Found
+-- from `app.session_id`, so an access token minted before a refresh — which
+-- still names the replaced row — ends the whole family rather than one row, and
+-- no older row is left live to be elevated again inside its fifteen minutes
+-- (`mokawlon-e6`). Signing out of a sign-in that has already ended answers 0,
+-- so a second tap is not an error. A row that is gone, or is not the caller's,
+-- is refused, so a purge cannot turn a logout into a silent no-op
+-- (`mokawlon-2f`).
+CREATE FUNCTION session_logout() RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE fam uuid; n int;
+BEGIN
+  SELECT f.family_id INTO fam FROM sessions f
+   WHERE f.id = app_session_id() AND f.account_id = app_account_id();
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'session_invalid: signing out needs a session of your own'
+      USING ERRCODE = '42501';
+  END IF;
+  UPDATE sessions s SET revoked_at = now(), revoked_reason = 'logout'
+   WHERE s.family_id = fam AND s.revoked_at IS NULL;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+GRANT EXECUTE ON FUNCTION session_logout() TO mokawlon_app;
+
+-- Signing out everywhere: every live session of the account. It is the button a
+-- signed-in device presses, so it needs a live session of the caller's own, not
+-- only an account in the context (`mokawlon-2f`).
+CREATE FUNCTION session_logout_all() RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE n int;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM sessions f
+                  WHERE f.id = app_session_id() AND f.account_id = app_account_id()
+                    AND f.revoked_at IS NULL AND f.expires_at > now()) THEN
+    RAISE EXCEPTION 'signing out everywhere needs a live session of your own'
+      USING ERRCODE = '42501';
+  END IF;
+  UPDATE sessions s SET revoked_at = now(), revoked_reason = 'logout_all'
+   WHERE s.account_id = app_account_id() AND s.revoked_at IS NULL;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+GRANT EXECUTE ON FUNCTION session_logout_all() TO mokawlon_app;
+
+-- The worker's sweep: live sessions whose ninety days are over, marked
+-- 'expired' in bounded batches that skip what another sweep holds. A reason in
+-- the CHECK with no writer is a promise nobody keeps (`mokawlon-e6`). Nothing
+-- depends on it for safety — `app_is_moderator()` and the API already refuse an
+-- expired row — it keeps "live" meaning live. Answers how many rows it marked.
+CREATE FUNCTION session_expire_due(p_limit int) RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE n int;
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the sweep answers to the worker, not to a caller' USING ERRCODE = '42501';
+  END IF;
+  IF p_limit IS NULL OR p_limit < 1 THEN
+    RAISE EXCEPTION 'a sweep needs a batch size' USING ERRCODE = '22023';
+  END IF;
+  UPDATE sessions s SET revoked_at = now(), revoked_reason = 'expired'
+   WHERE s.id IN (SELECT d.id FROM sessions d
+                   WHERE d.revoked_at IS NULL AND d.expires_at <= now()
+                   ORDER BY d.expires_at, d.id LIMIT p_limit
+                     FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+GRANT EXECUTE ON FUNCTION session_expire_due(int) TO mokawlon_worker;
 
 -- A counted attempt at the second factor. The code is checked by the process
 -- holding `TOTP_KEK`, and the database cannot see whether it was right — so what
@@ -648,13 +900,18 @@ CREATE INDEX accounts_unresolved_phone ON accounts (legacy_phone) WHERE phone IS
 SELECT app_lock_cols('account_identity', ARRAY[
   'account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at'],
   ARRAY['account_id', 'national_id_hmac', 'national_id_enc', 'provider', 'asserted_at']::text[]);
--- `expires_at` is locked because 0020 says the ninety days are "absolute, never
--- slid" — and sliding it is exactly what a refresh handler does by accident.
--- `revoked_at` stays writable: that is sign-out.
-SELECT app_lock_cols('sessions', ARRAY[
-  'id', 'account_id', 'family_id', 'refresh_hash', 'created_at', 'platform',
-  'app_build', 'expires_at'],
-  ARRAY['id', 'account_id', 'family_id', 'refresh_hash', 'created_at', 'platform', 'app_build', 'expires_at']::text[]);
+-- The app role writes nothing in `sessions`: the functions above are the whole
+-- lifecycle (`mokawlon-2f`). The columns used to be locked one by one —
+-- `expires_at` because the ninety days are "absolute, never slid", `revoked_at`
+-- left writable as sign-out — but the attack was an INSERT naming a family, and
+-- a row the app cannot write needs no list of columns it cannot write.
+REVOKE INSERT, UPDATE, DELETE ON sessions FROM mokawlon_app;
+-- AND THE HASH CANNOT BE READ BACK. `session_rotate` accepts the stored hash as
+-- the credential, so a hash any user-context query could read — one route that
+-- returns session rows, one injection — was a refresh token, and a way into an
+-- elevated family (`mokawlon-2f`). Neither role has a job that needs it.
+SELECT app_hide_cols('sessions', 'mokawlon_app'::regrole, ARRAY['refresh_hash']);
+SELECT app_hide_cols('sessions', 'mokawlon_worker'::regrole, ARRAY['refresh_hash']);
 -- Locking the columns is not enough here, because the attack is an INSERT: a
 -- taken-over session belonging to a moderator could write its own elevation row
 -- and buy the twelve hours that `elevateModerator` sells for a TOTP code. The
@@ -1191,7 +1448,7 @@ BEGIN
               -- verification: the old `verified_at` must not survive a re-issue
               -- or a resend would hand back a verified session for a code
               -- nobody entered.
-              attempts = 0, verified_at = NULL, verified_account = NULL,
+              attempts = 0, verified_at = NULL, verified_account = NULL, consumed_at = NULL,
               last_sent_at = now(), is_demo = EXCLUDED.is_demo,   -- always the derived value
               request_ip = coalesce(EXCLUDED.request_ip, otp_requests.request_ip)
     RETURNING otp_requests.expires_at INTO expires_at;

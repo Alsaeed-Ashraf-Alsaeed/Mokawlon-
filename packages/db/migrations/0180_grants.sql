@@ -59,7 +59,7 @@ INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   -- — the badge, the suspension, the phone it proved — is column-locked.
   ('accounts',                 true,  true,  true,  'a person edits their own profile; the badge and the suspension are locked columns'),
   ('account_identity',         false, true,  false, 'written by nafath_assert and nobody else: a binding a user can delete is not one identity per person'),
-  ('sessions',                 true,  true,  true,  'the auth path creates and revokes; the expiry is absolute and locked'),
+  ('sessions',                 false, false, false, 'made, rotated and ended by session_start, session_rotate and session_logout; a row the app could write was a way into an elevated family'),
   -- These three were `true, true, true` and the grants matched, and every
   -- write still failed: RLS was on and no policy admitted any of them. Giving
   -- them a permissive policy made login work and let an anonymous caller reset
