@@ -482,6 +482,26 @@ describe('the record is a record', () => {
 describe('the refusals nothing else can see', () => {
   // A barred attempt raises and rolls back, so the record cannot hold the one
   // pattern the narrow bar is most exposed to. This answers it live instead.
+  // `bars_all_moderators` is a universal over every LIVE moderator, so a test
+  // asserting it TRUE owns that set — and `node --test` runs files in parallel,
+  // so another file's `elevate()` lands a moderator who bars nothing and the
+  // boolean correctly goes false. That is a real property of the column, not a
+  // flaw in it, and it made this file pass alone and by luck in the full suite.
+  //
+  // So: retire anyone else immediately before the read, then assert the set IS
+  // ours. If another file enrols one in the gap, this fails saying exactly that
+  // rather than as a mystery about suspension. The FALSE assertions need none of
+  // this — a stray moderator only makes them more false.
+  const ownTheLiveSet = async (mine) => {
+    await db.query(
+      `UPDATE moderators SET revoked_at = now()
+        WHERE revoked_at IS NULL AND account_id <> ALL($1::uuid[])`, [mine]);
+    const live = await one(
+      `SELECT count(*)::int AS v FROM moderators WHERE revoked_at IS NULL`);
+    assert.equal(live, mine.length,
+      'another test file enrolled a moderator inside this assertion; it owns the live set');
+  };
+
   const barsFor = async (who, role) => {
     await app.query('BEGIN');
     try {
@@ -526,6 +546,7 @@ describe('the refusals nothing else can see', () => {
       const mods = [await elevate(), await elevate(), await elevate()];
       const bad = await acct();
       for (const m of mods) await engage(m, bad);
+      await ownTheLiveSet(mods);
       for (const m of mods) {
         const rows = await barsFor(m, 'moderator');
         assert.deepEqual(rows.map((r) => r.account_id), [bad]);
@@ -542,6 +563,7 @@ describe('the refusals nothing else can see', () => {
     await db.query(`UPDATE moderators SET revoked_at = now() WHERE revoked_at IS NULL`);
     const only = await elevate(), target = await acct();
     await engage(only, target);
+    await ownTheLiveSet([only]);
     const rows = await barsFor(only, 'moderator');
     assert.deepEqual(rows.map((r) => r.account_id), [target]);
     assert.equal(rows[0].bars_all_moderators, true,
