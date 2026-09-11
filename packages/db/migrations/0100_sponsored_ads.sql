@@ -242,6 +242,22 @@ BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
   END IF;
+  -- A NULL RUN-LENGTH MADE THE APPROVAL PERMANENT. `make_interval(days =>
+  -- NULL)` is NULL and `now() + NULL` is NULL, so `expires_at` came out NULL —
+  -- and a NULL `expires_at` means «never expires», which is the one value a
+  -- moderator approving a advertisement cannot have meant. On this board it is
+  -- also the licence window, so the row outlives the licence behind it.
+  --
+  -- The DEFAULT covers a caller who says nothing; this covers a caller who says
+  -- NULL, and they are different acts. (`mokawlon-90` drew that distinction
+  -- about the probe's filter; the probe then found this, by asking whether
+  -- passing NULL writes the same thing as omitting the argument — comparing the
+  -- WRITTEN VALUES, because both variants update exactly one row and a count
+  -- cannot tell them apart.)
+  IF p_run_days IS NULL OR p_run_days < 1 THEN
+    RAISE EXCEPTION 'an approval needs a run length, and it is at least one day'
+      USING ERRCODE = '22023';
+  END IF;
   UPDATE sponsored_ads
      SET status = p_status, review_note = coalesce(left(p_note, 300), ''),
          reviewed_at = now(), reviewed_by = app_account_id(),

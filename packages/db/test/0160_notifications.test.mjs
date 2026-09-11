@@ -518,6 +518,31 @@ describe('the sixty-a-day ceiling is a ceiling under concurrency', () => {
     }
   });
 
+  test('the twenty-device ceiling is the number the original used', () => {
+    // The last of the eight product ceilings in `functions/index.js` with no
+    // test comparing it to the JS — `mokawlon-90` swept all 34 constants and
+    // found the other seven pinned and this one a bare `LIMIT 20`.
+    //
+    // AND THE RULE IS NOT THE SAME RULE, which is the part worth writing down.
+    // `index.js:1245` caps nothing: it reads `.orderBy('updatedAt','desc')
+    // .limit(MAX_PUSH_TOKENS_PER_USER)` at FAN-OUT time, so the collection
+    // grows without bound and only the newest twenty are ever notified. This
+    // evicts at REGISTRATION. That is the better rule — it bounds the table,
+    // and a dead device stops being stored rather than merely stops being read
+    // — but it is a divergence, and this file records those.
+    //
+    // 90 then checked whether it could show up as drift at cutover, since the
+    // export could hold more than twenty for somebody and the loader would
+    // carry them all: 41 users have tokens and the most any of them has is ONE.
+    // So the two rules cannot disagree on this data, and verifier G has nothing
+    // to reconcile. Recorded because it is the kind of thing that gets
+    // rediscovered as a bug in the loader.
+    const cap = Number(/MAX_PUSH_TOKENS_PER_USER = (\d+)/.exec(read(JS))[1]);
+    assert.equal(cap, 20);
+    assert.match(read('packages/db/migrations/0160_notifications.sql'),
+      new RegExp(`ORDER BY updated_at DESC LIMIT ${cap}`));
+  });
+
   test('a token buried with no reason still records one', async () => {
     // `outbox_fail` four hundred lines above already writes
     // `coalesce(p_error, '')`; this one wrote `left(p_reason, 60)` and put NULL

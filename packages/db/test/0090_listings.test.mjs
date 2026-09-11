@@ -13,6 +13,7 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
@@ -68,39 +69,123 @@ const approve = (id, days = 90) => db.query(
 
 // ---------------------------------------------------------------------------
 
-describe('parse_loose_price matches the JavaScript it came from', () => {
-  /** `parseLoosePrice`, reimplemented from the Dart's own description. */
-  const js = (raw) => {
-    if (!raw || !raw.trim()) return null;
-    let folded = '';
-    for (const ch of raw.trim()) {
-      const c = ch.codePointAt(0);
-      if (c >= 0x0660 && c <= 0x0669) folded += String.fromCharCode(c - 0x0660 + 0x30);
-      else if (c >= 0x06F0 && c <= 0x06F9) folded += String.fromCharCode(c - 0x06F0 + 0x30);
-      else if (c === 0x066B) folded += '.';
-      else if (c === 0x066C || c === 0x0027) folded += ',';
-      else folded += ch;
-    }
-    const m = /\d+(?:[.,]\d+)*/.exec(folded);
-    if (!m) return null;
-    let n = m[0];
-    if (n.includes(',')) {
-      n = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(n) ? n.replace(/,/g, '') : n.replace(/,/g, '.');
-    }
-    if ((n.match(/\./g) ?? []).length > 1) n = n.split('.')[0];
-    return Math.min(Number(n), 100000000000);
-  };
+describe('parse_loose_price is the Dart it was ported from', () => {
+  // NOT A REIMPLEMENTATION. This block used to hold a third `parseLoosePrice`,
+  // written in JavaScript by somebody reading the Dart, and asserted that the
+  // SQL agreed with IT — which `packages/db/README.md` carried as debt in these
+  // words: «compares SQL against a reimplementation of the SQL». Two ports of
+  // one function can be wrong the same way, and these were:
+  //
+  //   '5.000.000'  JS truncated at the first dot -> 5      Dart -> 5000000
+  //   '1.2.3'      JS -> 1                                 Dart -> null
+  //   '0'          JS -> 0                                 Dart -> null
+  //
+  // The SQL matched the Dart on all three and the comparison could not have
+  // said so, because it was comparing the SQL to the wrong document. The
+  // reimplementation ALSO carried the cap below, which is the one place the SQL
+  // deliberately differs — so the only real divergence was the one the test was
+  // built not to see.
+  //
+  // `test/dart/parse_loose_price_probe.dart` imports `json_parsing.dart` by
+  // path and runs it. That file has no imports of its own, so no Flutter, no
+  // pub, no package URI: one `dart run`, ~0.4s.
+  //
+  // THE ONE INTENDED DIVERGENCE, written down because an undocumented
+  // difference between a port and its original is indistinguishable from a bug.
+  // The SQL clamps at 1e11; the Dart does not. The Dart's consumer is a phone
+  // screen and the SQL's is a `numeric(15,2)` column with a range CHECK, so the
+  // clamp is the schema refusing to store a number nobody typed on purpose.
+  const CAP = 100000000000;
 
-  test('agrees on the strings production actually holds', async () => {
-    const corpus = ['22', '1,500', '1,5', '١٥٠', '۱۵۰', '١٫٥', '150 ريال', 'قابل للتفاوض',
-                    'على السوم', 'عند الطلب', '', '   ', 'من 500 إلى 1000', '2,500.75',
-                    '14/كيس', 'حسب الكمية', '100000000000000'];
-    for (const raw of corpus) {
-      const got = await one('SELECT parse_loose_price($1) AS v', [raw]);
-      const want = js(raw);
-      assert.equal(got === null ? null : Number(got), want,
-        `parse_loose_price(${JSON.stringify(raw)})`);
+  // Every branch of both implementations, plus the phrases the migration plan
+  // lists as actually present in production. Asserted below to reach each
+  // branch, so that a corpus quietly losing a case is a failure rather than a
+  // narrower test.
+  const CORPUS = [
+    '', '   ',                              // empty
+    'قابل للتفاوض', 'على السوم', 'عند الطلب', 'حسب الكمية', 'السعر بعد المعاينة',
+    '22', '150 ريال', 'السعر 300', '0.5',
+    '1,500', '2,500.75', '1,500,000',       // thousands comma
+    '1,5',                                  // decimal comma
+    '١٥٠', '۱۵۰', '٠',                      // Arabic-Indic and Eastern digits
+    '١٫٥', '٥٬٠٠٠',                         // Arabic decimal and thousands marks
+    "1'500",                                // apostrophe as a thousands mark
+    '5.000.000', '1.2.3',                   // European thousands, and not-a-number
+    '0', '-5',                              // zero is unpriced; a sign is not read
+    'من 500 إلى 1000',                      // a range sorts by its lower bound
+    '14/كيس',
+    '100000000000', '100000000000000',      // at the cap and over it
+  ];
+
+  const dartRuns = (() => {
+    try { execFileSync('dart', ['--version'], { stdio: 'ignore' }); return true; }
+    catch { return false; }
+  })();
+
+  const askDart = () => JSON.parse(execFileSync('dart',
+    ['run', join(REPO, 'packages/db/test/dart/parse_loose_price_probe.dart')],
+    { input: JSON.stringify(CORPUS), encoding: 'utf8', cwd: REPO }));
+
+  test('every string in the corpus parses to the same number in both', async (t) => {
+    if (!dartRuns) {
+      // Loud, never silent: a CI runner has no Dart, and a green run that
+      // checked nothing is the exact shape this test replaced.
+      t.diagnostic('NO DART TOOLCHAIN — this check did NOT run.');
+      t.diagnostic('The SQL was not compared to json_parsing.dart on this machine.');
+      return t.skip('dart is not installed');
     }
+    const dart = askDart();
+    assert.equal(dart.length, CORPUS.length);
+    const sql = (await db.query(
+      'SELECT x, parse_loose_price(x) AS v FROM unnest($1::text[]) WITH ORDINALITY AS t(x, o) ORDER BY o',
+      [CORPUS])).rows.map((r) => (r.v === null ? null : Number(r.v)));
+
+    const differ = [];
+    CORPUS.forEach((raw, i) => {
+      const want = dart[i] === null ? null : Math.min(dart[i], CAP);
+      if (sql[i] !== want) differ.push(`${JSON.stringify(raw)}  sql=${sql[i]}  dart=${dart[i]}`);
+    });
+    assert.deepEqual(differ, [],
+      'the SQL and the Dart it was ported from disagree. The Dart is the original '
+      + `and the only permitted difference is the ${CAP} clamp:\n  ${differ.join('\n  ')}`);
+  });
+
+  test('and the clamp is the only divergence, and it is exercised', async (t) => {
+    if (!dartRuns) return t.skip('dart is not installed');
+    // Without this, the `Math.min` above would be an unfalsifiable allowance:
+    // a corpus with nothing over the cap agrees whether or not the clamp exists.
+    const dart = askDart();
+    const over = CORPUS.filter((_, i) => dart[i] !== null && dart[i] > CAP);
+    assert.ok(over.length > 0,
+      'no corpus entry exceeds the clamp, so the one permitted divergence is untested');
+    assert.equal(Number(await one('SELECT parse_loose_price($1) AS v', [over[0]])), CAP);
+    // And it is in the source, so removing it is a visible edit rather than a
+    // test that quietly starts permitting a difference it was written to permit.
+    assert.match(read('packages/db/migrations/0090_listings.sql'),
+      new RegExp(`least\\(num::numeric, ${CAP}\\)`));
+  });
+
+  test('and the corpus reaches every branch of the parser', () => {
+    // A corpus is a population, and a population that loses a case makes the
+    // comparison above narrower without making it red.
+    const has = (re) => CORPUS.some((x) => re.test(x));
+    for (const [name, re] of [
+      ['an empty string', /^\s*$/],
+      ['text with no digits', /^[^0-9٠-٩۰-۹]+$/],
+      ['a thousands comma', /\d,\d{3}/],
+      ['a decimal comma', /^\d,\d{1,2}$/],
+      ['Arabic-Indic digits', /[٠-٩]/],
+      ['Eastern Arabic digits', /[۰-۹]/],
+      ['the Arabic decimal mark', /٫/],
+      ['the Arabic thousands mark', /٬/],
+      ['an apostrophe separator', /'/],
+      ['European dotted thousands', /^\d{1,3}(\.\d{3})+$/],
+      ['a dotted non-number', /^\d\.\d\.\d$/],
+      ['a zero', /^0$/],
+      ['a leading sign', /^-/],
+      ['a range', /من|إلى/],
+      ['a number over the clamp', /^\d{12,}$/],
+    ]) assert.ok(has(re), `the corpus no longer contains ${name}`);
   });
 
   test('a comma with three digits after it is a thousands mark', async () => {

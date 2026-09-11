@@ -125,6 +125,13 @@ export function findCall(sql, fn) {
 }
 
 const note = (k) => skipped.set(k, (skipped.get(k) ?? 0) + 1);
+/** Enough of a result to compare and to read. A set-returning definer can
+ *  answer with the whole outbox, and a finding nobody can read is a finding
+ *  nobody acts on. */
+const brief = (rows) => {
+  const t = JSON.stringify(rows);
+  return `${rows.length} row(s) ${t.length > 120 ? `${t.slice(0, 120)}…` : t}`;
+};
 const silences = new Map();
 const silent = (k) => silences.set(k, (silences.get(k) ?? 0) + 1);
 
@@ -136,10 +143,14 @@ const rows = async (c, sql, v) => (await raw.call(c, sql, v)).rows;
  * Two filters, and both are things the AUTHOR wrote down rather than things
  * this probe inferred:
  *
- *   1. NO DEFAULT. `p_note text DEFAULT NULL` is a statement that NULL is
- *      meaningful at that position. The first version nulled every argument and
- *      immediately reported `ad_review`, whose third is exactly that: the
- *      function wrote, and writing was the correct answer.
+ *   1. NO `DEFAULT NULL`. `p_note text DEFAULT NULL` is a statement that NULL
+ *      is meaningful at that position — the first version of this probe nulled
+ *      every argument and immediately reported `ad_review`, whose third is
+ *      exactly that: the function wrote, and writing was the correct answer.
+ *      A default that is a VALUE says nothing about NULL, though, and the first
+ *      version of this filter cleared those too, which took `outbox_claim` out
+ *      of the population entirely. Omitting an argument and passing NULL for it
+ *      are different acts. (`mokawlon-90`.)
  *
  *   2. THE BODY DOES NOT HANDLE NULL THERE. `coalesce(p_note, '')` and
  *      `p_per_window IS NOT NULL` are the same statement made in the body
@@ -157,20 +168,39 @@ const rows = async (c, sql, v) => (await raw.call(c, sql, v)).rows;
 async function probeable(c) {
   const r = await rows(c, `
     SELECT p.proname AS fn, p.prosrc AS body, p.proargnames AS names,
-           coalesce(array_length(p.proargtypes, 1), 0) - p.pronargdefaults AS required
+           coalesce(array_length(p.proargtypes, 1), 0) AS nargs, p.pronargdefaults AS ndefaults,
+           pg_get_expr(p.proargdefaults, 0) AS defaults
       FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
      WHERE ns.nspname = 'public' AND p.prosecdef`);
   const out = new Map();
   for (const x of r) {
     const names = x.names ?? [];
+    const nargs = Number(x.nargs), ndefaults = Number(x.ndefaults);
+    // `DEFAULT NULL` IS A STATEMENT ABOUT NULL; `DEFAULT 30` IS NOT.
+    // `mokawlon-90`'s refinement, and the distinction is exact: omitting an
+    // argument and passing NULL for it are different acts, and only a default
+    // that IS null says the author considered the second. `outbox_claim(p_limit
+    // int DEFAULT 10, p_lease interval DEFAULT interval '60 seconds')` was
+    // cleared entirely by the first version — every argument defaulted, nothing
+    // probed — while nothing in the repository said what it does when handed a
+    // NULL limit, which is the function whose LIMIT was the subject of a
+    // correction two days ago.
+    const exprs = x.defaults ? splitArgs(x.defaults).map((e) => e.trim()) : [];
+    const defaultIsNull = (i) => {
+      const k = i - (nargs - ndefaults);
+      return k >= 0 && /^NULL(\s*::.*)?$/i.test(exprs[k] ?? '');
+    };
     const positions = [];
-    for (let i = 0; i < Number(x.required) && i < names.length; i++) {
+    const defaulted = new Set();
+    for (let i = 0; i < nargs && i < names.length; i++) {
       const a = names[i];
-      if (!a) continue;
+      if (!a || defaultIsNull(i)) continue;
+      if (i >= nargs - ndefaults) defaulted.add(i);
       const handled = new RegExp(
         `coalesce\\s*\\([^)]*\\b${a}\\b|\\b${a}\\b\\s+IS\\s+(NOT\\s+)?NULL`, 'i').test(x.body);
       if (!handled) positions.push(i);
     }
+    out.set(`${x.fn}\u0000defaulted`, defaulted);
     // A function may be overloaded; keep the narrower answer, since probing a
     // position one overload defaults would be a false positive on that one.
     const prev = out.get(x.fn);
@@ -183,9 +213,36 @@ async function probeable(c) {
  *  session rather than per transaction, so only the delta means anything — and
  *  it counts a write a later ROLLBACK discards, which is the point: the
  *  question is whether the function tried. */
+/** Which tables this transaction has written to, and how much. The per-table
+ *  form of `touched`, so a probe can checksum exactly what a call changed
+ *  rather than every table in the schema. */
+const touchedTables = async (c) => new Map((await rows(c, `
+  SELECT relid::regclass::text AS t, (n_tup_ins + n_tup_upd + n_tup_del)::bigint AS n
+    FROM pg_stat_xact_all_tables WHERE n_tup_ins + n_tup_upd + n_tup_del > 0`))
+  .map((r) => [r.t, Number(r.n)]));
+
+/** A checksum of the contents of `tables`. Two calls that write the same number
+ *  of rows are not the same call if they write different VALUES — which is the
+ *  entire difference between `property_review(…, p_run_days => NULL)` leaving a
+ *  licence that never expires and `report_resolve(…, p_takedown => NULL)` doing
+ *  exactly what omitting the argument does. Counting rows cannot see it. */
+const contentOf = async (c, tables) => {
+  const parts = [];
+  for (const t of [...tables].sort()) {
+    const r = await rows(c, `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h
+                               FROM ${t} x`);
+    parts.push(`${t}:${r[0].h}`);
+  }
+  return parts.join(' ');
+};
+
 const touched = async (c) => Number((await rows(c,
   `SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint AS n
      FROM pg_stat_xact_all_tables`))[0].n);
+
+/** Does `fn` declare a DEFAULT at position `i`? (A default that is NULL never
+ *  reaches here — those positions are filtered out entirely.) */
+const isDefaulted = (fn, i) => required.get(`${fn}\u0000defaulted`)?.has(i) ?? false;
 
 async function probe(client, sql, values, fn, call) {
   const parts = splitArgs(call.args);
@@ -217,11 +274,69 @@ async function probe(client, sql, values, fn, call) {
           .map((a, j) => (j === i ? ' NULL ' : a)).join(',') + call.after;
       }
       const before = await touched(client);
-      let outcome = 'raised';
-      try { await raw.call(client, probeSql, probeValues); outcome = 'answered'; }
-      catch { /* refusing is fine, and is not what is under test */ }
+      let outcome = 'raised', answer = null;
+      try {
+        const r = await raw.call(client, probeSql, probeValues);
+        outcome = 'answered'; answer = brief(r.rows);
+      } catch { /* refusing is fine, and is not what is under test */ }
       await rows(client, 'ROLLBACK TO __nullprobe');
       const after = await touched(client);
+
+      // A DEFAULTED ARGUMENT IS JUDGED AGAINST OMITTING IT, not against writing.
+      // `DEFAULT 60` says «60 is the answer when the caller says nothing», and
+      // the only honest reading of a NULL there is «did the caller saying
+      // nothing and the caller saying NULL get the same thing». Asking "did it
+      // write" instead reports every function whose job is to write:
+      // `report_resolve(…, p_takedown => NULL)` and `push_quota_take(…,
+      // p_by_system => NULL)` both write, and both do exactly what omitting the
+      // argument does, because NULL and `false` are the same to an `IF`.
+      // `property_review(…, p_run_days => NULL)` does not, and that is the one
+      // worth knowing. Only a TRAILING argument can be omitted, so the rest are
+      // noted rather than guessed at. (The distinction between `DEFAULT NULL`
+      // and `DEFAULT <value>` is `mokawlon-90`'s; this is what it turned into.)
+      if (isDefaulted(fn, i)) {
+        if (i !== parts.length - 1) { note(`${fn}: argument ${i + 1} is defaulted but not last`); continue; }
+        // Re-run the NULL variant to checksum WHAT it wrote, not just how much.
+        const nullTables = await (async () => {
+          const b = await touchedTables(client);
+          try { await raw.call(client, probeSql, probeValues); } catch { /* noted above */ }
+          const a = await touchedTables(client);
+          const changed = [...a.keys()].filter((t) => a.get(t) !== (b.get(t) ?? 0));
+          const h = await contentOf(client, changed);
+          await rows(client, 'ROLLBACK TO __nullprobe');
+          return { changed, h };
+        })();
+        const without = call.before + parts.slice(0, i).join(',') + call.after;
+        const beforeB = await touched(client);
+        let outcomeB = 'raised', answerB = null;
+        try {
+          const r = await raw.call(client, without, values);
+          outcomeB = 'answered'; answerB = brief(r.rows);
+        } catch { /* same */ }
+        const omitHash = await contentOf(client, nullTables.changed);
+        await rows(client, 'ROLLBACK TO __nullprobe');
+        const afterB = await touched(client);
+        if (outcome === 'answered' && nullTables.h !== omitHash) {
+          const key = `${fn}: argument ${i + 1} is DEFAULTed, and passing NULL WRITES SOMETHING `
+            + `DIFFERENT from omitting it (${nullTables.changed.join(', ')})`;
+          if (!findings.includes(key)) findings.push(key);
+          continue;
+        }
+        // A RAISE IS NOT A DIVERGENCE, IT IS A LOUDER ANSWER. `app_batch` makes
+        // `outbox_claim(NULL)` raise rather than fall back to the default, and
+        // that is the decision this repository keeps making: a caller who
+        // supplied NULL where a batch size goes has a bug, and substituting 10
+        // for it hides the bug. Requiring NULL to EQUAL omission would report
+        // all four batch functions for being careful. What is left is the case
+        // that matters — NULL quietly answered, and answered differently.
+        if (outcome === 'answered'
+            && (outcome !== outcomeB || answer !== answerB || after - before !== afterB - beforeB)) {
+          const key = `${fn}: argument ${i + 1} is DEFAULTed, and passing NULL is not the same `
+            + `as omitting it — NULL: ${outcome} ${answer}; omitted: ${outcomeB} ${answerB}`;
+          if (!findings.includes(key)) findings.push(key);
+        }
+        continue;
+      }
       // ANSWERED AND WROTE. A call that RAISED also shows a delta — the counter
       // records the attempt, which is the property that makes it useful — but
       // PostgreSQL rolls the statement back atomically, so nothing survives.

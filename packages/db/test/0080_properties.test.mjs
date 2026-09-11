@@ -291,6 +291,52 @@ describe('editing sends it back for review, pausing does not', () => {
     assert.ok(row.expires_at);
   });
 
+  test('and an approval with no run length is refused, not made permanent', async () => {
+    // `expires_at = CASE WHEN approved THEN now() + make_interval(days =>
+    // p_run_days) END`, and `make_interval(days => NULL)` is NULL, so
+    // `now() + NULL` is NULL — and a NULL `expires_at` means NEVER EXPIRES.
+    // A moderator approving a property with a missing run length made it
+    // permanent on a board where that same column is the licence window, so
+    // the row would outlive the licence behind it. `listing_review` and
+    // `ad_review` carried the same line.
+    //
+    // The DEFAULT covers a caller who says nothing. This covers a caller who
+    // says NULL, and they are different acts — which is the distinction
+    // `mokawlon-90` drew about the probe's filter, and this is what it found
+    // once the probe started asking whether passing NULL writes the same thing
+    // as omitting the argument. Both variants update exactly one row, so
+    // counting rows could not tell them apart; comparing the written values
+    // could.
+    const id = await advert();
+    const mod = await owner();
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+    await db.query('BEGIN');
+    try {
+      const sess = (await db.query(
+        `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+         VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now()+interval '1 day')
+         RETURNING id`, [mod])).rows[0].id;
+      await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+                      VALUES ($1,$2, now()+interval '1 hour')`, [mod, sess]);
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
+                     [mod]);
+      // A savepoint between them: the first RAISE aborts the transaction, and
+      // without this the second call fails with 25P02 rather than 22023 — a
+      // refusal by the connection instead of by the function, which is a
+      // different claim.
+      for (const [days, what] of [['NULL', 'a NULL run length'], ['0', 'a zero-day run']]) {
+        await db.query('SAVEPOINT s');
+        await assert.rejects(
+          () => db.query(`SELECT property_review($1,$2,NULL,${days})`, [id, 'approved']),
+          (e) => e.code === '22023', `an approval with ${what} was accepted`);
+        await db.query('ROLLBACK TO s');
+      }
+    } finally { await db.query('ROLLBACK'); }
+    assert.equal((await db.query('SELECT status::text AS v FROM properties WHERE id=$1',
+                                 [id])).rows[0].v, 'pending',
+      'a refused approval still moved the property');
+  });
+
   test('and a non-moderator cannot', async () => {
     const id = await advert();
     await db.query('BEGIN');
