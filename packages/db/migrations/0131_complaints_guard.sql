@@ -44,6 +44,17 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  -- WHAT ELSE DEPENDS ON THE FROZEN LIST BELOW: `against_id` being in it is
+  -- what stops an ACCOUNT named in a complaint being deleted. The FK is
+  -- `ON DELETE SET NULL`, the SET NULL is a change to a frozen column, this
+  -- refuses it, and the account's DELETE fails. Nobody designed that; it is the
+  -- collision of two rules written for other reasons, and it is the answer the
+  -- product currently gives to "can I delete my account" for anyone with a
+  -- complaint against them. It is owner decision F in `YOUR-STEPS.md`, and
+  -- until that is answered, removing `against_id` from the list below silently
+  -- changes the product. The same shape lives at `messages_immutable`, which is
+  -- what makes a conversation with history undeletable. (`mokawlon-90`.)
+
   -- Serialised once each, not once per column: this runs on every write to the
   -- register.
   new_j := to_jsonb(NEW); old_j := to_jsonb(OLD);

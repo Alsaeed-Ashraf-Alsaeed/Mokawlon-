@@ -103,7 +103,18 @@ INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   ('reports',                  true,  false, false, 'filed once and closed by report_resolve: a report that can vanish is not a log'),
 
   -- Messaging.
-  ('conversations',            false, false, true,  'opened by conversation_open; every column is maintained by a trigger'),
+  -- DELETE was true here, against `firestore.rules:2289` — `allow delete: if
+  -- false`, one of the ten absolute prohibitions in that file — and the policy
+  -- `conversations_party` is FOR ALL, so a party could delete their own thread.
+  --
+  -- It was bounded, and bounded by accident: a thread with messages cannot go,
+  -- because the CASCADE onto `messages` hits the append-only trigger and the
+  -- whole DELETE fails. So the live exposure was empty threads only. That is
+  -- low severity and it is not why this line changed. It changed because no
+  -- feature deletes a thread, the rules say nobody may, and a grant is the
+  -- place that is said. (`mokawlon-90`, sweeping every `if false` in the rules
+  -- against what the app role can actually do.)
+  ('conversations',            false, false, false, 'opened by conversation_open; nobody deletes a thread — firestore.rules:2289'),
   ('messages',                 true,  false, false, 'sent through an insert grant on three columns, and immutable after'),
 
   -- What a person keeps to themselves.

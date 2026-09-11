@@ -24,11 +24,16 @@ const read = (p) => readFileSync(join(REPO, p), 'utf8');
 const DART = 'mobile-app/lib/data/models/chat_thread_model.dart';
 const SQL = 'packages/db/migrations/0140_messaging.sql';
 
-let db, a, b, c;
+let db, app, a, b, c;
 before(async () => {
-  db = new pg.Client({ connectionString: process.env.DATABASE_URL
-    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  const OWNER = process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
+  db = new pg.Client({ connectionString: OWNER });
+  // The application role, because a grant is only tested by the role it was
+  // taken from: as the owner, RLS and column grants are both bypassed.
+  app = new pg.Client({ connectionString: OWNER.replace('mokawlon_owner', 'mokawlon_app') });
   await db.connect();
+  await app.connect();
   await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   const acc = async (p, n) => (await db.query(
     `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;
@@ -36,7 +41,7 @@ before(async () => {
   b = await acc('+966553300002', 'بدر');
   c = await acc('+966553300003', 'غريب');
 });
-after(() => db?.end());
+after(async () => { await app?.end(); await db?.end(); });
 
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
 /** Runs `body` with a request context, and commits. */
@@ -207,6 +212,53 @@ describe('the list is one query, and the client no longer writes it', () => {
     assert.equal(await one(`SELECT count(*)::int AS v FROM information_schema.columns
        WHERE table_name='conversations' AND column_name LIKE '%name%'`), 0);
     assert.match(read(DART), /so the list never has to read the users collection/);
+  });
+});
+
+describe('nobody deletes a thread, and it is a grant that says so', () => {
+  // `firestore.rules:2289` — `allow delete: if false`, one of the ten absolute
+  // prohibitions in that file. Here the default grant gave DELETE and
+  // `conversations_party` is a FOR ALL policy, so a party could delete their
+  // own thread. (`mokawlon-90`, sweeping every `if false` against what the app
+  // role can actually do, rather than reading the grant table.)
+
+  test('the application role holds no DELETE on conversations at all', async () => {
+    assert.equal(await one(
+      `SELECT has_table_privilege('mokawlon_app','conversations','DELETE') AS v`), false);
+  });
+
+  // One thread per pair, so each test needs its own counterparty.
+  const threadWith = async (phone) => {
+    const o = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ($1,'طرف') RETURNING id`, [phone])).rows[0].id;
+    return (await db.query(
+      `INSERT INTO conversations (party_low, party_high) VALUES ($1,$2) RETURNING id`,
+      [lesser(a, o), greater(a, o)])).rows[0].id;
+  };
+
+  test('so a party cannot delete their own empty thread', async () => {
+    const conv = await threadWith('+966553300021');
+    await app.query('BEGIN');
+    await app.query("SELECT set_config('app.role','user',true)");
+    await app.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await assert.rejects(() => app.query('DELETE FROM conversations WHERE id=$1', [conv]),
+      (e) => e.code === '42501',
+      'a party deleted their own thread, which firestore.rules refuses absolutely');
+    await app.query('ROLLBACK');
+    assert.equal(await one('SELECT count(*)::int AS v FROM conversations WHERE id=$1', [conv]), 1);
+  });
+
+  test('and a thread with history was already safe, by accident', async () => {
+    // Worth asserting because it is the reason the exposure was empty threads
+    // only, and because it is the property `messages_immutable` provides
+    // without saying so — the cascade reaches the append-only trigger and the
+    // whole statement fails. It holds for the owner too, which is how it was
+    // protecting anything at all while the grant was wrong.
+    const conv = await threadWith('+966553300022');
+    await send(a, conv, 'رسالة لها تاريخ');
+    await assert.rejects(() => db.query('DELETE FROM conversations WHERE id=$1', [conv]),
+      /record, not a working copy|immutable|append/i,
+      'a thread with messages was destroyed through the cascade');
   });
 });
 

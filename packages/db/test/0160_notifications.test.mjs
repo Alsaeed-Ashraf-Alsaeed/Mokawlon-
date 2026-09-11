@@ -15,7 +15,7 @@
 // the rest are about the two ceilings that decide whether an inbox row becomes
 // a buzz, both of which suppress the push and leave the row.
 
-import { test, before, after, describe } from 'node:test';
+import { test, before, after, afterEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -204,6 +204,21 @@ describe('the two ceilings are two functions, because they fail opposite ways', 
   // a SELECT that two concurrent workers both pass at fifty-nine, against a
   // check and increment in one statement.
 
+  // The cleanup is a hook, not the last statement of a test.
+  //
+  // It used to be the last four lines of the block test, and when that test
+  // threw early the block survived into the next one, which then failed with
+  // "push_allowed still meters: the ceiling is being counted in two places" —
+  // a confident claim about the wrong thing. A failure message naming a
+  // different cause than the actual one is the shape being removed from the
+  // schema all week; this one was in a test. (`mokawlon-90`, who hit it.)
+  afterEach(async () => {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('DELETE FROM blocks');
+    await db.query('COMMIT');
+  });
+
   test('a block, asked in the direction the original asks it', async () => {
     // `hasBlocked(recipient, actor)`. The symmetric question would also silence
     // the blocked party's notifications from their blocker, which is wrong.
@@ -224,10 +239,49 @@ describe('the two ceilings are two functions, because they fail opposite ways', 
     await notify({ account: a, actor: b });
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM notifications WHERE account_id=$1', [a]), before + 1);
+  });
+
+  test('and the application role cannot ask it anything at all', async () => {
+    // It is a definer over `blocks`, whose whole design is that the blocked
+    // person cannot see the block — and `mokawlon_app` held EXECUTE by nothing
+    // but `bootstrap.sql`'s blanket default, the same mechanism that once left
+    // `legacy_slugs` readable by three roles. Any signed-in caller could ask
+    // whether any account had blocked any other, one pair at a time.
+    // (`mokawlon-40`.)
+    await assert.rejects(() => app.query('SELECT push_allowed($1,$2)', [a, b]),
+      (e) => e.code === '42501',
+      'the application role reached the block oracle');
+  });
+
+  test('and the grant is not the only thing stopping it', async () => {
+    // Grant it back and the function must still refuse a caller who is neither
+    // party — because the grant came from a default once and could again, and
+    // because `blocked_between` in 0150 was given exactly this guard for
+    // exactly this reason while this one was exempted on a sentence about
+    // writing. Writing was never the harm.
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.role','etl',true)");
-    await db.query('DELETE FROM blocks');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [a]);
+    await db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, b]);
     await db.query('COMMIT');
+    const stranger = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966555901003','غريب') RETURNING id`)).rows[0].id;
+    await db.query('GRANT EXECUTE ON FUNCTION push_allowed(uuid, uuid) TO mokawlon_app');
+    try {
+      await app.query('BEGIN');
+      await app.query("SELECT set_config('app.role','user',true)");
+      await app.query("SELECT set_config('app.account_id',$1,true)", [stranger]);
+      const ask = async (x, y) =>
+        (await app.query('SELECT push_allowed($1,$2) AS v', [x, y])).rows[0].v;
+      assert.equal(await ask(b, a), false);
+      assert.equal(await ask(a, b), false,
+        'the two directions differ for a stranger, which is the disclosure itself');
+      await app.query('ROLLBACK');
+    } finally {
+      await db.query('REVOKE EXECUTE ON FUNCTION push_allowed(uuid, uuid) FROM mokawlon_app');
+    }
+    // ...while the worker, who the function is for, still gets the truth.
+    assert.equal((await worker.query('SELECT push_allowed($1,$2) AS v', [b, a])).rows[0].v, false);
+    assert.equal((await worker.query('SELECT push_allowed($1,$2) AS v', [a, b])).rows[0].v, true);
   });
 
   test('and it no longer meters, so there is one ceiling and not two', async () => {

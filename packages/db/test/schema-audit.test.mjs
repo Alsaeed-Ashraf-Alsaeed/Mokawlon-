@@ -1036,7 +1036,6 @@ describe('a grant cannot be talked into anything', () => {
       app_is_moderator: 'the check itself',
       complaint_open: 'the credential IS the pair it takes — a case number and the phone it was filed under',
       content_view: 'records that a page was opened; a guest key is the point, and it counts once a day whoever asks',
-      push_allowed: 'answers a question about two accounts it is given and writes nothing',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       moderator_step_down: 'scoped to the caller own elevation by its WHERE; with no context it matches nothing',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',

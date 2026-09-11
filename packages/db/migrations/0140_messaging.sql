@@ -147,6 +147,17 @@ SELECT app_lock_cols('messages', ARRAY[
 -- Immutable once sent, and said twice: the grant, and a trigger that also holds
 -- against the owner.
 REVOKE UPDATE, DELETE ON messages FROM mokawlon_app;
+-- And the thread itself. `firestore.rules:2289` is `allow delete: if false` —
+-- one of the ten absolute prohibitions in that file — while the default grant
+-- gave DELETE here and `conversations_party` is a FOR ALL policy, so a party
+-- could delete their own thread. No feature asks to.
+--
+-- It was bounded and bounded by accident: a thread WITH messages already could
+-- not go, because the cascade onto `messages` hits `messages_immutable` and the
+-- whole statement fails. So only empty threads were reachable. That is why this
+-- is a grant rather than a trigger — the protection that existed was a side
+-- effect of a rule written about something else. (`mokawlon-90`.)
+REVOKE DELETE ON conversations FROM mokawlon_app;
 -- A conversation is between two named people about a named project. Analytics
 -- gets that it happened and nothing that was said.
 SELECT app_hide_cols('conversations', 'mokawlon_ro'::regrole,
@@ -250,6 +261,18 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+-- WHAT ELSE DEPENDS ON THIS: it is also what stops a conversation with history
+-- being destroyed. `conversations` cascades onto `messages`, so a DELETE of the
+-- parent reaches this trigger and the whole statement fails. That was the only
+-- thing protecting a thread until the grant above was corrected, and it is
+-- still what protects one from any future caller that holds the grant.
+--
+-- It disappears the moment somebody follows the house idiom and the ETL bypass
+-- here widens — `app_is_etl()` already lets the ETL delete a thread and all its
+-- messages, which is deliberate, and is exactly as strong as "no loader does
+-- that". The same shape appears at `complaints_guard`, where freezing
+-- `against_id` is what stops an account named in a complaint being erased.
+-- Neither property was written anywhere until they were found twice in a week.
 CREATE TRIGGER messages_immutable BEFORE UPDATE OR DELETE ON messages
   FOR EACH ROW EXECUTE FUNCTION trg_messages_immutable();
 

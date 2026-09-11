@@ -332,11 +332,37 @@ CREATE TRIGGER notifications_emit AFTER INSERT ON notifications
 -- `app_account_id()` is NULL by design. As an invoker this would see no rows,
 -- return "not blocked", and let every push through — see `blocked_between` in
 -- 0150 for the same analysis applied to the whole family.
+--
+-- AND IT AUTHORISES ITS CALLER. A definer that reads a private table and takes
+-- two arbitrary ids is an oracle: `mokawlon_app` held EXECUTE by nothing more
+-- than `bootstrap.sql`'s blanket default, so any signed-in caller could ask
+-- whether any account had blocked any other — reading back, one pair at a time,
+-- the table whose whole design is that the blocked person cannot see the block.
+-- Measured: a stranger reads zero rows from `blocks` and still gets `false` for
+-- the blocked direction and `true` for the other. (`mokawlon-40`, auditing the
+-- rewrite that split this function rather than the function itself.)
+--
+-- `blocked_between` in 0150 had already been given exactly this guard, for
+-- exactly this reason, and the audit exempted this one on a sentence that was
+-- true and beside the point — "answers a question about two accounts it is
+-- given and writes nothing". Writing was never the harm.
+--
+-- Refusing returns false, the same answer for every unauthorised pair, so a
+-- caller who is not entitled learns nothing rather than learning "no block".
+-- And the grant below confines it anyway: the worker is the only caller there
+-- has ever been, and the comment above describes the worker's need start to
+-- finish.
 CREATE FUNCTION push_allowed(p_actor uuid, p_recipient uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT NOT EXISTS (SELECT 1 FROM blocks
+  SELECT CASE
+    WHEN NOT (app_is_system() OR app_account_id() IN (p_actor, p_recipient)) THEN false
+    ELSE NOT EXISTS (SELECT 1 FROM blocks
                       WHERE blocker_id = p_recipient AND blocked_id = p_actor)
+  END
 $$;
+REVOKE EXECUTE ON FUNCTION push_allowed(uuid, uuid)
+  FROM PUBLIC, mokawlon_app, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION push_allowed(uuid, uuid) TO mokawlon_worker;
 
 -- ---------------------------------------------------------------------------
 -- push_tokens  (`users/{phone}/fcmTokens/{token}`)
