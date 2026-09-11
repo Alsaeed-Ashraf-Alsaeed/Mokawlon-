@@ -141,6 +141,52 @@ END $$;
 CREATE TRIGGER engagement_parties AFTER INSERT ON engagements
   FOR EACH ROW EXECUTE FUNCTION trg_engagement_parties();
 
+-- AND THE PARTIES ARE THE PARTIES. The comment above says «derived, so they
+-- cannot disagree with it», and until this nothing made that true: the trigger
+-- was AFTER INSERT only, and `customer_id`/`contractor_id` were ordinary
+-- updatable columns. `mokawlon-3a` changed a contractor in one transaction and
+-- measured the two policies that describe the same relationship answering
+-- OPPOSITE:
+--
+--     engagements_party (0190:355, reads the LIVE columns)
+--        the removed contractor sees the engagement : false   the new one: true
+--     the accounts SELECT policy (0190:146, reads THIS table)
+--        the removed contractor reads the customer  : true    the new one: false
+--
+-- So the contractor who was taken off the job keeps read access to the
+-- customer's account row and the one who holds it gets none — a stale ACL, with
+-- nothing failing.
+--
+-- Not live today: the three `UPDATE engagements` in these migrations touch
+-- `completed_at` and the cancellation columns, never a party. The invariant
+-- holds by accident, which is the standing this repository calls untested, and
+-- the first feature that reassigns a job — or an ETL correction to a mis-mapped
+-- contractor — turns it into a hole.
+--
+-- IMMUTABILITY RATHER THAN A WIDER TRIGGER, and 3a named the trap: widening to
+-- `AFTER INSERT OR UPDATE OF …` looks right because the `ON CONFLICT DO UPDATE`
+-- above appears written for it, and it is not sufficient. On a contractor swap
+-- the two VALUES rows conflict-update the customer and insert the new
+-- contractor, while the OLD contractor's row — keyed `(engagement_id,
+-- old_contractor)` — matches neither and survives. Two rows become three, one
+-- of them the stale grant. It would need a delete as well.
+--
+-- Immutability is what the comment already claims, so it is made a declaration
+-- the database has to agree with. An engagement that is wrong is deleted and
+-- re-made, which cascades the party rows with it.
+CREATE FUNCTION trg_engagement_parties_frozen() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.customer_id IS DISTINCT FROM OLD.customer_id
+     OR NEW.contractor_id IS DISTINCT FROM OLD.contractor_id THEN
+    RAISE EXCEPTION 'an engagement''s parties are who it is between; delete it and make another'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER engagement_parties_frozen BEFORE UPDATE ON engagements
+  FOR EACH ROW EXECUTE FUNCTION trg_engagement_parties_frozen();
+
 -- `contractor_jobs_done` could not carry this until now.
 ALTER TABLE contractor_jobs_done
   ADD CONSTRAINT contractor_jobs_done_engagement

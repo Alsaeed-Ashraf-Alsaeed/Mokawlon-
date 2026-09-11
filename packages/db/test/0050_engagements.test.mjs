@@ -301,4 +301,38 @@ describe('the history a customer sees', () => {
       [s.co, s.cu])).rows;
     assert.deepEqual(back.map((r) => r.role), ['contractor']);
   });
+
+  test('an engagement\u2019s parties are who it is between', async () => {
+    // The comment above the derivation says «derived, so they cannot disagree
+    // with it», and nothing made that true: the trigger was AFTER INSERT only
+    // and the party columns were ordinary updatable ones. `mokawlon-3a`
+    // measured the consequence — the two policies that describe the SAME
+    // relationship answering opposite. `engagements_party` reads the live
+    // columns and is right; the `accounts` SELECT policy reads the derived
+    // table and is wrong, so the contractor taken off the job keeps read access
+    // to the customer's account row and the one who holds it gets none.
+    //
+    // Latent: nothing in these migrations updates a party column today. That is
+    // the reason to close it rather than the reason not to — an invariant that
+    // holds by accident is the standing this repository calls untested.
+    const { cu, co, app } = await scene(77);
+    await approve(app);
+    const eng = await one('SELECT id AS v FROM engagements WHERE application_id=$1', [app]);
+    const other = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966553107701') RETURNING id`)).rows[0].id;
+    for (const col of ['contractor_id', 'customer_id']) {
+      await assert.rejects(
+        () => db.query(`UPDATE engagements SET ${col} = $1 WHERE id = $2`, [other, eng]),
+        (e_) => e_.code === '23514', `${col} was reassignable`);
+    }
+    // ...and the rows that describe it are still the two it started with.
+    const pairs = (await db.query(
+      `SELECT account_id, counterparty_id FROM engagement_parties
+        WHERE engagement_id = $1 ORDER BY role`, [eng])).rows;
+    assert.deepEqual(pairs.map((r) => [r.account_id, r.counterparty_id]),
+      [[cu, co], [co, cu]]);
+    // A column that is NOT a party still moves, so this has not frozen the row.
+    await db.query('UPDATE engagements SET completed_at = now() WHERE id = $1', [eng]);
+    await db.query('DELETE FROM accounts WHERE id = $1', [other]);
+  });
 });

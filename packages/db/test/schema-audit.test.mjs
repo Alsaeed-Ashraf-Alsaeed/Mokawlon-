@@ -1751,7 +1751,8 @@ describe('nothing is declared and then forgotten', () => {
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
-      'trg_engagement_parties', 'trg_application_approval',
+      'trg_engagement_parties', 'trg_engagement_parties_frozen',
+      'trg_application_approval',
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
       'plan_role_of', 'plan_save_structure', 'plan_stage_move',

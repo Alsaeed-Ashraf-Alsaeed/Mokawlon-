@@ -161,19 +161,38 @@ describe('parse_loose_price is the Dart it was ported from', () => {
     try { execFileSync('dart', ['--version'], { stdio: 'ignore' }); return true; }
     catch { return false; }
   })();
+  // A SKIP IS RIGHT ON A LAPTOP AND WRONG ON A RUNNER THAT WAS TOLD TO HAVE
+  // DART. `mokawlon-40` measured what `dart-lang/setup-dart@v1` does and does
+  // not buy: with the toolchain absent the job is still 834 pass, 0 fail, 2
+  // skipped — green. So the guarantee rests on a STEP BEING PRESENT, and if it
+  // is removed, reordered, renamed by the action or fails to install, the `db`
+  // job returns to exactly the state it was in before: green, with the
+  // differential and its anti-unfalsifiability guard both silently absent.
+  //
+  // Same shape as the drill's checks resting on a hook being installed, and as
+  // `fixtures-vs-production` resting on an export existing — and in both the
+  // answer here was to make the ABSENCE loud rather than to rely on the
+  // presence. `MK_REQUIRE_DART=1` is set by the `db` job and by nothing else,
+  // so a laptop without Dart still says so and carries on, and a runner that
+  // was told to have it goes red instead of quiet. The idiom is `MK_FULL_SUITE`
+  // one file over.
+  const dartRequired = process.env.MK_REQUIRE_DART === '1';
+  const noDart = (t) => {
+    assert.ok(!dartRequired,
+      'MK_REQUIRE_DART=1 and there is no `dart` on PATH. Something that was supposed '
+      + 'to install the toolchain did not, and without it the SQL is compared to '
+      + 'nothing while this file still reports green.');
+    t.diagnostic('NO DART TOOLCHAIN — this check did NOT run.');
+    t.diagnostic('The SQL was not compared to json_parsing.dart on this machine.');
+    return t.skip('dart is not installed');
+  };
 
   const askDart = () => JSON.parse(execFileSync('dart',
     ['run', join(REPO, 'packages/db/test/dart/parse_loose_price_probe.dart')],
     { input: JSON.stringify(CORPUS), encoding: 'utf8', cwd: REPO }));
 
   test('every string in the corpus parses to the same number in both', async (t) => {
-    if (!dartRuns) {
-      // Loud, never silent: a CI runner has no Dart, and a green run that
-      // checked nothing is the exact shape this test replaced.
-      t.diagnostic('NO DART TOOLCHAIN — this check did NOT run.');
-      t.diagnostic('The SQL was not compared to json_parsing.dart on this machine.');
-      return t.skip('dart is not installed');
-    }
+    if (!dartRuns) return noDart(t);
     const dart = askDart();
     assert.equal(dart.length, CORPUS.length);
     const sql = (await db.query(
@@ -191,7 +210,7 @@ describe('parse_loose_price is the Dart it was ported from', () => {
   });
 
   test('and the clamp is the only divergence, and it is exercised', async (t) => {
-    if (!dartRuns) return t.skip('dart is not installed');
+    if (!dartRuns) return noDart(t);
     // Without this, the `Math.min` above would be an unfalsifiable allowance:
     // a corpus with nothing over the cap agrees whether or not the clamp exists.
     const dart = askDart();
