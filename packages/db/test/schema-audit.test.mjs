@@ -54,6 +54,19 @@ const REFERENCE_TABLES = (() => {
   if (names.length < 20) throw new Error(`only ${names.length} reference tables parsed out of 0190_rls.sql`);
   return names;
 })();
+/** The `USING (true)` allowance from `0190_rls.sql` — the second of that file's
+ *  two hand-maintained arrays, and the one that had drifted from its copy. */
+function publicByDesignFromMigration() {
+  const sql = readFileSync(join(REPO, 'packages/db/migrations/0190_rls.sql'), 'utf8');
+  const m = /policies are present and filter nothing[\s\S]*/.exec(sql)
+    ? /p\.tablename <> ALL \(ARRAY\[([\s\S]*?)\]\)/.exec(sql)
+    : null;
+  if (!m) throw new Error('the USING (true) allowance array is not where this expects it');
+  const names = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  if (names.length < 15) throw new Error(`only ${names.length} allowance names parsed out of 0190_rls.sql`);
+  return names;
+}
+
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -278,26 +291,27 @@ describe('every table can be addressed and secured', () => {
     // policy present, syntactically correct, and filtering nothing. `USING
     // (true)` on the directory and the catalogue is the product; anywhere else
     // it is a policy that looks like a control and is not one.
-      const PUBLIC_BY_DESIGN = new Set([
-        // THREE tables have left this list: `applications`, whose quote was
-        // readable by every rival contractor; `accounts`, now scoped to the
-        // directory, the counterparties and the moderator; and `legacy_slugs`,
-        // whose `USING (true)` published 3,071 phone numbers to analytics.
-        //
-        // All three left the POLICY and stayed on this LIST, which
-        // pre-authorised putting them back: a reviewer recreated
-        // `legacy_slugs_read` verbatim and the entire audit passed green. An
-        // entry here is a standing permission, so the staleness check below is
-        // not tidiness — it is what stops the list outliving the decision.
-        // (`mokawlon-40`, who re-added one and watched.)
-        'contractor_profiles', 'contractor_trades',
-        'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
-        'contractor_criteria_avg', 'contractor_comments_legacy',
-        'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
-        'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
-        'complaint_categories', 'complaint_statuses', 'complaint_actions',
-        'content_view_counts',
-      ]);
+    // ONE LIST, READ OUT OF THE MIGRATION, for the same reason as
+    // `REFERENCE_TABLES` and with better evidence: these two copies had already
+    // drifted. The migration is the original — it refuses to APPLY on a
+    // `USING (true)` it does not excuse, which is earlier than any test — and
+    // this file describes that decision.
+    //
+    // THREE tables have left the list: `applications`, whose quote was readable
+    // by every rival contractor; `accounts`, now scoped to the directory, the
+    // counterparties and the moderator; and `legacy_slugs`, whose `USING
+    // (true)` published 3,071 phone numbers to analytics.
+    //
+    // All three left the POLICY and stayed on this LIST, which pre-authorised
+    // putting them back: a reviewer recreated `legacy_slugs_read` verbatim and
+    // the entire audit passed green. An entry here is a standing permission, so
+    // the staleness check below is not tidiness — it is what stops the list
+    // outliving the decision. (`mokawlon-40`, who re-added one and watched.)
+    //
+    // And `accounts` was still on the MIGRATION's copy until `mokawlon-90`
+    // diffed the two, because the commit that removed it here — `72ba05b`, «The
+    // allowlist outlived the policy» — touched only one of them.
+      const PUBLIC_BY_DESIGN = new Set(publicByDesignFromMigration());
     const open = (await rows(`
       SELECT tablename AS t, policyname AS p FROM pg_policies
        WHERE schemaname = 'public' AND qual = 'true' ORDER BY 1, 2`))
@@ -1578,13 +1592,26 @@ describe('privileges say what they mean', () => {
   test('every table the app can write is one it should be able to', async () => {
     // Reference data and server-owned tables are read-only to the application;
     // this catches a new table that picked up the default grant by accident.
+    // A THIRD COPY OF THE REFERENCE TABLES LIVED HERE, spelled out by hand four
+    // lines below the one derived from `0190_rls.sql` and already in scope.
+    // `mokawlon-90` found it by scoring every list of string literals in this
+    // package against every other — 39 in SQL, 10 in JS — and it was the only
+    // 100% overlap left after `REFERENCE_TABLES` itself.
+    //
+    // AND ITS FAILURE DIRECTION WAS SILENT, which is what made it worth more
+    // than tidiness. The assertion below is `[...READ_ONLY].filter(t =>
+    // writable.has(t))` — it only looks at names the list CONTAINS, so a
+    // reference table MISSING from the copy is invisible. 90 measured it:
+    // `GRANT INSERT ON reject_reasons TO mokawlon_app` is caught as shipped and
+    // NOT caught with that one name removed from the hand-written copy. The app
+    // could write a reference table and the suite would say nothing, whenever
+    // this copy fell behind the derived one.
+    //
+    // The four names after it are a different claim and belong here: they are
+    // not catalogue, they are tables the app reads and the owner or a definer
+    // writes.
     const READ_ONLY = new Set([
-      ...['countries','regions','cities','districts','place_aliases','trades','offer_groups',
-          'property_groups','property_offer_types','property_types','property_type_offers',
-          'listing_families','listing_groups','listing_offer_types','listing_units',
-          'listing_types','listing_type_units','listing_type_offers','project_families',
-          'project_scopes','project_types','project_type_trades','project_type_scopes',
-          'spec_fields','reject_reasons'],
+      ...REFERENCE_TABLES,
       'moderators', 'contractor_criteria_avg', 'contractor_comments_legacy',
       'contractor_legacy_assessments',
     ]);

@@ -582,7 +582,21 @@ BEGIN
        -- `applications` was here and is not any more: its quote is party-scoped.
        -- An entry here claims public is the product for that table, and a stale
        -- one is a claim nobody re-read.
-       'accounts', 'contractor_profiles', 'contractor_trades',
+       --
+       -- `accounts` has now left too, and it is the demonstration of that
+       -- sentence rather than an example of it. `72ba05b` — «The allowlist
+       -- outlived the policy, so the regression could return green» — removed
+       -- it from the COPY of this list in `schema-audit` and did not touch this
+       -- one, so the fix for allowlists outliving their policies was applied to
+       -- one of the two copies of the same allowlist. `accounts_read` is
+       -- `EXISTS (SELECT 1 FROM contractor_profiles …)` and no `USING (true)`
+       -- policy exists on the table; the entry excused nothing and pre-approved
+       -- putting one back. `mokawlon-90` found it by extracting both lists and
+       -- diffing them, and measured that a planted `USING (true)` on `accounts`
+       -- was caught by the test and NOT by this check — the half that runs at
+       -- migration time, and would refuse to apply the migration at all, was
+       -- the silent one.
+       'contractor_profiles', 'contractor_trades',
        'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
        'contractor_criteria_avg', 'contractor_comments_legacy',
        'contractor_legacy_assessments', 'app_config', 'app_version',
