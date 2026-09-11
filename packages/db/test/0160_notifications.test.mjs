@@ -191,7 +191,19 @@ describe('an inbox row is written by whatever caused it', () => {
   });
 });
 
-describe('the two ceilings suppress the push and leave the row', () => {
+describe('the two ceilings are two functions, because they fail opposite ways', () => {
+  // They used to be one. `push_allowed(actor, recipient, by_system)` answered
+  // the block AND the sixty-a-day ceiling, under one instruction to the worker:
+  // fail open. That instruction is right for a quota — a meter that fails
+  // closed silences the whole product when the datastore hiccups, and a missed
+  // push is worse than an unmetered one — and wrong for a block, where failing
+  // open buzzes somebody with a message from the person they blocked.
+  //
+  // Two rules with opposite failure policies cannot share a call, so the
+  // ceiling moved to `push_quota_take`, which was already the better mechanism:
+  // a SELECT that two concurrent workers both pass at fifty-nine, against a
+  // check and increment in one statement.
+
   test('a block, asked in the direction the original asks it', async () => {
     // `hasBlocked(recipient, actor)`. The symmetric question would also silence
     // the blocked party's notifications from their blocker, which is wrong.
@@ -200,9 +212,9 @@ describe('the two ceilings suppress the push and leave the row', () => {
     await db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [a, b]);
     await db.query('COMMIT');
 
-    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [b, a]), false,
+    assert.equal(await one('SELECT push_allowed($1,$2) AS v', [b, a]), false,
       'a blocked actor still buzzed the person who blocked them');
-    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [a, b]), true,
+    assert.equal(await one('SELECT push_allowed($1,$2) AS v', [a, b]), true,
       'blocking somebody silenced their own notifications from that person');
 
     // The row is written either way: "the recipient still sees it if they open
@@ -218,16 +230,16 @@ describe('the two ceilings suppress the push and leave the row', () => {
     await db.query('COMMIT');
   });
 
-  test('and a per-actor ceiling the system is exempt from', async () => {
+  test('and it no longer meters, so there is one ceiling and not two', async () => {
+    // The half that moved out. Flooding the actor's notifications past the
+    // ceiling must not change the block answer — if it does, the two meters are
+    // back and whichever the worker calls decides the semantics.
     const cap = Number(/MAX_PUSHES_PER_ACTOR_PER_DAY = (\d+)/.exec(read(JS))[1]);
     assert.equal(cap, 60);
-    // (actor, recipient) — b is the one filling a's inbox.
-    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [b, a]), true);
+    assert.equal(await one('SELECT push_allowed($1,$2) AS v', [b, a]), true);
     for (let i = 0; i < cap + 1; i++) await notify({ account: a, actor: b });
-    assert.equal(await one('SELECT push_allowed($1,$2,false) AS v', [b, a]), false);
-    // "The project fan-out reaches 25 inboxes under one customer's number and is
-    // the product doing its job."
-    assert.equal(await one('SELECT push_allowed($1,$2,true) AS v', [b, a]), true);
+    assert.equal(await one('SELECT push_allowed($1,$2) AS v', [b, a]), true,
+      'push_allowed still meters: the ceiling is being counted in two places');
   });
 });
 
@@ -374,6 +386,21 @@ describe('the sixty-a-day ceiling is a ceiling under concurrency', () => {
     // Asserting a refusal here would have been asserting the opposite of the
     // schema and passing for the wrong reason if the guard were ever removed.
     assert.equal((await db.query('SELECT push_quota_take($1, 60) AS v', [a])).rows[0].v, true);
+  });
+
+  test('the system and an actorless notification are outside it, and do not consume it', async () => {
+    // The exemption lives in the meter rather than in the worker, so there is
+    // no branch to forget: the project fan-out reaches twenty-five inboxes
+    // under one customer's number and is the product doing its job.
+    const sent = async () => Number(
+      (await one('SELECT coalesce(sum(sent),0)::int AS v FROM push_quota WHERE account_id=$1', [a])) ?? 0);
+    const before = await sent();
+    assert.equal((await worker.query(
+      'SELECT push_quota_take($1, 60, true) AS v', [a])).rows[0].v, true);
+    assert.equal((await worker.query(
+      'SELECT push_quota_take(NULL, 60, false) AS v')).rows[0].v, true);
+    assert.equal(await sent(), before,
+      'an exempt send consumed quota, so the fan-out eats the ceiling it is exempt from');
   });
 
   test('the nth send is allowed and the n+1th is refused', async () => {

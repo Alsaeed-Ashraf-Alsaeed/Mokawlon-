@@ -299,58 +299,43 @@ END $$;
 CREATE TRIGGER notifications_emit AFTER INSERT ON notifications
   FOR EACH ROW EXECUTE FUNCTION trg_notifications_emit();
 
--- MAX_PUSHES_PER_ACTOR_PER_DAY. Asked by the worker before it sends, so the row
--- is written either way.
-CREATE FUNCTION push_allowed(p_actor uuid, p_recipient uuid, p_by_system boolean)
+-- Does the RECIPIENT want to hear from this actor at all?
+--
+-- THE CALLER MUST FAIL CLOSED: a push that cannot be checked is a push that is
+-- not sent. This function used to answer two questions at once — the block AND
+-- the sixty-a-day ceiling — under one instruction, "the caller must fail open",
+-- and that instruction was right for one of them and wrong for the other.
+-- A quota is a courtesy and a missed push is worse than an unmetered one; a
+-- block is a protection, and failing open on it buzzes somebody with a message
+-- from the person they blocked, which is the exact outcome the feature exists to
+-- prevent. Two rules with opposite failure policies cannot share a call.
+--
+-- So the ceiling moved out, to `push_quota_take` below, which was already the
+-- better mechanism: this counted with a SELECT that two concurrent workers both
+-- pass at fifty-nine, and that one checks and increments in a single statement.
+-- Two meters for one ceiling also meant whichever the worker happened to call
+-- decided the semantics, and calling both would have metered twice.
+--
+-- `p_by_system` went with it. It never affected the block — a system
+-- notification does not get to ignore one — it only exempted the fan-out from
+-- the quota, and that exemption now lives in the meter.
+--
+-- Directional, and it has to be: `hasBlocked(recipient, senderPhone)` asks
+-- whether the RECIPIENT blocked the actor. The symmetric question would also
+-- silence a blocker's own notifications about the person they blocked — which
+-- is the same answer by luck — and silence the blocked party's notifications
+-- from their blocker, which is wrong: blocking somebody does not stop them
+-- hearing from you in a thread you are both still in.
+--
+-- SECURITY DEFINER because it must see a block it is not a party to: `blocks_own`
+-- shows a block only to the person who made it, and the worker's
+-- `app_account_id()` is NULL by design. As an invoker this would see no rows,
+-- return "not blocked", and let every push through — see `blocked_between` in
+-- 0150 for the same analysis applied to the whole family.
+CREATE FUNCTION push_allowed(p_actor uuid, p_recipient uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  -- THE CALLER MUST FAIL OPEN. This is the one place in the schema where that
-  -- is true, and it is written here because the worker that calls it does not
-  -- exist yet and its author will reach for the house convention.
-  --
-  -- The house convention is fail-CLOSED, and `0020_identity` argues for it
-  -- correctly: with the database down there is nothing left to protect, so
-  -- refusing is the honest answer. `functions/index.js` makes the opposite
-  -- choice here, on purpose, for a reason specific to pushes — a meter that
-  -- fails closed silences every notification in the product the moment the
-  -- datastore hiccups, and a missed push is a worse outcome than an unmetered
-  -- one. A quota is a courtesy; delivery is the feature.
-  --
-  -- Both rules are right for their own case and they disagree, so the
-  -- disagreement is recorded rather than left to be rediscovered by whoever
-  -- inverts it. (`mokawlon-90`, who noticed before the worker was written
-  -- rather than after.)
-  --
-  -- TWO DIVERGENCES from the JS, both deliberate, neither previously written
-  -- down:
-  --
-  --  * THE DAY IS RIYADH'S, NOT UTC'S. `dayStamp()` is
-  --    `new Date().toISOString().slice(0,10)`, so the original's quota resets at
-  --    03:00 local. This resets at local midnight, for the reason `riyadh_year()`
-  --    exists and `rate_limits.day_stamp` already uses. It matters for anyone
-  --    comparing push volumes across the cutover: the same actor's sixty land in
-  --    a different twenty-four hours.
-  --
-  --  * IT COUNTS NOTIFICATIONS CREATED, NOT PUSHES SENT. The JS checks the block
-  --    first and returns before `countActorPush`, so an actor whose notifications
-  --    are all suppressed by blocks burns no quota. Here the count is over
-  --    `notifications`, which exist either way, so suppressed pushes consume it.
-  --    Stricter than the original, for precisely the actor the ceiling is aimed
-  --    at — somebody messaging people who have blocked them — which is why it is
-  --    kept rather than corrected.
-  --
-  -- Directional, and it has to be: `hasBlocked(recipient, senderPhone)` asks
-  -- whether the RECIPIENT blocked the actor. The symmetric question would also
-  -- silence a blocker's own notifications about the person they blocked — which
-  -- is the same answer by luck — and silence the blocked party's notifications
-  -- from their blocker, which is wrong: blocking somebody does not stop them
-  -- hearing from you in a thread you are both still in.
   SELECT NOT EXISTS (SELECT 1 FROM blocks
                       WHERE blocker_id = p_recipient AND blocked_id = p_actor)
-     AND (p_by_system OR p_actor IS NULL
-          OR (SELECT count(*) FROM notifications n
-               WHERE n.actor_id = p_actor AND NOT n.by_system
-                 AND n.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Riyadh')
-                       AT TIME ZONE 'Asia/Riyadh') <= 60)
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -397,27 +382,65 @@ CREATE INDEX push_quota_old ON push_quota (day);
 -- under concurrency.
 REVOKE ALL ON push_quota FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
 
--- Returns true if this send is allowed, and counts it in the same breath.
--- `ON CONFLICT ... WHERE` is what makes it atomic: the row is only updated when
--- it is still under the ceiling, so a refused send updates nothing and
--- `FOUND` is false.
-CREATE FUNCTION push_quota_take(p_account uuid, p_limit int DEFAULT 60)
+-- THE ONLY METER. Returns true if this send is allowed, and counts it in the
+-- same breath. `ON CONFLICT ... WHERE` is what makes it atomic: the row is only
+-- updated while it is still under the ceiling, so a refused send updates nothing
+-- and `FOUND` is false.
+--
+-- THE CALLER MAY FAIL OPEN, and this is the one place in the schema where that
+-- is true. `0020_identity` argues the house rule correctly — with the database
+-- down there is nothing left to protect, so refusing is honest — but a meter
+-- that fails closed silences every notification in the product the moment the
+-- datastore hiccups. A quota is a courtesy; delivery is the feature. The block
+-- check above is NOT this, and must fail closed; they were one function and one
+-- instruction until the two policies were separated.
+--
+-- ORDER, which the worker cannot infer and which carries a deliberate
+-- divergence from `functions/index.js`: TAKE THE METER FIRST, then ask
+-- `push_allowed`. The JS checks the block first and returns before
+-- `countActorPush`, so an actor whose notifications are all suppressed burns no
+-- quota. Metering first is stricter, and stricter for precisely the actor the
+-- ceiling is aimed at — somebody messaging people who have blocked them. So
+-- `sent` counts pushes ATTEMPTED, not delivered, and that is the intended
+-- reading of the column.
+--
+-- `p_by_system` is here rather than in the worker so there is no branch to
+-- forget: the fan-out reaches twenty-five inboxes under one customer's number
+-- and is the product doing its job, so it is exempt — and the exemption is
+-- inside the one call every push makes.
+--
+-- TWO FURTHER DIVERGENCES from the JS, both deliberate:
+--
+--  * THE DAY IS RIYADH'S, NOT UTC'S. `dayStamp()` is
+--    `new Date().toISOString().slice(0,10)`, so the original's quota resets at
+--    03:00 local. This resets at local midnight, for the reason `riyadh_year()`
+--    exists and `rate_limits.day_stamp` already uses. It matters for anyone
+--    comparing push volumes across the cutover: the same actor's sixty land in
+--    a different twenty-four hours.
+--
+--  * THE COUNT SURVIVES CUTOVER. `actor_push_quota` is live data and the ETL
+--    carries it, so E-day does not reset every ceiling to zero.
+CREATE FUNCTION push_quota_take(p_actor uuid, p_limit int DEFAULT 60,
+                                p_by_system boolean DEFAULT false)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
 BEGIN
   IF NOT app_is_system() THEN
     RAISE EXCEPTION 'the push meter answers to the worker' USING ERRCODE = '42501';
   END IF;
+  -- The system and an actorless notification are both outside the ceiling, and
+  -- neither consumes it.
+  IF p_by_system OR p_actor IS NULL THEN RETURN true; END IF;
   INSERT INTO push_quota (account_id, day, sent, last_sent_at)
-       VALUES (p_account, d, 1, now())
+       VALUES (p_actor, d, 1, now())
   ON CONFLICT (account_id, day) DO UPDATE
           SET sent = push_quota.sent + 1, last_sent_at = now()
         WHERE push_quota.sent < p_limit;
   RETURN FOUND;
 END $$;
-REVOKE EXECUTE ON FUNCTION push_quota_take(uuid, int)
+REVOKE EXECUTE ON FUNCTION push_quota_take(uuid, int, boolean)
   FROM PUBLIC, mokawlon_app, mokawlon_ro;
-GRANT EXECUTE ON FUNCTION push_quota_take(uuid, int) TO mokawlon_worker;
+GRANT EXECUTE ON FUNCTION push_quota_take(uuid, int, boolean) TO mokawlon_worker;
 
 -- The token is the primary key, which is the fix for the thing the Dart guards
 -- against by hand: "Firestore document ids may not contain '/'", so `register`
