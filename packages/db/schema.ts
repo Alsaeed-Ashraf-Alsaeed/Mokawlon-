@@ -1219,6 +1219,7 @@ export interface OtpRequests {
   isDemo: Generated<boolean>;
   lastSentAt: Generated<Timestamp>;
   phone: string;
+  proofHash: Buffer | null;
   requestIp: string | null;
   verifiedAccount: string | null;
   verifiedAt: Timestamp | null;
@@ -1759,6 +1760,7 @@ export interface SignupTickets {
   expiresAt: Timestamp;
   ip: string | null;
   phone: string;
+  proofHash: Buffer;
   tokenHash: Buffer;
   usedAt: Timestamp | null;
 }

@@ -109,9 +109,9 @@ const APP_DEFINERS = [
     call: "otp_issue('+966555000999', sha256('x'), 'whatsapp'::otp_channel, "
           + "interval '5 min', interval '60 sec')",
     open: 'requesting a code is what an anonymous caller does; the ceilings are inside' },
-  { sig: 'otp_verify(text,bytea)',
-    call: "otp_verify('+966555000999', sha256('y'))",
-    open: 'takes a hash and returns an outcome; the stored hash never leaves the database' },
+  { sig: 'otp_verify(text,bytea,bytea)',
+    call: "otp_verify('+966555000999', sha256('y'), sha256('p'))",
+    open: 'takes a hash and returns an outcome; the stored hash and the proof never leave the database' },
   { sig: 'otp_bind_account(text,uuid)', call: 'otp_bind_account($1::text,$2)',
     open: 'binds an account to a code already verified; a no-op for anything else' },
   // The three doors on a quote. Each refuses a caller who is not the right party,
@@ -128,9 +128,10 @@ const APP_DEFINERS = [
   { sig: 'rate_limit_take(text,text,integer,interval,integer)',
     call: "rate_limit_take('probe','k',1000,interval '1 hour',1000)",
     open: 'a ceiling charged against a key the caller supplies, counted inside' },
-  // Both refuse a stranger now: a ticket needs a code the number verified, and an
-  // account needs a ticket (`mokawlon-2f`). The probe's number has neither.
-  { sig: 'signup_ticket_issue(text,bytea,inet)', call: "signup_ticket_issue($1, sha256('w'))",
+  // Both refuse a stranger now: a ticket needs the proof a verification of the
+  // number minted, and an account needs a ticket (`mokawlon-2f`, `mokawlon-e6`).
+  // The probe holds neither.
+  { sig: 'signup_ticket_issue(text,bytea,bytea,inet)', call: "signup_ticket_issue($1, sha256('p'), sha256('w'))",
     open: null },
   { sig: 'account_register(bytea,party_role,text)',
     call: "account_register(sha256('z'), 'customer'::party_role)", open: null },
@@ -211,8 +212,8 @@ const APP_DEFINERS = [
   // refresh is pre-identity by nature — the access token may have expired, so
   // the refresh token's hash is all the caller has — and like `otp_verify` it
   // answers an outcome and never hands back what it was given.
-  { sig: 'session_start(bytea,device_platform,integer,text,inet)',
-    call: "session_start(sha256('x'))", open: null },
+  { sig: 'session_start(bytea,bytea,device_platform,integer,text,inet)',
+    call: "session_start(sha256('x'), sha256('p'))", open: null },
   { sig: 'session_rotate(bytea,bytea,integer,text,inet)',
     call: "session_rotate(sha256('x'), sha256('y'))",
     open: 'refreshing is what a caller whose access token expired does; it is found by the hash and answers an outcome' },
@@ -2251,7 +2252,7 @@ describe('a grant cannot be talked into anything', () => {
       otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
       otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
       rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
-      signup_ticket_issue: 'issues a ticket only for a number that verified a code in the last fifteen minutes and has not spent it, and returns only its expiry',
+      signup_ticket_issue: 'issues a ticket only to the caller holding the proof a fresh, unspent verification of that number minted, and returns only its expiry',
       session_rotate: 'the credential IS the hash it takes — the refresh token only its holder has, unreadable to both roles — and it answers an outcome, never a stored hash',
       account_register: 'a single-use signup ticket IS the credential, spent in the same statement that makes the account for the number it proved',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',

@@ -380,7 +380,7 @@ BEGIN
    WHERE entity = kind AND old_slug = NEW.slug;
   IF held IS NOT NULL AND held <> NEW.id THEN
     RAISE EXCEPTION 'that address already belongs to somebody else'
-      USING ERRCODE = '23505';
+      USING ERRCODE = '23505', CONSTRAINT = 'legacy_slugs_reserved';
   END IF;
   RETURN NEW;
 END $$;

@@ -375,18 +375,22 @@ describe('an account is made for a number that proved itself, and by nothing els
       return r;
     } catch (e) { await app.query('ROLLBACK'); throw e; }
   };
-  // A code for the number, issued and verified through the real functions.
-  const prove = async (phone) => {
+  // A code for the number, issued and verified through the real functions. It
+  // returns the proof the verification minted, which only this caller holds.
+  const prove = async (phone, proof = null) => {
     const code = await bytes();
+    const minted = proof ?? await bytes();
     assert.equal((await asApp(null,
       `SELECT outcome FROM otp_issue($1, $2, 'whatsapp', interval '5 minutes', interval '60 seconds')`,
       [phone, code])).rows[0].outcome, 'sent');
-    assert.equal((await asApp(null, 'SELECT outcome FROM otp_verify($1, $2)', [phone, code]))
+    assert.equal((await asApp(null, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, minted]))
       .rows[0].outcome, 'ok');
+    return minted;
   };
-  const ticketFor = async (phone) => {
+  // A ticket asked for with a proof, or, without one, with a proof nobody minted.
+  const ticketFor = async (phone, proof = null) => {
     const t = await bytes();
-    await asApp(null, 'SELECT signup_ticket_issue($1, sha256($2))', [phone, t]);
+    await asApp(null, 'SELECT signup_ticket_issue($1, sha256($2), sha256($3))', [phone, proof ?? await bytes(), t]);
     return t;
   };
   const register = async (t, as = 'customer', slug = null) =>
@@ -413,21 +417,24 @@ describe('an account is made for a number that proved itself, and by nothing els
     assert.equal(await one('SELECT count(*)::int AS v FROM accounts WHERE id = $1', [mine]), 1);
   });
 
-  test('a ticket is issued only for a number that verified a code in the last fifteen minutes and has not spent it', async () => {
+  test('a ticket is issued only to the caller holding a fresh, unspent verification’s proof', async () => {
     const noProof = (e) => e.code === '42501' && /proof_missing/.test(e.message);
     await assert.rejects(() => ticketFor(number()), noProof, 'a ticket for a number that never answered a code');
     const stale = number();
-    await prove(stale);
+    const staleProof = await prove(stale);
     await later(stale, '16 minutes');
-    await assert.rejects(() => ticketFor(stale), noProof, 'a ticket on a code verified sixteen minutes ago');
+    await assert.rejects(() => ticketFor(stale, staleProof), noProof, 'a ticket on a code verified sixteen minutes ago');
     const spent = number();
-    await prove(spent);
+    const spentProof = await prove(spent);
     await db.query('UPDATE otp_requests SET consumed_at = now() WHERE phone = $1', [spent]);
-    await assert.rejects(() => ticketFor(spent), noProof, 'a ticket on a code already spent on a sign-in');
+    await assert.rejects(() => ticketFor(spent, spentProof), noProof, 'a ticket on a code already spent on a sign-in');
     const fresh = number();
-    await prove(fresh);
+    const freshProof = await prove(fresh);
+    // Somebody who never saw the code, while the owner's verification is live
+    // (`mokawlon-2f`, `mokawlon-e6`).
+    await assert.rejects(() => ticketFor(fresh), noProof, 'a ticket for a number somebody else verified');
     await later(fresh, '5 minutes');
-    const t = await ticketFor(fresh);
+    const t = await ticketFor(fresh, freshProof);
     // Its life is counted from the code, not from the moment it was asked for.
     assert.equal(await one(
       `SELECT abs(extract(epoch FROM t.expires_at - (o.verified_at + interval '15 minutes'))) < 1 AS v
@@ -435,10 +442,27 @@ describe('an account is made for a number that proved itself, and by nothing els
         WHERE t.token_hash = sha256($1)`, [t]), true, 'a ticket lived from its issue, not from its code');
   });
 
+  test('a retried verification mints a new proof, and the one it replaced is dead', async () => {
+    const phone = number();
+    const code = await bytes();
+    const [first, second] = [await bytes(), await bytes()];
+    await asApp(null, `SELECT outcome FROM otp_issue($1, $2, 'whatsapp', interval '5 minutes', interval '60 seconds')`,
+      [phone, code]);
+    for (const proof of [first, second]) {
+      assert.equal((await asApp(null, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, proof]))
+        .rows[0].outcome, 'ok');
+    }
+    await assert.rejects(() => ticketFor(phone, first), (e) => /proof_missing/.test(e.message),
+      'a proof a retry replaced still issued a ticket');
+    assert.ok(await ticketFor(phone, second));
+    // And a verified row cannot be without its proof, for anybody.
+    await assert.rejects(() => db.query('UPDATE otp_requests SET proof_hash = NULL WHERE phone = $1', [phone]),
+      (e) => e.code === '23514', 'a verified row lost its proof');
+  });
+
   test('registration spends the ticket and makes the account for its number, proved now, as what it chose', async () => {
     const phone = number();
-    await prove(phone);
-    const t = await ticketFor(phone);
+    const t = await ticketFor(phone, await prove(phone));
     const slug = `مقاول-${seq}`;
     const id = await register(t, 'contractor', slug);
     assert.deepEqual((await db.query(
@@ -457,9 +481,9 @@ describe('an account is made for a number that proved itself, and by nothing els
 
   test('a ticket past fifteen minutes from its code makes nothing, even one asked for at the fourteenth', async () => {
     const phone = number();
-    await prove(phone);
+    const proof = await prove(phone);
     await later(phone, '14 minutes');
-    const t = await ticketFor(phone);
+    const t = await ticketFor(phone, proof);
     await later(phone, '2 minutes');
     await assert.rejects(() => register(t), ticketInvalid, 'a registration outlived the code that proved its number');
     assert.equal(await one('SELECT count(*)::int AS v FROM accounts WHERE phone = $1', [phone]), 0);
@@ -467,9 +491,9 @@ describe('an account is made for a number that proved itself, and by nothing els
 
   test('a registration that fails leaves its ticket, and a number that has an account is told to sign in', async () => {
     const phone = number();
-    await prove(phone);
-    const first = await ticketFor(phone);
-    const second = await ticketFor(phone);
+    const proof = await prove(phone);
+    const first = await ticketFor(phone, proof);
+    const second = await ticketFor(phone, proof);
     await app.query('BEGIN');
     try {
       await app.query("SELECT set_config('app.role','anon',true)");
@@ -493,21 +517,97 @@ describe('an account is made for a number that proved itself, and by nothing els
     await assert.rejects(() => asApp(squat,
       `INSERT INTO accounts (id, phone, name, signed_up_as) VALUES ($1, $2, 'منتحل', 'contractor')`,
       [squat, phone]), (e) => e.code === '42501');
-    await prove(phone);
-    const t = await ticketFor(phone);
+    const proof = await prove(phone);
+    const t = await ticketFor(phone, proof);
+    let id;
     await app.query('BEGIN');
     try {
       await app.query("SELECT set_config('app.role','anon',true)");
-      const id = (await app.query('SELECT account_register(sha256($1), $2) AS v', [t, 'customer'])).rows[0].v;
+      id = (await app.query('SELECT account_register(sha256($1), $2) AS v', [t, 'customer'])).rows[0].v;
       await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [id]);
       await app.query(`UPDATE accounts SET name = 'صاحب الرقم' WHERE id = $1`, [id]);
-      const s = (await app.query('SELECT session_id FROM session_start($1)', [await bytes()])).rows[0].session_id;
+      // A3 holds the ticket, not the code, so the spent ticket is the sign-in's proof.
+      const s = (await app.query('SELECT session_id FROM session_start($1, sha256($2))', [await bytes(), t]))
+        .rows[0].session_id;
       await app.query('COMMIT');
       assert.ok(s, 'the registration could not sign in');
     } catch (e) { await app.query('ROLLBACK'); throw e; }
     assert.deepEqual((await db.query(
       'SELECT name, signed_up_as::text AS role FROM accounts WHERE phone = $1', [phone])).rows,
       [{ name: 'صاحب الرقم', role: 'customer' }]);
+    // That verification has signed in once: not again with the ticket, nor with its proof.
+    for (const again of [t, proof]) {
+      await assert.rejects(async () => asApp(id, 'SELECT * FROM session_start($1, sha256($2))', [await bytes(), again]),
+        (e) => e.code === '42501', 'one verification signed in twice');
+    }
+  });
+
+  test('a ticket signs in only the number it registered, from the verification that issued it', async () => {
+    const refused = (e) => e.code === '42501';
+    const startWith = async (who, proof) =>
+      asApp(who, 'SELECT * FROM session_start($1, sha256($2))', [await bytes(), proof]);
+    // Unspent, for a number that has an account some other way.
+    const held = number();
+    const unspent = await ticketFor(held, await prove(held));
+    const heldId = (await db.query('INSERT INTO accounts (phone) VALUES ($1) RETURNING id', [held])).rows[0].id;
+    await assert.rejects(() => startWith(heldId, unspent), refused, 'an unspent ticket signed in');
+    // Spent, for another number, even where a careless API gave both numbers one proof.
+    const shared = await bytes();
+    const mine = number();
+    const yours = number();
+    await prove(mine, shared);
+    await prove(yours, shared);
+    const minesTicket = await ticketFor(mine, shared);
+    await register(minesTicket);
+    const yoursId = (await db.query('INSERT INTO accounts (phone) VALUES ($1) RETURNING id', [yours])).rows[0].id;
+    await assert.rejects(() => startWith(yoursId, minesTicket), refused, 'another number’s ticket signed this account in');
+    // Its own, spent, but on a later verification: the ticket signed in once, and a new code is its own.
+    const back = number();
+    const ticket = await ticketFor(back, await prove(back));
+    const backId = await register(ticket);
+    assert.ok((await startWith(backId, ticket)).rows[0].session_id);
+    await db.query(`UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [back]);
+    const again = await prove(back);
+    await assert.rejects(() => startWith(backId, ticket), refused, 'a ticket signed in on a later verification');
+    assert.ok((await startWith(backId, again)).rows[0].session_id, 'the owner could not sign in with the new code');
+  });
+
+  test('after a lost response the newest proof signs in, and a ticket from the proof it replaced does not', async () => {
+    // What a client does after a retry is use the newest proof (`mokawlon-2f`).
+    const phone = number();
+    const code = await bytes();
+    const [older, newer] = [await bytes(), await bytes()];
+    await asApp(null, `SELECT outcome FROM otp_issue($1, $2, 'whatsapp', interval '5 minutes', interval '60 seconds')`,
+      [phone, code]);
+    await asApp(null, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, older]);
+    const t = await ticketFor(phone, older);
+    const id = await register(t);
+    assert.equal((await asApp(null, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, newer]))
+      .rows[0].outcome, 'ok');
+    const startWith = async (proof) => asApp(id, 'SELECT * FROM session_start($1, sha256($2))', [await bytes(), proof]);
+    await assert.rejects(() => startWith(t), (e) => e.code === '42501', 'a ticket from a replaced proof signed in');
+    assert.ok((await startWith(newer)).rows[0].session_id, 'the newest proof could not sign in');
+    await assert.rejects(() => startWith(newer), (e) => e.code === '42501', 'the newest proof signed in twice');
+  });
+
+  test('an address that cannot be one, or is taken, is refused by name, and the ticket stays', async () => {
+    // A constraint's name is not an answer a client can show (`mokawlon-2f`).
+    const invalid = (e) => e.code === '22023' && /slug_invalid/.test(e.message);
+    const taken = (e) => e.code === '23505' && /slug_taken/.test(e.message);
+    const takenSlug = `مأخوذ-${seq}`;
+    const first = number();
+    await register(await ticketFor(first, await prove(first)), 'customer', takenSlug);
+    const reserved = `محجوز-${seq}`;
+    await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('worker', $1, uuidv7())`, [reserved]);
+    const phone = number();
+    const t = await ticketFor(phone, await prove(phone));
+    for (const [slug, refusal] of [['has/slash', invalid], ['', invalid], ['Not A Slug!', invalid],
+                                   [takenSlug, taken], [reserved, taken]]) {
+      await assert.rejects(() => register(t, 'customer', slug), refusal, JSON.stringify(slug));
+      assert.equal(await one('SELECT used_at IS NULL AS v FROM signup_tickets WHERE token_hash = sha256($1)', [t]), true,
+        `a refused address spent the ticket: ${JSON.stringify(slug)}`);
+    }
+    assert.ok(await register(t, 'customer', `مقبول-${seq}`));
   });
 });
 
@@ -535,20 +635,24 @@ describe('a session is made, rotated and ended by functions, and written by noth
     `SELECT outcome FROM otp_issue($1, $2, 'whatsapp', interval '5 minutes', interval '60 seconds')`,
     [phone, code]);
   // What a sign-in route does before `session_start`: a code for the account's
-  // own number, issued and verified through the real functions.
+  // own number, issued and verified through the real functions. It returns the
+  // proof that verification minted, which only this caller holds.
   const verify = async (who) => {
     const phone = await phoneOf(who);
     await db.query(
       `UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1`, [phone]);
     const code = await token();
+    const proof = await token();
     assert.equal((await issue(phone, code)).rows[0].outcome, 'sent');
-    assert.equal((await asApp({}, 'SELECT outcome FROM otp_verify($1, $2)', [phone, code]))
+    assert.equal((await asApp({}, 'SELECT outcome FROM otp_verify($1, $2, sha256($3))', [phone, code, proof]))
       .rows[0].outcome, 'ok');
+    return proof;
   };
   const start = async (who, tok = null) => {
-    await verify(who);
+    const proof = await verify(who);
     const t = tok ?? await token();
-    return (await asApp({ account: who }, 'SELECT * FROM session_start($1)', [t])).rows[0].session_id;
+    return (await asApp({ account: who }, 'SELECT * FROM session_start($1, sha256($2))', [t, proof]))
+      .rows[0].session_id;
   };
   const rotate = async (presented, next) =>
     (await asApp({}, 'SELECT * FROM session_rotate($1, $2)', [presented, next])).rows[0];
@@ -645,32 +749,37 @@ describe('a session is made, rotated and ended by functions, and written by noth
 
   test('signing in needs a code the account’s own number just verified, and each one signs in once', async () => {
     // `mokawlon-2f`: a request context is whatever the API set, so one bug in a
-    // sign-in route minted a login for any account it named.
+    // sign-in route minted a login for any account it named. And the number
+    // having verified was then the whole proof, so a caller who never saw the
+    // code signed in inside the fifteen minutes after the owner did (`mokawlon-2f`).
     const t1 = await token();
     const t2 = await token();
-    const startWith = (who, t) => asApp({ account: who }, 'SELECT * FROM session_start($1)', [t]);
-    await assert.rejects(() => asApp({}, 'SELECT * FROM session_start($1)', [t1]),
+    const startWith = (who, t, proof) =>
+      asApp({ account: who }, 'SELECT * FROM session_start($1, sha256($2))', [t, proof]);
+    await assert.rejects(() => asApp({}, 'SELECT * FROM session_start($1, sha256($2))', [t1, t1]),
       (e) => e.code === '42501', 'a session was made for nobody');
     const a = await account();
-    await assert.rejects(() => startWith(a, t1), (e) => e.code === '42501',
+    await assert.rejects(() => startWith(a, t1, t2), (e) => e.code === '42501',
       'a session was made without a verified code');
     const b = await account();
-    await verify(b);
-    await assert.rejects(() => startWith(a, t1), (e) => e.code === '42501',
+    const theirs = await verify(b);
+    await assert.rejects(() => startWith(a, t1, theirs), (e) => e.code === '42501',
       'another number’s verified code signed this account in');
-    await verify(a);
-    const x = (await asApp({ account: a }, 'SELECT * FROM session_start($1, $2, $3, $4, $5)',
-      [t1, 'android', 34, 'Mokawlon/34', '10.0.0.7'])).rows[0].session_id;
-    await assert.rejects(() => startWith(a, t2), (e) => e.code === '42501',
+    const proof = await verify(a);
+    await assert.rejects(() => startWith(a, t1, t2), (e) => e.code === '42501',
+      'a caller without the proof signed in on the owner’s verification');
+    // ...which that failure left unspent, so the owner still signs in with it.
+    const x = (await asApp({ account: a }, 'SELECT * FROM session_start($1, sha256($2), $3, $4, $5, $6)',
+      [t1, proof, 'android', 34, 'Mokawlon/34', '10.0.0.7'])).rows[0].session_id;
+    await assert.rejects(() => startWith(a, t2, proof), (e) => e.code === '42501',
       'one verification signed in twice');
-    await verify(a);
+    const stale = await verify(a);
     await db.query(
       `UPDATE otp_requests SET verified_at = now() - interval '16 minutes' WHERE phone = $1`,
       [await phoneOf(a)]);
-    await assert.rejects(() => startWith(a, t2), (e) => e.code === '42501',
+    await assert.rejects(() => startWith(a, t2, stale), (e) => e.code === '42501',
       'a verification sixteen minutes old signed in');
-    await verify(a);
-    const y = (await startWith(a, t2)).rows[0].session_id;
+    const y = (await startWith(a, t2, await verify(a))).rows[0].session_id;
     const rows = (await db.query(
       `SELECT id, family_id, expires_at - created_at = interval '90 days' AS ninety,
               platform::text, app_build, user_agent, host(ip) AS ip
@@ -687,11 +796,11 @@ describe('a session is made, rotated and ended by functions, and written by noth
     // `mokawlon-e6`: a double tap, or a retry, must not open two families from
     // one code. Checked and spent in one statement.
     const a = await account();
-    await verify(a);
+    const proof = await verify(a);
     const toks = [await token(), await token()];
     const results = await atOnce(async (c, k) => {
       await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [a]);
-      return (await c.query('SELECT * FROM session_start($1)', [toks[k]])).rows[0];
+      return (await c.query('SELECT * FROM session_start($1, sha256($2))', [toks[k], proof])).rows[0];
     });
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'one code signed in twice');
     assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === '42501'));
@@ -1227,11 +1336,11 @@ describe('the OTP ceilings are the ones functions/index.js enforces', () => {
 
   test('a signup ticket is single-use and expires', async () => {
     await db.query(
-      `INSERT INTO signup_tickets (token_hash, phone, expires_at)
-       VALUES (sha256('t'::bytea), '+966555888999', now() + interval '15 minutes')`);
+      `INSERT INTO signup_tickets (token_hash, phone, expires_at, proof_hash)
+       VALUES (sha256('t'::bytea), '+966555888999', now() + interval '15 minutes', sha256('p'::bytea))`);
     await assert.rejects(() => db.query(
-      `INSERT INTO signup_tickets (token_hash, phone, expires_at)
-       VALUES (sha256('t'::bytea), '+966555888000', now() + interval '15 minutes')`),
+      `INSERT INTO signup_tickets (token_hash, phone, expires_at, proof_hash)
+       VALUES (sha256('t'::bytea), '+966555888000', now() + interval '15 minutes', sha256('p'::bytea))`),
       (e) => e.code === '23505');
   });
 });
@@ -1482,15 +1591,15 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
     const wrong = (await db.query(
-      `SELECT * FROM otp_verify($1, ${H('wrong')})`, [PHONE])).rows[0];
+      `SELECT * FROM otp_verify($1, ${H('wrong')}, ${H('proof')})`, [PHONE])).rows[0];
     assert.deepEqual([wrong.outcome, wrong.attempts_remaining], ['wrong_code', 4]);
 
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('right')})`, [PHONE])).rows[0].outcome, 'ok');
+      `SELECT outcome FROM otp_verify($1, ${H('right')}, ${H('proof')})`, [PHONE])).rows[0].outcome, 'ok');
     // `functions/index.js:1079-1100`: the client may not have received the first
     // answer, so a second correct verify inside the TTL says ok rather than expired.
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('right')})`, [PHONE])).rows[0].outcome, 'ok');
+      `SELECT outcome FROM otp_verify($1, ${H('right')}, ${H('proof')})`, [PHONE])).rows[0].outcome, 'ok');
   });
 
   test('a NULL hash is not a wrong code, and it was a login', async () => {
@@ -1507,16 +1616,18 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('secret')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
-    await assert.rejects(() => db.query(`SELECT otp_verify($1, NULL)`, [PHONE]),
+    await assert.rejects(() => db.query(`SELECT otp_verify($1, NULL, ${H('proof')})`, [PHONE]),
       (e) => e.code === '22023', 'a NULL hash verified a code');
-    await assert.rejects(() => db.query(`SELECT otp_verify(NULL, ${H('secret')})`),
+    await assert.rejects(() => db.query(`SELECT otp_verify(NULL, ${H('secret')}, ${H('proof')})`),
       (e) => e.code === '22023');
+    await assert.rejects(() => db.query(`SELECT otp_verify($1, ${H('secret')}, NULL)`, [PHONE]),
+      (e) => e.code === '22023', 'a verification was recorded with no proof to show for it');
     assert.equal(await one(
       'SELECT (verified_at IS NOT NULL) AS v FROM otp_requests WHERE phone=$1', [PHONE]), false,
       'the row was marked verified by a call that supplied no hash');
     // ...and the real code still works, so the guard has not eaten the feature.
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('secret')})`, [PHONE])).rows[0].outcome, 'ok');
+      `SELECT outcome FROM otp_verify($1, ${H('secret')}, ${H('proof')})`, [PHONE])).rows[0].outcome, 'ok');
   });
 
   test('the attempt ceiling is a ceiling, and it is not resettable from outside', async () => {
@@ -1524,10 +1635,10 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
     for (let i = 0; i < 5; i++) {
-      await db.query(`SELECT outcome FROM otp_verify($1, ${H('wrong')})`, [PHONE]);
+      await db.query(`SELECT outcome FROM otp_verify($1, ${H('wrong')}, ${H('proof')})`, [PHONE]);
     }
     const done = (await db.query(
-      `SELECT * FROM otp_verify($1, ${H('right')})`, [PHONE])).rows[0];
+      `SELECT * FROM otp_verify($1, ${H('right')}, ${H('proof')})`, [PHONE])).rows[0];
     assert.deepEqual([done.outcome, done.attempts_remaining], ['too_many_attempts', 0],
       'the correct code was accepted after the attempt budget was spent');
   });
@@ -1537,25 +1648,26 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('one')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
-    await db.query(`SELECT otp_verify($1, ${H('one')})`, [PHONE]);
+    await db.query(`SELECT otp_verify($1, ${H('one')}, ${H('proof')})`, [PHONE]);
     await db.query(`SELECT otp_issue($1, ${H('two')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
     const r = (await db.query(
-      `SELECT verified_at, attempts FROM otp_requests WHERE phone = $1`, [PHONE])).rows[0];
+      `SELECT verified_at, attempts, proof_hash FROM otp_requests WHERE phone = $1`, [PHONE])).rows[0];
     assert.equal(r.verified_at, null, 'a resend carried the old verification forward');
     assert.equal(r.attempts, 0);
+    assert.equal(r.proof_hash, null, 'a resend carried the old proof forward');
   });
 
   test('an expired code says so, and an unknown phone says something different', async () => {
     await reset();
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('x')})`, [PHONE])).rows[0].outcome,
+      `SELECT outcome FROM otp_verify($1, ${H('x')}, ${H('proof')})`, [PHONE])).rows[0].outcome,
       'no_pending_code');
     await db.query(`SELECT otp_issue($1, ${H('x')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
     await db.query(`UPDATE otp_requests SET expires_at = now() - interval '1 s' WHERE phone=$1`, [PHONE]);
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('x')})`, [PHONE])).rows[0].outcome, 'expired');
+      `SELECT outcome FROM otp_verify($1, ${H('x')}, ${H('proof')})`, [PHONE])).rows[0].outcome, 'expired');
   });
 
   test('the attempt ceiling is the database’s number, pinned to the JS', async () => {
@@ -1576,7 +1688,7 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('ok')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
-    await db.query(`SELECT otp_verify($1, ${H('ok')})`, [PHONE]);
+    await db.query(`SELECT otp_verify($1, ${H('ok')}, ${H('proof')})`, [PHONE]);
     const acct = (await db.query(
       `INSERT INTO accounts (phone) VALUES ('+966555880009') RETURNING id`)).rows[0].id;
     assert.equal(await one('SELECT otp_bind_account($1,$2) AS v', [PHONE, acct]), true);
@@ -1600,7 +1712,7 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('ok')}, 'whatsapp', interval '5 min',
                                      interval '0 sec')`, [PHONE]);
-    await db.query(`SELECT otp_verify($1, ${H('ok')})`, [PHONE]);
+    await db.query(`SELECT otp_verify($1, ${H('ok')}, ${H('proof')})`, [PHONE]);
     for (const args of [[PHONE, null], [null, null]]) {
       await assert.rejects(() => db.query('SELECT otp_bind_account($1::text,$2::uuid)', args),
         (e) => e.code === '22023', 'a NULL account was accepted');
@@ -1696,7 +1808,7 @@ describe('a demo number pays no cooldown, and is metered instead', () => {
       for (let g = 0; g < 5; g++) {
         guesses++;
         const o = (await db.query(
-          `SELECT outcome FROM otp_verify($1, ${H('guess')})`, [DEMO])).rows[0].outcome;
+          `SELECT outcome FROM otp_verify($1, ${H('guess')}, ${H('proof')})`, [DEMO])).rows[0].outcome;
         if (o === 'too_many_attempts') { stopped = o; break; }
       }
     }

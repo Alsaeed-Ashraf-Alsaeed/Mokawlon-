@@ -390,6 +390,9 @@ CREATE TABLE signup_tickets (
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   used_at    timestamptz,
+  -- [new] The proof it was issued on, so a ticket signs in only from the
+  -- verification it came from, and not from a later one (`mokawlon-2f`).
+  proof_hash bytea NOT NULL CHECK (length(proof_hash) = 32),
   ip         inet,
   CHECK (expires_at > created_at)
 );
@@ -424,9 +427,19 @@ CREATE TABLE otp_requests (
   -- [new] When `session_start` spent this verification: one verified code signs
   -- in once (`mokawlon-2f`). `otp_issue` clears it with the rest.
   consumed_at      timestamptz,
+  -- [new] The proof this verification minted: the hash of a random token the API
+  -- made for the request that verified the code. A signup ticket and a sign-in
+  -- each require it. "This number verified a code recently" is a fact any caller
+  -- can rely on without holding anything, and the code's own hash is no proof
+  -- either: a few million candidates, with nothing counting the guesses
+  -- (`mokawlon-2f`, `mokawlon-e6`). No role can read this table.
+  proof_hash       bytea CHECK (proof_hash IS NULL OR length(proof_hash) = 32),
   request_ip       inet,
   CHECK ((verified_at IS NULL) OR (verified_at <= expires_at + interval '1 day')),
-  CHECK (consumed_at IS NULL OR verified_at IS NOT NULL)
+  CHECK (consumed_at IS NULL OR verified_at IS NOT NULL),
+  -- Verified and proved are one state: a verified row with no proof could never
+  -- be used, and is refused rather than left possible (`mokawlon-2f`).
+  CHECK ((verified_at IS NULL) = (proof_hash IS NULL))
 );
 CREATE INDEX otp_requests_expiry  ON otp_requests (expires_at);
 CREATE INDEX otp_requests_account ON otp_requests (verified_account) WHERE verified_account IS NOT NULL;
@@ -615,7 +628,15 @@ CREATE TRIGGER sessions_revoke_elevations AFTER UPDATE OF revoked_at ON sessions
 -- which a caller binds without the database checking the number is that
 -- account's. A demo number verifies through the same row, so it proves itself
 -- the same way. The cost: a response lost AFTER this ran means a new code.
+--
+-- AND THE CALLER HOLDS THE PROOF. That the number verified was a fact about the
+-- row, so a caller who never saw the code signed in inside the fifteen minutes
+-- after the owner did (`mokawlon-2f`). The proof is the one that verification
+-- minted, or, for the sign-in that follows a registration, the spent signup
+-- ticket issued on that same proof: A3 holds the ticket and not the code. Either
+-- way the row consumed is the number's verification, so it signs in once.
 CREATE FUNCTION session_start(p_refresh_hash bytea,
+                              p_proof_hash bytea,
                               p_platform device_platform DEFAULT NULL,
                               p_app_build int DEFAULT NULL,
                               p_user_agent text DEFAULT NULL,
@@ -632,6 +653,10 @@ BEGIN
     FROM accounts a
    WHERE a.id = me AND a.phone = o.phone
      AND o.verified_at > now() - interval '15 minutes' AND o.consumed_at IS NULL
+     AND (o.proof_hash = p_proof_hash
+          OR EXISTS (SELECT 1 FROM signup_tickets t
+                      WHERE t.token_hash = p_proof_hash AND t.phone = o.phone
+                        AND t.proof_hash = o.proof_hash AND t.used_at IS NOT NULL))
   RETURNING o.phone INTO proof;
   IF proof IS NULL THEN
     RAISE EXCEPTION 'a sign-in needs a code this number verified, and each verification signs in once'
@@ -644,7 +669,7 @@ BEGIN
             p_ip, now() + interval '90 days')
     RETURNING s.id, s.expires_at;
 END $$;
-GRANT EXECUTE ON FUNCTION session_start(bytea, device_platform, int, text, inet) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION session_start(bytea, bytea, device_platform, int, text, inet) TO mokawlon_app;
 
 -- Refreshing, and the only way into an existing family. The refresh token is
 -- all the caller has — the access token may have expired — so the row is found
@@ -1500,6 +1525,7 @@ BEGIN
               -- or a resend would hand back a verified session for a code
               -- nobody entered.
               attempts = 0, verified_at = NULL, verified_account = NULL, consumed_at = NULL,
+              proof_hash = NULL,
               last_sent_at = now(), is_demo = EXCLUDED.is_demo,   -- always the derived value
               request_ip = coalesce(EXCLUDED.request_ip, otp_requests.request_ip)
     RETURNING otp_requests.expires_at INTO expires_at;
@@ -1521,7 +1547,7 @@ END $$;
 -- this file's discipline is that every divergence from `functions/index.js` is,
 -- and "we considered it and it does not carry over" is a different artefact
 -- from silence. (`mokawlon-90`.)
-CREATE FUNCTION otp_verify(p_phone text, p_hash bytea,
+CREATE FUNCTION otp_verify(p_phone text, p_hash bytea, p_proof_hash bytea,
                            OUT outcome text, OUT attempts_remaining int)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE cur otp_requests%ROWTYPE; p_max_attempts int := otp_max_attempts();
@@ -1546,8 +1572,8 @@ BEGIN
   -- check here: it fails immediately and universally on a caller bug rather
   -- than late and selectively on a user's request, and an outcome is a value a
   -- missing branch can default past.
-  IF p_phone IS NULL OR p_hash IS NULL THEN
-    RAISE EXCEPTION 'a phone and a hash are both required to verify a code'
+  IF p_phone IS NULL OR p_hash IS NULL OR p_proof_hash IS NULL THEN
+    RAISE EXCEPTION 'a phone, a hash and a proof are all required to verify a code'
       USING ERRCODE = '22023';
   END IF;
   SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
@@ -1555,8 +1581,11 @@ BEGIN
 
   -- The idempotent retry `functions/index.js:1079-1100` relies on: a second
   -- correct verify inside the TTL answers `ok` again rather than `expired`,
-  -- because the client may not have received the first answer.
+  -- because the client may not have received the first answer. The retry's own
+  -- proof replaces the first, so the request that retried can go on, and a proof
+  -- somebody kept from the first stops working (`mokawlon-2f`, `mokawlon-e6`).
   IF cur.verified_at IS NOT NULL AND cur.expires_at > now() AND cur.code_hash = p_hash THEN
+    UPDATE otp_requests SET proof_hash = p_proof_hash WHERE phone = p_phone;
     outcome := 'ok'; attempts_remaining := p_max_attempts - cur.attempts; RETURN;
   END IF;
 
@@ -1586,7 +1615,7 @@ BEGIN
   -- Safe only because `p_hash` is NULL-checked at the top; `<>` against NULL
   -- is NULL, and a NULL here used to mean the wrong-code branch was skipped.
   IF cur.code_hash <> p_hash THEN outcome := 'wrong_code'; RETURN; END IF;
-  UPDATE otp_requests SET verified_at = now() WHERE phone = p_phone;
+  UPDATE otp_requests SET verified_at = now(), proof_hash = p_proof_hash WHERE phone = p_phone;
   outcome := 'ok';
 END $$;
 
@@ -1637,27 +1666,32 @@ END $$;
 -- A signup ticket carries a phone across the wall between "this number proved
 -- itself" and "this person told us who they are", and it is single-use.
 --
--- It is issued only for a number that has just proved itself: a code it verified
--- in the last fifteen minutes and has not spent on a sign-in. Taking the phone on
--- the caller's word let one bug in A2 hand a ticket to any number. It lives until
+-- It is issued only to the caller holding the proof a verification of that
+-- number minted, in the last fifteen minutes and not yet spent on a sign-in.
+-- Taking the phone on the caller's word let one bug in A2 hand a ticket to any
+-- number, and taking the number's verification as the proof let any caller take
+-- one inside that window, without the code (`mokawlon-2f`, `mokawlon-e6`). It
+-- records that proof, and lives until
 -- fifteen minutes after that verification rather than after it was issued, the
 -- window `session_start` asks for, so a registration that succeeds is always
 -- followed by a sign-in that can. The life used to be the caller's, and a ticket
 -- asked for with ten years lasted ten years (`mokawlon-2f`).
-CREATE FUNCTION signup_ticket_issue(p_phone text, p_hash bytea, p_ip inet DEFAULT NULL)
+CREATE FUNCTION signup_ticket_issue(p_phone text, p_proof_hash bytea, p_ticket_hash bytea,
+                                    p_ip inet DEFAULT NULL)
 RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE proved timestamptz; until timestamptz;
 BEGIN
   SELECT o.verified_at INTO proved FROM otp_requests o
    WHERE o.phone = p_phone
+     AND o.proof_hash = p_proof_hash
      AND o.verified_at > now() - interval '15 minutes'
      AND o.consumed_at IS NULL;
   IF proved IS NULL THEN
-    RAISE EXCEPTION 'proof_missing: a signup ticket needs a code this number verified in the last fifteen minutes'
+    RAISE EXCEPTION 'proof_missing: a signup ticket needs the proof of a code this number verified in the last fifteen minutes'
       USING ERRCODE = '42501';
   END IF;
-  INSERT INTO signup_tickets (token_hash, phone, expires_at, ip)
-  VALUES (p_hash, p_phone, proved + interval '15 minutes', p_ip)
+  INSERT INTO signup_tickets (token_hash, phone, expires_at, proof_hash, ip)
+  VALUES (p_ticket_hash, p_phone, proved + interval '15 minutes', p_proof_hash, p_ip)
   RETURNING expires_at INTO until;
   RETURN until;
 END $$;
@@ -1684,13 +1718,27 @@ BEGIN
     INSERT INTO accounts (phone, phone_verified_at, signed_up_as, slug)
     SELECT phone, now(), p_signed_up_as, p_slug FROM spent
     RETURNING id INTO made;
-  EXCEPTION WHEN unique_violation THEN
-    GET STACKED DIAGNOSTICS broke = CONSTRAINT_NAME;
-    IF broke = 'accounts_phone_key' THEN
-      RAISE EXCEPTION 'already_registered: this number has an account; sign in instead'
-        USING ERRCODE = '23505';
-    END IF;
-    RAISE;
+  -- An address refused by its shape, or held by somebody, is said by name too,
+  -- and leaves the ticket as the taken number does (`mokawlon-2f`).
+  EXCEPTION
+    WHEN unique_violation THEN
+      GET STACKED DIAGNOSTICS broke = CONSTRAINT_NAME;
+      IF broke = 'accounts_phone_key' THEN
+        RAISE EXCEPTION 'already_registered: this number has an account; sign in instead'
+          USING ERRCODE = '23505';
+      END IF;
+      IF broke IN ('accounts_slug_key', 'legacy_slugs_reserved') THEN
+        RAISE EXCEPTION 'slug_taken: that address belongs to somebody else; choose another'
+          USING ERRCODE = '23505';
+      END IF;
+      RAISE;
+    WHEN check_violation THEN
+      GET STACKED DIAGNOSTICS broke = CONSTRAINT_NAME;
+      IF broke = 'accounts_slug_check' THEN
+        RAISE EXCEPTION 'slug_invalid: an address is 1 to 120 characters, with no slash or space'
+          USING ERRCODE = '22023';
+      END IF;
+      RAISE;
   END;
   IF made IS NULL THEN
     RAISE EXCEPTION 'ticket_invalid: that signup ticket is unknown, used or expired; verify the number again'
@@ -1709,19 +1757,19 @@ REVOKE ALL ON FUNCTION rate_limit_take(text, text, int, interval, int) FROM PUBL
 REVOKE ALL ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, inet) FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_max_sends_per_day() FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_demo_max_attempts_per_day() FROM PUBLIC;
-REVOKE ALL ON FUNCTION otp_verify(text, bytea) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_verify(text, bytea, bytea) FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_max_attempts() FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_bind_account(text, uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION signup_ticket_issue(text, bytea, inet) FROM PUBLIC;
+REVOKE ALL ON FUNCTION signup_ticket_issue(text, bytea, bytea, inet) FROM PUBLIC;
 REVOKE ALL ON FUNCTION account_register(bytea, party_role, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION rate_limit_take(text, text, int, interval, int) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, inet) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_max_sends_per_day() TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_demo_max_attempts_per_day() TO mokawlon_app;
-GRANT EXECUTE ON FUNCTION otp_verify(text, bytea) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_verify(text, bytea, bytea) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_max_attempts() TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_bind_account(text, uuid) TO mokawlon_app;
-GRANT EXECUTE ON FUNCTION signup_ticket_issue(text, bytea, inet) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION signup_ticket_issue(text, bytea, bytea, inet) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION account_register(bytea, party_role, text) TO mokawlon_app;
 
 -- And the tables themselves are the application's to ask about, never to touch.

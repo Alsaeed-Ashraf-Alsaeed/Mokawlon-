@@ -609,14 +609,21 @@ silence:
   (`mokawlon-e6`.)
 - **An account is made with `account_register(ticket, signed_up_as, slug)`**,
   never by INSERT, and nothing deletes one until decision L's tombstone exists.
-  A2 verifies the code and calls `signup_ticket_issue(phone, hash)`, which
-  refuses a number that has not verified a code in the last fifteen minutes; the
-  ticket lasts until fifteen minutes after that verification. A3 spends it: the
-  account is made for the ticket's number, proved now, and in the same
+  A2 mints a random proof and passes its hash to `otp_verify(phone, code hash,
+  proof hash)`, which records it only for a matching code. For a number with an
+  account, A2 then calls `session_start(refresh hash, proof hash)`; for a new
+  number, `signup_ticket_issue(phone, proof hash, ticket hash)`, which refuses
+  without the proof of a verification in the last fifteen minutes that has not
+  signed in. The ticket lasts until fifteen minutes after that verification. A3
+  spends it: the account is made for the ticket's number, and in the same
   transaction the API names the id it got back, writes the profile with an
-  UPDATE and calls `session_start`. `ticket_invalid` (42501) means verify the
-  number again; `already_registered` (23505) means sign in instead.
-  (`mokawlon-2f`.)
+  UPDATE and calls `session_start(refresh hash, ticket hash)`. Refusals:
+  `ticket_invalid` and `proof_missing` (42501) mean verify the number again;
+  `already_registered` (23505) means sign in instead; `slug_invalid` (22023) and
+  `slug_taken` (23505) mean choose another address. Addresses are not checked
+  against the website's route names, because no slug is a top-level route
+  today; if one ever becomes one, reserve those names. (`mokawlon-2f`,
+  `mokawlon-e6`.)
 - **Consent is recorded where each text is shown.** The screen that shows the
   terms calls `account_record_consent('terms', version)`, and the one that
   shows the privacy policy calls `account_record_consent('privacy', version)`,

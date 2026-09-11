@@ -758,12 +758,12 @@ describe('a locked column cannot be walked around by being born with it', () => 
     const phone = `+9665596${String(2).padStart(5, '0')}`;
     // A code this number verified, as `otp_verify` leaves it.
     await owner.query(
-      `INSERT INTO otp_requests (phone, code_hash, expires_at, verified_at)
-       VALUES ($1, sha256('c'), now() + interval '5 minutes', now())`, [phone]);
+      `INSERT INTO otp_requests (phone, code_hash, expires_at, verified_at, proof_hash)
+       VALUES ($1, sha256('c'), now() + interval '5 minutes', now(), sha256('proof'))`, [phone]);
     await app.query('BEGIN');
     try {
       await app.query("SELECT set_config('app.role','anon',true)");
-      await app.query("SELECT signup_ticket_issue($1, sha256('ticket'))", [phone]);
+      await app.query("SELECT signup_ticket_issue($1, sha256('proof'), sha256('ticket'))", [phone]);
       const made = (await app.query("SELECT account_register(sha256('ticket'), 'customer') AS v")).rows[0].v;
       await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [made]);
       assert.equal((await app.query('SELECT verification_status::text AS v FROM accounts WHERE id = $1', [made]))
