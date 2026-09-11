@@ -106,7 +106,8 @@ export const runsIn = (line) => runsWithPositions(String(line ?? ''))
  *
  *  KNOWN, AND LEFT: a group inside a run joined by dots can be a decimal
  *  fraction or a version, «12.5########» or «v1.5########.2» with eight digits
- *  after the 5, and it reads as a *  mobile, because a bare 5 and eight digits is one. Nothing like it is in the
+ *  after the 5, and it reads as a
+ *  mobile, because a bare 5 and eight digits is one. Nothing like it is in the
  *  tracked files or the export. If P1 ever fails on a column of coordinates or
  *  versions, the narrow fix is to require the trunk zero or the dial code for a
  *  group inside a run that dots join (`mokawlon-2f`). */
