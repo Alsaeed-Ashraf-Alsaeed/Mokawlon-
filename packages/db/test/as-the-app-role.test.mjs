@@ -740,3 +740,91 @@ describe('a record the platform wrote about you is not content you may destroy',
       [fixture.mine])), 1);
   });
 });
+
+describe('a quote is decided by the customer who asked, through one door', () => {
+  // Found three times over, as this role. A contractor could `UPDATE status`
+  // on their own quote, so a REJECTED contractor could approve themselves and
+  // take the job, auto-rejecting every rival (2f, 90, e6). And a customer could
+  // not decide a quote at all, because `applications_own` only admits the
+  // contractor and no function wrote the decision (e6). `status` is locked now,
+  // and the decision is `application_decide`, the customer's alone.
+  let req, mine, rivalApp, spare;
+  before(async () => {
+    const city = (await owner.query(
+      "SELECT id, region_id FROM cities WHERE name_ar='الرياض'")).rows[0];
+    const open = async () => (await owner.query(
+      `INSERT INTO requests (customer_id, slug, details, city_id, region_id, status, published_at)
+       VALUES ($1, 'ترميم-مطبخ-' || substr(md5(random()::text), 1, 6),
+               'ترميم مطبخ كامل بحي الياسمين', $2, $3, 'open', now())
+       RETURNING id`, [fixture.customer, city.id, city.region_id])).rows[0].id;
+    req = await open();
+    spare = await open();
+    mine = (await owner.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,50000) RETURNING id`,
+      [req, fixture.contractor])).rows[0].id;
+    // A rival whose quote the platform already rejected: the self-hire case.
+    rivalApp = (await owner.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,40000) RETURNING id`,
+      [req, fixture.stranger])).rows[0].id;
+    await owner.query(
+      `UPDATE applications SET status='rejected', decided_at=now() WHERE id=$1`, [rivalApp]);
+  });
+
+  test('a rejected contractor cannot hire themselves, by either route', async () => {
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `UPDATE applications SET status='approved' WHERE id=$1`, [rivalApp]), refused(['42501']));
+      await assert.rejects(() => q(
+        `SELECT application_decide($1, 'approved')`, [rivalApp]),
+        // BY THE CALLER CHECK, not by a missing grant. Both are 42501, so a test
+        // asserting only the code stays green if EXECUTE is revoked — which is
+        // how three plan_stage_move tests stopped testing anything (mokawlon-e6).
+        (e) => e.code === '42501' && /belongs to the customer who asked/.test(e.message));
+    });
+    assert.equal(await one('SELECT status::text AS v FROM applications WHERE id=$1', [rivalApp]),
+      'rejected');
+  });
+
+  test('and a contractor cannot decide their own quote either', async () => {
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `UPDATE applications SET status='withdrawn' WHERE id=$1`, [mine]), refused(['42501']));
+      await assert.rejects(() => q(
+        `SELECT application_decide($1, 'approved')`, [mine]),
+        (e) => e.code === '42501' && /belongs to the customer who asked/.test(e.message));
+    });
+  });
+
+  test('the customer approves, and the approval does what approval does', async () => {
+    await asApp(fixture.customer, 'user', async (q) => {
+      assert.equal((await q(`SELECT application_decide($1, 'approved') AS v`, [mine])).rows[0].v,
+        'approved');
+      const eng = (await q(
+        `SELECT id, cancelled_at FROM engagements WHERE request_id=$1 AND contractor_id=$2`,
+        [req, fixture.contractor])).rows;
+      assert.equal(eng.length, 1, 'approving did not create the engagement');
+      assert.equal(eng[0].cancelled_at, null);
+      // ...and un-approving records the person who actually did it.
+      await q(`SELECT application_decide($1, 'pending')`, [mine]);
+      const by = (await q(`SELECT cancelled_by FROM engagements WHERE id=$1`, [eng[0].id])).rows[0];
+      assert.equal(by.cancelled_by, fixture.customer);
+    });
+  });
+
+  test('a contractor withdraws their own undecided quote, and nobody else can', async () => {
+    const q2 = (await owner.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,30000) RETURNING id`,
+      [spare, fixture.contractor])).rows[0].id;
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(`SELECT application_withdraw($1)`, [q2]),
+        (e) => e.code === '42501' && /only the contractor who filed/.test(e.message));
+    });
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await q(`SELECT application_withdraw($1)`, [q2]);
+      const r = (await q(`SELECT status::text AS s, withdrawn_at FROM applications WHERE id=$1`,
+        [q2])).rows[0];
+      assert.equal(r.s, 'withdrawn');
+      assert.ok(r.withdrawn_at, 'withdrawing did not stamp withdrawn_at');
+    });
+  });
+});

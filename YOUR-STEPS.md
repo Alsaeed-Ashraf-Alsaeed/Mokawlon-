@@ -334,6 +334,100 @@ Nothing is blocked on either answer.
 
 ---
 
+## O · 620 old "goods" will arrive in the new system marked approved — but nobody ever reviewed them
+
+When the old goods section was moved into the marketplace, the one-off
+migration was run with its "mark everything approved" switch on. That tool's own
+default is "pending", and its own comment warns that seeding the marketplace as
+approved "would poison" it. So in Firebase today, 620 listings carry an approval
+no moderator gave — they share one identical "reviewed" time, with the reviewer
+recorded as `migration`.
+
+The new system copies that faithfully, so those 620 would arrive looking exactly
+like listings a moderator approved. That matters because a feed full of reposted,
+unreviewed goods is part of why App Review once read the app as a classifieds
+aggregator.
+
+| option | what it means |
+|---|---|
+| **Load them as pending** | They go into the moderation queue and appear only once someone approves them. Honest; a backlog of about 620 to review. |
+| **Keep them approved, labelled** | They stay live but are marked as migrated rather than reviewed, and a check ensures an "approved" listing with no reviewer is always one of these. No backlog; the feed keeps content nobody vetted. |
+
+**What I need from you:** pending or labelled.
+
+---
+
+## N · Can a customer review a contractor before any work is done?
+
+Today a customer can leave a review — including one star — on a hire the day it
+starts, before the contractor has done anything. Reviewing twice for one job,
+reviewing yourself, and reviewing someone you never hired are all already
+refused; this is only about *when*.
+
+| option | what it means |
+|---|---|
+| **Keep it (current)** | A review can be written as soon as someone is hired. Simple, and lets a customer warn others about a contractor who never shows up. |
+| **Wait for completion** | A review can only be written once the job is marked complete. Stops a customer punishing a contractor before work starts; but a contractor who vanishes never reaches "complete", so they could never be reviewed. |
+
+**What I need from you:** keep it, or wait for completion. Nothing is blocked on
+the answer.
+
+---
+
+## K · Every contractor's quote is readable by anyone — live, in production, today
+
+**This one is not about the new system. It is the Firebase app your users are on
+right now.**
+
+`firestore.rules` lines 610–611 and 1171–1172 both say `allow read: if true` for
+quotes. So anyone — a signed-out visitor, or a competing contractor — can read
+every other contractor's offer, including the price and cost breakdown, straight
+from the database using the website's public connection settings. The app's
+screens don't show it; the database does.
+
+A reviewer found it by reading the rules, and deliberately did **not** test it
+against real users' bids. The fix is small: limit reads to the contractor who
+quoted, the customer who asked, and moderators — which is exactly what the new
+Postgres schema already does.
+
+**What I need from you:** permission to deploy the rules change to production.
+I haven't, because it changes live behaviour for real users. Say the word and
+I'll prepare it and walk you through the deploy.
+
+---
+
+## L · Account deletion doesn't work in the new schema for most real users
+
+In the new database, deleting an account fails for anyone who has ever sent or
+received a chat message, moved or paid a payment milestone, negotiated a quote,
+or acted on a complaint. Those histories were deliberately made permanent — they
+are records — and "permanent" collides with "delete the account". Today's
+Firebase app *can* delete accounts, so this would turn a working feature into a
+broken one. Deletion is a right under Saudi PDPL, and Apple and Google both
+require it.
+
+| option | what it means |
+|---|---|
+| **Anonymise (recommended)** | "Delete" wipes the person's name, phone and details and marks the account deleted, but keeps the records — messages, payments — with the author shown as a deleted user. The database already has the columns for this. Records stay intact for disputes and regulators. |
+| **Let deletion reach the records** | The permanent-record rules make an exception when an account is being deleted, and those rows are removed or detached. Cleanest for privacy; loses history a dispute might need. |
+| **Block, then tombstone** | Records can't be deleted, and deleting an account marks it rather than removing it. Close to the first option, stricter. |
+
+**What I need from you:** which one. I recommend anonymising.
+
+---
+
+## M · A sponsored ad has no licence check
+
+Sponsored ads aren't charged for, have no category limit, and have no field for
+the REGA advertising licence that property adverts require. So only a
+moderator's eye stops someone running a property advert as a sponsored ad
+without a licence. That may be fine for launch.
+
+**What I need from you:** is that acceptable for now, or should sponsored ads be
+barred from property content (or require the same licence)?
+
+---
+
 ## J · A customer un-hires a contractor who has already started work
 
 A customer can approve a contractor's quote and later un-approve it. Until now

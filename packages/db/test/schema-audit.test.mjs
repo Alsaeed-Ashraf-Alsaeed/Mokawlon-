@@ -114,6 +114,16 @@ const APP_DEFINERS = [
     open: 'takes a hash and returns an outcome; the stored hash never leaves the database' },
   { sig: 'otp_bind_account(text,uuid)', call: 'otp_bind_account($1::text,$2)',
     open: 'binds an account to a code already verified; a no-op for anything else' },
+  // The two doors on a quote. Both refuse a caller who is not the right party,
+  // and that is proven in `as-the-app-role.test.mjs` with real quotes and real
+  // session identities. Said plainly because this entry cannot prove it: the
+  // no-session probe only has ACCOUNT ids to bind, so it passes one as the quote
+  // and these refuse with «no such quote» before the caller is ever asked. That
+  // is a refusal for the wrong reason. It is here so the grant is reconciled,
+  // not as evidence the caller check works.
+  { sig: 'application_decide(uuid,application_status)',
+    call: "application_decide($1, 'approved'::application_status)", open: null },
+  { sig: 'application_withdraw(uuid)', call: 'application_withdraw($1)', open: null },
   { sig: 'rate_limit_take(text,text,integer,interval,integer)',
     call: "rate_limit_take('probe','k',1000,interval '1 hour',1000)",
     open: 'a ceiling charged against a key the caller supplies, counted inside' },
@@ -1751,6 +1761,7 @@ describe('nothing is declared and then forgotten', () => {
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
+      'application_decide', 'application_withdraw',
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
       'trg_application_approval',
       'engagement_between',                               // asked directly by the API

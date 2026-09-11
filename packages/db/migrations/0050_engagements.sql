@@ -302,7 +302,13 @@ BEGIN
     -- Cancelled, not deleted: a review written against this engagement still
     -- has to resolve, and the composite foreign key would take it with the row.
     UPDATE engagements
-       SET cancelled_at = now(), cancelled_by = req.customer_id,
+       -- WHO DID IT, not who owns the request. This hardcoded the customer, so
+       -- when a contractor un-approved their own quote the record said the
+       -- customer had cancelled (2f, 90). The status lock now stops that route,
+       -- and this makes the record true for any caller that remains: the
+       -- deciding customer through `application_decide`, the moderator, or — with
+       -- no session, on the owner or ETL path — the customer, as before.
+       SET cancelled_at = now(), cancelled_by = coalesce(app_account_id(), req.customer_id),
            cancel_reason = 'the quote was un-approved'
      WHERE request_id = NEW.request_id AND contractor_id = NEW.contractor_id
        AND cancelled_at IS NULL;

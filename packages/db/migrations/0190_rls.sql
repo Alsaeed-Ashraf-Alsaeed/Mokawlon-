@@ -331,9 +331,16 @@ CREATE POLICY applications_own ON applications FOR ALL TO mokawlon_app
 -- `USING` above covers the customer too, so both parties could do it.
 --
 -- RESTRICTIVE, because it must AND with the permissive policy rather than
--- offer an alternative route. Withdrawing an undecided quote is D14's job and
--- sets `status = 'withdrawn'`; deleting a pending row is still allowed, and
--- only by the contractor who wrote it.
+-- offer an alternative route.
+--
+-- WHAT IT ACTUALLY PROTECTS, stated exactly because the first version of this
+-- comment and its commit said «only while undecided», and the policy does not
+-- say that. It refuses deleting an APPROVED quote, and only the contractor who
+-- wrote a quote may delete it at all. A pending, rejected or withdrawn quote can
+-- still be deleted by its contractor. `mokawlon-2f` and `mokawlon-3a` both
+-- measured that; production allowed it too, so it is not a regression. Whether a
+-- customer's REJECTION should be kept as evidence the way an approval is, is a
+-- product decision, not a correction.
 --
 -- `IS DISTINCT FROM`, which cannot matter here because `status` is NOT NULL,
 -- and is the house spelling for the same reason `<>` keeps turning up on the

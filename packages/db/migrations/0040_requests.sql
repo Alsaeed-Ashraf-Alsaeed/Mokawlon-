@@ -271,10 +271,91 @@ CREATE INDEX applications_proposer    ON applications (visit_proposed_by)
 CREATE TRIGGER applications_touch BEFORE UPDATE ON applications
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
+-- `status` IS LOCKED, and it was not. `mokawlon-2f`, `mokawlon-90` and
+-- `mokawlon-e6` each found the consequence independently, as the app role. A
+-- contractor whose quote had been REJECTED could `UPDATE … SET status='approved'`
+-- — `applications_own` lets a contractor update their own row, and nothing asked
+-- who was changing the status. That hired them, auto-rejected every competing
+-- quote, and created a live engagement with review rights and a plan role. The
+-- same hole let a contractor un-approve their own quote and then delete it,
+-- around the approved-quote protection, with the cancellation recorded as the
+-- CUSTOMER's.
+--
+-- And the other half, from e6: a customer could not decide a quote at all.
+-- `applications_own`'s WITH CHECK is `contractor_id = app_account_id()`, and no
+-- function wrote the decision. So the product's core transaction had no door,
+-- and one party had a door they should not.
 SELECT app_lock_cols('applications', ARRAY[
   'id', 'request_id', 'contractor_id', 'filed_at', 'legacy_date_text',
-  'decided_at', 'withdrawn_at', 'visit_proposed_by'],
+  'status', 'decided_at', 'withdrawn_at', 'visit_proposed_by'],
   ARRAY['id', 'request_id', 'contractor_id', 'filed_at']::text[]);
+
+-- THE CUSTOMER DECIDES. Approve, reject, or reconsider — and only the customer
+-- who asked, the way `request_complete` is the customer's. `firestore.rules`
+-- lets only the request owner move an APPROVED quote, and the approval trigger
+-- does the rest: rivals rejected, the request in progress, the engagement made.
+-- Un-approving still goes through the trigger's guard, so it is refused once the
+-- contractor has started work (YOUR-STEPS item J).
+CREATE FUNCTION application_decide(p_application uuid, p_status application_status)
+RETURNS application_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE a applications%ROWTYPE; cust uuid;
+BEGIN
+  IF p_application IS NULL OR p_status IS NULL THEN
+    RAISE EXCEPTION 'a decision needs a quote and a status' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO a FROM applications WHERE id = p_application FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such quote' USING ERRCODE = '23503';
+  END IF;
+  SELECT customer_id INTO cust FROM requests WHERE id = a.request_id;
+  IF NOT app_is_etl() AND cust IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'deciding a quote belongs to the customer who asked for it'
+      USING ERRCODE = '42501';
+  END IF;
+  -- The four moves a customer makes. Withdrawing is the contractor's, below, and
+  -- nothing moves a withdrawn quote.
+  IF NOT ((a.status = 'pending'  AND p_status IN ('approved', 'rejected'))
+       OR (a.status = 'approved' AND p_status = 'pending')
+       OR (a.status = 'rejected' AND p_status = 'pending')) THEN
+    RAISE EXCEPTION 'a quote cannot move from % to %', a.status, p_status
+      USING ERRCODE = '23514';
+  END IF;
+  UPDATE applications
+     SET status = p_status,
+         decided_at = CASE WHEN p_status IN ('approved', 'rejected') THEN now()
+                           ELSE decided_at END
+   WHERE id = p_application;
+  RETURN p_status;
+END $$;
+REVOKE ALL ON FUNCTION application_decide(uuid, application_status) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION application_decide(uuid, application_status) TO mokawlon_app;
+
+-- THE CONTRACTOR WITHDRAWS, and only an undecided quote. `firestore.rules` also
+-- lets a contractor move a non-approved quote back to pending; that is not
+-- ported, because a contractor re-opening a REJECTED quote is the first step of
+-- exactly the self-hire this lock closes. Re-opening is the customer's move.
+CREATE FUNCTION application_withdraw(p_application uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE a applications%ROWTYPE;
+BEGIN
+  IF p_application IS NULL THEN
+    RAISE EXCEPTION 'withdrawing needs a quote' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO a FROM applications WHERE id = p_application FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such quote' USING ERRCODE = '23503';
+  END IF;
+  IF NOT app_is_etl() AND a.contractor_id IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'only the contractor who filed a quote may withdraw it'
+      USING ERRCODE = '42501';
+  END IF;
+  IF a.status IS DISTINCT FROM 'pending' THEN
+    RAISE EXCEPTION 'only an undecided quote can be withdrawn' USING ERRCODE = '23514';
+  END IF;
+  UPDATE applications SET status = 'withdrawn', withdrawn_at = now() WHERE id = p_application;
+END $$;
+REVOKE ALL ON FUNCTION application_withdraw(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION application_withdraw(uuid) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- negotiation_rounds  (`rounds`, ≤8)
