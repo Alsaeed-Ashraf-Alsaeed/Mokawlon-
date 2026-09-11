@@ -23,7 +23,7 @@ import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 import { parseDate } from './load/accounts.mjs';
 import { placeResolver } from './place.mjs';
-import { nationalsIn } from './phone-identity.mjs';
+import { nationalsIn, SQL_NUMBER_PREFILTER } from './phone-identity.mjs';
 import { NOT_YET_LOADED } from './transitions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1983,6 +1983,19 @@ export const legacySlugsResolve = {
  * running this before cutover rather than reasoning about the schema after it.
  * (`mokawlon-90`.)
  */
+/** Does a value analytics can read carry a phone or an identity number?
+ *
+ *  P1's second stage, as a function so it can be shown failing without a
+ *  database, and with no third definition of a number. It read the value split
+ *  at every character that was not a digit or a +, which found a number glued
+ *  to a word and cut one written with separators into pieces too short to be a
+ *  number (`mokawlon-2f`). Read whole, the finder does both, because letters
+ *  end a run and separators join one. */
+export function analyticsValueCarriesNumber(value) {
+  const v = String(value ?? '');
+  return nationalsIn(v).length > 0 || /(^|\D)[12]\d{9}(\D|$)/.test(v);
+}
+
 export const noPiiForAnalytics = {
   id: 'P1', name: 'nothing analytics can read is a phone number or an identity number',
   covers: [],
@@ -2124,9 +2137,13 @@ export const noPiiForAnalytics = {
       // assumed. (`mokawlon-40`.) That keeps the one definition of "the same number" rather than
       // growing a third in SQL, and it is why the digit runs come back at all
       // instead of a count.
+      // AND ABOUT WHAT JOINS ONE. It was nine digits in a row, so a number
+      // written with any separator never reached the stage behind it, and P1
+      // passing said only that no unbroken number was left (`mokawlon-2f`). It is
+      // `SQL_NUMBER_PREFILTER` now: the finder's own digits, separators and gap.
       const { rows: maybe } = await sql.query(
         `SELECT t.${col} AS v FROM ${tbl} t
-          WHERE t.${col} ~ '[0-9\u0660-\u0669]{9}' LIMIT 400`);
+          WHERE t.${col} ~ '${SQL_NUMBER_PREFILTER}' LIMIT 400`);
       scanned++;
       let n = 0;
       for (const m of maybe) {
@@ -2158,11 +2175,7 @@ export const noPiiForAnalytics = {
         // This is NOT a second implementation of "the same number" — it is the
         // same `nationalsIn`, with the candidate narrowed first. Tightening the
         // shared matcher instead would break the rewriter. (`mokawlon-90`.)
-        const v = String(m.v);
-        const delimited = v.split(/[^0-9\u0660-\u0669+]+/).filter(Boolean);
-        const hit = delimited.some((tok) => nationalsIn(tok).length)
-          || /(^|\D)[12]\d{9}(\D|$)/.test(v);
-        if (hit) n++;
+        if (analyticsValueCarriesNumber(m.v)) n++;
       }
       if (n) {
         bad.push(`${tbl}.${col} holds ${n}+ value(s) carrying a phone or identity number, `

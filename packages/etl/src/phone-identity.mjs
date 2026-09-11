@@ -14,15 +14,75 @@
 // The identity is the 9-digit Saudi national part (leading 5). It is what
 // survives every spelling; the country code and the trunk zero do not.
 
-/** Arabic-Indic ٠..٩ to ASCII. Persian ۰..۹ are a different block and are not
- *  folded here: nothing in this corpus uses them, and folding a block nothing
- *  writes is untested code that looks tested. */
-export const foldArabic = (s) =>
-  String(s).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+// ONE DEFINITION OF A DIGIT, A SEPARATOR AND THE GAP between two digits of one
+// number, shared by the finder, the rewriter and the analytics check in
+// `verifiers.mjs`. They were three: the finder joined digits across any run of
+// separators, the rewriter across at most three, and the analytics check's
+// first stage across none. So a number written with four spaces was counted as
+// blanked while every digit stayed, and one written with any separator at all
+// never reached P1's second stage (`mokawlon-2f`).
+//
+// Measured before choosing, over every tracked file and every export line. A
+// gap of at most three separator characters loses no number the unbounded join
+// found, and finds one it missed; Persian digits and `/ _ ،` add none. Splitting
+// over-long runs at their separators, or reading any span of groups inside a
+// run, read SVG path coordinates and dashed URL tokens as phone numbers: 38 new
+// ones in tracked files. So a number is a whole run or, where a run is not one,
+// a single unbroken group of 9-16 digits inside it. That finds two numbers
+// written side by side, each unbroken, and reads no SVG as a phone.
+//
+// OUT OF SCOPE, on purpose. Two numbers glued with no separator are one
+// over-long group, and splitting unbroken digits is the hash false positive the
+// length bound below exists to prevent. Two numbers each written with spaces,
+// side by side, are one over-long run of short groups, and splitting that is the
+// SVG false positive measured above. A number written with more than three
+// separator characters between two of its digits is missed by the finder and
+// the rewriter alike: consistent, rather than one counting what the other
+// cannot touch.
+
+/** The characters people put inside a phone number. */
+export const SEPARATORS = [' ', '\t', '.', '-', '(', ')', '/', '_', '،'];
+/** At most this many of them between two digits of one number. */
+export const MAX_GAP = 3;
+/** ASCII, Arabic-Indic and Persian digits, as a character-class body. */
+const DIGITS = '0-9٠-٩۰-۹';
+const inClass = (c) => (c === '\t' ? '\\t' : c === '-' ? '\\-' : c);
+const SEP = `[${SEPARATORS.map(inClass).join('')}]`;
+const D = `[${DIGITS}]`;
+
+/** The analytics check's first stage, in a dialect PostgreSQL and JavaScript
+ *  read alike: nine digits with at most MAX_GAP separators between any two. The
+ *  hyphen goes last and the tab is `\t`, which both bracket expressions accept. */
+export const SQL_NUMBER_PREFILTER = `[${DIGITS}]([${SEPARATORS.filter((c) => c !== '-')
+  .map((c) => (c === '\t' ? '\\t' : c)).join('')}-]{0,${MAX_GAP}}[${DIGITS}]){8}`;
+
+/** Arabic-Indic ٠..٩ and Persian ۰..۹ to ASCII. Persian was left out as a block
+ *  nothing here writes; an Urdu or Persian keyboard writes it (`mokawlon-2f`). */
+export const foldArabic = (s) => String(s)
+  .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+  .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
 
 /** The 9-digit national part, or null. Accepts the dial code and trunk zero in
  *  any combination, and nothing else — this is deliberately narrow. */
 export const SAUDI_NATIONAL = /^(?:00)?(?:966)?0?(5\d{8})$/;
+
+const JOINS = new RegExp(`^${SEP}{1,${MAX_GAP}}$`);
+
+/** Digit groups, joined into runs across separator-only gaps, with positions.
+ *  Folding keeps every position: each digit is one UTF-16 unit either way. */
+function runsWithPositions(line) {
+  const s = foldArabic(line);
+  const runs = [];
+  const re = /\d+/g;
+  let m, run = null, lastEnd = -1;
+  while ((m = re.exec(s))) {
+    const group = { digits: m[0], start: m.index, end: m.index + m[0].length };
+    if (run && JOINS.test(s.slice(lastEnd, group.start))) run.push(group);
+    else runs.push(run = [group]);
+    lastEnd = group.end;
+  }
+  return runs;
+}
 
 /** Maximal digit runs in a line, joining digits separated ONLY by characters
  *  people put inside a phone number.
@@ -37,37 +97,62 @@ export const SAUDI_NATIONAL = /^(?:00)?(?:966)?0?(5\d{8})$/;
  *    inside a base64 SHA-512 integrity hash in `package-lock.json`. A check
  *    that cries wolf is switched off within a week, so the bound is what
  *    keeps the check alive. */
-export const runsIn = (line) =>
-  (foldArabic(line)
-    .replace(/(?<=\d)[ \t .\-()]+(?=\d)/g, '')
-    .match(/\d+/g) || []
-  ).filter((r) => r.length >= 9 && r.length <= 16);
+export const runsIn = (line) => runsWithPositions(String(line ?? ''))
+  .map((run) => run.map((g) => g.digits).join(''))
+  .filter((r) => r.length >= 9 && r.length <= 16);
 
-/** Every national number appearing in a line. */
-export function nationalsIn(line) {
-  const out = [];
-  for (const run of runsIn(line)) {
-    const m = SAUDI_NATIONAL.exec(run);
-    if (m) out.push(m[1]);
-  } // a run that is not a Saudi mobile is not a number this file knows about
-  return out;
+/** Every national number in a line, and where it is: a whole run, or, in a run
+ *  that is not one, each unbroken group that is. */
+export function locateNationals(line) {
+  const found = [];
+  for (const run of runsWithPositions(String(line ?? ''))) {
+    const whole = SAUDI_NATIONAL.exec(run.map((g) => g.digits).join(''));
+    if (whole) { found.push({ national: whole[1], start: run[0].start, end: run.at(-1).end }); continue; }
+    if (run.length === 1) continue;
+    for (const g of run) {
+      const one = SAUDI_NATIONAL.exec(g.digits);
+      if (one) found.push({ national: one[1], start: g.start, end: g.end });
+    }
+  }
+  return found;
 }
 
-/** Every Saudi mobile in a line, blanked however it is written, and how many.
+/** Every national number appearing in a line. */
+export const nationalsIn = (line) => locateNationals(line).map((x) => x.national);
+
+/** Every Saudi mobile in a line, blanked, and how many different ones.
  *
- *  The finder decides WHAT is there and `matcherFor` removes exactly that, so
- *  the two halves cannot disagree about a spelling — the property the tests in
- *  `phone-identity.test.mjs` hold them to. The digits never leave this
- *  function: a caller gets the text back and a count, so nothing it records can
- *  carry the number. A line with no number comes back exactly as it was.
- *  (Owner decision D, YOUR-STEPS, 11 September 2026.) */
+ *  The finder decides what is there AND WHERE, and exactly those characters are
+ *  blanked, so the count can never claim a number the text still holds. It
+ *  could: the count came from the finder and the blanking from `matcherFor`,
+ *  which disagreed about a four-space gap and left every digit in place while
+ *  reporting one blanked (`mokawlon-2f`). What blanking leaves beside a number
+ *  goes with it: a +, a /, a separator, and a lone و between two numbers or at
+ *  either end (`mokawlon-e6`). Blanking can join what was on either side into a
+ *  new number, so the text is searched again until it holds none. The digits
+ *  never leave this function. (Owner decision D, YOUR-STEPS, 11 September 2026.) */
 export function redactNationals(line) {
   const original = String(line ?? '');
-  const found = [...new Set(nationalsIn(original))];
-  if (!found.length) return { text: original, redacted: 0 };
+  let hits = locateNationals(original);
+  if (!hits.length) return { text: original, redacted: 0 };
+  const redacted = new Set(hits.map((h) => h.national)).size;
+  const MARK = '\uE000';   // a private-use character no text here contains
+  const edge = `[${SEPARATORS.map(inClass).join('')}+]*`;
   let text = original;
-  for (const n of found) text = text.replace(matcherFor(n), '');
-  return { text: text.replace(/\s{2,}/g, ' ').trim(), redacted: found.length };
+  for (let pass = 0; hits.length && pass < 8; pass++) {
+    for (const h of [...hits].sort((a, b) => b.start - a.start)) {
+      text = text.slice(0, h.start) + MARK + text.slice(h.end);
+    }
+    text = text.replace(new RegExp(`${edge}${MARK}${edge}`, 'g'), MARK);
+    for (let before = ''; before !== text;) {
+      before = text;
+      text = text.replace(new RegExp(`${MARK}\\s*و\\s*${MARK}`, 'g'), MARK);
+    }
+    text = text.replace(new RegExp(`^\\s*و\\s*${MARK}|${MARK}\\s*و\\s*$`, 'g'), MARK)
+      .replace(new RegExp(`${MARK}+`, 'g'), ' ').replace(/\s{2,}/g, ' ').trim();
+    hits = locateNationals(text);
+  }
+  return { text, redacted };
 }
 
 /** Does this line contain this national number, however it is written?
@@ -93,17 +178,20 @@ export const lineHas = (line, national) => matcherFor(national, '').test(line);
  * spacing. A pattern can.
  *
  * So: between every pair of digits allow phone punctuation, and allow each
- * digit in ASCII or Arabic-Indic. Bounded to three separator characters and
- * no newline, so it cannot span a line or run away.
+ * digit in ASCII, Arabic-Indic or Persian. Bounded to MAX_GAP separator
+ * characters, the same bound the finder joins across, and no newline, so it
+ * cannot span a line or run away.
  *
  * If history is ever rewritten, the input to `git filter-repo --replace-text`
  * comes from here as `regex:` lines, never from a hand-written list.
  */
 export function matcherFor(national, flags = 'g') {
   if (!/^5\d{8}$/.test(national)) throw new Error(`not a national part: ${national}`);
-  const SEP = '[ \\t.\\-()]{0,3}';
-  const d = (c) => `[${c}${String.fromCharCode(0x0660 + Number(c))}]`;
-  const digits = [...national].map(d).join(SEP);
+  const GAP = `${SEP}{0,${MAX_GAP}}`;
+  const d = (c) => {
+    const k = Number(c);
+    return `[${c}${String.fromCharCode(0x0660 + k)}${String.fromCharCode(0x06F0 + k)}]`;
+  };
   // Every digit goes through `d()`, INCLUDING the trunk zero and the two zeros
   // of the international prefix. Typing those as literal ASCII was this file's
   // own bug, found by a reviewer: an Arabic-Indic trunk zero was not consumed,
@@ -112,17 +200,17 @@ export function matcherFor(national, flags = 'g') {
   // of how it was spelled — committed for the third time, inside the module
   // whose stated purpose is that it cannot happen. Hence the property test.
   const zero = d('0');
-  const dial = `(?:\\+|${zero}${SEP}${zero})?${SEP}`
-             + `(?:${[...'966'].map(d).join(SEP)})?${SEP}(?:${zero}${SEP})?`;
-  // Refuse a match sitting inside a longer run of digits: that is a hash or an
-  // identifier that merely contains these digits, not this subscriber.
-  //
-  // The boundary must look ACROSS separators, not just at the adjacent
-  // character, because `runsIn` joins across them — otherwise the two halves
-  // disagree about `0551234567 0`, where the finder fuses eleven digits and
-  // rejects them while the rewriter happily matches the first ten and stops.
-  // (Variable-length lookbehind is a V8 extension; this module is Node-only.)
-  const D = '[0-9\u0660-\u0669]';
-  return new RegExp(
-    `(?<!${D}${SEP})${dial}${digits}(?!${SEP}${D})`, flags);
+  const dial = `(?:\\+|${zero}${GAP}${zero})?${GAP}`
+             + `(?:${[...'966'].map(d).join(GAP)})?${GAP}(?:${zero}${GAP})?`;
+  // A WHOLE RUN: refuse a match with a digit within MAX_GAP separators on either
+  // side, because that digit belongs to the same run, which is then a different
+  // number or none. The boundary looks ACROSS separators for the reason the
+  // finder joins across them. (Variable-length lookbehind is a V8 extension;
+  // this module is Node-only.)
+  const whole = `(?<!${D}${GAP})${dial}${[...national].map(d).join(GAP)}(?!${GAP}${D})`;
+  // OR ONE UNBROKEN GROUP inside a longer run, as the finder reads two numbers
+  // written side by side: no separator inside it, and no digit touching it.
+  const packed = `(?<!${D})(?:${zero}${zero})?(?:${[...'966'].map(d).join('')})?${zero}?`
+               + `${[...national].map(d).join('')}(?!${D})`;
+  return new RegExp(`${whole}|${packed}`, flags);
 }

@@ -19,9 +19,10 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic, redactNationals } from '../src/phone-identity.mjs';
+import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic, redactNationals, SQL_NUMBER_PREFILTER } from '../src/phone-identity.mjs';
 
 const toArabic = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0x0660 + Number(d)));
+const toPersian = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0x06F0 + Number(d)));
 
 /** Every way a person plausibly writes one Saudi mobile. Built from the parts
  *  rather than listed, so adding a national number below costs nothing. */
@@ -33,8 +34,12 @@ function spellings(n) {
     `${a}-${b}-${c}`, `0${a}-${b}-${c}`, `+966-${a}-${b}-${c}`, `0${a} ${b}-${c}`,
     `+966 (${a}) ${b}-${c}`, `+966 ${n.slice(0,2)} ${n.slice(2,5)} ${n.slice(5)}`,
     `${n.slice(0,2)} ${n.slice(2,4)} ${n.slice(4,6)} ${n.slice(6)}`,
+    // What a slash, an underscore, an Arabic comma, a tab and a spaced dash make
+    // of the same number (`mokawlon-2f`).
+    `0${a}/${b}/${c}`, `0${a}_${b}_${c}`, `0${a}،${b}،${c}`, `0${a}\t${b}\t${c}`, `0${a} - ${b}${c}`,
   ];
-  return [...ascii, ...ascii.map(toArabic)];
+  // And an Urdu or Persian keyboard's digits, beside the Arabic-Indic ones.
+  return [...ascii, ...ascii.map(toArabic), ...ascii.map(toPersian)];
 }
 
 // Invented numbers only. A real one would be the mistake this whole area is
@@ -115,9 +120,11 @@ describe('what is deliberately NOT a match', () => {
     }
   });
 
-  test('foldArabic leaves Persian digits alone, as documented', () => {
+  test('foldArabic folds Persian digits too', () => {
+    // It left them alone as a block nothing here writes; an Urdu or Persian
+    // keyboard writes it, and the finder then saw no digit at all (`mokawlon-2f`).
     assert.equal(foldArabic('٥٥'), '55');
-    assert.equal(foldArabic('۵۵'), '۵۵');
+    assert.equal(foldArabic('۵۵'), '55');
   });
 });
 
@@ -143,5 +150,76 @@ describe('redaction blanks exactly what the finder found (owner decision D)', ()
     for (const name of ['مؤسسة البناء الحديث', 'فرع  2024', 'طلب رقم 123456789012345678']) {
       assert.deepEqual(redactNationals(name), { text: name, redacted: 0 });
     }
+  });
+});
+
+describe('the finder, the rewriter and the analytics check agree, and redaction leaves nothing', () => {
+  // `mokawlon-2f` measured the finder joining across any run of separators while
+  // the rewriter stopped at three, and P1's first stage at none; `mokawlon-e6`
+  // measured what blanking left behind. Built from NATIONALS only, so no new
+  // number reaches a tracked file.
+  const [N0, N1] = NATIONALS;
+  const spaced = (n) => `0${n.slice(0, 2)} ${n.slice(2, 5)} ${n.slice(5)}`;
+
+  test('more than three separator characters inside a number is no number, to both halves', () => {
+    for (const gap of ['    ', ' -\t- ']) {
+      const s = `أبو محمد 0${N0.slice(0, 2)}${gap}${N0.slice(2)}`;
+      assert.deepEqual(nationalsIn(s), [], JSON.stringify(s));
+      assert.equal(lineHas(s, N0), false, JSON.stringify(s));
+      assert.deepEqual(redactNationals(s), { text: s, redacted: 0 }, 'a count the text contradicts');
+    }
+  });
+
+  test('two unbroken numbers side by side are two numbers, to both halves, and both go', () => {
+    for (const sep of [' ', '-', ' / ', '\t', '_']) {
+      for (const [a, b] of [[`0${N0}`, `0${N1}`], [`0${N0}`, toArabic(`0${N1}`)], [`+966${N0}`, toPersian(`0${N1}`)]]) {
+        const s = `أبو محمد ${a}${sep}${b}`;
+        assert.deepEqual(nationalsIn(s), [N0, N1], JSON.stringify(s));
+        assert.ok(lineHas(s, N0) && lineHas(s, N1), `the rewriter missed one: ${JSON.stringify(s)}`);
+        assert.deepEqual(redactNationals(s), { text: 'أبو محمد', redacted: 2 }, JSON.stringify(s));
+      }
+    }
+  });
+
+  test('and two glued with no separator, or two spaced side by side, are one run: out of scope', () => {
+    // Splitting either was measured to read SVG path coordinates and dashed URL
+    // tokens as phone numbers; phone-identity.mjs says so where it is decided.
+    assert.deepEqual(nationalsIn(`0${N0}0${N1}`), []);
+    assert.deepEqual(nationalsIn(`${spaced(N0)} ${spaced(N1)}`), []);
+  });
+
+  test('what blanking leaves beside a number goes with it', () => {
+    for (const [s, want] of [
+      [`أبو محمد 0${N0} / 0${N0}`, 'أبو محمد'],
+      [`0${N0} و 0${N1} خالد`, 'خالد'],
+      [`فهد 0${N0} +966${N0}`, 'فهد'],
+      [`خالد +966 ${spaced(N0).slice(1)}`, 'خالد'],
+      [`(${spaced(N0)}) مقاول`, 'مقاول'],
+    ]) {
+      assert.equal(redactNationals(s).text, want, JSON.stringify(s));
+    }
+  });
+
+  test('no redaction reports a number and leaves a digit of it', () => {
+    for (const n of NATIONALS) {
+      for (const s of spellings(n)) {
+        const { text, redacted } = redactNationals(`اسم ${s} اسم`);
+        assert.equal(redacted, 1, `not counted: ${JSON.stringify(s)}`);
+        assert.doesNotMatch(text, /[0-9٠-٩۰-۹]/, `digits left: ${JSON.stringify(s)}`);
+      }
+    }
+  });
+
+  test('and blanking that joins what was on either side into a number blanks that too', () => {
+    const { text } = redactNationals(`0${N1.slice(0, 2)} 0${N0} ${N1.slice(2)}`);
+    assert.deepEqual(nationalsIn(text), []);
+  });
+
+  test('P1’s first stage admits every spelling the finder finds', () => {
+    const gate = new RegExp(SQL_NUMBER_PREFILTER);
+    for (const n of NATIONALS) {
+      for (const s of spellings(n)) assert.ok(gate.test(s), `P1 would never look at ${JSON.stringify(s)}`);
+    }
+    assert.equal(gate.test('فرع  2024'), false);
   });
 });

@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { digest, canonical, complaintDigest } from '../src/canonical.mjs';
 import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor,
          sourceParity, noPhoneInSlugs, applicationsMatchSource,
-         triggersAsExpected } from '../src/verifiers.mjs';
+         triggersAsExpected, analyticsValueCarriesNumber } from '../src/verifiers.mjs';
 
 let dir;
 before(() => { dir = mkdtempSync(join(tmpdir(), 'mk-verify-')); });
@@ -337,5 +337,37 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
     const r = await triggersAsExpected.run({ sql: triggers(PLANNED.filter((t) => t !== 'sessions')) });
     assert.equal(r.ok, false);
     assert.match(r.detail[0], /^sessions no longer has one/);
+  });
+});
+
+describe('P1 — a number analytics can read, however it is written', () => {
+  // Its first stage was nine digits in a row and its second split every value at
+  // each non-digit, so a number written with a space, a dash or a slash reached
+  // neither, and P1 passing said only that no unbroken number was left
+  // (`mokawlon-2f`). Built from a declared fixture number.
+  const n = '500000185';
+  const spelled = [
+    `0${n}`, `0${n.slice(0, 2)} ${n.slice(2, 5)} ${n.slice(5)}`,
+    `+966-${n.slice(0, 2)}-${n.slice(2, 5)}-${n.slice(5)}`,
+    `0${n.slice(0, 2)}/${n.slice(2, 5)}/${n.slice(5)}`, `اتصل0${n}`,
+  ];
+
+  test('red for every spelling, glued to a word or written with separators', () => {
+    for (const s of spelled) assert.equal(analyticsValueCarriesNumber(`مقاول ${s} للتواصل`), true, s);
+  });
+
+  test('and its first stage lets every one of them through to the second', async () => {
+    const { SQL_NUMBER_PREFILTER } = await import('../src/phone-identity.mjs');
+    for (const s of spelled) assert.ok(new RegExp(SQL_NUMBER_PREFILTER).test(s), s);
+  });
+
+  test('and red for an identity number, which analytics may not read either', () => {
+    assert.equal(analyticsValueCarriesNumber(`هوية ${'1' + '0'.repeat(8) + '1'}`), true);
+  });
+
+  test('green for a year, a date, a price and an id with no number in it', () => {
+    for (const s of ['فرع  2024', '15/07/2026', 'السعر 500 000', 'a1B2c3D4e5F6g7H8i9J0']) {
+      assert.equal(analyticsValueCarriesNumber(s), false, s);
+    }
   });
 });
