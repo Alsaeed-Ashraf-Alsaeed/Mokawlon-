@@ -341,6 +341,47 @@ discover during a support conversation.
 
 ---
 
+## H · The demo numbers are real accounts, and they are the one weak spot
+
+The app stores will not review an app they cannot log into, and a reviewer in
+California cannot receive a Saudi SMS. So a few phone numbers are configured to
+accept a fixed code with no waiting between tries — otherwise a reviewer hits
+the sixty-second cooldown and fails the app.
+
+Those numbers are ordinary accounts in your public contractor directory. So the
+one thing on the platform with a deliberately weakened rate limit is a real
+login, for a real listed person, that anyone can find.
+
+**This was already a hole once, and it was already fixed once.** The Firebase
+code has a comment saying exactly this — a demo number "could be guessed at
+without limit, and a hit minted a session for a real, listed account" — and it
+was closed by counting the guesses. The rewrite carried across the part that
+creates the hole and not the part that closes it. It is closed again now, at
+thirty guesses a day, the same number as before. But a six-digit code guessed at
+thirty times a day is still the softest target you have, and it is soft on
+purpose.
+
+**What I need from you**, whenever the app build is next prepared:
+
+| | |
+|---|---|
+| **the numbers** | which phone numbers should be demo accounts, and what code each answers to |
+| **and ideally** | whether they can be accounts created FOR review rather than real contractors' accounts |
+
+The second is the one worth a minute. If a demo number belongs to a purpose-made
+account with nothing in it, a successful guess gets somebody an empty profile.
+If it belongs to a working contractor, a successful guess gets somebody that
+contractor's projects, messages and phone number. Same weak spot, very different
+loss, and it costs nothing to pick the first now.
+
+I have left the list empty rather than guessing. Nothing is a demo account until
+you say so, and the list is stored where only the database owner can read it —
+the set of numbers that skip the rate limit is worth as much to somebody
+attacking you as it is to a reviewer. (`mokawlon-90` found the missing counter;
+`mokawlon-3a` said this half belongs in front of you rather than in a commit.)
+
+---
+
 ## G · What is the reporting side of the platform allowed to see?
 
 There is a separate, locked-down database login for reporting — it can read and
