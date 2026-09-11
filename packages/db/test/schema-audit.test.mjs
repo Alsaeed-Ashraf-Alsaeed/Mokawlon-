@@ -219,6 +219,49 @@ describe('every table can be addressed and secured', () => {
       `these exemptions no longer describe anything: ${stale.join(', ')}`);
   });
 
+  test('and no trigger stamps now() over a timestamp the ETL supplied', async () => {
+    // The ETL replays history. A trigger that writes `now()` into a `*_at`
+    // column replaces that history with the moment of migration, and the row
+    // still looks perfectly valid afterwards.
+    //
+    // Found twice by hand before it was written down. `trg_ideabook_items_touch`
+    // set its parent's `updated_at = now()` on every item insert, so a migrated
+    // ideabook came out stamped with the migration and no UPDATE could put it
+    // back — `touch_updated_at` would overwrite that too. Fixing the shared
+    // helper fixed thirteen triggers at once and did NOT reach the fourteenth:
+    // `trg_plan_stage_move` had `IF app_is_etl() THEN NEW.updated_at := now();
+    // RETURN NEW; END IF;`, where the early return is the exemption and the
+    // stamp beside it was incidental. That line reads as a bypass rather than
+    // as an assignment, which is why a human sweep passed over it.
+    //
+    // So it is a catalogue query rather than a habit. (`mokawlon-90`, who found
+    // the survivor and proposed the sweep.)
+    const MAY_STAMP = new Map([
+      // none today: every trigger that stamps returns early for the ETL.
+    ]);
+    const fns = await rows(`
+      SELECT p.proname, p.prosrc FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prorettype = 'trigger'::regtype`);
+    const stamping = fns.filter((f) => /NEW\.[a-z_]*_at\s*:=\s*now\(\)/i.test(f.prosrc));
+    assert.ok(stamping.length >= 4,
+      `only ${stamping.length} trigger functions stamp a timestamp — the pattern this `
+      + 'test matches has probably changed, and a test that matches nothing passes');
+
+    const unguarded = stamping
+      .filter((f) => !/app_is_etl\(\)\s*THEN\s*RETURN/i.test(f.prosrc))
+      .filter((f) => !MAY_STAMP.has(f.proname))
+      .map((f) => f.proname);
+    assert.deepEqual(unguarded, [],
+      'these triggers overwrite a timestamp the ETL supplied, so a migrated row keeps the '
+      + `migration's clock instead of its own history:\n  ${unguarded.join('\n  ')}\n`
+      + '  Add `IF app_is_etl() THEN RETURN NEW; END IF;` before the assignment, or name '
+      + 'the function in MAY_STAMP with the reason it is right.');
+
+    const stale = [...MAY_STAMP.keys()].filter((k) => !stamping.some((f) => f.proname === k));
+    assert.deepEqual(stale, [], `these exemptions describe nothing: ${stale.join(', ')}`);
+  });
+
   test('and no view runs as its definer, which would bypass every one of them', async () => {
     // The third failure mode, and the one specific to this schema: 21 views
     // were written before any policy existed. One added later without

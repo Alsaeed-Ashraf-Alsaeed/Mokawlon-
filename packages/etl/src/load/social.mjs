@@ -243,6 +243,8 @@ export async function run({ sql, dir, runId, log }) {
 
   log(`  blocks=${counts.blocks} saved=${counts.saved} ideabooks=${counts.books}`
       + ` items=${counts.items}`);
+  log(`  quarantined: ${q.summary()}`);
+  log(`  flagged:     ${q.flagSummary()}`);
   // The FILTERED total, accumulated as each block filters — not a second,
   // unfiltered pass over the same files.
   //

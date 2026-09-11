@@ -323,7 +323,20 @@ REVOKE ALL ON migration_files FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
 CREATE TABLE migration_id_map (
   source_path text NOT NULL CHECK (length(source_path) BETWEEN 1 AND 300),
   entity      text NOT NULL CHECK (length(entity) BETWEEN 1 AND 60),
-  entity_id   uuid NOT NULL,
+  -- The row it became: a uuid for the domain tables, a TEXT key for the few
+  -- whose primary key is not one — `app_config.key`, `app_version.platform`.
+  --
+  -- `uuid NOT NULL` meant this map could not answer for those at all, so a
+  -- loader writing them had to choose between counting documents it could not
+  -- map — and failing the runner's identity-map gate — and not counting them,
+  -- which puts them outside the arithmetic entirely. That second option is the
+  -- failure `chats` had with its nine messages. Neither is a decision anybody
+  -- should be making about a settings table.
+  entity_id   uuid,
+  entity_key  text CHECK (entity_key IS NULL OR length(entity_key) BETWEEN 1 AND 200),
+  -- Exactly one: a row naming both is ambiguous about which is the answer, and
+  -- a row naming neither is not a map entry.
+  CONSTRAINT migration_id_map_names_one CHECK (num_nonnulls(entity_id, entity_key) = 1),
   run_id      uuid REFERENCES migration_runs ON DELETE SET NULL,
   at          timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (source_path, entity)

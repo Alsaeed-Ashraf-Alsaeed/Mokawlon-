@@ -18,6 +18,8 @@ import { complaintDigest, digest, shape } from './canonical.mjs';
 // The loader's own field definitions, so L9 compares against the thing that
 // wrote the row rather than against a second reading of it.
 import { FIELDS, build } from './load/social.mjs';
+import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
+import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const EXPORT_DIR = process.env.EXPORT_DIR || join(HERE, '../out/export');
@@ -698,6 +700,28 @@ export const triggersAsExpected = {
  * The COMPARISONS stay explicit per verifier, because a generic field map
  * would be one more list that drifts from the code it describes.
  */
+/**
+ * One side of a fidelity disagreement, readable and safe.
+ *
+ * `shape()` turns every digit into a 9, which is right for a path whose
+ * segments are phone numbers and actively misleading for a number: L10's first
+ * real finding printed "price is 99999, source says 99999", which reads as a
+ * broken verifier rather than a changed price. A check whose output looks like
+ * its own bug gets ignored, and then it may as well not exist.
+ *
+ * So a plain number goes through. A number is not an identifier here — the
+ * columns compared numerically are prices, counts, durations and rates — and
+ * anything long enough to BE a phone is masked anyway, which costs nothing
+ * because no quantity in this schema needs nine digits to be discussed.
+ */
+function value(v) {
+  if (v === null || v === undefined) return 'null';
+  const s = String(v);
+  if (/^-?\d{1,8}(\.\d+)?$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) return s.slice(0, 30);
+  return shape(s).slice(0, 44);
+}
+
 function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
                    sql: query, compare }) {
   return {
@@ -739,8 +763,7 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
           // `pg`, and `0 !== '0'` would fail every row for the wrong reason.
           /* eslint-disable-next-line eqeqeq */
           if (got != want) {
-            bad.push(`${shape(doc.path)}: ${label} is ${shape(String(got))}, source says `
-                     + shape(String(want)));
+            bad.push(`${shape(doc.path)}: ${label} is ${value(got)}, source says ${value(want)}`);
           }
         }
       }
@@ -1002,7 +1025,7 @@ export const chatsMatchSource = {
     const { rows } = await sql.query(
       `SELECT m.source_path, c.id, c.unread_low, c.unread_high, c.last_message_text,
               a.legacy_phone AS low_phone, b.legacy_phone AS high_phone,
-              c.party_low, c.party_high,
+              c.party_low, c.party_high, c.project_summary,
               (SELECT count(*)::int FROM messages x WHERE x.conversation_id = c.id) AS messages,
               -- Through message_preview, the same function the fanout uses.
               -- A message with a picture and no words previews as the image
@@ -1037,6 +1060,16 @@ export const chatsMatchSource = {
       const doc = source.get(r.source_path);
       if (!doc) { bad.push(`${shape(r.source_path)}: a thread not in the export`); continue; }
       const d = doc.data ?? {};
+
+      // The label on the thread, and the only column of this table nothing
+      // compared — which is how it stayed uncompared: every other field here is
+      // a count or an invariant and this one is text, so it read as scenery.
+      // (`mokawlon-3a`.)
+      const wantSummary = String(d.projectSummary ?? '').slice(0, 200);
+      if (r.project_summary !== wantSummary) {
+        bad.push(`${shape(r.source_path)}: project_summary is ${value(r.project_summary)}, `
+                 + `source says ${value(wantSummary)}`);
+      }
       checked++;
 
       // The two people, whichever order the document id had them in.
@@ -1100,6 +1133,211 @@ export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, com
  * answered by reading `FIELDS`, which is now the only place to read.
  * (`mokawlon-3a`.)
  */
+/**
+ * L10 — applications. The second collection of a composite loader, and the one
+ * nothing was checking.
+ *
+ * `requests` loads two collections and L3 declares `entity: 'requests'`, so ten
+ * mapped application documents carried `price`, four `cost_*` columns, `vat`,
+ * `vat_rate`, `duration_days`, `materials` and `visit_at` with nothing
+ * comparing any of them to the source. A reviewer changed a price by 777 and
+ * every verifier passed.
+ *
+ * It matters more than most fields now: `4911319` scoped the quote to its two
+ * parties, so a wrong price is visible to exactly the two people least able to
+ * tell it is wrong, and invisible to everyone who could. (`mokawlon-3a`.)
+ *
+ * `status` is deliberately absent from the comparison: the loader inserts every
+ * application `pending` and then transitions it, because `trg_application_approval`
+ * fires on UPDATE and not INSERT. Comparing the column to the source would
+ * assert that the loader had bypassed the trigger it exists to trigger.
+ */
+export const applicationsMatchSource = fidelity({
+  id: 'L10', name: 'every application matches the document it came from',
+  covers: ['requests'], entity: 'applications', sourceCollection: '*/applications',
+  sql: `SELECT m.source_path, a.message, a.price, a.duration_days, a.valid_days,
+               a.materials, a.vat, a.vat_rate, a.cost_labour, a.cost_materials,
+               a.cost_equipment, a.cost_other, a.visit_status::text AS visit_status,
+               a.legacy_date_text
+          FROM applications a
+          JOIN migration_id_map m ON m.entity_id = a.id AND m.entity = 'applications'`,
+  compare: (r, d) => [
+    ['message', r.message, String(d.message ?? '').slice(0, 1000)],
+    // The money. `price` is NOT NULL with a default, so an absent source price
+    // is 0 — the default doing its job, not a lost number.
+    ['price', Number(r.price ?? 0), Number(d.price ?? 0)],
+    ['cost_labour', Number(r.cost_labour ?? 0), Number(d.costLabour ?? 0)],
+    ['cost_materials', Number(r.cost_materials ?? 0), Number(d.costMaterials ?? 0)],
+    ['cost_equipment', Number(r.cost_equipment ?? 0), Number(d.costEquipment ?? 0)],
+    ['cost_other', Number(r.cost_other ?? 0), Number(d.costOther ?? 0)],
+    ['vat_rate', Number(r.vat_rate ?? 0), Number(d.vatRate ?? 0)],
+    ['duration_days', Number(r.duration_days ?? 0), Number(d.durationDays ?? 0)],
+    ['valid_days', Number(r.valid_days ?? 0), Number(d.validDays ?? 0)],
+    // Three enums whose column default IS the answer when the source is silent.
+    // `quote_vat` has no key in the source at all — Firestore never stored one —
+    // so `unspecified` is the schema saying "not stated" rather than a value
+    // going missing. Comparing against '' fails every row for the wrong reason,
+    // which is what the first run of this did.
+    ['materials', r.materials, d.materials || 'unspecified'],
+    ['vat', r.vat, d.vat || 'unspecified'],
+    ['visit_status', r.visit_status, d.visitStatus || 'none'],
+    ['legacy_date_text', r.legacy_date_text ?? '', d.date ?? ''],
+  ],
+});
+
+/**
+ * A fidelity check built FROM a loader's own field map.
+ *
+ * `fidelity()` above takes a hand-written `compare`, which is a second
+ * implementation of the loader's transformation written by somebody reading the
+ * first — the shape that cost a reviewer three wrong probes before one right
+ * one. Where a loader exports `FIELDS`, there is nothing to re-implement: apply
+ * the same functions to the source document and compare column by column.
+ *
+ * The trade is stated so nobody mistakes what this proves. It cannot tell you
+ * the transformation is RIGHT — only that the row holds what the transformation
+ * produces from the document the identity map says it came from. That still
+ * catches a value mangled between build and insert, by a trigger, or by a
+ * column's own CHECK, which is three of the four things that have actually gone
+ * wrong here. Whether the transformation is correct is answered by reading
+ * `FIELDS`, which is now the only place to read it.
+ */
+function mapFidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
+                       table, joinOn = 'id', fields, only = null }) {
+  const cols = only ?? Object.keys(fields);
+  return {
+    id, name, covers,
+    async run({ sql, dir }) {
+      if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+      const { rows: [n] } = await sql.query(
+        'SELECT count(*)::int n FROM migration_id_map WHERE entity = $1', [entity]);
+      if (!n.n) return { skipped: true, detail: [`no ${entity} loaded yet`] };
+
+      const { rows } = await sql.query(
+        `SELECT m.source_path, ${cols.map((c) => `t.${c}`).join(', ')}
+           FROM ${table} t
+           JOIN migration_id_map m ON m.entity_id = t.${joinOn} AND m.entity = '${entity}'`);
+
+      const source = new Map();
+      for (const coll of [].concat(sourceCollection, sourceExtra)) {
+        for (const d of load(coll, dir)) source.set(d.path, d);
+      }
+      const bad = [];
+      let checked = 0;
+      for (const row of rows) {
+        const doc = source.get(row.source_path);
+        if (!doc) {
+          bad.push(`${shape(row.source_path)}: loaded from a document not in the export`);
+          continue;
+        }
+        checked++;
+        const data = doc.data ?? {};
+        for (const col of cols) {
+          const want = fields[col](data);
+          if (!same(row[col], want)) {
+            bad.push(`${shape(row.source_path)}: ${table}.${col} is ${value(row[col])}, `
+                     + `the loader's own definition produces ${value(want)}`);
+          }
+        }
+      }
+      return { ok: bad.length === 0, counts: { checked }, detail: bad.slice(0, 12) };
+    },
+  };
+}
+
+/** L11 — notifications. 232 rows, and the largest per-person table in the load. */
+export const notificationsMatchSource = mapFidelity({
+  id: 'L11', name: 'every notification matches the document it came from',
+  covers: ['notifications'], entity: 'notifications',
+  sourceCollection: '*/notifications',
+  table: 'notifications', fields: NOTIF_FIELDS.notifications,
+});
+
+/** L12 — verification requests. The registration numbers. */
+export const verificationMatchSource = mapFidelity({
+  id: 'L12', name: 'every verification request matches the document it came from',
+  covers: ['moderation'], entity: 'verification_requests',
+  sourceCollection: 'verificationRequests',
+  table: 'verification_requests', joinOn: 'account_id',
+  fields: MOD_FIELDS.verification_requests,
+});
+
+/** L13 — reports. One person's accusation about another, and its resolution. */
+export const reportsMatchSource = mapFidelity({
+  id: 'L13', name: 'every report matches the document it came from',
+  covers: ['moderation'], entity: 'reports', sourceCollection: 'reports',
+  table: 'reports', fields: MOD_FIELDS.reports,
+});
+
+/**
+ * L14 — the force-update lever.
+ *
+ * One document, and the only place in this migration where a production value
+ * is deliberately NOT carried across: `minBuildIos` is 20 in Firestore and 0
+ * here, because Firestore held one `updateUrl` for both platforms and it points
+ * at Google Play. `0170_config` refuses a non-zero floor with an empty URL, so
+ * the schema will not represent the state the product is actually in.
+ *
+ * This asserts the divergence rather than the equality, which is the only
+ * honest thing to check: that android carried across exactly, that ios is open
+ * and carries no URL, and that the original document survives verbatim in
+ * `app_config` so nothing was lost to the reshaping. If somebody later supplies
+ * an App Store URL and raises the floor, this goes red and they will have to
+ * come and change the sentence — which is the point.
+ */
+export const configMatchSource = {
+  id: 'L14', name: 'the update gate says what the source said, except where it must not',
+  covers: ['config'],
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const docs = load('config', dir).filter((d) => d.id === 'appVersion');
+    if (!docs.length) return { skipped: true, detail: ['no config/appVersion in the export'] };
+    const d = docs[0].data ?? {};
+
+    const { rows: vers } = await sql.query(
+      'SELECT platform::text AS platform, min_build, update_url FROM app_version ORDER BY 1');
+    const by = new Map(vers.map((v) => [v.platform, v]));
+    const bad = [];
+
+    const android = by.get('android');
+    if (!android) bad.push('no android row');
+    else {
+      if (Number(android.min_build) !== Number(d.minBuildAndroid ?? 0)) {
+        bad.push(`android min_build is ${value(android.min_build)}, source says `
+                 + value(d.minBuildAndroid ?? 0));
+      }
+      if (android.update_url !== String(d.updateUrl ?? '').slice(0, 500)) {
+        bad.push('android update_url disagrees with the source');
+      }
+    }
+
+    const ios = by.get('ios');
+    if (!ios) bad.push('no ios row');
+    else {
+      // The deliberate divergence, asserted in both halves so neither can drift
+      // without the other noticing.
+      if (Number(ios.min_build) !== 0) {
+        bad.push(`ios min_build is ${value(ios.min_build)} and should be 0 until an App `
+                 + 'Store URL exists — SECURITY.md:60-100');
+      }
+      if (ios.update_url !== '') {
+        bad.push('ios has an update_url: if it is a real App Store URL the floor can be '
+                 + 'raised and this check rewritten; if it is the Play URL, remove it');
+      }
+    }
+
+    // And the original, verbatim, so the reshaping above lost nothing.
+    const { rows: [kept] } = await sql.query(
+      "SELECT value FROM app_config WHERE key = 'legacyAppVersion'");
+    if (!kept) bad.push('the original config/appVersion document was not kept');
+    else if (digest(kept.value) !== digest(d)) {
+      bad.push('the kept copy of config/appVersion is not the document that was exported');
+    }
+
+    return { ok: bad.length === 0, counts: { platforms: vers.length }, detail: bad };
+  },
+};
+
 export const socialMatchSource = {
   id: 'L9', name: 'every ideabook and its items match the document they came from',
   covers: ['social'],
@@ -1204,7 +1442,8 @@ function same(got, want) {
   return String(got) === String(want);
 }
 
-export const DB_VERIFIERS = [noPhoneInSlugs, socialMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
+export const DB_VERIFIERS = [noPhoneInSlugs, socialMatchSource, applicationsMatchSource,
+  notificationsMatchSource, verificationMatchSource, reportsMatchSource, configMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,
   complaintsMatchSource, chatsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

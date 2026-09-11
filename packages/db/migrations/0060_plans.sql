@@ -228,7 +228,19 @@ CREATE FUNCTION trg_plan_stage_move() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE role_ party_role; actor uuid := app_account_id();
 BEGIN
-  IF app_is_etl() THEN NEW.updated_at := now(); RETURN NEW; END IF;
+  -- The ETL bypasses the transition matrix — it replays history rather than
+  -- making a move — and must keep the timestamp it supplies.
+  --
+  -- This read `IF app_is_etl() THEN NEW.updated_at := now(); RETURN NEW; END IF;`
+  -- The early return is the exemption; the stamp beside it was incidental to it,
+  -- which is how it survived a sweep for exactly this: the line reads as a
+  -- bypass rather than as an assignment. Latent only — the trigger is BEFORE
+  -- UPDATE OF status and there is no plans loader yet, but the natural way to
+  -- rebuild a stage's history is to insert it `pending` and then move it, which
+  -- is this path. `plan_stages.legacy_updated_text` exists to keep the original
+  -- string, so the typed column is plainly meant to carry the real moment.
+  -- (`mokawlon-90`, before the loader that would have hit it.)
+  IF app_is_etl() THEN RETURN NEW; END IF;
 
   role_ := plan_role_of(NEW.plan_id);
   IF role_ IS NULL THEN

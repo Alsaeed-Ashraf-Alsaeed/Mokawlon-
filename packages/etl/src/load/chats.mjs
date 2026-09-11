@@ -29,6 +29,17 @@ import { parseDate } from './accounts.mjs';
 
 export const id = 'chats';
 export const source = 'chats';
+// BOTH, because a message is a source DOCUMENT, not part of one.
+//
+// This declared only `chats`, so nine message documents were written to the
+// database and appeared in no term of `source_rows = loaded_rows +
+// quarantined`: not in the denominator, not counted as loaded, not parked.
+// The identity-map gate balanced perfectly, because it compared five map rows
+// against five conversations. A message that failed to insert would have left
+// every number in the run identical. Worse than the filtered-out cases the
+// other loaders had: those documents were excluded, these were WRITTEN.
+// (`mokawlon-3a`, who went looking here after `requests` came out clean.)
+export const sources = ['chats', '*/messages'];
 export const targets = ['conversations', 'messages'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['chat_orphan', 'message_sender_not_party'];
@@ -70,7 +81,11 @@ export async function run({ sql, dir, runId, log }) {
 
     const row = await insertRow(sql, 'conversations', {
       party_low: low, party_high: high,
-      project_summary: String(data.projectSummary ?? '').slice(0, 200) || null,
+      // No `|| null`: the column is NOT NULL DEFAULT '', so passing null made
+      // `insertRow` omit it and the default supplied '' anyway. Same stored
+      // value — but the line read as though a missing summary were storable as
+      // NULL, and a verifier written from that reading disagreed with the row.
+      project_summary: String(data.projectSummary ?? '').slice(0, 200),
       legacy_key: d.id,
       created_at: parseDate(data.lastMessageAt),
       // last_message_* deliberately absent: `messages_fanout` writes them.
@@ -115,6 +130,13 @@ export async function run({ sql, dir, runId, log }) {
       // withdrawn", so a withdrawn one is inserted and then withdrawn below.
     }, 'id');
     messages++;
+    // One map row per message document, so it is joinable, checkable, and
+    // inside the arithmetic. `requests` already did this for applications;
+    // the two nested loaders disagreed, and this was the one that was wrong.
+    await sql.query(
+      `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+       VALUES ($1,'messages',$2,$3) ON CONFLICT (source_path, entity) DO NOTHING`,
+      [m.path, inserted.id, runId]);
 
     const gone = parseDate(m.data?.deletedAt);
     if (gone) {
@@ -135,7 +157,11 @@ export async function run({ sql, dir, runId, log }) {
   log(`  conversations=${loaded} messages=${messages} withdrawn=${withdrawn}`);
   log(`  quarantined: ${q.summary()}`);
   log(`  flagged:     ${q.flagSummary()}`);
-  return { sourceRows: docs.length, loaded, quarantined: q.total, flags: q.flags };
+  // `loaded` counts BOTH kinds, because both are mapped now and the runner
+  // counts map rows. A conversation and a message are each one source
+  // document that landed.
+  return { sourceRows: docs.length + msgs.length, loaded: loaded + messages,
+           quarantined: q.total, flags: q.flags };
 }
 
 /** A conversation loaded by an earlier run, for a message loading now. */

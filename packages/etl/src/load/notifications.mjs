@@ -1,0 +1,220 @@
+// منصة مقاولون — notifications, push tokens, and the per-actor push meter.
+//
+// 232 notifications, 41 device tokens, 5 quota rows. The whole of this table is
+// within 180 days already, so the plan's retention cut never fires on this
+// export — which is worth stating rather than leaving as an untested branch
+// somebody later assumes has run.
+//
+// The interesting column is `target_id`. Firestore stored a target as a string
+// whose shape depended on the type — a phone for a worker, a document id for a
+// property, `{phone}/{date}` for a request or a good — and nothing enforced
+// that it pointed anywhere. Here it is a real uuid when the thing it names
+// loaded, and `legacy_target` keeps the original string either way, because a
+// notification whose target is gone is still a notification the person
+// received.
+import { load } from '../verifiers.mjs';
+import { Quarantine } from '../quarantine.mjs';
+import { insertRow, alreadyLoaded } from '../insert.mjs';
+import { parseDate } from './accounts.mjs';
+
+export const id = 'notifications';
+export const source = '*/notifications';
+export const sources = ['*/notifications', '*/fcmTokens', 'actor_push_quota'];
+export const targets = ['notifications', 'push_tokens', 'push_quota'];
+export const after = ['accounts', 'contractors', 'requests', 'listings',
+                      'properties', 'ads'];
+export const REASONS_HERE = ['notification_orphan', 'push_token_orphan',
+                             'push_token_reassigned', 'push_quota_orphan'];
+
+/** `users/{phone}/notifications/{id}` → the recipient's phone. */
+const ownerOf = (path) => path.split('/')[1];
+
+const str = (v, max) => String(v ?? '').slice(0, max);
+
+export const FIELDS = {
+  notifications: {
+    title: (d) => str(d.title, 200),
+    body: (d) => str(d.body, 2000),
+    read: (d) => d.read === true,
+    by_system: (d) => d.bySystem === true,
+    created_at: (d) => parseDate(d.createdAt),
+    // The original target string, whatever it was and whether or not it
+    // resolves. `target_id` is the resolved uuid; this is the receipt.
+    legacy_target: (d) => str(d.targetId, 300) || null,
+  },
+  push_tokens: {
+    created_at: (d) => parseDate(d.updatedAt),
+    updated_at: (d) => parseDate(d.updatedAt),
+  },
+};
+
+export const build = (table, srcEl) =>
+  Object.fromEntries(Object.entries(FIELDS[table]).map(([k, f]) => [k, f(srcEl)]));
+
+export async function run({ sql, dir, runId, log }) {
+  const q = new Quarantine(sql, runId);
+
+  const { rows: accs } = await sql.query(
+    'SELECT legacy_phone, id FROM accounts WHERE legacy_phone IS NOT NULL');
+  const byPhone = new Map(accs.map((a) => [a.legacy_phone, a.id]));
+
+  const { rows: mapped } = await sql.query(
+    'SELECT source_path, entity, entity_id FROM migration_id_map');
+  const byPath = new Map(mapped.map((m) => [`${m.entity}:${m.source_path}`, m.entity_id]));
+  const { rows: slugs } = await sql.query(
+    'SELECT legacy_slug, id FROM listings WHERE legacy_slug IS NOT NULL');
+  const byLegacySlug = new Map(slugs.map((l) => [l.legacy_slug, l.id]));
+
+  /**
+   * The resolved uuid for one of Firestore's six target shapes, or null.
+   *
+   * Null is not an error. A notification about a listing that was deleted
+   * before the migration is still a real notification, and dropping it would
+   * be rewriting somebody's history to make a foreign key happy.
+   */
+  const resolveTarget = (type, raw) => {
+    if (!raw) return null;
+    switch (type) {
+      case 'worker':      return byPhone.get(raw) ?? null;
+      case 'request':     return byPath.get(`requests:users/${raw.replace('/', '/askedServices/')}`)
+                              ?? byPath.get(`requests:askedServices/${raw}`) ?? null;
+      case 'property':    return byPath.get(`properties:properties/${raw}`) ?? null;
+      case 'sponsoredAd': return byPath.get(`sponsored_ads:sponsoredAds/${raw}`) ?? null;
+      case 'good':        return byPath.get(`listings:users/${raw.replace('/', '/goods/')}`)
+                              ?? byLegacySlug.get(raw.replace('/', '__')) ?? null;
+      case 'listing':     return byPath.get(`listings:listings/${raw}`)
+                              ?? byLegacySlug.get(raw) ?? null;
+      default:            return null;
+    }
+  };
+
+  let loaded = 0, considered = 0;
+  const counts = { notifications: 0, tokens: 0, quota: 0 };
+
+  // -- notifications --------------------------------------------------------
+  {
+    const done = await alreadyLoaded(sql, 'notifications');
+    const docs = load('*/notifications', dir).filter((d) => !done.has(d.path));
+    considered += docs.length;
+    await q.clearOpen('*/notifications', docs.map((d) => d.path), REASONS_HERE);
+    for (const d of docs) {
+      const account = byPhone.get(ownerOf(d.path));
+      if (!account) {
+        await q.add('*/notifications', d.path, 'notification_orphan',
+                    'the recipient did not load; see that account',
+                    JSON.stringify(d.data ?? {}));
+        continue;
+      }
+      const data = d.data ?? {};
+      const targetType = data.targetType || null;
+      const targetId = resolveTarget(targetType, data.targetId);
+      if (data.targetId && !targetId) q.flag('target_unresolved');
+      const row = await insertRow(sql, 'notifications', {
+        account_id: account,
+        type: data.type,
+        target_type: targetType,
+        target_id: targetId,
+        actor_id: byPhone.get(data.actorPhone) ?? null,
+        ...build('notifications', data),
+      }, 'id', { type: 'notification_type', target_type: 'notification_target' });
+      await mapRow(sql, runId, d.path, 'notifications', row.id);
+      counts.notifications++; loaded++;
+    }
+  }
+
+  // -- push_tokens ----------------------------------------------------------
+  {
+    const done = await alreadyLoaded(sql, 'push_tokens');
+    const docs = load('*/fcmTokens', dir).filter((d) => !done.has(d.path));
+    considered += docs.length;
+    await q.clearOpen('*/fcmTokens', docs.map((d) => d.path), REASONS_HERE);
+
+    // One token is one handset, which is why `push_tokens.token` is the primary
+    // key. Firestore filed tokens under the OWNER, so the same device
+    // registering under a second account produced two documents and no
+    // complaint — one such token in this export, the two registrations six days
+    // apart, which is a logout and a different login on one phone.
+    //
+    // Newest wins; the earlier is parked. Sorting here rather than letting the
+    // insert fail is the difference between a decision and an exception:
+    // `ON CONFLICT DO NOTHING` would have kept whichever came first in file
+    // order, which has nothing to do with which is true.
+    const stamp = (d) => String(d.data?.updatedAt?.$ts ?? d.data?.updatedAt ?? '');
+    const newestFirst = [...docs].sort((a, b) => stamp(b).localeCompare(stamp(a)));
+    const claimed = new Set();
+
+    for (const d of newestFirst) {
+      const account = byPhone.get(ownerOf(d.path));
+      // The token is the document id AND a field. The id is authoritative, the
+      // same way it is for `users`: a field can disagree with the key it is
+      // filed under, and only one of the two is what Firestore indexed.
+      const token = d.id || d.data?.token;
+      if (!account || !token) {
+        await q.add('*/fcmTokens', d.path, 'push_token_orphan',
+                    account ? 'no token on the document' : 'the device owner did not load',
+                    // NOT the token itself: it is a push credential, and whoever
+                    // holds one can send to that handset.
+                    JSON.stringify({ platform: d.data?.platform ?? null }));
+        continue;
+      }
+      if (claimed.has(token)) {
+        await q.add('*/fcmTokens', d.path, 'push_token_reassigned',
+                    'a newer registration of this device exists under another account',
+                    JSON.stringify({ platform: d.data?.platform ?? null }));
+        continue;
+      }
+      claimed.add(token);
+      await insertRow(sql, 'push_tokens', {
+        token, account_id: account,
+        platform: d.data?.platform || 'android',
+        ...build('push_tokens', d.data ?? {}),
+      }, null, { platform: 'device_platform' });
+      await mapRow(sql, runId, d.path, 'push_tokens', account);
+      counts.tokens++; loaded++;
+    }
+  }
+
+  // -- push_quota -----------------------------------------------------------
+  // Live meter state rather than history, and it is loaded for one reason: a
+  // sender who has used 58 of today's 60 must not get 60 more because the
+  // database changed underneath them. It expires by itself the next day.
+  {
+    const done = await alreadyLoaded(sql, 'push_quota');
+    const docs = load('actor_push_quota', dir).filter((d) => !done.has(d.path));
+    considered += docs.length;
+    await q.clearOpen('actor_push_quota', docs.map((d) => d.path), REASONS_HERE);
+    for (const d of docs) {
+      const account = byPhone.get(d.data?.actorPhone);
+      if (!account) {
+        await q.add('actor_push_quota', d.path, 'push_quota_orphan',
+                    'the actor did not load; the meter resets tomorrow regardless',
+                    JSON.stringify({ dayStamp: d.data?.dayStamp ?? null }));
+        continue;
+      }
+      // `dayStamp` is a UTC date and `push_quota.day` is a Riyadh one — the
+      // divergence `0160_notifications` records. Carried across as written
+      // rather than shifted: re-deriving a Riyadh day from a UTC stamp needs
+      // the hour, and the stamp does not have one.
+      await insertRow(sql, 'push_quota', {
+        account_id: account,
+        day: d.data?.dayStamp ?? null,
+        sent: Number(d.data?.sentToday ?? 0),
+        last_sent_at: d.data?.lastSeenAt ? parseDate(d.data.lastSeenAt) : null,
+      });
+      await mapRow(sql, runId, d.path, 'push_quota', account);
+      counts.quota++; loaded++;
+    }
+  }
+
+  log(`  notifications=${counts.notifications} tokens=${counts.tokens} quota=${counts.quota}`);
+  log(`  quarantined: ${q.summary()}`);
+  log(`  flagged:     ${q.flagSummary()}`);
+  return { sourceRows: considered, loaded, quarantined: q.total, flags: q.flags };
+}
+
+async function mapRow(sql, runId, path, entity, entityId) {
+  await sql.query(
+    `INSERT INTO migration_id_map (source_path, entity, entity_id, run_id)
+     VALUES ($1,$2,$3,$4) ON CONFLICT (source_path, entity) DO NOTHING`,
+    [path, entity, entityId, runId]);
+}
