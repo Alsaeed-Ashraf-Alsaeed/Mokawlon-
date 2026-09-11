@@ -244,6 +244,47 @@ describe('the paid work has a ceiling', () => {
     assert.equal(await one('SELECT verification_may_scan($1) AS v', [await submit()]), true);
   });
 
+  test('the badge carries the date the decision was taken, not the date it was loaded', async () => {
+    // `verified_at` was `coalesce(verified_at, now())`, so every account the
+    // ETL migrates would wear a badge dated migration day — and `verifiedAt` is
+    // a live field in `webapp/src/lib/models/user.ts` and `company_model.dart`,
+    // so it is on the screen. `mokawlon-3a` proved it end to end in the ETL's
+    // own session context: the request kept `decided_at` from 2026-09-02 and
+    // the account said today.
+    //
+    // The date was never lost — `verification_requests_check` forces
+    // `decided_at IS NOT NULL` on a decided row — it just did not reach the
+    // badge.
+    // THE ETL'S PATH, which is the one that was wrong: the loader writes the
+    // request row with the decision it already has, rather than calling
+    // `verification_decide` as a moderator would.
+    const id = await submit();
+    const when = '2024-03-05T08:11:00+03:00';
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query(`UPDATE verification_requests
+                         SET status='verified', decided_at=$2, decided_by=$1
+                       WHERE account_id=$1`, [id, when]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal(new Date(await one(
+      'SELECT verified_at AS v FROM accounts WHERE id=$1', [id])).toISOString(),
+    new Date(when).toISOString(), 'the badge is dated when the row was written, not when it was decided');
+
+    // ...and the fallback survives: a decided row that carries no `decided_at`
+    // still gets a badge date rather than none.
+    const id2 = await submit();
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query(`UPDATE verification_requests
+                         SET status='verified', decided_at=now() WHERE account_id=$1`, [id2]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.ok(await one('SELECT verified_at AS v FROM accounts WHERE id=$1', [id2]));
+  });
+
   test('a scan that succeeded must say whether it matched', async () => {
     // With `p_matched` NULL and `p_ok` true, `scan_matched` was set to NULL and
     // the rejection below it — `IF p_ok AND NOT p_matched` — did not fire,

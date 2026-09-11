@@ -49,7 +49,7 @@ run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 # it: Psych and PyYAML both take the last duplicate silently, measured rather
 # than assumed. The check walks for repeated keys, which is the only thing that
 # does.
-run "workflow files"      ruby infra/scripts/check-workflows.rb
+run "workflows parse"     ruby infra/scripts/check-workflows.rb
 run "legacy JS parses"    sh -c "find functions tools rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 -P4 node --check"
 # Both drill suites, because they are seconds and because the thing they guard
 # is the one piece of this system that has never been run for real.

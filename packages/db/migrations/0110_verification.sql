@@ -330,8 +330,27 @@ BEGIN
   UPDATE accounts
      SET verification_status = NEW.status,
          verification_note = left(NEW.note, 500),
+         -- `NEW.decided_at` BEFORE `now()`, or every migrated badge is dated
+         -- migration day. `mokawlon-3a` proved it end to end in the ETL's own
+         -- session context:
+         --
+         --     verification_requests.decided_at  2026-09-02 22:24:46+00  (correct)
+         --     accounts.verified_at              2026-09-11 09:24:41+00  (today)
+         --     source users.verifiedAt           2026-09-02T22:24:48Z
+         --
+         -- and `verifiedAt` is a live field in both `webapp/src/lib/models/
+         -- user.ts` and `company_model.dart`, so it is on the screen. The true
+         -- date was never lost — `verification_requests_check` forces
+         -- `decided_at IS NOT NULL` for any decided row, the declaration doing
+         -- its job — it just did not reach the badge.
+         --
+         -- Correct on the live path too, and that is why it is safe to prefer:
+         -- a client cannot set `decided_at` at all (`trg_verification_submit`
+         -- raises), and the platform writes `status` and `decided_at` in the
+         -- same statement, so `NEW.decided_at` IS the moment of the decision.
+         -- `now()` remains for the row that somehow carries neither.
          verified_at = CASE WHEN NEW.status = 'verified'
-                            THEN coalesce(verified_at, now()) END
+                            THEN coalesce(verified_at, NEW.decided_at, now()) END
    WHERE id = NEW.account_id;
   RETURN NULL;
 END $$;

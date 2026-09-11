@@ -1,5 +1,19 @@
 #!/usr/bin/env ruby
-# منصة مقاولون — a workflow file that GitHub will refuse, refused here first.
+# منصة مقاولون — a workflow file that PARSES and has no duplicate keys.
+#
+# NAMED FOR WHAT IT CHECKS, not for what it is FOR. `mokawlon-40` tested the
+# boundary rather than the claim: a job with neither `runs-on` nor `steps` gets
+# exit 0 here, and GitHub refuses it identically — «This run likely failed
+# because of a workflow file issue», zero jobs. So of the ways to earn that
+# message this covers two: does-not-parse, and duplicate mapping keys.
+# A job missing `runs-on`, an unknown top-level key, a malformed `on:`, a broken
+# `${{ }}` — all pass.
+#
+# The rest is `actionlint`'s job and that is a dependency decision rather than a
+# fifty-line script, which is a reason to leave it and say so rather than to
+# imply coverage that is not here. The two causes covered include the one that
+# actually bit, and duplicate keys are the one a parser HIDES — the case a
+# general linter is least likely to be reached for, because nothing looks wrong.
 #
 # `ci.yml` gained a second `env:` on one step — a duplicate mapping key — and
 # the whole run failed with «This run likely failed because of a workflow file

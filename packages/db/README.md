@@ -542,6 +542,16 @@ first ETL run.
   that stayed true and stopped being the reason. That last shape is the one to
   watch for elsewhere: a reason that is true and no longer load-bearing cannot
   be found by re-reading it.
+- **The 182 view counts in the export are dropped, and this is the only place
+  that says so.** `mokawlon-3a` swept the whole export against the loaders:
+  `content_view_counts` is never populated, no loader reads `views`, and
+  `request_board.views` has no source. The magnitude is trivial — 42 across 20
+  sponsored ads, 125 across 6 requests, 14 across 8 properties, 1 listing — and
+  that is exactly why it needs a line rather than a loader. «The source said
+  zero» and «we dropped it» are different claims, the `ratingCount` comment two
+  files over already distinguishes them, and before this neither was written
+  down. If the boards should carry their history, the loader is one INSERT per
+  row into `content_view_counts`; if not, this paragraph is the decision.
 - **Query plans are measured for `accounts`, and for nothing else.** At 50,004
   accounts, 12,502 contractors and 100k conversations, `ANALYZE`d, read as
   `mokawlon_app` with a stranger's context:
