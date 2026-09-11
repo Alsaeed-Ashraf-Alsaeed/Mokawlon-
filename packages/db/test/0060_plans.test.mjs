@@ -353,19 +353,67 @@ describe('the schedule is the customer’s to draft', () => {
   test('a surviving milestone keeps its status and its history', async () => {
     // Which is why `stage_key` is not the primary key: the row survives a
     // redraft, and the status, note, photos and events survive with it.
+    //
+    // This test used to re-title and re-price the started milestone as part of
+    // the redraft, and asserted that the new figures stuck — the hole
+    // `mokawlon-90` found, written down as the behaviour. The redraft now
+    // changes the milestones that have not started and leaves the started one
+    // as it was.
     await asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [p.req, JSON.stringify([
-      { id: 's1', title: 'الأساسات (معدّل)', amount: 110000 },
-      { id: 's3', title: 'التشطيب', amount: 80000 },
+      { id: 's1', title: 'الأساسات', amount: 100000 },
+      { id: 's3', title: 'التشطيب', amount: 90000 },
     ])]);
-    const s = (await db.query(
-      'SELECT title, amount, status FROM plan_stages WHERE plan_id=$1 AND stage_key=$2',
-      [p.req, 's1'])).rows[0];
-    assert.equal(s.title, 'الأساسات (معدّل)');
-    assert.equal(Number(s.amount), 110000);
-    assert.equal(s.status, 'inProgress', 'the redraft must not reset progress');
+    const rows_ = (await db.query(
+      'SELECT stage_key, title, amount, status FROM plan_stages WHERE plan_id=$1 ORDER BY ordinal',
+      [p.req])).rows;
+    assert.deepEqual(rows_.map((r) => [r.stage_key, r.title, Number(r.amount), r.status]), [
+      ['s1', 'الأساسات', 100000, 'inProgress'],
+      ['s3', 'التشطيب', 90000, 'pending'],
+    ], 'the redraft must not reset progress, and must still edit what has not started');
     assert.ok(await one(
       'SELECT count(*)::int AS v FROM plan_stage_events WHERE stage_id=$1', [p.stages[0].id]) >= 1);
   });
+
+  test('and keeps the amount, title and date it was started with', async () => {
+    const started = (patch) => JSON.stringify([
+      { id: 's1', title: 'الأساسات', amount: 100000, ...patch },
+      { id: 's3', title: 'التشطيب', amount: 90000 },
+    ]);
+    for (const patch of [{ amount: 110000 }, { title: 'الأساسات (معدّل)' }, { dueAt: '2026-12-01' }]) {
+      await assert.rejects(() => asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+        [p.req, started(patch)]),
+        (e) => e.code === '23514' && /keeps the amount, title and date/.test(e.message),
+        `a started milestone accepted ${JSON.stringify(patch)}`);
+    }
+    // At the column's scale: a figure the column would store identically is
+    // not a change, so a client's float noise is not a refusal.
+    await asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [p.req, started({ amount: 100000.004 })]);
+  });
+
+  test('and a paid milestone’s figure, which is money already released, cannot be rewritten',
+    async () => {
+      // `mokawlon-90`'s measurement, as a test: three milestones so the project
+      // stays open, the first paid, then the customer re-drafts it down to 1.
+      // Before the guard the stage said 1.00 and so did `paid_amount`.
+      const q = await plan(13);
+      await moveAs(q.co, q.stages[0].id, 'inProgress');
+      await moveAs(q.co, q.stages[0].id, 'submitted');
+      await moveAs(q.cu, q.stages[0].id, 'approved');
+      await moveAs(q.cu, q.stages[0].id, 'paid');
+      const money = async () => (await db.query(
+        `SELECT s.amount, p.paid_amount FROM plan_stages s JOIN project_plans p ON p.request_id = s.plan_id
+          WHERE s.id = $1`, [q.stages[0].id])).rows.map((r) => [Number(r.amount), Number(r.paid_amount)])[0];
+      assert.deepEqual(await money(), [100000, 100000]);
+      await assert.rejects(() => asRole(q.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+        [q.req, JSON.stringify([
+          { id: 's1', title: 'الأساسات', amount: 1 },
+          { id: 's2', title: 'العظم', amount: 120000 },
+          { id: 's3', title: 'التشطيب', amount: 80000 },
+        ])]),
+        (e) => e.code === '23514' && /keeps the amount, title and date/.test(e.message));
+      assert.deepEqual(await money(), [100000, 100000], 'the record of money paid moved');
+    });
 
   test('redrafting clears the contractor’s acceptance', async () => {
     // A schedule they agreed to is not the schedule any more.

@@ -179,8 +179,12 @@ describe('the payment schedule takes no raw DML at all', () => {
     // credit a contractor's public count is built from, so who presses it
     // matters as much as the payment schedule does.
     await asApp(fixture.stranger, 'user', async (q) => {
+      // BY ITS OWN CHECK. Until this function was granted to the app, this and
+      // the two `plan_stage_move` tests below reached «permission denied for
+      // function», which is also 42501 — so all three were green while testing
+      // nothing. (`mokawlon-e6`.)
       await assert.rejects(() => q('SELECT request_complete($1)', [fixture.mine]),
-        refused(['42501']));
+        (e) => e.code === '42501' && /belongs to the customer who asked/.test(e.message));
     });
     assert.equal(await one(
       `SELECT count(*)::int AS v FROM contractor_jobs_done WHERE account_id=$1`,
@@ -191,7 +195,7 @@ describe('the payment schedule takes no raw DML at all', () => {
     const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
     await asApp(fixture.stranger, 'user', async (q) => {
       await assert.rejects(() => q(`SELECT plan_stage_move($1,'inProgress')`, [stage]),
-        refused(['42501']));
+        (e) => e.code === '42501' && /only the two parties/.test(e.message));
     });
   });
 
@@ -202,9 +206,45 @@ describe('the payment schedule takes no raw DML at all', () => {
     const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
     await asApp(fixture.stranger, 'user', async (q) => {
       await assert.rejects(() => q(
-        `SELECT plan_stage_move($1,'pending','مذكرة من غريب')`, [stage]), refused(['42501']));
+        `SELECT plan_stage_move($1,'pending','مذكرة من غريب')`, [stage]),
+        (e) => e.code === '42501' && /only the two parties/.test(e.message));
     });
   });
+
+  test('the customer cannot finish a project whose plan still has money owed', async () => {
+    // The two completion doors disagreed. `fixture.mine` has one milestone and
+    // it is unpaid; the customer's «تم إنجاز المشروع» completed the hire and
+    // wrote the contractor's credit anyway, and the contractor went on moving
+    // milestones on the finished project. (`mokawlon-e6`.)
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q('SELECT request_complete($1)', [fixture.mine]),
+        (e) => e.code === '23514' && /milestones still to pay/.test(e.message));
+    });
+  });
+
+  test('the customer drafts the schedule as the app, and a started milestone keeps its price',
+    async () => {
+      // Both halves as the role the product runs as. The grant is what put the
+      // second half a request away: the redraft rewrote the amount of any
+      // milestone it kept, a paid one included, and `paid_amount` followed.
+      // (`mokawlon-90`.)
+      const draft = (amount) => JSON.stringify([{ id: 's1', title: 'الدفعة الأولى', amount }]);
+      const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
+      await asApp(fixture.stranger, 'user', async (q) => {
+        await assert.rejects(() => q('SELECT plan_save_structure($1, $2::jsonb)',
+          [fixture.mine, draft(1)]),
+          (e) => e.code === '42501' && /belongs to the customer/.test(e.message));
+      });
+      await asApp(fixture.customer, 'user', async (q) => {
+        await q('SELECT plan_save_structure($1, $2::jsonb)', [fixture.mine, draft(90000)]);
+        await q("SELECT set_config('app.account_id',$1,true)", [fixture.contractor]);
+        await q(`SELECT plan_stage_move($1,'inProgress')`, [stage]);
+        await q("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
+        await assert.rejects(() => q('SELECT plan_save_structure($1, $2::jsonb)',
+          [fixture.mine, draft(1)]),
+          (e) => e.code === '23514' && /keeps the amount, title and date/.test(e.message));
+      });
+    });
 });
 
 describe('the guards are asked through a definer, which is the only way to ask', () => {
@@ -808,6 +848,22 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       await q(`SELECT application_decide($1, 'pending')`, [mine]);
       const by = (await q(`SELECT cancelled_by FROM engagements WHERE id=$1`, [eng[0].id])).rows[0];
       assert.equal(by.cancelled_by, fixture.customer);
+    });
+  });
+
+  test('and finishes a hire that never had a plan, which is most of them', async () => {
+    // `request_complete` had two tests and both were refusals — and a refusal
+    // is also what a missing grant looks like. This is the door working, as the
+    // role that will call it: approve, finish, one credit.
+    await asApp(fixture.customer, 'user', async (q) => {
+      await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      await q('SELECT request_complete($1)', [req]);
+      assert.equal((await q(`SELECT status::text AS v FROM requests WHERE id=$1`, [req])).rows[0].v,
+        'completed');
+      assert.equal((await q(
+        `SELECT count(*)::int AS v FROM contractor_jobs_done
+          WHERE account_id=$1 AND legacy_job_id = 'request:' || $2::text`,
+        [fixture.contractor, req])).rows[0].v, 1);
     });
   });
 

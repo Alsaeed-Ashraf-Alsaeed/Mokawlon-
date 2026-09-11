@@ -235,9 +235,19 @@ SELECT app_hide_cols('notifications', 'mokawlon_ro'::regrole,
 
 -- Reading one, and reading all of them. The only two things a client does to
 -- its own inbox.
+--
+-- The writers here refuse a caller with no session, the way
+-- `notifications_mark_all_read` always did, instead of matching nothing and
+-- returning. Matching nothing was safe. It was also an answer to a caller who
+-- proved nothing, and the schema audit's no-session probe over every definer
+-- the app may execute cannot tell that answer from a leak — which is the test
+-- these have to pass now that the app may execute them.
 CREATE FUNCTION notification_mark_read(p_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  IF app_account_id() IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
   UPDATE notifications SET read = true
    WHERE id = p_id AND account_id = app_account_id() AND NOT read;
 END $$;
@@ -258,6 +268,9 @@ END $$;
 CREATE FUNCTION notification_delete(p_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  IF app_account_id() IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
   DELETE FROM notifications
    WHERE id = p_id AND account_id = app_account_id();
 END $$;
@@ -277,6 +290,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
        WHERE account_id = app_account_id() AND NOT read
        LIMIT 21) capped_scan) t
 $$;
+
+-- The inbox, granted by name: the four things a client does to its own
+-- notifications, each scoped to `app_account_id()` inside. Until now only the
+-- worker could call them, and a user's request on the worker's connection is
+-- one `app_is_system()` believes. (`mokawlon-e6`.)
+REVOKE ALL ON FUNCTION notification_mark_read(uuid), notifications_mark_all_read(),
+                       notification_delete(uuid), notifications_unread_count() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION notification_mark_read(uuid), notifications_mark_all_read(),
+                          notification_delete(uuid), notifications_unread_count() TO mokawlon_app;
 
 -- Every inbox row asks for a push, and the ceilings that decide whether it gets
 -- one are the worker's — a block and a per-actor quota, both of which suppress
@@ -534,8 +556,20 @@ END $$;
 CREATE FUNCTION push_token_forget(p_token text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  IF app_account_id() IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
   DELETE FROM push_tokens WHERE token = p_token AND account_id = app_account_id();
 END $$;
+
+-- Registering and forgetting are the device's, and both arrive on a signed-in
+-- request. `push_token_forget` was missing from the reviewer's list of nine
+-- and belongs on it: signing out is the privacy half of registering, and a
+-- sign-out that cannot run leaves the last user's pushes on the phone.
+REVOKE ALL ON FUNCTION push_token_register(text, device_platform), push_token_forget(text)
+  FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION push_token_register(text, device_platform), push_token_forget(text)
+  TO mokawlon_app;
 
 -- What the worker prunes when FCM answers UNREGISTERED or INVALID_ARGUMENT.
 CREATE FUNCTION push_token_bury(p_token text, p_reason text) RETURNS void

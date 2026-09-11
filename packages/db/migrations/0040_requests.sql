@@ -624,6 +624,26 @@ BEGIN
   IF r.status <> 'inProgress' THEN
     RAISE EXCEPTION 'only a project in progress finishes' USING ERRCODE = '23514';
   END IF;
+  -- A PLAN IS THE COMPLETION DOOR WHEN THERE IS ONE. This button is for the
+  -- hire that never had a payment schedule; `plan_recount` finishes the one
+  -- that did, when its last milestone is paid. They disagreed, and this door
+  -- won. Measured with three milestones, one paid (100,000 of 300,000):
+  --
+  --     request_complete  -> accepted
+  --     request completed, engagement completed, one jobs-done credit
+  --     plan paid 100000 of 300000, completed_at NULL
+  --     the contractor then starts milestone 2 on the «completed» project -> accepted
+  --
+  -- The hire and the contractor's public count said finished while the plan
+  -- said 200,000 was still owed, and the customer had closed out the job — and
+  -- opened the review — before paying the rest. It refuses on a milestone that
+  -- is not `paid`, not on the existence of a plan, so an empty plan header does
+  -- not strand a lump-sum hire. One tap away from the commit that granted this
+  -- function to the app, which is this one. (`mokawlon-e6`.)
+  IF EXISTS (SELECT 1 FROM plan_stages s WHERE s.plan_id = p_id AND s.status <> 'paid') THEN
+    RAISE EXCEPTION 'this project has a payment plan with milestones still to pay; it finishes when the last one is paid'
+      USING ERRCODE = '23514';
+  END IF;
 
   UPDATE requests SET status = 'completed', completed_at = coalesce(completed_at, now())
    WHERE id = p_id;
@@ -638,3 +658,5 @@ BEGIN
      AND EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = e.contractor_id)
   ON CONFLICT (account_id, legacy_job_id) DO NOTHING;
 END $$;
+REVOKE ALL ON FUNCTION request_complete(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION request_complete(uuid, text) TO mokawlon_app;

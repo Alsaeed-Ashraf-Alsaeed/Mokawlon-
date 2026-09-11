@@ -334,6 +334,25 @@ Nothing is blocked on either answer.
 
 ---
 
+## P · A blocked person can keep sending messages to whoever blocked them
+
+When someone blocks another person today, the thread disappears from their list
+and they stop getting notifications — but the blocked person can still send
+messages into that conversation. Those messages are stored, counted as unread,
+and all reappear the moment the block is lifted. The Firebase app has the same
+gap, so this isn't new, but the new system is the first place it can actually be
+closed.
+
+| option | what the blocked person experiences |
+|---|---|
+| **Silently not delivered** | Their message looks like it sent, but it never reaches the other person. This is WhatsApp's approach, and it doesn't tell the blocked person they've been blocked. |
+| **Refused openly** | Sending fails with a message saying they can't message this person. Clearer, but it reveals the block. |
+
+**What I need from you:** silent or refused. The rest of the fix is the same
+either way.
+
+---
+
 ## O · 620 old "goods" will arrive in the new system marked approved — but nobody ever reviewed them
 
 When the old goods section was moved into the marketplace, the one-off
@@ -413,6 +432,13 @@ require it.
 | **Block, then tombstone** | Records can't be deleted, and deleting an account marks it rather than removing it. Close to the first option, stricter. |
 
 **What I need from you:** which one. I recommend anonymising.
+
+*A note for whoever builds it, from a reviewer:* the tempting shortcut —
+letting the permanent-record rule allow changes whenever they arrive as part of a
+cascade — is not safe. An ordinary user deleting their own payment plan also
+cascades into those records, so it would reopen exactly what the rule protects.
+Either anonymise, or route deletion through one dedicated function that marks the
+transaction as a deletion.
 
 ---
 

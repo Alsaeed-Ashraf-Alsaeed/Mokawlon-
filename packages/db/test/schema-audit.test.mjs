@@ -142,6 +142,32 @@ const APP_DEFINERS = [
     open: null },
   { sig: 'plan_role_of(uuid)', call: 'plan_role_of($1)',
     open: null },
+  // What a signed-in person does to their own inbox, thread, device and
+  // project. Every one was reachable only by the worker until a reviewer asked
+  // how the API would call them, and the tempting answer — the worker's
+  // connection with the account set — is the unsafe one: `session_user` is then
+  // the worker, `app_is_system()` is true for a user's request, and
+  // `verification_record_*` believes it. (`mokawlon-e6`.)
+  { sig: 'notification_mark_read(uuid)', call: 'notification_mark_read($1)', open: null },
+  { sig: 'notification_delete(uuid)', call: 'notification_delete($1)', open: null },
+  { sig: 'notifications_mark_all_read()', call: 'notifications_mark_all_read()', open: null },
+  { sig: 'notifications_unread_count()', call: 'notifications_unread_count()',
+    open: 'no argument, counts the caller’s own inbox; with no session that is nobody’s, and zero' },
+  { sig: 'conversation_mark_read(uuid)', call: 'conversation_mark_read($1)', open: null },
+  { sig: 'push_token_register(text,device_platform)',
+    call: "push_token_register('probe-token-for-nobody-at-all', 'android'::device_platform)",
+    open: null },
+  { sig: 'push_token_forget(text)', call: "push_token_forget('probe-token-for-nobody-at-all')",
+    open: null },
+  { sig: 'plan_save_structure(uuid,jsonb)', call: "plan_save_structure($1, '[]'::jsonb)",
+    open: null },
+  // Refused with no session, and not by the check that matters, for the reason
+  // given for the two quote doors above: the probe binds an ACCOUNT id, so there
+  // is no such milestone and no such project. Their party checks are proven in
+  // `as-the-app-role.test.mjs`, by message.
+  { sig: 'plan_stage_move(uuid,stage_status,text,text[])',
+    call: "plan_stage_move($1, 'inProgress'::stage_status)", open: null },
+  { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
   { sig: 'slug_resolve(notification_target,text)',
     call: "slug_resolve('request'::notification_target,'x')",
     open: 'resolving a published address is what following a year-old link does' },

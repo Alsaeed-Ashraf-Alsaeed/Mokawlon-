@@ -407,8 +407,9 @@ CREATE TRIGGER plan_totals AFTER INSERT OR DELETE OR UPDATE OF amount, status, p
 -- Drafting the schedule  (`savePlanStages`)
 -- ---------------------------------------------------------------------------
 -- The customer's to draft, and a stage that has been started may not be
--- dropped: the status, note, photos and history of a surviving stage are kept
--- by `stage_key`, which is why the key is not the primary key.
+-- dropped or rewritten: the status, note, photos and history of a surviving
+-- stage are kept by `stage_key`, which is why the key is not the primary key,
+-- and so are the amount, title and date it was started with.
 --
 -- Editing the structure clears the contractor's acceptance, because a schedule
 -- they agreed to is not the schedule any more.
@@ -431,11 +432,12 @@ BEGIN
   --
   -- `paid_amount` is money already released, and `plan_stage_events` and
   -- `plan_stage_photos` are ON DELETE CASCADE on `plan_stages`, so the movement
-  -- history and the milestone photographs go with the rows. Not reachable by a
-  -- request today — this is one of the definers `bootstrap.sql` revoked from
-  -- `mokawlon_app` — which makes now the time, because the day the plan-editing
-  -- screen needs a named grant is the day a handler that forgets to validate
-  -- its body can send `null` and wipe a customer's schedule. (`mokawlon-90`.)
+  -- history and the milestone photographs go with the rows. It was not
+  -- reachable by a request when this was found — `bootstrap.sql` had revoked it
+  -- from `mokawlon_app` — and it is granted by name now, which is the day this
+  -- guard was written for: a handler that forgets to validate its body can send
+  -- `null`, and this is what stands between that and a customer's schedule.
+  -- (`mokawlon-90`.)
   --
   -- The idiom was already three lines above: `plan_role_of(p_plan) IS DISTINCT
   -- FROM 'customer'`, NULL-safe, in this function, written by the same hand.
@@ -474,6 +476,37 @@ BEGIN
                 AND NOT EXISTS (SELECT 1 FROM _in i WHERE i.stage_key = s.stage_key)) THEN
     RAISE EXCEPTION 'a milestone that has been started cannot be removed' USING ERRCODE = '23514';
   END IF;
+  -- NOR REWRITTEN. The guard above kept a started milestone from being removed,
+  -- and the UPDATE below then rewrote its amount, title and date anyway — for a
+  -- paid milestone as readily as for one in progress. `paid_amount` is summed
+  -- from these amounts, so the record of money already released followed the
+  -- edit. Measured as the customer, two milestones so the project stayed open,
+  -- the first one paid:
+  --
+  --     before   paid stage 100000.00   plan paid 100000.00   total 150000.00
+  --     redraft the paid stage to 1
+  --     after    paid stage      1.00   plan paid      1.00   total  50001.00
+  --
+  -- The paying party rewriting what they paid, after the fact, to any value —
+  -- and the plan is the only record, because a payment here is an attestation
+  -- rather than a transfer. Refused rather than quietly preserved, the way
+  -- removal is and the way un-hiring a started plan is: what a started
+  -- milestone was worth is a dispute, not a draft. The live `savePlanStages`
+  -- (`functions/index.js:3945`) takes the amount unconditionally too, so this
+  -- is inherited rather than new. It became a request away in the commit that
+  -- granted this function to the app. (`mokawlon-90`.)
+  --
+  -- At the column's own scale, or 100000.004 against a stored 100000.00 is
+  -- refused over a difference the column cannot hold. `IS DISTINCT FROM`
+  -- because `due_at` is NULL on both sides more often than not.
+  IF EXISTS (SELECT 1 FROM plan_stages s JOIN _in i ON i.stage_key = s.stage_key
+              WHERE s.plan_id = p_plan AND s.status <> 'pending'
+                AND (s.amount IS DISTINCT FROM round(i.amount, 2)
+                     OR s.title IS DISTINCT FROM i.title
+                     OR s.due_at IS DISTINCT FROM i.due_at)) THEN
+    RAISE EXCEPTION 'a milestone that has been started keeps the amount, title and date it was started with'
+      USING ERRCODE = '23514';
+  END IF;
 
   DELETE FROM plan_stages s WHERE s.plan_id = p_plan
      AND NOT EXISTS (SELECT 1 FROM _in i WHERE i.stage_key = s.stage_key);
@@ -487,6 +520,12 @@ BEGIN
 
   UPDATE project_plans SET accepted_by_contractor_at = NULL WHERE request_id = p_plan;
 END $$;
+-- Granted by name, as the customer's plan screen will call it. Until now only
+-- the worker could, and the tempting route — a user's request on the worker's
+-- connection with the account set — makes `app_is_system()` true for that
+-- user, which `verification_record_*` would believe. (`mokawlon-e6`.)
+REVOKE ALL ON FUNCTION plan_save_structure(uuid, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_save_structure(uuid, jsonb) TO mokawlon_app;
 
 -- `moveProjectStage`: one milestone, one move, an optional note and photos.
 -- The matrix is checked by the trigger above, so this cannot bypass it.
@@ -530,6 +569,8 @@ BEGIN
   END IF;
   RETURN p_next;
 END $$;
+REVOKE ALL ON FUNCTION plan_stage_move(uuid, stage_status, text, text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_stage_move(uuid, stage_status, text, text[]) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- The board a party actually looks at

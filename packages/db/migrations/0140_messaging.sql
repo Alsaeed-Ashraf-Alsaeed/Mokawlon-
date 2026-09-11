@@ -368,6 +368,8 @@ BEGIN
      AND ((party_low = me AND unread_low > 0) OR (party_high = me AND unread_high > 0));
   IF FOUND THEN PERFORM conversation_recount(p_conversation); END IF;
 END $$;
+REVOKE ALL ON FUNCTION conversation_mark_read(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION conversation_mark_read(uuid) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- The list a party actually reads
