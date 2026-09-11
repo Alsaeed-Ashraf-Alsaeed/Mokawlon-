@@ -332,8 +332,21 @@ CREATE TRIGGER listings_publish BEFORE INSERT OR UPDATE ON listings
 -- listingPhotosOk(): one photo unless «مطلوب». A migrated good may have none —
 -- `imagesUrl` was a single optional string — so the floor applies to what was
 -- published here.
+-- SECURITY DEFINER because it READS A TABLE TO DECIDE A REFUSAL.
+--
+-- A plain trigger function runs as the invoking role, so a guard that consults
+-- a row the caller cannot see gets nothing back, its condition evaluates NULL,
+-- and the refusal never fires — for precisely the caller it exists to
+-- constrain. That is backwards: visibility is a property of the party being
+-- checked.
+--
+-- Found as a class after `trg_slug_not_reserved` failed exactly this way
+-- against `legacy_slugs`, and it was invisible to every test because the suite
+-- connects as the owner and a table owner is not subject to its own RLS.
+-- `schema-audit` now refuses a non-definer trigger function that names an
+-- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_listing_photo_floor() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE l listings%ROWTYPE; target uuid;
 BEGIN
   IF TG_TABLE_NAME = 'listing_images' THEN

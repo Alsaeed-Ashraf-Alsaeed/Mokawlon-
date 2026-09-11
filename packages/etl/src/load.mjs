@@ -52,6 +52,21 @@ let ok = false;
 // loader, and no loader may influence it.
 const mf = manifest(EXPORT_DIR);
 
+// Which loaders actually completed in this run.
+//
+// A verifier that finds its table empty has two very different situations to
+// tell apart: the loader that fills it has not gone yet — a partial run, and a
+// legitimate skip — or it HAS gone and the table is still empty, which is the
+// finding. `L17` opened with `if (!n.n) return skipped`, and an empty
+// `legacy_slugs` is the exact catastrophe that verifier exists for: every
+// published address 404ing on day one, reported as "not applicable".
+//
+// Same shape as the target check that could skip itself. A skip looks like a
+// pass. (`mokawlon-90`, who also pointed out that `if (!count) return skipped`
+// is the natural first line of ANY of these, so the inversion is available
+// everywhere rather than in one place.)
+const ran = new Set();
+
 /** Total rows across a loader's target tables, read from the database. */
 async function countTargets(sql, targets) {
   let n = 0;
@@ -205,6 +220,9 @@ try {
     log(`  ${inSource} source → ${landed.n} loaded + ${parked.blocked} blocked` +
         (parked.expected ? ` + ${parked.expected} expected` : '') +
         `  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+      // This loader completed. A verifier finding its table empty can now tell
+      // "not loaded yet" from "loaded, and empty".
+      ran.add(mod.id);
   }
   ok = true;
 } catch (e) {
@@ -246,7 +264,7 @@ try {
     console.log('\n  verifying, inside the transaction:');
     for (const v of DB_VERIFIERS) {
       let r;
-      try { r = await v.run({ sql, dir: EXPORT_DIR }); }
+      try { r = await v.run({ sql, dir: EXPORT_DIR, ran }); }
       catch (e) { r = { ok: false, detail: [`threw: ${e.message}`] }; }
       const state = r.skipped ? 'SKIP' : (r.ok ? 'ok  ' : 'FAIL');
       const counts = r.counts ? Object.entries(r.counts).map(([k, n]) => `${k}=${n}`).join(' ') : '';

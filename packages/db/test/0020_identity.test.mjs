@@ -41,7 +41,7 @@ before(async () => {
   // `accounts` does not reach these: signup tickets and rate limits carry no
   // foreign key to it by design — a limiter keyed on an IP has no account, and
   // a ticket exists precisely because there is not one yet.
-  await db.query('TRUNCATE accounts, signup_tickets, rate_limits, otp_requests CASCADE');
+  await db.query('TRUNCATE accounts, legacy_slugs, signup_tickets, rate_limits, otp_requests CASCADE');
   const { rows } = await db.query(
     `SELECT column_name FROM information_schema.columns WHERE table_name = 'accounts'`);
   columns = new Set(rows.map((r) => r.column_name));

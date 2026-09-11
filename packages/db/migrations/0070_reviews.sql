@@ -123,8 +123,21 @@ REVOKE UPDATE, DELETE ON review_criteria_scores FROM mokawlon_app;
 -- The foreign key already refuses a review with no hire behind it. This adds
 -- the two things a key cannot say: that the rater is the caller, and that a
 -- reply is not something you write for yourself.
+-- SECURITY DEFINER because it READS A TABLE TO DECIDE A REFUSAL.
+--
+-- A plain trigger function runs as the invoking role, so a guard that consults
+-- a row the caller cannot see gets nothing back, its condition evaluates NULL,
+-- and the refusal never fires — for precisely the caller it exists to
+-- constrain. That is backwards: visibility is a property of the party being
+-- checked.
+--
+-- Found as a class after `trg_slug_not_reserved` failed exactly this way
+-- against `legacy_slugs`, and it was invisible to every test because the suite
+-- connects as the owner and a table owner is not subject to its own RLS.
+-- `schema-audit` now refuses a non-definer trigger function that names an
+-- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_reviews_gate() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;
   IF NEW.rater_id IS DISTINCT FROM app_account_id() THEN

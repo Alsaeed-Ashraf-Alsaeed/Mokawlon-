@@ -151,6 +151,14 @@ describe('every table can be addressed and secured', () => {
       'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
       'complaint_categories', 'complaint_statuses', 'complaint_actions',
       'content_view_counts',
+      // A redirect maps an address a crawler already holds to a row the boards
+      // already show — public is the product. It was deny-all, so the app could
+      // not read one of the 4,360 redirects it had just loaded, and
+      // `trg_slug_not_reserved` — running as the INVOKER — read an empty table
+      // and fell through. Every test passed, because tests run as the owner and
+      // an owner is not subject to its own RLS. (`mokawlon-3a`, who checked as
+      // the app role.)
+      'legacy_slugs',
     ]);
     const open = (await rows(`
       SELECT tablename AS t, policyname AS p FROM pg_policies
@@ -321,6 +329,61 @@ describe('every table can be addressed and secured', () => {
     assert.deepEqual(wider, [],
       'a loader that slices wider than its column produces a value the column refuses, and a '
       + `loader group is one transaction:\n  ${wider.join('\n  ')}`);
+  });
+
+
+  test('and no guard decides a refusal from a table its caller may not see', async () => {
+    // A plain trigger function runs as the INVOKING role. So a guard that
+    // consults a row the caller cannot see gets nothing back, its condition
+    // evaluates NULL, and the refusal never fires — for exactly the caller it
+    // exists to constrain. Visibility belongs to the party being checked, which
+    // is backwards.
+    //
+    // `trg_slug_not_reserved` failed precisely this way: `legacy_slugs` was
+    // deny-all, the guard read an empty table as `mokawlon_app`, and every
+    // published address was adoptable. It passed every test, because the suite
+    // connects as the owner and a table owner is not subject to its own RLS —
+    // so this whole class is invisible to a suite that never changes role.
+    // Eight more had the same shape. (`mokawlon-90`, who swept for it after
+    // correcting their own verification of the first one.)
+    //
+    // The exemptions are functions that name an RLS table without reading it to
+    // decide anything — a counter, a wake-up. Each needs its reason.
+    const MAY_BE_INVOKER = new Map([
+      ['touch_updated_at', 'assigns NEW.updated_at; the mention of a table is in a comment, '
+                         + 'and it reads nothing'],
+      ['trg_outbox_wake', 'pg_notify only; it refuses nothing and reads nothing'],
+    ]);
+    const fns = await rows(`
+      SELECT p.proname, p.prosecdef,
+             (SELECT string_agg(DISTINCT c.relname, ', ')
+                FROM pg_class c JOIN pg_namespace nn ON nn.oid = c.relnamespace
+               WHERE nn.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
+                 AND p.prosrc ~ ('\\m' || c.relname || '\\M')) AS reads
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prorettype = 'trigger'::regtype
+         AND NOT p.prosecdef`);
+    const naming = fns.filter((f) => f.reads);
+    // A floor on the POPULATION, not on the findings: a catalogue query that
+    // stops matching passes silently, which is `got > want` again. Converting
+    // eight of these to definers moved the number, so the floor is set against
+    // what remains rather than what was there when it was written.
+    assert.ok(fns.length >= 12,
+      `only ${fns.length} non-definer trigger functions found — the catalogue query has `
+      + 'probably stopped matching, and a query that matches nothing passes');
+
+    const unexplained = naming
+      .filter((f) => !MAY_BE_INVOKER.has(f.proname))
+      .map((f) => `${f.proname} reads ${f.reads} as the CALLER`);
+    assert.deepEqual(unexplained, [],
+      'a guard that reads an RLS table as its caller cannot refuse what the caller cannot '
+      + `see:\n  ${unexplained.join('\n  ')}\n`
+      + '  Add SECURITY DEFINER SET search_path = public, or name it in MAY_BE_INVOKER '
+      + 'with the reason it reads nothing it decides on.');
+
+    const stale = [...MAY_BE_INVOKER.keys()]
+      .filter((k) => !naming.some((f) => f.proname === k));
+    assert.deepEqual(stale, [], `these exemptions describe nothing: ${stale.join(', ')}`);
   });
 
 
@@ -803,20 +866,25 @@ describe('a grant cannot be talked into anything', () => {
 
   test('the seeded rows survived the run', async () => {
     // `TRUNCATE accounts, legacy_slugs CASCADE` — which every test file opens
-    // with — reaches
+    // with — reaches `app_version` and `app_config` through `updated_by`.
     //
-    // `legacy_slugs` is named explicitly because it is the one table in this
-    // schema that CASCADE cannot reach: `entity_id` has no foreign key, on
-    // purpose, so a 301 outlives the row it points at. The consequence for
-    // tests is that its rows outlive the reset too, and four of them survived
-    // long enough for a reviewer to mistake them for seeds and for `L17` to
-    // report four redirects pointing at deleted rows. Both were true, and
-    // neither was a bug in the thing being measured. (`mokawlon-90`.)
-    // `app_version` and `app_config` through `updated_by`. A reviewer's first
-    // pass at the force-update trap ran against an emptied table and every probe
-    // came back ACCEPTED, because `UPDATE … WHERE platform='ios'` matched
-    // nothing. An assertion about a control, over zero rows, is the same
-    // vacuity the drift test grew a detector for.
+    // `legacy_slugs` is named explicitly because it is the one table CASCADE
+    // cannot reach: `entity_id` has no foreign key, on purpose, so a 301
+    // outlives the row it points at — and its rows outlive the reset too. Four
+    // survived long enough for a reviewer to read them as seeds and for `L17` to
+    // report four redirects pointing at deleted rows. Both readings were correct.
+    // (`mokawlon-90`.)
+    //
+    // This paragraph was first inserted INTO the middle of the sentence above,
+    // leaving `— reaches` with nothing after it and orphaning the clause that
+    // says why this test exists. In the file whose subject is claims nobody
+    // checks, and invisible to the suite because comments do not run.
+    // (`mokawlon-40`.)
+    //
+    // A reviewer's first pass at the force-update trap ran against an emptied
+    // table and every probe came back ACCEPTED, because `UPDATE … WHERE
+    // platform='ios'` matched nothing. An assertion about a control, over zero
+    // rows, is the same vacuity the drift test grew a detector for.
     for (const [tbl, n] of [['app_version', 3], ['view_targets', 4],
                             ['report_targets', 10], ['registry_decisions', 6],
                             ['stage_transitions', 5], ['complaint_statuses', 7]]) {

@@ -220,8 +220,20 @@ END $$;
 -- map, that namespace is reserved: a live row may not take an address that
 -- already redirects to a different row. It also gives the load order a reason —
 -- `legacy_slugs` wants loading early, not at cutover.
+-- SECURITY DEFINER, and it is not optional.
+--
+-- This ran as the INVOKING role. `legacy_slugs` had RLS enabled with no policy,
+-- so for `mokawlon_app` the SELECT below returned nothing, `held` came back
+-- NULL, and the guard fell through — every published address adoptable by a
+-- live row, with every test green, because the tests run as the owner and a
+-- table owner is not subject to its own RLS.
+--
+-- The policy is fixed too, and this does not depend on it: a guard that
+-- consults a table the caller may not see is a guard that fails open, and that
+-- property must not rest on a policy somebody could narrow later.
+-- (`mokawlon-3a`.)
 CREATE FUNCTION trg_slug_not_reserved() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE held uuid; kind notification_target;
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;

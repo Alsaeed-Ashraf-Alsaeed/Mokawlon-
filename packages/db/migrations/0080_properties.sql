@@ -282,8 +282,21 @@ CREATE TRIGGER properties_publish BEFORE INSERT OR UPDATE ON properties
 
 -- Three photos unless «مطلوب» — deferred, so the advertisement and its images
 -- commit together rather than the row having to exist first.
+-- SECURITY DEFINER because it READS A TABLE TO DECIDE A REFUSAL.
+--
+-- A plain trigger function runs as the invoking role, so a guard that consults
+-- a row the caller cannot see gets nothing back, its condition evaluates NULL,
+-- and the refusal never fires — for precisely the caller it exists to
+-- constrain. That is backwards: visibility is a property of the party being
+-- checked.
+--
+-- Found as a class after `trg_slug_not_reserved` failed exactly this way
+-- against `legacy_slugs`, and it was invisible to every test because the suite
+-- connects as the owner and a table owner is not subject to its own RLS.
+-- `schema-audit` now refuses a non-definer trigger function that names an
+-- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_property_photo_floor() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE p properties%ROWTYPE; target uuid;
 BEGIN
   -- Branch on the table rather than coalescing the two shapes: plpgsql raises
@@ -313,8 +326,21 @@ CREATE CONSTRAINT TRIGGER property_photo_floor_images
 -- an advertisement may be published. `nafathRequired()` costs the rules THREE
 -- `exists()`/`get()` calls on `config/nafath` per write; here the switch is a
 -- config row read once in the same statement.
+-- SECURITY DEFINER because it READS A TABLE TO DECIDE A REFUSAL.
+--
+-- A plain trigger function runs as the invoking role, so a guard that consults
+-- a row the caller cannot see gets nothing back, its condition evaluates NULL,
+-- and the refusal never fires — for precisely the caller it exists to
+-- constrain. That is backwards: visibility is a property of the party being
+-- checked.
+--
+-- Found as a class after `trg_slug_not_reserved` failed exactly this way
+-- against `legacy_slugs`, and it was invisible to every test because the suite
+-- connects as the owner and a table owner is not subject to its own RLS.
+-- `schema-audit` now refuses a non-definer trigger function that names an
+-- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_property_nafath() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;
   IF coalesce((SELECT (value->>'requiredForPublishers')::boolean

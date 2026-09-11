@@ -221,7 +221,7 @@ export const goodsAccountedFor = {
  */
 export const noPhoneInSlugs = {
   id: 'J', name: 'no generated slug contains a phone number',
-  async run({ sql }) {
+  async run({ sql, ran }) {
     // NOT `{ ok: true }`. A gate that reports green having checked nothing is
     // the exact shape `.github/workflows/ci.yml` was corrected for, and it is
     // worse here: `verify.mjs` exists to be read by an exit code rather than by
@@ -296,14 +296,14 @@ export const noPhoneInSlugs = {
 export const accountsMatchSource = {
   id: 'L1', entity: 'accounts', name: 'every loaded account matches the document it came from',
   covers: ['accounts'],
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: mapped } = await sql.query(
       `SELECT m.source_path, a.id, a.phone, a.legacy_phone, a.name, a.city_id,
               a.location_raw, a.signed_up_as::text AS signed_up_as, a.slug
          FROM migration_id_map m JOIN accounts a ON a.id = m.entity_id
         WHERE m.entity = 'accounts'`);
-    if (!mapped.length) return { skipped: true, detail: ['no accounts loaded yet'] };
+    if (!mapped.length) return emptyMeans(ran, ['accounts'], 'accounts');
 
     // An inner join through the identity map is always a silent filter: a map
     // row whose domain row is missing is dropped by the join, `checked` comes
@@ -391,10 +391,10 @@ export const accountsMatchSource = {
 export const contractorsMatchSource = {
   id: 'L2', entity: 'contractor_profiles', name: 'every contractor row matches the document it came from',
   covers: ['contractors'],
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [{ n }] } = await sql.query('SELECT count(*)::int n FROM contractor_profiles');
-    if (!n) return { skipped: true, detail: ['no contractors loaded yet'] };
+    if (!n) return emptyMeans(ran, ['contractors'], 'contractor profiles');
 
     const { rows } = await sql.query(
       `SELECT m.source_path, p.account_id,
@@ -544,7 +544,7 @@ export const contractorsMatchSource = {
  */
 export const countersRecompute = {
   id: 'G', name: 'every maintained counter equals a recount',
-  async run({ sql }) {
+  async run({ sql, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const bad = [];
     const { rows: reqs } = await sql.query(
@@ -588,7 +588,7 @@ export const countersRecompute = {
  */
 export const engagementsWellFormed = {
   id: 'L', name: 'every engagement has two parties with distinct roles',
-  async run({ sql }) {
+  async run({ sql, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const bad = [];
     const { rows: counts } = await sql.query(
@@ -666,7 +666,7 @@ export const engagementsWellFormed = {
  */
 export const triggersAsExpected = {
   id: 'T', name: 'the UPDATE-only triggers are the ones the ETL plans for',
-  async run({ sql }) {
+  async run({ sql, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows } = await sql.query(
       `SELECT rel.relname AS tbl, t.tgname, pg_get_triggerdef(t.oid) AS def
@@ -723,6 +723,35 @@ function value(v) {
   return shape(s).slice(0, 44);
 }
 
+/**
+ * What an empty table MEANS, which depends on whether its loader has run.
+ *
+ * `if (!count) return { skipped: true }` is the natural first line of any of
+ * these checks, and it inverts the meaning wherever empty is the failure rather
+ * than the baseline. `L17` opened that way, and an empty `legacy_slugs` is the
+ * exact catastrophe it exists to catch — every published address 404ing on day
+ * one — reported as "not applicable". A skip looks like a pass.
+ *
+ * So: skip while the loader has not gone (a partial run, genuinely nothing to
+ * check), and FAIL once it has and the table is still empty. The runner passes
+ * the set of loaders that completed. (`mokawlon-90`, who found it in L17 and
+ * pointed out the opening is available in all of them.)
+ *
+ * `ran` is undefined when a verifier is called outside the runner — from a test,
+ * say — and then the old behaviour is right: nothing has run, so nothing can be
+ * concluded from empty.
+ */
+function emptyMeans(ran, covers, what) {
+  const loaded = (covers ?? []).some((c) => ran?.has(c));
+  if (!loaded) return { skipped: true, detail: [`no ${what} loaded yet`] };
+  return {
+    ok: false,
+    detail: [`${(covers ?? []).join(', ')} ran and ${what} is EMPTY.`,
+             'Either the loader wrote nothing, or it wrote to somewhere else. '
+             + 'An empty table is not "nothing to check" once its loader has gone.'],
+  };
+}
+
 function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
                    sql: query, compare }) {
   return {
@@ -730,11 +759,11 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
     // every entity a loader maps to be claimed by some verifier, and a claim
     // nothing can read is not a claim.
     id, name, covers, entity,
-    async run({ sql, dir }) {
+    async run({ sql, dir, ran }) {
       if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
       const { rows: [n] } = await sql.query(
         'SELECT count(*)::int n FROM migration_id_map WHERE entity = $1', [entity]);
-      if (!n.n) return { skipped: true, detail: [`no ${entity} loaded yet`] };
+      if (!n.n) return emptyMeans(ran, covers, entity);
 
       const { rows } = await sql.query(query);
       if (rows.length !== n.n) {
@@ -916,11 +945,11 @@ export const adsMatchSource = fidelity({
 export const complaintsMatchSource = {
   id: 'L7', entity: 'complaints', name: 'the register answers for every number it carries',
   covers: ['complaints'],
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [n] } = await sql.query(
       "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'complaints'");
-    if (!n.n) return { skipped: true, detail: ['no complaints loaded yet'] };
+    if (!n.n) return emptyMeans(ran, ['complaints'], 'complaints');
 
     const { rows } = await sql.query(
       `SELECT m.source_path, c.id, c.case_number, c.reg_year, c.reg_seq,
@@ -1020,11 +1049,11 @@ export const complaintsMatchSource = {
 export const chatsMatchSource = {
   id: 'L8', entity: 'conversations', name: 'every thread holds the two people and the messages it came with',
   covers: ['chats'],
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [n] } = await sql.query(
       "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'conversations'");
-    if (!n.n) return { skipped: true, detail: ['no conversations loaded yet'] };
+    if (!n.n) return emptyMeans(ran, ['chats'], 'conversations');
 
     const { rows } = await sql.query(
       `SELECT m.source_path, c.id, c.unread_low, c.unread_high, c.last_message_text,
@@ -1214,11 +1243,11 @@ function mapFidelity({ id, name, covers, entity, sourceCollection, sourceExtra =
     // every entity a loader maps to be claimed by some verifier, and a claim
     // nothing can read is not a claim.
     id, name, covers, entity,
-    async run({ sql, dir }) {
+    async run({ sql, dir, ran }) {
       if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
       const { rows: [n] } = await sql.query(
         'SELECT count(*)::int n FROM migration_id_map WHERE entity = $1', [entity]);
-      if (!n.n) return { skipped: true, detail: [`no ${entity} loaded yet`] };
+      if (!n.n) return emptyMeans(ran, covers, entity);
 
       const { rows } = await sql.query(
         `SELECT m.source_path, ${cols.map((c) => `t.${c}`).join(', ')}
@@ -1295,7 +1324,7 @@ export const reportsMatchSource = mapFidelity({
 export const configMatchSource = {
   id: 'L14', name: 'the update gate says what the source said, except where it must not',
   covers: ['config'], entity: 'app_config',
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const docs = load('config', dir).filter((d) => d.id === 'appVersion');
     if (!docs.length) return { skipped: true, detail: ['no config/appVersion in the export'] };
@@ -1362,11 +1391,11 @@ export const configMatchSource = {
 export const messagesMatchSource = {
   id: 'L15', name: 'every message says what its document said, from whom',
   covers: ['chats'], entity: 'messages',
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [n] } = await sql.query(
       "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'messages'");
-    if (!n.n) return { skipped: true, detail: ['no messages loaded yet'] };
+    if (!n.n) return emptyMeans(ran, ['chats'], 'messages');
 
     const { rows } = await sql.query(`
       SELECT m.source_path, x.text, x.image_url, x.sent_at, x.deleted_at,
@@ -1433,13 +1462,13 @@ export const socialLinksMatchSource = {
   covers: ['social', 'notifications'],
   entities: ['blocks', 'saved_contractors', 'saved_listings', 'saved_requests',
              'saved_properties', 'push_tokens', 'push_quota'],
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [n] } = await sql.query(
       `SELECT count(*)::int n FROM migration_id_map
         WHERE entity IN ('blocks','saved_contractors','saved_listings','saved_requests',
                          'saved_properties','push_tokens','push_quota')`);
-    if (!n.n) return { skipped: true, detail: ['no social links loaded yet'] };
+    if (!n.n) return emptyMeans(ran, ['social', 'notifications'], 'social links');
 
     const bad = [];
     const counts = {};
@@ -1553,10 +1582,10 @@ export const socialLinksMatchSource = {
 export const legacySlugsResolve = {
   id: 'L17', name: 'every redirect points somewhere, and collides with nothing live',
   covers: ['legacy-slugs'],
-  async run({ sql }) {
+  async run({ sql, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [n] } = await sql.query('SELECT count(*)::int n FROM legacy_slugs');
-    if (!n.n) return { skipped: true, detail: ['no legacy slugs loaded yet'] };
+    if (!n.n) return emptyMeans(ran, ['legacy-slugs'], 'legacy_slugs');
 
     const bad = [];
     // `notification_target` → the table the id must be in. The same mapping
@@ -1608,11 +1637,11 @@ export const legacySlugsResolve = {
 export const socialMatchSource = {
   id: 'L9', name: 'every ideabook and its items match the document they came from',
   covers: ['social'], entity: 'ideabooks',
-  async run({ sql, dir }) {
+  async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [n] } = await sql.query(
       "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'ideabooks'");
-    if (!n.n) return { skipped: true, detail: ['no ideabooks loaded yet'] };
+    if (!n.n) return emptyMeans(ran, ['social'], 'ideabooks');
 
     const { rows } = await sql.query(`
       SELECT m.source_path, b.title, b.created_at, b.updated_at, b.legacy_key,

@@ -277,8 +277,21 @@ CREATE INDEX ideabook_items_portfolio ON ideabook_items (portfolio_id)
 
 -- kMaxIdeabooks — "not a licensing limit; it bounds the cold-launch read in
 -- `IdeabooksStore.syncFromServer`, which pulls every book at once."
+-- SECURITY DEFINER because it READS A TABLE TO DECIDE A REFUSAL.
+--
+-- A plain trigger function runs as the invoking role, so a guard that consults
+-- a row the caller cannot see gets nothing back, its condition evaluates NULL,
+-- and the refusal never fires — for precisely the caller it exists to
+-- constrain. That is backwards: visibility is a property of the party being
+-- checked.
+--
+-- Found as a class after `trg_slug_not_reserved` failed exactly this way
+-- against `legacy_slugs`, and it was invisible to every test because the suite
+-- connects as the owner and a table owner is not subject to its own RLS.
+-- `schema-audit` now refuses a non-definer trigger function that names an
+-- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_ideabooks_cap() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;
   IF (SELECT count(*) FROM ideabooks WHERE account_id = NEW.account_id) >= 20 THEN

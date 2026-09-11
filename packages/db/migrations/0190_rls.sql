@@ -433,7 +433,26 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'outbox', 'complaint_counters', 'migration_runs', 'migration_id_map',
     'migration_quarantine', 'moderators', 'signup_tickets', 'otp_requests',
-    'rate_limits', 'app_write_surface', 'legacy_slugs', 'push_quota',
+      -- `legacy_slugs` WAS in this list and is not any more.
+      --
+      -- Deny-all looked right: the app must never write a redirect. But the
+      -- table is READ by two things that matter, and neither could see it.
+      --
+      -- `trg_slug_not_reserved` is a plain trigger function, so it runs as the
+      -- INVOKING role. For `mokawlon_app` it read an empty table, `held` came
+      -- back NULL, and the squat guard fell through — while passing every test,
+      -- because the tests run as the owner and a table owner is not subject to
+      -- its own RLS. The policy gap and the test role hid each other.
+      --
+      -- And the redirects: the role that serves the site could not read one of
+      -- the 4,360 addresses, so every published URL still 404s. Loading the
+      -- table closed the empty-table problem and this kept the symptom exactly
+      -- as it was. (`mokawlon-3a`, who checked as the app rather than the owner.)
+      --
+      -- It is public data by definition — it maps an address a crawler already
+      -- has to a row the boards already show — so it moves to the read-open
+      -- loop below, writes still revoked.
+    'rate_limits', 'app_write_surface', 'push_quota',
     'migration_files']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
@@ -452,7 +471,10 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'app_config', 'app_version', 'view_targets', 'report_targets', 'report_reasons',
     'registry_decisions', 'stage_transitions', 'complaint_categories',
-    'complaint_statuses', 'complaint_actions', 'content_view_counts']
+    'complaint_statuses', 'complaint_actions', 'content_view_counts',
+    -- A redirect maps an address a crawler already holds to a row the boards
+    -- already show. Reading it is the product; writing it stays the ETL's.
+    'legacy_slugs']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY %I_read ON %I FOR SELECT '
@@ -526,13 +548,19 @@ BEGIN
     FROM pg_policies p
    WHERE p.schemaname = 'public' AND p.qual = 'true'
      AND p.tablename <> ALL (ARRAY[
-       'accounts', 'applications', 'contractor_profiles', 'contractor_trades',
+       -- `applications` was here and is not any more: its quote is party-scoped.
+       -- An entry here claims public is the product for that table, and a stale
+       -- one is a claim nobody re-read.
+       'accounts', 'contractor_profiles', 'contractor_trades',
        'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
        'contractor_criteria_avg', 'contractor_comments_legacy',
        'contractor_legacy_assessments', 'app_config', 'app_version',
        'view_targets', 'report_targets', 'report_reasons', 'registry_decisions',
        'stage_transitions', 'complaint_categories', 'complaint_statuses',
-       'complaint_actions', 'content_view_counts']);
+         'complaint_actions', 'content_view_counts',
+         -- A redirect maps an address a crawler already holds to a row the
+         -- boards already show. Public is exactly the product here.
+         'legacy_slugs']);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'these policies are present and filter nothing: %', bad;
   END IF;

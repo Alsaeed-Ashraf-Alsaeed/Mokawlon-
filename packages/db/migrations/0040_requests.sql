@@ -288,12 +288,31 @@ CREATE TRIGGER negotiation_rounds_append_only
 
 -- A round may not be added once the quote has been decided. `roundsFrozenAfterDecision`
 -- in the rules could only assert the list had not grown; this reads the status.
+-- SECURITY DEFINER because it READS A TABLE TO DECIDE A REFUSAL.
+--
+-- A plain trigger function runs as the invoking role, so a guard that consults
+-- a row the caller cannot see gets nothing back, its condition evaluates NULL,
+-- and the refusal never fires — for precisely the caller it exists to
+-- constrain. That is backwards: visibility is a property of the party being
+-- checked.
+--
+-- Found as a class after `trg_slug_not_reserved` failed exactly this way
+-- against `legacy_slugs`, and it was invisible to every test because the suite
+-- connects as the owner and a table owner is not subject to its own RLS.
+-- `schema-audit` now refuses a non-definer trigger function that names an
+-- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_rounds_frozen() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE parent applications%ROWTYPE;
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;
   SELECT * INTO parent FROM applications WHERE id = NEW.application_id FOR SHARE;
+  -- Not found is a refusal. `parent.status <> 'pending'` is NULL over an empty
+  -- record, and an IF on NULL does not fire — so a round on a quote that is not
+  -- there would be accepted. Same rule as `trg_applications_gate` above.
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'that quote does not exist' USING ERRCODE = '23503';
+  END IF;
   IF parent.status <> 'pending' THEN
     RAISE EXCEPTION 'the negotiation closed when the quote was %', parent.status
       USING ERRCODE = '23514';
@@ -365,11 +384,41 @@ CREATE TRIGGER applications_count AFTER INSERT OR DELETE ON applications
 
 -- A contractor may not quote on their own project, and a quote may only be
 -- filed against a request that is on the board.
+-- SECURITY DEFINER because it READS A TABLE TO DECIDE A REFUSAL.
+--
+-- A plain trigger function runs as the invoking role, so a guard that consults
+-- a row the caller cannot see gets nothing back, its condition evaluates NULL,
+-- and the refusal never fires — for precisely the caller it exists to
+-- constrain. That is backwards: visibility is a property of the party being
+-- checked.
+--
+-- Found as a class after `trg_slug_not_reserved` failed exactly this way
+-- against `legacy_slugs`, and it was invisible to every test because the suite
+-- connects as the owner and a table owner is not subject to its own RLS.
+-- `schema-audit` now refuses a non-definer trigger function that names an
+-- RLS-enabled table unless it is named with a reason. (`mokawlon-90`.)
 CREATE FUNCTION trg_applications_gate() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE parent requests%ROWTYPE;
 BEGIN
   SELECT * INTO parent FROM requests WHERE id = NEW.request_id FOR SHARE;
+  -- NOT FOUND IS A REFUSAL, never a pass.
+  --
+  -- Every test below reads a field of `parent`, and a field of an empty record
+  -- is NULL: `parent.status <> 'open'` is NULL, an IF on NULL does not fire, and
+  -- the guard waves the row through. SECURITY DEFINER above fixes the case where
+  -- the row exists and the CALLER cannot see it; this fixes the case where it is
+  -- genuinely gone. Both are "the row I needed is not there", and only one of
+  -- them is about visibility.
+  --
+  -- `complaint_evidence_guard` is the one function in this schema that got this
+  -- right from the start — `IF want IS NULL OR position(...) <> 1` puts
+  -- not-found in the same condition as the mismatch. (`mokawlon-90`, whose
+  -- refinement this is: they proposed the definer fix and then found the better
+  -- rule underneath it.)
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'that project does not exist' USING ERRCODE = '23503';
+  END IF;
   IF parent.customer_id = NEW.contractor_id THEN
     RAISE EXCEPTION 'a contractor cannot quote on their own project' USING ERRCODE = '23514';
   END IF;
