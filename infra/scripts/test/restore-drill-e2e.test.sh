@@ -208,6 +208,32 @@ is "an incident note in OPS.md cannot lower the floor" "$rc" "1"
 is "...the floor is the drill row, not the note"   "$(echo "$out" | grep -c '3074 per the previous drills')" "1"
 is "...and the restore is refused as short"        "$(echo "$out" | grep -c '300 accounts against a floor of 2459')" "1"
 
+say "== a typo in OPS.md must not poison the ledger for the run after"
+# `mokawlon-3a`: the lint ran BEFORE the seed, so the seed could write a row the
+# lint would have refused — an OPS.md target in the future carries in as
+# `target_epoch` after `run_at_epoch`, this run proceeds because the lint
+# already passed, and the NEXT run refuses the whole ledger with an error
+# pointing at a line no human typed. Seed first, lint after: refused on the run
+# that creates it, with the ledger still clean.
+scen future_target; ans primary 3071
+ans "seedepoch_2099-01-01 00:00:00+00" 4070908800
+cat > "$SCEN/OPS.md" <<'OPS'
+# OPS
+
+## Restore drills
+
+| run | target | wall clock | rows |
+|---|---|---|---|
+| 2026-09-01 03:00 UTC | 2099-01-01 00:00:00+00 | 412s | accounts 9999999 · requests 5 · complaints 2 |
+OPS
+go
+is "a future-dated OPS.md row is refused"          "$rc" "1"
+is "...naming the row rather than the ledger"      "$(echo "$out" | grep -c 'after the run that recorded it')" "1"
+# The run after must not inherit a corrupt file. Clear OPS.md and the ledger
+# should still be parseable — the seed marked itself, so nothing is re-carried.
+rm -f "$SCEN/OPS.md"; go
+is "...and the next run is not wedged by it"       "$rc" "0"
+
 say "== arguments the drill must refuse"
 scen ports; P1=5432 P2=5432 go; P1=; P2=
 is "the drill and the primary on one port is refused" "$rc" "1"
@@ -248,7 +274,7 @@ printf '\n%s\n' "$pass passed, $fail failed"
 # purpose. A count is the cheapest detector there is for a path nobody runs any
 # more, and it belongs in the file whose change should move it — adding a test
 # is then a one-line edit in the file you were already editing.
-[ "$fail" -eq 0 ] && [ "$pass" -eq 58 ] || {
-  [ "$fail" -eq 0 ] && echo "expected 58 assertions, ran $pass — update the count in this file" >&2
+[ "$fail" -eq 0 ] && [ "$pass" -eq 61 ] || {
+  [ "$fail" -eq 0 ] && echo "expected 61 assertions, ran $pass — update the count in this file" >&2
   exit 1
 }

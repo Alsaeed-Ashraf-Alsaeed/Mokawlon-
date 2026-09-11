@@ -83,9 +83,9 @@ const APP_DEFINERS = [
   // outcome, never the stored hash — and every ceiling is enforced inside,
   // where the caller cannot reach it. The tables are unreachable by the app
   // entirely, which is `push_quota`'s arrangement.
-  { sig: 'otp_issue(text,bytea,otp_channel,interval,interval,integer,inet,boolean)',
+  { sig: 'otp_issue(text,bytea,otp_channel,interval,interval,inet)',
     call: "otp_issue('+966555000999', sha256('x'), 'whatsapp'::otp_channel, "
-          + "interval '5 min', interval '60 sec', 10)",
+          + "interval '5 min', interval '60 sec')",
     open: 'requesting a code is what an anonymous caller does; the ceilings are inside' },
   { sig: 'otp_verify(text,bytea)',
     call: "otp_verify('+966555000999', sha256('y'))",
@@ -1288,7 +1288,8 @@ describe('nothing is declared and then forgotten', () => {
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
       'rate_limit_take', 'signup_ticket_issue', 'signup_ticket_claim',
-      'otp_max_attempts',                                 // the ceiling, pinned to the JS by test
+      'otp_max_attempts', 'otp_max_sends_per_day',        // the two factors of the guess budget
+      'otp_demo_max_attempts_per_day',                    // and the demo meter, all pinned to the JS
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',

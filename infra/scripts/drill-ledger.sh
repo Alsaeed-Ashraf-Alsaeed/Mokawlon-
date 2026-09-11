@@ -202,6 +202,39 @@ _ledger_mark_carried() {
 # instance; refusing here fixes the class, because every field of every future
 # row goes through this one function and none of them can be trusted to be
 # tab-free by inspection.
+# ONE definition of a valid data row, used by the writer and by the reader.
+#
+# It was only a reader. `ledger_lint` ran before `ledger_seed_from_ops`, so the
+# seed could write a row the lint would have refused — an OPS.md target in the
+# future carries in as `target_epoch` after `run_at_epoch`, and the NEXT run
+# refuses the whole ledger with an error pointing at a line no human typed.
+# Moving the lint after the seed made the refusal arrive on the right run, and
+# left the bad row in the file: the write had already happened.
+#
+# So the rule lives where rows are made. `ledger_append` refuses one that breaks
+# it, which means no caller can produce a file the reader will not take — and
+# there is one grammar rather than a writer's idea of it and a reader's.
+# (`mokawlon-3a`, who found the ordering; the second half is what the ordering
+# alone could not fix.)
+ledger_row_problem() { # <10 fields> -> prints the problem, exits 1 if any
+  local f=("$@") i name
+  if [ "${#f[@]}" -ne 10 ]; then
+    echo "has ${#f[@]} fields, not 10"; return 1
+  fi
+  local NUM=(0 2 4 5 6 7) NAME=(run_at_epoch target_epoch elapsed_s accounts requests complaints)
+  for i in "${!NUM[@]}"; do
+    case ${f[${NUM[$i]}]} in
+      ''|*[!0-9]*) echo "field $(( NUM[i] + 1 )) (${NAME[$i]}) is not a whole number: ${f[${NUM[$i]}]}"
+                   return 1 ;;
+    esac
+  done
+  # A drill cannot restore to a point after it ran.
+  if [ "${f[2]}" -gt "${f[0]}" ]; then
+    echo "claims a target (${f[2]}) after the run that recorded it (${f[0]})"; return 1
+  fi
+  return 0
+}
+
 ledger_append() {
   local ledger=$1; shift
   local f
@@ -212,6 +245,11 @@ ledger_append() {
         return 1 ;;
     esac
   done
+  local problem
+  if problem=$(ledger_row_problem "$@"); then :; else
+    echo "ledger_append: refusing a row that $problem" >&2
+    return 1
+  fi
   [ -f "$ledger" ] || printf '%s\n' "$LEDGER_HEADER" > "$ledger"
   local IFS=$'\t'
   printf '%s\n' "$*" >> "$ledger"
@@ -262,79 +300,33 @@ ledger_floor() { # ledger_floor <ledger> <target_epoch> <primary_count|""> -> "<
 # file the drill trusts for its floor: a record it cannot parse is a record it
 # must not act on. (`mokawlon-3a`, who produced the five ways to mangle it.)
 ledger_lint() { # ledger_lint <ledger> -> prints the offending lines, exits 1
-  local ledger=$1
+  local ledger=$1 n=0 bad=0 line problem
   [ -f "$ledger" ] || return 0
-  awk -F'\t' -v c="$LEDGER_COMMENT_RE" -v m="$LEDGER_MARK_RE" '
-    BEGIN {
-      # The fields every reader does arithmetic on, and their names for the
-      # message. 2, 4, 9 and 10 are text by design.
-      split("1 3 5 6 7 8", NUMERIC, " ")
-      NAME[1] = "run_at_epoch";  NAME[3] = "target_epoch"; NAME[5] = "elapsed_s"
-      NAME[6] = "accounts";      NAME[7] = "requests";     NAME[8] = "complaints"
-    }
-    /^[ \t]*$/ { next }
-    $0 ~ c {
-      # A comment that is TRYING to be the mark and failing is the dangerous
-      # case: it reads as an ordinary comment, so the mark is not found and the
-      # seed carries again. Case-insensitive on purpose — a capitalised mark is
-      # one of the ways this went unnoticed.
-      #
-      # ANCHORED, because the first version tested whether a comment merely
-      # CONTAINED the string, and the header six lines above explains the mark
-      # by name. The lint failed the drill over its own documentation — the same
-      # shape as the query extraction that read a paragraph about
-      # `max(created_at)` as a query using it, found twice in one day.
-      if (tolower($0) ~ /^#[ \t]*carried-from-ops/ && $0 !~ m) {
-        printf "  line %d is not a well-formed carry mark: %s\n", NR, $0; bad++
-      }
-      next
-    }
-    NF != 10 { printf "  line %d has %d fields, not 10: %s\n", NR, NF, $0; bad++; next }
-    # TEN FIELDS OF THE RIGHT KIND. Arity alone was the first version, and it
-    # left the readers assuming "ten fields, six of them integers" — the same
-    # mistake as the mark, one level down: the fact stated, the encoding left
-    # implicit. `mokawlon-3a` executed the gap.
-    #
-    # The one that is a TYPO rather than an attack: the header now invites an
-    # operator into this file to recover, the epoch column sits directly beside
-    # `target_iso`, and writing a date where an epoch goes is the likeliest
-    # hand-edit anyone will ever make here. awk reads `2026-09-11` as 2026, so
-    # the row lands in 1970, is in scope for every target forever, and its count
-    # wins every max. A hand-edit meant to RECORD a drill becomes the floor for
-    # all of them.
-    #
-    # The one that matters most lowers silently: an epoch of 1e99 puts a real
-    # drill out of scope for every target, so its count drops out of the max and
-    # the floor falls back to an older, smaller number with nothing printed.
-    #
-    # And two that were harmless by accident rather than by decision — `-5`
-    # because a negative cannot win a max, `3074x` because awk truncates at the
-    # first non-digit. Neither was chosen. Both are decisions now.
-    # A DRILL CANNOT RESTORE TO A POINT AFTER IT RAN. Structural, free, and it
-    # catches the harm rather than the spelling: `mokawlon-90` pointed out that
-    # `1e99` was only the SPELLING of a fat-fingered epoch, and `99999999999`
-    # is the same harm in plain decimal — it puts a real drill out of scope for
-    # every target, so its count drops out of the max and the floor falls back
-    # to an older, smaller number with nothing printed. That is the silent
-    # direction, and this bound closes it along with the date-in-the-epoch-
-    # column case, without a date library.
-    #
-    # The other harm 90 raised — an extra digit on a count, `30740` for 3074 —
-    # has no equally structural bound here, and an absolute ceiling would be
-    # arbitrary. It is left, deliberately, because it fails LOUD: an impossible
-    # floor refuses the next drill with the number and its source printed, and
-    # the header above says to check this file before believing a short-restore
-    # message. Silent and loud are not the same defect.
-    $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $3 + 0 > $1 + 0 {
-      printf "  line %d claims a target (%s) after the run that recorded it (%s)\n",
-             NR, $3, $1; bad++
-    }
-    {
-      for (i in NUMERIC) if ($NUMERIC[i] !~ /^[0-9]+$/) {
-        printf "  line %d field %d (%s) is not a whole number: %s\n",
-               NR, NUMERIC[i], NAME[NUMERIC[i]], $NUMERIC[i]; bad++
-      }
-    }
-    END { exit (bad ? 1 : 0) }
-  ' "$ledger"
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    case $line in
+      '' | *[!$' \t']*) : ;;
+      *) continue ;;                                   # blank
+    esac
+    if [ -z "${line//[$' \t']/}" ]; then continue; fi
+    case $line in
+      '#'*)
+        # A comment TRYING to be the mark and failing is the dangerous case: it
+        # reads as an ordinary comment, so the mark is not found and the seed
+        # carries again. Case-insensitive, and ANCHORED — the first version
+        # asked whether a comment merely CONTAINED the name, and the header
+        # explains the mark by name, so the lint failed the drill over its own
+        # documentation.
+        if printf '%s' "$line" | grep -qiE '^#[ \t]*carried-from-ops' &&
+           ! printf '%s' "$line" | grep -qE "$LEDGER_MARK_RE"; then
+          printf '  line %d is not a well-formed carry mark: %s\n' "$n" "$line"; bad=1
+        fi
+        continue ;;
+    esac
+    local IFS=$'\t'; local -a f=($line); unset IFS
+    if problem=$(ledger_row_problem "${f[@]}"); then :; else
+      printf '  line %d %s\n' "$n" "$problem"; bad=1
+    fi
+  done < "$ledger"
+  [ "$bad" -eq 0 ]
 }

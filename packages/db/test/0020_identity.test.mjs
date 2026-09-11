@@ -554,13 +554,13 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
   test('a code is issued, and a resend inside the cooldown is refused with a wait', async () => {
     const first = (await db.query(
       `SELECT * FROM otp_issue($1, ${H('a')}, 'whatsapp', interval '5 min',
-                               interval '60 sec', 10)`, [PHONE])).rows[0];
+                                     interval '60 sec')`, [PHONE])).rows[0];
     assert.equal(first.outcome, 'sent');
     assert.ok(first.expires_at > new Date());
 
     const again = (await db.query(
       `SELECT * FROM otp_issue($1, ${H('b')}, 'whatsapp', interval '5 min',
-                               interval '60 sec', 10)`, [PHONE])).rows[0];
+                                     interval '60 sec')`, [PHONE])).rows[0];
     assert.equal(again.outcome, 'cooldown');
     assert.ok(again.retry_after > 0 && again.retry_after <= 60,
       `retryAfterSeconds was ${again.retry_after}`);
@@ -573,14 +573,14 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
         WHERE phone = $1`, [PHONE]);
     const r = (await db.query(
       `SELECT * FROM otp_issue($1, ${H('c')}, 'whatsapp', interval '5 min',
-                               interval '60 sec', 10)`, [PHONE])).rows[0];
+                                     interval '60 sec')`, [PHONE])).rows[0];
     assert.equal(r.outcome, 'daily_limit');
   });
 
   test('a wrong code counts, a right one verifies, and a repeat is idempotent', async () => {
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
-                                     interval '0 sec', 10)`, [PHONE]);
+                                     interval '0 sec')`, [PHONE]);
     const wrong = (await db.query(
       `SELECT * FROM otp_verify($1, ${H('wrong')})`, [PHONE])).rows[0];
     assert.deepEqual([wrong.outcome, wrong.attempts_remaining], ['wrong_code', 4]);
@@ -596,7 +596,7 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
   test('the attempt ceiling is a ceiling, and it is not resettable from outside', async () => {
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
-                                     interval '0 sec', 10)`, [PHONE]);
+                                     interval '0 sec')`, [PHONE]);
     for (let i = 0; i < 5; i++) {
       await db.query(`SELECT outcome FROM otp_verify($1, ${H('wrong')})`, [PHONE]);
     }
@@ -610,10 +610,10 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     // Otherwise a resend hands back a verified session for a code nobody typed.
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('one')}, 'whatsapp', interval '5 min',
-                                     interval '0 sec', 10)`, [PHONE]);
+                                     interval '0 sec')`, [PHONE]);
     await db.query(`SELECT otp_verify($1, ${H('one')})`, [PHONE]);
     await db.query(`SELECT otp_issue($1, ${H('two')}, 'whatsapp', interval '5 min',
-                                     interval '0 sec', 10)`, [PHONE]);
+                                     interval '0 sec')`, [PHONE]);
     const r = (await db.query(
       `SELECT verified_at, attempts FROM otp_requests WHERE phone = $1`, [PHONE])).rows[0];
     assert.equal(r.verified_at, null, 'a resend carried the old verification forward');
@@ -626,7 +626,7 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
       `SELECT outcome FROM otp_verify($1, ${H('x')})`, [PHONE])).rows[0].outcome,
       'no_pending_code');
     await db.query(`SELECT otp_issue($1, ${H('x')}, 'whatsapp', interval '5 min',
-                                     interval '0 sec', 10)`, [PHONE]);
+                                     interval '0 sec')`, [PHONE]);
     await db.query(`UPDATE otp_requests SET expires_at = now() - interval '1 s' WHERE phone=$1`, [PHONE]);
     assert.equal((await db.query(
       `SELECT outcome FROM otp_verify($1, ${H('x')})`, [PHONE])).rows[0].outcome, 'expired');
@@ -649,7 +649,7 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     // verified last month is still bindable. (`mokawlon-90`.)
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('ok')}, 'whatsapp', interval '5 min',
-                                     interval '0 sec', 10)`, [PHONE]);
+                                     interval '0 sec')`, [PHONE]);
     await db.query(`SELECT otp_verify($1, ${H('ok')})`, [PHONE]);
     const acct = (await db.query(
       `INSERT INTO accounts (phone) VALUES ('+966555880009') RETURNING id`)).rows[0].id;
@@ -680,5 +680,75 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     assert.equal(Number((await db.query(
       `SELECT window_count AS v FROM rate_limits WHERE scope='probe' AND key=$1`,
       [PHONE])).rows[0].v), 3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('a demo number pays no cooldown, and is metered instead', () => {
+  // `functions/index.js:666-671` names the hole this closes, in the original's
+  // own words: "The demo path deliberately skips the `otp_requests` record …
+  // so a demo number could be guessed at without limit, and a hit minted a
+  // session for a real, listed account." The port arrived with the exemption
+  // that makes the hole and without `countDemoAttempt`, which is what closed
+  // it. `mokawlon-90` spent 200 guesses on a demo number to show it.
+  const DEMO = '+966555881001';
+  const H = (x) => `sha256('${x}')`;
+
+  before(async () => {
+    await db.query('DELETE FROM otp_requests WHERE phone = $1', [DEMO]);
+    await db.query(
+      `INSERT INTO demo_accounts (phone, note) VALUES ($1, 'store review')
+       ON CONFLICT DO NOTHING`, [DEMO]);
+  });
+  after(async () => {
+    await db.query('DELETE FROM demo_accounts WHERE phone = $1', [DEMO]);
+    await db.query('DELETE FROM otp_requests WHERE phone = $1', [DEMO]);
+  });
+
+  test('which number is a demo number is a fact, not an argument', async () => {
+    // It was a boolean the caller passed, and it skipped both the cooldown and
+    // the daily cap — six sends against a cap of one. Worse, the exemption read
+    // the STORED value, so one demo call left the row flagged and the next
+    // honest call was bypassed too. (`mokawlon-40`.)
+    const args = (await one(
+      `SELECT pg_get_function_identity_arguments(oid) AS v
+         FROM pg_proc WHERE proname = 'otp_issue'`));
+    assert.ok(!/boolean/.test(args), `otp_issue still takes a flag: ${args}`);
+    // And the list is nobody's to read but the owner's: the numbers that skip
+    // the rate limit are worth as much to an attacker as to a reviewer.
+    await assert.rejects(() => app.query('SELECT * FROM demo_accounts'),
+      (e) => e.code === '42501');
+  });
+
+  test('it is exempt from the cooldown, which is the point', async () => {
+    for (const c of ['a', 'b', 'c']) {
+      assert.equal((await db.query(
+        `SELECT outcome FROM otp_issue($1, ${H(c)}, 'whatsapp', interval '5 min',
+                                       interval '60 sec')`, [DEMO])).rows[0].outcome, 'sent',
+        'a reviewer cannot receive a Saudi SMS and cannot wait a minute between tries');
+    }
+  });
+
+  test('and metered per day instead, because a free resend resets attempts', async () => {
+    const js = Number(/MAX_DEMO_ATTEMPTS_PER_DAY\s*=\s*(\d+)/.exec(read('functions/index.js'))[1]);
+    assert.equal(Number(await one('SELECT otp_demo_max_attempts_per_day() AS v')), js);
+
+    await db.query('UPDATE otp_requests SET demo_attempts = 0, demo_day = NULL WHERE phone=$1', [DEMO]);
+    let stopped = null, guesses = 0;
+    for (let round = 0; round < 40 && !stopped; round++) {
+      const issued = (await db.query(
+        `SELECT outcome FROM otp_issue($1, ${H('real')}, 'whatsapp', interval '5 min',
+                                       interval '60 sec')`, [DEMO])).rows[0].outcome;
+      if (issued !== 'sent') { stopped = issued; break; }
+      for (let g = 0; g < 5; g++) {
+        guesses++;
+        const o = (await db.query(
+          `SELECT outcome FROM otp_verify($1, ${H('guess')})`, [DEMO])).rows[0].outcome;
+        if (o === 'too_many_attempts') { stopped = o; break; }
+      }
+    }
+    assert.equal(stopped, 'too_many_attempts',
+      `forty free resends were accepted: a demo code can be guessed at without limit`);
+    assert.ok(guesses <= js + 5, `${guesses} guesses spent against a ceiling of ${js}`);
   });
 });

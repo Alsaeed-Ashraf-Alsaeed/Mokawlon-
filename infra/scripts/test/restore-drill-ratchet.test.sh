@@ -137,7 +137,10 @@ $TABLE
 
 echo "== the ledger itself"
 mk() { rm -f "$T/l.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/l.tsv"; }
-row() { ledger_append "$T/l.tsv" "$1" iso "$2" tgt 400 "$3" 5 2 - main; }
+# run_at_epoch first, and it has to be at or after the target: a drill cannot
+# restore to a point after it ran, and `ledger_append` refuses a row that says
+# otherwise — the same rule `ledger_lint` reads by.
+row() { ledger_append "$T/l.tsv" "$(( $2 + 1000 ))" iso "$2" tgt 400 "$3" 5 2 - main; }
 
 mk; row 100 100 3074; row 200 200 2900
 is "high-water, not last drill"                   "$(ledger_prev "$T/l.tsv" "$NOW")" "3074"
@@ -262,7 +265,7 @@ printf '%s\n' "# OPS
 seed_once
 is "an OPS.md with no drill rows still marks itself done" \
                                                    "$(grep -c '^# carried-from-ops:' "$T/r.tsv")" "1"
-ledger_append "$T/r.tsv" 0 iso 100 tgt 0 3074 0 0 - -
+ledger_append "$T/r.tsv" 200 iso 100 tgt 0 3074 0 0 - -
 printf '%s\n' "$TABLE" >> "$T/OPS.md"; seed_once
 is "...so its own row is not carried back either"  "$(awk '/^#/{next} NF{n++} END{print n+0}' "$T/r.tsv")" "1"
 
@@ -276,7 +279,7 @@ printf '%s\n' "# OPS
 ## Restore drills
 
 $TABLE" > "$T/OPS.md"
-ledger_append "$T/r.tsv" 0 iso 50 tgt 0 10 0 0 - -   # a file, but never seeded
+ledger_append "$T/r.tsv" 200 iso 50 tgt 0 10 0 0 - -  # a file, but never seeded
 seed_once
 is "a ledger that exists but was never seeded is seeded" \
                                                    "$(ledger_prev "$T/r.tsv" "$NOW")" "3074"
@@ -287,7 +290,7 @@ is "a ledger that exists but was never seeded is seeded" \
 rm -f "$T/OPS.md" "$T/r.tsv"; seed_once
 is "a first drill with no OPS.md still marks itself done" \
                                                    "$(grep -c '^# carried-from-ops:' "$T/r.tsv")" "1"
-ledger_append "$T/r.tsv" 0 iso 100 tgt 0 3074 0 0 - -
+ledger_append "$T/r.tsv" 200 iso 100 tgt 0 3074 0 0 - -
 printf '%s\n' "# OPS
 
 ## Restore drills

@@ -374,7 +374,33 @@ if ! primary_floor=$(sudo -u postgres psql -p "$PRIMARY_PORT" -d "$DB" -tA -v ON
   primary_floor=''
 fi
 
-# The file the floor comes from has to parse before it is trusted.
+# The authority on what a target means, for the one-time OPS.md carry-over:
+# the same `timestamptz` parser every comparison in this script uses. `:'tgt'`
+# rather than string interpolation, because this argument comes out of a file
+# people write in.
+drill_target_epoch() {
+  sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -v tgt="$1" \
+    -c "SELECT extract(epoch FROM :'tgt'::timestamptz)::bigint" 2>/dev/null
+}
+ledger_seed_from_ops "$LEDGER" "$OPS" drill_target_epoch
+
+# The file the floor comes from has to parse before it is trusted — AND AFTER
+# the seed has written into it, not before.
+#
+# It ran first, and the seed could then write a row the lint would have refused.
+# An OPS.md row whose target column holds a future date — a typo, or a pasted
+# line — carries into the ledger as `target_epoch` after `run_at_epoch`, this
+# run proceeds because the lint already passed, and the NEXT run refuses the
+# whole ledger before doing anything: no floor, no drill, and an error pointing
+# at a line no human typed, in a file whose header says not to hand-edit. One
+# typo in a document kills the gate a run later, detached from the edit that
+# caused it. (`mokawlon-3a`, who traced the call order after the fact was made
+# explicit and the ORDER of establishing the facts was left implicit.)
+#
+# `ledger_data_rows` stays above both, deliberately: it is the witness that
+# tells "no schema yet" from "the restore lost the schema", and a diagnostic
+# must answer on degraded input rather than refusing until its subject is
+# healthy.
 #
 # Every way of mangling it lands in the silent direction: a carry mark with a
 # leading space is read as a data row, one with no space after the hash is read
@@ -392,15 +418,6 @@ if ! lint=$(ledger_lint "$LEDGER"); then
   exit 1
 fi
 
-# The authority on what a target means, for the one-time OPS.md carry-over:
-# the same `timestamptz` parser every comparison in this script uses. `:'tgt'`
-# rather than string interpolation, because this argument comes out of a file
-# people write in.
-drill_target_epoch() {
-  sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -v tgt="$1" \
-    -c "SELECT extract(epoch FROM :'tgt'::timestamptz)::bigint" 2>/dev/null
-}
-ledger_seed_from_ops "$LEDGER" "$OPS" drill_target_epoch
 if [ -n "${DRILL_BASELINE:-}" ]; then
   prev=$DRILL_BASELINE; prev_src='DRILL_BASELINE, set by hand for this run'
 else

@@ -366,6 +366,18 @@ CREATE TABLE otp_requests (
   sent_day         date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Riyadh')::date,
   sent_count_today smallint NOT NULL DEFAULT 1 CHECK (sent_count_today BETWEEN 0 AND 100),
   is_demo          boolean NOT NULL DEFAULT false,
+  -- [new] The demo meter. A demo number is exempt from the cooldown and the
+  -- daily send cap — a reviewer cannot receive a Saudi SMS and cannot wait —
+  -- and a resend resets `attempts`, so without this a demo code can be guessed
+  -- at without limit. `functions/index.js:666-671` names the same hole in the
+  -- original and closed it with `countDemoAttempt`: "a demo number could be
+  -- guessed at without limit, and a hit minted a session for a real, listed
+  -- account". These numbers are real accounts in the directory, not throwaways,
+  -- so what is being guessed at is a production login. The port had the
+  -- exemption that made the hole and not the counter that closed it.
+  -- (`mokawlon-90`, who spent 200 guesses on a demo number to show it.)
+  demo_day         date,
+  demo_attempts    smallint NOT NULL DEFAULT 0 CHECK (demo_attempts BETWEEN 0 AND 1000),
   verified_at      timestamptz,
   verified_account uuid REFERENCES accounts ON DELETE SET NULL,
   request_ip       inet,
@@ -679,8 +691,23 @@ SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request
 -- hash never leaves the database, the compare and the attempt increment are one
 -- statement, and there is no read-compare-update race to lose.
 --
--- The SEND ceilings stay parameters, as `push_quota_take` does: a cooldown and a
--- daily cap bound cost and nuisance, the API enforces per-IP quotas beside them,
+-- WHAT ACTUALLY BOUNDS GUESSING, measured rather than asserted. A wrong guess
+-- costs an attempt; five attempts cost a resend; so the budget is
+-- `sends_per_day × max_attempts` = 50 a day against a 10^6 space, which is the
+-- JS number exactly. THE COOLDOWN IS NOT THE BOUND — sixty seconds allows 1,440
+-- resends a day, so on its own it would permit 7,200 guesses, near-certain
+-- inside a year. Saying so because somebody tuning the cooldown later will
+-- otherwise think they are tuning the thing that matters. (`mokawlon-90`, who
+-- ran the loop.)
+--
+-- There is a third line nobody wrote down: `CHECK (sent_count_today <= 100)`
+-- caps resends at a hundred a day whatever the API passes. It surfaces as an
+-- exception from a definer rather than as a `daily_limit` outcome, so a badly
+-- set parameter would turn login into 500s rather than refusals — worth knowing
+-- before it happens rather than during.
+--
+-- The send COOLDOWN stays a parameter, as `push_quota_take` does: it bounds cost
+-- and nuisance, the API enforces per-IP quotas beside them,
 -- and changing one should not be a migration.
 --
 -- THE ATTEMPT CEILING DOES NOT. `MAX_VERIFY_ATTEMPTS = 5`
@@ -697,6 +724,56 @@ CREATE FUNCTION otp_max_attempts() RETURNS int
 LANGUAGE sql IMMUTABLE AS $$ SELECT 5 $$;
 COMMENT ON FUNCTION otp_max_attempts() IS
   'MAX_VERIFY_ATTEMPTS in functions/index.js:227. Pinned against it by test.';
+
+-- AND THE OTHER FACTOR OF THE SAME PRODUCT. `mokawlon-40`: the attacker's
+-- budget is not the attempt counter, because a re-issue correctly resets it —
+-- the counter is per-CODE and the code is new and random. The budget is
+-- `sends_per_day × max_attempts`: the number of independent five-guess batches
+-- one phone can attract in a day, each against a fresh 10^6 space. Pinning one
+-- factor and leaving the other an argument pins nothing.
+--
+-- So "how many independent shots at a six-digit code may one phone attract per
+-- day" sits on the same side of the line as "how many guesses does one code
+-- survive". The send COOLDOWN stays a parameter: it bounds cost and nuisance,
+-- the API enforces per-IP quotas beside it, and it is not a factor of that
+-- product.
+CREATE FUNCTION otp_demo_max_attempts_per_day() RETURNS int
+LANGUAGE sql IMMUTABLE AS $$ SELECT 30 $$;
+COMMENT ON FUNCTION otp_demo_max_attempts_per_day() IS
+  'MAX_DEMO_ATTEMPTS_PER_DAY in functions/index.js:254. Pinned against it by test.';
+
+CREATE FUNCTION otp_max_sends_per_day() RETURNS int
+LANGUAGE sql IMMUTABLE AS $$ SELECT 10 $$;
+COMMENT ON FUNCTION otp_max_sends_per_day() IS
+  'MAX_OTP_SENDS_PER_DAY in functions/index.js. Pinned against it by test.';
+
+-- ---------------------------------------------------------------------------
+-- demo_accounts — the store-review numbers, as a fact rather than a flag
+-- ---------------------------------------------------------------------------
+-- `is_demo` was a boolean the CALLER passed, and it skipped both the cooldown
+-- and the daily cap. `mokawlon-40` made six sends in a row against a daily cap
+-- of one by passing it. Worse, `otp_issue` checked the STORED value, so one
+-- demo call left the row flagged and the next honest call was bypassed too —
+-- the flag outlived the caller that set it.
+--
+-- Pinning the ceilings would not have closed that: a parameter that turns the
+-- ceilings off walks past them wherever they live. Which phone is a demo phone
+-- is a fact about the deployment, not an argument to a request, and it belongs
+-- where the deployment can be inspected. `DEMO_ACCOUNTS=+phone:code` in
+-- `functions/index.js:355-380` is the same list living in an environment
+-- variable; here it is a table only the owner writes, and the ETL carries it.
+--
+-- It exists at all because the app stores require a working login to review the
+-- app, and a reviewer cannot receive a Saudi SMS.
+CREATE TABLE demo_accounts (
+  phone    text PRIMARY KEY CHECK (phone ~ '^\+[0-9]{6,15}$'),
+  note     text NOT NULL DEFAULT '' CHECK (length(note) <= 200),
+  added_at timestamptz NOT NULL DEFAULT now()
+);
+-- Nobody but the owner, not even to read: the list of numbers that skip the
+-- rate limit is worth as much to an attacker as it is to a reviewer.
+REVOKE ALL ON demo_accounts FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
+ALTER TABLE demo_accounts ENABLE ROW LEVEL SECURITY;
 
 -- Returns true if this use is within both ceilings, and counts it in the same
 -- breath. The window rolls when it has expired; the day rolls on the Riyadh
@@ -726,15 +803,19 @@ END $$;
 -- and says which, so A1 can answer `cooldown {retryAfterSeconds}` or
 -- `daily_limit` without a second round trip.
 CREATE FUNCTION otp_issue(p_phone text, p_hash bytea, p_channel otp_channel,
-                          p_ttl interval, p_cooldown interval, p_per_day int,
-                          p_ip inet DEFAULT NULL, p_is_demo boolean DEFAULT false,
+                          p_ttl interval, p_cooldown interval,
+                          p_ip inet DEFAULT NULL,
                           OUT outcome text, OUT expires_at timestamptz,
                           OUT retry_after int)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date; cur otp_requests%ROWTYPE;
+DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
+        cur otp_requests%ROWTYPE;
+        -- Derived, never passed. See `demo_accounts` above.
+        demo boolean := EXISTS (SELECT 1 FROM demo_accounts WHERE phone = p_phone);
+        p_per_day int := otp_max_sends_per_day();
 BEGIN
   SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
-  IF FOUND AND NOT cur.is_demo THEN
+  IF FOUND AND NOT demo THEN
     IF cur.last_sent_at > now() - p_cooldown THEN
       outcome := 'cooldown';
       retry_after := ceil(extract(epoch FROM cur.last_sent_at + p_cooldown - now()))::int;
@@ -747,7 +828,7 @@ BEGIN
 
   INSERT INTO otp_requests (phone, code_hash, channel, expires_at, attempts,
                             last_sent_at, sent_day, sent_count_today, is_demo, request_ip)
-       VALUES (p_phone, p_hash, p_channel, now() + p_ttl, 0, now(), d, 1, p_is_demo, p_ip)
+       VALUES (p_phone, p_hash, p_channel, now() + p_ttl, 0, now(), d, 1, demo, p_ip)
   ON CONFLICT (phone) DO UPDATE
           SET code_hash = EXCLUDED.code_hash, channel = EXCLUDED.channel,
               expires_at = EXCLUDED.expires_at,
@@ -756,7 +837,7 @@ BEGIN
               -- or a resend would hand back a verified session for a code
               -- nobody entered.
               attempts = 0, verified_at = NULL, verified_account = NULL,
-              last_sent_at = now(), is_demo = EXCLUDED.is_demo,
+              last_sent_at = now(), is_demo = EXCLUDED.is_demo,   -- always the derived value
               request_ip = coalesce(EXCLUDED.request_ip, otp_requests.request_ip),
               sent_day = d,
               sent_count_today = CASE WHEN otp_requests.sent_day = d
@@ -796,6 +877,24 @@ BEGIN
   END IF;
 
   IF cur.expires_at <= now() THEN outcome := 'expired'; RETURN; END IF;
+
+  -- THE DEMO METER, charged before the per-code budget is consulted. A demo
+  -- number pays no cooldown and no daily send cap, and a resend resets
+  -- `attempts` — so the per-code budget bounds nothing for it, and the ceiling
+  -- has to be per DAY across resends. Counted on the Riyadh day, like every
+  -- other daily number here.
+  IF cur.is_demo THEN
+    UPDATE otp_requests
+       SET demo_day = (now() AT TIME ZONE 'Asia/Riyadh')::date,
+           demo_attempts = CASE WHEN demo_day = (now() AT TIME ZONE 'Asia/Riyadh')::date
+                                THEN demo_attempts + 1 ELSE 1 END
+     WHERE phone = p_phone
+     RETURNING demo_attempts INTO cur.demo_attempts;
+    IF cur.demo_attempts > otp_demo_max_attempts_per_day() THEN
+      outcome := 'too_many_attempts'; attempts_remaining := 0; RETURN;
+    END IF;
+  END IF;
+
   IF cur.attempts >= p_max_attempts THEN
     outcome := 'too_many_attempts'; attempts_remaining := 0; RETURN;
   END IF;
@@ -826,6 +925,11 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   WITH bound AS (
     UPDATE otp_requests SET verified_account = p_account
      WHERE phone = p_phone AND verified_at IS NOT NULL AND expires_at > now()
+       -- Bind once. Re-binding the SAME account is the idempotent retry A3 may
+       -- make; re-binding a different one would let the last caller inside the
+       -- window take a verification it did not earn. (`mokawlon-40` asked which
+       -- of the two this was, which is how it became a decision.)
+       AND (verified_account IS NULL OR verified_account = p_account)
      RETURNING 1)
   SELECT EXISTS (SELECT 1 FROM bound)
 $$;
@@ -855,14 +959,18 @@ $$;
 -- returns an outcome, never the stored hash — and that every ceiling is
 -- enforced inside, where the caller cannot reach it.
 REVOKE ALL ON FUNCTION rate_limit_take(text, text, int, interval, int) FROM PUBLIC;
-REVOKE ALL ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, int, inet, boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, inet) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_max_sends_per_day() FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_demo_max_attempts_per_day() FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_verify(text, bytea) FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_max_attempts() FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_bind_account(text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION signup_ticket_issue(text, bytea, interval, inet) FROM PUBLIC;
 REVOKE ALL ON FUNCTION signup_ticket_claim(bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION rate_limit_take(text, text, int, interval, int) TO mokawlon_app;
-GRANT EXECUTE ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, int, inet, boolean) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, inet) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_max_sends_per_day() TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_demo_max_attempts_per_day() TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_verify(text, bytea) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_max_attempts() TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_bind_account(text, uuid) TO mokawlon_app;
