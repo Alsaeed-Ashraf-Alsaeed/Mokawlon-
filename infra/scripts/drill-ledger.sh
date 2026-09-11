@@ -56,6 +56,17 @@ ledger_prev() {
   ' "$ledger" 2>/dev/null || true
 }
 
+# How many drills with a row count this ledger records.
+#
+# A witness that a schema existed on this box: a drill that counted rows found
+# tables to count them in. Used to tell "no schema yet" from "the restore came
+# back without the schema", which are the same observation and opposite events.
+ledger_data_rows() {
+  local ledger=$1
+  [ -f "$ledger" ] || { echo 0; return 0; }
+  awk '/^#/ { next } NF > 0 { n++ } END { print n + 0 }' "$ledger" 2>/dev/null || echo 0
+}
+
 # The anchored drill rows of an OPS.md, as `target<TAB>accounts`.
 #
 # This is the only place a document humans write in is read at all, so the
@@ -101,7 +112,21 @@ ops_drill_rows() {
 # out was missing: the recovery is to delete the carried rows and re-run.
 ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
   local ledger=$1 ops=$2 resolve=$3
-  [ -f "$ledger" ] && return 0
+  # "Have I already carried?" is asked of the DATA ROWS, not of the file.
+  #
+  # It was `[ -f "$ledger" ]`, and `ledger_data_rows` — added later, to tell
+  # "no schema yet" from "the restore lost the schema" — asks the same question
+  # about the same file the other way. The header-only state is exactly where
+  # the two answers diverge, and it is the state this file's OWN header tells an
+  # operator to create when recovering from a bad carry-over: delete the bad
+  # row, keep the header. After following those instructions the year of history
+  # in OPS.md became unreachable forever — not because carrying it was refused,
+  # but because nobody asked again. (`mokawlon-3a`, who executed the three
+  # states side by side.)
+  #
+  # Sharing the definition makes the header-only file mean what an operator
+  # intends by it: start again from the record.
+  [ "$(ledger_data_rows "$ledger")" -gt 0 ] && return 0
   local rows; rows=$(ops_drill_rows "$ops")
   [ -n "${rows:-}" ] || return 0
   local target n epoch carried=0 skipped=0
@@ -180,15 +205,4 @@ ledger_floor() { # ledger_floor <ledger> <target_epoch> <primary_count|""> -> "<
     src='the primary, counted at this target'
   fi
   [ -n "${best:-}" ] && printf '%s %s\n' "$best" "$src"
-}
-
-# How many drills with a row count this ledger records.
-#
-# A witness that a schema existed on this box: a drill that counted rows found
-# tables to count them in. Used to tell "no schema yet" from "the restore came
-# back without the schema", which are the same observation and opposite events.
-ledger_data_rows() {
-  local ledger=$1
-  [ -f "$ledger" ] || { echo 0; return 0; }
-  awk '/^#/ { next } NF > 0 { n++ } END { print n + 0 }' "$ledger" 2>/dev/null || echo 0
 }

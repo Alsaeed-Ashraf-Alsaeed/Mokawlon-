@@ -102,6 +102,26 @@ describe('every table and column the restore drill names is real', () => {
       'a bound on the target may not read a date the ETL carried over');
   });
 
+  test('the tables with an arrival column are exactly the ones the drill dates', async () => {
+    // Two lists that have to be the same list, in two files, with nothing
+    // saying so. `mokawlon-90`: the maintenance rule is not "every table with a
+    // migrated date" — it is "every table the drill reads a date from", which
+    // is a much smaller rule, and it can be one assertion instead of a habit.
+    // Adding a third table to either side turns this red until both move.
+    const union = /coalesce\(max\(t\)[\s\S]*?\) s/.exec(DRILL);
+    assert.ok(union, 'the drill no longer has a union of date sources in the shape this reads');
+    const dated = uniq([...union[0].matchAll(/\bFROM\s+([a-z_][a-z0-9_]*)/g)].map((m) => m[1]));
+
+    const { rows } = await db.query(
+      `SELECT table_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND column_name = 'row_created_at'
+        ORDER BY table_name`);
+    assert.deepEqual(rows.map((r) => r.table_name), dated,
+      'a table carries row_created_at and the drill does not date it, or the reverse. '
+      + 'Both are wrong: an unused arrival column is a rule nobody remembers, and a '
+      + 'dated table without one sends the drill back to reading a Firestore date.');
+  });
+
   test('the floor is counted by arrival, not by the date the ETL carried over', async () => {
     // The drill must ask `row_created_at`. `created_at` for a migrated account
     // is the original Firestore date, so a restore aimed before the ETL fails

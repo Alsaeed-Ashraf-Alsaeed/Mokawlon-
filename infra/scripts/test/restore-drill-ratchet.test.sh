@@ -208,6 +208,38 @@ is "...and its count is not carried at any target either" "$(seed_at "# OPS
 
 | ? | last tuesday | 400s | accounts 5000 · requests 0 · complaints 0 |" "$NOW")" ""
 
+echo "== mokawlon-3a: the documented recovery must not orphan the record"
+# Three states of the same file, and the middle caller used to disagree with the
+# other two about which of them counts as empty.
+#
+#   no ledger at all             floor none   witness 0   seed re-carries
+#   seeded from OPS.md           floor 3074   witness 1   n/a
+#   header-only, after recovery  floor none   witness 0   seed re-carries  <- was NO
+#
+# The third is the state the ledger's own header tells an operator to create:
+# delete the bad carried row, keep the header. While the seed keyed on file
+# existence and the witness on data rows, following those instructions made the
+# history in OPS.md unreachable forever — nobody asked again.
+recover() { # recover <ops-content> -> floor after stripping the ledger to its header
+  local ops="$T/OPS.md" led="$T/r.tsv"
+  rm -f "$ops" "$led"; printf '%s\n' "$1" > "$ops"
+  ledger_seed_from_ops "$led" "$ops" resolve 2>/dev/null
+  grep '^#' "$led" > "$led.h" && mv "$led.h" "$led"      # the documented recovery
+  ledger_seed_from_ops "$led" "$ops" resolve 2>/dev/null  # the next drill
+  ledger_prev "$led" "$NOW"
+}
+is "a header-only ledger is re-seeded from the record" "$(recover "# OPS
+
+## Restore drills
+
+$TABLE")" "3074"
+is "...and the witness and the seed agree it was empty" \
+   "$(printf '%s\n' "$LEDGER_HEADER" > "$T/w.tsv"; ledger_data_rows "$T/w.tsv")" "0"
+is "...while a ledger with a real row is not re-seeded" \
+   "$(rm -f "$T/x.tsv"; ledger_append "$T/x.tsv" 0 iso 100 tgt 0 999 0 0 - -
+      ledger_seed_from_ops "$T/x.tsv" "$T/OPS.md" resolve 2>/dev/null
+      ledger_prev "$T/x.tsv" "$NOW")" "999"
+
 echo "== the seed happens once, and then OPS.md has no authority at all"
 rm -f "$T/OPS.md" "$T/drill-history.tsv"
 printf '%s\n' "# OPS

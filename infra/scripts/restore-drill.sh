@@ -171,6 +171,17 @@ fi
 # So: the newest row must not be newer than the instant requested. Two tables,
 # because one of them can be quiet across the window and prove nothing.
 #
+# `complaints` is counted above and NO date is read from it, deliberately. Its
+# `registered_at` is the Firestore registration date — `load/complaints.mjs:108`
+# sets it from the source — so it carries exactly the category error below,
+# armed. Adding `complaints` here with `row_created_at` errors immediately,
+# because the column does not exist on it; adding it with `registered_at` — the
+# obvious column, the one that looks like a creation time — errors not at all,
+# and silently asks "how many complaints have a historical registration date
+# before the target". That is the bug fixed twice already, in the check a real
+# drill exercises. So the absence is a decision and this is where it is written.
+# (`mokawlon-90`.)
+#
 # `row_created_at` on both, NOT `created_at` and `posted_at`. Those are the
 # Firestore dates for every migrated row, and this check asks an ARRIVAL
 # question — did the restore bring back anything that did not exist at the
