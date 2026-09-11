@@ -889,8 +889,10 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     // contractor, which `firestore.rules` never was (`mokawlon-3a`, by value).
     await asApp(fixture.stranger, 'user', async (q) => {
       await q('SELECT application_requote($1)', [rivalApp]);
-      assert.equal((await q('SELECT status::text AS v FROM applications WHERE id=$1', [rivalApp]))
-        .rows[0].v, 'pending');
+      // Undecided again, so without the decision's moment either (`mokawlon-2f`).
+      const back = (await q('SELECT status::text AS s, decided_at FROM applications WHERE id=$1',
+        [rivalApp])).rows[0];
+      assert.deepEqual([back.s, back.decided_at], ['pending', null]);
     });
     // And a contractor who withdrew by mistake is not locked out either.
     const another = (await owner.query(
@@ -903,8 +905,9 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     await asApp(fixture.contractor, 'user', async (q) => {
       await q('SELECT application_withdraw($1)', [q3]);
       await q('SELECT application_requote($1)', [q3]);
-      assert.equal((await q('SELECT status::text AS v FROM applications WHERE id=$1', [q3]))
-        .rows[0].v, 'pending');
+      const back = (await q('SELECT status::text AS s, withdrawn_at FROM applications WHERE id=$1',
+        [q3])).rows[0];
+      assert.deepEqual([back.s, back.withdrawn_at], ['pending', null]);
     });
   });
 
@@ -959,6 +962,8 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     await asApp(fixture.customer, 'user', async (q) => {
       await q(`SELECT application_decide($1, 'approved')`, [mine]);
       await q(`SELECT application_decide($1, 'pending')`, [rivalApp]);
+      assert.equal((await q('SELECT decided_at AS v FROM applications WHERE id=$1', [rivalApp]))
+        .rows[0].v, null, 'a reconsidered quote kept the moment of the rejection it undid');
       await assert.rejects(() => q(`SELECT application_decide($1, 'approved')`, [rivalApp]),
         (e) => e.code === '23505' && /already has a hired contractor/.test(e.message));
       await q('SELECT request_complete($1)', [req]);
@@ -984,6 +989,68 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     await asApp(fixture.contractor, 'user', async (q) => {
       assert.equal((await q('UPDATE applications SET price = 55000 WHERE id = $1', [mine])).rowCount, 1);
     });
+  });
+
+  test('a quote’s milestones are the contractor’s offer, not the customer’s to rewrite', async () => {
+    // The policy shared with the rounds admits both parties, so the customer
+    // could re-price the contractor's milestones, add their own or delete the
+    // proposal — and then approve it (`mokawlon-2f`).
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await q(`INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
+               VALUES ($1, 1, 'p1', 'أساسات', 1500)`, [mine]);
+      await q("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
+      const theirs = (e) => e.code === '42501' && /the contractor's offer/.test(e.message);
+      await assert.rejects(() => q(
+        'UPDATE proposed_stages SET amount = 1 WHERE application_id = $1', [mine]), theirs);
+      await assert.rejects(() => q(
+        `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
+         VALUES ($1, 2, 'p2', 'إضافة من العميل', 0)`, [mine]), theirs);
+      await assert.rejects(() => q(
+        'DELETE FROM proposed_stages WHERE application_id = $1', [mine]), theirs);
+    });
+  });
+
+  test('a re-hire is on the deal approved that time, not the first one', async () => {
+    // The engagement is reused on a re-hire, and it kept the first hire's price
+    // and duration after the customer had knowingly hired at new ones
+    // (`mokawlon-2f`).
+    await asApp(fixture.customer, 'user', async (q) => {
+      await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      await q(`SELECT application_decide($1, 'pending')`, [mine]);
+      await q("SELECT set_config('app.account_id',$1,true)", [fixture.contractor]);
+      await q('UPDATE applications SET price = 80000, duration_days = 60 WHERE id = $1', [mine]);
+      await q("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
+      await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      const e = (await q(
+        `SELECT agreed_price, agreed_duration_days FROM engagements
+          WHERE request_id = $1 AND contractor_id = $2`, [req, fixture.contractor])).rows[0];
+      assert.deepEqual([Number(e.agreed_price), e.agreed_duration_days], [80000, 60]);
+    });
+  });
+
+  test('and its moment is its own', async () => {
+    // Separate transactions, because `now()` is the transaction's and a re-hire
+    // inside one would share the first hire's moment whatever the code did.
+    const r = (await owner.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1, 'ملحق-' || substr(md5(random()::text), 1, 6), 'بناء ملحق', 'open', now())
+       RETURNING id`, [fixture.customer])).rows[0].id;
+    const a = (await owner.query(
+      `INSERT INTO applications (request_id, contractor_id, price, duration_days)
+       VALUES ($1, $2, 3000, 30) RETURNING id`, [r, fixture.contractor])).rows[0].id;
+    const hire = () => owner.query(
+      `UPDATE applications SET status = 'approved', decided_at = now() WHERE id = $1`, [a]);
+    await hire();
+    const first = (await owner.query(
+      'SELECT hired_at FROM engagements WHERE request_id = $1', [r])).rows[0].hired_at;
+    await owner.query(`UPDATE applications SET status = 'pending' WHERE id = $1`, [a]);
+    await owner.query('UPDATE applications SET price = 5000, duration_days = 60 WHERE id = $1', [a]);
+    await hire();
+    const e = (await owner.query(
+      `SELECT hired_at, agreed_price, agreed_duration_days, cancelled_at FROM engagements
+        WHERE request_id = $1`, [r])).rows[0];
+    assert.deepEqual([Number(e.agreed_price), e.agreed_duration_days, e.cancelled_at], [5000, 60, null]);
+    assert.ok(e.hired_at > first, 'the re-hire kept the first hire’s moment');
   });
 
   test('and a negotiation round is offered in its maker’s own name, as the app', async () => {

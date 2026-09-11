@@ -1789,7 +1789,7 @@ describe('nothing is declared and then forgotten', () => {
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
       'application_decide', 'application_withdraw', 'application_requote',
-      'trg_applications_hired_terms', 'trg_proposed_stages_hired',
+      'trg_applications_hired_terms', 'trg_proposed_stages_offer',
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
       'trg_application_approval',
       'engagement_between',                               // asked directly by the API

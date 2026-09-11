@@ -334,6 +334,24 @@ Nothing is blocked on either answer.
 
 ---
 
+## V · A turned-down contractor can re-send the same quote as often as they like
+
+A contractor whose quote was rejected can put it back in front of the customer.
+Today's app allows that, and the new system now does too, because a contractor
+who improves their offer after a "no" is a feature. But nothing requires them to
+change anything, so a customer can't make a "no" stick: a reviewer rejected and
+re-filed the same untouched quote three times in a row.
+
+| option | effect |
+|---|---|
+| **Leave it** | the same as today's app |
+| **Require a change** (my recommendation) | a re-filed quote must differ from the rejected one in price, duration or message — a re-quote is a new offer |
+| **Limit it** | e.g. at most two re-filings per quote, changed or not |
+
+**What I need from you:** which one.
+
+---
+
 ## U · Can work continue on a project after it's marked finished?
 
 Today nothing stops it. Once a project is completed, the customer can still add a

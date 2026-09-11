@@ -277,6 +277,15 @@ BEGIN
             coalesce(NEW.decided_at, now()), NEW.price, NEW.duration_days)
     ON CONFLICT (request_id, contractor_id) DO UPDATE
        SET application_id = EXCLUDED.application_id,
+           -- A RE-HIRE IS A HIRE, on the deal approved this time. The row is
+           -- reused, and it kept the first hire's price, duration and moment
+           -- through an un-hire, a renegotiated quote and a re-hire, while the
+           -- customer had knowingly hired at the new terms (`mokawlon-2f`).
+           -- Whatever reads the agreed figure — a plan seeded from it, a
+           -- commission, a dispute — read the stale one. The view counter's
+           -- shape again: a derivation written once from a source that moves.
+           hired_at = EXCLUDED.hired_at, agreed_price = EXCLUDED.agreed_price,
+           agreed_duration_days = EXCLUDED.agreed_duration_days,
            cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL
     RETURNING id INTO eng;
 

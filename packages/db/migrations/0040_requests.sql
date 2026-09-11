@@ -372,8 +372,8 @@ BEGIN
   END IF;
   UPDATE applications
      SET status = p_status,
-         decided_at = CASE WHEN p_status IN ('approved', 'rejected') THEN now()
-                           ELSE decided_at END
+         -- Back to pending is undecided, and says so (`mokawlon-2f`).
+         decided_at = CASE WHEN p_status IN ('approved', 'rejected') THEN now() END
    WHERE id = p_application;
   RETURN p_status;
 END $$;
@@ -444,7 +444,11 @@ BEGIN
   IF r.status IS DISTINCT FROM 'open' OR r.deleted_at IS NOT NULL THEN
     RAISE EXCEPTION 'that project is not open for quotes' USING ERRCODE = '23514';
   END IF;
-  UPDATE applications SET status = 'pending' WHERE id = p_application;
+  -- Undecided again, so without the moments of the decision and the withdrawal
+  -- it is undoing: a pending row carrying `decided_at` reads as decided to
+  -- anything that asks (`mokawlon-2f`).
+  UPDATE applications SET status = 'pending', decided_at = NULL, withdrawn_at = NULL
+   WHERE id = p_application;
 END $$;
 REVOKE ALL ON FUNCTION application_requote(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION application_requote(uuid) TO mokawlon_app;
@@ -556,24 +560,43 @@ CREATE TABLE proposed_stages (
   UNIQUE (application_id, stage_key)
 );
 
--- The milestones a hired quote proposed are part of what was agreed, for the
--- reason its terms are and for the same reader: a plan seeded from them. `IN
--- (OLD…, NEW…)` because one of the two is NULL on an insert or a delete, and
--- an update could move a milestone between quotes.
-CREATE FUNCTION trg_proposed_stages_hired() RETURNS trigger
+-- The milestones a quote proposes are the CONTRACTOR's offer, and once the
+-- quote is hired they are part of what was agreed. One trigger, two guards:
+--
+-- * Only the contractor who filed the quote writes them. The policy shared with
+--   `negotiation_rounds` admits both parties FOR ALL, so the customer could
+--   re-price the contractor's milestones, add their own or delete the proposal,
+--   and then approve it — at which point the freeze below called the customer's
+--   version «the schedule that was agreed» (`mokawlon-2f`, as the app role). A
+--   customer's counter is a negotiation round, in their own name.
+-- * Once the quote is hired, nobody writes them: the reason its terms are
+--   frozen, and the same reader — a plan seeded from them.
+--
+-- The parent is looked up, not trusted, and a parent that is no longer there
+-- is a cascade from its own deletion, which is allowed to finish. `IN (OLD…,
+-- NEW…)` because one of the two is NULL on an insert or a delete, and an update
+-- could move a milestone between quotes.
+CREATE FUNCTION trg_proposed_stages_offer() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF NOT app_is_etl()
-     AND EXISTS (SELECT 1 FROM applications a
-                  WHERE a.status = 'approved'
-                    AND a.id IN (OLD.application_id, NEW.application_id)) THEN
-    RAISE EXCEPTION 'a hired quote''s milestones are the schedule that was agreed, and no longer change'
-      USING ERRCODE = '23514';
+  IF NOT app_is_etl() THEN
+    IF EXISTS (SELECT 1 FROM applications a
+                WHERE a.id IN (OLD.application_id, NEW.application_id)
+                  AND a.contractor_id IS DISTINCT FROM app_account_id()) THEN
+      RAISE EXCEPTION 'a quote''s milestones are the contractor''s offer; a counter-offer is a negotiation round'
+        USING ERRCODE = '42501';
+    END IF;
+    IF EXISTS (SELECT 1 FROM applications a
+                WHERE a.status = 'approved'
+                  AND a.id IN (OLD.application_id, NEW.application_id)) THEN
+      RAISE EXCEPTION 'a hired quote''s milestones are the schedule that was agreed, and no longer change'
+        USING ERRCODE = '23514';
+    END IF;
   END IF;
   RETURN coalesce(NEW, OLD);
 END $$;
-CREATE TRIGGER proposed_stages_hired BEFORE INSERT OR UPDATE OR DELETE ON proposed_stages
-  FOR EACH ROW EXECUTE FUNCTION trg_proposed_stages_hired();
+CREATE TRIGGER proposed_stages_offer BEFORE INSERT OR UPDATE OR DELETE ON proposed_stages
+  FOR EACH ROW EXECUTE FUNCTION trg_proposed_stages_offer();
 
 -- ---------------------------------------------------------------------------
 -- The counter, and the response clock

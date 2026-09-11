@@ -467,15 +467,20 @@ describe('the negotiation is append-only and closes with the quote', () => {
   });
 
   test('a proposed stage key is unique within its quote', async () => {
-    // Stage ids were derived from list position once, so deleting a middle
-    // milestone and adding one produced two stages sharing an id, and every
-    // lookup by id then found the wrong one.
-    await db.query(
-      `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
-       VALUES ($1,1,'s1','الأساسات',30000)`, [app_]);
-    await assert.rejects(() => db.query(
-      `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
-       VALUES ($1,2,'s1','العظم',40000)`, [app_]), (e) => e.code === '23505');
+    // The offer is the contractor's to write, so it is written as them: the
+    // customer could re-price it, add to it and delete it before this.
+    await db.query("SELECT set_config('app.account_id',$1,false)", [contractor]);
+    try {
+      // Stage ids were derived from list position once, so deleting a middle
+      // milestone and adding one produced two stages sharing an id, and every
+      // lookup by id then found the wrong one.
+      await db.query(
+        `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
+         VALUES ($1,1,'s1','الأساسات',30000)`, [app_]);
+      await assert.rejects(() => db.query(
+        `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
+         VALUES ($1,2,'s1','العظم',40000)`, [app_]), (e) => e.code === '23505');
+    } finally { await db.query("SELECT set_config('app.account_id','',false)"); }
   });
 });
 
