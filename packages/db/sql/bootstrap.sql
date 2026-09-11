@@ -142,7 +142,26 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
 -- saying so.
 --
 -- So the app is named on the definers it needs, and the rest fail loudly the
--- first time something reaches for them. The worker is left alone deliberately:
+-- first time something reaches for them.
+--
+-- THE APP'S CALLER IS A REQUEST; THE WORKER'S CALLER IS THE DEPLOYMENT. A grant
+-- to the app is reachable by anyone who can make an HTTP call; a grant to the
+-- worker is reachable by whoever can already run code on this server, and at
+-- that point the grant is not what is protecting anything. `mokawlon-90` ran
+-- twelve privileged routes as the real worker against a live plan holding a
+-- 100,000 milestone — move a stage to paid, redraft a schedule, complete a
+-- project, enrol a moderator, decide a verification, delete a review, resolve a
+-- report, decide a complaint — and every one was refused by the function BODY
+-- rather than by the grant: not a party, not a moderator, not the ETL, and
+-- `app_account_id()` NULL by design. Nothing moved. Narrowing the worker would
+-- double this declaration without narrowing the surface that faces a request.
+--
+-- None of that is an argument about the ETL. `app_is_etl()` is
+-- `current_user = 'mokawlon_owner' AND app_role() = 'etl'`, and the owner
+-- bypasses every policy in the schema — a different trust level wearing a
+-- similar-looking check.
+--
+-- The worker is left alone deliberately:
 -- it IS `app_is_system()`, it is server-side, and it is the intended caller of
 -- most of these — narrowing it too would double the change without narrowing
 -- the surface that faces a request.
@@ -157,7 +176,15 @@ BEGIN
   FOR obj IN SELECT c.object_identity, p.prosecdef
                FROM pg_event_trigger_ddl_commands() c
                JOIN pg_proc p ON p.oid = c.objid
-              WHERE c.command_tag IN ('CREATE FUNCTION', 'CREATE PROCEDURE')
+              -- ALTER too, because a function can BECOME a definer without
+              -- being created: `ALTER FUNCTION f SECURITY DEFINER` left the
+              -- blanket app grant in place, silently. The declaration in
+              -- `schema-audit` catches it, but this file argues for the event
+              -- trigger on the grounds that it is the one mechanism the next
+              -- migration cannot forget — and for the ALTER path that property
+              -- was gone and only a test remained. (`mokawlon-90`.)
+              WHERE c.command_tag IN ('CREATE FUNCTION', 'CREATE PROCEDURE',
+                                      'ALTER FUNCTION', 'ALTER PROCEDURE')
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, mokawlon_ro',
                    obj.object_identity);
@@ -170,7 +197,8 @@ END $ddl$;
 
 DROP EVENT TRIGGER IF EXISTS mokawlon_functions_not_public;
 CREATE EVENT TRIGGER mokawlon_functions_not_public ON ddl_command_end
-  WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE')
+  WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE',
+               'ALTER FUNCTION', 'ALTER PROCEDURE')
   EXECUTE FUNCTION mokawlon_no_public_functions();
 
 -- The default request context. A connection that forgets to SET LOCAL app.role

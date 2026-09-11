@@ -21,18 +21,31 @@ import pg from 'pg';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(REPO, p), 'utf8');
 
-let db, cols;
+let db, app, cols;
 before(async () => {
   db = new pg.Client({ connectionString: process.env.DATABASE_URL
     || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+  // The application role, because every assertion in this file reads through
+  // the owner and the owner bypasses RLS. `project_plans_party` is
+  // `USING (plan_role_of(request_id) IS NOT NULL)` and `plan_role_of` read
+  // `project_plans`, so as an invoker the policy called the function which read
+  // the table which evaluated the policy — `stack depth limit exceeded` for
+  // anybody who is not the owner. The project board could not be read by the
+  // product at all, and 780 tests did not see it because none of them was the
+  // role that cannot see it. (`mokawlon-90`, sweeping all 21 views the app may
+  // SELECT as the real app role.)
+  app = new pg.Client({ connectionString: (process.env.DATABASE_URL
+    || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+    .replace('mokawlon_owner', 'mokawlon_app') });
   await db.connect();
+  await app.connect();
   await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   const { rows } = await db.query(
     `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'`);
   cols = rows.reduce((m, r) => m.set(r.table_name,
     (m.get(r.table_name) ?? new Set()).add(r.column_name)), new Map());
 });
-after(() => db?.end());
+after(async () => { await app?.end(); await db?.end(); });
 
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
 const has = (t, c) => cols.get(t)?.has(c) ?? false;
@@ -374,5 +387,65 @@ describe('the plan document is fully covered', () => {
     assert.match(sql, /length\(note\) <= 280/);
     assert.match(sql, /ordinal BETWEEN 1 AND 30/);
     assert.match(sql, /ordinal BETWEEN 1 AND 6/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('and the board can be read by the people whose board it is', () => {
+  // The read path, as the role that reads it. Everything else in this file is
+  // about what a party may DO; nothing was about whether a party can LOOK, and
+  // looking was broken for every non-owner.
+  let f;
+  before(async () => { f = await plan('91'); });
+
+  /** Runs `sql` on the app connection with a request context, and rolls back. */
+  const asParty = async (account, sql, params = []) => {
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.role','user',true)");
+      if (account) await app.query("SELECT set_config('app.account_id',$1,true)", [account]);
+      return (await app.query(sql, params)).rows[0]?.v;
+    } finally { await app.query('ROLLBACK'); }
+  };
+
+  test('the customer sees their own plan, its stages and the board', async () => {
+    assert.equal(Number(await asParty(f.cu,
+      'SELECT count(*)::int AS v FROM project_plans WHERE request_id=$1', [f.req])), 1);
+    assert.equal(Number(await asParty(f.cu,
+      'SELECT count(*)::int AS v FROM plan_stages WHERE plan_id=$1', [f.req])), 3);
+    // One row per milestone, not per plan — it is the board, not the header.
+    assert.equal(Number(await asParty(f.cu,
+      'SELECT count(*)::int AS v FROM plan_board WHERE request_id=$1', [f.req])), 3);
+  });
+
+  test('and so does the contractor', async () => {
+    assert.equal(Number(await asParty(f.co,
+      'SELECT count(*)::int AS v FROM plan_board WHERE request_id=$1', [f.req])), 3);
+    assert.equal(await asParty(f.co, 'SELECT plan_role_of($1)::text AS v', [f.req]), 'contractor');
+  });
+
+  test('a stranger sees none of it, and a signed-out caller sees none either', async () => {
+    const stranger = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966554209199') RETURNING id`)).rows[0].id;
+    assert.equal(Number(await asParty(stranger,
+      'SELECT count(*)::int AS v FROM plan_board WHERE request_id=$1', [f.req])), 0);
+    assert.equal(await asParty(stranger, 'SELECT plan_role_of($1)::text AS v', [f.req]), null);
+    // No `app.account_id` at all — the caller the guards in 0150 and 0160 could
+    // not refuse until this morning.
+    assert.equal(Number(await asParty(null,
+      'SELECT count(*)::int AS v FROM plan_board WHERE request_id=$1', [f.req])), 0);
+  });
+
+  test('the other three plan tables answer as a party rather than blowing the stack', async () => {
+    // `mokawlon-90` could only prove these untested rather than clean: they had
+    // no rows, so the policy was never evaluated on one. They have rows here.
+    for (const [t, col] of [['proposed_stages', 'application_id'],
+                            ['plan_stage_photos', 'stage_id'],
+                            ['plan_stage_events', 'stage_id']]) {
+      if (!cols.has(t)) continue;
+      await assert.doesNotReject(
+        () => asParty(f.cu, `SELECT count(*)::int AS v FROM ${t}`),
+        `${t} cannot be read by a party (${col})`);
+    }
   });
 });

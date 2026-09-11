@@ -162,7 +162,13 @@ ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
     if ! epoch=$("$resolve" "$target") || [ -z "${epoch:-}" ]; then
       skipped=$((skipped + 1)); continue
     fi
-    ledger_append "$ledger" 0 '(carried from OPS.md)' "$epoch" "$target" 0 "$n" 0 0 - '-'
+    # `run_at_epoch` is WHEN THIS WAS CARRIED, not 0. The lint's structural
+    # bound is `target_epoch <= run_at_epoch` — a drill cannot restore to a
+    # point after it ran — and a placeholder of 0 makes every carried row
+    # violate it. The carry time is the honest answer anyway: the original run
+    # time is not in OPS.md's row, and this is the instant this line appeared.
+    ledger_append "$ledger" "$(date -u +%s)" '(carried from OPS.md)' \
+      "$epoch" "$target" 0 "$n" 0 0 - '-'
     carried=$((carried + 1))
   done <<<"$rows"
   [ "$carried" -gt 0 ] && echo "==> carried $carried drill row(s) over from $ops into $ledger" >&2
@@ -304,6 +310,25 @@ ledger_lint() { # ledger_lint <ledger> -> prints the offending lines, exits 1
     # And two that were harmless by accident rather than by decision — `-5`
     # because a negative cannot win a max, `3074x` because awk truncates at the
     # first non-digit. Neither was chosen. Both are decisions now.
+    # A DRILL CANNOT RESTORE TO A POINT AFTER IT RAN. Structural, free, and it
+    # catches the harm rather than the spelling: `mokawlon-90` pointed out that
+    # `1e99` was only the SPELLING of a fat-fingered epoch, and `99999999999`
+    # is the same harm in plain decimal — it puts a real drill out of scope for
+    # every target, so its count drops out of the max and the floor falls back
+    # to an older, smaller number with nothing printed. That is the silent
+    # direction, and this bound closes it along with the date-in-the-epoch-
+    # column case, without a date library.
+    #
+    # The other harm 90 raised — an extra digit on a count, `30740` for 3074 —
+    # has no equally structural bound here, and an absolute ceiling would be
+    # arbitrary. It is left, deliberately, because it fails LOUD: an impossible
+    # floor refuses the next drill with the number and its source printed, and
+    # the header above says to check this file before believing a short-restore
+    # message. Silent and loud are not the same defect.
+    $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $3 + 0 > $1 + 0 {
+      printf "  line %d claims a target (%s) after the run that recorded it (%s)\n",
+             NR, $3, $1; bad++
+    }
     {
       for (i in NUMERIC) if ($NUMERIC[i] !~ /^[0-9]+$/) {
         printf "  line %d field %d (%s) is not a whole number: %s\n",

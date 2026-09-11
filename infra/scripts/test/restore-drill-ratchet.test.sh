@@ -331,7 +331,7 @@ echo "== mokawlon-3a: ten fields of the RIGHT KIND, not just ten fields"
 # `target_epoch`, and the header now invites an operator into this file.
 lintrow() { # lintrow <field3> <field6>
   rm -f "$T/lint.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/lint.tsv"
-  printf '100\tiso\t%s\ttgt\t400\t%s\t5\t2\t-\tmain\n' "$1" "$2" >> "$T/lint.tsv"
+  printf '1799999999\tiso\t%s\ttgt\t400\t%s\t5\t2\t-\tmain\n' "$1" "$2" >> "$T/lint.tsv"
   ledger_lint "$T/lint.tsv" >/dev/null 2>&1 && echo accepted || echo refused
 }
 is "a well-formed row is accepted"                 "$(lintrow 1789041600 3074)" "accepted"
@@ -342,12 +342,30 @@ is "a DATE typed into the epoch column is refused" "$(lintrow 2026-09-11 3074)" 
 # says nothing about.
 is "...which awk reads as 2026, in scope where the real row is not" \
    "$(rm -f "$T/x.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/x.tsv"
-      printf '100\tiso\t1789041600\ttgt\t400\t3074\t5\t2\t-\tmain\n' >> "$T/x.tsv"
-      printf '100\tiso\t2026-09-11\ttgt\t400\t9999\t5\t2\t-\tmain\n' >> "$T/x.tsv"
+      printf '1799999999\tiso\t1789041600\ttgt\t400\t3074\t5\t2\t-\tmain\n' >> "$T/x.tsv"
+      printf '1799999999\tiso\t2026-09-11\ttgt\t400\t9999\t5\t2\t-\tmain\n' >> "$T/x.tsv"
       ledger_prev "$T/x.tsv" 100000)" "9999"
 is "an epoch in scientific notation is refused"    "$(lintrow 1e99 3000)" "refused"
 is "a count with a stray character is refused"     "$(lintrow 1789041600 3074x)" "refused"
 is "a negative count is refused"                   "$(lintrow 1789041600 -5)" "refused"
+# `mokawlon-90`: `1e99` was only the SPELLING of a fat-fingered epoch. The same
+# harm in plain decimal passes `^[0-9]+$`, puts a real drill out of scope for
+# every target, and drops its count out of the max — the silent direction. A
+# drill cannot restore to a point after it ran, so the bound is structural.
+is "an epoch after the run that recorded it is refused" \
+   "$(rm -f "$T/b.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/b.tsv"
+      printf '1789101130\tiso\t99999999999\ttgt\t400\t9001\t5\t2\t-\tmain\n' >> "$T/b.tsv"
+      ledger_lint "$T/b.tsv" >/dev/null 2>&1 && echo accepted || echo refused)" "refused"
+# ...and a carried row survives it, which it did not at first: the seed wrote a
+# run_at_epoch of 0, so every carry-over claimed a target after its own run.
+is "a carried row satisfies the same bound" \
+   "$(rm -f "$T/c.tsv" "$T/OPS.md"; printf '%s\n' "# OPS
+
+## Restore drills
+
+$TABLE" > "$T/OPS.md"
+      ledger_seed_from_ops "$T/c.tsv" "$T/OPS.md" resolve 2>/dev/null
+      ledger_lint "$T/c.tsv" >/dev/null 2>&1 && echo accepted || echo refused)" "accepted"
 # The last two were harmless before only by accident — awk truncates `3074x` at
 # the first non-digit, and a negative cannot win a max. Neither was a decision.
 
@@ -363,7 +381,7 @@ echo "$pass passed, $fail failed"
 # purpose. A count is the cheapest detector there is for a path nobody runs any
 # more, and it belongs in the file whose change should move it — adding a test
 # is then a one-line edit in the file you were already editing.
-[ "$fail" -eq 0 ] && [ "$pass" -eq 50 ] || {
-  [ "$fail" -eq 0 ] && echo "expected 50 assertions, ran $pass — update the count in this file" >&2
+[ "$fail" -eq 0 ] && [ "$pass" -eq 52 ] || {
+  [ "$fail" -eq 0 ] && echo "expected 52 assertions, ran $pass — update the count in this file" >&2
   exit 1
 }

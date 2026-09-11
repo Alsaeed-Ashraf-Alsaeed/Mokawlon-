@@ -47,6 +47,51 @@ const REFERENCE_TABLES = [
 
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// The definers `mokawlon_app` may execute — declared once, used twice
+// ---------------------------------------------------------------------------
+// `bootstrap.sql`'s event trigger takes EXECUTE on every definer away from the
+// app, because for a definer EXECUTE is the privilege: the body runs as the
+// owner and the only thing between a signed-in caller and the owner's view is
+// whatever check the body contains. These are the ones granted back by name.
+//
+// KEYED BY SIGNATURE. `mokawlon-90` showed the difference is not academic:
+// adding an overload IS caught, by multiplicity, but SUBSTITUTING one is not.
+// They granted `blocked_between(uuid, uuid, timestamptz)` carrying the pre-fix
+// guard spelling and revoked the real two-argument one, and every check stayed
+// green while a guest read the block graph again through a different function
+// wearing the same name. `regprocedure` renders types only, so a parameter
+// rename does not churn this list while a signature change does — which is the
+// feature, since changing a signature is changing what the app may call.
+// (Tables cannot be overloaded, which is why `app_write_surface` needed no
+// equivalent and this does.)
+//
+// ONE LIST, because it was two: a `CALLS` table for the behavioural test and a
+// `NAMED` table for the reconciliation, 174 lines apart, with three reason
+// strings duplicated verbatim between them. Grant and declare a seventh and the
+// reconciliation would go green while the behavioural test silently covered six
+// of seven. Third instance of that shape this week and the first inside a
+// single file. (`mokawlon-90`.)
+const APP_DEFINERS = [
+  { sig: 'app_is_moderator()', call: 'app_is_moderator()',
+    open: 'no argument, answers about the caller; there is nothing to probe with' },
+  { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
+    open: null },
+  { sig: 'complaint_register(text,text,complaint_category,text,text,text,bytea,text,text,text,inet)',
+    call: `complaint_register('x','x','other'::complaint_category,'xxxxx','${'x'.repeat(25)}','',NULL,'','','web',NULL)`,
+    open: 'Q1 — a complaints channel that refuses an anonymous complainant is not one' },
+  { sig: 'content_view(notification_target,uuid,text)',
+    call: "content_view('request'::notification_target,$1,'guest')",
+    open: 'a view counter; writes its own row, reads none back, names nobody' },
+  { sig: 'conversation_open(uuid,text,uuid)', call: 'conversation_open($1)',
+    open: null },
+  { sig: 'plan_role_of(uuid)', call: 'plan_role_of($1)',
+    open: null },
+  { sig: 'slug_resolve(notification_target,text)',
+    call: "slug_resolve('request'::notification_target,'x')",
+    open: 'resolving a published address is what following a year-old link does' },
+];
+
 describe('every foreign key can be followed cheaply', () => {
   test('each FK column is the leading column of some index', async () => {
     // Postgres indexes the REFERENCED side automatically and the referencing
@@ -376,32 +421,33 @@ describe('every table can be addressed and secured', () => {
       .replace('mokawlon_owner', 'mokawlon_app');
     const app = new pg.Client({ connectionString: url });
     await app.connect();
-    const DETAILS = 'x'.repeat(25);
-    // [call, openByDesign] — null means it must refuse.
-    const CALLS = [
-      ['blocked_between($1,$2)', null],
-      ['push_allowed($1,$2)', 'not granted to the app at all; it is the worker\'s'],
-      ['conversation_open($1)', null],
-      ['app_is_moderator()', 'no argument, reports on the caller; nothing to probe with'],
-      [`complaint_register('x','x','other'::complaint_category,'xxxxx','${DETAILS}','',NULL,'','','web',NULL)`,
-       'Q1 — a complaints channel that refuses an anonymous complainant is not one'],
-      ["content_view('request'::notification_target,$1,'guest')",
-       'a view counter; writes its own row, reads none back, names nobody'],
-      ["slug_resolve('request'::notification_target,'x')",
-       'resolving a published address is what following a year-old link does'],
-    ];
-    const ids = (await db.query(
-      `SELECT id FROM accounts ORDER BY id LIMIT 2`)).rows.map((r) => r.id);
+    const CALLS = APP_DEFINERS.map((d) => [d.call, d.open]);
     // THERE MUST BE SOMETHING TO LEAK. Without a real block between the two
     // ids, `false` is the honest answer as well as the refusal, and this whole
     // test passes whatever the guard does — which is what it did when first
     // written: a differently-spelled reintroduction of the NULL bug was caught
     // by 0150's test and sailed past this one.
-    await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id',$1,true)", [ids[0]]);
-    await db.query(`INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)
-                    ON CONFLICT DO NOTHING`, ids);
-    await db.query('COMMIT');
+    //
+    // CREATED, not borrowed. The first version took `ORDER BY id LIMIT 2` from
+    // whatever other files had left behind. Run this file alone and there are
+    // none: `ids` is empty, the INSERT dies on a missing `$1`, the BEGIN is
+    // never closed, and twenty later tests on this shared connection fail as
+    // collateral — catalogue checks about views and spellings, red on a
+    // database where nothing is wrong with any of them. The guard below sat
+    // AFTER the INSERT, so the case it was written to diagnose was the one case
+    // it could not reach. (`mokawlon-40`, who ran the file by itself.)
+    const ids = [];
+    try {
+      await db.query('BEGIN');
+      for (const phone of ['+966550000901', '+966550000902']) {
+        ids.push((await db.query(
+          `INSERT INTO accounts (phone, name) VALUES ($1,'تدقيق') RETURNING id`,
+          [phone])).rows[0].id);
+      }
+      await db.query("SELECT set_config('app.account_id',$1,true)", [ids[0]]);
+      await db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', ids);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK').catch(() => {}); throw e; }
     assert.equal((await db.query(
       'SELECT blocked_between($1,$2) AS v', ids)).rows[0].v, true,
       'the fixture this test needs is not there, so it would pass vacuously');
@@ -416,55 +462,84 @@ describe('every table can be addressed and secured', () => {
         answer = r.rows[0].v;
       } catch (e) { refused = true; answer = e.code; }
       finally { await app.query('ROLLBACK').catch(() => {}); }
-      // Refused outright, refused by returning the safe answer, or open and
-      // saying why. Anything else is a definer answering a stranger.
-      const ok = refused || answer === false || open !== null;
+      // Refused outright, or refused by returning the answer that tells the
+      // caller nothing — `false` for the block checks, NULL for `plan_role_of`,
+      // which says "you are not a party to this" — or open and saying why.
+      // Anything else is a definer answering a stranger.
+      const ok = refused || answer === false || answer === null || open !== null;
       if (!ok) leaked.push(`${call} answered ${JSON.stringify(answer)} to a caller with no session`);
     }
     await app.end();
+    // Exact rather than scoped-by-luck, now that the rows are this test's own.
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.role','etl',true)");
-    await db.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', ids);
+    await db.query('DELETE FROM accounts WHERE id = ANY($1)', [ids]);
     await db.query('COMMIT');
     assert.deepEqual(leaked, [],
       `these answered a caller who proved nothing:\n  ${leaked.join('\n  ')}`);
   });
 
   test('and no CHECK relating two columns lapses when one of them is NULL', () => {
-    // The same NULL question as the guard below, asked of the constraint layer.
-    // A CHECK passes when it evaluates to NULL, so a rule relating two columns
-    // silently stops applying the moment either is unset — `CHECK (a <= b)` is
-    // no rule at all for a row with no `b`.
+    // The same NULL question as the guards below, asked of the constraint
+    // layer. A CHECK passes when it evaluates to NULL, so a rule relating two
+    // columns silently stops applying the moment either is unset — `CHECK
+    // (a <= b)` is no rule at all for a row with no `b`.
     //
     // Single-column range checks are exempt on purpose and are the large
     // majority: `hourly_rate_minor >= 0` over a nullable column means "when it
     // is set, it is not negative", which is what an optional field should say.
-    // The dangerous shape is specifically the cross-column one, where the
-    // relationship is the whole point of the constraint.
     //
-    // This came out clean the first time it was asked — every such constraint
-    // already uses `IS NULL`, `IS NOT NULL`, `IS DISTINCT FROM`, `coalesce` or
-    // `num_nonnulls`. It is here so it stays that way, because the two guards
-    // that leaked tonight were also correct when they were written and wrong
-    // when a caller with no session arrived. A clean sweep that nobody records
-    // gets redone or, worse, assumed.
+    // THE CLEARING TERM MUST NAME THE NULLABLE COLUMN IT CLEARS. The first
+    // version asked only whether the constraint text mentioned `IS NULL`,
+    // `coalesce` and friends anywhere — a clearing text check, written one test
+    // above the comment explaining why those are the dangerous direction.
+    // `mokawlon-90` planted `CHECK (coalesce(budget,0) >= 0 AND opened_at <=
+    // closed_at)`: cleared by a coalesce on a third column while the
+    // cross-column rule lapsed exactly as advertised. They also pulled all 38
+    // constraints the loose version cleared and confirmed the ANSWER was right
+    // in every one — it was the mechanism that could be talked into it.
+    // `\b`, not `\m`/`\M` — those are Postgres's word boundaries and in a
+    // JavaScript regex they are the literal letters `m` and `M`, so the first
+    // version of this pattern matched nothing and flagged every constraint in
+    // the schema. A sweep that flags everything is as useless as one that
+    // flags nothing; it just fails in the direction you notice.
+    const SAFE = (col) => [
+      `\\b${col}\\b\\s+IS\\s+(NOT\\s+)?(NULL|DISTINCT)`,
+      // `IS NOT FALSE` and its siblings are NULL-safe too, and the schema was
+      // already using one before anybody swept it.
+      `\\b${col}\\b\\s+IS\\s+(NOT\\s+)?(TRUE|FALSE|UNKNOWN)`,
+      `coalesce\\s*\\([^)]*\\b${col}\\b`,
+      `num_nonnulls\\s*\\([^)]*\\b${col}\\b`,
+    ].join('|');
+    const EXEMPT = new Map([
+      // `CHECK (reporter_id IS NULL OR reporter_id <> reported_id)`.
+      // `reported_id` is nullable only through `ON DELETE SET NULL`
+      // (`0120_reports.sql:132`), and when it is NULL there is no reported
+      // account for the reporter to equal — the lapse is vacuous.
+      ['reports_check', 'reported_id is nullable only by ON DELETE SET NULL; the lapse is vacuous'],
+    ]);
     return db.query(`
-      SELECT t.relname || '.' || c.conname AS name, pg_get_constraintdef(c.oid) AS def
+      SELECT t.relname || '.' || c.conname AS name, c.conname AS con,
+             pg_get_constraintdef(c.oid) AS def, a.attname AS col
         FROM pg_constraint c
         JOIN pg_class t ON t.oid = c.conrelid
         JOIN pg_namespace n ON n.oid = t.relnamespace
+        JOIN unnest(c.conkey) k(attnum) ON true
+        JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
        WHERE n.nspname = 'public' AND c.contype = 'c'
          AND array_length(c.conkey, 1) > 1
-         AND EXISTS (SELECT 1 FROM unnest(c.conkey) k(attnum)
-                       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
-                      WHERE NOT a.attnotnull)
-         AND pg_get_constraintdef(c.oid)
-             !~* 'IS NULL|IS NOT NULL|IS DISTINCT|coalesce|num_nonnulls'
-       ORDER BY 1`).then(({ rows }) => {
-      assert.deepEqual(rows.map((r) => `${r.name}: ${r.def}`), [],
-        'these relate two or more columns, at least one nullable, without saying what '
-        + 'happens when it is unset — so the rule silently lapses for exactly the rows '
-        + 'that have least filled in');
+         AND NOT a.attnotnull
+       ORDER BY 1, 4`).then(({ rows }) => {
+      const bad = rows
+        .filter((r) => !EXEMPT.has(r.con))
+        .filter((r) => !new RegExp(SAFE(r.col), 'i').test(r.def))
+        .map((r) => `${r.name} (${r.col} nullable): ${r.def}`);
+      assert.deepEqual(bad, [],
+        'these relate two or more columns without saying what happens when the named '
+        + 'nullable one is unset, so the rule silently lapses for exactly the rows that '
+        + `have least filled in:\n  ${bad.join('\n  ')}`);
+      const stale = [...EXEMPT.keys()].filter((k) => !rows.some((r) => r.con === k));
+      assert.deepEqual(stale, [], `these exemptions describe nothing: ${stale.join(', ')}`);
     });
   });
 
@@ -496,7 +571,18 @@ describe('every table can be addressed and secured', () => {
       SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prosecdef`))
-      .filter((r) => /CASE\s+WHEN\s+NOT\s*\([^)]*app_account_id\s*\(\)/i.test(
+      // `[^)]*` cannot cross a `)`, and the body this was written for is
+      // `WHEN NOT (app_is_system() OR app_account_id() IN (…))` — where
+      // `app_is_system()` closes a paren before the call is reached. So the
+      // shipped pattern was FALSE on the exact bug it claims, and true only on
+      // a variant nobody wrote. `mokawlon-90` restored the original body
+      // character for character and this test stayed green over it.
+      //
+      // Wide now: a `WHEN NOT` whose condition mentions `app_account_id()`
+      // anywhere before its `THEN`. A refusing check should err wide — its
+      // false positive costs five minutes and a look — and today it
+      // over-matches nothing, because both such guards are the flipped form.
+      .filter((r) => /WHEN\s+NOT\b(?:(?!THEN)[\s\S])*?app_account_id\s*\(\)(?:(?!THEN)[\s\S])*?THEN/i.test(
         r.src.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')))
       .map((r) => r.f);
     assert.deepEqual(bad, [],
@@ -521,16 +607,10 @@ describe('every table can be addressed and secured', () => {
     // and `0150` does `CREATE OR REPLACE` on it, which re-fires the trigger and
     // takes the grant back. So the list is declared here and reconciled with
     // the database, the way `app_write_surface` is for tables.
-    const NAMED = {
-      app_is_moderator: 'asked on every /admin route; takes no argument and answers about the caller',
-      blocked_between: 'the list filter; refuses a caller who is not one of the two',
-      complaint_register: 'Q1 — a complaints channel that refuses an anonymous complainant is not one',
-      content_view: 'a view counter; writes its own row, reads none back, names nobody',
-      conversation_open: 'J2 — the only way to open a thread, since the app holds no INSERT',
-      slug_resolve: 'resolving a published address is what following a year-old link does',
-    };
+    const NAMED = APP_DEFINERS.map((d) => d.sig).sort();
     const actual = (await rows(`
-      SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      SELECT replace(p.oid::regprocedure::text, ' ', '') AS f
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prokind = 'f' AND p.prosecdef
          AND p.prorettype <> 'trigger'::regtype
          AND has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
@@ -538,7 +618,7 @@ describe('every table can be addressed and secured', () => {
          -- the fixture obeying the same rule as the schema.
          AND p.proname <> 'audit_guard_probe'
        ORDER BY 1`)).map((r) => r.f);
-    assert.deepEqual(actual, Object.keys(NAMED).sort(),
+    assert.deepEqual(actual, NAMED,
       'the definers the app can execute are not the ones declared here. A new name means '
       + 'a grant nobody decided — or one that crept back through a CREATE OR REPLACE, which '
       + 'is how `conversation_open` lost and regained its own. A missing name means a grant '
@@ -1094,7 +1174,13 @@ describe('a grant cannot be talked into anything', () => {
     // with "permission denied for function" instead of with zero rows. It reads
     // one row of `moderator_elevations` for the caller and returns a boolean;
     // analytics cannot name itself a person, so it can only ever answer false.
-    const POLICY_PREDICATE = new Set(['app_is_moderator']);
+    //
+    // `plan_role_of` is the second, granted by `0190:598` for the same reason:
+    // `project_plans_party` names analytics, and the predicate calls it. It is
+    // a definer at all only because as an invoker it recursed with that very
+    // policy until the stack ran out. It reports the CALLER's own role in a
+    // plan, and analytics has no `app_account_id()`, so it can only answer NULL.
+    const POLICY_PREDICATE = new Set(['app_is_moderator', 'plan_role_of']);
     const reachable = (await rows(`
       SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prosecdef

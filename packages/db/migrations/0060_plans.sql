@@ -205,8 +205,38 @@ REVOKE INSERT, UPDATE, DELETE ON plan_stage_events FROM mokawlon_app;
 -- site either omitted it or passed `app_account_id()` anyway — so the parameter
 -- bought nothing and offered the `coalesce(p_account, app_account_id())` shape
 -- that shipped as a real defect twice elsewhere. The caller is the caller.
+--
+-- SECURITY DEFINER, and it is not optional: as an invoker this function could
+-- not be called at all by the role the product runs as.
+--
+-- `project_plans_party` is `USING (plan_role_of(request_id) IS NOT NULL)`, and
+-- this body reads `project_plans`. As an invoker, reading a plan evaluates the
+-- policy, the policy calls this, this reads the plan, and the policy evaluates
+-- again — until `stack depth limit exceeded`. Postgres's own "infinite
+-- recursion detected in policy" detector does not fire, because the
+-- self-reference is inside a function rather than written in the policy
+-- expression, so it blows the stack instead of naming the cause.
+--
+-- Measured before the fix, as `mokawlon_app` signed in as the customer reading
+-- THEIR OWN plan: `plan_board`, `project_plans` and `plan_stages` all raised
+-- `stack depth limit exceeded`. The project board could not be read by anybody
+-- who is not the owner. (`mokawlon-90`, who swept all 21 views the app may
+-- SELECT as the real app role rather than as the owner.)
+--
+-- Nothing in 780 tests saw it, and that is the point worth keeping: every
+-- assertion in `0060_plans.test.mjs` reads through the owner, who bypasses RLS,
+-- so the policy is never evaluated and the recursion never happens. A read path
+-- tested only as the one role that cannot take it is not tested.
+--
+-- As a definer it bypasses RLS on `project_plans` and the cycle terminates —
+-- which is the spelling its two siblings already use: 150-151 above says every
+-- write here goes through `plan_save_structure()` or `plan_stage_move()`, "both
+-- SECURITY DEFINER, both of which re-derive the caller inside the database".
+-- This re-derives the caller too and was the only one of the three that did not
+-- say so. It discloses nothing: it reports the CALLER's own role in a plan, and
+-- answers NULL for a stranger.
 CREATE FUNCTION plan_role_of(p_plan uuid)
-RETURNS party_role LANGUAGE sql STABLE AS $$
+RETURNS party_role LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT CASE
            WHEN r.customer_id   = app_account_id() THEN 'customer'::party_role
            WHEN p.contractor_id = app_account_id() THEN 'contractor'::party_role
@@ -214,6 +244,11 @@ RETURNS party_role LANGUAGE sql STABLE AS $$
     FROM project_plans p JOIN requests r ON r.id = p.request_id
    WHERE p.request_id = p_plan
 $$;
+-- Named, because a definer is not born reachable by the application — see the
+-- event trigger in `bootstrap.sql`. An RLS policy expression is evaluated as
+-- the querying role, so without this the policy above cannot run at all.
+REVOKE ALL ON FUNCTION plan_role_of(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_role_of(uuid) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- The matrix, enforced
