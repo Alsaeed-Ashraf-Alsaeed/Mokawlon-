@@ -429,3 +429,58 @@ describe('the report document is fully covered', () => {
     assert.match(sql, /length\(resolution_note\) <= 300/);
   });
 });
+
+describe('a moderator does not resolve a report they are part of', () => {
+  // Decision W. The tie used throughout is a report the MODERATOR filed against
+  // the party — one-directional on purpose. `accounts_related` is asymmetric,
+  // so a MUTUAL tie reads true both ways and a test built on one would pass
+  // whether or not the door has the argument order right (`mokawlon-3a`).
+  const asGiven = async (mod, body) => {
+    await db.query('BEGIN');
+    await db.query(
+      `SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true),
+              set_config('app.session_id',$2,true)`, [mod, sessionOf.get(mod)]);
+    try { const out = await body(); await db.query('COMMIT'); return out; }
+    catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+  const routed = (e) => e.code === '42501' && /another moderator decides/.test(e.message);
+  const statusOf = async (id) => (await db.query(
+    'SELECT status::text AS v FROM reports WHERE id = $1', [id])).rows[0].v;
+
+  test('related to the REPORTED party: refused, and an unrelated moderator is not',
+    async () => {
+      const mod = await elevate(), other = await elevate();
+      const reported = await account();
+      await report({ reporter_id: mod, reported_id: reported });   // the moderator's own act
+      const id = await report({ reporter_id: await account(), reported_id: reported });
+      await assert.rejects(
+        () => asGiven(mod, () => db.query(`SELECT report_resolve($1,'resolved')`, [id])), routed);
+      // The control. Without it a refusal proves only that the door is broken.
+      await asGiven(other, () => db.query(`SELECT report_resolve($1,'resolved')`, [id]));
+      assert.equal(await statusOf(id), 'resolved');
+    });
+
+  test('and related to the REPORTER: refused too', async () => {
+    // Barring only on the reported side leaves protect-my-side open: a
+    // moderator tied to the reporter who upholds the report has favoured their
+    // own counterparty. Dropping this one check reds only this test.
+    const mod = await elevate();
+    const reporter = await account();
+    await report({ reporter_id: mod, reported_id: reporter });
+    const id = await report({ reporter_id: reporter, reported_id: await account() });
+    await assert.rejects(
+      () => asGiven(mod, () => db.query(`SELECT report_resolve($1,'resolved')`, [id])), routed);
+  });
+
+  test('but a report the PARTY filed against the moderator does not bar', async () => {
+    // The direction test. Swap the arguments in the door and this reds, because
+    // it would then count arms the PARTY created — handing them a veto over
+    // their own case by filing (`mokawlon-e6`).
+    const mod = await elevate();
+    const reported = await account();
+    await report({ reporter_id: reported, reported_id: mod });    // the party's act
+    const id = await report({ reporter_id: await account(), reported_id: reported });
+    await asGiven(mod, () => db.query(`SELECT report_resolve($1,'resolved')`, [id]));
+    assert.equal(await statusOf(id), 'resolved');
+  });
+});

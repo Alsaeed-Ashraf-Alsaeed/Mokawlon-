@@ -188,9 +188,28 @@ CREATE TRIGGER reviews_reply BEFORE UPDATE OF reply ON reviews
 -- row stays so the aggregate can be recomputed and the decision answered for.
 CREATE FUNCTION review_delete(p_review uuid, p_reason text DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE subj uuid; rater uuid;
 BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
+  END IF;
+  -- DECISION W: a moderator does not decide a case they are part of. The rule,
+  -- its direction and why both parties are checked live above `accounts_related`
+  -- in 0165 — including the invariant this line depends on: `app_account_id()`
+  -- is ALWAYS the first argument, so only arms the MODERATOR created can bar.
+  -- Reversed, it would count arms the other party created and hand them a veto.
+  --
+  -- Calling forward into 0165 from here works because this body is plpgsql and
+  -- resolves its names when it RUNS, not when it is created; 0165's header
+  -- explains why the same call from a `LANGUAGE sql` body would not.
+  --
+  -- BOTH parties, because deleting a review moves both interests: the subject's
+  -- reputation and the author's word. A moderator tied to either has a side.
+  -- A missing review stays a silent no-op, as before — that is not W's business.
+  SELECT r.subject_id, r.rater_id INTO subj, rater FROM reviews r WHERE r.id = p_review;
+  IF FOUND AND (accounts_related(app_account_id(), subj)
+                OR accounts_related(app_account_id(), rater)) THEN
+    RAISE EXCEPTION 'another moderator decides this one' USING ERRCODE = '42501';
   END IF;
   UPDATE reviews
      SET deleted_at = now(), deleted_by = app_account_id(),

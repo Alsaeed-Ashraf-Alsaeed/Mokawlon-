@@ -236,6 +236,25 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'no such report' USING ERRCODE = '23503';
   END IF;
+  -- DECISION W: a moderator does not decide a case they are part of. The rule,
+  -- its direction and why both parties are checked live above `accounts_related`
+  -- in 0165 — including the invariant this line depends on: `app_account_id()`
+  -- is ALWAYS the first argument, so only arms the MODERATOR created can bar.
+  -- Reversed, it would count arms the other party created and hand them a veto.
+  --
+  -- Calling forward into 0165 from here works because this body is plpgsql and
+  -- resolves its names when it RUNS, not when it is created; 0165's header
+  -- explains why the same call from a `LANGUAGE sql` body would not.
+  --
+  -- BOTH parties. Barring only on the reported side leaves protect-my-side open:
+  -- a moderator tied to the REPORTER who upholds the report has favoured their
+  -- own counterparty, which is the same fault mirrored. Either id may be NULL —
+  -- both are ON DELETE SET NULL — and relatedness to nobody is false, so a
+  -- departed party cannot bar.
+  IF accounts_related(app_account_id(), r.reported_id)
+     OR accounts_related(app_account_id(), r.reporter_id) THEN
+    RAISE EXCEPTION 'another moderator decides this one' USING ERRCODE = '42501';
+  END IF;
 
   IF p_takedown THEN
     SELECT * INTO t FROM report_targets WHERE kind = r.kind;

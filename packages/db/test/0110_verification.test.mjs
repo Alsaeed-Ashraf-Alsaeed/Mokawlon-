@@ -1372,3 +1372,47 @@ describe('the verification document is fully covered', () => {
     assert.match(sql, /length\(note\) <= 500/);
   });
 });
+
+describe('a moderator does not judge a contractor they are part of', () => {
+  // Decision W. The only door of the four with ONE party — the account being
+  // judged is named in the argument, so there is no second interest to forget.
+  // The tie is a report the MODERATOR filed: one-directional, because
+  // `accounts_related` is asymmetric and a mutual tie would read true both ways,
+  // making the direction test pass whatever the door does (`mokawlon-3a`).
+  const asGiven = async (mod, body) => {
+    await db.query('BEGIN');
+    await db.query(
+      `SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true),
+              set_config('app.session_id',$2,true)`, [mod, sessionOf.get(mod)]);
+    try { const out = await body(); await db.query('COMMIT'); return out; }
+    catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+  const tie = (from, to) => db.query(
+    `INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)
+     VALUES ($1, $2, 'profile', 'spam', 'بلاغ')`, [from, to]);
+  const routed = (e) => e.code === '42501' && /another moderator decides/.test(e.message);
+
+  test('a moderator who reported them may not decide their badge; another may', async () => {
+    const mod = await elevate(), other = await elevate();
+    const who = await submit();
+    await tie(mod, who);                       // the moderator's own act
+    await assert.rejects(
+      () => asGiven(mod, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who])),
+      routed);
+    // The control: the door works, so the refusal above is the bar and not a
+    // fixture that could never have decided anything.
+    await asGiven(other, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who]));
+    assert.equal(await badge(who), 'verified');
+  });
+
+  test('but being reported BY them does not bar', async () => {
+    // The direction test. Swap the arguments in the door and this reds: it
+    // would count arms the CONTRACTOR created, so anyone could veto the
+    // moderator judging them by filing a report (`mokawlon-e6`).
+    const mod = await elevate();
+    const who = await submit();
+    await tie(who, mod);                       // the contractor's act
+    await asGiven(mod, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who]));
+    assert.equal(await badge(who), 'verified');
+  });
+});

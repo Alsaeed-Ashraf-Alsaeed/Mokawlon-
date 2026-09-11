@@ -770,6 +770,21 @@ BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
   END IF;
+  -- DECISION W: a moderator does not decide a case they are part of. The rule,
+  -- its direction and why both parties are checked live above `accounts_related`
+  -- in 0165 — including the invariant this line depends on: `app_account_id()`
+  -- is ALWAYS the first argument, so only arms the MODERATOR created can bar.
+  -- Reversed, it would count arms the other party created and hand them a veto.
+  --
+  -- Calling forward into 0165 from here works because this body is plpgsql and
+  -- resolves its names when it RUNS, not when it is created; 0165's header
+  -- explains why the same call from a `LANGUAGE sql` body would not.
+  --
+  -- The only door of the four with ONE party: the account being judged is named
+  -- in the argument, so there is no second interest to forget.
+  IF accounts_related(app_account_id(), p_account) THEN
+    RAISE EXCEPTION 'another moderator decides this one' USING ERRCODE = '42501';
+  END IF;
   IF p_status NOT IN ('verified', 'rejected') THEN
     RAISE EXCEPTION 'a verdict is verified or rejected' USING ERRCODE = '23514';
   END IF;

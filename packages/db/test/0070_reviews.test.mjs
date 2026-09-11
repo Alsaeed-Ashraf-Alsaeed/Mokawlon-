@@ -398,3 +398,77 @@ describe('the review document is fully covered', () => {
     assert.match(sql, /length\(reply\) BETWEEN 1 AND 300/);
   });
 });
+
+describe('a moderator does not withdraw a review they are part of', () => {
+  // Decision W, and this door moves BOTH interests: the subject's reputation
+  // and the author's word. A moderator tied to either has a side, so both are
+  // checked and dropping either check reds exactly one test below.
+  //
+  // The tie is a report the MODERATOR filed — one-directional, because
+  // `accounts_related` is asymmetric and a mutual tie reads true in both
+  // directions, which would make the direction test pass whatever the door does
+  // (`mokawlon-3a`).
+  let seqW = 0;
+  const mkAccount = async () => (await db.query(
+    `INSERT INTO accounts (phone) VALUES ($1) RETURNING id`,
+    [`+966556${String(++seqW).padStart(5, '0')}`])).rows[0].id;
+  const elevateW = async () => {
+    const mod = await mkAccount();
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+    const s = (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day')
+       RETURNING id`, [mod])).rows[0].id;
+    await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+                    VALUES ($1, $2, now() + interval '1 hour')`, [mod, s]);
+    return { mod, s };
+  };
+  const asGiven = async ({ mod, s }, sql, params) => {
+    await db.query('BEGIN');
+    try {
+      await db.query(
+        `SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true),
+                set_config('app.session_id',$2,true)`, [mod, s]);
+      const r = await db.query(sql, params);
+      await db.query('COMMIT');
+      return r;
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+  const tie = (from, to) => db.query(
+    `INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)
+     VALUES ($1, $2, 'profile', 'spam', 'بلاغ')`, [from, to]);
+  const routed = (e) => e.code === '42501' && /another moderator decides/.test(e.message);
+  const gone = async (rev) => (await db.query(
+    'SELECT deleted_at IS NOT NULL AS v FROM reviews WHERE id = $1', [rev])).rows[0].v;
+
+  test('related to the SUBJECT: refused, and an unrelated moderator is not', async () => {
+    const h = await hire(90);
+    const rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 2 });
+    const m = await elevateW(), other = await elevateW();
+    await tie(m.mod, h.co);
+    await assert.rejects(
+      () => asGiven(m, 'SELECT review_delete($1, $2)', [rev, 'مخالف']), routed);
+    assert.equal(await gone(rev), false, 'refused, and it must not have deleted anyway');
+    await asGiven(other, 'SELECT review_delete($1, $2)', [rev, 'مخالف']);
+    assert.equal(await gone(rev), true, 'the control did not delete, so the refusal proved nothing');
+  });
+
+  test('and related to the AUTHOR: refused too', async () => {
+    const h = await hire(91);
+    const rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 2 });
+    const m = await elevateW();
+    await tie(m.mod, h.cu);
+    await assert.rejects(
+      () => asGiven(m, 'SELECT review_delete($1, $2)', [rev, 'مخالف']), routed);
+    assert.equal(await gone(rev), false);
+  });
+
+  test('but a report a PARTY filed against the moderator does not bar', async () => {
+    const h = await hire(92);
+    const rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 2 });
+    const m = await elevateW();
+    await tie(h.co, m.mod);
+    await asGiven(m, 'SELECT review_delete($1, $2)', [rev, 'مخالف']);
+    assert.equal(await gone(rev), true);
+  });
+});
