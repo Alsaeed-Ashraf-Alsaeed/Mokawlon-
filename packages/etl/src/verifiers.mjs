@@ -1369,13 +1369,25 @@ export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, com
  * fires on UPDATE and not INSERT. Comparing the column to the source would
  * assert that the loader had bypassed the trigger it exists to trigger.
  */
+/** Milliseconds since the epoch, or null. Two timestamps that mean the same
+ *  instant are equal however they are spelled, and `2026-09-07T17:00:00+03:00`
+ *  and `2026-09-07T14:00:00Z` are the same instant. */
+const instant = (v) => {
+  if (v == null || v === '') return null;
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? `unparseable: ${v}` : t;
+};
+
 export const applicationsMatchSource = fidelity({
   id: 'L10', name: 'every application matches the document it came from',
   covers: ['requests'], entity: 'applications', sourceCollection: '*/applications',
   sql: `SELECT m.source_path, a.message, a.price, a.duration_days, a.valid_days,
                a.materials, a.vat, a.vat_rate, a.cost_labour, a.cost_materials,
                a.cost_equipment, a.cost_other, a.visit_status::text AS visit_status,
-               a.legacy_date_text
+               a.legacy_date_text,
+               to_char(a.visit_at,  'YYYY-MM-DD"T"HH24:MI:SS.USOF') AS visit_at,
+               to_char(a.filed_at,  'YYYY-MM-DD"T"HH24:MI:SS.USOF') AS filed_at,
+               to_char(a.decided_at,'YYYY-MM-DD"T"HH24:MI:SS.USOF') AS decided_at
           FROM applications a
           JOIN migration_id_map m ON m.entity_id = a.id AND m.entity = 'applications'`,
   compare: (r, d) => [
@@ -1399,6 +1411,22 @@ export const applicationsMatchSource = fidelity({
     ['vat', r.vat, d.vat || 'unspecified'],
     ['visit_status', r.visit_status, d.visitStatus || 'none'],
     ['legacy_date_text', r.legacy_date_text ?? '', d.date ?? ''],
+    // THE TIMESTAMPS, and the reason they were missing is not «visit_at was
+    // overlooked» — it is that AN APPLICATION TIMESTAMP WAS NEVER COMPARED.
+    // `filed_at`, `decided_at` and `visit_at` were absent for one reason, and
+    // `filed_at` feeds `quote_response_minutes`, so a wrong one moves a number
+    // on a contractor's public profile. (`mokawlon-3a`, who found the class by
+    // finding `parseDate` reading a zoneless `T` form as LOCAL time — three
+    // `visitAt` values, each an appointment two people agreed to keep, moving
+    // by three hours on a UTC runner with nothing here to notice.)
+    //
+    // Compared as INSTANTS rather than as text: the column is `timestamptz` and
+    // the source is a string, so the only honest comparison is what each one
+    // means. `null` on both sides is equal, which is the ordinary case —
+    // `visit_at` is set on perhaps one application in ten.
+    ['visit_at', instant(r.visit_at), instant(parseDate(d.visitAt))],
+    ['filed_at', instant(r.filed_at), instant(parseDate(d.date ?? d.filedAt))],
+    ['decided_at', instant(r.decided_at), instant(parseDate(d.decidedAt))],
   ],
 });
 

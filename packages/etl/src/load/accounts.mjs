@@ -187,7 +187,45 @@ export function parseDate(v) {
   const s = String(v).trim();
   if (!s) return null;
   // `2026-07-15 19:33:53.661033` — no zone, written by a server in Riyadh.
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)) return s.replace(' ', 'T') + '+03:00';
+  //
+  // `[T ]`, NOT A SPACE. Dart's `DateTime.toString()` writes the space form and
+  // `toIso8601String()` writes the same instant with a `T`, and only the first
+  // reached this line. The second fell through to `new Date(s)`, which the ES
+  // spec parses as LOCAL time when a date-time form carries no zone — the
+  // machine's local time, not Riyadh's. So the answer depended on where the ETL
+  // ran, which is recorded nowhere.
+  //
+  // `mokawlon-3a` measured it over all 1,960 distinct no-zone values in the
+  // export, hashing the parsed instants:
+  //
+  //     TZ=UTC                current 5856695c    fixed 2aba47ad
+  //     TZ=Asia/Riyadh        current 2aba47ad    fixed 2aba47ad
+  //     TZ=America/New_York   current 6625255a    fixed 2aba47ad
+  //
+  // Three answers for the same input, and the fixed digest equals the current
+  // RIYADH one — the change does not move the correct answer, it makes the
+  // correct answer machine-independent. Five values were affected and three of
+  // them are `applications.visitAt`: the time a contractor and a customer
+  // agreed to meet, shown to both. Loaded on a UTC runner — which is what a
+  // container defaults to — a 10:00 appointment becomes 13:00 Riyadh, and the
+  // row says the person who turned up on time is the one who is wrong.
+  //
+  // AND ANCHORED AT THE END, which the space-separated version did not need to
+  // be and this one does. `[T ]` alone matches the PREFIX of every ISO string
+  // that carries a zone, so `2026-09-07T17:00:00.000Z` became
+  // `2026-09-07T17:00:00.000Z+03:00` and `…+03:00` became `…+03:00+03:00` —
+  // 3,060 values in the export carry a zone, and all of them would have been
+  // corrupted by the one-character fix that repaired five. Caught by the third
+  // case of `parse-date-tz.test.mjs`, which exists because a parser that agrees
+  // across timezones is also what a parser that pins EVERYTHING to Riyadh looks
+  // like, and that fails by three hours in one direction for every row.
+  //
+  // `s.replace(' ', 'T')` is left alone deliberately: a no-op on a string that
+  // already carries the `T`, and spelling it as a conditional would be two ways
+  // of saying one thing.
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
+    return s.replace(' ', 'T') + '+03:00';
+  }
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
