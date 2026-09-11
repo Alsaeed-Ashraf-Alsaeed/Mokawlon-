@@ -429,36 +429,106 @@ describe('the totals and the finish line are derived', () => {
       'SELECT count(*)::int AS v FROM contractor_jobs_done WHERE engagement_id=$1', [p.eng]), 1);
   });
 
-  test('and it finishes the hire even when the plan has lost its link to it', async () => {
-    // `engagement_id` is `ON DELETE SET NULL`, and it has to be: deleting an
-    // account cascades to its engagements and B6 is one `DELETE FROM accounts`.
-    // So the link is nullable, and the completion join read `e.id =
-    // p.engagement_id`, which matches nothing when it is.
-    //
-    // `mokawlon-90` found it by following the remedy that
-    // `engagement_parties_frozen` names in its own message — «delete it and
-    // make another» — and running the identical milestone ladder twice,
-    // changing nothing but whether the link was repaired first:
-    //
-    //     orphaned   plan completed_at: true   ENGAGEMENT completed_at: false
-    //     repaired   plan completed_at: true   ENGAGEMENT completed_at: true
-    //
-    // The project finishes, the plan closes, and the hire stays open for ever.
-    // `(request_id, contractor_id)` is UNIQUE on `engagements` and both are on
-    // the plan, so the pair IS the identity; the join uses it now and cannot be
-    // detached.
-    const q = await plan(6);
-    await db.query('UPDATE project_plans SET engagement_id = NULL WHERE request_id = $1', [q.req]);
+  test('a wrong contractor is corrected by cancelling, and the right one is credited', async () => {
+    // `mokawlon-2f` followed the remedy message LITERALLY for a wrong contractor
+    // and measured the previous fix failing. The plan still named X while the
+    // engagement named Y, so the pair join matched nothing, the hire stayed
+    // open, and the credit went to X on Y's engagement. This is that arm, made
+    // a test: cancel, re-hire the right contractor, and correct the plan's
+    // contractor together with its link.
+    const q = await plan(5);
+    const y = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ($1) RETURNING id`, ['+96655420' + '5' + '3'])).rows[0].id;
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [y]);
+
+    // The direct correction is refused, and the message names the remedy.
+    await assert.rejects(
+      () => db.query('UPDATE engagements SET contractor_id=$1 WHERE id=$2', [y, q.eng]),
+      (e) => e.code === '23514' && /cancel it/.test(e.message));
+
+    const partiesBefore = Number(await one(
+      'SELECT count(*)::int AS v FROM engagement_parties WHERE engagement_id=$1', [q.eng]));
+    await db.query(`UPDATE engagements SET cancelled_at=now(), cancelled_by=$1,
+                      cancel_reason='wrong contractor' WHERE id=$2`, [q.cu, q.eng]);
+    const e2 = (await db.query(
+      `INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1,$2,$3)
+       RETURNING id`, [q.req, q.cu, y])).rows[0].id;
+    await db.query('UPDATE project_plans SET contractor_id=$1, engagement_id=$2 WHERE request_id=$3',
+                   [y, e2, q.req]);
+
     for (const st of q.stages) {
-      await moveAs(q.co, st.id, 'inProgress');
-      await moveAs(q.co, st.id, 'submitted');
+      await moveAs(y, st.id, 'inProgress');
+      await moveAs(y, st.id, 'submitted');
       await moveAs(q.cu, st.id, 'approved');
       await moveAs(q.cu, st.id, 'paid');
     }
-    assert.ok(await one('SELECT completed_at AS v FROM project_plans WHERE request_id=$1', [q.req]),
-      'the plan did not complete, so this proves nothing about the hire');
-    assert.ok(await one('SELECT completed_at AS v FROM engagements WHERE id=$1', [q.eng]),
-      'the project finished and the hire stayed open');
+    assert.ok(await one('SELECT completed_at AS v FROM engagements WHERE id=$1', [e2]),
+      "the right contractor's hire did not complete");
+    assert.equal(await one('SELECT completed_at AS v FROM engagements WHERE id=$1', [q.eng]), null);
+    assert.equal(Number(await one(
+      'SELECT count(*)::int AS v FROM contractor_jobs_done WHERE account_id=$1 AND engagement_id=$2',
+      [y, e2])), 1, 'the credit did not land on the contractor who did the job');
+    assert.equal(Number(await one(
+      'SELECT count(*)::int AS v FROM contractor_jobs_done WHERE account_id=$1', [q.co])), 0,
+      'the wrong contractor was credited');
+    // Cancelling keeps the party rows that reviews hang off; deleting would not.
+    assert.equal(Number(await one(
+      'SELECT count(*)::int AS v FROM engagement_parties WHERE engagement_id=$1', [q.eng])),
+      partiesBefore, 'correcting the contractor removed what a review of the old job resolves through');
+  });
+
+  test('and a plan cannot point at another contractor’s engagement while it names the first', async () => {
+    // The refused state, asserted, so the composite key is proved by a refusal
+    // and not only by the absence of a bad outcome. (`mokawlon-2f`.)
+    const q = await plan(0);
+    const y = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ($1) RETURNING id`, ['+96655420' + '0' + '3'])).rows[0].id;
+    await db.query(`UPDATE engagements SET cancelled_at=now(), cancelled_by=$1,
+                      cancel_reason='wrong contractor' WHERE id=$2`, [q.cu, q.eng]);
+    const e2 = (await db.query(
+      `INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1,$2,$3)
+       RETURNING id`, [q.req, q.cu, y])).rows[0].id;
+    await assert.rejects(
+      () => db.query('UPDATE project_plans SET engagement_id=$1 WHERE request_id=$2', [e2, q.req]),
+      (e) => e.code === '23503', "the plan was pointed at Y's engagement while it still named X");
+  });
+
+  test('a contractor mid-job cannot be un-hired, and an un-hired one cannot act', async () => {
+    // `mokawlon-e6`'s scenario, through the customer's ordinary actions. The
+    // previous version of this test asserted that a contractor could keep
+    // driving a plan with no live engagement behind it, and that the credit then
+    // went to the live engagement's contractor. In e6's case that meant crediting
+    // someone for work only the un-hired contractor did and was paid for. That
+    // was the wrong answer written down as the right one.
+    const q = await plan(7);
+    const app = await one(
+      'SELECT id AS v FROM applications WHERE request_id=$1 AND contractor_id=$2', [q.req, q.co]);
+    await moveAs(q.co, q.stages[0].id, 'inProgress');
+    await assert.rejects(
+      () => db.query(`UPDATE applications SET status='pending' WHERE id=$1`, [app]),
+      (e) => e.code === '23514', 'a contractor who had started work was un-hired');
+
+    const r = await plan(12);
+    const app2 = await one(
+      'SELECT id AS v FROM applications WHERE request_id=$1 AND contractor_id=$2', [r.req, r.co]);
+    await db.query(`UPDATE applications SET status='pending' WHERE id=$1`, [app2]);
+    assert.ok(await one('SELECT cancelled_at AS v FROM engagements WHERE id=$1', [r.eng]),
+      'un-hiring before any work did not cancel the hire');
+    await assert.rejects(() => moveAs(r.co, r.stages[0].id, 'inProgress'),
+      (e) => e.code === '42501', 'an un-hired contractor could still move a milestone');
+  });
+
+  test('and a plan with no live engagement behind it does not let the contractor act', async () => {
+    // This used to assert the opposite: that a plan which had lost its link
+    // still let the contractor finish the job (`9d7faa2`, after 90 found the
+    // detached plan leaving the hire open). The contractor role now needs a live
+    // linked engagement, so a detached plan cannot be driven at all until it is
+    // re-pointed — which the composite key only allows with the contractor
+    // corrected alongside it. The question detached plans raised no longer arises.
+    const q = await plan(6);
+    await db.query('UPDATE project_plans SET engagement_id = NULL WHERE request_id = $1', [q.req]);
+    await assert.rejects(() => moveAs(q.co, q.stages[0].id, 'inProgress'),
+      (e) => e.code === '42501', 'a contractor drove a plan with no engagement behind it');
   });
 });
 

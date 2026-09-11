@@ -335,4 +335,24 @@ describe('the history a customer sees', () => {
     await db.query('UPDATE engagements SET completed_at = now() WHERE id = $1', [eng]);
     await db.query('DELETE FROM accounts WHERE id = $1', [other]);
   });
+
+  test('and a request holds one live engagement, not two', async () => {
+    // Both doors that finish a job complete and credit «the engagement for this
+    // request that is not cancelled», so both assume at most one. The index
+    // declares it. A second contractor hired while the first is live is refused;
+    // once the first is cancelled, the second is allowed.
+    const s = await scene(78);
+    await approve(s.app);
+    const other = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+96655310783') RETURNING id`)).rows[0].id;
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [other]);
+    await assert.rejects(() => db.query(
+      `INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1,$2,$3)`,
+      [s.req, s.cu, other]), (err) => err.code === '23505', 'two live engagements on one request');
+    await db.query(`UPDATE engagements SET cancelled_at=now(), cancelled_by=$1,
+                      cancel_reason='re-hired' WHERE request_id=$2 AND contractor_id=$3`,
+                   [s.cu, s.req, s.co]);
+    await db.query(`INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1,$2,$3)`,
+                   [s.req, s.cu, other]);
+  });
 });

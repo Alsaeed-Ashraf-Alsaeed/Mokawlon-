@@ -74,7 +74,7 @@ CREATE TABLE project_plans (
   contractor_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   -- [derived] The hire this plan is the schedule for. NULL only while the ETL
   -- is matching a legacy plan to one.
-  engagement_id uuid UNIQUE REFERENCES engagements ON DELETE SET NULL,
+  engagement_id uuid UNIQUE,
   -- [doc] acceptedByContractor + acceptedAt, collapsed: a boolean and its
   -- timestamp are one fact and two columns can disagree.
   accepted_by_contractor_at timestamptz,
@@ -90,6 +90,26 @@ CREATE TABLE project_plans (
   CHECK (paid_amount <= total_amount)
 );
 CREATE INDEX project_plans_contractor ON project_plans (contractor_id);
+
+-- THE PLAN AND ITS ENGAGEMENT CANNOT DISAGREE ABOUT WHO THE CONTRACTOR IS.
+-- `project_plans.contractor_id` is not bookkeeping: `plan_role_of` reads it to
+-- decide who may move milestones, edit the schedule and pass this table's RLS.
+-- `mokawlon-2f` showed what happens when it drifts from the engagement. A
+-- wrong-contractor correction, following the remedy message, left the plan
+-- saying X while the engagement said Y: X kept moving Y's milestones, the hire
+-- never completed, and the job credit went to X on Y's engagement.
+--
+-- A composite key makes that state unrepresentable instead of remembered:
+-- pointing a plan at Y's engagement while the plan still says X is refused, so
+-- the contractor and the link have to be corrected together. MATCH SIMPLE lets a
+-- NULL link through, and `SET NULL (engagement_id)` nulls only the link — which
+-- is what account deletion needs, since B6 is one `DELETE FROM accounts`
+-- cascading to engagements.
+ALTER TABLE project_plans
+  ADD CONSTRAINT project_plans_engagement_matches
+  FOREIGN KEY (engagement_id, request_id, contractor_id)
+  REFERENCES engagements (id, request_id, contractor_id)
+  ON DELETE SET NULL (engagement_id);
 CREATE INDEX project_plans_engagement ON project_plans (engagement_id)
   WHERE engagement_id IS NOT NULL;
 CREATE TRIGGER project_plans_touch BEFORE UPDATE ON project_plans
@@ -237,9 +257,22 @@ REVOKE INSERT, UPDATE, DELETE ON plan_stage_events FROM mokawlon_app;
 -- answers NULL for a stranger.
 CREATE FUNCTION plan_role_of(p_plan uuid)
 RETURNS party_role LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  -- THE CONTRACTOR ROLE NEEDS A LIVE ENGAGEMENT BEHIND IT. This read only
+  -- `p.contractor_id`, so a contractor stayed the contractor on a plan after
+  -- being un-hired. `mokawlon-e6` reached it with ordinary customer actions —
+  -- hire X, build the plan, un-hire X, hire Y. Un-hiring cancels X's engagement
+  -- and touches nothing on `project_plans`, so X kept moving milestones and was
+  -- paid. The composite foreign key could not see it: it constrains WHICH
+  -- engagement a plan points at, not whether that engagement is still live.
+  -- e6's point was that this one condition is right whichever policy is chosen
+  -- for un-hiring, and it stops the un-hired contractor at their first move.
+  -- The customer's role is theirs by the request and does not depend on it.
   SELECT CASE
-           WHEN r.customer_id   = app_account_id() THEN 'customer'::party_role
-           WHEN p.contractor_id = app_account_id() THEN 'contractor'::party_role
+           WHEN r.customer_id = app_account_id() THEN 'customer'::party_role
+           WHEN p.contractor_id = app_account_id()
+                AND EXISTS (SELECT 1 FROM engagements e
+                             WHERE e.id = p.engagement_id AND e.cancelled_at IS NULL)
+             THEN 'contractor'::party_role
          END
     FROM project_plans p JOIN requests r ON r.id = p.request_id
    WHERE p.request_id = p_plan
@@ -324,40 +357,31 @@ BEGIN
   IF n_open = 0 AND total > 0 THEN
     UPDATE requests SET status = 'completed', completed_at = coalesce(completed_at, now())
      WHERE id = plan_ AND status = 'inProgress';
-    -- JOINED ON THE PAIR, NOT ON THE LINK. `e.id = p.engagement_id` matched
-    -- nothing whenever the link was NULL, and the link is nullable because
-    -- `project_plans.engagement_id` is `ON DELETE SET NULL` — which it has to
-    -- be, since deleting an account cascades to its engagements and B6 is one
-    -- `DELETE FROM accounts`.
+    -- FROM THE ENGAGEMENT, THE WAY `request_complete` DOES IT. The previous
+    -- version of this joined on `(request_id, contractor_id)` and said that
+    -- «cannot be detached». `mokawlon-2f` showed that was false for exactly the
+    -- case it was written for. After a wrong-contractor correction the plan
+    -- still said X while the engagement said Y, the pair matched nothing, and
+    -- the hire stayed open. The older link join worked there; mine did not.
     --
-    -- `mokawlon-90` followed the remedy named in `engagement_parties_frozen`'s
-    -- own message — «delete it and make another» — and measured what the plan
-    -- does while detached. The identical milestone ladder, run twice, changing
-    -- nothing but whether the link was repaired first:
-    --
-    --     orphaned   plan completed_at: true   ENGAGEMENT completed_at: false
-    --     repaired   plan completed_at: true   ENGAGEMENT completed_at: true
-    --
-    -- So the project finishes, the plan closes, and the hire stays open for
-    -- ever. The message named a remedy with a second step and stopped at the
-    -- first, which is the same «holds because nobody does that» one level along
-    -- from the defect it was written for.
-    --
-    -- `(request_id, contractor_id)` is UNIQUE on `engagements` and both columns
-    -- are on the plan, so the pair IS the identity and the link is a
-    -- convenience. Joining on the identity cannot be detached.
+    -- The two doors that finish a job — this one and the customer's
+    -- `request_complete` — must not disagree about who finished it.
+    -- `request_complete` reads the contractor and the engagement from
+    -- `engagements`, so this does too. The composite foreign key above keeps
+    -- the plan's own contractor from drifting away from it.
     UPDATE engagements e SET completed_at = coalesce(e.completed_at, now())
-      FROM project_plans p
-     WHERE p.request_id = plan_ AND e.request_id = p.request_id
-       AND e.contractor_id = p.contractor_id AND e.cancelled_at IS NULL;
+     WHERE e.request_id = plan_ AND e.cancelled_at IS NULL;
     INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title, completed_at, engagement_id)
     -- `job_key`, not a key of this door's own: the customer's «تم إنجاز
     -- المشروع» button finishes the same project, and two keys would count it
     -- twice on the contractor's public completed count.
-    SELECT p.contractor_id, job_key(p.request_id), left(r.details, 200), now(), p.engagement_id
-      FROM project_plans p JOIN requests r ON r.id = p.request_id
-     WHERE p.request_id = plan_
-       AND EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = p.contractor_id)
+    -- Credited to the ENGAGEMENT's contractor and id, not the plan's: the
+    -- plan-side version wrote a row naming account X with engagement E2, which
+    -- belongs to Y — a record that contradicted itself.
+    SELECT e.contractor_id, job_key(e.request_id), left(r.details, 200), now(), e.id
+      FROM engagements e JOIN requests r ON r.id = e.request_id
+     WHERE e.request_id = plan_ AND e.cancelled_at IS NULL
+       AND EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = e.contractor_id)
     ON CONFLICT (account_id, legacy_job_id) DO NOTHING;
   END IF;
 END $$;

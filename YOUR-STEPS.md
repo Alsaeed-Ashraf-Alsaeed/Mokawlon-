@@ -334,6 +334,28 @@ Nothing is blocked on either answer.
 
 ---
 
+## J · A customer un-hires a contractor who has already started work
+
+A customer can approve a contractor's quote and later un-approve it. Until now
+nothing stopped that after the contractor had begun the payment plan. A peer
+review showed what followed: the un-hired contractor kept moving milestones and
+was paid, the next contractor hired inherited the plan, and the platform credited
+the finished job to the wrong person.
+
+I've closed the part that isn't a judgement call — a contractor who is no longer
+hired can't act on the plan at all. The rest is a business rule about disputes
+and money, so it's yours:
+
+| option | what happens |
+|---|---|
+| **Refuse (the current default)** | Once any milestone has started, un-hiring is refused. The customer has to resolve it with the contractor, or through support. Simple, protects money already moving, and easy to loosen later. The cost: a customer whose contractor walks off mid-job can't replace them by themselves. |
+| **Allow, and reset** | Un-hiring is allowed at any point. Unpaid milestones reopen for the next contractor; paid ones stay recorded against the contractor who was paid. Lets a customer replace someone who abandoned the job, but needs careful handling of money already released. |
+
+I chose **Refuse** because it's reversible — switching to the other breaks
+nothing already built. One word from you and I'll change it.
+
+---
+
 ## F · Someone with a complaint against them asks to delete their account
 
 Right now they cannot, and nobody decided that.

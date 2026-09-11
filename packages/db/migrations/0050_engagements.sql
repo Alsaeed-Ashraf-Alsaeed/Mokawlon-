@@ -48,9 +48,18 @@ CREATE TABLE engagements (
 
   -- [doc] hiredAt
   hired_at       timestamptz NOT NULL DEFAULT now(),
-  -- [derived] From `requests.completed_at`, but kept: a customer can complete
-  -- one contractor's engagement on a multi-trade project without the project
-  -- itself being finished.
+  -- [derived] From `requests.completed_at`, kept on the engagement because both
+  -- doors that finish a job stamp it here.
+  --
+  -- THIS USED TO SAY a customer could complete one contractor's engagement «on
+  -- a multi-trade project without the project itself being finished» — several
+  -- live engagements per request. Nothing in the schema does that: the only way
+  -- an engagement is created is approving a quote, and `applications_one_approved`
+  -- allows one approved quote per request. `mokawlon-2f` caught the claim
+  -- contradicting the index further down, and said why it had to go in the same
+  -- commit: left standing, it is what someone reads to justify dropping the
+  -- index. If multi-trade becomes real, that is an owner decision needing a
+  -- per-contractor completion path in both doors, not a request-wide one.
   completed_at   timestamptz,
   -- [new] The ways an engagement ends that are not completion. Withdrawal is
   -- the one `onApplicationApproved` already handles — un-approving a quote
@@ -75,6 +84,11 @@ CREATE TABLE engagements (
   CHECK ((cancelled_at IS NULL) OR (cancelled_by IS NOT NULL)),
   -- One hire per contractor per project. This IS `serviceDates` being a set.
   UNIQUE (request_id, contractor_id),
+  -- The target of `project_plans`' composite foreign key. `id` alone is already
+  -- unique, so this adds no constraint on the data — it exists because a
+  -- foreign key may only reference a declared unique column set, and the plan
+  -- must name the engagement AND the contractor it is between together.
+  UNIQUE (id, request_id, contractor_id),
   -- The target of the composite key `engagement_parties` carries forward.
   UNIQUE (id, customer_id, contractor_id)
 );
@@ -141,6 +155,14 @@ END $$;
 CREATE TRIGGER engagement_parties AFTER INSERT ON engagements
   FOR EACH ROW EXECUTE FUNCTION trg_engagement_parties();
 
+-- ONE LIVE ENGAGEMENT PER REQUEST, declared rather than relied on. Both doors
+-- that finish a job — `request_complete` and `plan_recount` — complete and credit
+-- «the engagement for this request that is not cancelled», so both assume there
+-- is at most one. That held only because approval allows one approved quote per
+-- request. Now the table says so itself.
+CREATE UNIQUE INDEX engagements_one_live ON engagements (request_id)
+  WHERE cancelled_at IS NULL;
+
 -- AND THE PARTIES ARE THE PARTIES. The comment above says «derived, so they
 -- cannot disagree with it», and until this nothing made that true: the trigger
 -- was AFTER INSERT only, and `customer_id`/`contractor_id` were ordinary
@@ -172,15 +194,24 @@ CREATE TRIGGER engagement_parties AFTER INSERT ON engagements
 -- of them the stale grant. It would need a delete as well.
 --
 -- Immutability is what the comment already claims, so it is made a declaration
--- the database has to agree with. An engagement that is wrong is deleted and
--- re-made, which cascades the party rows with it.
+-- the database has to agree with. An engagement that is wrong is CANCELLED and a
+-- new one made. Not deleted: that cascades the party rows, and reviews cascade
+-- from those (see the message below).
 CREATE FUNCTION trg_engagement_parties_frozen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.customer_id IS DISTINCT FROM OLD.customer_id
      OR NEW.contractor_id IS DISTINCT FROM OLD.contractor_id THEN
-    RAISE EXCEPTION 'an engagement''s parties are who it is between; delete it and '
-      'make another, and repoint its plan at the new one'
+    -- CANCEL, NOT DELETE. The first version of this message said «delete it
+    -- and make another», and `mokawlon-2f` followed it literally: deleting an
+    -- engagement cascades its `engagement_parties`, and `reviews` cascades from
+    -- those, so a review already written about the job vanished. This file
+    -- already says engagements are «cancelled rather than deleted, so a review
+    -- already written against it still resolves» — the message contradicted
+    -- the file it lives in. Cancelling touches no party column, so this guard
+    -- allows it.
+    RAISE EXCEPTION 'an engagement''s parties are who it is between; cancel it, make one '
+      'for the right parties, and correct the plan''s contractor together with its link'
       USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
@@ -250,6 +281,24 @@ BEGIN
     RETURNING id INTO eng;
 
   ELSIF OLD.status = 'approved' THEN
+    -- NOT ONCE WORK HAS STARTED. Un-hiring a contractor who has moved a
+    -- milestone is a dispute, and money may already have moved on it.
+    -- `mokawlon-e6` showed what the unguarded button did: the un-hired
+    -- contractor kept the plan, the next hire inherited it, and the job credit
+    -- went to whoever the recount believed rather than whoever did the work.
+    --
+    -- A DEFAULT, not a settled rule — YOUR-STEPS item J. The alternative is to
+    -- allow it and reset the plan for the next contractor, keeping paid
+    -- milestones recorded against the one who was paid. Refusing was chosen
+    -- because it is reversible, and because it keeps every state in which the
+    -- two ways of finishing a job could disagree unreachable.
+    IF EXISTS (SELECT 1 FROM project_plans p JOIN plan_stages st ON st.plan_id = p.request_id
+                WHERE p.request_id = NEW.request_id AND p.contractor_id = NEW.contractor_id
+                  AND st.status IS DISTINCT FROM 'pending') THEN
+      RAISE EXCEPTION 'this contractor has started work on the payment plan; un-hiring them '
+        'is a dispute to resolve, not a status change'
+        USING ERRCODE = '23514';
+    END IF;
     -- Cancelled, not deleted: a review written against this engagement still
     -- has to resolve, and the composite foreign key would take it with the row.
     UPDATE engagements
