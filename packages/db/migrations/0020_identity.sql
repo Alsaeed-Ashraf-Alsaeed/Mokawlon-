@@ -456,9 +456,13 @@ REVOKE INSERT, UPDATE, DELETE ON moderators FROM mokawlon_app;
 CREATE TABLE moderator_elevations (
   id          uuid PRIMARY KEY DEFAULT uuidv7(),
   account_id  uuid NOT NULL REFERENCES moderators ON DELETE CASCADE,
-  session_id  uuid REFERENCES sessions ON DELETE CASCADE,
+  -- SET NULL, not CASCADE: the elevation belongs to the family, so purging the
+  -- row it happened to be made on — a cleanup of rotated rows — must not end a
+  -- live elevation on the family's newest session (`mokawlon-2f`).
+  session_id  uuid REFERENCES sessions ON DELETE SET NULL,
   -- [derived] The sign-in this elevation belongs to, taken from the session by
-  -- trigger rather than accepted, so it cannot disagree with it.
+  -- trigger rather than accepted, so it cannot disagree with it — and fixed at
+  -- creation, so the session row going later does not unset it.
   family_id   uuid NOT NULL,
   elevated_at timestamptz NOT NULL DEFAULT now(),
   expires_at  timestamptz NOT NULL,
@@ -478,13 +482,22 @@ BEGIN
   NEW.family_id := (SELECT s.family_id FROM sessions s WHERE s.id = NEW.session_id);
   RETURN NEW;
 END $$;
-CREATE TRIGGER moderator_elevations_family BEFORE INSERT OR UPDATE OF session_id
+CREATE TRIGGER moderator_elevations_family BEFORE INSERT
   ON moderator_elevations FOR EACH ROW EXECUTE FUNCTION trg_moderator_elevations_family();
 
 -- Signing out ends the elevation. Logout, sign-out-everywhere and reuse
 -- detection all REVOKE a session rather than delete it, so the cascade on
 -- `session_id` never fired and an elevation outlived the sign-in it belonged to
 -- (`mokawlon-2f`). Rotation only stamps `replaced_by`, so a refresh keeps it.
+--
+-- ONLY THE FAMILY'S HEAD ENDS IT. Every refresh leaves a replaced row behind
+-- with its own, older expiry, and the first sweep marking one `expired` — or a
+-- refresh that revokes the parent as it mints the successor, which is common —
+-- ended the elevation on the live successor, mid-window (`mokawlon-e6`,
+-- `mokawlon-2f`). Revoking a replaced row ends nothing, and loses nothing: reuse
+-- detection and sign-out-everywhere revoke the head as well, and logout revokes
+-- the head — found from the family, since an access token from before a refresh
+-- still names the replaced row, which is the API's to resolve (README).
 CREATE FUNCTION trg_sessions_revoke_elevations() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -493,7 +506,8 @@ BEGIN
   RETURN NULL;
 END $$;
 CREATE TRIGGER sessions_revoke_elevations AFTER UPDATE OF revoked_at ON sessions
-  FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+  FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL
+                     AND NEW.replaced_by IS NULL)
   EXECUTE FUNCTION trg_sessions_revoke_elevations();
 
 -- A counted attempt at the second factor. The code is checked by the process
@@ -507,9 +521,10 @@ CREATE TABLE moderator_totp_challenges (
   account_id  uuid NOT NULL REFERENCES moderators ON DELETE CASCADE,
   session_id  uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
   issued_at   timestamptz NOT NULL DEFAULT now(),
-  -- Settled exactly once: by an elevation, or as a failure. A challenge nobody
-  -- settles is counted as a failure when its window closes, so the database
-  -- does not depend on being told a code was wrong.
+  -- Settled exactly once: by an elevation, or as a failure. Until it is settled
+  -- it counts as a failure, so the database does not depend on being told a
+  -- code was wrong — and an API cannot hold five fresh challenges open to check
+  -- five codes at once (`mokawlon-2f`).
   settled_at  timestamptz,
   failed      boolean NOT NULL DEFAULT false,
   CHECK (NOT failed OR settled_at IS NOT NULL),
@@ -662,8 +677,8 @@ REVOKE ALL ON moderator_elevations FROM mokawlon_ro;
 
 -- One attempt at the code. Charges the attempt before anything is returned —
 -- per account, because sessions are cheap for whoever holds the phone — and
--- refuses once the account has five failures in fifteen minutes, counting a
--- challenge nobody settled as a failure once its ninety seconds are up. Returns
+-- refuses once the account has five attempts in fifteen minutes that did not
+-- end in an elevation — recorded failures and unsettled challenges alike. Returns
 -- the ciphertext and nothing else; this is the only reader of the secret. The
 -- issuing ceiling — ten in fifteen minutes, thirty a day — sits above the
 -- failure ceiling on purpose, so a lockout is the failures' doing.
@@ -689,9 +704,13 @@ BEGIN
                     AND s.revoked_at IS NULL AND s.expires_at > now()) THEN
     RAISE EXCEPTION 'session_invalid' USING ERRCODE = '42501';
   END IF;
+  -- One account's challenges queue behind each other. The count was an
+  -- unlocked read, so six simultaneous requests all saw four failures and six
+  -- challenges were issued past a lockout of five (`mokawlon-2f`).
+  PERFORM 1 FROM moderators m WHERE m.account_id = me FOR UPDATE;
   SELECT count(*) INTO failures FROM moderator_totp_challenges c
    WHERE c.account_id = me AND c.issued_at > now() - interval '15 minutes'
-     AND (c.failed OR (c.settled_at IS NULL AND c.issued_at < now() - interval '90 seconds'));
+     AND (c.failed OR c.settled_at IS NULL);
   IF failures >= 5 THEN
     RAISE EXCEPTION 'too_many_attempts' USING ERRCODE = '54000';
   END IF;

@@ -512,6 +512,14 @@ silence:
 - **Every request sets `app.session_id` beside `app.account_id`**, from the access
   token's `sid`. Without it `app_is_moderator()` is false for everyone, which
   fails closed.
+- **A refresh stamps `replaced_by` on the parent.** The schema ends a moderator's
+  elevation only when a family's HEAD is revoked, so a refresh that also revokes
+  the parent, or a sweep that marks old rows `expired`, costs no one their
+  elevation (`mokawlon-2f`, `mokawlon-e6`). The other half is the API's:
+  **logout revokes the family's head, found from the `sid`'s family — never the
+  `sid` row alone.** An access token minted before a refresh still names the
+  replaced row for up to fifteen minutes, and revoking only that row would leave
+  the head, and its elevation, signed in.
 - **Q2–Q6 carry the per-address ceiling, all five of them**, not only Q1. The
   pair (case number, phone) is the credential, and the database answers a wrong
   pair with the same nothing as a missing case, which stops enumeration by

@@ -355,13 +355,18 @@ describe('the second factor is per session, not per account', () => {
     assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionA), false);
   });
 
-  test('signing the session out takes the elevation with it', async () => {
-    await db.query(
+  test('deleting a session row leaves its elevation bound to the sign-in, not the row', async () => {
+    // A purge of rotated rows must not end a live elevation on the family's
+    // newest session (`mokawlon-2f`), so the elevation outlives the row it was
+    // made on and keeps its family.
+    const family = await one('SELECT family_id AS v FROM sessions WHERE id = $1', [sessionB]);
+    const e = (await db.query(
       `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
-       VALUES ($1, $2, now() + interval '1 hour')`, [mod, sessionB]);
+       VALUES ($1, $2, now() + interval '1 hour') RETURNING id`, [mod, sessionB])).rows[0].id;
     await db.query('DELETE FROM sessions WHERE id = $1', [sessionB]);
-    assert.equal(await one(
-      'SELECT count(*)::int AS v FROM moderator_elevations WHERE session_id = $1', [sessionB]), 0);
+    const row = (await db.query(
+      'SELECT session_id, family_id FROM moderator_elevations WHERE id = $1', [e])).rows[0];
+    assert.deepEqual([row.session_id, row.family_id], [null, family]);
   });
 
   test('a refresh keeps the elevation, and signing out ends it', async () => {
@@ -376,17 +381,44 @@ describe('the second factor is per session, not per account', () => {
     await db.query(
       `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
        VALUES ($1, $2, now() + interval '1 hour')`, [mod, sessionA]);
-    const successor = (await db.query(
-      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
-       VALUES ($1, $2, sha256(gen_random_bytes(16)), now() + interval '90 days') RETURNING id`,
-      [mod, family])).rows[0].id;
-    await db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [successor, sessionA]);
-    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', successor), true,
-      'an ordinary refresh dropped the elevation');
+    const refresh = async (parent) => {
+      const next = (await db.query(
+        `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+         VALUES ($1, $2, sha256(gen_random_bytes(16)), now() + interval '90 days') RETURNING id`,
+        [mod, family])).rows[0].id;
+      await db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [next, parent]);
+      return next;
+    };
+    const elevatedOn = (session) => asAccount(mod, 'SELECT app_is_moderator() AS v', session);
+    let head = await refresh(sessionA);
+    assert.equal(await elevatedOn(head), true, 'an ordinary refresh dropped the elevation');
+    // Retiring a REPLACED row ends nothing, whatever the reason: a sweep marking
+    // it expired (`mokawlon-e6`), or a refresh that revokes the parent as it
+    // mints the successor (`mokawlon-2f` measured that as 'logout'). Only
+    // revoking the family's head ends the sign-in. Every reason is read from the
+    // table, so one added later is covered the day it is added.
+    const reasons = (await db.query(
+      `SELECT m[1] AS v FROM pg_constraint c,
+              regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') AS m
+        WHERE c.conname = 'sessions_revoked_reason_check'`)).rows.map((r) => r.v);
+    assert.ok(reasons.length >= 8 && reasons.includes('expired') && reasons.includes('logout'),
+      `the reasons were not read from the table: ${reasons}`);
+    for (const reason of reasons) {
+      const parent = head;
+      head = await refresh(parent);
+      await db.query(
+        'UPDATE sessions SET revoked_at = now(), revoked_reason = $1 WHERE id = $2', [reason, parent]);
+      assert.equal(await elevatedOn(head), true,
+        `revoking a replaced row as '${reason}' ended the elevation on the live successor`);
+    }
+    // sessionA was replaced but never revoked — an access token minted before
+    // the first refresh is still inside its fifteen minutes — so it carries the
+    // elevation until the sign-in ends, and then it must not.
+    assert.equal(await elevatedOn(sessionA), true);
     await db.query(
-      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1`, [successor]);
-    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', successor), false);
-    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionA), false,
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1`, [head]);
+    assert.equal(await elevatedOn(head), false);
+    assert.equal(await elevatedOn(sessionA), false,
       'the older row of a signed-out sign-in still carried the elevation');
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM moderator_elevations WHERE family_id = $1 AND revoked_at IS NULL',
@@ -1092,17 +1124,63 @@ describe('the second factor is a counted attempt, spent once, by the sign-in tha
     await as(m.id, m.s1, () => db.query('SELECT moderator_totp_fail($1)', [c.challenge]));
   });
 
-  test('a challenge nobody settles counts as a failure once its window closes', async () => {
+  test('an unsettled challenge counts as a failure from the moment it is issued', async () => {
     // The API may never report a wrong code — it crashed, or forgot — and the
-    // database does not depend on being told (`mokawlon-2f`). A recent unsettled
-    // challenge is the API still checking, so it does not count yet.
+    // database does not depend on being told. Counting only challenges past
+    // their ninety seconds let an API hold five fresh ones open and check five
+    // codes on top of any recorded failures (`mokawlon-2f`). A correct flow
+    // settles each challenge before asking for the next, so it never trips this.
     const m = await enrolled();
-    for (let i = 0; i < 6; i++) await challenge(m, m.s1);
-    await db.query(
-      `UPDATE moderator_totp_challenges SET issued_at = now() - interval '2 minutes'
-        WHERE account_id = $1`, [m.id]);
+    for (let i = 0; i < 5; i++) await challenge(m, m.s1);
     await assert.rejects(() => challenge(m, m.s1),
       (e) => e.code === '54000' && /too_many_attempts/.test(e.message));
+  });
+
+  test('and the lockout holds against a burst of simultaneous attempts', async () => {
+    // The count was an unlocked read: at four failures, six parallel requests
+    // all saw four and six challenges were issued (`mokawlon-2f`). The account's
+    // row is locked first now, so they queue and count each other.
+    const m = await enrolled();
+    for (let i = 0; i < 4; i++) {
+      const c = await challenge(m, m.s1);
+      await as(m.id, m.s1, () => db.query('SELECT moderator_totp_fail($1)', [c.challenge]));
+    }
+    const clients = await Promise.all(Array.from({ length: 6 }, async () => {
+      const c = new pg.Client({ connectionString: APP_URL });
+      await c.connect();
+      return c;
+    }));
+    try {
+      const results = await Promise.allSettled(clients.map(async (c) => {
+        await c.query('BEGIN');
+        try {
+          await c.query(
+            "SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+            [m.id, m.s1]);
+          const r = await c.query('SELECT * FROM moderator_totp_challenge()');
+          await c.query('COMMIT');
+          return r.rows[0];
+        } catch (e) { await c.query('ROLLBACK'); throw e; }
+      }));
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1,
+        'more than one challenge was issued past the lockout');
+      assert.ok(results.filter((r) => r.status === 'rejected')
+        .every((r) => /too_many_attempts/.test(r.reason.message)));
+    } finally { await Promise.all(clients.map((c) => c.end())); }
+  });
+
+  test('and a challenge past its ninety seconds cannot be spent', async () => {
+    // Removing the freshness clause left every test green (`mokawlon-e6`). A
+    // challenge the lockout already counts must not later elevate.
+    const m = await enrolled();
+    const c = await challenge(m, m.s1);
+    await db.query(
+      `UPDATE moderator_totp_challenges SET issued_at = now() - interval '2 minutes' WHERE id = $1`,
+      [c.challenge]);
+    const step = await clockStep();
+    await assert.rejects(() => elevate(m, m.s1, c.challenge, step),
+      (e) => e.code === '42501' && /challenge_invalid/.test(e.message));
+    assert.equal(await live(m), 0);
   });
 
   test('and a family revoked for token reuse takes the elevation with it', async () => {
