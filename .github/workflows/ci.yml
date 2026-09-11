@@ -93,13 +93,12 @@ jobs:
         run: npm test
         working-directory: packages/db
         env:
+          DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
           # Installing the toolchain above does not make its ABSENCE fail —
           # `mokawlon-40` measured 834 pass / 0 fail / 2 skipped without it,
           # still green. This turns a `setup-dart` that was removed, reordered
           # or failed to install into a red job rather than a quiet one.
           MK_REQUIRE_DART: '1'
-        env:
-          DATABASE_URL: postgres://mokawlon_owner:dev@localhost:55432/mokawlon
 
   webapp:
     # tsc clean, 385 tests.

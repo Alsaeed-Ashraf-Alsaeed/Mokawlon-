@@ -543,6 +543,34 @@ describe('the sixty-a-day ceiling is a ceiling under concurrency', () => {
       new RegExp(`ORDER BY updated_at DESC LIMIT ${cap}`));
   });
 
+  test('a view is of the thing it was of', async () => {
+    // The counter trigger is INSERT-only, so re-pointing a view row leaves both
+    // counts wrong — `mokawlon-40` measured A=1 B=0 before and A=1 B=0 after,
+    // so A keeps a view it no longer has and B never gets the one it does. Same
+    // shape as `engagements`, same standing: `app_write_surface` says
+    // `content_views: upd=false`, so this is owner and ETL only — which is the
+    // argument for closing it, because an ETL correction to a mis-mapped id is
+    // exactly what moves a view from one property to another.
+    const [a, b] = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966553108801'),('+966553108802') RETURNING id`))
+      .rows.map((r) => r.id);
+    await db.query(
+      `INSERT INTO content_views (target, content_id, viewer_key) VALUES ('property',$1,$2)`,
+      [a, 'viewer-key-0001']);
+    for (const [col, val] of [['content_id', b], ['viewer_key', 'viewer-key-0002'],
+                              ['day', '2020-01-01'], ['target', 'listing']]) {
+      await assert.rejects(
+        () => db.query(`UPDATE content_views SET ${col} = $1 WHERE content_id = $2`, [val, a]),
+        (e) => e.code === '23514', `${col} was re-pointable`);
+    }
+    // ...and the row is where it started.
+    assert.equal(Number((await db.query(
+      `SELECT count(*)::int AS n FROM content_views WHERE content_id = $1
+         AND viewer_key = 'viewer-key-0001'`, [a])).rows[0].n), 1);
+    await db.query('DELETE FROM content_views WHERE content_id = $1', [a]);
+    await db.query('DELETE FROM accounts WHERE id = ANY($1)', [[a, b]]);
+  });
+
   test('a token buried with no reason still records one', async () => {
     // `outbox_fail` four hundred lines above already writes
     // `coalesce(p_error, '')`; this one wrote `left(p_reason, 60)` and put NULL

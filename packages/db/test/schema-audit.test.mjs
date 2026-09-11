@@ -1787,7 +1787,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_notifications_emit', 'notification_mark_read', 'notifications_mark_all_read',
       'notification_delete', 'notifications_unread_count', 'push_allowed',
       'push_token_register', 'push_token_forget', 'push_token_bury',
-      'trg_content_views_count', 'content_view',
+      'trg_content_views_count', 'trg_content_views_frozen', 'content_view',
       'slug_retire', 'nafath_assert', 'trg_slug_not_reserved',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install

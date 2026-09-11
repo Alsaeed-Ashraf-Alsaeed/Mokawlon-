@@ -42,6 +42,14 @@ echo "pre-push:"
 run "webapp typecheck"    sh -c 'cd webapp && npx tsc --noEmit'
 run "webapp tests"        sh -c 'cd webapp && npm test --silent'
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
+# THE WORKFLOW FILES, because a broken one runs NOTHING. `ci.yml` gained a
+# second `env:` on one step and the whole run failed with «This run likely
+# failed because of a workflow file issue» and zero jobs — no db, no etl, no
+# drill, after a push that the hook had passed. A plain YAML parse does not find
+# it: Psych and PyYAML both take the last duplicate silently, measured rather
+# than assumed. The check walks for repeated keys, which is the only thing that
+# does.
+run "workflow files"      ruby infra/scripts/check-workflows.rb
 run "legacy JS parses"    sh -c "find functions tools rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 -P4 node --check"
 # Both drill suites, because they are seconds and because the thing they guard
 # is the one piece of this system that has never been run for real.

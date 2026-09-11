@@ -614,6 +614,37 @@ END $$;
 CREATE TRIGGER content_views_count AFTER INSERT ON content_views
   FOR EACH ROW EXECUTE FUNCTION trg_content_views_count();
 
+-- AND A VIEW IS OF THE THING IT WAS OF. The counter trigger is INSERT-only, so
+-- moving a row from one piece of content to another leaves both counts wrong —
+-- `mokawlon-40` measured A=1 B=0 before and A=1 B=0 after moving the view, so
+-- A keeps a view it no longer has and B never gets the one it does.
+--
+-- Same standing as `engagements` two files back: `app_write_surface` says
+-- `content_views: upd=false`, so the application cannot do this and it is owner
+-- and ETL only. That is the argument for closing it — «an ETL correction to a
+-- mis-mapped id» is exactly what moves a view row from one property to another.
+--
+-- IMMUTABILITY RATHER THAN A WIDER TRIGGER, and 40 put the general reason
+-- better than the specific one: keeping a derived table in step with an edit
+-- makes the edit SUPPORTED, and nothing else here is built for a view that
+-- changes what it is a view of. A trigger that quietly repairs the consequence
+-- of an operation is a decision to allow the operation, taken by whoever wrote
+-- the trigger rather than by anyone who considered it.
+CREATE FUNCTION trg_content_views_frozen() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.target IS DISTINCT FROM OLD.target
+     OR NEW.content_id IS DISTINCT FROM OLD.content_id
+     OR NEW.viewer_key IS DISTINCT FROM OLD.viewer_key
+     OR NEW.day IS DISTINCT FROM OLD.day THEN
+    RAISE EXCEPTION 'a view records what somebody saw; it is not a row to re-point'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER content_views_frozen BEFORE UPDATE ON content_views
+  FOR EACH ROW EXECUTE FUNCTION trg_content_views_frozen();
+
 REVOKE UPDATE, DELETE ON content_views FROM mokawlon_app;
 REVOKE INSERT, UPDATE, DELETE ON content_view_counts FROM mokawlon_app;
 
