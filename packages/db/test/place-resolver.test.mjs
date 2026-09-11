@@ -94,19 +94,26 @@ describe('a location string becomes a city, or says why not', () => {
     assert.equal((await place.city('جده  حي  البوادي')).city, jeddah);
   });
 
-  test('TWO CITIES stay unresolved, and that is the product decision', async () => {
-    // The restriction is the whole of the judgement. A reviewer read all 41
-    // unresolved multi-word strings: first-word matching never puts somebody in
-    // a city they did not name, so the error would be under-inclusion rather
-    // than mis-location — but half of them name two cities, and choosing the
-    // first is a decision about whether a contractor serves one city or several.
-    // `contractor_service_areas` is built for several and `verifiers.mjs` calls
-    // more than one an error, so it goes to the owner rather than to a default.
-    //
-    // If this ever starts passing, somebody has answered that question in code.
-    for (const s of ['جده ومكه', 'الدمام الخبر', 'الرياض الخرج', 'مكه جده']) {
+  test('TWO CITIES resolve to both, the first leading, and that is the product decision', async () => {
+    // This test held them unresolved until the owner decided whether a
+    // contractor serves one city or several, and said that if it ever started
+    // passing, somebody had answered that question in code. The owner answered
+    // it on 11 September 2026 (YOUR-STEPS, item A): several. The account takes
+    // the first city named, and the contractor is served in each. It went red
+    // when that landed, which is what it was for, and it landed red because the
+    // push hook does not run this suite.
+    const id = {};
+    for (const name of ['جدة', 'مكـة المكرمة', 'الدمام', 'الخبر', 'الرياض', 'الخرج']) {
+      id[name] = await cityId(name);
+      assert.ok(id[name] != null, `the catalogue has no ${name}`);
+    }
+    for (const [s, want] of [
+      ['جده ومكه', ['جدة', 'مكـة المكرمة']], ['الدمام الخبر', ['الدمام', 'الخبر']],
+      ['الرياض الخرج', ['الرياض', 'الخرج']], ['مكه جده', ['مكـة المكرمة', 'جدة']],
+    ]) {
       const hit = await place.city(s);
-      assert.equal(hit.city, null, `${s} must stay unresolved until the owner decides`);
+      assert.equal(hit.city, id[want[0]], `${s} leads with the first city it names`);
+      assert.deepEqual(hit.cities, want.map((n) => id[n]), `${s} resolves to every city it names, in order`);
     }
   });
 
