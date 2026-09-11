@@ -673,7 +673,22 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await assert.rejects(
       () => db.query(`SELECT otp_issue($1, ${H('x')}, 'whatsapp',
                                        interval '1 s', interval '1 hour')`, [PHONE]),
-      /outlives the row that records it/);
+      (e) => e.code === '22023');
+
+    // And NULL on either side, because the guard shipped without `IS NULL` and
+    // carried the bug it was added to prevent: `last_sent_at > now() - NULL` is
+    // NULL, so the cooldown check never fired and there was no cooldown at all
+    // — silently, since the mechanism works for every value that is not NULL.
+    // Fourth instance of that shape in three days, and the second in a guard
+    // written to fix the previous one. (`mokawlon-40`, who asked for the line
+    // and then asked what it does when either side is NULL.)
+    for (const [ttl, cooldown] of [["interval '5 min'", 'NULL'],
+                                   ['NULL', "interval '60 sec'"],
+                                   ['NULL', 'NULL']]) {
+      await assert.rejects(
+        () => db.query(`SELECT otp_issue($1, ${H('x')}, 'whatsapp', ${ttl}, ${cooldown})`, [PHONE]),
+        (e) => e.code === '22023', `otp_issue accepted ttl=${ttl} cooldown=${cooldown}`);
+    }
   });
 
   test('a wrong code counts, a right one verifies, and a repeat is idempotent', async () => {

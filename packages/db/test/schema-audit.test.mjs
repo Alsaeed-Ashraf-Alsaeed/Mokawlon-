@@ -879,6 +879,53 @@ describe('every table can be addressed and secured', () => {
     });
   });
 
+  test('and no plpgsql guard compares a parameter without saying what NULL means', () => {
+    // The blind spot the lint below cannot see, with two real instances in two
+    // days: `IF p_per_day < 1 THEN RETURN false` (a NULL ceiling let the first
+    // take of the day through and refused every one after it, forever) and
+    // `IF p_cooldown > p_ttl THEN RAISE` (a NULL cooldown removed the cooldown,
+    // silently). Both were added deliberately, by someone who had just read the
+    // previous NULL bug. That is not carelessness — SQL's three-valued logic
+    // makes the safe spelling and the natural spelling different, and the
+    // natural one is what you write while thinking about what the guard is FOR.
+    // Which is the argument for a cheap wide lint rather than for trying
+    // harder. (`mokawlon-40`, who asked for one of the two lines and then asked
+    // what it does when either side is NULL.)
+    //
+    // WIDE ON PURPOSE, and it does not try to decide which parameters are
+    // nullable: PostgreSQL has no NOT NULL on function arguments, so every one
+    // of them is. The population is therefore "guards that compare a
+    // parameter", and each needs an explicit NULL test or a named reason —
+    // which is the same shape as the definer exemption list, and today costs
+    // nothing because there are none left.
+    //
+    // Comments stripped first. That is now three tests in this file that had to
+    // learn it, because a file explaining what it does not do reads to a regex
+    // exactly like a file doing it.
+    return db.query(`
+      SELECT p.proname AS fn, m[1] AS guard
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public',
+        LATERAL regexp_matches(
+          regexp_replace(p.prosrc, '--[^` + String.fromCharCode(92) + `n]*', '', 'g'),
+          '(IF[[:space:]]+(NOT[[:space:]]+)?p_[a-z_]+[[:space:]]*(<|>|<=|>=|=|<>)[^` + String.fromCharCode(92) + `n]{0,40})',
+          'g') m
+       WHERE p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+       ORDER BY 1`).then(({ rows }) => {
+      const NAMED = new Map([
+        // Entries here claim the comparison cannot be reached with a NULL, or
+        // that NULL falling through is the intended answer. There are none.
+      ]);
+      const bare = rows
+        .filter((r) => !NAMED.has(`${r.fn}: ${r.guard.trim()}`))
+        .map((r) => `${r.fn}: ${r.guard.trim()}`);
+      assert.deepEqual(bare, [],
+        'these compare a parameter without an IS NULL beside it, and every function '
+        + 'parameter in PostgreSQL is nullable — so each is a guard that does not fire '
+        + `for the caller who supplied least:\n  ${bare.join('\n  ')}`);
+    });
+  });
+
   test('no definer the app can reach uses the NULL-unsafe guard SPELLING', async () => {
     // `mokawlon-90` swept the 26 definers the audit clears by name and found
     // the house idiom, which predates both leaks by three files: every NULL-safe

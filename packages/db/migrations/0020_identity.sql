@@ -898,8 +898,24 @@ BEGIN
   -- ago: a bound stated in prose, resting on a relationship nobody checks. That
   -- one was false on inspection; this one is true for every sensible input and
   -- still not the standard the rest of this file holds itself to.
-  IF p_cooldown > p_ttl THEN
-    RAISE EXCEPTION 'a cooldown longer than the code it guards (% > %) outlives the row that records it',
+  --
+  -- `IS NULL` FIRST, because this guard shipped without it and carried the very
+  -- bug it was added to prevent: `cur.last_sent_at > now() - NULL` is NULL, the
+  -- cooldown check never fires, and there is no cooldown at all — silently,
+  -- since the mechanism works perfectly for every value that is not NULL. A
+  -- NULL `p_ttl` is loud by accident, because `expires_at` is NOT NULL, but it
+  -- arrives as a constraint violation rather than as anything about the TTL.
+  -- (`mokawlon-40`, who asked for this line and then asked what it does when
+  -- either side is NULL.)
+  --
+  -- Fourth instance in three days, and the last two were added by someone who
+  -- had just read the previous one: `NOT (false OR NULL)` in the definer
+  -- checks, `p_per_day < 1`, and this. Not carelessness — three-valued logic
+  -- makes the safe spelling and the natural spelling different, and the natural
+  -- one is what you write while thinking about the thing the guard is for. Which
+  -- is an argument for a cheap wide lint rather than for trying harder.
+  IF p_cooldown IS NULL OR p_ttl IS NULL OR p_cooldown > p_ttl THEN
+    RAISE EXCEPTION 'a cooldown and a ttl are both required, and the cooldown may not outlive the code it guards (% > %)',
       p_cooldown, p_ttl USING ERRCODE = '22023';
   END IF;
   SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
