@@ -102,6 +102,30 @@ done
 
 elapsed=$(( $(date +%s) - started ))
 
+# Is there a schema to make assertions about?
+#
+# This drill is the gate Phase A does not begin without, and the migrations are
+# Phase A. So on the box where it matters most, the first run happens against a
+# database that exists and is empty: `SELECT count(*) FROM accounts` fails with
+# `relation "accounts" does not exist`, and the drill reports "restored cluster
+# does not answer" — a true-sounding failure with the wrong cause, on the one
+# run that licenses the migration.
+#
+# What CAN be proven before there is a schema is the mechanism: a backup
+# restores, the cluster comes up, it answers, and it lands on the instant asked
+# for. That is what the plan's "restore a backup once and write down the time"
+# is actually asking for at that point, because there is no data to lose yet.
+#
+# So the drill says which kind of run this was, in its own output and in the
+# record, and a mechanism run writes NO ledger row — it has no count, and a run
+# with no count must never be able to set or reset a floor.
+if ! schema=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
+  "SELECT to_regclass('public.accounts') IS NOT NULL" 2>&1); then
+  alert "restore drill: cluster started but could not be queried — $schema"
+  echo "FAILED: restored cluster does not answer: $schema" >&2
+  exit 1
+fi
+
 # Proof, not liveness: a cluster that starts and is empty has still failed. The
 # counts are the assertion, and `accounts` is the table everything else hangs
 # off — a restore with zero of them is not a restore.
@@ -110,6 +134,8 @@ elapsed=$(( $(date +%s) - started ))
 # tripped on an empty string, and the drill reported "restored an empty
 # database" — a true-sounding failure with the wrong cause, which is the worst
 # kind to hand somebody at 3am.
+accounts=''; requests=''; complaints=''; newest=''
+if [ "$schema" = "t" ]; then
 if ! counts=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tAF' ' -v ON_ERROR_STOP=1 -c \
   'SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM requests), (SELECT count(*) FROM complaints)' 2>&1); then
   alert "restore drill: cluster started but could not be queried — $counts"
@@ -209,10 +235,26 @@ if [ -n "$newest" ]; then
 else
   echo "==> both tables are empty at this target, which is a legitimate answer"
 fi
+else
+  echo "==> no schema yet: this is a MECHANISM drill, not a data drill."
+  echo "    Proven: the backup restored, the cluster came up and answered."
+  echo "    NOT proven: that it landed on the instant asked for, or that it"
+  echo "    brought back the right number of rows. Both need tables. Run this"
+  echo "    again after the migrations; only those runs can set the floor."
+fi
 
-line="| $(date -u '+%Y-%m-%d %H:%M UTC') | $TARGET | ${elapsed}s | accounts $accounts · requests $requests · complaints $complaints |"
+if [ "$schema" = "t" ]; then
+  line="| $(date -u '+%Y-%m-%d %H:%M UTC') | $TARGET | ${elapsed}s | accounts $accounts · requests $requests · complaints $complaints |"
+else
+  # A mechanism run is recorded and marked. It is evidence that a backup
+  # restores, and it is not evidence about any row count — so it reads as
+  # what it is in the table a person looks at, and writes nothing to the
+  # file the floor comes from.
+  line="| $(date -u '+%Y-%m-%d %H:%M UTC') | $TARGET | ${elapsed}s | mechanism only — no schema yet, no counts |"
+fi
 echo "==> $line"
 
+if [ "$schema" = "t" ]; then
 if [ "${accounts:-0}" -lt 1 ]; then
   alert "restore drill RESTORED AN EMPTY DATABASE — ${elapsed}s, 0 accounts"
   echo "FAILED: restored cluster has no accounts" >&2
@@ -313,6 +355,8 @@ else
 fi
 
 
+fi   # end of the checks that need a schema
+
 install -d "$(dirname "$OPS")"
 [ -f "$OPS" ] || printf '%s' '# OPS
 
@@ -329,12 +373,18 @@ the floor in either direction.
 echo "$line" >> "$OPS"
 
 # The authoritative record. Written AFTER every check above has passed, so a
-# failed drill never raises the floor for the next one.
+# failed drill never raises the floor for the next one — and only by a run that
+# HAS a count, so a mechanism drill can neither set a floor nor reset one.
+if [ "$schema" = "t" ]; then
 ledger_append "$LEDGER" \
   "$started" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
   "$target_epoch" "$TARGET" "$elapsed" \
   "$accounts" "$requests" "$complaints" "${newest:--}" "$STANZA"
 echo "==> recorded in $OPS and $LEDGER"
+else
+  echo "==> recorded in $OPS. Nothing written to $LEDGER: a run with no count"
+  echo "    may not set a floor, and may not reset one either."
+fi
 
 # The plan's own tripwire: a restore that cannot be done inside an hour stops
 # the migration where it stands. Deliberately AFTER the OPS.md line is written

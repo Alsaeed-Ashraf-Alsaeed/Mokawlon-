@@ -79,6 +79,24 @@ systemctl restart postgresql@18-main
 sudo -u postgres psql -tAc "select 'postgres '||current_setting('server_version')||' listening on '||current_setting('listen_addresses')"
 sudo -u postgres psql -tAc "select 'shared_buffers='||current_setting('shared_buffers')||' work_mem='||current_setting('work_mem')"
 
+echo "==> the database, and the four roles"
+# Nothing else in this repository creates it. `bootstrap.sql` says to run it
+# with `-d mokawlon` and every migration connects to that database, so a box
+# provisioned without this step has a Postgres holding template databases and
+# nothing else — and the restore drill at step 7 dies with
+# `database "mokawlon" does not exist`, which is the gate Phase A does not
+# begin without. In development the name comes from `POSTGRES_DB=mokawlon` in
+# the Docker image; there was never an equivalent here.
+if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'mokawlon'" | grep -q 1; then
+  sudo -u postgres createdb mokawlon
+fi
+sudo -u postgres psql -d mokawlon -q -v ON_ERROR_STOP=1 \
+  -f "$(dirname "$0")/../../packages/db/sql/bootstrap.sql"
+sudo -u postgres psql -d mokawlon -tAc \
+  "SELECT 'mokawlon owned by ' || pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'mokawlon'"
+sudo -u postgres psql -d mokawlon -tAc \
+  "SELECT 'roles: ' || string_agg(rolname, ', ' ORDER BY rolname) FROM pg_roles WHERE rolname LIKE 'mokawlon\_%'"
+
 install -d -o postgres -g postgres /etc/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
 install -m 755 "$(dirname "$0")/alert" /usr/local/bin/alert
 # Both files. The drill sources `drill-ledger.sh` as a sibling, so installing
@@ -113,5 +131,18 @@ cat <<'NEXT'
      ends in it.
 
   4. /usr/local/bin/restore-drill.sh    # and read the number it writes
+
+     The database exists and the schema does not — migrations are Phase A and
+     this drill is its gate — so this first run proves the MECHANISM only: that
+     a backup restores, comes up, and lands on the instant asked for. It says so
+     and records itself as such. The row-count checks start at the drill after
+     the migrations, and only the runs that have them can set the floor.
+
+  5. Passwords for the four roles, once sops is on this box:
+       sudo -u postgres psql -d mokawlon -c \
+         "ALTER ROLE mokawlon_app PASSWORD '...'"    # and _owner, _worker, _ro
+     Deliberately not done here: the roles are created without one, and pg_hba
+     is scram everywhere except the local postgres socket, so until this runs
+     they exist and cannot connect. That is the safe order, not an oversight.
 
 NEXT

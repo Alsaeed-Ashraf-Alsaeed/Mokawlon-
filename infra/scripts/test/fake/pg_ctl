@@ -4,6 +4,7 @@
 mode=''
 for a in "$@"; do case $a in start) mode=start ;; stop) mode=stop ;; esac; done
 echo "pg_ctl $mode" >> "$SCEN/pgctl.log"
+echo "pg_ctl $mode" >> "$SCEN/events.log"
 case $mode in
   start) : > "$SCEN/cluster_up" ;;
   stop)  rm -f "$SCEN/cluster_up" ;;

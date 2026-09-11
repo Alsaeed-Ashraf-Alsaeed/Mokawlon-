@@ -76,8 +76,14 @@ is "...and nothing to the ledger"                  "$(wrote "$SCEN/drill-history
 # The behaviour that made it dead code: it must run while the cluster is UP.
 # A fake psql that refuses on a stopped cluster is what makes this an execution
 # fact rather than a line-number comparison.
+# The ordering, as an event rather than a line number: the undershoot query
+# must appear in the shared log BEFORE the cluster is stopped. This is the exact
+# fact the original bug got wrong, and the only way to state it is to watch both
+# programs run.
 is "...and the drill cluster was still up when it ran" \
-   "$(grep -c 'psql -p 5433' "$SCEN/psql.log")" "6"
+   "$(awk '/pg_ctl stop/ { stopped = 1 }
+           /epoch FROM \(/  { print stopped ? "after" : "before"; found = 1 }
+           END { if (!found) print "never ran" }' "$SCEN/events.log")" "before"
 is "...and the cluster was stopped exactly once, after" \
    "$(grep -c 'pg_ctl stop' "$SCEN/pgctl.log")" "1"
 
@@ -125,6 +131,29 @@ is "a first run records its count"                 "$(grep -c '3071' "$SCEN/dril
 : > "$SCEN/primary_down"; ans counts "300 1 0"; go
 is "a later short run fails on the LEDGER when the primary is gone" "$rc" "1"
 is "...naming the ledger as the source"            "$(echo "$out" | grep -c 'the previous drills')" "1"
+
+say "== the first drill on the box, where there is no schema yet"
+# This drill is the gate Phase A does not begin without, and the migrations ARE
+# Phase A. So the run that licenses the migration happens against a database
+# that exists and is empty, and `SELECT count(*) FROM accounts` fails there with
+# `relation "accounts" does not exist` — reported as "restored cluster does not
+# answer", a true-sounding failure with the wrong cause on the one run that
+# matters. What can be proven before there is a schema is the mechanism.
+scen mechanism; ans schema "f"; go
+is "a drill before the migrations succeeds"        "$rc" "0"
+is "...and says what it did not prove"             "$(echo "$out" | grep -c 'MECHANISM drill')" "1"
+is "...and records itself as mechanism only"       "$(grep -c 'mechanism only' "$SCEN/OPS.md")" "1"
+is "...and writes NOTHING to the ledger"           "$(wrote "$SCEN/drill-history.tsv")" "nothing"
+is "...and asked no question about accounts"       "$(grep -c 'FROM accounts' "$SCEN/psql.log")" "0"
+
+# The floor a real drill set must survive a mechanism drill run afterwards —
+# a run with no count may not reset one either.
+scen mech_after_data; ans primary 3071; go
+is "a data drill sets the floor"                   "$(grep -c '3071' "$SCEN/drill-history.tsv")" "1"
+ans schema "f"; go
+is "a later mechanism drill does not touch it"     "$(grep -c '3071' "$SCEN/drill-history.tsv")" "1"
+ans schema "t"; ans counts "300 1 0"; : > "$SCEN/primary_down"; go
+is "...and the floor it left is still enforced"    "$rc" "1"
 
 say "== the original defect, end to end"
 # `mokawlon-3a`'s finding, as the drill actually experiences it: a box with

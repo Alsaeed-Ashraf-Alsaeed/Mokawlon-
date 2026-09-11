@@ -15,6 +15,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 echo "psql -p $port :: ${sql:0:60}" >> "$SCEN/psql.log"
+# One log both fakes write to, so ORDER between them is a fact this
+# suite can read rather than a line-number comparison.
+echo "psql -p $port :: ${sql:0:60}" >> "$SCEN/events.log"
 
 # Which cluster is up, and when. The drill port answers only between start and stop.
 if [ "$port" = "${SCEN_PORT:-5433}" ] && [ ! -f "$SCEN/cluster_up" ]; then
@@ -34,6 +37,7 @@ answer() { # answer <file> <default>
 }
 case $sql in
   *"SELECT 1"*)                     echo 1 ;;
+  *"to_regclass"*)                  answer schema "t" ;;
   *"count(*) FROM accounts), "*)    answer counts "3071 12 4" ;;
   *":'tgt'"*)                       answer "seedepoch_$tgt" "" ;;
   *"coalesce(max(t)::text"*)        answer newest "2026-09-10 13:55:00+00" ;;
