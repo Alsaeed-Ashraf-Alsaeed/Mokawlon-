@@ -183,6 +183,17 @@ BEGIN
               -- trigger on the grounds that it is the one mechanism the next
               -- migration cannot forget — and for the ALTER path that property
               -- was gone and only a test remained. (`mokawlon-90`.)
+              --
+              -- THE COST, so it is a decision rather than a surprise: this
+              -- fires for EVERY `ALTER FUNCTION`, not only one that changes
+              -- SECURITY. `SET search_path`, `RENAME TO`, `STABLE`, `OWNER TO`
+              -- — each silently revokes the named app grant on a definer, which
+              -- is the `conversation_open` hazard widened from CREATE OR
+              -- REPLACE to a much larger surface. The declaration in
+              -- `schema-audit` catches it loudly at test time, so the net
+              -- position is better; this note is here so the next person who
+              -- writes an ALTER and watches a grant vanish finds the answer
+              -- where the trigger is.
               WHERE c.command_tag IN ('CREATE FUNCTION', 'CREATE PROCEDURE',
                                       'ALTER FUNCTION', 'ALTER PROCEDURE')
   LOOP

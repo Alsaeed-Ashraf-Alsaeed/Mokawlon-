@@ -594,6 +594,31 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- A lock analytics has no key to is not a lock, it is a silent zero
+-- ---------------------------------------------------------------------------
+-- `bootstrap.sql` grants SELECT on every table to `mokawlon_ro` by default.
+-- For twelve of them every policy that names analytics keys on
+-- `app_account_id()` or `plan_role_of()`, and analytics has neither an account
+-- id nor a party role — by design, in any session, forever. So the grant can
+-- never return a row.
+--
+-- That was hidden by a crash until `plan_role_of` became a definer. Now it is a
+-- clean zero, which is the worse of the two: an analytics query returning 0
+-- reads as "no projects" rather than as "you may not ask". (`mokawlon-90`, who
+-- found the recursion and then noticed the grant survives the fix.)
+--
+-- Revoked rather than given a policy branch, because the aggregate analytics
+-- actually wants already exists elsewhere and is readable: view counts live in
+-- `content_view_counts`, not in the per-viewer `content_views` log. If
+-- analytics ever needs one of these, the answer is a deliberate branch or a
+-- counts view, and the refusal below is what will make somebody ask.
+REVOKE SELECT ON
+  blocks, content_views, engagement_parties, engagements,
+  plan_stage_events, plan_stage_photos, plan_stages, project_plans,
+  saved_contractors, saved_listings, saved_properties, saved_requests
+  FROM mokawlon_ro;
+
 GRANT EXECUTE ON FUNCTION conversation_has(uuid, uuid) TO mokawlon_ro;
 GRANT EXECUTE ON FUNCTION plan_role_of(uuid) TO mokawlon_ro;
 GRANT EXECUTE ON FUNCTION app_account_id() TO mokawlon_ro;

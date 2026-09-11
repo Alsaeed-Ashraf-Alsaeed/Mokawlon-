@@ -479,6 +479,42 @@ describe('every table can be addressed and secured', () => {
       `these answered a caller who proved nothing:\n  ${leaked.join('\n  ')}`);
   });
 
+  test('and no role holds SELECT it can never use', () => {
+    // `mokawlon-90`: `mokawlon_ro` held SELECT on the plan tables while the
+    // only policy naming it keys on `app_account_id()` — which analytics does
+    // not have, in any session, by design. A crash hid that until `plan_role_of`
+    // became a definer; then it became a clean zero, and an analytics query
+    // returning 0 reads as "no projects" rather than as "you may not ask".
+    //
+    // Twelve tables were in that state. This is here so a thirteenth is loud:
+    // `bootstrap.sql` grants SELECT on every table to analytics by default, so
+    // the next party-scoped table arrives in exactly this condition.
+    //
+    // The worker is asked the same question and answers it differently: it also
+    // has no account id, but it does its reading through SECURITY DEFINER
+    // functions that run as the owner, which is what `bootstrap.sql` means by
+    // "it reads, and it asks the functions to write". A direct SELECT it cannot
+    // use is still worth knowing about, so it is reported rather than exempted.
+    return db.query(`
+      WITH sel AS (
+        SELECT tablename, qual, roles FROM pg_policies WHERE cmd IN ('ALL','SELECT'))
+      SELECT r.rolname AS role, s.tablename AS tbl
+        FROM sel s
+        CROSS JOIN (VALUES ('mokawlon_ro'), ('mokawlon_worker')) r(rolname)
+       WHERE (r.rolname = ANY(s.roles) OR 'public' = ANY(s.roles))
+       GROUP BY 1, 2
+      HAVING bool_and(s.qual LIKE '%app_account_id()%' OR s.qual LIKE '%plan_role_of%')
+         AND bool_and(s.qual NOT LIKE '%app_is_system%')
+         AND bool_and(s.qual NOT LIKE '%app_is_moderator%')
+         AND bool_or(has_table_privilege(r.rolname, s.tablename, 'SELECT'))
+       ORDER BY 1, 2`).then(({ rows }) => {
+      const ro = rows.filter((r) => r.role === 'mokawlon_ro').map((r) => r.tbl);
+      assert.deepEqual(ro, [],
+        'analytics holds SELECT on tables whose every policy keys on a caller it can '
+        + `never be, so every query against them returns a plausible zero:\n  ${ro.join('\n  ')}`);
+    });
+  });
+
   test('and no CHECK relating two columns lapses when one of them is NULL', () => {
     // The same NULL question as the guards below, asked of the constraint
     // layer. A CHECK passes when it evaluates to NULL, so a rule relating two

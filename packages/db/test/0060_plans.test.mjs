@@ -436,16 +436,40 @@ describe('and the board can be read by the people whose board it is', () => {
       'SELECT count(*)::int AS v FROM plan_board WHERE request_id=$1', [f.req])), 0);
   });
 
-  test('the other three plan tables answer as a party rather than blowing the stack', async () => {
-    // `mokawlon-90` could only prove these untested rather than clean: they had
-    // no rows, so the policy was never evaluated on one. They have rows here.
-    for (const [t, col] of [['proposed_stages', 'application_id'],
-                            ['plan_stage_photos', 'stage_id'],
-                            ['plan_stage_events', 'stage_id']]) {
-      if (!cols.has(t)) continue;
+  test('and the two other tables whose policies go through plan_role_of', async () => {
+    // FOUR tables recurse, not three, and `proposed_stages` is not one of them
+    // — its policy is a direct EXISTS over `applications JOIN requests` and
+    // never calls `plan_role_of`, so grouping it here would have proved nothing
+    // about this class: it passed before the fix too. The two that are evidence
+    // are the ones whose policies reach `plan_stages` and through it the
+    // function. (`mokawlon-90`, who seeded the rows that made the difference
+    // visible — a policy with no row to evaluate proves nothing either way.)
+    for (const t of ['plan_stage_photos', 'plan_stage_events']) {
+      const recurses = await one(
+        `SELECT bool_or(qual LIKE '%plan_role_of%') AS v FROM pg_policies WHERE tablename=$1`, [t]);
+      assert.equal(recurses, true, `${t} no longer reaches plan_role_of, so this proves nothing`);
       await assert.doesNotReject(
         () => asParty(f.cu, `SELECT count(*)::int AS v FROM ${t}`),
-        `${t} cannot be read by a party (${col})`);
+        `${t} cannot be read by a party`);
+    }
+  });
+
+  test('and every non-owner role, because the policy names three of them', async () => {
+    // `project_plans_party` is `TO mokawlon_app, mokawlon_ro, mokawlon_worker`,
+    // so all three re-entered the function and all three blew the stack. The
+    // owner was the only role in the system that could read the project board,
+    // and the owner is the only role this file used. Analytics has since had
+    // its unusable SELECT revoked, so it is refused here rather than answering.
+    const url = (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon');
+    for (const [role, expect] of [['mokawlon_worker', 'answers'], ['mokawlon_ro', 'refused']]) {
+      const c = new pg.Client({ connectionString: url.replace('mokawlon_owner', role) });
+      await c.connect();
+      try {
+        const r = await c.query('SELECT count(*)::int AS v FROM project_plans')
+          .then(() => 'answers', (e) => (e.code === '42501' ? 'refused' : `raised ${e.code}`));
+        assert.equal(r, expect, `${role} reading project_plans`);
+      } finally { await c.end(); }
     }
   });
 });
