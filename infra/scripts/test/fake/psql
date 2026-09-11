@@ -38,8 +38,12 @@ case $sql in
   *":'tgt'"*)                       answer "seedepoch_$tgt" "" ;;
   *"coalesce(max(t)::text"*)        answer newest "2026-09-10 13:55:00+00" ;;
   *"::timestamptz > "*)             answer overshot "f" ;;
+  # Two different answers on purpose. `created_at` for a migrated account is the
+  # original Firestore date, so counting by it answers a different question and
+  # after the ETL a wildly different number. A scenario can therefore tell,
+  # behaviourally, which column the drill asked about.
   *"WHERE row_created_at <= "*)     answer primary "3071" ;;
-  *"WHERE created_at <= "*)         answer primary "3071" ;;
+  *"WHERE created_at <= "*)         answer primary_by_created_at "99999" ;;
   *"epoch FROM ('"*)                answer behind "300" ;;
   *"epoch FROM '"*)                 answer target_epoch "1789041600" ;;
   *) echo "psql: unhandled query: $sql" >&2; exit 3 ;;

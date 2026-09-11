@@ -17,7 +17,7 @@
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
@@ -447,5 +447,61 @@ describe('the OTP ceilings are the ones functions/index.js enforces', () => {
       `INSERT INTO signup_tickets (token_hash, phone, expires_at)
        VALUES (sha256('t'::bytea), '+966555888000', now() + interval '15 minutes')`),
       (e) => e.code === '23505');
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('`created_at` is history and `row_created_at` is arrival', () => {
+  // `mokawlon-90` found the restore drill's count floor asking the primary
+  // `count(*) WHERE created_at <= target` and called it "how many accounts
+  // existed at the target". It is not: the ETL writes the original Firestore
+  // date into `created_at`, so for a migrated account it predates Postgres by
+  // years. A point-in-time restore to just before the migration — what you run
+  // to get behind a bad one — had the primary answering ~3,000 against a
+  // correctly restored zero, failing a perfect restore.
+  //
+  // So the two columns mean different things, and the difference is only safe
+  // while nothing can write the second one.
+
+  test('a historical created_at does not move row_created_at', async () => {
+    const { rows: [r] } = await db.query(
+      `INSERT INTO accounts (phone, name, created_at)
+       VALUES ('+966555901001', 'مهاجر', '2021-03-04 09:00:00+03')
+       RETURNING created_at, row_created_at,
+                 row_created_at - now() BETWEEN '-10 seconds' AND '10 seconds' AS arrived_now`);
+    assert.equal(r.created_at.toISOString(), new Date('2021-03-04T06:00:00Z').toISOString());
+    assert.equal(r.arrived_now, true,
+      'row_created_at must be when the row landed, not the date the ETL carried over');
+  });
+
+  test('no loader names it — the ETL is the owner, so no grant stops it', () => {
+    // This is the one that matters. `app_lock_cols` keeps `mokawlon_app` out by
+    // grant, but the ETL runs as `mokawlon_owner` and owns the table, so no
+    // grant stops it there. What stops it is that no loader names the column,
+    // and a loader written later would have no way to know that. Assert it
+    // rather than remember it: the whole value of the column is that `now()` at
+    // INSERT is the only value it can ever hold.
+    const dir = join(REPO, 'packages/etl/src');
+    const named = [];
+    const walk = (d) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const f = join(d, e.name);
+        if (e.isDirectory()) walk(f);
+        else if (e.name.endsWith('.mjs') && readFileSync(f, 'utf8').includes('row_created_at'))
+          named.push(f.slice(REPO.length + 1));
+      }
+    };
+    walk(dir);
+    assert.deepEqual(named, [],
+      `these name row_created_at, which would overwrite the drill floor's only honest input: ${named}`);
+  });
+
+  test('mokawlon_app cannot write it', async () => {
+    const { rows } = await db.query(
+      `SELECT privilege_type FROM information_schema.column_privileges
+        WHERE table_name = 'accounts' AND column_name = 'row_created_at'
+          AND grantee = 'mokawlon_app' AND privilege_type IN ('INSERT','UPDATE')`);
+    assert.equal(rows.length, 0,
+      'row_created_at is the drill floor\'s only honest input; the API may not set it');
   });
 });

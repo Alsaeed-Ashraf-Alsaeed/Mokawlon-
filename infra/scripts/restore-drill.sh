@@ -254,8 +254,15 @@ fi
 # both are kept because they fail on different things — a timeline that stopped
 # early, versus a base backup that was short at a correct target.
 # Ask the primary how many accounts existed at the target. See `ledger_floor`
-# for why this is a better floor than a previous drill, and why it is asked
-# `created_at <= target` rather than as a live count.
+# for why this is a better floor than a previous drill.
+#
+# `row_created_at`, NOT `created_at`. The ETL writes the original Firestore date
+# into `created_at`, so for most of this table it predates Postgres by years and
+# counting by it answers "how many accounts have a historical date before the
+# target" — a different question, and after the migration a wildly different
+# number. A restore to just before the ETL would have had the primary reporting
+# ~3,000 against a correctly-restored zero, failing a perfect restore at the
+# moment the drill is being used in anger. (`mokawlon-90`.)
 #
 # A failure here is loud. By this point the RESTORED cluster has answered the
 # same question about the same table, so a primary that cannot is an anomaly —
@@ -265,7 +272,7 @@ fi
 # either.
 primary_floor=''
 if ! primary_floor=$(sudo -u postgres psql -p "$PRIMARY_PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
-  "SELECT count(*) FROM accounts WHERE created_at <= '$TARGET'::timestamptz" 2>&1); then
+  "SELECT count(*) FROM accounts WHERE row_created_at <= '$TARGET'::timestamptz" 2>&1); then
   alert "restore drill: no floor from the primary on $PRIMARY_PORT — $primary_floor"
   echo "==> could not ask the primary how many accounts existed at $TARGET: $primary_floor" >&2
   primary_floor=''

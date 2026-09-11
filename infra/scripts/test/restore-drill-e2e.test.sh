@@ -100,6 +100,15 @@ is "...and alerts"                                 "$(grep -c 'RESTORED LESS THA
 scen at_floor; ans counts "2500 1 0"; ans primary 3071; go
 is "2500 against 3071 is inside the 80% slack"     "$rc" "0"
 
+# `mokawlon-90`: the floor must come from when the ROW arrived, not from the
+# historical date the ETL wrote into `created_at`. The fake primary answers the
+# two questions differently, so asking the wrong one makes a correct restore
+# fail — which is what would have happened to a point-in-time restore aimed just
+# before the migration, the one you run to get behind a bad one.
+scen right_column; ans counts "3071 1 0"; ans primary 3071; ans primary_by_created_at 99999; go
+is "the floor comes from when the row arrived"     "$rc" "0"
+is "...not from the historical date on the account" "$(echo "$out" | grep -c 'floor 2456')" "1"
+
 scen empty; ans counts "0 0 0"; ans primary 0; go
 is "an empty restore FAILS"                        "$rc" "1"
 is "...as an empty database, not as a short one"   "$(echo "$out" | grep -c 'no accounts')" "1"

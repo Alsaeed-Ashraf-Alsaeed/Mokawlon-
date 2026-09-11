@@ -183,6 +183,26 @@ CREATE TABLE accounts (
   -- visible rather than silent.
   created_at          timestamptz NOT NULL DEFAULT now(),
   legacy_date_text    text,
+  -- [new] When this ROW appeared in this database, which is not what
+  -- `created_at` means for any migrated account: the ETL writes the original
+  -- Firestore date there, so `created_at` for most of the table predates
+  -- Postgres by years.
+  --
+  -- It exists because the restore drill's count floor asks the primary "how
+  -- many accounts existed at the instant I am restoring to", and asking that
+  -- with `created_at` answers a different question: "how many accounts have a
+  -- historical date before that instant". After the ETL those differ by the
+  -- whole table. A point-in-time restore to just before the migration — which
+  -- is exactly what you do to get behind a bad one — has the primary reporting
+  -- ~3,000 and the correctly restored cluster holding zero, and the drill fails
+  -- a perfect restore. A check that cries wolf during an incident is one
+  -- somebody overrides at 3am. (`mokawlon-90`.)
+  --
+  -- Never written by anything: no loader names it, and it is locked below, so
+  -- `now()` at INSERT is the only value it can take. Rows deleted since an
+  -- instant make a count over it an UNDERCOUNT of what was there, never an
+  -- over-count, which is the safe direction for a floor.
+  row_created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   -- [new] Soft delete. `deleteAccount` is a hard cascade and stays one, but a
   -- register that must keep complaints cannot lose the row they point at.
@@ -235,7 +255,7 @@ SELECT app_lock_cols('accounts', ARRAY[
   'email_verified_at',
   'legacy_serial', 'legacy_stars', 'legacy_date_text',
   'suspended_at', 'suspended_until', 'suspended_by', 'suspension_reason',
-  'is_canary', 'created_at', 'deleted_at', 'deletion_reason'],
+  'is_canary', 'created_at', 'row_created_at', 'deleted_at', 'deletion_reason'],
   ARRAY['id', 'phone', 'legacy_phone', 'slug', 'signed_up_as', 'phone_verified_at']::text[]);
 
 -- ---------------------------------------------------------------------------
