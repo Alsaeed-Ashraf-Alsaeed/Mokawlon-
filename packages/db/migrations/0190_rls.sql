@@ -131,8 +131,8 @@ CREATE POLICY accounts_read ON accounts FOR SELECT
   USING (
     -- The directory: a contractor is an account with a profile row.
     EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = accounts.id)
-    -- Myself — which includes the row I am in the middle of creating, because
-    -- `accounts_signup` below makes a registration name its own id first.
+    -- Myself — which includes an account just registered, because the API names
+    -- the id `account_register` returned before it reads the row back.
     OR id = app_account_id()
     -- Somebody whose name is already on a public page: a review renders its
     -- author, and dropping the denormalised `raterName` for a join is what
@@ -152,26 +152,14 @@ CREATE POLICY accounts_read ON accounts FOR SELECT
     OR app_is_moderator());
 CREATE POLICY accounts_own ON accounts FOR UPDATE
   TO mokawlon_app USING (id = app_account_id()) WITH CHECK (id = app_account_id());
--- Registration is the moment a person becomes an account, so the transaction
--- that creates one says which one it is creating: it sets `app.account_id` to
--- the id it is about to insert, and inserts that id. Two things follow.
---
--- The first is why it is written this way at all: `INSERT ... RETURNING` runs
--- the SELECT policy over the new row, and a brand-new account is in no
--- directory, no conversation and no engagement, so under any other phrasing
--- the row would be created and then be unreadable to its own creator — the
--- same shape as the `contractor_profiles` lockout, where the lock had no key
--- for the first turn.
---
--- The second is a tightening that came free. `WITH CHECK (true)` let a signed-in
--- session mint an account for somebody else's phone number; this cannot, because
--- a session's `app.account_id` is its own id and that row already exists. Only
--- a transaction that has declared itself a registration can create an account,
--- and it can create exactly one.
-CREATE POLICY accounts_signup ON accounts FOR INSERT
-  TO mokawlon_app WITH CHECK (id = app_account_id());
-CREATE POLICY accounts_erase ON accounts FOR DELETE
-  TO mokawlon_app USING (id = app_account_id());
+-- No INSERT policy and no DELETE policy, because the app holds neither privilege
+-- (0020). `accounts_signup` let a transaction that named an id create that
+-- account for any number, which the database never asked to be proven; an
+-- account is now made by `account_register`, which spends a signup ticket for
+-- the number in the same statement (`mokawlon-2f`). `accounts_erase` let a
+-- person delete their own row, which `account_consents` had already refused for
+-- everybody who accepted the terms; decision L keeps a deleted account as a
+-- tombstone, and until that exists nothing deletes one (`mokawlon-2f`).
 
 DO $$
 DECLARE t text;

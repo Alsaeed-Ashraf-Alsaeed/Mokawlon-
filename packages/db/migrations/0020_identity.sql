@@ -276,24 +276,6 @@ CREATE TRIGGER accounts_email_unverified BEFORE UPDATE ON accounts
                                    OR NEW.email_verified_at > OLD.email_verified_at)))
   EXECUTE FUNCTION trg_accounts_email_unverified();
 
--- A PROVEN PHONE IS PROVEN NOW. `phone_verified_at` may be named when an account
--- arrives, because the sign-up that creates one follows the code the phone
--- answered, but its date was the caller's: an insert naming 2000 stored 2000, a
--- date the platform asserts about a person, taken from the request
--- (`mokawlon-e6`). The server's clock replaces it. The ETL keeps the date the
--- source recorded, the one place a past date is the truth.
-CREATE FUNCTION trg_accounts_phone_verified_now() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-  IF app_is_etl() THEN RETURN NEW; END IF;
-  IF NEW.phone_verified_at IS NOT NULL THEN
-    NEW.phone_verified_at := now();
-  END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER accounts_phone_verified_now BEFORE INSERT ON accounts
-  FOR EACH ROW EXECUTE FUNCTION trg_accounts_phone_verified_now();
-
 -- Server-owned columns, enumerated once. After this the app role cannot name
 -- them in an UPDATE at all — not with the right WHERE clause, not from a
 -- handler that forgot a check. This is `serverOwnedOnUpdate` as a grant.
@@ -308,8 +290,17 @@ SELECT app_lock_cols('accounts', ARRAY[
   'terms_accepted_at', 'terms_version', 'privacy_accepted_at', 'privacy_version',
   'legacy_serial', 'legacy_stars', 'legacy_date_text',
   'suspended_at', 'suspended_until', 'suspended_by', 'suspension_reason',
-  'is_canary', 'created_at', 'row_created_at', 'deleted_at', 'deletion_reason'],
-  ARRAY['id', 'phone', 'legacy_phone', 'slug', 'signed_up_as', 'phone_verified_at']::text[]);
+  'is_canary', 'created_at', 'row_created_at', 'deleted_at', 'deletion_reason']);
+-- AND THE APP NEITHER MAKES AN ACCOUNT NOR DELETES ONE. An account is a claim on
+-- a phone number, so it is made by `account_register`, which spends a signup
+-- ticket for the number in the same statement. The INSERT this replaced let any
+-- transaction that named an id make an account for any number, stamped
+-- verified, and the number's owner then signed in to a profile somebody else had
+-- chosen (`mokawlon-2f`). Nor is one deleted: decision L keeps a deleted account
+-- as a record, and until that tombstone exists nothing deletes one, which
+-- `account_consents` had already made fail for everybody who accepted the terms
+-- (`mokawlon-2f`). Revoking at table level takes the column grants with it.
+REVOKE INSERT, DELETE ON accounts FROM mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- account_identity — رقم الهوية الوطنية
@@ -1644,22 +1635,69 @@ BEGIN
 END $$;
 
 -- A signup ticket carries a phone across the wall between "this number proved
--- itself" and "this person told us who they are", and it is single-use. The
--- claim has to be atomic or two racing A3 calls both get a ticket.
-CREATE FUNCTION signup_ticket_issue(p_phone text, p_hash bytea, p_ttl interval,
-                                    p_ip inet DEFAULT NULL)
-RETURNS timestamptz LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+-- itself" and "this person told us who they are", and it is single-use.
+--
+-- It is issued only for a number that has just proved itself: a code it verified
+-- in the last fifteen minutes and has not spent on a sign-in. Taking the phone on
+-- the caller's word let one bug in A2 hand a ticket to any number. It lives until
+-- fifteen minutes after that verification rather than after it was issued, the
+-- window `session_start` asks for, so a registration that succeeds is always
+-- followed by a sign-in that can. The life used to be the caller's, and a ticket
+-- asked for with ten years lasted ten years (`mokawlon-2f`).
+CREATE FUNCTION signup_ticket_issue(p_phone text, p_hash bytea, p_ip inet DEFAULT NULL)
+RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE proved timestamptz; until timestamptz;
+BEGIN
+  SELECT o.verified_at INTO proved FROM otp_requests o
+   WHERE o.phone = p_phone
+     AND o.verified_at > now() - interval '15 minutes'
+     AND o.consumed_at IS NULL;
+  IF proved IS NULL THEN
+    RAISE EXCEPTION 'proof_missing: a signup ticket needs a code this number verified in the last fifteen minutes'
+      USING ERRCODE = '42501';
+  END IF;
   INSERT INTO signup_tickets (token_hash, phone, expires_at, ip)
-       VALUES (p_hash, p_phone, now() + p_ttl, p_ip)
-    RETURNING expires_at
-$$;
+  VALUES (p_hash, p_phone, proved + interval '15 minutes', p_ip)
+  RETURNING expires_at INTO until;
+  RETURN until;
+END $$;
 
-CREATE FUNCTION signup_ticket_claim(p_hash bytea)
-RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
-  UPDATE signup_tickets SET used_at = now()
-   WHERE token_hash = p_hash AND used_at IS NULL AND expires_at > now()
-   RETURNING phone
-$$;
+-- Registration, and the only way the product makes an account. The ticket is
+-- spent in the same statement that makes the row for its number, so neither
+-- happens without the other: a failure leaves the ticket to be used again, and a
+-- used or expired ticket makes nothing. What a registration chooses is what the
+-- app can never change afterwards, customer or contractor and the public
+-- address; the rest of the profile is the new account's own UPDATE, in the same
+-- transaction, before `session_start`. The date the number was proved is the
+-- server's. A number that already has an account is told to sign in rather than
+-- shown a constraint name (`mokawlon-2f`).
+CREATE FUNCTION account_register(p_ticket bytea, p_signed_up_as party_role,
+                                 p_slug text DEFAULT NULL)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE made uuid; broke text;
+BEGIN
+  BEGIN
+    WITH spent AS (
+      UPDATE signup_tickets SET used_at = now()
+       WHERE token_hash = p_ticket AND used_at IS NULL AND expires_at > now()
+       RETURNING phone)
+    INSERT INTO accounts (phone, phone_verified_at, signed_up_as, slug)
+    SELECT phone, now(), p_signed_up_as, p_slug FROM spent
+    RETURNING id INTO made;
+  EXCEPTION WHEN unique_violation THEN
+    GET STACKED DIAGNOSTICS broke = CONSTRAINT_NAME;
+    IF broke = 'accounts_phone_key' THEN
+      RAISE EXCEPTION 'already_registered: this number has an account; sign in instead'
+        USING ERRCODE = '23505';
+    END IF;
+    RAISE;
+  END;
+  IF made IS NULL THEN
+    RAISE EXCEPTION 'ticket_invalid: that signup ticket is unknown, used or expired; verify the number again'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN made;
+END $$;
 
 -- Named, because a definer is not born reachable by the application. Each of
 -- these is open by design in the same sense as `complaint_register`: the caller
@@ -1674,8 +1712,8 @@ REVOKE ALL ON FUNCTION otp_demo_max_attempts_per_day() FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_verify(text, bytea) FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_max_attempts() FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_bind_account(text, uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION signup_ticket_issue(text, bytea, interval, inet) FROM PUBLIC;
-REVOKE ALL ON FUNCTION signup_ticket_claim(bytea) FROM PUBLIC;
+REVOKE ALL ON FUNCTION signup_ticket_issue(text, bytea, inet) FROM PUBLIC;
+REVOKE ALL ON FUNCTION account_register(bytea, party_role, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION rate_limit_take(text, text, int, interval, int) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, inet) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_max_sends_per_day() TO mokawlon_app;
@@ -1683,8 +1721,8 @@ GRANT EXECUTE ON FUNCTION otp_demo_max_attempts_per_day() TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_verify(text, bytea) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_max_attempts() TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_bind_account(text, uuid) TO mokawlon_app;
-GRANT EXECUTE ON FUNCTION signup_ticket_issue(text, bytea, interval, inet) TO mokawlon_app;
-GRANT EXECUTE ON FUNCTION signup_ticket_claim(bytea) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION signup_ticket_issue(text, bytea, inet) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION account_register(bytea, party_role, text) TO mokawlon_app;
 
 -- And the tables themselves are the application's to ask about, never to touch.
 REVOKE ALL ON otp_requests, rate_limits, signup_tickets

@@ -698,6 +698,17 @@ describe('consent is recorded by the platform, to the texts it published', () =>
       'one account read another’s consent records');
   });
 
+  test('and deleting an account does not take its consent records with it', async () => {
+    // Decision L keeps a deleted account as a record, consents and all, so a hard
+    // delete is refused rather than erasing the evidence (`mokawlon-e6`).
+    const d = (await db.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'سجل') RETURNING id`,
+      [`+9665598${String(2).padStart(5, '0')}`])).rows[0].id;
+    await asUser(d, "SELECT account_record_consent('terms', $1)", [await published('terms')]);
+    await assert.rejects(() => db.query('DELETE FROM accounts WHERE id = $1', [d]),
+      (e) => e.code === '23001', 'deleting an account erased its consent records');
+    assert.equal(Number(await one('SELECT count(*) AS v FROM account_consents WHERE account_id = $1', [d])), 1);
+  });
+
   test('and a published version has to fit the column that records it', async () => {
     await assert.rejects(() => db.query(
       `UPDATE app_config SET value = jsonb_set(value, '{privacy}', to_jsonb(repeat('p', 41)))

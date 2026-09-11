@@ -357,33 +357,157 @@ describe('a changed email is an unverified email', () => {
   });
 });
 
-describe('a proven phone is proven now', () => {
-  // `phone_verified_at` may be named when an account arrives, but its date was
-  // the caller's: an insert naming 2000 stored 2000 (`mokawlon-e6`).
-  test('an account the app creates carries the server’s date, whatever it names', async () => {
-    const fresh = await one('SELECT uuidv7() AS v');
+describe('an account is made for a number that proved itself, and by nothing else', () => {
+  // The app used to INSERT an account naming its own id, for any number, stamped
+  // verified whenever it said so, and the number's owner later signed in to a
+  // profile somebody else had chosen (`mokawlon-2f`). The chain is checked here
+  // link by link: a code, a ticket, the account, the sign-in.
+  let seq = 0;
+  const number = () => `+9665597${String(++seq).padStart(5, '0')}`;
+  const bytes = async () => (await db.query('SELECT gen_random_bytes(32) AS v')).rows[0].v;
+  const asApp = async (who, sql, params = []) => {
     await app.query('BEGIN');
     try {
-      await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [fresh]);
-      await app.query(`INSERT INTO accounts (id, phone, phone_verified_at) VALUES ($1, $2, '2000-01-01')`,
-        [fresh, `+9665599${String(1).padStart(5, '0')}`]);
+      await app.query("SELECT set_config('app.role', $1, true)", [who ? 'user' : 'anon']);
+      if (who) await app.query("SELECT set_config('app.account_id', $1, true)", [who]);
+      const r = await app.query(sql, params);
       await app.query('COMMIT');
+      return r;
     } catch (e) { await app.query('ROLLBACK'); throw e; }
-    assert.equal(await one(
-      'SELECT abs(extract(epoch FROM now() - phone_verified_at)) < 60 AS v FROM accounts WHERE id = $1', [fresh]),
-      true, 'a sign-up dated its own phone verification');
+  };
+  // A code for the number, issued and verified through the real functions.
+  const prove = async (phone) => {
+    const code = await bytes();
+    assert.equal((await asApp(null,
+      `SELECT outcome FROM otp_issue($1, $2, 'whatsapp', interval '5 minutes', interval '60 seconds')`,
+      [phone, code])).rows[0].outcome, 'sent');
+    assert.equal((await asApp(null, 'SELECT outcome FROM otp_verify($1, $2)', [phone, code]))
+      .rows[0].outcome, 'ok');
+  };
+  const ticketFor = async (phone) => {
+    const t = await bytes();
+    await asApp(null, 'SELECT signup_ticket_issue($1, sha256($2))', [phone, t]);
+    return t;
+  };
+  const register = async (t, as = 'customer', slug = null) =>
+    (await asApp(null, 'SELECT account_register(sha256($1), $2, $3) AS v', [t, as, slug])).rows[0].v;
+  // Time passing, for a number's code and every ticket it proved.
+  const later = async (phone, by) => {
+    await db.query(`UPDATE otp_requests SET verified_at = verified_at - $2::interval,
+                                            expires_at = expires_at - $2::interval,
+                                            last_sent_at = last_sent_at - $2::interval
+                     WHERE phone = $1`, [phone, by]);
+    await db.query(`UPDATE signup_tickets SET created_at = created_at - $2::interval,
+                                              expires_at = expires_at - $2::interval
+                     WHERE phone = $1`, [phone, by]);
+  };
+  const ticketInvalid = (e) => e.code === '42501' && /ticket_invalid/.test(e.message);
+
+  test('the app makes no account by INSERT, and deletes none, not even its own', async () => {
+    const fresh = await one('SELECT uuidv7() AS v');
+    await assert.rejects(() => asApp(fresh, 'INSERT INTO accounts (id, phone) VALUES ($1, $2)', [fresh, number()]),
+      (e) => e.code === '42501', 'the app inserted an account');
+    const mine = (await db.query('INSERT INTO accounts (phone) VALUES ($1) RETURNING id', [number()])).rows[0].id;
+    await assert.rejects(() => asApp(mine, 'DELETE FROM accounts WHERE id = $1', [mine]),
+      (e) => e.code === '42501', 'an account deleted itself');
+    assert.equal(await one('SELECT count(*)::int AS v FROM accounts WHERE id = $1', [mine]), 1);
   });
 
-  test('but the ETL keeps the date the source recorded', async () => {
-    const phone = `+9665599${String(2).padStart(5, '0')}`;
-    await db.query('BEGIN');
+  test('a ticket is issued only for a number that verified a code in the last fifteen minutes and has not spent it', async () => {
+    const noProof = (e) => e.code === '42501' && /proof_missing/.test(e.message);
+    await assert.rejects(() => ticketFor(number()), noProof, 'a ticket for a number that never answered a code');
+    const stale = number();
+    await prove(stale);
+    await later(stale, '16 minutes');
+    await assert.rejects(() => ticketFor(stale), noProof, 'a ticket on a code verified sixteen minutes ago');
+    const spent = number();
+    await prove(spent);
+    await db.query('UPDATE otp_requests SET consumed_at = now() WHERE phone = $1', [spent]);
+    await assert.rejects(() => ticketFor(spent), noProof, 'a ticket on a code already spent on a sign-in');
+    const fresh = number();
+    await prove(fresh);
+    await later(fresh, '5 minutes');
+    const t = await ticketFor(fresh);
+    // Its life is counted from the code, not from the moment it was asked for.
+    assert.equal(await one(
+      `SELECT abs(extract(epoch FROM t.expires_at - (o.verified_at + interval '15 minutes'))) < 1 AS v
+         FROM signup_tickets t JOIN otp_requests o ON o.phone = t.phone
+        WHERE t.token_hash = sha256($1)`, [t]), true, 'a ticket lived from its issue, not from its code');
+  });
+
+  test('registration spends the ticket and makes the account for its number, proved now, as what it chose', async () => {
+    const phone = number();
+    await prove(phone);
+    const t = await ticketFor(phone);
+    const slug = `مقاول-${seq}`;
+    const id = await register(t, 'contractor', slug);
+    assert.deepEqual((await db.query(
+      `SELECT phone, signed_up_as::text AS role, slug, verification_status::text AS status,
+              abs(extract(epoch FROM now() - phone_verified_at)) < 60 AS fresh
+         FROM accounts WHERE id = $1`, [id])).rows[0],
+      { phone, role: 'contractor', slug, status: 'unverified', fresh: true });
+    assert.equal(await one('SELECT used_at IS NOT NULL AS v FROM signup_tickets WHERE token_hash = sha256($1)', [t]), true);
+    await assert.rejects(() => register(t), ticketInvalid, 'one ticket made a second registration');
+    // What it chose is not the app's to change afterwards.
+    await assert.rejects(() => asApp(id, `UPDATE accounts SET signed_up_as = 'customer' WHERE id = $1`, [id]),
+      (e) => e.code === '42501');
+    await assert.rejects(() => asApp(id, `UPDATE accounts SET slug = 'x' WHERE id = $1`, [id]),
+      (e) => e.code === '42501');
+  });
+
+  test('a ticket past fifteen minutes from its code makes nothing, even one asked for at the fourteenth', async () => {
+    const phone = number();
+    await prove(phone);
+    await later(phone, '14 minutes');
+    const t = await ticketFor(phone);
+    await later(phone, '2 minutes');
+    await assert.rejects(() => register(t), ticketInvalid, 'a registration outlived the code that proved its number');
+    assert.equal(await one('SELECT count(*)::int AS v FROM accounts WHERE phone = $1', [phone]), 0);
+  });
+
+  test('a registration that fails leaves its ticket, and a number that has an account is told to sign in', async () => {
+    const phone = number();
+    await prove(phone);
+    const first = await ticketFor(phone);
+    const second = await ticketFor(phone);
+    await app.query('BEGIN');
     try {
-      await db.query("SELECT set_config('app.role','etl',true)");
-      await db.query(`INSERT INTO accounts (phone, phone_verified_at) VALUES ($1, '2024-03-05T08:11:00+03:00')`, [phone]);
-      await db.query('COMMIT');
-    } catch (e) { await db.query('ROLLBACK'); throw e; }
-    assert.equal(new Date(await one('SELECT phone_verified_at AS v FROM accounts WHERE phone = $1', [phone]))
-      .toISOString(), new Date('2024-03-05T08:11:00+03:00').toISOString(), 'the import lost the source’s date');
+      await app.query("SELECT set_config('app.role','anon',true)");
+      await app.query('SELECT account_register(sha256($1), $2)', [first, 'customer']);
+    } finally { await app.query('ROLLBACK'); }
+    assert.equal(await one('SELECT used_at IS NULL AS v FROM signup_tickets WHERE token_hash = sha256($1)', [first]), true,
+      'a rolled-back registration spent its ticket');
+    assert.ok(await register(first));
+    // One proof, two tickets: one account, and the second is refused on purpose.
+    await assert.rejects(() => register(second),
+      (e) => e.code === '23505' && /already_registered/.test(e.message), 'a number made a second account');
+    assert.equal(await one('SELECT used_at IS NULL AS v FROM signup_tickets WHERE token_hash = sha256($1)', [second]), true,
+      'a refused registration spent its ticket');
+    assert.equal(await one('SELECT count(*)::int AS v FROM accounts WHERE phone = $1', [phone]), 1);
+  });
+
+  test('and a number’s owner signs in to what they chose, never to a row made before they proved it', async () => {
+    const phone = number();
+    await assert.rejects(() => ticketFor(phone), (e) => e.code === '42501');
+    const squat = await one('SELECT uuidv7() AS v');
+    await assert.rejects(() => asApp(squat,
+      `INSERT INTO accounts (id, phone, name, signed_up_as) VALUES ($1, $2, 'منتحل', 'contractor')`,
+      [squat, phone]), (e) => e.code === '42501');
+    await prove(phone);
+    const t = await ticketFor(phone);
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.role','anon',true)");
+      const id = (await app.query('SELECT account_register(sha256($1), $2) AS v', [t, 'customer'])).rows[0].v;
+      await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [id]);
+      await app.query(`UPDATE accounts SET name = 'صاحب الرقم' WHERE id = $1`, [id]);
+      const s = (await app.query('SELECT session_id FROM session_start($1)', [await bytes()])).rows[0].session_id;
+      await app.query('COMMIT');
+      assert.ok(s, 'the registration could not sign in');
+    } catch (e) { await app.query('ROLLBACK'); throw e; }
+    assert.deepEqual((await db.query(
+      'SELECT name, signed_up_as::text AS role FROM accounts WHERE phone = $1', [phone])).rows,
+      [{ name: 'صاحب الرقم', role: 'customer' }]);
   });
 });
 
@@ -1490,12 +1614,6 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await db.query('DELETE FROM accounts WHERE id = $1', [a2]);
   });
 
-  test('a signup ticket is single-use, and the second claim gets nothing', async () => {
-    await db.query(`SELECT signup_ticket_issue($1, ${H('tkt')}, interval '15 min')`, [PHONE]);
-    assert.equal((await db.query(`SELECT signup_ticket_claim(${H('tkt')}) AS v`)).rows[0].v, PHONE);
-    assert.equal((await db.query(`SELECT signup_ticket_claim(${H('tkt')}) AS v`)).rows[0].v, null);
-  });
-
   test('the rate limit counts per window and per day, and refuses past either', async () => {
     const take = async (perWindow, perDay) => (await db.query(
       `SELECT rate_limit_take('probe', $1, $2, interval '1 hour', $3) AS v`,
@@ -1737,7 +1855,10 @@ describe('the second factor is a counted attempt, spent once, by the sign-in tha
   test('and the lockout holds against a burst of simultaneous attempts', async () => {
     // The count was an unlocked read: at four failures, six parallel requests
     // all saw four and six challenges were issued (`mokawlon-2f`). The account's
-    // row is locked first now, so they queue and count each other.
+    // row is locked first now, so they queue and count each other. Queued, the
+    // last can wait past the app role's fifteen-second statement timeout on a
+    // loaded machine, which fails as a timeout rather than as the lockout
+    // (`mokawlon-e6`), so each attempt here may wait a minute.
     const m = await enrolled();
     for (let i = 0; i < 4; i++) {
       const c = await challenge(m, m.s1);
@@ -1755,6 +1876,7 @@ describe('the second factor is a counted attempt, spent once, by the sign-in tha
           await c.query(
             "SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
             [m.id, m.s1]);
+          await c.query("SET LOCAL statement_timeout = '60s'");
           const r = await c.query('SELECT * FROM moderator_totp_challenge()');
           await c.query('COMMIT');
           return r.rows[0];

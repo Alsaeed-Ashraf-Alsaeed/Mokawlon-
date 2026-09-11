@@ -739,51 +739,39 @@ describe('a locked column cannot be walked around by being born with it', () => 
     });
   });
 
-  test('and an account cannot be born verified, in the one transaction allowed to make one',
-    async () => {
-      // This case has to be run as a registration rather than beside the other
-      // five: a row-level policy would otherwise refuse it first, and the test
-      // would keep passing with the column grant taken away. The refusal being
-      // asserted is the grant on `verification_status`, so the row has to be
-      // one the policy admits.
-      const fresh = await one('SELECT uuidv7() AS v');
-      await asApp(fresh, 'user', async (q) => {
-        await assert.rejects(() => q(
-          `INSERT INTO accounts (id, phone, verification_status, verified_at)
-           VALUES ($1,'+966559998881','verified',now())`, [fresh]), refused(['42501']));
-        // And the same row without those two columns is accepted, which is what
-        // makes the line above a statement about the columns.
-        await q(`INSERT INTO accounts (id, phone) VALUES ($1,'+966559998881')`, [fresh]);
-      });
-    });
-
-  test('but the columns a row legitimately arrives with still work', async () => {
-    // Registration, in the shape the policy asks for: the transaction names the
-    // id it is about to become. `RETURNING` then works, which is the point —
-    // the API needs the new id and slug back, and a brand-new account matches
-    // no read arm except this one.
+  test('and an account is not born by INSERT at all, verified or not', async () => {
+    // It was: a registration named its own id and inserted, and only the column
+    // grant stood between it and `verification_status`. The app now has no
+    // INSERT on accounts, so this is refused before any column is looked at, and
+    // the one way in is `account_register` (`mokawlon-2f`).
     const fresh = await one('SELECT uuidv7() AS v');
+    const phone = `+9665596${String(1).padStart(5, '0')}`;
     await asApp(fresh, 'user', async (q) => {
-      const { rows } = await q(
-        `INSERT INTO accounts (id, phone, name, slug)
-         VALUES ($1,'+966559998882','جديد','new-1')
-         RETURNING verification_status::text AS v`, [fresh]);
-      assert.equal(rows[0].v, 'unverified');
+      for (const sql of [
+        `INSERT INTO accounts (id, phone, verification_status, verified_at) VALUES ($1,$2,'verified',now())`,
+        'INSERT INTO accounts (id, phone) VALUES ($1,$2)',
+      ]) await assert.rejects(() => q(sql, [fresh, phone]), refused(['42501']));
     });
   });
 
-  test('and a signed-in session cannot mint an account for somebody else', async () => {
-    // `WITH CHECK (true)` allowed this. It is not a hole anybody could reach
-    // through the API — identity comes from the token — but it was a hole the
-    // database itself did not refuse, and now it does.
-    await asApp(fixture.stranger, 'user', async (q) => {
-      await assert.rejects(() => q(
-        `INSERT INTO accounts (phone, name, slug)
-         VALUES ('+966559998883','منتحل','new-2')`), refused(['42501']));
-      await assert.rejects(() => q(
-        `INSERT INTO accounts (id, phone, name, slug)
-         VALUES (uuidv7(),'+966559998884','منتحل','new-3')`), refused(['42501']));
-    });
+  test('but a registration through its door works, and arrives unverified', async () => {
+    const phone = `+9665596${String(2).padStart(5, '0')}`;
+    // A code this number verified, as `otp_verify` leaves it.
+    await owner.query(
+      `INSERT INTO otp_requests (phone, code_hash, expires_at, verified_at)
+       VALUES ($1, sha256('c'), now() + interval '5 minutes', now())`, [phone]);
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.role','anon',true)");
+      await app.query("SELECT signup_ticket_issue($1, sha256('ticket'))", [phone]);
+      const made = (await app.query("SELECT account_register(sha256('ticket'), 'customer') AS v")).rows[0].v;
+      await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [made]);
+      assert.equal((await app.query('SELECT verification_status::text AS v FROM accounts WHERE id = $1', [made]))
+        .rows[0].v, 'unverified');
+    } finally {
+      await app.query('ROLLBACK');
+      await owner.query('DELETE FROM otp_requests WHERE phone = $1', [phone]);
+    }
   });
 });
 

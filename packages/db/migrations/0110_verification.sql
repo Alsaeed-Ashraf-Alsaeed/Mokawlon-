@@ -262,12 +262,15 @@ CREATE VIEW verification_queue WITH (security_invoker = true) AS
          CASE WHEN d.scan_submissions = r.submissions AND d.scanned_at IS NOT NULL
               THEN d.scan_note ELSE 'not scanned' END AS document_scan_note,
          -- What the registry's answer decided, not what such an answer can
-         -- decide: shown only when it is the decision the request carries. A
-         -- confirmation held for a scan has decided nothing yet, and one a
-         -- mismatch or a moderator overruled decided nothing either; a screen
-         -- reading "verified" beside "pending" would invite approving it
-         -- without looking at the image (`mokawlon-2f`).
-         CASE WHEN rd.decided = r.status THEN rd.decided END AS registry_decision
+         -- decide: shown only when it is the decision the request carries, and
+         -- nobody made it. A confirmation held for a scan has decided nothing
+         -- yet, and one a mismatch or a moderator overruled decided nothing
+         -- either; a screen reading "verified" beside "pending" would invite
+         -- approving it without looking at the image (`mokawlon-2f`). A held
+         -- confirmation a moderator then approved is the moderator's decision:
+         -- the kinds match by coincidence, and the badge was granted by hand
+         -- (`mokawlon-e6`). Only `verification_decide` writes `decided_by`.
+         CASE WHEN rd.decided = r.status AND r.decided_by IS NULL THEN rd.decided END AS registry_decision
     FROM verification_requests r
     JOIN accounts a ON a.id = r.account_id
     LEFT JOIN verification_documents d

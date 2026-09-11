@@ -128,11 +128,12 @@ const APP_DEFINERS = [
   { sig: 'rate_limit_take(text,text,integer,interval,integer)',
     call: "rate_limit_take('probe','k',1000,interval '1 hour',1000)",
     open: 'a ceiling charged against a key the caller supplies, counted inside' },
-  { sig: 'signup_ticket_claim(bytea)', call: "signup_ticket_claim(sha256('z'))",
-    open: 'a single-use token is its own credential; the claim is atomic' },
-  { sig: 'signup_ticket_issue(text,bytea,interval,inet)',
-    call: "signup_ticket_issue('+966555000999', sha256('w'), interval '15 min')",
-    open: 'issued only after a code verified, which A2 is what checks' },
+  // Both refuse a stranger now: a ticket needs a code the number verified, and an
+  // account needs a ticket (`mokawlon-2f`). The probe's number has neither.
+  { sig: 'signup_ticket_issue(text,bytea,inet)', call: "signup_ticket_issue($1, sha256('w'))",
+    open: null },
+  { sig: 'account_register(bytea,party_role,text)',
+    call: "account_register(sha256('z'), 'customer'::party_role)", open: null },
   { sig: 'complaint_register(text,text,complaint_category,text,text,text,bytea,text,text,text,inet)',
     call: `complaint_register('x','x','other'::complaint_category,'xxxxx','${'x'.repeat(25)}','',NULL,'','','web',NULL)`,
     open: 'Q1 — a complaints channel that refuses an anonymous complainant is not one' },
@@ -1830,12 +1831,12 @@ describe('nothing is declared and then forgotten', () => {
       'moderator_totp_fail', 'trg_moderator_elevations_family', 'trg_sessions_revoke_elevations',
       'session_start', 'session_rotate', 'session_logout', 'session_logout_all', 'session_expire_due',
       'account_record_consent',
-      'trg_accounts_email_unverified', 'trg_accounts_phone_verified_now',
+      'trg_accounts_email_unverified',
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
-      'rate_limit_take', 'signup_ticket_issue', 'signup_ticket_claim',
+      'rate_limit_take', 'signup_ticket_issue', 'account_register',
       'otp_max_attempts', 'otp_max_sends_per_day',        // the two factors of the guess budget
       'otp_demo_max_attempts_per_day',                    // and the demo meter, all pinned to the JS
       // Per-domain triggers. Each is named so a function that appears without
@@ -2250,9 +2251,9 @@ describe('a grant cannot be talked into anything', () => {
       otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
       otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
       rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
-      signup_ticket_issue: 'writes a ticket for a phone the caller supplies and returns only its expiry; A2 is what decides a ticket may be issued',
+      signup_ticket_issue: 'issues a ticket only for a number that verified a code in the last fifteen minutes and has not spent it, and returns only its expiry',
       session_rotate: 'the credential IS the hash it takes — the refresh token only its holder has, unreadable to both roles — and it answers an outcome, never a stored hash',
-      signup_ticket_claim: 'a single-use token IS the credential, and the claim is the UPDATE that consumes it',
+      account_register: 'a single-use signup ticket IS the credential, spent in the same statement that makes the account for the number it proved',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',
     };

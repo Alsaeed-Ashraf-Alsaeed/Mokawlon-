@@ -607,6 +607,16 @@ silence:
   scan only beside the submission it answered (`scan_submissions`), so a
   resubmission that kept the file reads "not scanned" until its own scan lands.
   (`mokawlon-e6`.)
+- **An account is made with `account_register(ticket, signed_up_as, slug)`**,
+  never by INSERT, and nothing deletes one until decision L's tombstone exists.
+  A2 verifies the code and calls `signup_ticket_issue(phone, hash)`, which
+  refuses a number that has not verified a code in the last fifteen minutes; the
+  ticket lasts until fifteen minutes after that verification. A3 spends it: the
+  account is made for the ticket's number, proved now, and in the same
+  transaction the API names the id it got back, writes the profile with an
+  UPDATE and calls `session_start`. `ticket_invalid` (42501) means verify the
+  number again; `already_registered` (23505) means sign in instead.
+  (`mokawlon-2f`.)
 - **Consent is recorded where each text is shown.** The screen that shows the
   terms calls `account_record_consent('terms', version)`, and the one that
   shows the privacy policy calls `account_record_consent('privacy', version)`,

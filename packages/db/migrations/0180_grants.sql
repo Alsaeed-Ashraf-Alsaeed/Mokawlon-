@@ -57,7 +57,7 @@ REVOKE INSERT, UPDATE, DELETE ON app_write_surface FROM mokawlon_app;
 INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   -- Identity. The account writes its own profile; everything about its standing
   -- — the badge, the suspension, the phone it proved — is column-locked.
-  ('accounts',                 true,  true,  true,  'a person edits their own profile; the badge and the suspension are locked columns'),
+  ('accounts',                 false, true,  false, 'a person edits their own profile; the badge and the suspension are locked columns. account_register makes an account, and nothing deletes one until decision L'),
   ('account_identity',         false, false, false, 'written by nafath_assert and nobody else: a binding a user can delete is not one identity per person, and a name a user can rewrite is not the name the state returned'),
   ('sessions',                 false, false, false, 'made, rotated and ended by session_start, session_rotate and session_logout; a row the app could write was a way into an elevated family'),
   ('account_consents',         false, false, false, 'appended by `account_record_consent` and changed by nobody: a consent record the app could edit is not a record'),

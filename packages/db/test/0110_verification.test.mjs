@@ -702,6 +702,17 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
       `SELECT registry_outcome::text AS outcome, document_scanned FROM verification_queue WHERE account_id = $1`,
       [bare])).rows[0];
     assert.deepEqual(queued, { outcome: 'confirmed', document_scanned: false });
+    // A person approving it is the person's decision, not the registry's (`mokawlon-e6`).
+    const approver = await elevate();
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                     [approver, sessionOf.get(approver)]);
+      await db.query(`SELECT verification_decide($1, 1, 'verified')`, [bare]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal((await state(bare)).status, 'verified');
+    assert.equal(await decision(bare), null, 'the queue credited the registry with a moderator’s approval');
     const refused = await submit({ document_ordinal: null });
     assert.equal(await registry(refused, await claimFor(refused), 'notFound'), 'rejected');
     assert.equal(await decision(refused), 'rejected', 'the queue hid a rejection the registry made');
