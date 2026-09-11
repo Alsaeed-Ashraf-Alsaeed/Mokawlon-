@@ -20,6 +20,7 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { slugify } from '../slug.mjs';
 import { alreadyLoaded } from '../insert.mjs';
+import { placeResolver } from '../place.mjs';
 
 export const id = 'accounts';
 export const source = 'users';
@@ -75,6 +76,21 @@ export async function run({ sql, dir, runId, log }) {
           LIMIT 1
         ) c ON true`, [places]);
     for (const r of rows) if (r.id !== null) cityOf.set(r.raw, { city: r.id, region: r.region_id });
+
+    // Whatever the batch could not place goes to the shared resolver, which
+    // knows one more rule: a city followed by one of its own districts.
+    //
+    // NOT re-implemented here. The batch above is a fast path for the common
+    // case and the resolver is the definition; adding a fourth UNION arm would
+    // make the two disagree the first time either changed, which is the
+    // `parse_loose_price` lesson. There are ~115 distinct unplaced strings, so
+    // the individual queries cost nothing.
+    const fallback = await placeResolver(sql);
+    for (const raw of places) {
+      if (cityOf.has(raw)) continue;
+      const hit = await fallback.city(raw);
+      if (hit.city !== null) cityOf.set(raw, { city: hit.city, region: hit.region });
+    }
   }
 
   // Parking a row looks like this, and the drift test reads the source rather

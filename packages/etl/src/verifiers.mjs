@@ -21,6 +21,7 @@ import { FIELDS, build } from './load/social.mjs';
 import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 import { parseDate } from './load/accounts.mjs';
+import { placeResolver } from './place.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const EXPORT_DIR = process.env.EXPORT_DIR || join(HERE, '../out/export');
@@ -326,6 +327,7 @@ export const accountsMatchSource = {
 
     const source = new Map(load('users', dir).map((d) => [d.path, d]));
     const bad = [];
+    const place_ = await placeResolver(sql);
     let checked = 0, resolved = 0, sentinel = 0, unmapped = 0;
 
     for (const row of mapped) {
@@ -357,14 +359,26 @@ export const accountsMatchSource = {
       const place = (d.location ?? '').trim();
       if (row.city_id !== null) {
         resolved++;
-        const { rows: [ok] } = await sql.query(
-          `SELECT EXISTS (
-             SELECT 1 FROM cities c WHERE c.id = $1
-              AND (c.name_ar = $2 OR c.name_folded = ar_fold($2)
-                   OR EXISTS (SELECT 1 FROM place_aliases a
-                               WHERE a.city_id = c.id AND a.alias_folded = ar_fold($2)))) AS v`,
-          [row.city_id, place]);
-        if (!ok.v) bad.push(`${shape(doc.path)}: city_id does not resolve from its own location string`);
+        // Through the loader's OWN resolver, not a second copy of its rules.
+        //
+        // This held its own exact/fold/alias query — the second implementation
+        // this file keeps warning about — and it went red the moment the
+        // resolver learned a rule it did not: a city followed by one of its own
+        // districts. Thirteen accounts resolved correctly and this called all
+        // thirteen wrong.
+        //
+        // Location is the most transformed field in the migration, free Arabic
+        // text through `ar_fold` and `place_aliases`, and it was the only
+        // significant one with no comparison against its source at all. What
+        // this asserts is that the stored city is the one the resolver produces
+        // from the stored string; whether the resolver is RIGHT is answered by
+        // reading `place.mjs`, which is now the only place to read it.
+        // (`mokawlon-3a`, who raised the gap three times.)
+        const want = await place_.city(place);
+        if (want.city !== row.city_id) {
+          bad.push(`${shape(doc.path)}: city_id is not what the resolver produces from `
+                   + 'its own location string');
+        }
       } else if (place === '' || place === 'الكل') sentinel++;
       else unmapped++;
     }

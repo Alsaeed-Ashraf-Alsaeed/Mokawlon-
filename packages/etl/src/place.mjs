@@ -27,8 +27,59 @@ export async function placeResolver(sql) {
              OR EXISTS (SELECT 1 FROM place_aliases a
                          WHERE a.city_id = c.id AND a.alias_folded = ar_fold($1))
           LIMIT 1`, [place]);
-      const out = c ? { city: c.id, region: c.region_id, sentinel: false }
-                    : { city: null, region: null, sentinel: false };
+      if (c) {
+        const hit = { city: c.id, region: c.region_id, sentinel: false };
+        cities.set(place, hit);
+        return hit;
+      }
+
+      // A CITY WITH SOMETHING AFTER IT — «جده حي البوادي», «الرياض البطحاء».
+      //
+      // Tried only after everything above has failed, and only when the
+      // remainder is a DISTRICT of the city the leading words name. That
+      // restriction is the whole of the judgement: «جده حي البوادي» is one place
+      // written with its neighbourhood, «جده ومكه» is two cities, and a bare
+      // first-word match cannot tell them apart.
+      //
+      // A reviewer read all 41 unresolved multi-word strings and established
+      // that first-word matching never puts somebody in a city they did not
+      // name — the error is under-inclusion rather than mis-location, which is
+      // strictly less harm than today, where they appear in no city at all. But
+      // about half name two cities, and choosing the first is a product decision
+      // about whether a contractor serves one city or several:
+      // `contractor_service_areas` is built for several, and `verifiers.mjs`
+      // currently calls more than one an error. Those stay unresolved and go to
+      // the owner; only the unambiguous half is recovered here.
+      // (`mokawlon-3a`, who raised it six times and was right each time.)
+      //
+      // The district comes back too — having identified it, making the caller
+      // re-derive it is how the two would drift.
+      const words = place.split(/\s+/).filter(Boolean);
+      for (let take = words.length - 1; take >= 1; take--) {
+        const head = words.slice(0, take).join(' ');
+        // `حي` is the word "neighbourhood", not part of the name: the catalogue
+        // stores `البوادي` and people write `حي البوادي`. Dropping it is the
+        // difference between this recovering rows and recovering none, which is
+        // what the first version did.
+        const tail = words.slice(take).join(' ').replace(/^حي\s+/, '');
+        const { rows: [p2] } = await sql.query(
+          `SELECT c.id, c.region_id, d.id AS district_id
+             FROM cities c
+             JOIN districts d ON d.city_id = c.id
+                              AND (d.name_ar = $2 OR d.name_folded = ar_fold($2))
+            WHERE c.name_ar = $1 OR c.name_folded = ar_fold($1)
+               OR EXISTS (SELECT 1 FROM place_aliases a
+                           WHERE a.city_id = c.id AND a.alias_folded = ar_fold($1))
+            LIMIT 1`, [head, tail]);
+        if (p2) {
+          const hit = { city: p2.id, region: p2.region_id, district: p2.district_id,
+                        sentinel: false, recoveredFrom: 'city_and_district' };
+          cities.set(place, hit);
+          return hit;
+        }
+      }
+
+      const out = { city: null, region: null, sentinel: false };
       cities.set(place, out);
       return out;
     },
