@@ -35,7 +35,7 @@ before(async () => {
   // every test file opens with takes the seeded rows with it. Restored rather
   // than worked around, because the dependency is correct: somebody changed the
   // lever and the register should say who.
-  await db.query('TRUNCATE accounts CASCADE');
+  await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   // `migration_runs` and `migration_quarantine` hang off nothing, so CASCADE
   // does not reach them and this suite's fixture rows survived every run. Three
   // identical `phone_invalid` rows accumulated in a reviewer's container that

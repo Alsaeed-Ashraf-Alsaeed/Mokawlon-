@@ -1530,6 +1530,81 @@ export const socialLinksMatchSource = {
   },
 };
 
+/**
+ * L17 — every redirect points at a row that exists, and reserves an address
+ * nothing live has taken.
+ *
+ * `legacy_slugs.entity_id` has NO foreign key, deliberately: a 301 has to
+ * outlive the row it points at, and an FK would delete the redirect along with
+ * the target. So this is the one link in the schema that referential integrity
+ * cannot check, and it therefore needs checking by hand — a reviewer found four
+ * rows surviving a `TRUNCATE accounts CASCADE` for exactly that reason.
+ * (`mokawlon-90`.)
+ *
+ * The second half is the trade the loader makes explicit. `trg_slug_not_reserved`
+ * opens with `IF app_is_etl() THEN RETURN NEW`, so an ETL-assigned slug is never
+ * checked against this table. That is what lets `legacy_slugs` load LAST, which
+ * it must — `entity_id` is a uuid that does not exist until its own loader has
+ * run. The bypass could hide exactly one thing: a generated slug that happens to
+ * equal a reserved address, which after cutover would be a live row sitting on
+ * an address that redirects somewhere else. So it is asserted rather than
+ * assumed.
+ */
+export const legacySlugsResolve = {
+  id: 'L17', name: 'every redirect points somewhere, and collides with nothing live',
+  covers: ['legacy-slugs'],
+  async run({ sql }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: [n] } = await sql.query('SELECT count(*)::int n FROM legacy_slugs');
+    if (!n.n) return { skipped: true, detail: ['no legacy slugs loaded yet'] };
+
+    const bad = [];
+    // `notification_target` → the table the id must be in. The same mapping
+    // `trg_slug_not_reserved` makes, in the same direction.
+    const WHERE = [
+      ['worker', 'accounts'], ['property', 'properties'], ['listing', 'listings'],
+      ['request', 'requests'], ['sponsoredAd', 'sponsored_ads'],
+    ];
+    const counts = {};
+    for (const [entity, table] of WHERE) {
+      const { rows: [miss] } = await sql.query(
+        `SELECT count(*)::int n FROM legacy_slugs g
+          WHERE g.entity = $1::notification_target
+            AND NOT EXISTS (SELECT 1 FROM ${table} t WHERE t.id = g.entity_id)`, [entity]);
+      counts[entity] = (await sql.query(
+        'SELECT count(*)::int n FROM legacy_slugs WHERE entity = $1::notification_target',
+        [entity])).rows[0].n;
+      if (miss.n) {
+        bad.push(`${miss.n} ${entity} redirect(s) point at a row that is not in ${table}`);
+      }
+    }
+
+    // An entity value this check does not know about is a redirect nobody is
+    // verifying — the `notification_target` enum has six values and this names
+    // five, because `good` became `listing`.
+    const { rows: kinds } = await sql.query(
+      'SELECT DISTINCT entity::text AS entity FROM legacy_slugs');
+    const known = new Set(WHERE.map(([e]) => e));
+    for (const k of kinds) {
+      if (!known.has(k.entity)) bad.push(`redirects of kind '${k.entity}' are unchecked`);
+    }
+
+    // And the collision the ETL bypass could hide.
+    for (const [entity, table] of WHERE) {
+      const { rows: clash } = await sql.query(
+        `SELECT t.slug FROM ${table} t
+           JOIN legacy_slugs g ON g.old_slug = t.slug
+                              AND g.entity = $1::notification_target
+          WHERE g.entity_id <> t.id LIMIT 5`, [entity]);
+      for (const c of clash) {
+        bad.push(`a live ${entity} holds ${shape(c.slug)}, which redirects to a different row`);
+      }
+    }
+
+    return { ok: bad.length === 0, counts, detail: bad };
+  },
+};
+
 export const socialMatchSource = {
   id: 'L9', name: 'every ideabook and its items match the document they came from',
   covers: ['social'], entity: 'ideabooks',
@@ -1634,7 +1709,7 @@ function same(got, want) {
   return String(got) === String(want);
 }
 
-export const DB_VERIFIERS = [noPhoneInSlugs, socialMatchSource, applicationsMatchSource,
+export const DB_VERIFIERS = [noPhoneInSlugs, legacySlugsResolve, socialMatchSource, applicationsMatchSource,
   messagesMatchSource, socialLinksMatchSource,
   notificationsMatchSource, verificationMatchSource, reportsMatchSource, configMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,

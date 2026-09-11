@@ -25,7 +25,7 @@ before(async () => {
   db = new pg.Client({ connectionString: process.env.DATABASE_URL
     || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
   await db.connect();
-  await db.query('TRUNCATE accounts CASCADE');
+  await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   const { rows } = await db.query(
     `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'`);
   cols = rows.reduce((m, r) => m.set(r.table_name,

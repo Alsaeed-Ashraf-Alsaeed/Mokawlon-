@@ -33,7 +33,7 @@ before(async () => {
   worker = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_worker') });
   ro = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_ro') });
   for (const c of [own, app, worker, ro]) await c.connect();
-  await own.query('TRUNCATE accounts CASCADE');
+  await own.query('TRUNCATE accounts, legacy_slugs CASCADE');
   await own.query(`INSERT INTO app_version (platform, min_build) VALUES
     ('ios',0),('android',0),('web',0) ON CONFLICT DO NOTHING`);
   const acc = async (p, n) => (await own.query(

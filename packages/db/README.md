@@ -557,7 +557,25 @@ first ETL run.
   `reviews` arms, which had only test-sized tables here and correctly chose
   sequential scans for their size. Re-measure against `mokawlon_staging` once
   the ETL has filled them — and re-measure every board, not just this one.
-- **"Load `legacy_slugs` early" lives in a SQL comment** and needs to reach the
-  cutover runbook, where the person doing the cutover will actually read it.
+- ~~**"Load `legacy_slugs` early" lives in a SQL comment**~~ — CLOSED, and the
+  item was understating it. There was no code to sequence: nothing anywhere wrote
+  `legacy_slugs`, so after a full ETL the table was empty, and the line read as
+  advice about efficiency when it was about whether the control existed at all.
+  Two consequences, in the order they arrive. With zero rows there are no 301s,
+  so every published address 404s on day one — 3,071 contractor addresses and
+  1,247 marketplace ones, no attacker needed. And `trg_slug_not_reserved` reads
+  this table, so an empty one lets any of those be adopted by a live row;
+  `accounts.slug UNIQUE` hides that while the ORIGINAL row still holds the
+  address, which is to say the protection is present exactly when it is
+  unnecessary. `packages/etl/src/load/legacy-slugs.mjs` and `L17` close it.
+- **The ordering claim about it was wrong, and the reason is worth keeping.** A
+  reviewer argued `legacy_slugs` must load FIRST or the reservation cannot
+  protect rows already written. The timing is right — the trigger is BEFORE
+  INSERT/UPDATE — but `trg_slug_not_reserved` opens with `IF app_is_etl() THEN
+  RETURN NEW`, so ETL-assigned slugs are never checked against this table
+  whatever the order, and the guard's job begins at cutover. It also cannot load
+  first: `entity_id` is a uuid that does not exist until its own loader has run.
+  The one thing the bypass could hide — a generated slug equal to a reserved
+  address — is asserted by `L17` rather than assumed.
 - **Calling `mokawlon_no_public_functions()` directly should raise** — it is an
   event-trigger function and nothing asserts it refuses a direct call.

@@ -31,7 +31,7 @@ before(async () => {
   db = new pg.Client({ connectionString: process.env.DATABASE_URL
     || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
   await db.connect();
-  await db.query('TRUNCATE accounts CASCADE');
+  await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   await db.query('BEGIN');
   await db.query("SELECT set_config('app.role','etl',true)");
   await db.query('DELETE FROM complaint_timeline');

@@ -33,7 +33,7 @@ before(async () => {
   // second run would collide with the first — and `npm test` has to be
   // runnable twice without resetting the container. Reference data is not
   // reachable from `accounts`, so the cascade cannot touch the seed.
-  await db.query('TRUNCATE accounts CASCADE');
+  await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   const { rows } = await db.query(
     `SELECT table_name, column_name FROM information_schema.columns
       WHERE table_schema = 'public'`);

@@ -52,6 +52,16 @@ let ok = false;
 // loader, and no loader may influence it.
 const mf = manifest(EXPORT_DIR);
 
+/** Total rows across a loader's target tables, read from the database. */
+async function countTargets(sql, targets) {
+  let n = 0;
+  for (const t of targets) {
+    const { rows: [c] } = await sql.query(`SELECT count(*)::int n FROM ${t}`);
+    n += c.n;
+  }
+  return n;
+}
+
 try {
   await sql.query('BEGIN');
   // `app_is_etl()` is the owner login AND this declaration — neither half is
@@ -64,6 +74,13 @@ try {
       `INSERT INTO migration_runs (collection) VALUES ($1) RETURNING id`, [mod.source]);
     log(`\n${mod.id}: ${mod.source} → ${mod.targets.join(', ')}`);
 
+    // A DERIVED loader reads no export collection — `legacy-slugs` projects
+    // addresses out of rows other loaders wrote. It has no source documents to
+    // count and writes no identity-map rows, so neither of the two independent
+    // measurements above applies to it. The runner counts its target tables
+    // instead, before and after, which is the same principle: the number of
+    // record comes from the database, not from the loader.
+    const before = mod.derived ? await countTargets(sql, mod.targets) : 0;
     const t0 = Date.now();
     const r = await mod.run({ sql, dir: EXPORT_DIR, runId: run.id, log });
     const notes = [...(r.flags ?? new Map())].map(([k, n]) => `${k}=${n}`).join(' ');
@@ -87,8 +104,11 @@ try {
     // is the difference between the `USING (true)` allowlist and remembering
     // not to write `USING (true)`. (`mokawlon-40`, who also named the habit:
     // ask what would make this unwritable, not only what makes it right.)
-    const { rows: [landed] } = await sql.query(
+    const { rows: [mapped] } = await sql.query(
       'SELECT count(*)::int n FROM migration_id_map WHERE run_id = $1', [run.id]);
+    const landed = mod.derived
+      ? { n: (await countTargets(sql, mod.targets)) - before }
+      : mapped;
     if (landed.n !== r.loaded) {
       throw new Error(
         `${mod.id} reported ${r.loaded} loaded but wrote ${landed.n} identity-map rows.\n` +
@@ -111,7 +131,10 @@ try {
     // WHICH collections it consumes; it does not get to say how many documents
     // are in them.
     const consumed = mod.sources ?? [mod.source];
-    const inSource = consumed.reduce((n, c) => {
+    // A derived loader's denominator is what it derived, and the runner has just
+    // measured that as `landed`. Asserting it against a manifest would be
+    // asserting it against collections it never read.
+    const inSource = mod.derived ? r.sourceRows : consumed.reduce((n, c) => {
       const entry = mf.collections[c];
       if (!entry) {
         throw new Error(

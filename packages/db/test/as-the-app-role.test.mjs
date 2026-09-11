@@ -38,7 +38,7 @@ before(async () => {
   await owner.connect();
   await app.connect();
   await ro.connect();
-  await owner.query('TRUNCATE accounts CASCADE');
+  await owner.query('TRUNCATE accounts, legacy_slugs CASCADE');
   // The truncate reaches `app_version` and `app_config` through `updated_by`.
   // Restored here so the suite does not finish with the force-update lever
   // empty — an assertion about a control over zero rows says nothing.

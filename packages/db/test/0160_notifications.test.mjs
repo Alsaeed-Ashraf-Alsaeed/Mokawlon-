@@ -36,7 +36,7 @@ before(async () => {
   await db.connect();
   await worker.connect();
   await app.connect();
-  await db.query('TRUNCATE accounts CASCADE');
+  await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
   await db.query('TRUNCATE outbox, content_views, content_view_counts');
   const acc = async (p, n) => (await db.query(
     `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;

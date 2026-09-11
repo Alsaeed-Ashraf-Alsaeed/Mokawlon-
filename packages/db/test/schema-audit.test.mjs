@@ -802,7 +802,16 @@ describe('a grant cannot be talked into anything', () => {
   });
 
   test('the seeded rows survived the run', async () => {
-    // `TRUNCATE accounts CASCADE` — which every test file opens with — reaches
+    // `TRUNCATE accounts, legacy_slugs CASCADE` — which every test file opens
+    // with — reaches
+    //
+    // `legacy_slugs` is named explicitly because it is the one table in this
+    // schema that CASCADE cannot reach: `entity_id` has no foreign key, on
+    // purpose, so a 301 outlives the row it points at. The consequence for
+    // tests is that its rows outlive the reset too, and four of them survived
+    // long enough for a reviewer to mistake them for seeds and for `L17` to
+    // report four redirects pointing at deleted rows. Both were true, and
+    // neither was a bug in the thing being measured. (`mokawlon-90`.)
     // `app_version` and `app_config` through `updated_by`. A reviewer's first
     // pass at the force-update trap ran against an emptied table and every probe
     // came back ACCEPTED, because `UPDATE … WHERE platform='ios'` matched
