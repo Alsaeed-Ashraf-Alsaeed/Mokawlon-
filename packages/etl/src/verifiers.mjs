@@ -780,8 +780,20 @@ function emptyMeans(ran, covers, what) {
   };
 }
 
+/**
+ * A field name, or a function of the document.
+ *
+ * `L5` needs the second: a `listings` document names its city `city` and a
+ * `goods` document names it `location`, and the loader maps one to the other
+ * when it builds a listing from a good. A single field name cannot follow both
+ * shapes, and the alternative — skipping the place comparison for documents
+ * from `sourceExtra` — leaves the one listing built from an unmigrated good
+ * unchecked, which is the row with the most transformation behind it.
+ */
+const pick = (d, f) => (typeof f === 'function' ? f(d) : d[f]);
+
 function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
-                   sql: query, compare }) {
+                   sql: query, compare, placeFrom = null }) {
   return {
     // `entity` is exposed, not just closed over: `loaders.test.mjs` requires
     // every entity a loader maps to be claimed by some verifier, and a claim
@@ -810,6 +822,30 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
       for (const coll of [].concat(sourceCollection, sourceExtra)) {
         for (const d of load(coll, dir)) source.set(d.path, d);
       }
+      // LOCATION, resolved up front so a synchronous `compare` can see it.
+      //
+      // `place.city()` is async and `compare` is not, which is why the boards
+      // had no city comparison at all — the most transformed field in the
+      // migration, unchecked on properties, listings and adverts long after
+      // accounts had it. Resolving the distinct strings first costs nothing:
+      // there are about 115 of them across the whole export.
+      //
+      // `district` too, which until now was compared on no loaded row anywhere.
+      const places = new Map();
+      if (placeFrom) {
+        const resolver = await placeResolver(sql);
+        for (const doc of source.values()) {
+          const d = doc.data ?? {};
+          const city = String(pick(d, placeFrom.city) ?? '').trim();
+          if (places.has(city)) continue;
+          const hit = await resolver.city(city);
+          const district = placeFrom.district
+            ? await resolver.district(String(pick(d, placeFrom.district) ?? ''), hit.city)
+            : null;
+          places.set(city, { ...hit, districtOf: district });
+        }
+      }
+
       const bad = [];
       let checked = 0;
       for (const row of rows) {
@@ -819,6 +855,14 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
           continue;
         }
         checked++;
+        if (placeFrom) {
+          const d = doc.data ?? {};
+          const want = places.get(String(pick(d, placeFrom.city) ?? '').trim());
+          if (want && want.city !== row.city_id) {
+            bad.push(`${shape(row.source_path)}: city_id is not what the resolver produces `
+                     + 'from its own location string');
+          }
+        }
         for (const [label, got, want] of compare(row, doc.data ?? {}, doc)) {
           // `!=` deliberately: a numeric column comes back as a string from
           // `pg`, and `0 !== '0'` would fail every row for the wrong reason.
@@ -856,8 +900,10 @@ export const requestsMatchSource = fidelity({
 /** L4 — properties. The board REGA regulates, so the licence fields are named. */
 export const propertiesMatchSource = fidelity({
   id: 'L4', name: 'every property matches the document it came from',
+  placeFrom: { city: 'city', district: 'district' },
   covers: ['properties'], entity: 'properties', sourceCollection: 'properties',
   sql: `SELECT m.source_path, p.legacy_key, p.title, p.status::text AS status,
+               p.city_id, p.district_id,
                p.property_type, p.offer_type, p.offer_group, p.area, p.price,
                p.ad_license_number, p.has_disputes, p.slug,
                (SELECT count(*)::int FROM property_images i WHERE i.property_id = p.id) AS images
@@ -883,9 +929,13 @@ export const propertiesMatchSource = fidelity({
 /** L5 — listings. The largest loader and the one with the most transformation. */
 export const listingsMatchSource = fidelity({
   id: 'L5', name: 'every listing matches the document it came from',
+  // A good names its city `location`; a listing names it `city`. The loader
+  // maps the first onto the second when it builds a listing from a good.
+  placeFrom: { city: (d) => d.city ?? d.location, district: 'district' },
   covers: ['listings'], entity: 'listings', sourceCollection: 'listings',
   sourceExtra: ['*/goods'],
   sql: `SELECT m.source_path, l.legacy_slug, l.title, l.status::text AS status,
+               l.city_id, l.district_id,
                l.category_key, l.offer_type, l.migrated, l.price_text,
                l.was_large_equipment, l.legacy_contact_phone, l.slug,
                (SELECT count(*)::int FROM listing_images i WHERE i.listing_id = l.id) AS images
@@ -928,8 +978,10 @@ export const listingsMatchSource = fidelity({
 /** L6 — sponsored ads. */
 export const adsMatchSource = fidelity({
   id: 'L6', name: 'every sponsored advert matches the document it came from',
+  placeFrom: { city: 'location' },
   covers: ['ads'], entity: 'sponsored_ads', sourceCollection: 'sponsoredAds',
   sql: `SELECT m.source_path, a.legacy_key, a.title, a.details, a.kind::text AS kind,
+               a.city_id,
                a.status::text AS status, a.is_active, a.price_text, a.price, a.slug,
                (SELECT count(*)::int FROM sponsored_ad_images i WHERE i.ad_id = a.id) AS images,
                (SELECT count(*)::int FROM sponsored_ad_trades t WHERE t.ad_id = a.id) AS trades
@@ -1825,6 +1877,11 @@ export const noPiiForAnalytics = {
       ['contractor_portfolio.note', 'a public portfolio entry'],
       ['contractor_portfolio.image_url', 'a public photo URL'],
       ['contractor_comments_legacy.body', 'a public comment on a contractor'],
+      // Found only once the SQL gate learned Arabic-Indic digits: seven
+      // commenters put their own number in the name field, in the script they
+      // type. Published on the contractor's page like the comment itself, so
+      // it is on this list for the same reason and not a new one.
+      ['contractor_comments_legacy.author_name', 'the commenter name, shown with the comment'],
       ['contractor_comments_legacy.author_image_url', 'a public avatar URL'],
       ['contractor_profiles.hourly_rate_text', 'the rate shown on the directory'],
       ['listings.title', 'a public advert'],
@@ -1860,12 +1917,21 @@ export const noPiiForAnalytics = {
       // exactly that. (`mokawlon-90`.)
       //
       // Postgres narrows to values carrying a long digit run; `nationalsIn`
-      // decides. That keeps the one definition of "the same number" rather than
+      // decides.
+      //
+      // THE GATE MUST AGREE WITH THE STAGES BEHIND IT ABOUT WHAT A DIGIT IS.
+      // It was `[0-9]{9}`, which cannot match Arabic-Indic — so `٠٥٥١٢٣٤٥٦٧`,
+      // a Saudi number in the script Saudi users type, never reached the JS
+      // that was written to handle it. The split below already carried `٠-٩`
+      // and `nationalsIn` folds them: somebody thought about Arabic-Indic at
+      // the stage that never saw one, and the gatekeeper in front was never
+      // told. `[[:digit:]]` does not fix it either — measured in Postgres, not
+      // assumed. (`mokawlon-40`.) That keeps the one definition of "the same number" rather than
       // growing a third in SQL, and it is why the digit runs come back at all
       // instead of a count.
       const { rows: maybe } = await sql.query(
         `SELECT t.${col} AS v FROM ${tbl} t
-          WHERE t.${col} ~ '[0-9]{9}' LIMIT 400`);
+          WHERE t.${col} ~ '[0-9\u0660-\u0669]{9}' LIMIT 400`);
       scanned++;
       let n = 0;
       for (const m of maybe) {
