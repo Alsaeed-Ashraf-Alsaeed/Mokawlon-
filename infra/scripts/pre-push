@@ -33,6 +33,13 @@ run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 run "legacy JS parses"    sh -c "find functions tools rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 -P4 node --check"
 # Both drill suites, because they are seconds and because the thing they guard
 # is the one piece of this system that has never been run for real.
+# THE ETL SUITE, and the reason it is here rather than only in CI: it holds the
+# check that has caught a real customer phone number going into a tracked file
+# four times, and that check needs the production export to compare against.
+# A runner has none, so it skips there — `mokawlon-3a` planted a real number and
+# the job went green. This machine has the export. This is the only place the
+# check can do its job, and until now it ran nowhere automatically at all.
+run "etl (incl. the PII scan)" sh -c 'cd packages/etl && npm test --silent'
 run "drill ratchet"       bash infra/scripts/test/restore-drill-ratchet.test.sh
 run "drill, executed"     bash infra/scripts/test/restore-drill-e2e.test.sh
 

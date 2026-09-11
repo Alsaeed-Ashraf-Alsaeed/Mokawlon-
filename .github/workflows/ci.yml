@@ -94,9 +94,21 @@ jobs:
     #
     # `fixtures-vs-production` compares repository fixtures against the real
     # export, and the export is gitignored and never on a runner — so HERE it
-    # skips, loudly, and the enforcement is local. That is the honest position:
-    # CI proves the other 81; the fixture check is proved on a machine that has
-    # the data to prove it with.
+    # skips, loudly, and the enforcement is local.
+    #
+    # That was the honest position and it was not a sufficient one.
+    # `mokawlon-3a` planted a real production number in a tracked source file,
+    # ran this job's command on a clean checkout, and it went green: the one
+    # check that would have caught the incident cannot run where the incident
+    # happens, which is a push. It was not in `pre-push` either, so it ran
+    # nowhere automatically at all — only when somebody typed it.
+    #
+    # Both halves are closed now, in the two places each can work.
+    # `known-numbers` needs no production data and runs HERE: it cannot tell a
+    # real number from a fixture, but it can tell that one appeared which was
+    # not there before, which makes it a visible edit to a list rather than a
+    # line in a diff. And the export-backed check now runs in `pre-push`, on the
+    # machine that has the data to prove it with.
     name: packages/etl — loaders, verifiers, fixtures
     runs-on: ubuntu-latest
     steps:
