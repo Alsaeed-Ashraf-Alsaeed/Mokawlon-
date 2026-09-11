@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Restores by creating the cluster directory the drill then appends to.
+for a in "$@"; do case $a in --pg1-path=*) d=${a#--pg1-path=} ;; esac; done
+[ -n "${d:-}" ] && mkdir -p "$d"
+[ -f "$SCEN/restore_fails" ] && { echo "pgbackrest: restore failed" >&2; exit 1; }
+exit 0

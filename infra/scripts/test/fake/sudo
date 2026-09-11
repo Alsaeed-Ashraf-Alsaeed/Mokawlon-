@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# `sudo -u postgres CMD ...` -> CMD ... . Everything in the drill runs through
+# this, so dropping it is what lets the real script run unmodified.
+[ "${1:-}" = "-u" ] && shift 2
+exec "$@"

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Canned answers keyed by what the query asks for. Answers live in files under
+# $SCEN so a scenario is a directory, not a code path. A file whose content is
+# FAIL makes that query error the way a real one does.
+port=''; sql=''; tgt=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    -p) port=$2; shift 2 ;;
+    # psql lets flags be combined, and the drill uses `-tAc` as well as `-c`.
+    # Matching only `-c` read the SQL as empty, every query fell through to the
+    # default, and the drill's 120-iteration wait loop slept for two minutes.
+    -*c) sql=$2; shift 2 ;;
+    -v) case $2 in tgt=*) tgt=${2#tgt=} ;; esac; shift 2 ;;
+    *) shift ;;
+  esac
+done
+echo "psql -p $port :: ${sql:0:60}" >> "$SCEN/psql.log"
+
+# Which cluster is up, and when. The drill port answers only between start and stop.
+if [ "$port" = "${SCEN_PORT:-5433}" ] && [ ! -f "$SCEN/cluster_up" ]; then
+  echo "psql: error: connection to server on socket \"/tmp/.s.PGSQL.$port\" failed: No such file or directory" >&2
+  exit 2
+fi
+if [ "$port" = "${SCEN_PRIMARY_PORT:-5432}" ] && [ -f "$SCEN/primary_down" ]; then
+  echo "psql: error: could not connect to server on port $port" >&2
+  exit 2
+fi
+
+answer() { # answer <file> <default>
+  local f="$SCEN/$1"
+  [ -f "$f" ] || { printf '%s\n' "$2"; return 0; }
+  [ "$(cat "$f")" = "FAIL" ] && { echo "ERROR: canned failure for $1" >&2; exit 1; }
+  cat "$f"
+}
+case $sql in
+  *"SELECT 1"*)                     echo 1 ;;
+  *"count(*) FROM accounts), "*)    answer counts "3071 12 4" ;;
+  *":'tgt'"*)                       answer "seedepoch_$tgt" "" ;;
+  *"coalesce(max(t)::text"*)        answer newest "2026-09-10 13:55:00+00" ;;
+  *"::timestamptz > "*)             answer overshot "f" ;;
+  *"WHERE row_created_at <= "*)     answer primary "3071" ;;
+  *"WHERE created_at <= "*)         answer primary "3071" ;;
+  *"epoch FROM ('"*)                answer behind "300" ;;
+  *"epoch FROM '"*)                 answer target_epoch "1789041600" ;;
+  *) echo "psql: unhandled query: $sql" >&2; exit 3 ;;
+esac

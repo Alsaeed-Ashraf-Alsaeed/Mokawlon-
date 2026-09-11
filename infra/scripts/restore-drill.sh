@@ -18,13 +18,41 @@ STANZA=${STANZA:-main}
 DRILL=${DRILL:-/var/lib/postgresql/18/drill}
 PORT=${PORT:-5433}
 PRIMARY_PORT=${PRIMARY_PORT:-5432}
+DB=${DB:-mokawlon}
 BIN=${BIN:-/usr/lib/postgresql/18/bin}
 OPS=${OPS:-/opt/mokawlon/OPS.md}
 TARGET=${1:-$(date -u -d '30 minutes ago' '+%Y-%m-%d %H:%M:%S+00')}
 LEDGER=${LEDGER:-$(dirname "$OPS")/drill-history.tsv}
-alert() { command -v /usr/local/bin/alert >/dev/null && /usr/local/bin/alert "$@" || true; }
+# Addressable so the tests can see that an alert fired. This repository's own
+# position is that an alerting path nobody has fired is a hypothesis, and that
+# applied to every `alert` call in this file.
+ALERT=${ALERT:-/usr/local/bin/alert}
+alert() { command -v "$ALERT" >/dev/null && "$ALERT" "$@" || true; }
 # shellcheck source=drill-ledger.sh
 . "$(dirname "${BASH_SOURCE[0]}")/drill-ledger.sh"
+
+# Two clusters, and nothing kept them apart. `PORT` and `PRIMARY_PORT` are
+# independent, so a drill run with PORT=5432 on a box where the default cluster
+# IS the primary counts its floor from the cluster it is testing — the
+# tautology, arriving through the fix for the tautology. (`mokawlon-40`.)
+if [ "$PORT" = "$PRIMARY_PORT" ]; then
+  echo "FAILED: PORT and PRIMARY_PORT are both $PORT. The drill cluster and the" >&2
+  echo "        primary must be different clusters, or the floor is measured from" >&2
+  echo "        the restore it is meant to be checking." >&2
+  exit 1
+fi
+
+# `$TARGET` is interpolated into four SQL statements and written into the
+# ledger, and `timestamptz` accepts more than the shape this script writes —
+# including a tab, which shifted every column of the ledger right by one and
+# turned `elapsed_s` into the floor. Narrow it to the characters a timestamp
+# needs, once, before anything reads it. (`mokawlon-40`.)
+case $TARGET in
+  *[!0-9:.+\ TZz-]*|'')
+    echo "FAILED: '$TARGET' is not a timestamp this script will accept." >&2
+    echo "        Use '2026-09-10 14:00:00+03' or '2026-09-10T14:00:00Z'." >&2
+    exit 1 ;;
+esac
 
 echo "==> drill: restoring stanza '$STANZA' to '$TARGET'"
 started=$(date +%s)
@@ -50,8 +78,25 @@ EOF
 
 sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -o "-p $PORT" -w -t 600 -l "$DRILL/drill.log" start
 
+# From here the cluster comes down on the way out, whatever the way out is.
+#
+# It used to be stopped by a line on every failure path plus one in the middle
+# of the script, and TWICE that arrangement produced the same bug: a check
+# written below the middle stop, querying a cluster that was no longer running.
+# Once it was the lower bound on the target, which never executed and reported a
+# pass. Once it was the ledger's one-time carry-over, which could not parse a
+# target and so silently carried nothing.
+#
+# A trap is not tidier, it is different in kind: the stop stops being a thing
+# each new check has to be written above. Everything needing a database can be
+# written in the order it makes sense in, and the cluster is up for all of it.
+stop_drill_cluster() {
+  sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
+}
+trap stop_drill_cluster EXIT
+
 for _ in $(seq 1 120); do
-  sudo -u postgres psql -p "$PORT" -d mokawlon -tAc 'SELECT 1' >/dev/null 2>&1 && break
+  sudo -u postgres psql -p "$PORT" -d "$DB" -tAc 'SELECT 1' >/dev/null 2>&1 && break
   sleep 1
 done
 
@@ -65,11 +110,10 @@ elapsed=$(( $(date +%s) - started ))
 # tripped on an empty string, and the drill reported "restored an empty
 # database" — a true-sounding failure with the wrong cause, which is the worst
 # kind to hand somebody at 3am.
-if ! counts=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tAF' ' -v ON_ERROR_STOP=1 -c \
+if ! counts=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tAF' ' -v ON_ERROR_STOP=1 -c \
   'SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM requests), (SELECT count(*) FROM complaints)' 2>&1); then
   alert "restore drill: cluster started but could not be queried — $counts"
   echo "FAILED: restored cluster does not answer: $counts" >&2
-  sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
   exit 1
 fi
 read -r accounts requests complaints <<<"$counts"
@@ -82,9 +126,8 @@ read -r accounts requests complaints <<<"$counts"
 # INSIDE `if [ -n "$newest" ]`: restore to a target early enough that both
 # tables are empty and a malformed target was never parsed by anything, so the
 # drill passed without ever having understood what it was asked for.
-if ! target_epoch=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+if ! target_epoch=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
   "SELECT extract(epoch FROM '$TARGET'::timestamptz)::bigint" 2>&1); then
-  sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
   alert "restore drill: '$TARGET' is not a timestamp — $target_epoch"
   echo "FAILED: could not read '$TARGET' as a timestamp: $target_epoch" >&2
   exit 1
@@ -112,11 +155,10 @@ fi
 # error, test the exit status, and let an EMPTY result mean only what it should
 # — both tables genuinely have no rows, legitimate for a very early target.
 # (`mokawlon-40`, who found this fifteen lines below the comment saying not to.)
-if ! newest=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+if ! newest=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
   "SELECT coalesce(max(t)::text,'') FROM (
      SELECT max(created_at) AS t FROM accounts
      UNION ALL SELECT max(posted_at) FROM requests) s" 2>&1); then
-  sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
   alert "restore drill: the target check could not run — $newest"
   echo "FAILED: target check did not run, so the target is unverified: $newest" >&2
   exit 1
@@ -124,15 +166,13 @@ fi
 if [ -n "$newest" ]; then
   # Same treatment: a malformed $TARGET makes this error, and an unchecked
   # empty answer is not 't', so it would pass.
-  if ! overshot=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+  if ! overshot=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
     "SELECT '$newest'::timestamptz > '$TARGET'::timestamptz" 2>&1); then
-    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
     alert "restore drill: could not compare against the target — $overshot"
     echo "FAILED: could not compare '$newest' with '$TARGET': $overshot" >&2
     exit 1
   fi
   if [ "$overshot" = "t" ]; then
-    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
     alert "restore drill LANDED PAST ITS TARGET: newest row $newest > target $TARGET"
     echo "FAILED: asked for $TARGET, restored data as new as $newest" >&2
     exit 1
@@ -154,15 +194,13 @@ if [ -n "$newest" ]; then
   #   refusal, here as everywhere else in this repository.
   #
   # Together: the check never executed and the drill still wrote PASS.
-  if ! behind=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+  if ! behind=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
     "SELECT extract(epoch FROM ('$TARGET'::timestamptz - '$newest'::timestamptz))::bigint" 2>&1); then
-    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
     alert "restore drill: could not measure how far behind the target it landed — $behind"
     echo "FAILED: could not measure '$newest' against '$TARGET', so the target is unverified: $behind" >&2
     exit 1
   fi
   if [ "$behind" -gt "${DRILL_MAX_BEHIND:-604800}" ]; then
-    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
     alert "restore drill LANDED FAR SHORT: newest row $newest, target $TARGET (${behind}s behind)"
     echo "FAILED: asked for $TARGET and the newest row is $newest — ${behind}s short" >&2
     exit 1
@@ -171,8 +209,6 @@ if [ -n "$newest" ]; then
 else
   echo "==> both tables are empty at this target, which is a legitimate answer"
 fi
-
-sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null
 
 line="| $(date -u '+%Y-%m-%d %H:%M UTC') | $TARGET | ${elapsed}s | accounts $accounts · requests $requests · complaints $complaints |"
 echo "==> $line"
@@ -228,14 +264,22 @@ fi
 # is most wanted during an incident, but none of them should pass quietly
 # either.
 primary_floor=''
-if ! primary_floor=$(sudo -u postgres psql -p "$PRIMARY_PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+if ! primary_floor=$(sudo -u postgres psql -p "$PRIMARY_PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
   "SELECT count(*) FROM accounts WHERE created_at <= '$TARGET'::timestamptz" 2>&1); then
   alert "restore drill: no floor from the primary on $PRIMARY_PORT — $primary_floor"
   echo "==> could not ask the primary how many accounts existed at $TARGET: $primary_floor" >&2
   primary_floor=''
 fi
 
-ledger_seed_from_ops "$LEDGER" "$OPS"
+# The authority on what a target means, for the one-time OPS.md carry-over:
+# the same `timestamptz` parser every comparison in this script uses. `:'tgt'`
+# rather than string interpolation, because this argument comes out of a file
+# people write in.
+drill_target_epoch() {
+  sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -v tgt="$1" \
+    -c "SELECT extract(epoch FROM :'tgt'::timestamptz)::bigint" 2>/dev/null
+}
+ledger_seed_from_ops "$LEDGER" "$OPS" drill_target_epoch
 if [ -n "${DRILL_BASELINE:-}" ]; then
   prev=$DRILL_BASELINE; prev_src='DRILL_BASELINE, set by hand for this run'
 else
@@ -280,7 +324,7 @@ echo "$line" >> "$OPS"
 # The authoritative record. Written AFTER every check above has passed, so a
 # failed drill never raises the floor for the next one.
 ledger_append "$LEDGER" \
-  "$started" "$(date -u -d "@$started" '+%Y-%m-%dT%H:%M:%SZ')" \
+  "$started" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
   "$target_epoch" "$TARGET" "$elapsed" \
   "$accounts" "$requests" "$complaints" "${newest:--}" "$STANZA"
 echo "==> recorded in $OPS and $LEDGER"

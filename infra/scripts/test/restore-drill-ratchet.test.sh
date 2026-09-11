@@ -20,7 +20,20 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 pass=0; fail=0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-NOW=1788000000   # a fixed "now" — this test may not depend on the clock
+NOW=1790000000   # 2026-09-18, after both fixture drills. A fixed "now": this test may not depend on the real clock
+
+# The epoch resolver the seed is given. In the drill this is Postgres; here it
+# is a table, because what is under test is the seeding and the anchor, not a
+# date library. It REFUSES anything it does not recognise, which is the case
+# the seed has to handle safely.
+resolve() {
+  case "$1" in
+    2026-08-01*) echo 1785898800 ;;
+    2026-09-01*) echo 1788577200 ;;
+    2020-01-01*) echo 1577836800 ;;
+    *) return 1 ;;
+  esac
+}
 
 is() { # is <label> <got> <want>
   if [ "$2" = "$3" ]; then pass=$((pass+1)); printf '  ok   %s\n' "$1"
@@ -39,7 +52,7 @@ floor_for() { # floor_for <ops-content|-> ; fresh dirs each time
   local ops="$T/OPS.md" led="$T/drill-history.tsv"
   rm -f "$ops" "$led"
   [ "$1" = "-" ] || printf '%s\n' "$1" > "$ops"
-  ledger_seed_from_ops "$led" "$ops" 2>/dev/null
+  ledger_seed_from_ops "$led" "$ops" resolve 2>/dev/null
   ledger_prev "$led" "$NOW"
 }
 
@@ -100,16 +113,27 @@ $TABLE
 
 Production has about accounts 50000 across all three years, for context.")" "3074"
 
-# And the honest limit, asserted rather than described: a hand-written line
-# that DOES imitate the row shape is read, and can only RAISE the seeded floor.
-# A floor that is too high fails the next drill loudly, which is the direction
-# to fail in.
-is "prose that imitates the row shape raises, never lowers" "$(floor_for "# OPS
+# Scoping each carried row to its own target narrowed this further than
+# intended, and the narrowing is worth asserting: a row-shaped line has to
+# carry a target the parser accepts before it is read at all.
+is "row-shaped prose with an unreadable target is skipped" "$(floor_for "# OPS
 
 ## Restore drills
 
 $TABLE
-| nonsense | nonsense | 0s | accounts 999999 · requests 0 · complaints 0 |")" "999999"
+| nonsense | nonsense | 0s | accounts 999999 · requests 0 · complaints 0 |")" "3074"
+
+# And the honest limit that remains, asserted rather than described: a line
+# that imitates the row shape AND carries a real target — a drill row pasted
+# into a note is exactly that — is read, and can only RAISE the seeded floor.
+# A floor that is too high fails the next drill loudly, which is the direction
+# to fail in, and the ledger header says how to undo it.
+is "row-shaped prose with a real target still raises" "$(floor_for "# OPS
+
+## Restore drills
+
+$TABLE
+| pasted | 2026-09-01 02:30:00+00 | 0s | accounts 999999 · requests 0 · complaints 0 |")" "999999"
 
 echo "== the ledger itself"
 mk() { rm -f "$T/l.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/l.tsv"; }
@@ -147,6 +171,43 @@ mk; row 100 100 3074
 is "an old target still gets the primary's answer for that instant" \
                                          "$(ledger_floor "$T/l.tsv" 50 12)" "12 the primary, counted at this target"
 
+echo "== mokawlon-3a: a carried row is scoped to its own target, not to epoch 0"
+seed_at() { # seed_at <ops> <target_epoch>
+  local ops="$T/OPS.md" led="$T/drill-history.tsv"
+  rm -f "$ops" "$led"; printf '%s\n' "$1" > "$ops"
+  ledger_seed_from_ops "$led" "$ops" resolve 2>/dev/null
+  ledger_prev "$led" "$2"
+}
+HIST="# OPS
+
+## Restore drills
+
+$TABLE"
+# The whole point: a box with a year of history, drilling to 2020. Seeded at
+# epoch 0 the carried 3074 applied here and the drill could not pass. Scoped to
+# its own target, nothing in the ledger speaks about 2020 and the primary — which
+# knows 450 accounts existed then — is free to supply the floor.
+is "a 2020 target sees no carried floor"      "$(seed_at "$HIST" 1577836800)" ""
+is "a 2026 target sees the carried floor"     "$(seed_at "$HIST" "$NOW")" "3074"
+is "a target between the two carried rows"    "$(seed_at "$HIST" 1786000000)" "3012"
+# ...and the primary is what fills the gap the scoping opens.
+rm -f "$T/l2.tsv"; ledger_seed_from_ops "$T/l2.tsv" "$T/OPS.md" resolve 2>/dev/null
+is "the primary supplies the 2020 floor the ledger cannot" \
+   "$(ledger_floor "$T/l2.tsv" 1577836800 450)" "450 the primary, counted at this target"
+
+# A row whose target will not parse is skipped, never carried at 0 — carrying
+# nothing is safe because the primary covers every target.
+is "an unparseable target is skipped, not seeded at 0" "$(seed_at "# OPS
+
+## Restore drills
+
+| ? | last tuesday | 400s | accounts 5000 · requests 0 · complaints 0 |" 1)" ""
+is "...and its count is not carried at any target either" "$(seed_at "# OPS
+
+## Restore drills
+
+| ? | last tuesday | 400s | accounts 5000 · requests 0 · complaints 0 |" "$NOW")" ""
+
 echo "== the seed happens once, and then OPS.md has no authority at all"
 rm -f "$T/OPS.md" "$T/drill-history.tsv"
 printf '%s\n' "# OPS
@@ -154,44 +215,26 @@ printf '%s\n' "# OPS
 ## Restore drills
 
 $TABLE" > "$T/OPS.md"
-ledger_seed_from_ops "$T/drill-history.tsv" "$T/OPS.md" 2>/dev/null
+ledger_seed_from_ops "$T/drill-history.tsv" "$T/OPS.md" resolve 2>/dev/null
 printf '\n%s\n' "$NOTE" >> "$T/OPS.md"
-ledger_seed_from_ops "$T/drill-history.tsv" "$T/OPS.md" 2>/dev/null
+ledger_seed_from_ops "$T/drill-history.tsv" "$T/OPS.md" resolve 2>/dev/null
 is "a note added after the seed changes nothing" "$(ledger_prev "$T/drill-history.tsv" "$NOW")" "3074"
 printf '%s\n' "> replaced by hand: accounts 12" > "$T/OPS.md"
-ledger_seed_from_ops "$T/drill-history.tsv" "$T/OPS.md" 2>/dev/null
+ledger_seed_from_ops "$T/drill-history.tsv" "$T/OPS.md" resolve 2>/dev/null
 is "OPS.md replaced wholesale changes nothing"   "$(ledger_prev "$T/drill-history.tsv" "$NOW")" "3074"
 
-echo "== a property of the script, not of the functions"
-# The defect was that the drill read its floor out of OPS.md. Assert it does
-# not, in a way that fails if somebody reintroduces the grep — the functions
-# being right is no protection if the script stops calling them.
-ops_reads=$(grep -n '"\$OPS"' restore-drill.sh | grep -vE 'ledger_seed_from_ops|\[ -f "\$OPS" \]|>> "\$OPS"|> "\$OPS"|dirname "\$OPS"' || true)
-is "restore-drill.sh reads \$OPS only to append and to seed" "${ops_reads:-none}" "none"
-is "the drill sources the ledger" \
-   "$(grep -cE '^\. "\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)/drill-ledger\.sh"$' restore-drill.sh)" "1"
-# The undershoot check must be ABOVE the pg_ctl stop that made it dead code.
-stop_line=$(grep -n 'pg_ctl" -D "\$DRILL" -m immediate -w stop >/dev/null$' restore-drill.sh | head -1 | cut -d: -f1)
-behind_line=$(grep -n 'DRILL_MAX_BEHIND' restore-drill.sh | head -1 | cut -d: -f1)
-is "the undershoot check runs while the cluster is still up" \
-   "$([ -n "$behind_line" ] && [ -n "$stop_line" ] && [ "$behind_line" -lt "$stop_line" ] && echo yes || echo no)" "yes"
-# ...and must refuse, not pass, when its query cannot run.
-is "a psql that cannot answer the undershoot check is a refusal" \
-   "$(grep -c 'if ! behind=' restore-drill.sh)" "1"
-# The primary's floor must be counted AT THE TARGET. A live count would need an
-# argument about growth between the target and now, and that argument would be
-# made once in a comment and never checked again.
-is "the primary is counted at the target, not live" \
-   "$(grep -c "FROM accounts WHERE created_at <= '\$TARGET'::timestamptz" restore-drill.sh)" "1"
-# ...and the answer must reach the floor. The query existing proves nothing if
-# its result is dropped on the way — which is how the lower bound on the target
-# came to be written, run, and ignored.
-is "the primary's answer is what the floor is computed from" \
-   "$(grep -c 'ledger_floor "\$LEDGER" "\$target_epoch" "\$primary_floor"' restore-drill.sh)" "1"
-# A drill with no floor at all must say so out loud. It is the state the whole
-# finding was about, and printing it to stdout is not the same as raising it.
-is "a drill with no floor from either source alerts" \
-   "$(awk '/no floor available from either/ { print prev } { prev = $0 }' restore-drill.sh | grep -c 'alert ')" "1"
+# The seven assertions that used to sit here grepped `restore-drill.sh` for
+# text — that the undershoot check is above the `pg_ctl stop`, that its guard is
+# `if !`, that the primary's answer reaches the floor, that the drill sources
+# this file. `mokawlon-40` showed six of the seven survive a mutation that
+# neuters the script (`exit 1` -> `:` leaves every grepped string in place), and
+# that the seventh was green over a live failure: `provision-db.sh` never
+# installed `drill-ledger.sh`, so the drill died on its source line on the only
+# box that matters while the repo copy grepped clean.
+#
+# They have moved to `restore-drill-e2e.test.sh`, which runs the whole script
+# against fake `psql`/`pg_ctl`/`pgbackrest` and catches both. A test that can
+# only see the text is worse than no test where it reads as coverage.
 
 echo
 echo "$pass passed, $fail failed"

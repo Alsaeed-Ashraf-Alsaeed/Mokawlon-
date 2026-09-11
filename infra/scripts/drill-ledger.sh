@@ -26,6 +26,12 @@
 
 LEDGER_HEADER='# restore-drill history — written by restore-drill.sh, read by its count ratchet.
 # Do not hand-edit: the drill trusts this file and nothing else for the floor.
+# To correct a bad one-time carry-over from OPS.md — a note shaped like a drill
+# row can raise the floor and wedge every later drill — delete the lines whose
+# fourth column is a target you do not recognise, or delete this file entirely
+# and re-run: the floor then comes from the primary, which is the better source
+# anyway. A drill FAILING for a floor that is too high says "the restore is
+# short", so check this file before believing it.
 # run_at_epoch	run_at_iso	target_epoch	target_iso	elapsed_s	accounts	requests	complaints	newest	stanza'
 
 # The high-water mark of accounts over drills aimed at or before this target.
@@ -50,33 +56,94 @@ ledger_prev() {
   ' "$ledger" 2>/dev/null || true
 }
 
+# The anchored drill rows of an OPS.md, as `target<TAB>accounts`.
+#
+# This is the only place a document humans write in is read at all, so the
+# anchor is here and the date parsing is not: this function has no notion of
+# what a target means, which keeps the part prose can attack fully testable
+# without a date library.
+ops_drill_rows() {
+  local ops=$1
+  [ -f "$ops" ] || return 0
+  grep -E '^\| [^|]* \| [^|]* \| [0-9]+s \| accounts [0-9]+ · requests [0-9]+ · complaints [0-9]+ \|$' \
+    "$ops" 2>/dev/null \
+  | awk -F' *\\| *' '{ n = $5; sub(/^accounts /, "", n); sub(/ .*$/, "", n); print $3 "\t" n }' || true
+}
+
 # One-time carry-over for a box that drilled before the ledger existed.
 #
 # Without it, the first run after this change finds no ledger, takes the
 # "this run becomes the baseline" branch, and resets the floor to nothing —
 # silently, on a box with a year of drill history. That is the bug being fixed,
-# arriving through the fix.
+# arriving through its own fix.
 #
-# This is the one place OPS.md is read, it is anchored to the row the drill
-# writes, and it takes the max. A prose line that imitates the row shape can
-# therefore only ever RAISE the floor, which fails loudly on the next drill
-# instead of quietly passing a short restore. Seeded at target_epoch 0 so the
-# carried floor applies to every later drill regardless of its target.
-ledger_seed_from_ops() {
-  local ledger=$1 ops=$2
+# EACH ROW IS CARRIED AT ITS OWN TARGET, not at epoch 0. Seeding everything at
+# 0 was the first version and `mokawlon-3a` showed it cancelled the
+# `target_epoch <= t` scoping eight lines above: a box with a year of history
+# carried a floor of 3,074 that applied to every later drill regardless of its
+# target, so a deliberate restore to 2020 — where the primary says 450 accounts
+# existed and the drill would correctly find 450 — failed against a floor
+# derived from today. It fails safe, but what it blocks is old-target
+# rehearsal, and rehearsing a restore behind a bad deploy from several days ago
+# is the thing the drill is FOR.
+#
+# `resolve` is a command that turns a target into epoch seconds. It is passed
+# in rather than called directly because the authority on what a target means
+# is the same `timestamptz` parser every comparison in the drill uses, and this
+# file must stay runnable without one. A row whose target will not resolve is
+# SKIPPED, never seeded at 0: the primary already supplies a correct floor at
+# every target, so carrying nothing is strictly safer than carrying something
+# aimed at the wrong instant.
+#
+# A prose line that imitates a drill row can therefore still RAISE the carried
+# floor, and that value then lives in a file whose header says not to edit it.
+# So the header says how to undo this, which is the part `mokawlon-3a` pointed
+# out was missing: the recovery is to delete the carried rows and re-run.
+ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
+  local ledger=$1 ops=$2 resolve=$3
   [ -f "$ledger" ] && return 0
-  [ -f "$ops" ] || return 0
-  local seed
-  seed=$(grep -oE '^\| .* \| accounts [0-9]+ · requests [0-9]+ · complaints [0-9]+ \|$' "$ops" 2>/dev/null \
-         | grep -oE 'accounts [0-9]+' | awk '{ if ($2 + 0 > m) m = $2 + 0 } END { if (m > 0) print m }' || true)
-  [ -n "${seed:-}" ] || return 0
-  printf '%s\n' "$LEDGER_HEADER" > "$ledger"
-  printf '0\t-\t0\t(carried from OPS.md)\t0\t%s\t0\t0\t-\t-\n' "$seed" >> "$ledger"
-  echo "==> carried a floor of $seed accounts over from $ops into $ledger" >&2
+  local rows; rows=$(ops_drill_rows "$ops")
+  [ -n "${rows:-}" ] || return 0
+  local target n epoch carried=0 skipped=0
+  while IFS=$'\t' read -r target n; do
+    [ -n "${target:-}" ] && [ -n "${n:-}" ] || continue
+    if ! epoch=$("$resolve" "$target") || [ -z "${epoch:-}" ]; then
+      skipped=$((skipped + 1)); continue
+    fi
+    ledger_append "$ledger" 0 '(carried from OPS.md)' "$epoch" "$target" 0 "$n" 0 0 - '-'
+    carried=$((carried + 1))
+  done <<<"$rows"
+  [ "$carried" -gt 0 ] && echo "==> carried $carried drill row(s) over from $ops into $ledger" >&2
+  [ "$skipped" -gt 0 ] && echo "==> skipped $skipped OPS.md row(s) whose target would not parse" >&2
+  return 0
 }
 
+# A writer that cannot corrupt its own format.
+#
+# `$TARGET` reaches field 4 straight from the command line, and `timestamptz`
+# accepts a tab inside a timestamp: `E'2026-01-01\t12:00:00+00'` parses. So a
+# target with a tab in it passed canonicalisation and then wrote an eleven-field
+# row, shifting every later column right by one. `ledger_prev` read `elapsed_s`
+# as `accounts` and produced a floor of 412 where it should have been 3,071 —
+# 330 of 3,071 accounts passing, in the one file whose header says the drill
+# trusts it and nothing else. (`mokawlon-40`, who ran it.)
+#
+# The comment on `ledger_prev` reasons carefully about short lines and garbage
+# while a LONG line walks through untouched: `$6` of an eleven-field row is a
+# perfectly good number. Sanitising `$TARGET` at the top of the drill fixes that
+# instance; refusing here fixes the class, because every field of every future
+# row goes through this one function and none of them can be trusted to be
+# tab-free by inspection.
 ledger_append() {
   local ledger=$1; shift
+  local f
+  for f in "$@"; do
+    case $f in
+      *$'\t'*|*$'\n'*)
+        echo "ledger_append: refusing a field containing a tab or newline: ${f@Q}" >&2
+        return 1 ;;
+    esac
+  done
   [ -f "$ledger" ] || printf '%s\n' "$LEDGER_HEADER" > "$ledger"
   local IFS=$'\t'
   printf '%s\n' "$*" >> "$ledger"

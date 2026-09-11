@@ -81,7 +81,14 @@ sudo -u postgres psql -tAc "select 'shared_buffers='||current_setting('shared_bu
 
 install -d -o postgres -g postgres /etc/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
 install -m 755 "$(dirname "$0")/alert" /usr/local/bin/alert
+# Both files. The drill sources `drill-ledger.sh` as a sibling, so installing
+# one without the other leaves a drill that dies on its source line having done
+# nothing — and `set -euo pipefail` means it dies silently from the operator's
+# point of view. The drill is step 7 here and Phase A does not begin without it.
+# (`mokawlon-40`, who built /usr/local/bin exactly as this script leaves it and
+# ran what YOUR-STEPS.md tells the owner to run.)
 install -m 755 "$(dirname "$0")/restore-drill.sh" /usr/local/bin/restore-drill.sh
+install -m 644 "$(dirname "$0")/drill-ledger.sh"  /usr/local/bin/drill-ledger.sh
 
 cat <<'NEXT'
 

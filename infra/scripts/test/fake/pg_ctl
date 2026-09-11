@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The state that made the original lower bound dead code: after `stop`, a psql
+# against the drill port must FAIL. Nothing else in this harness matters as much.
+mode=''
+for a in "$@"; do case $a in start) mode=start ;; stop) mode=stop ;; esac; done
+echo "pg_ctl $mode" >> "$SCEN/pgctl.log"
+case $mode in
+  start) : > "$SCEN/cluster_up" ;;
+  stop)  rm -f "$SCEN/cluster_up" ;;
+esac
+exit 0
