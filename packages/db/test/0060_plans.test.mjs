@@ -428,6 +428,38 @@ describe('the totals and the finish line are derived', () => {
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM contractor_jobs_done WHERE engagement_id=$1', [p.eng]), 1);
   });
+
+  test('and it finishes the hire even when the plan has lost its link to it', async () => {
+    // `engagement_id` is `ON DELETE SET NULL`, and it has to be: deleting an
+    // account cascades to its engagements and B6 is one `DELETE FROM accounts`.
+    // So the link is nullable, and the completion join read `e.id =
+    // p.engagement_id`, which matches nothing when it is.
+    //
+    // `mokawlon-90` found it by following the remedy that
+    // `engagement_parties_frozen` names in its own message — «delete it and
+    // make another» — and running the identical milestone ladder twice,
+    // changing nothing but whether the link was repaired first:
+    //
+    //     orphaned   plan completed_at: true   ENGAGEMENT completed_at: false
+    //     repaired   plan completed_at: true   ENGAGEMENT completed_at: true
+    //
+    // The project finishes, the plan closes, and the hire stays open for ever.
+    // `(request_id, contractor_id)` is UNIQUE on `engagements` and both are on
+    // the plan, so the pair IS the identity; the join uses it now and cannot be
+    // detached.
+    const q = await plan(6);
+    await db.query('UPDATE project_plans SET engagement_id = NULL WHERE request_id = $1', [q.req]);
+    for (const st of q.stages) {
+      await moveAs(q.co, st.id, 'inProgress');
+      await moveAs(q.co, st.id, 'submitted');
+      await moveAs(q.cu, st.id, 'approved');
+      await moveAs(q.cu, st.id, 'paid');
+    }
+    assert.ok(await one('SELECT completed_at AS v FROM project_plans WHERE request_id=$1', [q.req]),
+      'the plan did not complete, so this proves nothing about the hire');
+    assert.ok(await one('SELECT completed_at AS v FROM engagements WHERE id=$1', [q.eng]),
+      'the project finished and the hire stayed open');
+  });
 });
 
 describe('the plan document is fully covered', () => {

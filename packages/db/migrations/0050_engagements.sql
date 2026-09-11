@@ -179,7 +179,8 @@ LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.customer_id IS DISTINCT FROM OLD.customer_id
      OR NEW.contractor_id IS DISTINCT FROM OLD.contractor_id THEN
-    RAISE EXCEPTION 'an engagement''s parties are who it is between; delete it and make another'
+    RAISE EXCEPTION 'an engagement''s parties are who it is between; delete it and '
+      'make another, and repoint its plan at the new one'
       USING ERRCODE = '23514';
   END IF;
   RETURN NEW;

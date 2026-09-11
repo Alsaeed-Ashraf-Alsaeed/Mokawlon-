@@ -324,9 +324,32 @@ BEGIN
   IF n_open = 0 AND total > 0 THEN
     UPDATE requests SET status = 'completed', completed_at = coalesce(completed_at, now())
      WHERE id = plan_ AND status = 'inProgress';
+    -- JOINED ON THE PAIR, NOT ON THE LINK. `e.id = p.engagement_id` matched
+    -- nothing whenever the link was NULL, and the link is nullable because
+    -- `project_plans.engagement_id` is `ON DELETE SET NULL` — which it has to
+    -- be, since deleting an account cascades to its engagements and B6 is one
+    -- `DELETE FROM accounts`.
+    --
+    -- `mokawlon-90` followed the remedy named in `engagement_parties_frozen`'s
+    -- own message — «delete it and make another» — and measured what the plan
+    -- does while detached. The identical milestone ladder, run twice, changing
+    -- nothing but whether the link was repaired first:
+    --
+    --     orphaned   plan completed_at: true   ENGAGEMENT completed_at: false
+    --     repaired   plan completed_at: true   ENGAGEMENT completed_at: true
+    --
+    -- So the project finishes, the plan closes, and the hire stays open for
+    -- ever. The message named a remedy with a second step and stopped at the
+    -- first, which is the same «holds because nobody does that» one level along
+    -- from the defect it was written for.
+    --
+    -- `(request_id, contractor_id)` is UNIQUE on `engagements` and both columns
+    -- are on the plan, so the pair IS the identity and the link is a
+    -- convenience. Joining on the identity cannot be detached.
     UPDATE engagements e SET completed_at = coalesce(e.completed_at, now())
       FROM project_plans p
-     WHERE p.request_id = plan_ AND e.id = p.engagement_id AND e.cancelled_at IS NULL;
+     WHERE p.request_id = plan_ AND e.request_id = p.request_id
+       AND e.contractor_id = p.contractor_id AND e.cancelled_at IS NULL;
     INSERT INTO contractor_jobs_done (account_id, legacy_job_id, title, completed_at, engagement_id)
     -- `job_key`, not a key of this door's own: the customer's «تم إنجاز
     -- المشروع» button finishes the same project, and two keys would count it
