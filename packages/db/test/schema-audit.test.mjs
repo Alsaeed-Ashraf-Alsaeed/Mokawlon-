@@ -988,6 +988,38 @@ describe('every table can be addressed and secured', () => {
       + `permits: \n  ${permitted.join('\n  ')}`);
   });
 
+  test('the cron sweeps answer to the worker, by grant AND by check', async () => {
+    // The README's debt list called these «cron functions with no caller check
+    // and an unbounded limit». The limit is `app_batch` now; this is the other
+    // half, and it is worth being exact about what it does today.
+    //
+    // IT CANNOT FIRE RIGHT NOW, and that is not a reason to leave it out. The
+    // only roles that would fail `app_is_system()` — `mokawlon_app` and
+    // `mokawlon_ro` — have no EXECUTE on these functions, so the grant refuses
+    // first. The check is what remains true on the day somebody grants EXECUTE
+    // to the API for an admin screen, which is the ordinary way that happens.
+    //
+    // So BOTH layers are asserted. Removing either one is a visible edit here,
+    // and a test that asserted only the grant would go green the moment the
+    // grant was widened — which is the moment the check starts mattering.
+    const fns = await rows(`
+      SELECT p.proname AS fn,
+             (p.prosrc ~ 'app_is_system') AS checks,
+             has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app,
+             has_function_privilege('mokawlon_ro',  p.oid, 'EXECUTE') AS ro,
+             has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname LIKE 'retire\\_expired\\_%'
+       ORDER BY 1`);
+    assert.equal(fns.length, 3, 'there are three boards that expire; a sweep has appeared or gone');
+    assert.deepEqual(fns.filter((f) => !f.checks).map((f) => f.fn), [],
+      'a sweep with no caller check: it would run for whoever could reach it');
+    assert.deepEqual(fns.filter((f) => f.app || f.ro).map((f) => f.fn), [],
+      'a sweep the application or analytics role can execute');
+    assert.deepEqual(fns.filter((f) => !f.worker).map((f) => f.fn), [],
+      'a sweep the worker cannot execute is a sweep that never runs');
+  });
+
   test('and no definer WRITES when handed nothing at all', async () => {
     // THE CHEAP HALF OF WHAT THE LINT ABOVE CANNOT SEE. The lint anchors on a
     // parameter next to a comparison operator, so `norm_phone(p_phone) <> '…'`

@@ -257,14 +257,36 @@ END $$;
 -- the author still sees it, and its note, on their own page.
 CREATE FUNCTION retire_expired_ads(p_limit int DEFAULT 200)
 RETURNS TABLE (id uuid, publisher_id uuid, title text)
-LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+BEGIN
+  -- THE SWEEP ANSWERS TO THE WORKER. Named in the README's debt list as
+  -- «cron functions with no caller check and an unbounded limit»; the limit
+  -- half is `app_batch` above, and this is the other. `retire_expired_ads` is granted to
+  -- `mokawlon_worker`, so without this any worker-role connection could retire
+  -- the whole board in one call — and the worker is one process running many
+  -- handlers, which is exactly the position where a caller check stops being
+  -- ceremony. `app_is_system()` is `session_user IN (owner, worker)`, so the
+  -- cron and the ETL keep working and nothing else does.
+  --
+  -- plpgsql rather than sql, because a `LANGUAGE sql` body has nowhere to put
+  -- an `IF` — the same reason the bare `LIMIT p_limit` lived in these three and
+  -- the clamp lived in `outbox_claim`. `#variable_conflict use_column` because
+  -- `RETURNS TABLE` declares variables named `id`, `title` and the owner
+  -- column, and an unqualified reference would otherwise resolve to the
+  -- variable rather than the row.
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the sweep answers to the worker, not to a caller'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
   UPDATE sponsored_ads a SET is_active = false
    WHERE a.id IN (SELECT q.id FROM sponsored_ads q
                    WHERE q.status = 'approved' AND q.is_active
                      AND q.expires_at IS NOT NULL AND q.expires_at <= now()
                    ORDER BY q.expires_at, q.id LIMIT app_batch(p_limit, 200))
-  RETURNING a.id, a.publisher_id, a.title
-$$;
+  RETURNING a.id, a.publisher_id, a.title;
+END $$;
 
 -- ---------------------------------------------------------------------------
 -- Where every field of a `sponsoredAds` document lands

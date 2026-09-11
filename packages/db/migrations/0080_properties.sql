@@ -376,7 +376,29 @@ END $$;
 -- express what it needs.
 CREATE FUNCTION retire_expired_properties(p_limit int DEFAULT 200)
 RETURNS TABLE (id uuid, owner_id uuid, title text)
-LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+BEGIN
+  -- THE SWEEP ANSWERS TO THE WORKER. Named in the README's debt list as
+  -- «cron functions with no caller check and an unbounded limit»; the limit
+  -- half is `app_batch` above, and this is the other. `retire_expired_properties` is granted to
+  -- `mokawlon_worker`, so without this any worker-role connection could retire
+  -- the whole board in one call — and the worker is one process running many
+  -- handlers, which is exactly the position where a caller check stops being
+  -- ceremony. `app_is_system()` is `session_user IN (owner, worker)`, so the
+  -- cron and the ETL keep working and nothing else does.
+  --
+  -- plpgsql rather than sql, because a `LANGUAGE sql` body has nowhere to put
+  -- an `IF` — the same reason the bare `LIMIT p_limit` lived in these three and
+  -- the clamp lived in `outbox_claim`. `#variable_conflict use_column` because
+  -- `RETURNS TABLE` declares variables named `id`, `title` and the owner
+  -- column, and an unqualified reference would otherwise resolve to the
+  -- variable rather than the row.
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the sweep answers to the worker, not to a caller'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
   UPDATE properties p
      SET is_active = false,
          licence_retired_at = now(),
@@ -387,5 +409,5 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
         AND (q.ad_license_expiry IS NULL
              OR q.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)
       ORDER BY q.ad_license_expiry LIMIT app_batch(p_limit, 200))
-  RETURNING p.id, p.owner_id, p.title
-$$;
+  RETURNING p.id, p.owner_id, p.title;
+END $$;

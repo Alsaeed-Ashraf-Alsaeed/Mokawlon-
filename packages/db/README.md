@@ -515,10 +515,17 @@ first ETL run.
   the parallel review round that 032fd57 closes, whose message does not record
   which of the five sessions found what. The drift tests elsewhere in this
   package read the live Dart at runtime; this one should too.
-- **`retire_expired_listings` and `retire_expired_properties` want
-  `app_is_system()` and `least(p_limit, 1000)`.** They are cron functions with no
-  caller check and an unbounded limit. The blast radius is a sweep, not a leak,
-  which is why they are here and not above.
+- ~~**`retire_expired_listings` and `retire_expired_properties` want
+  `app_is_system()` and `least(p_limit, 1000)`.**~~ **Closed**, and the entry was
+  short by one function: `retire_expired_ads` had the same two holes. The limit
+  is `app_batch(p_limit, 200)` — a function rather than three copies of a guard,
+  because all three were `LANGUAGE sql` and had nowhere to put an `IF`, which is
+  also why the bare `LIMIT p_limit` was in these three and the clamp was in
+  `outbox_claim`. `LIMIT NULL` is no limit, measured at 9 of 9 rows retired. The
+  caller check is `app_is_system()`, and it cannot fire today because the only
+  roles that would fail it have no EXECUTE — it is asserted alongside the grant
+  in `schema-audit` so that widening the grant does not silently remove the
+  protection.
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That

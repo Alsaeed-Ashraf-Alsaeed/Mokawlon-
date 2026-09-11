@@ -50,9 +50,17 @@ import pg from 'pg';
 import { appendFileSync } from 'node:fs';
 
 const findings = [];
+const matched = new Set();         // definer calls the recogniser understood
 const probed = new Map();          // fn -> how many argument positions were tried
 const skipped = new Map();         // why a call could not be probed -> count
-let busy = false;                  // the probe's own queries must not re-enter
+// PER CLIENT, NOT PER MODULE. A module-global flag meant a query arriving on
+// ANY client while a probe was in flight on another was passed straight
+// through, saying nothing — and the suite runs an owner client, an app client
+// and a worker client side by side. `mokawlon-90` could probe `outbox_ack`
+// every way they could write it in isolation and never in the suite, with no
+// note emitted, and reached this as the only silent path left. It was.
+// Re-entrancy is a property of one connection, so the flag is too.
+const busy = new WeakSet();
 let required = null;               // fn -> argument positions worth nulling
 
 // FINDING THE CALL, AND TAKING ONE ARGUMENT OUT OF IT.
@@ -117,6 +125,8 @@ export function findCall(sql, fn) {
 }
 
 const note = (k) => skipped.set(k, (skipped.get(k) ?? 0) + 1);
+const silences = new Map();
+const silent = (k) => silences.set(k, (silences.get(k) ?? 0) + 1);
 
 const raw = pg.Client.prototype.query;
 const rows = async (c, sql, v) => (await raw.call(c, sql, v)).rows;
@@ -238,11 +248,23 @@ async function probe(client, sql, values, fn, call) {
 }
 
 pg.Client.prototype.query = function query(sql, values, cb) {
-  if (busy || typeof sql !== 'string' || !Array.isArray(values) || typeof cb === 'function'
-      || !LOOKS_LIKE_A_CALL.test(sql)) {
-    return raw.apply(this, arguments);
-  }
-  busy = true;
+  // COUNTED, NOT SILENT. Every failure INSIDE `probe()` notes and every skip
+  // before it used to be silent — four notes against four silences, so the
+  // floor could catch a collapse from 40 to 0 and could not see 40 that should
+  // have been 43. (`mokawlon-90`, who measured the denominator: ten call sites
+  // across six functions arrived with no values array, and three functions were
+  // reachable ONLY that way — including `outbox_claim`.)
+  if (typeof sql !== 'string' || typeof cb === 'function') { silent('not a plain text query'); return raw.apply(this, arguments); }
+  if (busy.has(this)) { silent('a probe was already running on this connection'); return raw.apply(this, arguments); }
+  if (!LOOKS_LIKE_A_CALL.test(sql)) return raw.apply(this, arguments);
+  // `undefined` MEANS NO ARGUMENTS, NOT «CANNOT PROBE». `client.query(sql)` is
+  // how the suite calls anything whose arguments are literals, and the
+  // text-nulling route was built for exactly those: `outbox_claim(50, interval
+  // '5 min')` rewrites to `outbox_claim(NULL, …)` perfectly well. Requiring an
+  // array threw those calls away before the capability that handles them.
+  if (values !== undefined && !Array.isArray(values)) { silent('values is neither an array nor absent'); return raw.apply(this, arguments); }
+  const vals = values ?? [];
+  busy.add(this);
   return (async () => {
     if (required === null) {
       try { required = await probeable(this); }
@@ -251,11 +273,26 @@ pg.Client.prototype.query = function query(sql, values, cb) {
     // EVERY WITNESS, not the first. The first call to a function is often the
     // one that builds the state the later ones act on, and nulling an argument
     // against an empty table writes nothing whatever the function does.
+    let seen = false;
     for (const fn of required.keys()) {
       const call = findCall(sql, fn);
-      if (call) { await probe(this, sql, values, fn, call); break; }
+      if (call) {
+        seen = true; matched.add(fn);
+        try { await probe(this, sql, vals, fn, call); }
+        catch (e) { note(`${fn}: probe threw (${e.code ?? e.message})`); }
+        break;
+      }
     }
-  })().catch(() => {}).finally(() => { busy = false; }).then(() => raw.call(this, sql, values));
+    // A CALL THE PRE-FILTER RECOGNISED AND THE SCAN DID NOT. Without this,
+    // `outbox_ack` disappeared from both the probed list and the skipped one —
+    // present in neither, and therefore invisible. `mokawlon-90` found the
+    // absence and could not explain it, which is the point: a probe that did
+    // not run must say so, or its silence reads as a pass. This is the floor's
+    // question asked per call instead of per suite.
+    if (!seen) note(`${LOOKS_LIKE_A_CALL.exec(sql)?.[1] ?? '?'}: recognised as a call, `
+      + 'but no definer of that name — probably not a definer at all');
+  })().catch(() => {}).finally(() => { busy.delete(this); })
+    .then(() => raw.apply(this, arguments));
 };
 
 process.on('exit', () => {
@@ -277,9 +314,23 @@ process.on('exit', () => {
   // NO SILENT CAP, and a floor under it: a probe that watched nothing looks
   // exactly like a probe that found nothing, which is the state the plpgsql
   // lint shipped in and had its green read as coverage.
-  out.push('', `null-probe: ${tried.length} functions, `
+  const unprobed = [...matched].filter((f) => !probed.has(f)).sort();
+  out.push('', `null-probe: ${matched.size} definer calls recognised, ${tried.length} probed, `
     + `${[...probed.values()].reduce((a, b) => a + b, 0)} argument positions nulled.`,
     `  ${tried.sort().join(' ')}`);
+  // RECOGNISED AND NOT PROBED IS ITS OWN LINE. Every one of these is a function
+  // the recogniser found and then did not test, and the reason is in the skip
+  // list below — «every argument is defaulted or NULL-handled» is the common
+  // and correct one. It is printed separately because `mokawlon-90` found
+  // `outbox_ack` in neither list and could not say why, and a function that is
+  // in no list at all is the one shape this report must not have.
+  if (unprobed.length) out.push(`  recognised, not probed: ${unprobed.join(' ')}`);
+  // 40 WITH A DENOMINATOR. These are the calls that never reached the
+  // recogniser at all, which is the one number the floor above cannot see.
+  if (silences.size) {
+    out.push('  never reached the recogniser:');
+    for (const [why, n] of [...silences].sort((a, b) => b[1] - a[1])) out.push(`    ${n}x  ${why}`);
+  }
   if (skipped.size) {
     out.push('  not probed:');
     for (const [why, n] of [...skipped].sort((a, b) => b[1] - a[1])) out.push(`    ${n}x  ${why}`);
@@ -301,7 +352,7 @@ process.on('exit', () => {
   if (process.env.MK_PROBE_LOG) {
     try {
       appendFileSync(process.env.MK_PROBE_LOG,
-        JSON.stringify({ fns: tried, findings }) + '\n');
+        JSON.stringify({ fns: tried, matched: [...matched], findings }) + '\n');
     } catch { /* the report is a nicety; the findings above already failed */ }
   }
   if (findings.length) process.exitCode = 1;
