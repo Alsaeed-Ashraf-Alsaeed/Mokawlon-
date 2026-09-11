@@ -435,6 +435,55 @@ purpose and each says so at the call site:
 Improvements to any of these are welcome — as their own change, with their own
 test, after the data has landed.
 
+## `schema.ts` is generated, and `npm run db:types` is what generates it
+
+2,039 lines of TypeScript describing every table, plus the `kysely`,
+`kysely-codegen` and `typescript` dependencies, arrived inside `3e20242` — a
+commit whose message is entirely about three-valued logic. `mokawlon-90` found
+it and asked the right question, which was not "is it correct" (it was) but
+**what in this repository can produce it again**. Nothing could: no npm script,
+no test, no CI step, no line in `pre-push`, no mention in any document. They
+checked all five.
+
+```
+npm run db:types          # needs DATABASE_URL; rewrites schema.ts in place
+```
+
+The flags are not decoration and each one changes the output:
+
+| flag | why |
+|---|---|
+| `--runtime-enums` | the 27 enums become real TS enums both clients can import, rather than string unions that exist only at compile time |
+| `--camel-case` | the database is `snake_case` and the API contract is `camelCase`; doing it here means no mapping layer and no place for the two to disagree |
+| `--exclude-pattern` | see below |
+| `--out-file schema.ts` | **without it, `kysely-codegen` writes into `node_modules/kysely-codegen/dist/db.d.ts` and leaves `schema.ts` untouched.** The first attempt to reproduce this file omitted it, then diffed the file against itself and reported BYTE-IDENTICAL |
+
+**What the exclusion covers, and why.** Six tables: `pgmigrations` and
+`migration_files` (migration bookkeeping), `migration_runs`, `migration_id_map`
+and `migration_quarantine` (the ETL's own records — the loaders are `.mjs` and
+use no types at all), and `app_write_surface` (a test artefact read by the
+audit suite). None is reachable from a request handler, and a generated type
+for a table the API must never touch is an invitation rather than a
+convenience.
+
+`test/schema-types.test.mjs` runs **the npm script**, not a re-spelling of it,
+and then `git diff --exit-code`. Re-spelling the flags in the test would have
+been a second definition of the artefact, drifting silently from the first —
+the bug one layer above the one being fixed. It rewrites the tracked file on
+purpose: when the schema has moved, the useful state to be left in is one where
+the regenerated types are sitting in the working tree ready to read and commit.
+
+No separate CI step, deliberately. The `db` job already runs `npm test`, and a
+CI-only path to this check would be a second definition of when it runs — the
+same argument the workflow makes for building the database with `dev-up.sh`
+rather than a `services:` block.
+
+**Nothing imports `schema.ts` yet**, because `apps/api` does not exist. That is
+the argument for the check rather than against it: a drift between the schema
+and these types would stay invisible until the first handler is written, and
+would then read as the handler being wrong. A generated artefact with no
+consumer is the one that most needs checking, because nothing else exercises it.
+
 ## What has not landed yet
 
 Every Firestore collection now has a table. What remains is outside this
