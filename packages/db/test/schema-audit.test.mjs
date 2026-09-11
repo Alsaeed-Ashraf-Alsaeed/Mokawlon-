@@ -87,8 +87,8 @@ const APP_DEFINERS = [
     call: "otp_issue('+966555000999', sha256('x'), 'whatsapp'::otp_channel, "
           + "interval '5 min', interval '60 sec', 10)",
     open: 'requesting a code is what an anonymous caller does; the ceilings are inside' },
-  { sig: 'otp_verify(text,bytea,integer)',
-    call: "otp_verify('+966555000999', sha256('y'), 5)",
+  { sig: 'otp_verify(text,bytea)',
+    call: "otp_verify('+966555000999', sha256('y'))",
     open: 'takes a hash and returns an outcome; the stored hash never leaves the database' },
   { sig: 'otp_bind_account(text,uuid)', call: 'otp_bind_account($1::text,$2)',
     open: 'binds an account to a code already verified; a no-op for anything else' },
@@ -526,7 +526,30 @@ describe('every table can be addressed and secured', () => {
     // bug and understated it. (`mokawlon-90`.)
     const who = (await db.query(
       `INSERT INTO accounts (phone, name) VALUES ('+966550000903','قارئ') RETURNING id`)).rows[0].id;
-    const seen = {};
+    // WHAT THIS PROVES DEPENDS ON THE DATA, and saying so is the difference
+    // between a claim about the schema and a claim about the schema and the
+    // rows it happened to have. `mokawlon-90` rebuilt from empty, put the
+    // recursive `plan_role_of` back, and watched this pass: a policy needs a
+    // row to be evaluated on, so on an empty database the sweep cannot see the
+    // bug it was written for — and `run-each-alone.sh` is exactly the context
+    // that empties it. The detector below covers that case and this does not.
+    //
+    // So it reports what it could not exercise, the way the generated-column
+    // check two tests down already does. Nothing can fix the coverage short of
+    // seeding every table; this converts the green from "the app can read
+    // everything" into "the app can read everything, and here are the N I could
+    // not put a row in".
+    const seen = {}, vacuous = {};
+    // The bill for an exact count arrived one commit later and in the form we
+    // predicted: the number is in a different file from the change that moves
+    // it. So the failure names the DELTA rather than the totals — the person
+    // editing this can see it is the three tables they just revoked rather than
+    // counting to a hundred and twelve. (`mokawlon-40`, who caught it stale.)
+    const EXPECTED_READABLE = {
+      mokawlon_app: 112, mokawlon_worker: 117, mokawlon_ro: 77,
+    };
+    const rels_total = (role) => EXPECTED_READABLE[role];
+    const lastSeen = {};
     try {
       for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) {
         const c = new pg.Client({ connectionString: url.replace('mokawlon_owner', role) });
@@ -536,8 +559,21 @@ describe('every table can be addressed and secured', () => {
            WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m')
              AND has_table_privilege($1, c.oid, 'SELECT')
            ORDER BY 1`, [role])).rows.map((x) => x.r);
-        assert.ok(rels.length >= 60, `only ${rels.length} relations readable by ${role}`);
-        const broke = [];
+        // An exact count per role, not a floor. There are 118 app-readable
+        // relations; `>= 60` permits half the schema becoming unreadable while
+        // still reading as a guard — which is the `got > want` shape in a
+        // different costume. (`mokawlon-90`.)
+        lastSeen[role] = rels;
+        if (rels.length !== EXPECTED_READABLE[role]) {
+          const other = role === 'mokawlon_app' ? 'mokawlon_worker' : 'mokawlon_app';
+          const diff = lastSeen[other]
+            ? rels.filter((x) => !lastSeen[other].includes(x)).join(', ') : '';
+          assert.fail(
+            `${role} can SELECT ${rels.length} relations, not ${EXPECTED_READABLE[role]}. `
+            + 'A grant appeared or vanished; update the constant once you know which. '
+            + (diff ? `Readable by ${role} and not by ${other}: ${diff}` : ''));
+        }
+        const broke = [], empty = [];
         const ctx = async () => {
           await c.query('BEGIN');
           await c.query("SELECT set_config('app.role','user',true)");
@@ -545,12 +581,15 @@ describe('every table can be addressed and secured', () => {
         };
         await ctx();
         for (const r of rels) {
-          try { await c.query(`SELECT * FROM "${r}" LIMIT 1`); }
+          try {
+            const got = await c.query(`SELECT * FROM "${r}" LIMIT 1`);
+            if (got.rowCount === 0) empty.push(r);
+          }
           catch (e) { broke.push(r); await c.query('ROLLBACK').catch(() => {}); await ctx(); }
         }
         await c.query('ROLLBACK').catch(() => {});
         await c.end();
-        seen[role] = broke;
+        seen[role] = broke; vacuous[role] = empty;
       }
     } finally {
       await db.query('BEGIN');
@@ -586,6 +625,16 @@ describe('every table can be addressed and secured', () => {
       'plan_board', 'properties_live', 'report_queue', 'saved_all', 'sponsored_ads_live',
       'verification_queue',
     ];
+    // Reported, not asserted: a long list here is the correct answer under
+    // `run-each-alone.sh` and a short one is the correct answer under `npm
+    // test`. Asserting either would be asserting which files ran.
+    for (const role of Object.keys(vacuous)) {
+      if (vacuous[role].length > rels_total(role) * 0.9) {
+        // eslint-disable-next-line no-console
+        console.log(`    (${role}: read ${vacuous[role].length} relations with no rows — `
+          + 'this run proves little about policies that need one)');
+      }
+    }
     assert.deepEqual(seen.mokawlon_ro, ANALYTICS_CANNOT_READ,
       'the set of views analytics holds but cannot read has changed. Shrinking is good and '
       + 'means updating this list; growing means a new grant that can never be used.');
@@ -650,6 +699,18 @@ describe('every table can be addressed and secured', () => {
          AND NOT EXISTS (SELECT 1 FROM pg_policies p
                           WHERE p.schemaname = 'public' AND p.tablename = d.table_name
                             AND (p.cmd = d.cmd OR p.cmd = 'ALL')
+                            -- A RESTRICTIVE policy is not an admission. It only
+                            -- subtracts, and with no permissive policy beside
+                            -- it every write is denied — the same error, on the
+                            -- same shape, that this test exists to prevent.
+                            -- Latent today, since the schema uses none, and
+                            -- worth closing because a restrictive policy is
+                            -- exactly what somebody reaches for to add a SECOND
+                            -- condition to a table that already has one.
+                            -- (mokawlon-90, who planted one and watched this
+                            -- stay silent. No backticks: this comment is inside
+                            -- a JS template literal, which has now eaten three.)
+                            AND p.permissive = 'PERMISSIVE'
                             AND ('mokawlon_app' = ANY(p.roles) OR 'public' = ANY(p.roles)))
        ORDER BY 1`).then(({ rows }) => {
       const hits = rows.map((r) => r.hit);
@@ -1180,6 +1241,7 @@ describe('nothing is declared and then forgotten', () => {
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
       'rate_limit_take', 'signup_ticket_issue', 'signup_ticket_claim',
+      'otp_max_attempts',                                 // the ceiling, pinned to the JS by test
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',

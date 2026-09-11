@@ -582,15 +582,15 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
                                      interval '0 sec', 10)`, [PHONE]);
     const wrong = (await db.query(
-      `SELECT * FROM otp_verify($1, ${H('wrong')}, 5)`, [PHONE])).rows[0];
+      `SELECT * FROM otp_verify($1, ${H('wrong')})`, [PHONE])).rows[0];
     assert.deepEqual([wrong.outcome, wrong.attempts_remaining], ['wrong_code', 4]);
 
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('right')}, 5)`, [PHONE])).rows[0].outcome, 'ok');
+      `SELECT outcome FROM otp_verify($1, ${H('right')})`, [PHONE])).rows[0].outcome, 'ok');
     // `functions/index.js:1079-1100`: the client may not have received the first
     // answer, so a second correct verify inside the TTL says ok rather than expired.
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('right')}, 5)`, [PHONE])).rows[0].outcome, 'ok');
+      `SELECT outcome FROM otp_verify($1, ${H('right')})`, [PHONE])).rows[0].outcome, 'ok');
   });
 
   test('the attempt ceiling is a ceiling, and it is not resettable from outside', async () => {
@@ -598,10 +598,10 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
                                      interval '0 sec', 10)`, [PHONE]);
     for (let i = 0; i < 5; i++) {
-      await db.query(`SELECT outcome FROM otp_verify($1, ${H('wrong')}, 5)`, [PHONE]);
+      await db.query(`SELECT outcome FROM otp_verify($1, ${H('wrong')})`, [PHONE]);
     }
     const done = (await db.query(
-      `SELECT * FROM otp_verify($1, ${H('right')}, 5)`, [PHONE])).rows[0];
+      `SELECT * FROM otp_verify($1, ${H('right')})`, [PHONE])).rows[0];
     assert.deepEqual([done.outcome, done.attempts_remaining], ['too_many_attempts', 0],
       'the correct code was accepted after the attempt budget was spent');
   });
@@ -611,7 +611,7 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('one')}, 'whatsapp', interval '5 min',
                                      interval '0 sec', 10)`, [PHONE]);
-    await db.query(`SELECT otp_verify($1, ${H('one')}, 5)`, [PHONE]);
+    await db.query(`SELECT otp_verify($1, ${H('one')})`, [PHONE]);
     await db.query(`SELECT otp_issue($1, ${H('two')}, 'whatsapp', interval '5 min',
                                      interval '0 sec', 10)`, [PHONE]);
     const r = (await db.query(
@@ -623,13 +623,42 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
   test('an expired code says so, and an unknown phone says something different', async () => {
     await reset();
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('x')}, 5)`, [PHONE])).rows[0].outcome,
+      `SELECT outcome FROM otp_verify($1, ${H('x')})`, [PHONE])).rows[0].outcome,
       'no_pending_code');
     await db.query(`SELECT otp_issue($1, ${H('x')}, 'whatsapp', interval '5 min',
                                      interval '0 sec', 10)`, [PHONE]);
     await db.query(`UPDATE otp_requests SET expires_at = now() - interval '1 s' WHERE phone=$1`, [PHONE]);
     assert.equal((await db.query(
-      `SELECT outcome FROM otp_verify($1, ${H('x')}, 5)`, [PHONE])).rows[0].outcome, 'expired');
+      `SELECT outcome FROM otp_verify($1, ${H('x')})`, [PHONE])).rows[0].outcome, 'expired');
+  });
+
+  test('the attempt ceiling is the database’s number, pinned to the JS', async () => {
+    // `MAX_VERIFY_ATTEMPTS = 5` decides how many guesses a six-digit code
+    // survives, which is the authentication decision rather than a policy about
+    // cost — so it is not the caller's to choose, and the caller here is the
+    // role that serves anonymous login requests. (`mokawlon-90`.)
+    const js = Number(/MAX_VERIFY_ATTEMPTS\s*=\s*(\d+)/.exec(read('functions/index.js'))[1]);
+    assert.equal(Number(await one('SELECT otp_max_attempts() AS v')), js);
+  });
+
+  test('a code that has expired can no longer be bound to an account', async () => {
+    // The two halves of `functions/index.js:1085-1099` were split, and the
+    // argument that made the first safe lives in the second: the replay window
+    // is safe only because it is the window the code was already valid for.
+    // Nothing deletes an `otp_requests` row, so without the expiry check a code
+    // verified last month is still bindable. (`mokawlon-90`.)
+    await reset();
+    await db.query(`SELECT otp_issue($1, ${H('ok')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec', 10)`, [PHONE]);
+    await db.query(`SELECT otp_verify($1, ${H('ok')})`, [PHONE]);
+    const acct = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555880009') RETURNING id`)).rows[0].id;
+    assert.equal(await one('SELECT otp_bind_account($1,$2) AS v', [PHONE, acct]), true);
+
+    await db.query('UPDATE otp_requests SET expires_at = now() - interval \'1 s\' WHERE phone=$1', [PHONE]);
+    assert.equal(await one('SELECT otp_bind_account($1,$2) AS v', [PHONE, acct]), false,
+      'a verification outlived the window the code was valid for');
+    await db.query('DELETE FROM accounts WHERE id = $1', [acct]);
   });
 
   test('a signup ticket is single-use, and the second claim gets nothing', async () => {

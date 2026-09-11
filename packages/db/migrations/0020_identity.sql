@@ -679,9 +679,24 @@ SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request
 -- hash never leaves the database, the compare and the attempt increment are one
 -- statement, and there is no read-compare-update race to lose.
 --
--- The ceilings stay parameters rather than literals, as `push_quota_take` does,
--- because they belong to the API that enforces the rest of `functions/index.js`
+-- The SEND ceilings stay parameters, as `push_quota_take` does: a cooldown and a
+-- daily cap bound cost and nuisance, the API enforces per-IP quotas beside them,
 -- and changing one should not be a migration.
+--
+-- THE ATTEMPT CEILING DOES NOT. `MAX_VERIFY_ATTEMPTS = 5`
+-- (`functions/index.js:227`) is the number that decides how many guesses a
+-- six-digit code survives — it is the authentication decision, not a policy
+-- about cost. Everywhere else in this schema a published number of that kind
+-- lives in the database "so it cannot quietly become a different number in a
+-- handler": `complaint_sla_days()`, `complaint_intake_quota()`. As a parameter
+-- it was chosen by the caller on every call, and the caller is the role that
+-- serves anonymous login requests. `push_quota_take` takes its ceiling as a
+-- parameter and that is fine for the opposite reason: only the worker may call
+-- it, and the worker is the deployment. (`mokawlon-90`.)
+CREATE FUNCTION otp_max_attempts() RETURNS int
+LANGUAGE sql IMMUTABLE AS $$ SELECT 5 $$;
+COMMENT ON FUNCTION otp_max_attempts() IS
+  'MAX_VERIFY_ATTEMPTS in functions/index.js:227. Pinned against it by test.';
 
 -- Returns true if this use is within both ceilings, and counts it in the same
 -- breath. The window rolls when it has expired; the day rolls on the Riyadh
@@ -753,12 +768,22 @@ END $$;
 -- Compare, count the attempt, and record the verification, in one statement's
 -- worth of transaction. The API never sees the stored hash.
 --
--- `pgcrypto`'s comparison is constant-time for equal-length bytea; both sides
--- are a 32-byte HMAC by CHECK constraint, so there is no length oracle either.
-CREATE FUNCTION otp_verify(p_phone text, p_hash bytea, p_max_attempts int,
+-- THE CONSTANT-TIME COMPARE DOES NOT CARRY OVER, and that is a decision rather
+-- than an oversight. `functions/index.js:1072` is
+-- `constantTimeEquals(hashCode(...), data.codeHash)`; this is `=` and `<>` on
+-- `bytea`, which PostgreSQL does not promise to run in constant time. Both
+-- sides are a 32-byte HMAC by CHECK constraint, so there is no length oracle,
+-- and `pg_catalog` offers no constant-time compare to use instead — the honest
+-- options were this note or writing one in C. A timing oracle across a network,
+-- against a comparison that also costs a `FOR UPDATE` row lock and an index
+-- probe, is not a practical attack on a 256-bit digest. Written down because
+-- this file's discipline is that every divergence from `functions/index.js` is,
+-- and "we considered it and it does not carry over" is a different artefact
+-- from silence. (`mokawlon-90`.)
+CREATE FUNCTION otp_verify(p_phone text, p_hash bytea,
                            OUT outcome text, OUT attempts_remaining int)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE cur otp_requests%ROWTYPE;
+DECLARE cur otp_requests%ROWTYPE; p_max_attempts int := otp_max_attempts();
 BEGIN
   SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
   IF NOT FOUND THEN outcome := 'no_pending_code'; RETURN; END IF;
@@ -787,10 +812,22 @@ END $$;
 -- Bind a verified code to the account it logged in, after A2 has found or made
 -- one. Separate from `otp_verify` because the account does not exist yet when
 -- the code is checked — A2 returns `isNew` and A3 creates it.
+-- `expires_at > now()` is not decoration. `otp_verify`'s idempotent-retry
+-- branch checks it and this must too, because splitting the two halves apart
+-- split the argument that made the first one safe: `functions/index.js:1085-99`
+-- keeps the hash after a match on the grounds that the replay window is
+-- "exactly the window the code was already valid for — five minutes — so it
+-- widens nothing that was not already open". Nothing in this schema ever
+-- deletes an `otp_requests` row, so without this a code verified last month is
+-- still bindable, and the sentence stops being true the moment the binding
+-- lives in its own function. (`mokawlon-90`, reading it before it landed.)
 CREATE FUNCTION otp_bind_account(p_phone text, p_account uuid)
-RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
-  UPDATE otp_requests SET verified_account = p_account
-   WHERE phone = p_phone AND verified_at IS NOT NULL
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  WITH bound AS (
+    UPDATE otp_requests SET verified_account = p_account
+     WHERE phone = p_phone AND verified_at IS NOT NULL AND expires_at > now()
+     RETURNING 1)
+  SELECT EXISTS (SELECT 1 FROM bound)
 $$;
 
 -- A signup ticket carries a phone across the wall between "this number proved
@@ -819,13 +856,15 @@ $$;
 -- enforced inside, where the caller cannot reach it.
 REVOKE ALL ON FUNCTION rate_limit_take(text, text, int, interval, int) FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, int, inet, boolean) FROM PUBLIC;
-REVOKE ALL ON FUNCTION otp_verify(text, bytea, int) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_verify(text, bytea) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_max_attempts() FROM PUBLIC;
 REVOKE ALL ON FUNCTION otp_bind_account(text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION signup_ticket_issue(text, bytea, interval, inet) FROM PUBLIC;
 REVOKE ALL ON FUNCTION signup_ticket_claim(bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION rate_limit_take(text, text, int, interval, int) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, int, inet, boolean) TO mokawlon_app;
-GRANT EXECUTE ON FUNCTION otp_verify(text, bytea, int) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_verify(text, bytea) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_max_attempts() TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION otp_bind_account(text, uuid) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION signup_ticket_issue(text, bytea, interval, inet) TO mokawlon_app;
 GRANT EXECUTE ON FUNCTION signup_ticket_claim(bytea) TO mokawlon_app;
