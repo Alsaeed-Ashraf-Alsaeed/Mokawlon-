@@ -77,6 +77,29 @@ const APP_DEFINERS = [
     open: 'no argument, answers about the caller; there is nothing to probe with' },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
+  // The OTP flow. Pre-identity by nature, like `complaint_register`: the caller
+  // has no account yet and that is what these are for. What bounds them is that
+  // none hands out what it was given — `otp_verify` takes a hash and returns an
+  // outcome, never the stored hash — and every ceiling is enforced inside,
+  // where the caller cannot reach it. The tables are unreachable by the app
+  // entirely, which is `push_quota`'s arrangement.
+  { sig: 'otp_issue(text,bytea,otp_channel,interval,interval,integer,inet,boolean)',
+    call: "otp_issue('+966555000999', sha256('x'), 'whatsapp'::otp_channel, "
+          + "interval '5 min', interval '60 sec', 10)",
+    open: 'requesting a code is what an anonymous caller does; the ceilings are inside' },
+  { sig: 'otp_verify(text,bytea,integer)',
+    call: "otp_verify('+966555000999', sha256('y'), 5)",
+    open: 'takes a hash and returns an outcome; the stored hash never leaves the database' },
+  { sig: 'otp_bind_account(text,uuid)', call: 'otp_bind_account($1::text,$2)',
+    open: 'binds an account to a code already verified; a no-op for anything else' },
+  { sig: 'rate_limit_take(text,text,integer,interval,integer)',
+    call: "rate_limit_take('probe','k',1000,interval '1 hour',1000)",
+    open: 'a ceiling charged against a key the caller supplies, counted inside' },
+  { sig: 'signup_ticket_claim(bytea)', call: "signup_ticket_claim(sha256('z'))",
+    open: 'a single-use token is its own credential; the claim is atomic' },
+  { sig: 'signup_ticket_issue(text,bytea,interval,inet)',
+    call: "signup_ticket_issue('+966555000999', sha256('w'), interval '15 min')",
+    open: 'issued only after a code verified, which A2 is what checks' },
   { sig: 'complaint_register(text,text,complaint_category,text,text,text,bytea,text,text,text,inet)',
     call: `complaint_register('x','x','other'::complaint_category,'xxxxx','${'x'.repeat(25)}','',NULL,'','','web',NULL)`,
     open: 'Q1 — a complaints channel that refuses an anonymous complainant is not one' },
@@ -202,15 +225,6 @@ describe('every table can be addressed and secured', () => {
         'contractor_criteria_avg', 'contractor_comments_legacy',
         'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
         'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
-        // `otp_requests`, `rate_limits` and `signup_tickets` are a narrower claim
-        // than the rest of this list. The others say "public is the product for
-        // this table". These three say a caller-keyed predicate is impossible in
-        // principle: `app_account_id()` is NULL by definition while an OTP is
-        // being requested, which is what the tables are for. They had NO policy
-        // at all until `mokawlon-40` found that every write the app attempted
-        // failed — the whole of login, declared writable and granted, with the
-        // third fact nobody compared.
-        'otp_requests', 'rate_limits', 'signup_tickets',
         'complaint_categories', 'complaint_statuses', 'complaint_actions',
         'content_view_counts',
       ]);
@@ -507,40 +521,74 @@ describe('every table can be addressed and secured', () => {
     // answer is the policy working.
     const url = (process.env.DATABASE_URL
       || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon');
-    const app = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_app') });
-    await app.connect();
+    // ALL THREE non-owner roles, not just the app. `project_plans_party` names
+    // three, and all three blew the stack — measuring one would have found the
+    // bug and understated it. (`mokawlon-90`.)
     const who = (await db.query(
       `INSERT INTO accounts (phone, name) VALUES ('+966550000903','قارئ') RETURNING id`)).rows[0].id;
-    const rels = (await db.query(`
-      SELECT c.relname AS r FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m')
-         AND has_table_privilege('mokawlon_app', c.oid, 'SELECT')
-       ORDER BY 1`)).rows.map((x) => x.r);
-    assert.ok(rels.length >= 60, `only ${rels.length} app-readable relations found`);
-    const broke = [];
+    const seen = {};
     try {
-      await app.query('BEGIN');
-      await app.query("SELECT set_config('app.role','user',true)");
-      await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
-      for (const r of rels) {
-        try { await app.query(`SELECT * FROM "${r}" LIMIT 1`); }
-        catch (e) {
-          broke.push(`${r}: ${e.message.split('\n')[0]}`);
-          await app.query('ROLLBACK'); await app.query('BEGIN');
-          await app.query("SELECT set_config('app.role','user',true)");
-          await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
+      for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) {
+        const c = new pg.Client({ connectionString: url.replace('mokawlon_owner', role) });
+        await c.connect();
+        const rels = (await db.query(`
+          SELECT c.relname AS r FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m')
+             AND has_table_privilege($1, c.oid, 'SELECT')
+           ORDER BY 1`, [role])).rows.map((x) => x.r);
+        assert.ok(rels.length >= 60, `only ${rels.length} relations readable by ${role}`);
+        const broke = [];
+        const ctx = async () => {
+          await c.query('BEGIN');
+          await c.query("SELECT set_config('app.role','user',true)");
+          await c.query("SELECT set_config('app.account_id',$1,true)", [who]);
+        };
+        await ctx();
+        for (const r of rels) {
+          try { await c.query(`SELECT * FROM "${r}" LIMIT 1`); }
+          catch (e) { broke.push(r); await c.query('ROLLBACK').catch(() => {}); await ctx(); }
         }
+        await c.query('ROLLBACK').catch(() => {});
+        await c.end();
+        seen[role] = broke;
       }
     } finally {
-      await app.query('ROLLBACK').catch(() => {});
-      await app.end();
       await db.query('BEGIN');
       await db.query("SELECT set_config('app.role','etl',true)");
       await db.query('DELETE FROM accounts WHERE id = $1', [who]);
       await db.query('COMMIT');
     }
-    assert.deepEqual(broke, [],
-      `the application cannot read these at all, whatever the policy says:\n  ${broke.join('\n  ')}`);
+
+    assert.deepEqual(seen.mokawlon_app, [],
+      `the application cannot read these at all, whatever the policy says:\n  ${seen.mokawlon_app.join('\n  ')}`);
+    assert.deepEqual(seen.mokawlon_worker, [],
+      `the worker cannot read these at all:\n  ${seen.mokawlon_worker.join('\n  ')}`);
+
+    // ANALYTICS HOLDS SEVENTEEN GRANTS IT CANNOT USE, and this pins the set so
+    // it can only change deliberately. Thirteen predate today: the view is
+    // `security_invoker`, so reading it needs SELECT on a base table analytics
+    // never had. Four became refusals when the twelve unusable table grants
+    // were revoked — `plan_board`, `hire_history`, `contractor_directory` and
+    // `saved_all` returned a plausible zero before that and name a table now,
+    // which is the direction to fail in.
+    //
+    // Not revoked here, because several of these are boards analytics plainly
+    // ought to read — `listings_live`, `properties_live`, `complaints_public`,
+    // `contractor_directory` — and making them readable is a decision about
+    // what the platform measures rather than a grant to delete. It is owner
+    // decision G in `YOUR-STEPS.md`. What this assertion buys meanwhile is that
+    // an eighteenth cannot arrive quietly. (`mokawlon-90`, who found the class
+    // and did the transitive walk that showed it was views, not tables.)
+    const ANALYTICS_CANNOT_READ = [
+      'chat_threads', 'chat_threads_open', 'complaint_evidence_public', 'complaint_queue',
+      'complaint_timeline_public', 'complaints_public', 'contractor_directory',
+      'hire_history', 'ideabook_contents', 'listings_awaiting_category', 'listings_live',
+      'plan_board', 'properties_live', 'report_queue', 'saved_all', 'sponsored_ads_live',
+      'verification_queue',
+    ];
+    assert.deepEqual(seen.mokawlon_ro, ANALYTICS_CANNOT_READ,
+      'the set of views analytics holds but cannot read has changed. Shrinking is good and '
+      + 'means updating this list; growing means a new grant that can never be used.');
   });
 
   test('and no policy calls an invoker that reads the policy own table', () => {
@@ -746,11 +794,38 @@ describe('every table can be addressed and secured', () => {
       // a variant nobody wrote. `mokawlon-90` restored the original body
       // character for character and this test stayed green over it.
       //
-      // Wide now: a `WHEN NOT` whose condition mentions `app_account_id()`
-      // anywhere before its `THEN`. A refusing check should err wide — its
-      // false positive costs five minutes and a look — and today it
-      // over-matches nothing, because both such guards are the flipped form.
-      .filter((r) => /WHEN\s+NOT\b(?:(?!THEN)[\s\S])*?app_account_id\s*\(\)(?:(?!THEN)[\s\S])*?THEN/i.test(
+      // Wide: a `WHEN NOT` whose condition mentions `app_account_id()` anywhere
+      // before its `THEN`, plus the two spellings that move the negation inside
+      // the operator. A refusing check should err wide — its false positive
+      // costs five minutes and a look — and today it over-matches nothing.
+      //
+      // `\bTHEN\b`, because `(?!THEN)` under `/i` matches inside a word:
+      // `strengthen`, `lengthen`, any identifier containing it, and the
+      // tempering ends early.
+      //
+      // WHAT THIS DOES NOT COVER, stated rather than implied, because an
+      // uncovered case that is written down is not a hole and one that is not
+      // written down is. `mokawlon-90` planted six definers, each a different
+      // spelling of the same NULL-propagating guard, and all six answered a
+      // signed-out caller. Two are caught below. The other four are not:
+      //
+      //   * the plpgsql form — `IF NOT (…) THEN RAISE`. Same fail-open, no
+      //     `WHEN` to anchor on. Every `IF NOT … THEN RAISE` guard in this
+      //     schema is outside this pattern; they are safe because they use
+      //     `IS DISTINCT FROM`, and that idiom is what makes them safe, not
+      //     this test.
+      //   * an extracted helper — `WHEN NOT caller_is_party(a, b)`, which moves
+      //     `app_account_id()` into another function. That is not a mistake, it
+      //     is a refactor, and it is the one to expect.
+      //   * a nested `CASE` in the condition, which breaks the tempered dot.
+      //
+      // The spelling space has no boundary, so this is the THIRD line of
+      // defence and is allowed to be partial: the first is the behavioural
+      // test below that calls each definer with no session, and the second is
+      // `APP_DEFINERS`, which refuses any of the six outright because their
+      // names are not declared. A partial third line is only dangerous if its
+      // green is read as the first one's.
+      .filter((r) => /WHEN\s+NOT\b(?:(?!\bTHEN\b)[\s\S])*?app_account_id\s*\(\)(?:(?!\bTHEN\b)[\s\S])*?\bTHEN\b|app_account_id\s*\(\)\s*(NOT\s+IN|<>\s*ALL)/i.test(
         r.src.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')))
       .map((r) => r.f);
     assert.deepEqual(bad, [],
@@ -1103,6 +1178,8 @@ describe('nothing is declared and then forgotten', () => {
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
+      'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
+      'rate_limit_take', 'signup_ticket_issue', 'signup_ticket_claim',
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
@@ -1498,6 +1575,12 @@ describe('a grant cannot be talked into anything', () => {
       retire_expired_properties: 'the same, for properties',
       app_is_moderator: 'the check itself',
       complaint_open: 'the credential IS the pair it takes — a case number and the phone it was filed under',
+      otp_issue: 'requesting a code is the anonymous act; the cooldown and the daily cap are enforced inside it rather than by the caller',
+      otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
+      otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
+      rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
+      signup_ticket_issue: 'writes a ticket for a phone the caller supplies and returns only its expiry; A2 is what decides a ticket may be issued',
+      signup_ticket_claim: 'a single-use token IS the credential, and the claim is the UPDATE that consumes it',
       content_view: 'records that a page was opened; a guest key is the point, and it counts once a day whoever asks',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       moderator_step_down: 'scoped to the caller own elevation by its WHERE; with no context it matches nothing',

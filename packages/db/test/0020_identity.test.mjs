@@ -523,3 +523,133 @@ describe('`created_at` is history and `row_created_at` is arrival', () => {
       'row_created_at is the drill floor\'s only honest input; the API may not set it');
   });
 });
+
+// ---------------------------------------------------------------------------
+describe('the OTP flow is functions, and the tables are nobody else’s to touch', () => {
+  // `mokawlon-40` demonstrated what the first attempt at this permitted: as an
+  // anonymous `mokawlon_app` caller, read a `code_hash`, reset `attempts` to
+  // zero, push `expires_at` to 2036, and delete the rate-limit row. A six-digit
+  // code with a resettable attempt counter and a deletable rate limit is a few
+  // seconds of guessing, for any phone, from an unauthenticated session.
+  //
+  // The tables now belong to the functions, as `push_quota` does to
+  // `push_quota_take`. These tests are the ceilings from `functions/index.js`,
+  // which used to live only in the API that does not exist yet.
+  const PHONE = '+966555880001';
+  const H = (x) => `sha256('${x}')`;
+
+  const reset = () => db.query('DELETE FROM otp_requests WHERE phone = $1', [PHONE]);
+  before(reset);
+  after(reset);
+
+  test('the application cannot touch any of the three tables', async () => {
+    for (const t of ['otp_requests', 'rate_limits', 'signup_tickets']) {
+      for (const q of [`SELECT * FROM ${t}`, `DELETE FROM ${t}`]) {
+        await assert.rejects(() => app.query(q), (e) => e.code === '42501',
+          `the app can still ${q.split(' ')[0]} ${t}`);
+      }
+    }
+  });
+
+  test('a code is issued, and a resend inside the cooldown is refused with a wait', async () => {
+    const first = (await db.query(
+      `SELECT * FROM otp_issue($1, ${H('a')}, 'whatsapp', interval '5 min',
+                               interval '60 sec', 10)`, [PHONE])).rows[0];
+    assert.equal(first.outcome, 'sent');
+    assert.ok(first.expires_at > new Date());
+
+    const again = (await db.query(
+      `SELECT * FROM otp_issue($1, ${H('b')}, 'whatsapp', interval '5 min',
+                               interval '60 sec', 10)`, [PHONE])).rows[0];
+    assert.equal(again.outcome, 'cooldown');
+    assert.ok(again.retry_after > 0 && again.retry_after <= 60,
+      `retryAfterSeconds was ${again.retry_after}`);
+  });
+
+  test('and the daily cap, counted on the Riyadh day', async () => {
+    await db.query(
+      `UPDATE otp_requests SET last_sent_at = now() - interval '5 min',
+              sent_count_today = 10, sent_day = (now() AT TIME ZONE 'Asia/Riyadh')::date
+        WHERE phone = $1`, [PHONE]);
+    const r = (await db.query(
+      `SELECT * FROM otp_issue($1, ${H('c')}, 'whatsapp', interval '5 min',
+                               interval '60 sec', 10)`, [PHONE])).rows[0];
+    assert.equal(r.outcome, 'daily_limit');
+  });
+
+  test('a wrong code counts, a right one verifies, and a repeat is idempotent', async () => {
+    await reset();
+    await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec', 10)`, [PHONE]);
+    const wrong = (await db.query(
+      `SELECT * FROM otp_verify($1, ${H('wrong')}, 5)`, [PHONE])).rows[0];
+    assert.deepEqual([wrong.outcome, wrong.attempts_remaining], ['wrong_code', 4]);
+
+    assert.equal((await db.query(
+      `SELECT outcome FROM otp_verify($1, ${H('right')}, 5)`, [PHONE])).rows[0].outcome, 'ok');
+    // `functions/index.js:1079-1100`: the client may not have received the first
+    // answer, so a second correct verify inside the TTL says ok rather than expired.
+    assert.equal((await db.query(
+      `SELECT outcome FROM otp_verify($1, ${H('right')}, 5)`, [PHONE])).rows[0].outcome, 'ok');
+  });
+
+  test('the attempt ceiling is a ceiling, and it is not resettable from outside', async () => {
+    await reset();
+    await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec', 10)`, [PHONE]);
+    for (let i = 0; i < 5; i++) {
+      await db.query(`SELECT outcome FROM otp_verify($1, ${H('wrong')}, 5)`, [PHONE]);
+    }
+    const done = (await db.query(
+      `SELECT * FROM otp_verify($1, ${H('right')}, 5)`, [PHONE])).rows[0];
+    assert.deepEqual([done.outcome, done.attempts_remaining], ['too_many_attempts', 0],
+      'the correct code was accepted after the attempt budget was spent');
+  });
+
+  test('a re-issued code never inherits the previous verification', async () => {
+    // Otherwise a resend hands back a verified session for a code nobody typed.
+    await reset();
+    await db.query(`SELECT otp_issue($1, ${H('one')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec', 10)`, [PHONE]);
+    await db.query(`SELECT otp_verify($1, ${H('one')}, 5)`, [PHONE]);
+    await db.query(`SELECT otp_issue($1, ${H('two')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec', 10)`, [PHONE]);
+    const r = (await db.query(
+      `SELECT verified_at, attempts FROM otp_requests WHERE phone = $1`, [PHONE])).rows[0];
+    assert.equal(r.verified_at, null, 'a resend carried the old verification forward');
+    assert.equal(r.attempts, 0);
+  });
+
+  test('an expired code says so, and an unknown phone says something different', async () => {
+    await reset();
+    assert.equal((await db.query(
+      `SELECT outcome FROM otp_verify($1, ${H('x')}, 5)`, [PHONE])).rows[0].outcome,
+      'no_pending_code');
+    await db.query(`SELECT otp_issue($1, ${H('x')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec', 10)`, [PHONE]);
+    await db.query(`UPDATE otp_requests SET expires_at = now() - interval '1 s' WHERE phone=$1`, [PHONE]);
+    assert.equal((await db.query(
+      `SELECT outcome FROM otp_verify($1, ${H('x')}, 5)`, [PHONE])).rows[0].outcome, 'expired');
+  });
+
+  test('a signup ticket is single-use, and the second claim gets nothing', async () => {
+    await db.query(`SELECT signup_ticket_issue($1, ${H('tkt')}, interval '15 min')`, [PHONE]);
+    assert.equal((await db.query(`SELECT signup_ticket_claim(${H('tkt')}) AS v`)).rows[0].v, PHONE);
+    assert.equal((await db.query(`SELECT signup_ticket_claim(${H('tkt')}) AS v`)).rows[0].v, null);
+  });
+
+  test('the rate limit counts per window and per day, and refuses past either', async () => {
+    const take = async (perWindow, perDay) => (await db.query(
+      `SELECT rate_limit_take('probe', $1, $2, interval '1 hour', $3) AS v`,
+      [PHONE, perWindow, perDay])).rows[0].v;
+    await db.query(`DELETE FROM rate_limits WHERE scope='probe' AND key=$1`, [PHONE]);
+    assert.equal(await take(2, 10), true);
+    assert.equal(await take(2, 10), true);
+    assert.equal(await take(2, 10), false, 'the third use inside a window was allowed past two');
+    // A refusal still counts, which is what makes a ceiling a ceiling rather
+    // than a speed bump somebody retries past.
+    assert.equal(Number((await db.query(
+      `SELECT window_count AS v FROM rate_limits WHERE scope='probe' AND key=$1`,
+      [PHONE])).rows[0].v), 3);
+  });
+});

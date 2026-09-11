@@ -60,10 +60,17 @@ INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   ('accounts',                 true,  true,  true,  'a person edits their own profile; the badge and the suspension are locked columns'),
   ('account_identity',         true,  true,  true,  'written by the Nafath callback; the app may only clear its own'),
   ('sessions',                 true,  true,  true,  'the auth path creates and revokes; the expiry is absolute and locked'),
-  ('otp_requests',             true,  true,  true,  'the OTP counters, charged in the request transaction'),
+  -- These three were `true, true, true` and the grants matched, and every
+  -- write still failed: RLS was on and no policy admitted any of them. Giving
+  -- them a permissive policy made login work and let an anonymous caller reset
+  -- the attempt counter and delete the rate limit. They are definer-only now —
+  -- `otp_issue`, `otp_verify`, `rate_limit_take`, `signup_ticket_*` — which is
+  -- what `complaint_register` and `push_quota_take` already did for the same
+  -- problem. (`mokawlon-40`, twice.)
+  ('otp_requests',             false, false, false, 'asked through otp_issue and otp_verify; the hash never leaves the database'),
   ('nafath_transactions',      true,  true,  true,  'one row per verification attempt, consumed exactly once'),
-  ('signup_tickets',           true,  true,  true,  'a fifteen-minute single-use ticket between verify and register'),
-  ('rate_limits',              true,  true,  true,  'the counters every ceiling in the product is charged against'),
+  ('signup_tickets',           false, false, false, 'issued and claimed by function, because a single use has to be atomic'),
+  ('rate_limits',              false, false, false, 'charged through rate_limit_take: a ceiling the caller can delete is not one'),
 
   -- The directory.
   ('contractor_profiles',      true,  true,  true,  'a contractor edits their own rate and availability; every aggregate is locked'),

@@ -341,6 +341,45 @@ discover during a support conversation.
 
 ---
 
+## G · What is the reporting side of the platform allowed to see?
+
+There is a separate, locked-down database login for reporting — it can read and
+never write, and it is the one a dashboard would use. It turns out to hold
+permission on a lot it cannot actually read: seventeen views, and twelve tables
+where the permission could never have returned a row. None of it was decided;
+it came from a default that hands out read access to everything.
+
+I have taken away the twelve that were pure accident. The seventeen views are a
+question, because some of them are things you would obviously want measured —
+live listings, live properties, the contractor directory, the public complaints
+register.
+
+**The part that would actually cost you money.** Reporting can read
+`applications.price` — the price a contractor quoted and the customer accepted.
+It cannot read `project_plans.paid_amount` — the money actually released through
+the milestones. Somebody building a revenue number will use the first, because
+it is right there and looks like the answer. Those two figures agree while
+everything is going well and separate exactly when it is not: a project that
+stalls at milestone two shows its full quoted value as revenue forever.
+
+The same shape twice more: cancellations are unmeasurable (only completed jobs
+are readable, so the cancellation rate silently reads as zero), and so is where
+projects stall.
+
+| your answer | what happens |
+|---|---|
+| **reporting sees the money and the boards** | I open up the seventeen views and the three numbers, and add a small summary table so no dashboard needs the raw per-project rows. Most work, and the only one where a revenue figure is right |
+| **reporting sees the public boards only** | listings, properties, ads, the directory, the complaints register. No money, no per-project data. I delete the permissions that cannot be used so nothing looks available that is not |
+| **leave it shut** | reporting stays on counts and catalogues. Cheapest, and it means any revenue question is answered by hand out of the main database |
+
+I would pick the first, and it is the only one of the three where the number on
+a dashboard means what it says. But it is your call what the platform measures,
+and it is not urgent — nothing reads this until there is a dashboard.
+(`mokawlon-90` found it, and the sharp version of the warning is theirs: the
+risk here is not a missing dashboard, it is a confident wrong one.)
+
+---
+
 # LATER — when the API needs somewhere to live
 
 Everything below is written and waiting. Do not start it until I say the API is

@@ -494,46 +494,6 @@ END $$;
 REVOKE ALL ON legacy_slugs FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
 
 -- ---------------------------------------------------------------------------
--- The three tables that exist before anybody has an identity
--- ---------------------------------------------------------------------------
--- `otp_requests`, `rate_limits` and `signup_tickets` had row-level security
--- enabled and NO POLICY AT ALL, while `app_write_surface` declared all three
--- app-writable and the grants backed it. Every write the application attempted
--- failed — `new row violates row-level security policy` — and that is the OTP
--- path, the rate limit that guards it, and signup. The whole of login, for
--- everyone, at cutover.
---
--- `plan_board` with the verb changed, and it hid in the same place: the
--- reconciliation in `0180` compares the DECLARATION against the GRANTS, and the
--- grants were right. Whether any policy admits the write is a third fact that
--- nothing compared. (`mokawlon-40`, who went looking for the write-side
--- equivalent of the read sweep the moment the read sweep existed.)
---
--- `USING (true)` is not laziness here, and it is worth saying why once: these
--- are the only tables in the schema whose rows exist BEFORE the person has an
--- identity. `app_account_id()` is NULL by definition when an OTP is requested —
--- that is what the table is for — so a caller-keyed predicate is impossible in
--- principle rather than missing by omission. Everywhere else in this file a
--- `true` policy would be a defect.
---
--- What bounds the damage instead is the column grants and the pepper: the app
--- cannot name `code_hash`, `verified_at` or `consumed_at` (`app_lock_cols` in
--- `0020_identity`), and the stored hash is HMAC'd with a secret the database
--- does not hold. The plan fixes the shape deliberately — §3, "all counters are
--- INSERT … ON CONFLICT DO UPDATE … RETURNING inside the request transaction" —
--- so direct DML is the intended path rather than a leftover beside a definer,
--- and no function in the database references any of the three.
-DO $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['otp_requests', 'rate_limits', 'signup_tickets']
-  LOOP
-    EXECUTE format('CREATE POLICY %I_anonymous ON %I FOR ALL '
-                   'TO mokawlon_app, mokawlon_worker USING (true) WITH CHECK (true)', t, t);
-  END LOOP;
-END $$;
-
--- ---------------------------------------------------------------------------
 -- Read by everyone: the settings, the vocabularies, the counters
 -- ---------------------------------------------------------------------------
 -- These carry no personal data and every board joins them. A policy on a table
@@ -628,15 +588,7 @@ BEGIN
        'contractor_legacy_assessments', 'app_config', 'app_version',
        'view_targets', 'report_targets', 'report_reasons', 'registry_decisions',
        'stage_transitions', 'complaint_categories', 'complaint_statuses',
-         'complaint_actions', 'content_view_counts',
-       -- And the three that exist before anybody has an identity. An entry here
-       -- normally claims "public is the product for this table"; these three
-       -- claim something different and narrower — that a caller-keyed predicate
-       -- is impossible in principle, because `app_account_id()` is NULL by
-       -- definition while an OTP is being requested. See the block above for
-       -- what bounds them instead, which is the column grants and the pepper
-       -- rather than a policy.
-       'otp_requests', 'rate_limits', 'signup_tickets']);
+         'complaint_actions', 'content_view_counts']);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'these policies are present and filter nothing: %', bad;
   END IF;

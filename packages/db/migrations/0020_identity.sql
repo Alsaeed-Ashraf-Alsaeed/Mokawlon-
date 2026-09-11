@@ -645,3 +645,192 @@ SELECT app_lock_cols('nafath_transactions', ARRAY[
   ARRAY['id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip']::text[]);
 SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request_ip'],
   ARRAY['phone', 'request_ip']::text[]);
+
+-- ---------------------------------------------------------------------------
+-- The OTP flow is functions, and the tables are not the application's to touch
+-- ---------------------------------------------------------------------------
+-- `otp_requests`, `rate_limits` and `signup_tickets` were briefly granted to
+-- `mokawlon_app` with `USING (true) WITH CHECK (true)` for ALL commands, on the
+-- correct observation that a caller requesting an OTP has no identity yet and
+-- no caller-keyed predicate is possible. `mokawlon-40` showed what that permits.
+-- As an anonymous caller they read a `code_hash`, reset `attempts` to zero,
+-- pushed `expires_at` to 2036, and deleted the rate-limit row:
+--
+--     can read code_hash: 2bb80d53…      UPDATE 1   attempts=0  expires_at=2036
+--     DELETE 1                           rate_limits rows left: 0
+--
+-- Which removes both controls the OTP rests on. A six-digit code with a
+-- resettable attempt counter and a deletable rate limit is a few seconds of
+-- guessing, for any phone number, from an unauthenticated session. And the
+-- commit that introduced it claimed the column grants bounded these tables —
+-- they did not: `code_hash` and `verified_at` were grantable, and column grants
+-- cannot bound DELETE at all, which is row-level.
+--
+-- THE ANSWER WAS ALREADY IN THIS SCHEMA, TWICE. `complaint_register` is a
+-- pre-identity flow whose credential is the data it is given, done as a definer
+-- over a table the application cannot write. `push_quota_take` is a counter
+-- whose check and increment are one statement, over a table the worker cannot
+-- read. Both are this problem, solved.
+--
+-- So the application holds NO privilege on any of the three — not SELECT, not
+-- INSERT, not UPDATE, not DELETE — and asks these functions instead. The
+-- decisive detail is that `otp_verify` takes the HASH rather than handing one
+-- out: the API computes `hmac(pepper, phone:code)` and passes it, so the stored
+-- hash never leaves the database, the compare and the attempt increment are one
+-- statement, and there is no read-compare-update race to lose.
+--
+-- The ceilings stay parameters rather than literals, as `push_quota_take` does,
+-- because they belong to the API that enforces the rest of `functions/index.js`
+-- and changing one should not be a migration.
+
+-- Returns true if this use is within both ceilings, and counts it in the same
+-- breath. The window rolls when it has expired; the day rolls on the Riyadh
+-- date, for the reason `push_quota_take` gives.
+CREATE FUNCTION rate_limit_take(p_scope text, p_key text, p_per_window int,
+                                p_window interval, p_per_day int)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date; r rate_limits%ROWTYPE;
+BEGIN
+  INSERT INTO rate_limits (scope, key, window_start, window_count, day_stamp, day_count, updated_at)
+       VALUES (p_scope, p_key, now(), 1, d, 1, now())
+  ON CONFLICT (scope, key) DO UPDATE
+          SET window_start = CASE WHEN rate_limits.window_start < now() - p_window
+                                  THEN now() ELSE rate_limits.window_start END,
+              window_count = CASE WHEN rate_limits.window_start < now() - p_window
+                                  THEN 1 ELSE rate_limits.window_count + 1 END,
+              day_stamp    = d,
+              day_count    = CASE WHEN rate_limits.day_stamp < d
+                                  THEN 1 ELSE rate_limits.day_count + 1 END,
+              updated_at   = now()
+    RETURNING * INTO r;
+  RETURN r.window_count <= p_per_window AND r.day_count <= p_per_day
+         AND (r.blocked_until IS NULL OR r.blocked_until <= now());
+END $$;
+
+-- Issue or re-issue a code. Refuses inside the cooldown or past the daily cap,
+-- and says which, so A1 can answer `cooldown {retryAfterSeconds}` or
+-- `daily_limit` without a second round trip.
+CREATE FUNCTION otp_issue(p_phone text, p_hash bytea, p_channel otp_channel,
+                          p_ttl interval, p_cooldown interval, p_per_day int,
+                          p_ip inet DEFAULT NULL, p_is_demo boolean DEFAULT false,
+                          OUT outcome text, OUT expires_at timestamptz,
+                          OUT retry_after int)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date; cur otp_requests%ROWTYPE;
+BEGIN
+  SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
+  IF FOUND AND NOT cur.is_demo THEN
+    IF cur.last_sent_at > now() - p_cooldown THEN
+      outcome := 'cooldown';
+      retry_after := ceil(extract(epoch FROM cur.last_sent_at + p_cooldown - now()))::int;
+      RETURN;
+    END IF;
+    IF cur.sent_day = d AND cur.sent_count_today >= p_per_day THEN
+      outcome := 'daily_limit'; RETURN;
+    END IF;
+  END IF;
+
+  INSERT INTO otp_requests (phone, code_hash, channel, expires_at, attempts,
+                            last_sent_at, sent_day, sent_count_today, is_demo, request_ip)
+       VALUES (p_phone, p_hash, p_channel, now() + p_ttl, 0, now(), d, 1, p_is_demo, p_ip)
+  ON CONFLICT (phone) DO UPDATE
+          SET code_hash = EXCLUDED.code_hash, channel = EXCLUDED.channel,
+              expires_at = EXCLUDED.expires_at,
+              -- A new code starts a new attempt budget, and never inherits a
+              -- verification: the old `verified_at` must not survive a re-issue
+              -- or a resend would hand back a verified session for a code
+              -- nobody entered.
+              attempts = 0, verified_at = NULL, verified_account = NULL,
+              last_sent_at = now(), is_demo = EXCLUDED.is_demo,
+              request_ip = coalesce(EXCLUDED.request_ip, otp_requests.request_ip),
+              sent_day = d,
+              sent_count_today = CASE WHEN otp_requests.sent_day = d
+                                      THEN otp_requests.sent_count_today + 1 ELSE 1 END
+    RETURNING otp_requests.expires_at INTO expires_at;
+  outcome := 'sent';
+END $$;
+
+-- Compare, count the attempt, and record the verification, in one statement's
+-- worth of transaction. The API never sees the stored hash.
+--
+-- `pgcrypto`'s comparison is constant-time for equal-length bytea; both sides
+-- are a 32-byte HMAC by CHECK constraint, so there is no length oracle either.
+CREATE FUNCTION otp_verify(p_phone text, p_hash bytea, p_max_attempts int,
+                           OUT outcome text, OUT attempts_remaining int)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE cur otp_requests%ROWTYPE;
+BEGIN
+  SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
+  IF NOT FOUND THEN outcome := 'no_pending_code'; RETURN; END IF;
+
+  -- The idempotent retry `functions/index.js:1079-1100` relies on: a second
+  -- correct verify inside the TTL answers `ok` again rather than `expired`,
+  -- because the client may not have received the first answer.
+  IF cur.verified_at IS NOT NULL AND cur.expires_at > now() AND cur.code_hash = p_hash THEN
+    outcome := 'ok'; attempts_remaining := p_max_attempts - cur.attempts; RETURN;
+  END IF;
+
+  IF cur.expires_at <= now() THEN outcome := 'expired'; RETURN; END IF;
+  IF cur.attempts >= p_max_attempts THEN
+    outcome := 'too_many_attempts'; attempts_remaining := 0; RETURN;
+  END IF;
+
+  UPDATE otp_requests SET attempts = attempts + 1 WHERE phone = p_phone
+    RETURNING attempts INTO cur.attempts;
+  attempts_remaining := greatest(p_max_attempts - cur.attempts, 0);
+
+  IF cur.code_hash <> p_hash THEN outcome := 'wrong_code'; RETURN; END IF;
+  UPDATE otp_requests SET verified_at = now() WHERE phone = p_phone;
+  outcome := 'ok';
+END $$;
+
+-- Bind a verified code to the account it logged in, after A2 has found or made
+-- one. Separate from `otp_verify` because the account does not exist yet when
+-- the code is checked — A2 returns `isNew` and A3 creates it.
+CREATE FUNCTION otp_bind_account(p_phone text, p_account uuid)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  UPDATE otp_requests SET verified_account = p_account
+   WHERE phone = p_phone AND verified_at IS NOT NULL
+$$;
+
+-- A signup ticket carries a phone across the wall between "this number proved
+-- itself" and "this person told us who they are", and it is single-use. The
+-- claim has to be atomic or two racing A3 calls both get a ticket.
+CREATE FUNCTION signup_ticket_issue(p_phone text, p_hash bytea, p_ttl interval,
+                                    p_ip inet DEFAULT NULL)
+RETURNS timestamptz LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  INSERT INTO signup_tickets (token_hash, phone, expires_at, ip)
+       VALUES (p_hash, p_phone, now() + p_ttl, p_ip)
+    RETURNING expires_at
+$$;
+
+CREATE FUNCTION signup_ticket_claim(p_hash bytea)
+RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  UPDATE signup_tickets SET used_at = now()
+   WHERE token_hash = p_hash AND used_at IS NULL AND expires_at > now()
+   RETURNING phone
+$$;
+
+-- Named, because a definer is not born reachable by the application. Each of
+-- these is open by design in the same sense as `complaint_register`: the caller
+-- has no identity yet, and that is what the function is for. What bounds them
+-- is that none hands out anything it was given — `otp_verify` takes a hash and
+-- returns an outcome, never the stored hash — and that every ceiling is
+-- enforced inside, where the caller cannot reach it.
+REVOKE ALL ON FUNCTION rate_limit_take(text, text, int, interval, int) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, int, inet, boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_verify(text, bytea, int) FROM PUBLIC;
+REVOKE ALL ON FUNCTION otp_bind_account(text, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION signup_ticket_issue(text, bytea, interval, inet) FROM PUBLIC;
+REVOKE ALL ON FUNCTION signup_ticket_claim(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION rate_limit_take(text, text, int, interval, int) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_issue(text, bytea, otp_channel, interval, interval, int, inet, boolean) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_verify(text, bytea, int) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION otp_bind_account(text, uuid) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION signup_ticket_issue(text, bytea, interval, inet) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION signup_ticket_claim(bytea) TO mokawlon_app;
+
+-- And the tables themselves are the application's to ask about, never to touch.
+REVOKE ALL ON otp_requests, rate_limits, signup_tickets
+  FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
+
