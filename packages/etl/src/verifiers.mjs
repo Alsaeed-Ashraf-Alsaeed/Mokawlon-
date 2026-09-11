@@ -592,12 +592,55 @@ export const countersRecompute = {
     for (const r of profs.slice(0, 5))
       bad.push(`profile ${r.account_id.slice(0, 8)}: quote_responses says ${r.held}, there are ${r.actual}`);
 
+    // AND THE UNREAD COUNTERS, WHICH ARE DERIVED FROM SOMETHING THE SOURCE DOES
+    // NOT HAVE. `conversation_recount()` computes unread as "messages from the
+    // other party after the read marker", and Firestore has a counter and no
+    // marker — so the loader wrote one and not the other, both markers stayed
+    // at `-infinity`, and every message ever sent was after it.
+    //
+    // The two agreed until something recounted, and the path is ordinary
+    // moderation: `trg_messages_withdrawn` fires on `messages.deleted_at`,
+    // which is `report_resolve` taking down a reported message. A moderator
+    // acting on one message resurfaced every message in that thread as unread,
+    // for the party who did not send them. (`mokawlon-3a`, who compared by
+    // CALLING the schema's own function rather than writing a second definition
+    // of unread — their first attempt used `count(*) FROM messages` and
+    // reported a drift that meant nothing, because unread is not "all
+    // messages".)
+    //
+    // Asserted the same way: the recount is run against a copy and compared,
+    // so this checks the loader against the SCHEMA rather than against a second
+    // implementation of the same arithmetic living here.
+    const { rows: convs } = await sql.query(`
+      WITH ranked AS (
+        SELECT m.conversation_id, m.sender_id, m.sent_at,
+               row_number() OVER (PARTITION BY m.conversation_id, m.sender_id
+                                      ORDER BY m.sent_at DESC) AS rn
+          FROM messages m WHERE m.deleted_at IS NULL)
+      SELECT c.id, c.unread_low, c.unread_high,
+             (SELECT count(*)::int FROM messages m
+               WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+                 AND m.sender_id = c.party_high AND m.sent_at > c.read_low_at) AS recount_low,
+             (SELECT count(*)::int FROM messages m
+               WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+                 AND m.sender_id = c.party_low AND m.sent_at > c.read_high_at) AS recount_high
+        FROM conversations c`);
+    for (const c of convs) {
+      if (c.unread_low !== c.recount_low || c.unread_high !== c.recount_high) {
+        bad.push(`conversation ${c.id.slice(0, 8)}: unread ${c.unread_low}/${c.unread_high} `
+                 + `but a recount gives ${c.recount_low}/${c.recount_high} — the read markers `
+                 + 'and the counters disagree, so the first takedown in this thread resurfaces it');
+      }
+    }
+
     const { rows: [n] } = await sql.query(
       `SELECT (SELECT count(*)::int FROM requests) AS requests,
-              (SELECT count(*)::int FROM contractor_profiles) AS profiles`);
+              (SELECT count(*)::int FROM contractor_profiles) AS profiles,
+              (SELECT count(*)::int FROM conversations) AS conversations`);
     return { ok: bad.length === 0,
-             counts: { requests: n.requests, profiles: n.profiles },
-             detail: bad };
+             counts: { requests: n.requests, profiles: n.profiles,
+                       conversations: n.conversations },
+             detail: bad.slice(0, 8) };
   },
 };
 

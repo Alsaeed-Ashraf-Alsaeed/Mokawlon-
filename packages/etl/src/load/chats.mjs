@@ -161,6 +161,52 @@ export async function run({ sql, dir, runId, log }) {
       [c.id, Number(c.unread?.[c.lowPhone] ?? 0), Number(c.unread?.[c.highPhone] ?? 0)]);
   }
 
+  // AND THE READ MARKERS THE COUNTS IMPLY, which Firestore does not have and
+  // the schema cannot do without.
+  //
+  // `conversation_recount()` derives unread as "messages from the other party
+  // sent after the read marker", and the loader was writing the counter and not
+  // the marker — so both markers stayed at their `-infinity` default and every
+  // message ever sent was after it. The two agreed only until something
+  // recounted. `mokawlon-3a` measured the disagreement on three of the five
+  // real conversations, and found the reachable path: `trg_messages_withdrawn`
+  // fires on `messages.deleted_at`, which is what `report_resolve` does for a
+  // `chatMessage` takedown. A moderator acting on one reported message
+  // resurfaces every message in that thread as unread, for the party who did
+  // not send them, on threads read years ago — and it hits precisely the
+  // conversations under scrutiny.
+  //
+  // `-infinity` is the wrong default for exactly the reason it looks like the
+  // right one. It means "has read nothing"; the state of a migrated thread is
+  // "has read everything except what the counter says". The safe-looking
+  // default is the one that maximises unread.
+  //
+  // Firestore has no marker to carry, but its counter implies one: if a party
+  // has N unread, the marker sits at the `sent_at` of the (N+1)-th most recent
+  // message from the OTHER party — and at the most recent when N is 0, which
+  // is "I have read all of these". Fewer than N+1 such messages means every one
+  // of them is unread, and `-infinity` is then the honest answer rather than
+  // the default one.
+  //
+  // Derived in SQL from the rows just written rather than from the source,
+  // because what the marker has to satisfy is `conversation_recount`'s
+  // arithmetic over THESE messages.
+  await sql.query(`
+    WITH ranked AS (
+      SELECT m.conversation_id, m.sender_id, m.sent_at,
+             row_number() OVER (PARTITION BY m.conversation_id, m.sender_id
+                                    ORDER BY m.sent_at DESC) AS rn
+        FROM messages m WHERE m.deleted_at IS NULL)
+    UPDATE conversations c SET
+      read_low_at = coalesce((SELECT r.sent_at FROM ranked r
+                               WHERE r.conversation_id = c.id
+                                 AND r.sender_id = c.party_high
+                                 AND r.rn = c.unread_low + 1), '-infinity'),
+      read_high_at = coalesce((SELECT r.sent_at FROM ranked r
+                                WHERE r.conversation_id = c.id
+                                  AND r.sender_id = c.party_low
+                                  AND r.rn = c.unread_high + 1), '-infinity')`);
+
   log(`  conversations=${loaded} messages=${messages} withdrawn=${withdrawn}`);
   log(`  quarantined: ${q.summary()}`);
   log(`  flagged:     ${q.flagSummary()}`);

@@ -14,6 +14,22 @@
 // column must reproduce it character for character — which the verifier
 // asserts rather than assumes.
 //
+// **The migrated numbers carry no token, and that is the boundary rather than
+// a defect.** `complaint_open` authenticates on the pair `case_number AND
+// complainant_phone`, and a new case number ends in four random characters
+// which make the case-number half unguessable. Firestore issued
+// `MK-2026-000001` and `MK-2026-000002` with no such suffix, so for those two
+// rows the case-number half is sequential and the credential is effectively
+// the phone alone.
+//
+// Reissuing would break the numbers the complainants hold, so they stay. It is
+// worth naming because it is the INVERSE of the pattern behind most of this
+// week's findings — `blocks`, `content_views`, the demo meter, the missing
+// `countDemoAttempt` — where the port dropped a protection the original had.
+// Here the original had none and the port adds one, and the migrated rows are
+// simply on the older side of that line. (`mokawlon-3a`, who checked the export
+// before calling it a defect and found it was not one.)
+//
 // **The counter is advanced past what was loaded.** `complaint_counters` is
 // what allocates the next number, and leaving it at zero would hand case
 // MK-2026-000001 to a second complainant. Numbers are never reused.
