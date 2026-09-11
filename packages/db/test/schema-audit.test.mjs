@@ -988,6 +988,80 @@ describe('every table can be addressed and secured', () => {
       + `permits: \n  ${permitted.join('\n  ')}`);
   });
 
+  test('and no definer WRITES when handed nothing at all', async () => {
+    // THE CHEAP HALF OF WHAT THE LINT ABOVE CANNOT SEE. The lint anchors on a
+    // parameter next to a comparison operator, so `norm_phone(p_phone) <> '…'`
+    // is invisible to it — one call deep and the same three-valued logic.
+    // (`mokawlon-90`, who planted that spelling and confirmed the lint stayed
+    // silent.) Widening the regex to match inside calls invites a false
+    // positive on every function that passes a parameter to anything, so the
+    // boundary gets written down and a behavioural test goes under it instead.
+    //
+    // The invariant needs no allowance list, which is why it is this one and
+    // not "must raise": a read-only definer answering `false` to nonsense is
+    // fine, and one that DELETES ROWS is not, whatever it returns. Measured
+    // with `pg_stat_xact_all_tables`, which accumulates per session rather than
+    // per transaction — so the reading is a delta across the call, and it
+    // counts a write that a later ROLLBACK discards, which is what we want: the
+    // question is whether the function TRIED.
+    //
+    // ITS BOUNDARY, because a green here is not the class:
+    //
+    //   All-NULL is a CORNER of "one NULL among otherwise valid arguments", and
+    //   the corner would have caught NEITHER of this week's two worst findings.
+    //   `plan_save_structure(NULL, NULL)` is refused by the party check, since
+    //   `plan_role_of(NULL)` is NULL and `IS DISTINCT FROM 'customer'` is true.
+    //   `otp_verify(NULL, NULL)` finds no row and returns `no_pending_code`.
+    //   Both only wrote when a REAL first argument met a NULL second one.
+    //
+    // So this catches a definer that writes on total garbage — unambiguously
+    // wrong, and cheap to keep — and says nothing about the class that produced
+    // the login bypass and the schedule wipe. 90's suggestion for that one is
+    // to harvest the calls the suite already makes and re-issue each with one
+    // argument nulled; both findings sit inside that set. Not built yet.
+    const defs = (await db.query(`
+      SELECT p.proname AS fn, p.proretset AS setof,
+             (SELECT string_agg('NULL::' || format_type(t, NULL), ', ' ORDER BY o)
+                FROM unnest(p.proargtypes) WITH ORDINALITY AS a(t, o)) AS args
+        FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
+       WHERE ns.nspname = 'public' AND p.prosecdef
+         AND p.prorettype <> 'trigger'::regtype
+         AND array_length(p.proargtypes, 1) > 0
+       ORDER BY 1`)).rows;
+    // A floor, for the same reason the lint above now has one: an empty sweep
+    // and a clean sweep look identical from the outside.
+    assert.ok(defs.length >= 40,
+      `only ${defs.length} definers with arguments were found — the catalogue query `
+      + 'has probably stopped matching, and a sweep over nothing passes everything');
+
+    const touched = async () => Number((await db.query(
+      `SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint AS n
+         FROM pg_stat_xact_all_tables`)).rows[0].n);
+    const wrote = [];
+    await db.query('BEGIN');
+    try {
+      for (const d of defs) {
+        await db.query('SAVEPOINT s');
+        const before = await touched();
+        let outcome = 'raised';
+        try {
+          await db.query(d.setof ? `SELECT count(*) FROM ${d.fn}(${d.args})`
+                                 : `SELECT ${d.fn}(${d.args})`);
+          outcome = 'answered';
+        } catch { /* refusing is the expected answer, and not the one under test */ }
+        // ROLLBACK FIRST: after a raise the transaction is aborted and the
+        // reading query itself would fail with 25P02. The counter survives the
+        // rollback, which is the whole reason this works.
+        await db.query('ROLLBACK TO s');
+        const after = await touched();
+        if (after !== before) wrote.push(`${d.fn}  ${outcome}, and changed ${after - before} row(s)`);
+      }
+    } finally { await db.query('ROLLBACK'); }
+    assert.deepEqual(wrote, [],
+      'these definers wrote to a table when every argument was NULL, which no caller '
+      + `can have meant:\n  ${wrote.join('\n  ')}`);
+  });
+
   test('and no plpgsql guard compares a PARAMETER without saying what NULL means', () => {
     // Rebuilt, because the first version matched NOTHING. Its pattern required
     // the parameter to be the first operand immediately after IF, so of the

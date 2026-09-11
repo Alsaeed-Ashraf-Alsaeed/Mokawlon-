@@ -111,6 +111,37 @@ export function revsFor(local, remote, opts = {}) {
   return { revs: [local, '--not', '--remotes'] };
 }
 
+/** The author identities on the commits `revs` selects, and which commit.
+ *
+ * Not a phone number, and here anyway, because it is the same question this
+ * module already answers — what does this push put into the history — and it
+ * shares the range. The placeholder identity is the shape that actually
+ * occurred: a worktree test ran `git -C <worktree> config user.email`, a
+ * worktree SHARES `.git/config` with its repository, and every commit
+ * afterwards inherited it. It then survived being fixed once and came back
+ * within twenty minutes, with no tracked file writing config — which is what
+ * settles it as a guard rather than a repair: the peers who audit this
+ * repository do so by adding worktrees TO it, so a checkout of any commit
+ * before the repair runs that line again against the same shared config.
+ * Whatever the source, the range is where it becomes permanent.
+ * (`mokawlon-3a` and `mokawlon-40` reported the recurrence; 40 proposed
+ * exactly this check, unprompted, while I was writing it.)
+ */
+export function authorsIn(revs, { cwd = REPO } = {}) {
+  const out = execFileSync('git', ['-C', cwd, 'log', '--format=%h %ae', ...revs],
+    { encoding: 'utf8', maxBuffer: 1 << 26 });
+  return out.split('\n').filter(Boolean).map((l) => {
+    const i = l.indexOf(' ');
+    return { sha: l.slice(0, i), email: l.slice(i + 1) };
+  });
+}
+
+/** Emails that are placeholders rather than people. `.invalid` is reserved by
+ *  RFC 2606 for exactly this, so anything under it is a fixture by definition;
+ *  the rest are the spellings git and its tooling produce when nobody said. */
+export const PLACEHOLDER_EMAIL =
+  /(\.invalid$)|(^$)|(@example\.(com|org|net)$)|(^root@)|(\.local$)|(^.+@.+\.lan$)/i;
+
 /** Numbers added by the commits `revs` selects, and which commit added each.
  *
  * ADDED LINES ONLY, and no `--diff-filter`: a pure deletion produces no `+`

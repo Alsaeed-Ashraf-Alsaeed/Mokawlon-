@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPO, numbersAddedIn, revsFor, hasRemoteRefs, knownNumbers, hasExport,
-  numbersInProduction, OURS } from '../src/phone-census.mjs';
+  numbersInProduction, OURS, authorsIn, PLACEHOLDER_EMAIL } from '../src/phone-census.mjs';
 
 // INVENTED, and the one the rest of the repository uses for exactly this. The
 // leak these checks exist to stop has been introduced twice by prose ABOUT
@@ -154,6 +154,59 @@ describe('the hook refuses the push, not just the scanner the number', () => {
       rmSync(wt, { recursive: true, force: true });
       try { g('worktree', 'prune'); } catch { /* nothing to prune */ }
     }
+  });
+});
+
+describe('who a push says wrote it', () => {
+  // The same range, a different field, and the mistake this repository has
+  // actually made twice: `git -C <worktree> config user.email …` writes the
+  // REPOSITORY's config, because a worktree shares it. Every commit afterwards
+  // inherits the placeholder, and by the time anybody reads an author line the
+  // commit is published — at which point rewriting it is a decision about
+  // history rather than a fix. `e315fdd` is that commit, and it is why this
+  // check is over the range: the tip looked fine both times.
+  test('a placeholder identity in the pushed range is refused', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mk-author-'));
+    try {
+      execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main']);
+      const commit = (email, msg) => execFileSync('git', ['-C', dir,
+        '-c', 'user.name=x', '-c', `user.email=${email}`,
+        'commit', '-q', '--allow-empty', '-m', msg]);
+      commit('someone@mokawlon.com', 'a person');
+      const base = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      commit('test@example.invalid', 'a placeholder');
+      const found = authorsIn([`${base}..HEAD`], { cwd: dir })
+        .filter((c) => PLACEHOLDER_EMAIL.test(c.email));
+      assert.equal(found.length, 1, 'the placeholder author was not seen in the range');
+      assert.equal(found[0].email, 'test@example.invalid');
+      // ...and the range before it is clean, so this is not matching everything.
+      assert.deepEqual(authorsIn([base], { cwd: dir })
+        .filter((c) => PLACEHOLDER_EMAIL.test(c.email)), []);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('and the spellings it treats as placeholders', () => {
+    // `.invalid` is reserved by RFC 2606 for exactly this. The rest are what
+    // git and its tooling produce when nobody said who they are.
+    for (const e of ['t@example.invalid', 'x@test.invalid', '', 'a@example.com',
+                     'root@box', 'me@laptop.local', 'me@host.lan']) {
+      assert.ok(PLACEHOLDER_EMAIL.test(e), `${e} should read as a placeholder`);
+    }
+    for (const e of ['alsaidbedir@gmail.com', 'someone@mokawlon.com',
+                     'noreply@anthropic.com', 'a@invalid.co']) {
+      assert.ok(!PLACEHOLDER_EMAIL.test(e), `${e} is a person and was refused`);
+    }
+  });
+
+  test('and this repository is not currently about to push one', (t) => {
+    if (!hasRemoteRefs()) {
+      t.diagnostic('NO REMOTE-TRACKING REFS — this check did NOT run.');
+      return t.skip('nothing to subtract; the range would be the whole history');
+    }
+    const bad = authorsIn(['HEAD', '--not', '--remotes'])
+      .filter((c) => PLACEHOLDER_EMAIL.test(c.email))
+      .map((c) => `${c.sha} ${c.email}`);
+    assert.deepEqual(bad, [], `unpushed commits are authored by a placeholder:\n  ${bad.join('\n  ')}`);
   });
 });
 

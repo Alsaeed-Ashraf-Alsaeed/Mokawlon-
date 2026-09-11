@@ -26,6 +26,7 @@
 import { readFileSync } from 'node:fs';
 import {
   KNOWN_LIST, OURS, knownNumbers, hasExport, numbersInProduction, numbersAddedIn, revsFor,
+  authorsIn, PLACEHOLDER_EMAIL,
 } from '../src/phone-census.mjs';
 
 export function parseStdin(text) {
@@ -79,6 +80,24 @@ for (const plan of ranges) {
     continue;
   }
   const { revs } = plan;
+
+  // AUTHORSHIP, over the same range. Not a phone number, and in the same pass
+  // because it is the same question — what does this push put into the history
+  // — and it is the mistake this hook has actually seen. The tip looks fine;
+  // the range is what carries a bad author, and by the time anybody reads a
+  // commit's author line the commit is published and rewriting it is a decision
+  // about history rather than a fix. `e315fdd` is that commit.
+  const placeholders = authorsIn(revs).filter((c) => PLACEHOLDER_EMAIL.test(c.email));
+  if (placeholders.length) {
+    bad = 1;
+    console.error('These commits are authored by a placeholder identity:');
+    for (const c of placeholders) console.error(`  ${c.sha}  ${c.email}`);
+    console.error('  Set the identity first. NOTE: this repository has no GLOBAL identity,');
+    console.error('  so unsetting the local one leaves none at all —');
+    console.error('    git config --local user.email <you>');
+    console.error('  then re-author what is not yet pushed:  git commit --amend --reset-author');
+  }
+
   const { undeclared, real, checkedRealness } = report(numbersAddedIn(revs));
   if (real.length) {
     bad = 1;

@@ -310,6 +310,30 @@ yours, it gets changed like the six that already were.
 
 ---
 
+## I · One pushed commit says somebody else wrote it
+
+`e315fdd` on `backend-migration` is authored by `test <test@example.invalid>`
+instead of by you. Everything before and after it carries your name.
+
+**What happened.** A test of mine created a temporary commit in a git worktree
+and set a throwaway author for it. A worktree shares `.git/config` with the
+repository it came from, so that write landed on the real one, and every commit
+made afterwards inherited the placeholder. It is fixed at the source now — the
+test can no longer write that file, the repository's identity is restored, and
+`pre-push` refuses any push containing a commit authored by a placeholder, so
+it cannot happen again quietly. One commit went out before that was in place.
+
+**Two things only you can answer:**
+
+| question | options |
+|---|---|
+| **Fix the author on `e315fdd`?** | It is already pushed, so correcting it means rewriting published history and force-pushing. Three other sessions have working copies of this branch and a force-push breaks theirs. My recommendation is **leave it** — the commit's content is fine, the author line is cosmetic, and the cost of the fix is higher than the cost of the blemish. Say the word if you want it corrected instead. |
+| **Which address is yours for this repository?** | Every one of the ~500 commits says `Elsaid Bedir <alsaidbedir@gmail.com>`, and that is what I restored. The tooling here also has `gamedsamak@gmail.com` on file for you. If the second one is the one you want going forward, tell me and I will change it — I did not want to pick. |
+
+Nothing is blocked on either answer.
+
+---
+
 ## F · Someone with a complaint against them asks to delete their account
 
 Right now they cannot, and nobody decided that.
