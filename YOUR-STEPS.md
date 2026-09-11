@@ -20,6 +20,7 @@ So the split is:
 | when | what |
 |---|---|
 | **Now** | steps 1–3 below. One is a decision about customer data already in git; two are free and overdue |
+| **Also now** | four one-word answers the real data asked for — section after that. No work, just decisions |
 | **In a few weeks**, when the API needs somewhere to soak | steps 3 onward |
 | **Never, if we choose** | the second and third boxes — see "How little you can get away with" |
 
@@ -186,8 +187,8 @@ test account" actually means. Two of the seven look like this:
 The first is an account made once and never used. The second has a handset.
 Neither created anything.
 
-**What is left for you: one word about two numbers.** Both are almost
-certainly yours — a support number in the site footer and support pages since
+**What is left for you: one word about two numbers** — now asked as question D
+below, so all the decisions sit together. Both are almost certainly yours — a support number in the site footer and support pages since
 January 2024, and one in moderator tooling across 55 files. One of them has 38
 properties, 21 sponsored adverts and 8 verification requests in production,
 which is the footprint of the business account. Both are enrolled as
@@ -225,6 +226,66 @@ passwd
 
 Deployment uses a key, so this breaks nothing. It takes a minute and it is the
 kind of thing that stays undone for a year.
+
+---
+
+# ALSO NOW — four questions the real data asked
+
+These came out of loading your actual export. None takes longer than reading
+it. Each is a decision I could make for you and shouldn't, because each one
+changes what real people see on a live board.
+
+## A · Does a contractor work in ONE city, or several?
+
+About **24 contractors** wrote two cities in the location box — «جده ومكه»,
+«الدمام الخبر», «الرياض الخرج». Today they appear in **neither**, because the
+string matches no city.
+
+The schema is already built for several: `contractor_service_areas` holds one
+row per city with one marked primary. But a verifier currently treats more than
+one service area as an error, so the two halves of the system disagree and I am
+not going to pick a side quietly.
+
+| your answer | what happens |
+|---|---|
+| **several** | they appear under every city they named; I relax the verifier |
+| **one, the first** | they appear under the first city named; the rest is dropped |
+| **leave it** | they keep appearing nowhere, which is today |
+
+A reviewer read all 41 multi-word strings: no option here puts anybody in a city
+they did not name. The worst case is under-inclusion.
+
+## B · How many English spellings of a city should work?
+
+**Sixteen** documents say `Riyadh`, `Jeddah`, `Dammam`, `jeddah`. The alias
+table holds Arabic only, so no Latin spelling can ever match and those sixteen
+are invisible to every city filter.
+
+Fixing the four observed spellings is four rows. The question is whether that is
+the policy — every English name, or only the ones people have actually typed. I
+have added none, because "support English city names" is a product decision and
+"add four rows I saw in the data" is me making it for you by increments.
+
+## C · A contractor's phone in their own bio: leave it, or scrub it?
+
+**68 contractors** wrote a phone number into their public bio, and 11 into their
+display name. Those fields are on the public directory, so they published it
+themselves.
+
+I have left them, and told the privacy check they are published on purpose. The
+alternative is stripping numbers out on load and recording each one — which
+changes what a contractor wrote about themselves, which is why I did not.
+
+Say the word if you want them scrubbed.
+
+## D · Are these two numbers yours?
+
+`+966559020008` — the support number in the site footer since January 2024 —
+and `+966539783865`. Both are enrolled as moderators, and one has 38 properties
+and 21 adverts in production, which is the business account's footprint.
+
+One word and it goes into `SECURITY.md` so nobody asks again. If either is not
+yours, it gets changed like the six that already were.
 
 ---
 
