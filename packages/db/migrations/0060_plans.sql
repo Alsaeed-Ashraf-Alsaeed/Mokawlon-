@@ -117,6 +117,32 @@ CREATE TABLE project_plans (
 );
 CREATE INDEX project_plans_contractor ON project_plans (contractor_id);
 
+-- NOBODY CHOOSES A VERSION NUMBER. The sequence made numbers unique only while
+-- every version came from it. A loader carrying a version across hands out a
+-- number the sequence will issue again (`mokawlon-2f`), and so does a later
+-- edit writing `+1` in `plan_save_structure` — a half revert that kept the whole
+-- suite green (`mokawlon-e6`). Either way an acceptance of the old draft lands
+-- on the new one. So the table draws it: whatever an INSERT or an UPDATE of the
+-- column supplies is replaced by `nextval`. No loader exemption, because the
+-- loader is the writer this is about; ALWAYS, so a bulk load running as a
+-- replica does not skip it (`mokawlon-2f`). Naming the column in any SET list
+-- therefore moves the version, even to itself.
+--
+-- A LOGICAL RESTORE is the one path this changes (`mokawlon-e6`): with these
+-- triggers firing, every restored plan draws a new version and every restored
+-- milestone clears its plan's acceptance. Restore the milestones before
+-- stamping acceptances, or restore with these two triggers off. Backups today
+-- are physical (pgBackRest), which fires nothing.
+CREATE FUNCTION trg_project_plans_version() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  NEW.structure_version := nextval('plan_structure_version_seq');
+  RETURN NEW;
+END $$;
+CREATE TRIGGER project_plans_version BEFORE INSERT OR UPDATE OF structure_version ON project_plans
+  FOR EACH ROW EXECUTE FUNCTION trg_project_plans_version();
+ALTER TABLE project_plans ENABLE ALWAYS TRIGGER project_plans_version;
+
 -- THE PLAN AND ITS ENGAGEMENT CANNOT DISAGREE ABOUT WHO THE CONTRACTOR IS.
 -- `project_plans.contractor_id` is not bookkeeping: `plan_role_of` reads it to
 -- decide who may move milestones, edit the schedule and pass this table's RLS.
@@ -214,6 +240,37 @@ CREATE INDEX plan_stages_due  ON plan_stages (due_at)
 -- caller inside the database. Same treatment as `stage_transitions` and
 -- `plan_stage_events`, and for the same reason.
 REVOKE INSERT, UPDATE, DELETE ON plan_stages FROM mokawlon_app;
+
+-- AND EVERY REAL CHANGE TO THE SCHEDULE MOVES IT. `UPDATE OF structure_version`
+-- fires only when a statement names that column, so the version trigger keeps a
+-- number from being reused but not a redraft from keeping its old one: an edit
+-- that dropped the version from `plan_save_structure`'s clearing statement
+-- would rewrite the milestones under the number the contractor had seen
+-- (`mokawlon-e6`). So the milestones move it themselves, and clear the
+-- acceptance with it.
+--
+-- BEFORE the row changes, so `plan_totals` — an AFTER trigger — recounts
+-- against an acceptance already cleared. That is the 0b60995 ordering fix made
+-- true by construction for every path, not by statement order inside one
+-- function: a loader, a repair or the owner deleting unpaid milestones used to
+-- recount against the old acceptance and could finish a shrunk job on it
+-- (`mokawlon-2f`). `status` and `note` are not in the column list, so moving a
+-- milestone neither moves the version nor clears the acceptance. No loader
+-- exemption and ALWAYS, for the version trigger's reasons. One bump per changed
+-- row, so nothing may assert how far a version jumps.
+CREATE FUNCTION trg_plan_stages_structure() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE project_plans
+     SET structure_version = nextval('plan_structure_version_seq'),
+         accepted_by_contractor_at = NULL
+   WHERE request_id IN (NEW.plan_id, OLD.plan_id);
+  RETURN coalesce(NEW, OLD);
+END $$;
+CREATE TRIGGER plan_stages_structure
+  BEFORE INSERT OR DELETE OR UPDATE OF plan_id, stage_key, ordinal, title, amount, due_at
+  ON plan_stages FOR EACH ROW EXECUTE FUNCTION trg_plan_stages_structure();
+ALTER TABLE plan_stages ENABLE ALWAYS TRIGGER plan_stages_structure;
 
 -- [doc] photos, capped at six (`functions/index.js:3818` — `.slice(0, 6)`).
 -- "Capped and type-filtered in the model because the rules cannot look inside a
@@ -792,6 +849,10 @@ BEGIN
   -- rule landed.
   -- The draft's version moves with it, so an acceptance names the schedule it
   -- was given rather than whatever the schedule is by the time the tap lands.
+  -- Both hold without this statement now: the stage trigger clears the
+  -- acceptance and moves the version before each milestone row changes, and the
+  -- version trigger draws the number whatever is written here. It stays as a
+  -- belt, and a mutation run shows the suite holds with it removed.
   UPDATE project_plans
      SET accepted_by_contractor_at = NULL, structure_version = nextval('plan_structure_version_seq')
    WHERE request_id = p_plan;

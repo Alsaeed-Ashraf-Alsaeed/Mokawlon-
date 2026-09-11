@@ -1833,6 +1833,7 @@ describe('nothing is declared and then forgotten', () => {
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
       'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
+      'trg_project_plans_version', 'trg_plan_stages_structure',
       'trg_reviews_gate', 'trg_reviews_reply', 'trg_reviews_aggregate',
       'trg_review_criteria_touch', 'review_delete', 'can_review',
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',

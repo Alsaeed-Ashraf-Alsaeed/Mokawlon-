@@ -771,6 +771,89 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
       [h.req, '[]']), (e) => e.code === '23514' && /at least one milestone/.test(e.message));
   });
 
+  test('a redraft always takes a number no other draft has', async () => {
+    // A property rather than a path (`mokawlon-e6`): interleave a draw on another
+    // plan between redrafts of this one, and this plan's next version must be
+    // past it. A per-plan `+1` cannot satisfy that after any interleaving.
+    const h = await hired(32);
+    const other = await hired(33);
+    await drafted(h);
+    await drafted(other);
+    const version = async (x) => BigInt(await one(
+      'SELECT structure_version AS v FROM project_plans WHERE request_id=$1', [x.req]));
+    for (const amount of [111000, 222000]) {
+      await asParty(other.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [other.req,
+        JSON.stringify(JSON.parse(three).map((s) => ({ ...s, amount })))]);
+      const drawn = await version(other);
+      await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [h.req,
+        JSON.stringify(JSON.parse(three).map((s) => ({ ...s, amount: amount + 1 })))]);
+      const mine = await version(h);
+      assert.ok(mine > drawn, `a redraft took ${mine}, not past the ${drawn} another plan had drawn`);
+    }
+  });
+
+  test('and nobody chooses one — not the owner, not the loader', async () => {
+    // `mokawlon-2f`: a version written directly can be issued again by the
+    // sequence to a later draft, so an acceptance of it lands on the new one.
+    // The table replaces whatever is written.
+    const h = await hired(34);
+    await drafted(h);
+    for (const role of ['', 'etl']) {
+      await db.query('BEGIN');
+      try {
+        await db.query("SELECT set_config('app.role',$1,true)", [role]);
+        const written = BigInt(await one(
+          'SELECT last_value AS v FROM plan_structure_version_seq')) + 500n;
+        await db.query('UPDATE project_plans SET structure_version = $1 WHERE request_id = $2',
+          [written.toString(), h.req]);
+        const stored = BigInt(await one(
+          'SELECT structure_version AS v FROM project_plans WHERE request_id=$1', [h.req]));
+        assert.notEqual(stored, written, `the ${role || 'owner'} chose a version number`);
+        await db.query('COMMIT');
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
+    }
+  });
+
+  test('a change to the milestones outside the functions still clears the acceptance', async () => {
+    // `mokawlon-2f`: the clearing lived inside `plan_save_structure`, so the owner
+    // or a loader deleting the unpaid milestones recounted against the old
+    // acceptance — and a paid-in-part plan with a current acceptance finished
+    // on it, the shrink by another door.
+    const h = await hired(35);
+    await drafted(h);
+    await accept(h);
+    await pay(h, 's1');
+    const before = await one('SELECT structure_version AS v FROM project_plans WHERE request_id=$1',
+      [h.req]);
+    await db.query(`DELETE FROM plan_stages WHERE plan_id = $1 AND stage_key IN ('s2', 's3')`, [h.req]);
+    const p = (await db.query(
+      'SELECT accepted_by_contractor_at, structure_version FROM project_plans WHERE request_id=$1',
+      [h.req])).rows[0];
+    assert.equal(p.accepted_by_contractor_at, null);
+    assert.notEqual(p.structure_version, before);
+    assert.deepEqual(await state(h), { request: 'inProgress', plan_done: false, credits: 0 });
+  });
+
+  test('and both triggers fire even for a load running as a replica', async () => {
+    // `mokawlon-2f`: ordinary triggers are skipped under
+    // `session_replication_role = replica`, which bulk loaders and restores use.
+    const { rows } = await db.query(
+      `SELECT tgname, tgenabled FROM pg_trigger
+        WHERE tgname IN ('project_plans_version', 'plan_stages_structure') ORDER BY tgname`);
+    assert.deepEqual(rows.map((r) => [r.tgname, r.tgenabled]),
+      [['plan_stages_structure', 'A'], ['project_plans_version', 'A']]);
+  });
+
+  test('and deleting an account whose plan never started still cascades cleanly', async () => {
+    // `mokawlon-2f`: the stage trigger updates a plan row that the same command
+    // is deleting. It must match nothing rather than fail.
+    const h = await hired(36);
+    await drafted(h);
+    await db.query('DELETE FROM accounts WHERE id = $1', [h.cu]);
+    assert.equal(await one('SELECT count(*)::int AS v FROM project_plans WHERE request_id=$1',
+      [h.req]), 0);
+  });
+
   test('the photographs are the contractor’s evidence: six at most, and https', async () => {
     // `mokawlon-2f`: the customer could attach, the two shared six slots, the
     // overflow vanished while the call reported success, and `javascript:` was
