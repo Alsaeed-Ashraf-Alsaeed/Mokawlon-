@@ -792,16 +792,25 @@ REVOKE SELECT ON
 --                         arm, which needs no caller identity, carries the row.
 --   listings_live         approved, live owner: VISIBLE.  Pending: HIDDEN.
 --   contractor_directory  a profiled account: VISIBLE.     A canary: HIDDEN.
+--   a stopped owner       an approved listing whose owner has been SUSPENDED:
+--                         HIDDEN, through the base table and the view. After
+--                         `account_unsuspend`: it comes back. So the exclusion
+--                         tracks live-ness rather than latching — a suspension
+--                         does not permanently delist content. Performed
+--                         through `account_suspend` by an elevated moderator
+--                         rather than a hand-written UPDATE, so what was
+--                         measured is the path production takes.
 --
 -- So G is deliverable by grants alone: no definer helpers, no policy rewrite, no
 -- silent zero, and every filter that protects somebody still closes.
 --
--- ONE ARM REMAINS UNTESTED, and it is the one this file's own suspension work
--- makes reachable: AN APPROVED LISTING WHOSE OWNER IS SUSPENDED MUST NOT APPEAR.
--- The fixtures above prove `account_is_live` admits a live owner; none proves it
--- excludes a stopped one, and if it does not, the boards hand analytics the
--- content of stopped accounts. It could not be built before 0165 existed, so it
--- is a required case in G's commit rather than an open question (`mokawlon-3a`).
+-- THAT LAST ARM COULD NOT BE TESTED BEFORE THIS FILE'S SUSPENSION WORK EXISTED,
+-- because nothing could stop an account. It was the one measurement with no
+-- matching negative — the fixtures showed `account_is_live` ADMITS a live owner
+-- and never that it EXCLUDES a stopped one, which is the shape that hides a leak
+-- rather than proving there is none. Closed in both directions now
+-- (`mokawlon-3a`), and the two threads meeting was an accident rather than a
+-- plan.
 --
 -- TWO THINGS G MUST NOT REPORT NAIVELY, both measured on the same fixtures.
 --
