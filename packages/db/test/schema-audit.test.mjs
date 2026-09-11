@@ -136,6 +136,21 @@ const APP_DEFINERS = [
   { sig: 'complaint_register(text,text,complaint_category,text,text,text,bytea,text,text,text,inet)',
     call: `complaint_register('x','x','other'::complaint_category,'xxxxx','${'x'.repeat(25)}','',NULL,'','','web',NULL)`,
     open: 'Q1 — a complaints channel that refuses an anonymous complainant is not one' },
+  // Q2–Q6, the complainant's half of the register. There is no account to ask
+  // about: the credential is the case number together with the phone it was
+  // filed under, asked inside each of these through `complaint_open`, which
+  // answers the same NULL for a case that does not exist and a phone that does
+  // not match. Without the pair they answer nothing — no row, `false`, NULL —
+  // which is the refusal this probe accepts. Until these were granted the app
+  // could file a complaint and then never let the complainant see it, answer
+  // it, appeal it or withdraw it (`mokawlon-e6`, who put them ahead of the
+  // moderator doors for that reason: a regulatory channel going dark at cutover).
+  { sig: 'complaint_track(text,text)', call: "complaint_track('x','x')", open: null },
+  { sig: 'complaint_respond(text,text,text)', call: "complaint_respond('x','x','xx')", open: null },
+  { sig: 'complaint_appeal(text,text,text)', call: "complaint_appeal('x','x','xxxxxxxxxx')", open: null },
+  { sig: 'complaint_withdraw(text,text,text)', call: "complaint_withdraw('x','x')", open: null },
+  { sig: 'complaint_attach(text,text,text,text,bigint)',
+    call: "complaint_attach('x','x','x','image/jpeg',1)", open: null },
   { sig: 'content_view(notification_target,uuid,text)',
     call: "content_view('request'::notification_target,$1,'guest')",
     open: 'a view counter; writes its own row, reads none back, names nobody' },

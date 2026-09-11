@@ -728,6 +728,29 @@ describe('the register takes nothing from the application role', () => {
     assert.match(filed, /^MK-\d{4}-\d{6}-[A-Z0-9]{4}$/);
   });
 
+  test('and its complainant reaches it again with the pair, and nobody reaches it without', async () => {
+    // `complaint_register` was the only one of the six the app could execute,
+    // so a complaint could be filed and then never seen, answered, withdrawn or
+    // given evidence by the person who filed it (`mokawlon-e6`).
+    const phone = '0551110000';
+    await asApp(fixture.customer, 'anon', async (q) => {
+      const cn = (await q(
+        `SELECT case_number FROM complaint_register('سعد',$1,'ad','إعلان مخالف',
+           'الإعلان يعرض بيانات غير صحيحة عن العقار المعروض للبيع.')`, [phone])).rows[0].case_number;
+      const v = async (sql, params) => (await q(sql, params)).rows[0].v;
+      // A wrong phone opens nothing — the same nothing as a case that does not exist.
+      assert.equal(await v('SELECT count(*)::int AS v FROM complaint_track($1,$2)', [cn, '0']), 0);
+      assert.equal(await v('SELECT complaint_respond($1,$2,$3) AS v', [cn, '0', 'رد من شخص آخر']), false);
+      assert.equal(await v(`SELECT complaint_attach($1,$2,'مستند','image/jpeg',1000) AS v`, [cn, '0']), null);
+      assert.equal(await v('SELECT complaint_withdraw($1,$2) AS v', [cn, '0']), false);
+      // The pair is the complainant.
+      assert.equal(await v('SELECT count(*)::int AS v FROM complaint_track($1,$2)', [cn, phone]), 1);
+      assert.ok(await v(`SELECT complaint_attach($1,$2,'العقد','image/jpeg',120000) AS v`, [cn, phone]));
+      assert.equal(await v('SELECT complaint_withdraw($1,$2) AS v', [cn, phone]), true);
+      assert.equal(await v('SELECT status::text AS v FROM complaint_track($1,$2)', [cn, phone]), 'withdrawn');
+    });
+  });
+
   test('and a report, once filed, cannot be edited or deleted by the app role', async () => {
     const id = await one(
       `INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)

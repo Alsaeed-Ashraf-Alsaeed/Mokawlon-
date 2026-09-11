@@ -846,6 +846,22 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
    WHERE p.id = complaint_open(p_case, p_phone)
 $$;
 
+-- THE COMPLAINANT'S DOORS, NAMED. `complaint_register` was granted and these
+-- five were not, so on the new backend a complaint could be filed and then
+-- never tracked, answered, appealed, withdrawn or given evidence — the register
+-- REGA reviews, dark to the one person it exists for, at cutover
+-- (`mokawlon-e6`). They take no account because a complainant has none: the
+-- credential is the case number with the phone it was filed under, asked
+-- inside each through `complaint_open`, which answers the same NULL for a case
+-- that does not exist and a phone that does not match. The per-address
+-- ceilings are the API's, as they are for filing.
+REVOKE ALL ON FUNCTION complaint_track(text, text), complaint_respond(text, text, text),
+                       complaint_appeal(text, text, text), complaint_withdraw(text, text, text),
+                       complaint_attach(text, text, text, text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION complaint_track(text, text), complaint_respond(text, text, text),
+                          complaint_appeal(text, text, text), complaint_withdraw(text, text, text),
+                          complaint_attach(text, text, text, text, bigint) TO mokawlon_app;
+
 -- ---------------------------------------------------------------------------
 -- The doors that are not doors
 -- ---------------------------------------------------------------------------
