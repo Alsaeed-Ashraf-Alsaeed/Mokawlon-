@@ -417,6 +417,12 @@ CREATE TABLE moderators (
   account_id      uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
   totp_secret_enc bytea,                    -- NULL until enrolled
   enrolled_at     timestamptz,
+  -- [new] The TOTP time step of the last code that elevated this moderator. A
+  -- code stays valid for its step and the drift either side, so without this
+  -- the same six digits — seen over a shoulder, on a shared screen or through a
+  -- phishing relay — elevate a second session inside that minute (RFC 6238
+  -- §5.2; `mokawlon-2f`). Written only by `moderator_elevate`.
+  totp_last_step  bigint CHECK (totp_last_step IS NULL OR totp_last_step >= 0),
   added_at        timestamptz NOT NULL DEFAULT now(),
   added_by        uuid REFERENCES accounts ON DELETE SET NULL,
   note            text CHECK (note IS NULL OR length(note) <= 200),
@@ -431,14 +437,29 @@ REVOKE ALL ON moderators FROM mokawlon_ro;
 SELECT app_hide_cols('moderators', 'mokawlon_app'::regrole, ARRAY['totp_secret_enc']);
 REVOKE INSERT, UPDATE, DELETE ON moderators FROM mokawlon_app;
 
--- The second factor, and it is per SESSION rather than per account. A moderator
--- whose number was taken over has a session and no elevation: `elevateModerator`
--- checks a TOTP against a secret no client may read, and the twelve hours it
--- buys belong to the device that passed it.
+-- The second factor, and it belongs to ONE DEVICE'S SIGN-IN rather than to the
+-- account. A moderator whose number was taken over has a session and no
+-- elevation: the code is checked against a secret no client may read, and the
+-- twelve hours it buys belong to the device that passed it.
+--
+-- THAT SENTENCE WAS NOT TRUE, and two reviewers measured it. `app_is_moderator()`
+-- matched the ACCOUNT, and the database had no session in its context at all,
+-- so every session of an elevated moderator was elevated — a number taken over
+-- mid-window ran every moderator door without seeing the code — and the
+-- elevation outlived signing out, because logout revokes a session rather than
+-- deleting it and the cascade below never fired (`mokawlon-2f`, `mokawlon-e6`).
+--
+-- The sign-in is the FAMILY, not the row: a refresh mints a successor session
+-- and stamps `replaced_by`, so binding to the row would have un-elevated every
+-- moderator at every refresh — friction of the kind an API routes around. Both
+-- reviewers caught that before it landed.
 CREATE TABLE moderator_elevations (
   id          uuid PRIMARY KEY DEFAULT uuidv7(),
   account_id  uuid NOT NULL REFERENCES moderators ON DELETE CASCADE,
   session_id  uuid REFERENCES sessions ON DELETE CASCADE,
+  -- [derived] The sign-in this elevation belongs to, taken from the session by
+  -- trigger rather than accepted, so it cannot disagree with it.
+  family_id   uuid NOT NULL,
   elevated_at timestamptz NOT NULL DEFAULT now(),
   expires_at  timestamptz NOT NULL,
   revoked_at  timestamptz,
@@ -447,11 +468,61 @@ CREATE TABLE moderator_elevations (
 );
 CREATE INDEX moderator_elevations_live
   ON moderator_elevations (account_id, expires_at DESC) WHERE revoked_at IS NULL;
--- Signing a session out deletes its elevations; without this that is a scan.
 CREATE INDEX moderator_elevations_session ON moderator_elevations (session_id);
+CREATE INDEX moderator_elevations_family ON moderator_elevations (family_id)
+  WHERE revoked_at IS NULL;
 
--- Is the caller a moderator, right now, on this session? Used by every policy
--- and every moderator-only function from here on.
+CREATE FUNCTION trg_moderator_elevations_family() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  NEW.family_id := (SELECT s.family_id FROM sessions s WHERE s.id = NEW.session_id);
+  RETURN NEW;
+END $$;
+CREATE TRIGGER moderator_elevations_family BEFORE INSERT OR UPDATE OF session_id
+  ON moderator_elevations FOR EACH ROW EXECUTE FUNCTION trg_moderator_elevations_family();
+
+-- Signing out ends the elevation. Logout, sign-out-everywhere and reuse
+-- detection all REVOKE a session rather than delete it, so the cascade on
+-- `session_id` never fired and an elevation outlived the sign-in it belonged to
+-- (`mokawlon-2f`). Rotation only stamps `replaced_by`, so a refresh keeps it.
+CREATE FUNCTION trg_sessions_revoke_elevations() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE moderator_elevations SET revoked_at = NEW.revoked_at
+   WHERE family_id = NEW.family_id AND account_id = NEW.account_id AND revoked_at IS NULL;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER sessions_revoke_elevations AFTER UPDATE OF revoked_at ON sessions
+  FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+  EXECUTE FUNCTION trg_sessions_revoke_elevations();
+
+-- A counted attempt at the second factor. The code is checked by the process
+-- holding `TOTP_KEK`, and the database cannot see whether it was right — so what
+-- the database owns is the count, and the rule that nothing elevates without a
+-- counted, fresh attempt on the session asking (`mokawlon-2f`, `mokawlon-e6`).
+-- [new], the whole table: Firebase kept the count in
+-- `serverConfig/moderatorTotpAttempts` and there is nothing to migrate.
+CREATE TABLE moderator_totp_challenges (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  account_id  uuid NOT NULL REFERENCES moderators ON DELETE CASCADE,
+  session_id  uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
+  issued_at   timestamptz NOT NULL DEFAULT now(),
+  -- Settled exactly once: by an elevation, or as a failure. A challenge nobody
+  -- settles is counted as a failure when its window closes, so the database
+  -- does not depend on being told a code was wrong.
+  settled_at  timestamptz,
+  failed      boolean NOT NULL DEFAULT false,
+  CHECK (NOT failed OR settled_at IS NOT NULL),
+  CHECK (settled_at IS NULL OR settled_at >= issued_at)
+);
+CREATE INDEX moderator_totp_challenges_account
+  ON moderator_totp_challenges (account_id, issued_at DESC, id);
+CREATE INDEX moderator_totp_challenges_session ON moderator_totp_challenges (session_id);
+REVOKE ALL ON moderator_totp_challenges FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
+
+-- Is the caller a moderator, right now, on this device's sign-in? Used by every
+-- policy and every moderator-only function from here on. The current session
+-- must be live and the caller's, and the elevation must belong to its family.
 --
 -- SECURITY DEFINER because `moderator_elevations` is owner-only: a policy that
 -- had to read it directly would need a grant that makes the table readable,
@@ -459,11 +530,13 @@ CREATE INDEX moderator_elevations_session ON moderator_elevations (session_id);
 CREATE FUNCTION app_is_moderator() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (
-    SELECT 1 FROM moderator_elevations e
+    SELECT 1 FROM sessions s
+      JOIN moderator_elevations e ON e.family_id = s.family_id AND e.account_id = s.account_id
       JOIN moderators m ON m.account_id = e.account_id
-     WHERE e.account_id = app_account_id()
-       AND e.revoked_at IS NULL AND m.revoked_at IS NULL
-       AND e.expires_at > now())
+     WHERE s.id = app_session_id() AND s.account_id = app_account_id()
+       AND s.revoked_at IS NULL AND s.expires_at > now()
+       AND e.revoked_at IS NULL AND e.expires_at > now()
+       AND m.revoked_at IS NULL)
 $$;
 -- Named, because a definer is not born reachable by the application: the app asks it on every /admin route and every policy that mentions a
 -- moderator reads it; it takes no argument and answers about the caller
@@ -569,17 +642,96 @@ REVOKE ALL ON moderator_elevations FROM mokawlon_ro;
 --
 -- What the database enforces is everything else, and it is not nothing: that
 -- the account is on the moderators list and has not been revoked, that it has
--- actually enrolled a second factor, that the session being elevated belongs to
--- that same account and is live, that the window cannot exceed twelve hours,
--- and that an elevation cannot be renewed while one is already running — which
--- is the difference between a twelve-hour window and a permanent one.
+-- enrolled a second factor, that the session asking is the caller's and live,
+-- that every elevation spends a counted attempt made on that same session, that
+-- a code's time step is never accepted twice, that the window cannot exceed
+-- twelve hours, and that an elevation cannot be renewed while one is running.
+--
+-- A DECLARED TRUST, in the words of the reviewer who accepted this design on
+-- that condition: the database cannot tell a verified code from an unverified
+-- one, so the API's verify-before-elevate is a trusted step. A handler that asks
+-- for a challenge and forgets to compare the code still elevates. It is written
+-- in `README.md` under «What the API must do that the database cannot», with the
+-- A7 test that owns it (`mokawlon-e6`). Verifying here instead would put the key
+-- into the database's statement logs on every elevation, and would not stop an
+-- API that holds the key anyway.
 --
 -- Revoking the table without writing this left `app_is_moderator()` false for
 -- everybody, forever, and every moderation entry point unreachable. A lock with
 -- no key is not a lock, it is a wall.
-CREATE FUNCTION moderator_elevate(p_session uuid, p_ip inet DEFAULT NULL)
+
+-- One attempt at the code. Charges the attempt before anything is returned —
+-- per account, because sessions are cheap for whoever holds the phone — and
+-- refuses once the account has five failures in fifteen minutes, counting a
+-- challenge nobody settled as a failure once its ninety seconds are up. Returns
+-- the ciphertext and nothing else; this is the only reader of the secret. The
+-- issuing ceiling — ten in fifteen minutes, thirty a day — sits above the
+-- failure ceiling on purpose, so a lockout is the failures' doing.
+CREATE FUNCTION moderator_totp_challenge()
+RETURNS TABLE (challenge uuid, secret_enc bytea)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE me uuid := app_account_id(); sess uuid := app_session_id();
+        secret bytea; failures int;
+BEGIN
+  IF me IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM moderators m WHERE m.account_id = me AND m.revoked_at IS NULL) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT m.totp_secret_enc INTO secret FROM moderators m WHERE m.account_id = me;
+  IF secret IS NULL THEN
+    RAISE EXCEPTION 'not_enrolled' USING ERRCODE = '42883';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM sessions s
+                  WHERE s.id = sess AND s.account_id = me
+                    AND s.revoked_at IS NULL AND s.expires_at > now()) THEN
+    RAISE EXCEPTION 'session_invalid' USING ERRCODE = '42501';
+  END IF;
+  SELECT count(*) INTO failures FROM moderator_totp_challenges c
+   WHERE c.account_id = me AND c.issued_at > now() - interval '15 minutes'
+     AND (c.failed OR (c.settled_at IS NULL AND c.issued_at < now() - interval '90 seconds'));
+  IF failures >= 5 THEN
+    RAISE EXCEPTION 'too_many_attempts' USING ERRCODE = '54000';
+  END IF;
+  IF NOT rate_limit_take('moderator_totp', me::text, 10, interval '15 minutes', 30) THEN
+    RAISE EXCEPTION 'too_many_attempts' USING ERRCODE = '54000';
+  END IF;
+  RETURN QUERY
+    INSERT INTO moderator_totp_challenges (account_id, session_id) VALUES (me, sess)
+    RETURNING id, secret;
+END $$;
+REVOKE ALL ON FUNCTION moderator_totp_challenge() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION moderator_totp_challenge() TO mokawlon_app;
+
+-- A wrong code, recorded. Settles the challenge as failed, atomically and only
+-- from the session it was issued to, so another session of the same account
+-- cannot spend it (`mokawlon-2f`).
+CREATE FUNCTION moderator_totp_fail(p_challenge uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF app_account_id() IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
+  UPDATE moderator_totp_challenges SET settled_at = now(), failed = true
+   WHERE id = p_challenge AND account_id = app_account_id()
+     AND session_id = app_session_id() AND settled_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'challenge_invalid' USING ERRCODE = '42501';
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION moderator_totp_fail(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION moderator_totp_fail(uuid) TO mokawlon_app;
+
+-- The elevation, on the session in context and never a session named by
+-- argument: with one, a request on S2 could spend a challenge for S1 and
+-- elevate it sideways, reopening the binding this file just made
+-- (`mokawlon-2f`). `p_step` is the time step the API's code matched.
+CREATE FUNCTION moderator_elevate(p_challenge uuid, p_step bigint, p_ip inet DEFAULT NULL)
 RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE me uuid := app_account_id(); until timestamptz := now() + interval '12 hours';
+DECLARE me uuid := app_account_id(); sess uuid := app_session_id(); fam uuid;
+        until timestamptz := now() + interval '12 hours';
 BEGIN
   IF me IS NULL THEN
     RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
@@ -592,27 +744,48 @@ BEGIN
                   WHERE m.account_id = me AND m.enrolled_at IS NOT NULL) THEN
     RAISE EXCEPTION 'not_enrolled' USING ERRCODE = '42883';
   END IF;
-  -- The elevation belongs to the device that passed the code, so a SIM-swapped
-  -- second session gets a session and no elevation.
-  IF NOT EXISTS (SELECT 1 FROM sessions s
-                  WHERE s.id = p_session AND s.account_id = me
-                    AND s.revoked_at IS NULL AND s.expires_at > now()) THEN
+  SELECT s.family_id INTO fam FROM sessions s
+   WHERE s.id = sess AND s.account_id = me AND s.revoked_at IS NULL AND s.expires_at > now();
+  IF fam IS NULL THEN
     RAISE EXCEPTION 'session_invalid' USING ERRCODE = '42501';
   END IF;
   IF EXISTS (SELECT 1 FROM moderator_elevations e
-              WHERE e.session_id = p_session AND e.revoked_at IS NULL
-                AND e.expires_at > now()) THEN
+              WHERE e.family_id = fam AND e.account_id = me
+                AND e.revoked_at IS NULL AND e.expires_at > now()) THEN
     RAISE EXCEPTION 'already_elevated' USING ERRCODE = '23505';
+  END IF;
+  IF p_challenge IS NULL OR p_step IS NULL THEN
+    RAISE EXCEPTION 'an elevation needs a challenge and the step its code matched'
+      USING ERRCODE = '22023';
+  END IF;
+  -- THE STEP IS THE DATABASE'S CLOCK'S, within the drift the API allows. The
+  -- last step only ever rises, so a far-future step from a buggy or hostile
+  -- caller would refuse every real code for days (`mokawlon-2f`).
+  IF abs(p_step - floor(extract(epoch FROM now()) / 30)::bigint) > 1 THEN
+    RAISE EXCEPTION 'step_out_of_window' USING ERRCODE = '42501';
+  END IF;
+  -- Spent atomically: a concurrent second elevation on the same challenge waits
+  -- for this row and then finds it settled.
+  UPDATE moderator_totp_challenges SET settled_at = now()
+   WHERE id = p_challenge AND account_id = me AND session_id = sess
+     AND settled_at IS NULL AND issued_at > now() - interval '90 seconds';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'challenge_invalid' USING ERRCODE = '42501';
+  END IF;
+  UPDATE moderators SET totp_last_step = p_step
+   WHERE account_id = me AND (totp_last_step IS NULL OR totp_last_step < p_step);
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'code_reused' USING ERRCODE = '42501';
   END IF;
 
   INSERT INTO moderator_elevations (account_id, session_id, expires_at, ip)
-  VALUES (me, p_session, until, p_ip);
+  VALUES (me, sess, until, p_ip);
   RETURN until;
 END $$;
 -- Named: the moderator's own sign-in step, called by the API as the app role
 -- for the signed-in moderator, and refused inside to anyone who is not one.
-REVOKE ALL ON FUNCTION moderator_elevate(uuid, inet) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION moderator_elevate(uuid, inet) TO mokawlon_app;
+REVOKE ALL ON FUNCTION moderator_elevate(uuid, bigint, inet) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION moderator_elevate(uuid, bigint, inet) TO mokawlon_app;
 
 -- Enrolling the second factor, which is the moderator's own act in the app.
 -- There is deliberately no way to *un*-enrol: `totp_secret_enc` and
@@ -652,8 +825,12 @@ BEGIN
   IF app_account_id() IS NULL THEN
     RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
   END IF;
+  -- By the sign-in, like the elevation: the session named may be an older row
+  -- of the family the elevation was made on.
   UPDATE moderator_elevations SET revoked_at = now()
-   WHERE session_id = p_session AND account_id = app_account_id() AND revoked_at IS NULL;
+   WHERE account_id = app_account_id() AND revoked_at IS NULL
+     AND family_id = (SELECT s.family_id FROM sessions s
+                       WHERE s.id = p_session AND s.account_id = app_account_id());
 END $$;
 -- Named: the moderator's own sign-in step, called by the API as the app role
 -- for the signed-in moderator, and refused inside to anyone who is not one.

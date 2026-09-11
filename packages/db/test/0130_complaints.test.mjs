@@ -26,7 +26,7 @@ const read = (p) => readFileSync(join(REPO, p), 'utf8');
 const JS = 'functions/complaints.js';
 const SQL = 'packages/db/migrations/0130_complaints.sql';
 
-let db, mod;
+let db, mod, modSession;
 before(async () => {
   db = new pg.Client({ connectionString: process.env.DATABASE_URL
     || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
@@ -48,6 +48,7 @@ before(async () => {
      RETURNING id`, [mod])).rows[0].id;
   await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
                   VALUES ($1,$2, now()+interval '1 hour')`, [mod, s]);
+  modSession = s;
 });
 after(() => db?.end());
 
@@ -69,8 +70,8 @@ async function file(over = {}) {
 /** Runs `body` inside a transaction elevated to the seeded moderator. */
 async function asModerator(body) {
   await db.query('BEGIN');
-  await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                 [mod]);
+  await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                 [mod, modSession]);
   try { const out = await body(); await db.query('COMMIT'); return out; }
   catch (e) { await db.query('ROLLBACK'); throw e; }
 }

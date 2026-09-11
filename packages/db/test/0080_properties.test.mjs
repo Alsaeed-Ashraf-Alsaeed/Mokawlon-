@@ -280,8 +280,8 @@ describe('editing sends it back for review, pausing does not', () => {
        RETURNING id`, [mod])).rows[0].id;
     await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
                     VALUES ($1,$2, now()+interval '1 hour')`, [mod, s]);
-    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                   [mod]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                   [mod, s]);
     await db.query('SELECT property_review($1, $2, NULL, 30)', [id, 'approved']);
     await db.query('COMMIT');
     const row = (await db.query(
@@ -318,8 +318,8 @@ describe('editing sends it back for review, pausing does not', () => {
          RETURNING id`, [mod])).rows[0].id;
       await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
                       VALUES ($1,$2, now()+interval '1 hour')`, [mod, sess]);
-      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                     [mod]);
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                     [mod, sess]);
       // A savepoint between them: the first RAISE aborts the transaction, and
       // without this the second call fails with 25P02 rather than 22023 — a
       // refusal by the connection instead of by the function, which is a

@@ -227,8 +227,8 @@ describe('a review is never deleted, only withdrawn', () => {
       await db.query(
         `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
          VALUES ($1,$2, now()+interval '1 hour')`, [mod, s]);
-      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                     [mod]);
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                     [mod, s]);
       const r = await db.query(sql, params);
       await db.query('COMMIT');
       return r;

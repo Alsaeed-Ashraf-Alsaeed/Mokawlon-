@@ -401,6 +401,7 @@ describe('a quote is the money, and a rival cannot read it', () => {
        VALUES ($1,$2, now()+interval '1 hour')`, [mod, sess]);
     try {
       await asApp(mod, 'moderator', async (q) => {
+        await q("SELECT set_config('app.session_id',$1,true)", [sess]);
         const { rows } = await q('SELECT id FROM applications');
         assert.equal(rows.length, 2, 'a moderator reads every quote');
         const r = await q('SELECT count(*)::int AS n FROM negotiation_rounds');
@@ -411,6 +412,7 @@ describe('a quote is the money, and a rival cannot read it', () => {
       await owner.query('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1',
                         [mod]);
       await asApp(mod, 'moderator', async (q) => {
+        await q("SELECT set_config('app.session_id',$1,true)", [sess]);
         const { rows } = await q('SELECT id FROM applications');
         assert.equal(rows.length, 0, 'app.role=moderator alone must grant nothing');
       });
@@ -485,7 +487,7 @@ describe('the worker is a login, not a second application role', () => {
     // the first refusal aborts the transaction and the rest read as refused
     // without ever running.
     for (const sql of [`SELECT request_complete('${fixture.mine}')`,
-                       `SELECT moderator_elevate(gen_random_uuid())`]) {
+                       `SELECT moderator_elevate(gen_random_uuid(), 1)`]) {
       await worker.query('SAVEPOINT w');
       await assert.rejects(() => worker.query(sql), refused(['42501']));
       await worker.query('ROLLBACK TO SAVEPOINT w');
@@ -635,7 +637,8 @@ describe('every definer door the app can reach is knocked on', () => {
       [`SELECT ad_review(gen_random_uuid(),'approved')`, [], /moderators only/],
       [`SELECT property_review(gen_random_uuid(),'approved')`, [], /moderators only/],
       [`SELECT listing_review(gen_random_uuid(),'approved')`, [], /moderators only/],
-      [`SELECT moderator_elevate(gen_random_uuid())`, [], /forbidden/],
+      [`SELECT moderator_elevate(gen_random_uuid(), 1)`, [], /forbidden/],
+      [`SELECT * FROM moderator_totp_challenge()`, [], /forbidden/],
       [`SELECT moderator_enrol(sha256('x'))`, [], /forbidden/],
     ];
     await asApp(fixture.stranger, 'user', async (q) => {
@@ -648,10 +651,9 @@ describe('every definer door the app can reach is knocked on', () => {
     // The sibling: an elevated moderator gets past every one of those checks —
     // to some other answer, or to none — so the refusal above is the check.
     await asApp(moderator.id, 'moderator', async (q) => {
+      await q("SELECT set_config('app.session_id',$1,true)", [moderator.session]);
       for (const [sql, params, why] of doors) {
-        const call = sql.replace('moderator_elevate(gen_random_uuid())',
-                                 `moderator_elevate('${moderator.session}')`);
-        try { await q(call, params); } catch (e) {
+        try { await q(sql, params); } catch (e) {
           assert.ok(!why.test(e.message),
             `an elevated moderator was refused as a stranger: ${sql.slice(0, 46)} — ${e.message}`);
         }

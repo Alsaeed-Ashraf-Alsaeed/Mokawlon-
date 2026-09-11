@@ -339,6 +339,47 @@ Nothing is blocked on either answer.
 
 ---
 
+## X · A new moderator's authenticator is whoever enrols first
+
+When a number is added to the moderators list, the first authenticator
+registered for it becomes that moderator's second factor, permanently. There is
+deliberately no self-service way to replace it, because that would be a way past
+the factor. But it leaves a window: if the number is taken over between being
+added and the real moderator enrolling, the attacker's authenticator is the one
+that sticks.
+
+| option | effect |
+|---|---|
+| **An enrolment code you issue** (my recommendation) | enrolling needs a one-time code you hand the new moderator in person |
+| **A short enrolment window** | enrolment is only accepted within, say, 24 hours of being added; after that you re-add them |
+| **Leave it** | the same as today's app |
+
+**What I need from you:** which.
+
+---
+
+## W · Can a moderator decide a case they are part of?
+
+Nothing stops it today. A moderator who also trades on the platform can approve
+their own verification badge, delete a review about themselves, decide a
+complaint against them, or approve their own listing. A reviewer did the first:
+a moderator with a pending verification request verified themselves.
+
+With three moderator numbers, "another moderator decides this" is practical. The
+catch is you: if your own account also trades on the platform, your cases would
+wait for someone else.
+
+| option | effect |
+|---|---|
+| **Refuse it** (my recommendation) | a moderator gets «another moderator decides this» on any case they are part of |
+| **Allow it, but record it** | allowed, and flagged in the moderator log for review |
+| **Leave it** | as today |
+
+**What I need from you:** which. If you choose "refuse", tell me whether your own
+account is exempt.
+
+---
+
 ## V · A turned-down contractor can re-send the same quote as often as they like
 
 A contractor whose quote was rejected can put it back in front of the customer.

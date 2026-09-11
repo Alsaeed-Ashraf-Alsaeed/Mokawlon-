@@ -1126,6 +1126,7 @@ export interface ModeratorElevations {
   accountId: string;
   elevatedAt: Generated<Timestamp>;
   expiresAt: Timestamp;
+  familyId: string;
   id: Generated<string>;
   ip: string | null;
   revokedAt: Timestamp | null;
@@ -1139,7 +1140,17 @@ export interface Moderators {
   enrolledAt: Timestamp | null;
   note: string | null;
   revokedAt: Timestamp | null;
+  totpLastStep: Int8 | null;
   totpSecretEnc: Buffer | null;
+}
+
+export interface ModeratorTotpChallenges {
+  accountId: string;
+  failed: Generated<boolean>;
+  id: Generated<string>;
+  issuedAt: Generated<Timestamp>;
+  sessionId: string;
+  settledAt: Timestamp | null;
 }
 
 export interface NafathTransactions {
@@ -1979,6 +1990,7 @@ export interface DB {
   messages: Messages;
   moderatorElevations: ModeratorElevations;
   moderators: Moderators;
+  moderatorTotpChallenges: ModeratorTotpChallenges;
   nafathTransactions: NafathTransactions;
   negotiationRounds: NegotiationRounds;
   notifications: Notifications;

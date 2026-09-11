@@ -67,6 +67,9 @@ async function submit(over = {}) {
   } catch (e) { await db.query('ROLLBACK'); throw e; }
   return id;
 }
+// The sign-in each elevation was made on: a moderator acts through one, and the
+// database has to be told which.
+const sessionOf = new Map();
 async function elevate() {
   const mod = await contractor();
   await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
@@ -76,6 +79,7 @@ async function elevate() {
      RETURNING id`, [mod])).rows[0].id;
   await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
                   VALUES ($1,$2, now() + interval '1 hour')`, [mod, session]);
+  sessionOf.set(mod, session);
   return mod;
 }
 const badge = (id) => one(
@@ -220,8 +224,8 @@ describe('the trigger does not fire on its own mirror write', () => {
     const id = await submit();
     const mod = await elevate();
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                   [mod]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                   [mod, sessionOf.get(mod)]);
     await db.query(`SELECT verification_decide($1,'rejected','الصورة غير واضحة')`, [id]);
     await db.query('COMMIT');
     assert.equal((await state(id)).decided_by, mod);
@@ -424,8 +428,8 @@ describe('the human decision', () => {
     const id = await submit();
     const mod = await elevate();
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                   [mod]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                   [mod, sessionOf.get(mod)]);
     await db.query(`SELECT verification_decide($1,'verified')`, [id]);
     await db.query('COMMIT');
     const r = await state(id);
@@ -450,8 +454,8 @@ describe('the human decision', () => {
     const id = await submit();
     const mod = await elevate();
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                   [mod]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                   [mod, sessionOf.get(mod)]);
     await assert.rejects(() => db.query(`SELECT verification_decide($1,'unverified')`, [id]),
       (e) => e.code === '23514');
     await db.query('ROLLBACK');

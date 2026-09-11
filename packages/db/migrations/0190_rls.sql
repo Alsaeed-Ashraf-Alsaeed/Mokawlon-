@@ -505,7 +505,7 @@ BEGIN
       -- has to a row the boards already show — so it moves to the read-open
       -- loop below, writes still revoked.
       'rate_limits', 'app_write_surface', 'push_quota', 'legacy_slugs',
-    'migration_files']
+    'migration_files', 'moderator_totp_challenges']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
   END LOOP;

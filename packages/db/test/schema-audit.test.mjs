@@ -201,7 +201,9 @@ const APP_DEFINERS = [
   { sig: 'report_resolve(uuid,report_status,text,boolean)', call: "report_resolve($1,'dismissed'::report_status)", open: null },
   { sig: 'report_restore(uuid,text)', call: 'report_restore($1)', open: null },
   { sig: 'review_delete(uuid,text)', call: 'review_delete($1)', open: null },
-  { sig: 'moderator_elevate(uuid,inet)', call: 'moderator_elevate($1)', open: null },
+  { sig: 'moderator_elevate(uuid,bigint,inet)', call: 'moderator_elevate($1, 1)', open: null },
+  { sig: 'moderator_totp_challenge()', call: 'moderator_totp_challenge()', open: null },
+  { sig: 'moderator_totp_fail(uuid)', call: 'moderator_totp_fail($1)', open: null },
   { sig: 'moderator_enrol(bytea)', call: "moderator_enrol(sha256('x'))", open: null },
   { sig: 'moderator_step_down(uuid)', call: 'moderator_step_down($1)', open: null },
   { sig: 'slug_resolve(notification_target,text)',
@@ -1797,7 +1799,7 @@ describe('nothing is declared and then forgotten', () => {
     // dependency for a `$$` body, so it needs a source sweep across policies,
     // defaults, triggers and other bodies. Named here rather than pretended.
     const ENTRY = new Set([
-      'app_account_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
+      'app_account_id', 'app_session_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
@@ -1812,7 +1814,8 @@ describe('nothing is declared and then forgotten', () => {
       'slug_resolve',
       'push_quota_take',                                  // the worker's, before every send
       'trg_accounts_identity',                            // only the ETL may load a phoneless row
-      'moderator_elevate', 'moderator_enrol', 'moderator_step_down',
+      'moderator_elevate', 'moderator_enrol', 'moderator_step_down', 'moderator_totp_challenge',
+      'moderator_totp_fail', 'trg_moderator_elevations_family', 'trg_sessions_revoke_elevations',
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL

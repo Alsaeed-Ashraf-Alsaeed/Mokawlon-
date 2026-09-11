@@ -287,7 +287,7 @@ describe('the directory was a `get`, never a `list`', () => {
   // to be named one at a time: you are in the directory, you are me, your name
   // is already printed under a review, or we are actually dealing with each
   // other. Each of those is a row somewhere, and each is a test here.
-  let contractor, rater, subject, mod;
+  let contractor, rater, subject, mod, modSession;
   before(async () => {
     const acc = async (p, n) => (await own.query(
       `INSERT INTO accounts (phone, name) VALUES ($1,$2) RETURNING id`, [p, n])).rows[0].id;
@@ -321,6 +321,7 @@ describe('the directory was a `get`, never a `list`', () => {
     await own.query(
       `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
        VALUES ($1, $2, now() + interval '12 hours')`, [mod, sid]);
+    modSession = sid;
   });
 
   test('a contractor is public, signed out, exactly as before', async () => {
@@ -382,7 +383,8 @@ describe('the directory was a `get`, never a `list`', () => {
 
   test('and a moderator sees the person they are being asked about', async () => {
     await app.query('BEGIN');
-    await app.query("SELECT set_config('app.account_id',$1,true)", [mod]);
+    await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)",
+                    [mod, modSession]);
     const n = (await app.query(
       'SELECT count(*)::int AS n FROM accounts WHERE id = ANY($1)', [[A, B, S]])).rows[0].n;
     await app.query('ROLLBACK');

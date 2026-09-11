@@ -42,6 +42,18 @@ $$
               THEN nullif(current_setting('app.account_id', true), '')::uuid END
 $$;
 
+-- The session the caller is acting in — the access token's `sid` — believed
+-- from the same logins as the account, for the same reason. The second factor
+-- belongs to one device's sign-in, and a database that knows only the account
+-- cannot tell the device that passed the code from a taken-over one that did
+-- not (`mokawlon-2f`, `mokawlon-e6`). The API sets it beside `app.account_id`.
+CREATE FUNCTION app_session_id() RETURNS uuid
+LANGUAGE sql STABLE PARALLEL SAFE AS
+$$
+  SELECT CASE WHEN session_user IN ('mokawlon_app', 'mokawlon_owner')
+              THEN nullif(current_setting('app.session_id', true), '')::uuid END
+$$;
+
 CREATE FUNCTION app_role() RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS
 $$ SELECT coalesce(nullif(current_setting('app.role', true), ''), 'anon') $$;

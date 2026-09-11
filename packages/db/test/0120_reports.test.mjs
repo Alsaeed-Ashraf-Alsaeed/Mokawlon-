@@ -44,6 +44,9 @@ const account = async () => (await db.query(
   `INSERT INTO accounts (phone, name) VALUES ($1,'خالد') RETURNING id`,
   [`+9665620${String(++seq).padStart(4, '0')}`])).rows[0].id;
 
+// The sign-in each elevation was made on: a moderator acts through one, and the
+// database has to be told which.
+const sessionOf = new Map();
 async function elevate() {
   const mod = await account();
   await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
@@ -53,14 +56,15 @@ async function elevate() {
      RETURNING id`, [mod])).rows[0].id;
   await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
                   VALUES ($1,$2, now() + interval '1 hour')`, [mod, s]);
+  sessionOf.set(mod, s);
   return mod;
 }
 /** Runs `body` inside a transaction that is elevated to a moderator. */
 async function asModerator(body) {
   const mod = await elevate();
   await db.query('BEGIN');
-  await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                 [mod]);
+  await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                 [mod, sessionOf.get(mod)]);
   try { const out = await body(mod); await db.query('COMMIT'); return out; }
   catch (e) { await db.query('ROLLBACK'); throw e; }
 }

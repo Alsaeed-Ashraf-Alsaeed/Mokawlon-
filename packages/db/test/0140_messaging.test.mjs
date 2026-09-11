@@ -293,8 +293,8 @@ describe('a reported message finally has somewhere to go', () => {
        VALUES ($1,$2,'chatMessage','offensive',$3,'نص') RETURNING id`, [b, a, m])).rows[0].id;
 
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)",
-                   [mod]);
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                   [mod, s]);
     await db.query(`SELECT report_resolve($1,'resolved','مخالف',true)`, [report]);
     await db.query('COMMIT');
 

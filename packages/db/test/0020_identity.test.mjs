@@ -309,23 +309,32 @@ describe('the second factor is per session, not per account', () => {
     sessionA = await mk(); sessionB = await mk();
   });
 
-  const asAccount = async (id, sql) => {
+  // As a moderator on a particular sign-in: the second factor belongs to the
+  // session's family, so the database has to be told which session is asking.
+  const asAccount = async (id, sql, session = null) => {
     await db.query('BEGIN');
-    await db.query("SELECT set_config('app.account_id', $1, true), set_config('app.role','moderator',true)", [id]);
+    await db.query(
+      "SELECT set_config('app.account_id', $1, true), set_config('app.role','moderator',true), set_config('app.session_id', $2, true)",
+      [id, session ?? '']);
     const v = await one(sql);
     await db.query('ROLLBACK');
     return v;
   };
 
   test('being on the list is not enough', async () => {
-    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), false);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionA), false);
   });
 
   test('a live elevation makes it true', async () => {
     await db.query(
       `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
        VALUES ($1, $2, now() + interval '12 hours')`, [mod, sessionA]);
-    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), true);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionA), true);
+    // On THAT sign-in. Another session of the same account — a second device,
+    // or a number taken over and signed in afresh — is not elevated by it, and
+    // neither is a request that names no session (`mokawlon-2f`, `mokawlon-e6`).
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionB), false);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), false);
   });
 
   test('an elevation cannot outlast twelve hours', async () => {
@@ -339,11 +348,11 @@ describe('the second factor is per session, not per account', () => {
     // ends by being revoked, not by being rewritten. So end it that way, then
     // insert one that already elapsed and confirm it never counted.
     await db.query('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1', [mod]);
-    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), false);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionA), false);
     await db.query(
       `INSERT INTO moderator_elevations (account_id, session_id, elevated_at, expires_at)
        VALUES ($1, $2, now() - interval '13 hours', now() - interval '1 hour')`, [mod, sessionA]);
-    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v'), false);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionA), false);
   });
 
   test('signing the session out takes the elevation with it', async () => {
@@ -353,6 +362,35 @@ describe('the second factor is per session, not per account', () => {
     await db.query('DELETE FROM sessions WHERE id = $1', [sessionB]);
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM moderator_elevations WHERE session_id = $1', [sessionB]), 0);
+  });
+
+  test('a refresh keeps the elevation, and signing out ends it', async () => {
+    // The sign-in is the family: a refresh mints a successor and stamps
+    // `replaced_by`, so an elevation bound to the row would die at every refresh
+    // (`mokawlon-e6`, `mokawlon-2f`, before it landed). And signing out REVOKES
+    // rather than deletes, which is how the elevation used to outlive it.
+    const family = await one('SELECT family_id AS v FROM sessions WHERE id = $1', [sessionA]);
+    await db.query(
+      'UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL',
+      [mod]);
+    await db.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1, $2, now() + interval '1 hour')`, [mod, sessionA]);
+    const successor = (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, $2, sha256(gen_random_bytes(16)), now() + interval '90 days') RETURNING id`,
+      [mod, family])).rows[0].id;
+    await db.query('UPDATE sessions SET replaced_by = $1 WHERE id = $2', [successor, sessionA]);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', successor), true,
+      'an ordinary refresh dropped the elevation');
+    await db.query(
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1`, [successor]);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', successor), false);
+    assert.equal(await asAccount(mod, 'SELECT app_is_moderator() AS v', sessionA), false,
+      'the older row of a signed-out sign-in still carried the elevation');
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM moderator_elevations WHERE family_id = $1 AND revoked_at IS NULL',
+      [family]), 0, 'signing out left the elevation live in the table');
   });
 
   test('someone not on the list is never a moderator', async () => {
@@ -923,5 +961,159 @@ describe('a demo number pays no cooldown, and is metered instead', () => {
     assert.equal(stopped, 'too_many_attempts',
       `forty free resends were accepted: a demo code can be guessed at without limit`);
     assert.ok(guesses <= js + 5, `${guesses} guesses spent against a ceiling of ${js}`);
+  });
+});
+
+describe('the second factor is a counted attempt, spent once, by the sign-in that asked', () => {
+  // Every moderator here is ENROLLED, and enrolling is the moderator's own act,
+  // so it is done as them. A fresh account per case, because every challenge is
+  // charged against the account and a shared one would carry its count across.
+  let n = 0;
+  const as = async (account, session, body) => {
+    await db.query('BEGIN');
+    try {
+      await db.query(
+        "SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+        [account, session]);
+      const r = await body();
+      await db.query('COMMIT');
+      return r;
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+  const signIn = async (account) => (await db.query(
+    `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+     VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(16)), now() + interval '90 days')
+     RETURNING id`, [account])).rows[0].id;
+  const enrolled = async () => {
+    const id = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ($1,'مشرف') RETURNING id`,
+      [`+9665591${String(++n).padStart(5, '0')}`])).rows[0].id;
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [id]);
+    const s1 = await signIn(id);
+    await as(id, s1, () => db.query(`SELECT moderator_enrol(sha256('an authenticator'::bytea))`));
+    return { id, s1, s2: await signIn(id) };
+  };
+  const challenge = async (m, session) => (await as(m.id, session, () =>
+    db.query('SELECT * FROM moderator_totp_challenge()'))).rows[0];
+  const elevate = (m, session, ch, step) => as(m.id, session, () =>
+    db.query('SELECT moderator_elevate($1, $2)', [ch, step]));
+  const moderatorOn = (m, session) => as(m.id, session, () => one('SELECT app_is_moderator() AS v'));
+  const clockStep = async () => Number(await one(
+    'SELECT floor(extract(epoch FROM now()) / 30)::bigint AS v'));
+  const live = (m) => one(
+    'SELECT count(*)::int AS v FROM moderator_elevations WHERE account_id = $1 AND revoked_at IS NULL',
+    [m.id]);
+
+  test('the challenge returns ciphertext only, and a code elevates only the sign-in that asked', async () => {
+    const m = await enrolled();
+    assert.equal(await one(
+      "SELECT has_column_privilege('mokawlon_app','moderators','totp_secret_enc','SELECT') AS v"), false,
+      'the secret is readable some other way than through the challenge');
+    const c = await challenge(m, m.s1);
+    assert.ok(Buffer.isBuffer(c.secret_enc) && c.secret_enc.length > 0);
+    const step = await clockStep();
+    // Another sign-in of the same account cannot spend it: the session is the
+    // context's, never an argument (`mokawlon-2f`).
+    await assert.rejects(() => elevate(m, m.s2, c.challenge, step),
+      (e) => e.code === '42501' && /challenge_invalid/.test(e.message));
+    await elevate(m, m.s1, c.challenge, step);
+    assert.equal(await moderatorOn(m, m.s1), true);
+    assert.equal(await moderatorOn(m, m.s2), false, 'the other sign-in was elevated too');
+  });
+
+  test('a time step already used is refused, on any sign-in of the moderator', async () => {
+    // RFC 6238 §5.2 (`mokawlon-2f`): six digits stay valid for their step and the
+    // drift either side, so a code seen over a shoulder would elevate a second
+    // sign-in inside that minute.
+    const m = await enrolled();
+    const step = await clockStep();
+    await db.query('UPDATE moderators SET totp_last_step = $1 WHERE account_id = $2', [step, m.id]);
+    const c = await challenge(m, m.s2);
+    await assert.rejects(() => elevate(m, m.s2, c.challenge, step),
+      (e) => e.code === '42501' && /code_reused/.test(e.message));
+    assert.equal(await moderatorOn(m, m.s2), false);
+    await elevate(m, m.s2, c.challenge, step + 1);
+    assert.equal(await moderatorOn(m, m.s2), true);
+  });
+
+  test('a step outside the database’s clock is refused, and moves nothing', async () => {
+    // The last step only rises, so a far-future step would refuse every real
+    // code for days (`mokawlon-2f`).
+    const m = await enrolled();
+    const c = await challenge(m, m.s1);
+    const far = (await clockStep()) + 5;
+    await assert.rejects(() => elevate(m, m.s1, c.challenge, far),
+      (e) => e.code === '42501' && /step_out_of_window/.test(e.message));
+    assert.equal(await one('SELECT totp_last_step AS v FROM moderators WHERE account_id = $1', [m.id]),
+      null);
+  });
+
+  test('one challenge cannot elevate twice, even at the same moment', async () => {
+    // Two connections. The second waits on the first's row, then finds the
+    // challenge spent — or, if it arrives after the commit, the sign-in already
+    // elevated. Either way one challenge makes one elevation (`mokawlon-2f`).
+    const m = await enrolled();
+    const c = await challenge(m, m.s1);
+    const step = await clockStep();
+    const ctx = "SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)";
+    await db.query('BEGIN');
+    await db.query(ctx, [m.id, m.s1]);
+    await app.query('BEGIN');
+    await app.query(ctx, [m.id, m.s1]);
+    try {
+      await db.query('SELECT moderator_elevate($1, $2)', [c.challenge, step]);
+      const second = app.query('SELECT moderator_elevate($1, $2)', [c.challenge, step]);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await db.query('COMMIT');
+      await assert.rejects(() => second,
+        (e) => /challenge_invalid|already_elevated/.test(e.message));
+    } finally {
+      await db.query('ROLLBACK').catch(() => {});
+      await app.query('ROLLBACK').catch(() => {});
+    }
+    assert.equal(await live(m), 1);
+  });
+
+  test('five recorded failures lock the account out of further attempts', async () => {
+    const m = await enrolled();
+    for (let i = 0; i < 5; i++) {
+      const c = await challenge(m, m.s1);
+      await as(m.id, m.s1, () => db.query('SELECT moderator_totp_fail($1)', [c.challenge]));
+    }
+    await assert.rejects(() => challenge(m, m.s1),
+      (e) => e.code === '54000' && /too_many_attempts/.test(e.message));
+  });
+
+  test('and a failure is recorded only by the sign-in the challenge was issued to', async () => {
+    const m = await enrolled();
+    const c = await challenge(m, m.s1);
+    await assert.rejects(() => as(m.id, m.s2, () => db.query('SELECT moderator_totp_fail($1)', [c.challenge])),
+      (e) => e.code === '42501' && /challenge_invalid/.test(e.message));
+    await as(m.id, m.s1, () => db.query('SELECT moderator_totp_fail($1)', [c.challenge]));
+  });
+
+  test('a challenge nobody settles counts as a failure once its window closes', async () => {
+    // The API may never report a wrong code — it crashed, or forgot — and the
+    // database does not depend on being told (`mokawlon-2f`). A recent unsettled
+    // challenge is the API still checking, so it does not count yet.
+    const m = await enrolled();
+    for (let i = 0; i < 6; i++) await challenge(m, m.s1);
+    await db.query(
+      `UPDATE moderator_totp_challenges SET issued_at = now() - interval '2 minutes'
+        WHERE account_id = $1`, [m.id]);
+    await assert.rejects(() => challenge(m, m.s1),
+      (e) => e.code === '54000' && /too_many_attempts/.test(e.message));
+  });
+
+  test('and a family revoked for token reuse takes the elevation with it', async () => {
+    const m = await enrolled();
+    const c = await challenge(m, m.s1);
+    await elevate(m, m.s1, c.challenge, await clockStep());
+    assert.equal(await live(m), 1);
+    await db.query(
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'reuse'
+        WHERE family_id = (SELECT family_id FROM sessions WHERE id = $1)`, [m.s1]);
+    assert.equal(await live(m), 0);
+    assert.equal(await moderatorOn(m, m.s1), false);
   });
 });

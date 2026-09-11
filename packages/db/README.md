@@ -495,6 +495,28 @@ makes a hard gate before any of this meets real data.
 `listings_awaiting_category` is where its 624 rows surface for a category they
 never had.
 
+### What the API must do that the database cannot
+
+The database refuses what it can see. These it cannot, so they belong to the API,
+and each is written here so that it is an obligation with an owner rather than a
+silence:
+
+- **A7 verifies the TOTP code before it elevates.** `moderator_totp_challenge()`
+  counts the attempt and returns the encrypted secret; the process holding
+  `TOTP_KEK` checks the code; `moderator_elevate(challenge, step)` then spends the
+  challenge. The database cannot tell a verified code from an unverified one, so
+  a handler that forgets the comparison elevates anyway. The A7 route's test
+  owns this: a wrong code never elevates, and is recorded with
+  `moderator_totp_fail`. (`mokawlon-e6` accepted the design on exactly that
+  condition; verifying in SQL would put the key in the statement logs.)
+- **Every request sets `app.session_id` beside `app.account_id`**, from the access
+  token's `sid`. Without it `app_is_moderator()` is false for everyone, which
+  fails closed.
+- **Q2–Q6 carry the per-address ceiling, all five of them**, not only Q1. The
+  pair (case number, phone) is the credential, and the database answers a wrong
+  pair with the same nothing as a missing case, which stops enumeration by
+  message, not by volume. (`mokawlon-2f`.)
+
 ### Carried debt inside this package
 
 Named rather than fixed, in rough order of how much it would cost to be wrong.

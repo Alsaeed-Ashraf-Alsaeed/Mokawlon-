@@ -1,6 +1,6 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Four triggers in this schema fire on `UPDATE OF <column>` and never on
+// Five triggers in this schema fire on `UPDATE OF <column>` and never on
 // INSERT. A loader that inserts a row at its final state does not fire them,
 // gets no error, and produces a table that looks right:
 //
@@ -8,6 +8,7 @@
 //   plan_stages  . plan_stage_move        BEFORE UPDATE OF status
 //   reviews      . reviews_reply          BEFORE UPDATE OF reply
 //   messages     . messages_withdrawn     AFTER  UPDATE OF deleted_at
+//   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //
 // The first one already bit: `requests.mjs` inserted applications at their
 // source status, and an approved one produced no engagement, no rejected
@@ -46,6 +47,10 @@ export const NOT_YET_LOADED = {
   reviews: 'the reviews loader is not written. A review whose reply is already present must '
     + 'be inserted without it and then updated, or `reviews_reply` never runs. Today there '
     + 'are zero reviews in the source, so this costs nothing yet.',
+  sessions: 'never loaded, by decision: every account signs in afresh at cutover, so `sessions` '
+    + 'starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '
+    + 'imported, a revoked one must be inserted live and then revoked — inserted already revoked, '
+    + 'its family\'s moderator elevations would stay live.',
 };
 
 // ---------------------------------------------------------------------------
