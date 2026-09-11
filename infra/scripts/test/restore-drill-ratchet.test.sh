@@ -372,15 +372,20 @@ lintrow() { # lintrow <field3> <field6>
 }
 is "a well-formed row is accepted"                 "$(lintrow 1789041600 3074)" "accepted"
 is "a DATE typed into the epoch column is refused" "$(lintrow 2026-09-11 3074)" "refused"
-# ...and this is what it does if the lint lets it through: awk reads
-# `2026-09-11` as 2026, so the row lands in 1970 and is in scope for a target
-# where the legitimate drill is not — its count becoming the floor for drills it
-# says nothing about.
-is "...which awk reads as 2026, in scope where the real row is not" \
+# ...and the floor no longer reads it either, which is a separate guarantee.
+# Bare `+ 0` made awk read `2026-09-11` as 2026, so the row landed in 1970, was
+# in scope for a target the legitimate drill is not, and its count became the
+# floor for drills it says nothing about. `ledger_prev` skipping what it cannot
+# read as a number means that holds even for a caller who never linted — which
+# two of the five readers deliberately do not. (`mokawlon-3a`: the writer and
+# the validator shared a definition; the reader that COERCES was not among them.)
+is "...and the floor skips it rather than reading 2026" \
    "$(rm -f "$T/x.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/x.tsv"
       printf '1799999999\tiso\t1789041600\ttgt\t400\t3074\t5\t2\t-\tmain\n' >> "$T/x.tsv"
       printf '1799999999\tiso\t2026-09-11\ttgt\t400\t9999\t5\t2\t-\tmain\n' >> "$T/x.tsv"
-      ledger_prev "$T/x.tsv" 100000)" "9999"
+      ledger_prev "$T/x.tsv" 100000)" ""
+is "...while the row it CAN read is still the floor at a later target" \
+   "$(ledger_prev "$T/x.tsv" 1799999999)" "3074"
 is "an epoch in scientific notation is refused"    "$(lintrow 1e99 3000)" "refused"
 is "a count with a stray character is refused"     "$(lintrow 1789041600 3074x)" "refused"
 is "a negative count is refused"                   "$(lintrow 1789041600 -5)" "refused"
@@ -417,7 +422,7 @@ echo "$pass passed, $fail failed"
 # purpose. A count is the cheapest detector there is for a path nobody runs any
 # more, and it belongs in the file whose change should move it — adding a test
 # is then a one-line edit in the file you were already editing.
-[ "$fail" -eq 0 ] && [ "$pass" -eq 55 ] || {
-  [ "$fail" -eq 0 ] && echo "expected 55 assertions, ran $pass — update the count in this file" >&2
+[ "$fail" -eq 0 ] && [ "$pass" -eq 56 ] || {
+  [ "$fail" -eq 0 ] && echo "expected 56 assertions, ran $pass — update the count in this file" >&2
   exit 1
 }

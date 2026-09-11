@@ -38,6 +38,23 @@
 # The marker made the FACT explicit and left its ENCODING implicit, which is a
 # smaller version of the same mistake. So: one pattern, and `ledger_lint` below
 # refuses anything outside the grammar rather than letting it read as a comment.
+# This file is bash. It SOURCES cleanly under zsh and then fails at call time,
+# inside `ledger_row_problem`, on nested array index expansion — which is how it
+# stayed invisible. The failure is in the safe direction (zsh rejects every row
+# rather than accepting a bad one), so there is no security argument for this
+# guard.
+#
+# The argument is that an investigator's reproduction has to be the same
+# instrument as the thing being investigated. I found the split while
+# reproducing `mokawlon-3a`'s finding — the moment a mismatch is most expensive,
+# because a harness that behaves differently for environment reasons looks
+# exactly like a behaviour difference in the code. One sentence at source time
+# beats "bad substitution at line 6 of a function you did not write".
+[ -n "${BASH_VERSION:-}" ] || {
+  echo "drill-ledger.sh requires bash; this shell is not one" >&2
+  return 1 2>/dev/null || exit 1
+}
+
 LEDGER_COMMENT_RE='^#'
 LEDGER_MARK_RE='^# carried-from-ops: [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$'
 
@@ -69,6 +86,23 @@ ledger_prev() {
   [ -f "$ledger" ] || return 0
   awk -F'\t' -v t="$target_epoch" -v c="$LEDGER_COMMENT_RE" '
     $0 ~ c { next }
+    # SKIP WHAT CANNOT BE READ AS A NUMBER, here rather than by trusting that
+    # somebody linted first. `ledger_append` and `ledger_lint` share one
+    # definition of a valid row and both REJECT; this is the reader that
+    # COERCES, and it was not among them — on a file the lint refuses, it
+    # returned 1000000000 from `1e9`. Its correctness rested on call order, and
+    # two of the five readers skip the lint deliberately.
+    #
+    # Skip rather than refuse: this function produces a number from what it can
+    # read and holds no opinion about the file. Refusing belongs to the lint,
+    # which the drill calls. (mokawlon-3a, narrowing their earlier suggestion to
+    # exactly this.)
+    #
+    # NO APOSTROPHES IN HERE. This comment is inside a single-quoted awk
+    # program, so one would close it — which is what happened when it was
+    # written, and is the third language tonight in which a comment broke the
+    # thing describing it.
+    $3 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/ { next }
     $3 + 0 <= t + 0 && $6 + 0 > m { m = $6 + 0 }
     END { if (m > 0) print m }   # no field-count guard: $6 of a short line is
                                  # empty, empty+0 is 0, and 0 cannot win a max

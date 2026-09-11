@@ -362,22 +362,12 @@ CREATE TABLE otp_requests (
   channel          otp_channel NOT NULL DEFAULT 'whatsapp',
   expires_at       timestamptz NOT NULL,
   attempts         smallint NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 20),
+  -- The cooldown, and it is safe here: this row is swept only once it has
+  -- expired, and a row that has expired is one whose cooldown has passed
+  -- anyway. The DAILY meters are not safe here and do not live here — see
+  -- `rate_limits` and the note on `otp_issue`.
   last_sent_at     timestamptz NOT NULL DEFAULT now(),
-  sent_day         date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Riyadh')::date,
-  sent_count_today smallint NOT NULL DEFAULT 1 CHECK (sent_count_today BETWEEN 0 AND 100),
   is_demo          boolean NOT NULL DEFAULT false,
-  -- [new] The demo meter. A demo number is exempt from the cooldown and the
-  -- daily send cap — a reviewer cannot receive a Saudi SMS and cannot wait —
-  -- and a resend resets `attempts`, so without this a demo code can be guessed
-  -- at without limit. `functions/index.js:666-671` names the same hole in the
-  -- original and closed it with `countDemoAttempt`: "a demo number could be
-  -- guessed at without limit, and a hit minted a session for a real, listed
-  -- account". These numbers are real accounts in the directory, not throwaways,
-  -- so what is being guessed at is a production login. The port had the
-  -- exemption that made the hole and not the counter that closed it.
-  -- (`mokawlon-90`, who spent 200 guesses on a demo number to show it.)
-  demo_day         date,
-  demo_attempts    smallint NOT NULL DEFAULT 0 CHECK (demo_attempts BETWEEN 0 AND 1000),
   verified_at      timestamptz,
   verified_account uuid REFERENCES accounts ON DELETE SET NULL,
   request_ip       inet,
@@ -700,11 +690,13 @@ SELECT app_lock_cols('otp_requests', ARRAY['phone', 'verified_account', 'request
 -- otherwise think they are tuning the thing that matters. (`mokawlon-90`, who
 -- ran the loop.)
 --
--- There is a third line nobody wrote down: `CHECK (sent_count_today <= 100)`
--- caps resends at a hundred a day whatever the API passes. It surfaces as an
--- exception from a definer rather than as a `daily_limit` outcome, so a badly
--- set parameter would turn login into 500s rather than refusals — worth knowing
--- before it happens rather than during.
+-- `CHECK (sent_count_today <= 100)` used to be a third line, capping resends
+-- whatever the API passed. It is gone with the column, and it is not missed:
+-- it existed because the cap was a PARAMETER, and the cap is now
+-- `otp_max_sends_per_day()` in the database. A backstop against a badly-set
+-- parameter is unnecessary once there is no parameter to set badly — and it
+-- surfaced as an exception from a definer rather than as a `daily_limit`
+-- outcome, so it would have turned a mis-set ceiling into 500s.
 --
 -- The send COOLDOWN stays a parameter, as `push_quota_take` does: it bounds cost
 -- and nuisance, the API enforces per-IP quotas beside them,
@@ -778,6 +770,10 @@ ALTER TABLE demo_accounts ENABLE ROW LEVEL SECURITY;
 -- Returns true if this use is within both ceilings, and counts it in the same
 -- breath. The window rolls when it has expired; the day rolls on the Riyadh
 -- date, for the reason `push_quota_take` gives.
+-- `p_per_window := NULL` means "no window ceiling, count the day only" — which
+-- is what a daily meter is, and what the OTP send cap and the demo meter need.
+-- Their per-attempt spacing is the cooldown, and the cooldown is `last_sent_at`
+-- on the request row rather than a window here.
 CREATE FUNCTION rate_limit_take(p_scope text, p_key text, p_per_window int,
                                 p_window interval, p_per_day int)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -795,7 +791,8 @@ BEGIN
                                   THEN 1 ELSE rate_limits.day_count + 1 END,
               updated_at   = now()
     RETURNING * INTO r;
-  RETURN r.window_count <= p_per_window AND r.day_count <= p_per_day
+  RETURN (p_per_window IS NULL OR r.window_count <= p_per_window)
+         AND r.day_count <= p_per_day
          AND (r.blocked_until IS NULL OR r.blocked_until <= now());
 END $$;
 
@@ -821,14 +818,35 @@ BEGIN
       retry_after := ceil(extract(epoch FROM cur.last_sent_at + p_cooldown - now()))::int;
       RETURN;
     END IF;
-    IF cur.sent_day = d AND cur.sent_count_today >= p_per_day THEN
-      outcome := 'daily_limit'; RETURN;
-    END IF;
+  END IF;
+
+  -- THE DAILY CAP IS CHARGED IN `rate_limits`, NOT ON THIS ROW, and that is not
+  -- tidiness. It was `sent_count_today` here, and `mokawlon-40` pointed out that
+  -- the expired-OTP sweeper nobody has written yet would reset it: deleting a
+  -- row whose expiry says it is finished with hands that phone a fresh five
+  -- sends, and five sends is the outer factor of `sends_per_day × max_attempts`.
+  -- A tidy-up commit that reads only `expires_at` would quietly reset a rate
+  -- limit for every number on the platform.
+  --
+  -- Third time this week a guard's second job was invisible from where the edit
+  -- would be made — `messages_immutable` bounding a `conversations` DELETE,
+  -- `complaints_guard` freezing `against_id`, and now this. The other two were
+  -- treated with a comment, because they had no better home. This one does:
+  -- `rate_limits` is a daily meter keyed independently of any request, with
+  -- `rate_limit_take` already its operator, and "ten sends per phone per Riyadh
+  -- day" is the same sentence as everything else in it.
+  --
+  -- The COOLDOWN stays on the row, and is safe there for the reason the daily
+  -- cap is not: the row is swept only once expired, and an expired row is one
+  -- whose cooldown has already passed.
+  IF NOT demo AND NOT rate_limit_take('otp_send', p_phone, NULL, NULL,
+                                      otp_max_sends_per_day()) THEN
+    outcome := 'daily_limit'; RETURN;
   END IF;
 
   INSERT INTO otp_requests (phone, code_hash, channel, expires_at, attempts,
-                            last_sent_at, sent_day, sent_count_today, is_demo, request_ip)
-       VALUES (p_phone, p_hash, p_channel, now() + p_ttl, 0, now(), d, 1, demo, p_ip)
+                            last_sent_at, is_demo, request_ip)
+       VALUES (p_phone, p_hash, p_channel, now() + p_ttl, 0, now(), demo, p_ip)
   ON CONFLICT (phone) DO UPDATE
           SET code_hash = EXCLUDED.code_hash, channel = EXCLUDED.channel,
               expires_at = EXCLUDED.expires_at,
@@ -838,10 +856,7 @@ BEGIN
               -- nobody entered.
               attempts = 0, verified_at = NULL, verified_account = NULL,
               last_sent_at = now(), is_demo = EXCLUDED.is_demo,   -- always the derived value
-              request_ip = coalesce(EXCLUDED.request_ip, otp_requests.request_ip),
-              sent_day = d,
-              sent_count_today = CASE WHEN otp_requests.sent_day = d
-                                      THEN otp_requests.sent_count_today + 1 ELSE 1 END
+              request_ip = coalesce(EXCLUDED.request_ip, otp_requests.request_ip)
     RETURNING otp_requests.expires_at INTO expires_at;
   outcome := 'sent';
 END $$;
@@ -883,16 +898,12 @@ BEGIN
   -- `attempts` — so the per-code budget bounds nothing for it, and the ceiling
   -- has to be per DAY across resends. Counted on the Riyadh day, like every
   -- other daily number here.
-  IF cur.is_demo THEN
-    UPDATE otp_requests
-       SET demo_day = (now() AT TIME ZONE 'Asia/Riyadh')::date,
-           demo_attempts = CASE WHEN demo_day = (now() AT TIME ZONE 'Asia/Riyadh')::date
-                                THEN demo_attempts + 1 ELSE 1 END
-     WHERE phone = p_phone
-     RETURNING demo_attempts INTO cur.demo_attempts;
-    IF cur.demo_attempts > otp_demo_max_attempts_per_day() THEN
-      outcome := 'too_many_attempts'; attempts_remaining := 0; RETURN;
-    END IF;
+  -- In `rate_limits` for the same reason as the send cap: a meter attached to
+  -- a row that a sweeper may delete is a meter the sweeper resets, and this one
+  -- is the only thing bounding guesses at a demo code.
+  IF cur.is_demo AND NOT rate_limit_take('otp_demo', p_phone, NULL, NULL,
+                                         otp_demo_max_attempts_per_day()) THEN
+    outcome := 'too_many_attempts'; attempts_remaining := 0; RETURN;
   END IF;
 
   IF cur.attempts >= p_max_attempts THEN

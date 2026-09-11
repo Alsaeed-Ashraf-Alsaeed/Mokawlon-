@@ -538,7 +538,12 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
   const PHONE = '+966555880001';
   const H = (x) => `sha256('${x}')`;
 
-  const reset = () => db.query('DELETE FROM otp_requests WHERE phone = $1', [PHONE]);
+  const reset = async () => {
+    await db.query('DELETE FROM otp_requests WHERE phone = $1', [PHONE]);
+    // The daily meters live in `rate_limits` now, not on the request row —
+    // precisely so a sweeper deleting the row cannot reset them.
+    await db.query('DELETE FROM rate_limits WHERE key = $1', [PHONE]);
+  };
   before(reset);
   after(reset);
 
@@ -566,15 +571,31 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
       `retryAfterSeconds was ${again.retry_after}`);
   });
 
-  test('and the daily cap, counted on the Riyadh day', async () => {
-    await db.query(
-      `UPDATE otp_requests SET last_sent_at = now() - interval '5 min',
-              sent_count_today = 10, sent_day = (now() AT TIME ZONE 'Asia/Riyadh')::date
-        WHERE phone = $1`, [PHONE]);
-    const r = (await db.query(
-      `SELECT * FROM otp_issue($1, ${H('c')}, 'whatsapp', interval '5 min',
-                                     interval '60 sec')`, [PHONE])).rows[0];
-    assert.equal(r.outcome, 'daily_limit');
+  test('and the daily cap, which a sweeper cannot reset', async () => {
+    // `mokawlon-40`: it was `sent_count_today` on the request row, so the
+    // expired-OTP sweeper nobody has written would have handed every phone a
+    // fresh ten sends by deleting a row whose expiry says it is finished with
+    // — and sends is the outer factor of `sends_per_day × max_attempts`. Third
+    // time this week a guard's second job was invisible from where the edit
+    // would be made.
+    await reset();
+    const cap = Number(await one('SELECT otp_max_sends_per_day() AS v'));
+    let sent = 0, stopped = null;
+    for (let i = 0; i < cap + 2; i++) {
+      const o = (await db.query(
+        `SELECT outcome FROM otp_issue($1, ${H('c')}, 'whatsapp', interval '5 min',
+                                       interval '0 sec')`, [PHONE])).rows[0].outcome;
+      if (o !== 'sent') { stopped = o; break; }
+      sent++;
+    }
+    assert.deepEqual([sent, stopped], [cap, 'daily_limit']);
+
+    // And the sweeper a tidy commit would write.
+    await db.query('DELETE FROM otp_requests WHERE expires_at < now() OR phone = $1', [PHONE]);
+    assert.equal((await db.query(
+      `SELECT outcome FROM otp_issue($1, ${H('d')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec')`, [PHONE])).rows[0].outcome,
+      'daily_limit', 'deleting the request row handed the phone a fresh daily budget');
   });
 
   test('a wrong code counts, a right one verifies, and a repeat is idempotent', async () => {
@@ -733,7 +754,7 @@ describe('a demo number pays no cooldown, and is metered instead', () => {
     const js = Number(/MAX_DEMO_ATTEMPTS_PER_DAY\s*=\s*(\d+)/.exec(read('functions/index.js'))[1]);
     assert.equal(Number(await one('SELECT otp_demo_max_attempts_per_day() AS v')), js);
 
-    await db.query('UPDATE otp_requests SET demo_attempts = 0, demo_day = NULL WHERE phone=$1', [DEMO]);
+    await db.query('DELETE FROM rate_limits WHERE key = $1', [DEMO]);
     let stopped = null, guesses = 0;
     for (let round = 0; round < 40 && !stopped; round++) {
       const issued = (await db.query(
