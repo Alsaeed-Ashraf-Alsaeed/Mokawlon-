@@ -803,6 +803,22 @@ REVOKE SELECT ON
 -- content of stopped accounts. It could not be built before 0165 existed, so it
 -- is a required case in G's commit rather than an open question (`mokawlon-3a`).
 --
+-- TWO THINGS G MUST NOT REPORT NAIVELY, both measured on the same fixtures.
+--
+-- The population analytics reaches through `accounts` is the CONTRACTOR AND
+-- REVIEWER population, not the user base: a plain customer with no profile, no
+-- review and no relationship is invisible, because no arm admits them. A
+-- headline count taken off `accounts` is not "accounts" and would be wrong in a
+-- way nobody would catch.
+--
+-- And owning a listing is NOT an arm of `accounts_read`. So analytics can see a
+-- listing and NOT the account that posted it. That is defensible privacy, and it
+-- means any query joining a board to `accounts` — listings by owner city, ads by
+-- publisher, top sellers — silently DROPS every row whose owner is not a
+-- contractor or reviewer. Not an error and not a zero: a partial answer, from
+-- the most natural first query anybody writes against the boards
+-- (`mokawlon-3a`).
+--
 -- And every measurement here is on fixtures in a near-empty schema. It proves
 -- the policies and the grants behave. It does not prove production data does.
 --
