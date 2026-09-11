@@ -426,6 +426,25 @@ describe('what a suspension does', () => {
     assert.equal(await seen(), 1);
     await suspend(mod, contractor);
     assert.equal(await seen(), 0, 'a stopped contractor’s reviews are still being served');
+
+    // BUT ITS AUTHOR STILL HAS IT. Every other board policy keeps a self arm, so
+    // a person reads their own rows whatever the counterparty's standing; without
+    // it a customer's "reviews I wrote" loses entries with no explanation
+    // whenever somebody they reviewed is suspended. (`mokawlon-2f`.)
+    await session(customer);
+    const seenByAuthor = async () => {
+      await app.query('BEGIN');
+      try {
+        await app.query(
+          `SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true),
+                  set_config('app.session_id',$2,true)`, [customer, sessionOf.get(customer)]);
+        return (await app.query(
+          `SELECT count(*)::int AS v FROM reviews WHERE subject_id = $1`, [contractor])).rows[0].v;
+      } finally { await app.query('COMMIT').catch(() => app.query('ROLLBACK')); }
+    };
+    assert.equal(await seenByAuthor(), 1,
+      'the author lost sight of what they wrote because somebody else was suspended');
+
     await unsuspend(mod, contractor);
     assert.equal(await seen(), 1, 'and they come back when the suspension is lifted');
   });

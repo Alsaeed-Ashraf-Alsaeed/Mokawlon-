@@ -280,9 +280,23 @@ ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
 -- whose page is already gone. On the author it would have disagreed for LIVE
 -- contractors — "12 reviews, 9 shown" — which nobody notices until one of them
 -- complains.
+-- AND ITS AUTHOR KEEPS SIGHT OF IT, which every other board policy here already
+-- grants: `requests_board` has `OR customer_id = app_account_id()` and the
+-- generated one `OR <owner> = app_account_id()`, so a person reads their own
+-- rows whatever the counterparty's standing. Without the arm, a customer's
+-- "reviews I wrote" silently loses entries whenever a contractor they reviewed
+-- is suspended and regains them when it lifts — a disappearance nobody chose and
+-- nobody could explain (`mokawlon-2f` measured it).
+--
+-- It discloses nothing: the author already knows what they wrote. `deleted_at`
+-- still applies to them, because a moderator's takedown is meant to reach the
+-- author too. And the SUBJECT gets no arm — they cannot sign in while suspended,
+-- and once it lapses they are live and the first arm has them.
 CREATE POLICY reviews_read ON reviews FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro
-  USING ((deleted_at IS NULL AND account_is_live(subject_id)) OR app_is_moderator());
+  USING ((deleted_at IS NULL AND account_is_live(subject_id))
+         OR (deleted_at IS NULL AND rater_id = app_account_id())
+         OR app_is_moderator());
 CREATE POLICY reviews_write ON reviews FOR INSERT TO mokawlon_app
   WITH CHECK (rater_id = app_account_id());
 CREATE POLICY reviews_reply ON reviews FOR UPDATE TO mokawlon_app
