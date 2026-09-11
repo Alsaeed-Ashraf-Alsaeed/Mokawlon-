@@ -115,6 +115,67 @@ const APP_DEFINERS = [
     open: 'resolving a published address is what following a year-old link does' },
 ];
 
+// ---------------------------------------------------------------------------
+// One definition of "the code, without the prose about it"
+// ---------------------------------------------------------------------------
+// Three checks in this file read a function body looking for a shape, and all
+// three had to learn the same thing separately: a file explaining what it does
+// NOT do reads to a regex exactly like a file doing it. The query extraction ate
+// a paragraph about `max(created_at)`. `ledger_lint` refused the drill over the
+// sentence in its own header. This file's own lints matched their own comments.
+//
+// Three sites, three spellings, and `mokawlon-40` found the fourth shape none of
+// them handled — a `/* */` block, which matched and therefore fired ON a comment.
+// That is the safe direction for a refusing lint, and the reason to close it
+// anyway is narrower: a false positive on real code is fixed by fixing the code,
+// and a false positive on a COMMENT can only be fixed by rewriting somebody's
+// prose or adding an allowance entry. An allowance keyed on a name, asserting
+// nothing about a body, is the mechanism that switched `MAY_BE_INVOKER` off.
+//
+// Sharing moves the risk rather than removing it, so the helper has its own
+// cases below — including a string literal containing `--`, which none of the
+// three sites handled and which is the next shape in this family.
+const stripComments = (col) =>
+  `regexp_replace(regexp_replace(${col}, '--[^\\n]*', '', 'g'), '/\\*.*?\\*/', '', 'gs')`;
+
+describe('the instrument that reads code, and does not read the prose about it', () => {
+  const cases = [
+    ['a real guard',                    'IF p_x < 1 THEN', true],
+    ['a guard split across lines',      'IF p_x\n  < 1 THEN', true],
+    ['one commented out with --',       '-- IF p_x < 1 THEN', false],
+    ['one inside a block comment',      '/* IF p_x < 1 THEN */', false],
+    ['a block comment spanning lines',  '/* a note\n IF p_x < 1 THEN\n */', false],
+    ['a block comment BESIDE a guard',  '/* about it */ IF p_x < 1 THEN', true],
+    // THE KNOWN MISS, asserted rather than hoped for. A `--` inside a string
+    // literal is data, not a comment, and this stripper cannot tell — so it
+    // eats the rest of that line, and a guard sharing the line is hidden.
+    // `mokawlon-40` named it as the next shape in this family before it was
+    // written; none of the three sites it replaces handled it either.
+    //
+    // Left, with its direction stated: for a REFUSING lint a miss leaves you
+    // exactly where you were with no check at all, while a false positive on a
+    // comment can only be answered by rewriting prose or adding an allowance
+    // entry — and an allowance keyed on a name, asserting nothing about a body,
+    // is the mechanism that switched `MAY_BE_INVOKER` off. Closing it properly
+    // needs quote tracking, which is a parser, and a parser inside a test is
+    // the second implementation this file keeps deleting.
+    //
+    // Asserted so it cannot change silently, and so the limit is a line in a
+    // test rather than a fact somebody rediscovers.
+    ['a guard hidden behind -- in a string literal',
+     "RAISE NOTICE 'see -- IF p_x < 1 THEN';", false],
+  ];
+  for (const [name, src, want] of cases) {
+    test(`${name} is ${want ? 'seen' : 'not seen'}`, async () => {
+      const { rows: [r] } = await db.query(
+        `SELECT EXISTS (SELECT 1 FROM regexp_matches(${stripComments('$1')},
+           '(IF[[:space:]]+((NOT|[(])[[:space:]]*)*p_[a-z_]+[[:space:]]*(<|>|<=|>=|=|<>))', 'g')) AS v`,
+        [src.replace(/\\n/g, '\n')]);
+      assert.equal(r.v, want);
+    });
+  }
+});
+
 describe('every foreign key can be followed cheaply', () => {
   test('each FK column is the leading column of some index', async () => {
     // Postgres indexes the REFERENCED side automatically and the referencing
@@ -907,8 +968,14 @@ describe('every table can be addressed and secured', () => {
         FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public',
         LATERAL regexp_matches(
-          regexp_replace(p.prosrc, '--[^` + String.fromCharCode(92) + `n]*', '', 'g'),
-          '(IF[[:space:]]+(NOT[[:space:]]+)?p_[a-z_]+[[:space:]]*(<|>|<=|>=|=|<>)[^` + String.fromCharCode(92) + `n]{0,40})',
+          ${stripComments('p.prosrc')},
+          -- A parenthesised prefix, not an optional NOT: IF NOT (p_x >= 1) and
+          -- IF (p_x < 1) both got past the first version, and parenthesising a
+          -- condition is ordinary rather than an evasion. A line-split guard and
+          -- a block comment above one were already covered, since [[:space:]]
+          -- spans newlines. No backticks in here: this is inside a JS template
+          -- literal, which has now eaten four SQL comments.
+          '(IF[[:space:]]+((NOT|[(])[[:space:]]*)*p_[a-z_]+[[:space:]]*(<|>|<=|>=|=|<>)[^` + String.fromCharCode(92) + `n]{0,40})',
           'g') m
        WHERE p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
        ORDER BY 1`).then(({ rows }) => {
@@ -1083,7 +1150,7 @@ describe('every table can be addressed and secured', () => {
                WHERE nn.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
                  AND regexp_replace(
                        regexp_replace(
-                         regexp_replace(p.prosrc, '--[^\n]*', '', 'g'),
+                         ${stripComments('p.prosrc')},
                        '/\\*.*?\\*/', '', 'gs'),
                      '''[^'']*''', '''''', 'g') ~ ('\\m' || c.relname || '\\M')) AS reads
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

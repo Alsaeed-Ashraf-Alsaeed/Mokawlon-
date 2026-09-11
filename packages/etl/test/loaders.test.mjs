@@ -676,27 +676,37 @@ describe('no backtick inside embedded SQL, because it ends the template literal'
   // modules: importing one runs it. The first version of this test imported
   // every file and spent forty seconds executing the entire ETL before
   // failing, which is a test that does the thing it is meant to be checking.
-  const ENTRY_POINTS = ['load.mjs', 'verify.mjs', 'export.mjs', 'profile.mjs',
-                        'schema-columns.mjs'];
+  //
+  // There is no list of them any more, and that is the fix rather than an
+  // omission: the rule is that nothing is executed to find out whether it
+  // parses, and a list of which files deserve the safe tool is a list that can
+  // be wrong by one. It was — `reconcile.mjs` reads two files at module scope
+  // and was not on it.
 
   test('every module parses at all', async () => {
-    // The cheapest version, and the one that would have caught all six: a file
-    // with a stray backtick cannot be imported.
-    for (const f of files) {
-      if (ENTRY_POINTS.includes(f.pathname.split('/').pop())) continue;
-      await assert.doesNotReject(() => import(f.href), `${f.pathname} does not parse`);
-    }
-  });
-
-  test('and the scripts parse too, without being run', async () => {
-    // `--check` compiles without executing, which is the only way to ask this
-    // of a file whose top-level code opens a database connection.
+    // `--check` FOR EVERY MODULE, and the entry-point distinction is gone.
+    //
+    // It was `import(f.href)` for ordinary modules and `--check` only for the
+    // entry points, with the comment below explaining why: `--check` compiles
+    // WITHOUT EXECUTING. Somebody noticed the entry points have top-level side
+    // effects and gave them the right tool; `reconcile.mjs` has them too and
+    // nobody noticed, so it got the tool that cannot tell "does not parse" from
+    // "threw while running".
+    //
+    // On a clean checkout that is a red suite with the wrong cause printed:
+    // `reconcile.mjs` read two untracked files at module scope, so `import()`
+    // threw ENOENT and the test said `reconcile.mjs does not parse`. It parses.
+    // (`mokawlon-90`, who ran the suite in a fresh worktree — 80 of 82 — which
+    // is what a runner sees and what nobody had looked at.)
+    //
+    // The list of files the right tool applied to was simply wrong by one, and
+    // a list that has to be right is the thing this repository keeps replacing
+    // with a rule. The rule is: never execute a module to find out whether it
+    // parses.
     const { execFileSync } = await import('node:child_process');
-    for (const name of ENTRY_POINTS) {
-      const f = files.find((x) => x.pathname.endsWith(`/${name}`));
-      if (!f) continue;
+    for (const f of files) {
       assert.doesNotThrow(() => execFileSync(process.execPath, ['--check', f.pathname]),
-                          `${name} does not parse`);
+                          `${f.pathname} does not parse`);
     }
   });
 

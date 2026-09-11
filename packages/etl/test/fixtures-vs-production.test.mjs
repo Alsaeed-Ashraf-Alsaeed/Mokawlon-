@@ -87,7 +87,21 @@ function trackedTextFiles() {
 // could not be flagged. Every customer number seen so far is Saudi; the one
 // foreign number in this repository is the owner's own.
 test('no tracked file carries a phone number that is in the production export', (t) => {
-  if (!existsSync(EXPORT_DIR)) {
+  // GUARD ON WHAT THE TEST NEEDS, NOT ON THE DIRECTORY. `existsSync(EXPORT_DIR)`
+  // never fired, because `out/export/manifest.json` is tracked — so git creates
+  // the directory on every checkout and it is always there, empty. The guard
+  // passed, the parse ran over nothing, and the assertion said "only 0 numbers
+  // parsed out of the export — the parser is wrong, not the data", which is the
+  // message for the opposite situation and the one a CI runner would show.
+  // (`mokawlon-90`.)
+  //
+  // Same shape as a readability sweep needing a row: a check whose reach
+  // depends on something it does not control, with a failure message pointing
+  // away from the cause. A zero-row parse stays an assertion for the case where
+  // there IS an export.
+  const hasExport = existsSync(EXPORT_DIR)
+    && readdirSync(EXPORT_DIR).some((f) => f.endsWith('.jsonl'));
+  if (!hasExport) {
     // Not `t.skip()` with a shrug: say what was not checked, so a green run
     // never reads as "verified" when nothing was verified.
     t.diagnostic('NO EXPORT ON DISK — this check did NOT run.');
