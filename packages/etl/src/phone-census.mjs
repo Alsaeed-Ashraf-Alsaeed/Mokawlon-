@@ -48,10 +48,9 @@ export const KNOWN_LIST = 'packages/etl/fixtures/known-numbers.txt';
  * Every entry needs a reason. An entry whose reason is "the test was red" is
  * the bug these checks exist to stop.
  *
- * PENDING: the owner has been asked to confirm both are theirs (YOUR-STEPS.md,
- * item 1). Until they say so this allowlist is an assumption, not a fact — and
- * if either turns out not to be theirs, DELETE THE ENTRY. The check going red
- * is the point; it is how the number gets found and changed.
+ * CONFIRMED by the owner on 11 September 2026 (YOUR-STEPS.md, item E): both
+ * numbers are theirs. If that ever stops being true, DELETE THE ENTRY: the
+ * check going red is how a number gets found and changed.
  */
 export const OURS = new Map([
   // Support number: SiteFooter.tsx, /support, /complaints; moderator; enrolled

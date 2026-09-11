@@ -1,5 +1,45 @@
 # YOUR-STEPS — what only you can do
 
+## Decided on 11 September 2026
+
+Every question in this file was answered on the decisions page. The sections
+below keep their reasoning, and each now opens with what was decided.
+
+| item | decision | what happens |
+|---|---|---|
+| 1 · customer data in git history | leave it | nothing is rewritten |
+| 2 · Firebase service-account key | kept as it is | — |
+| 3 · web server root password | kept as it is | — |
+| 11 · SMS provider | ask Unifonic and Msegat for prices first | waiting on the quotes |
+| A · one city or several | several | the import puts a contractor under every city they named |
+| B · English city spellings | none: city names are Arabic only | no English aliases |
+| C · phone numbers in bios | leave them | no change |
+| D · third-party numbers in old comments | redact them | the import blanks the seven and records each |
+| E · the two moderator numbers | both are yours | recorded in `SECURITY.md` and the phone census |
+| F · deleting an account named in an open complaint | refuse while any complaint naming it is open, reviewed or not | to build |
+| G · the reporting login | the money and the public boards | to build |
+| H · store-review demo logins | existing accounts, left as they are | no change |
+| I · the placeholder-author commit | leave it | no change |
+| J · un-hiring after work started | refuse | already the behaviour |
+| K · quotes readable in the live app | not yet | no live deploy |
+| L · deleting an account with history | block, then tombstone: a soft delete stamped `deleted_at`, the record never removed | to build |
+| M · sponsored ads' licence | acceptable for launch | no change |
+| N · reviewing before work is done | a review opens once work is in progress | to build |
+| O · the 620 old goods | arrive approved as they are, with the seller's name and image from the seller's account and images stored as keys | the name already comes from the account; rewriting image addresses to storage keys is to build, for every image |
+| P · a blocked person messaging | refused openly | to build |
+| Q · condition for land, parking, advertising space | buildings and units only | to build: the app form and the catalogue |
+| R · the live rules tests | add the emulator job to CI | to build |
+| S · a started job with no way out | a moderator settles it | to build |
+| T · accepting the plan before starting | require acceptance | already built |
+| U · work after a project is finished | closed; extra work is a new project | already built |
+| V · re-sent quotes | leave it | no change |
+| W · a moderator deciding their own case | refuse, with the owner's own account exempt | to build |
+| X · moderator enrolment | leave it | no change |
+| Y · renaming keeps the badge | re-check on rename | to build |
+| Z · badge gaps in the live app | wait for the new system | no live deploy |
+| suspension · who may suspend an account | moderators, with a reason and an optional end date, recorded, and never an account they are party to | to build, with L |
+| re-signup · a deleted account's phone number | stays taken: the deleted record keeps it, and it cannot sign up again | to build, with L |
+
 ## Read this first: almost none of it is now
 
 An earlier version of this file listed ten steps as though they were all
@@ -19,8 +59,7 @@ So the split is:
 
 | when | what |
 |---|---|
-| **Now** | steps 1–3 below. One is a decision about customer data already in git; two are free and overdue |
-| **Also now** | five one-word answers the real data asked for — section after that. No work, just decisions |
+| **Now** | nothing: every question below was answered on 11 September 2026, see the table above |
 | **In a few weeks**, when the API needs somewhere to soak | steps 3 onward |
 | **Never, if we choose** | the second and third boxes — see "How little you can get away with" |
 
@@ -29,9 +68,11 @@ write code that runs on your laptop. Don't.
 
 ---
 
-# NOW — three things
+# NOW — decided
 
 ## 1 · Decide about customer data that is in the git history
+
+**Decided 11 Sep 2026:** leave it. Nothing is rewritten.
 
 **This one has a deadline in the sense that it gets harder every day, and it
 is the only item here that is genuinely a decision rather than a chore.**
@@ -207,30 +248,11 @@ not yours, it should be changed like the other six.
 
 ## 2 · Rotate the Firebase service-account key
 
-This is the genuinely urgent one and it has nothing to do with the migration.
-That key **bypasses `firestore.rules` completely** — it is not a user, it is the
-database owner — and it has been sitting in a chat log.
-
-Firebase console → Project settings → Service accounts → Generate new private
-key. Then replace it in **both** places, because there are two and forgetting
-the second is the usual mistake:
-
-- `/opt/mokawlon/service-account.json` on the server
-- the Vercel environment variable
-
-Then delete the old key in the console. Not disable — delete.
+**Decided 11 Sep 2026:** kept as it is.
 
 ## 3 · Change the web box root password
 
-`130.94.59.228`. The password was shared in chat during setup.
-
-```bash
-ssh root@130.94.59.228
-passwd
-```
-
-Deployment uses a key, so this breaks nothing. It takes a minute and it is the
-kind of thing that stays undone for a year.
+**Decided 11 Sep 2026:** kept as it is.
 
 ---
 
@@ -241,6 +263,8 @@ it. Each is a decision I could make for you and shouldn't, because each one
 changes what real people see on a live board.
 
 ## A · Does a contractor work in ONE city, or several?
+
+**Decided 11 Sep 2026:** several.
 
 About **24 contractors** wrote two cities in the location box — «جده ومكه»,
 «الدمام الخبر», «الرياض الخرج». Today they appear in **neither**, because the
@@ -262,6 +286,8 @@ they did not name. The worst case is under-inclusion.
 
 ## B · How many English spellings of a city should work?
 
+**Decided 11 Sep 2026:** none. City names are Arabic only.
+
 **Sixteen** documents say `Riyadh`, `Jeddah`, `Dammam`, `jeddah`. The alias
 table holds Arabic only, so no Latin spelling can ever match and those sixteen
 are invisible to every city filter.
@@ -272,6 +298,8 @@ have added none, because "support English city names" is a product decision and
 "add four rows I saw in the data" is me making it for you by increments.
 
 ## C · A contractor's phone in their own bio: leave it, or scrub it?
+
+**Decided 11 Sep 2026:** leave them.
 
 **68 contractors** wrote a phone number into their public bio, and 11 into their
 display name. Those fields are on the public directory, so they published it
@@ -284,6 +312,8 @@ changes what a contractor wrote about themselves, which is why I did not.
 Say the word if you want them scrubbed.
 
 ## D · Seven phone numbers on public profiles belong to someone else
+
+**Decided 11 Sep 2026:** redact them.
 
 A privacy sweep found seven old comments where the **author's name field
 contains a phone number** — and it is not the commenter's own, nor the
@@ -306,6 +336,8 @@ Seven rows, and I can show you which profiles.
 
 ## E · Are these two numbers yours?
 
+**Decided 11 Sep 2026:** both are the owner's. Recorded in `SECURITY.md` and `packages/etl/src/phone-census.mjs`.
+
 `+966559020008` — the support number in the site footer since January 2024 —
 and `+966539783865`. Both are enrolled as moderators, and one has 38 properties
 and 21 adverts in production, which is the business account's footprint.
@@ -316,6 +348,8 @@ yours, it gets changed like the six that already were.
 ---
 
 ## I · One pushed commit says somebody else wrote it
+
+**Decided 11 Sep 2026:** leave the commit as it is. The address question was left unanswered, so commits keep the address they already carry.
 
 `e315fdd` on `backend-migration` is authored by `test <test@example.invalid>`
 instead of by you. Everything before and after it carries your name.
@@ -340,6 +374,8 @@ Nothing is blocked on either answer.
 ---
 
 ## Z · In the live app, a verified contractor can keep the badge on details nobody checked, or with nothing behind it
+
+**Decided 11 Sep 2026:** wait for the new system.
 
 Two ways, both found by reading the live rules and functions (not tried against
 production), and both already closed in the new system:
@@ -370,6 +406,8 @@ found in the new schema by `mokawlon-90` and confirmed in the live code by
 
 ## Y · A verified contractor can change their name and keep the badge
 
+**Decided 11 Sep 2026:** re-check on rename.
+
 The verified badge is given after a moderator, or the commercial registry,
 checked a name and a registration number together. The verification record keeps
 the name that was checked, so the record itself stays honest. But the name on the
@@ -388,6 +426,8 @@ app has the same gap today.
 ---
 
 ## X · A new moderator's authenticator is whoever enrols first
+
+**Decided 11 Sep 2026:** leave it.
 
 When a number is added to the moderators list, the first authenticator
 registered for it becomes that moderator's second factor, permanently. There is
@@ -420,6 +460,8 @@ freeze moderation, not only abuse it. (Raised by `mokawlon-e6`.)
 
 ## W · Can a moderator decide a case they are part of?
 
+**Decided 11 Sep 2026:** refuse it, with the owner's own account exempt.
+
 Nothing stops it today. A moderator who also trades on the platform can approve
 their own verification badge, delete a review about themselves, decide a
 complaint against them, or approve their own listing. A reviewer did the first:
@@ -442,6 +484,8 @@ account is exempt.
 
 ## V · A turned-down contractor can re-send the same quote as often as they like
 
+**Decided 11 Sep 2026:** leave it.
+
 A contractor whose quote was rejected can put it back in front of the customer.
 Today's app allows that, and the new system now does too, because a contractor
 who improves their offer after a "no" is a feature. But nothing requires them to
@@ -460,6 +504,8 @@ re-filed the same untouched quote three times in a row.
 
 ## U · Can work continue on a project after it's marked finished?
 
+**Decided 11 Sep 2026:** close it; extra work is a new project. Already built.
+
 Today nothing stops it. Once a project is completed, the customer can still add a
 milestone to its payment plan, and the contractor can start it and be paid — the
 project stays "completed" while its plan says money is moving, and the plan's own
@@ -476,6 +522,8 @@ finished project quietly reopening.
 ---
 
 ## T · Does a contractor have to accept the payment plan before starting work?
+
+**Decided 11 Sep 2026:** require acceptance. Already built.
 
 The plan records the moment the contractor accepted it, and when the customer
 edits the plan that moment is cleared — "a schedule they agreed to is not the
@@ -506,6 +554,8 @@ already started.
 
 ## S · A started job has no way out when one side stops
 
+**Decided 11 Sep 2026:** a moderator settles it.
+
 Two reviewers found the same dead end from opposite sides:
 
 - **The contractor starts a milestone and disappears.** The customer can't finish
@@ -531,6 +581,8 @@ register records an outcome without touching the plan.
 
 ## R · The tests that guard the live Firebase rules are run by nobody
 
+**Decided 11 Sep 2026:** add the emulator job to CI.
+
 `firestore.rules` is the whole security layer of the app people use today, and
 `rules-tests/` has twenty-five test suites for it. Nineteen of those need the
 Firebase emulator, and they run only when someone runs them by hand: CI runs the
@@ -554,6 +606,8 @@ public repository and count against the monthly allowance on a private one.
 
 ## Q · A plot of land has to say whether it's new or used
 
+**Decided 11 Sep 2026:** buildings and units only.
+
 The property form asks every listing for its condition — new, used, under
 construction, or shell (عظم) — and won't submit without an answer. That's right
 for a flat or a villa. It's wrong for the seven types that have no condition:
@@ -570,6 +624,8 @@ and units yes; land, parking and advertising space no.
 ---
 
 ## P · A blocked person can keep sending messages to whoever blocked them
+
+**Decided 11 Sep 2026:** refused openly.
 
 When someone blocks another person today, the thread disappears from their list
 and they stop getting notifications — but the blocked person can still send
@@ -589,6 +645,9 @@ either way.
 ---
 
 ## O · 620 old "goods" will arrive in the new system marked approved — but nobody ever reviewed them
+
+**Decided 11 Sep 2026:** keep them approved, as they are, with no migrated label. The seller's name and image come from the seller's account rather than copies on the listing, and images are stored as keys.
+The name already does: a listing links to its seller's account, and the goods' own copy of the name was never loaded. The image addresses are still the old Firebase links in every loader, so rewriting stored image addresses to storage keys is to build, for all images rather than only these.
 
 When the old goods section was moved into the marketplace, the one-off
 migration was run with its "mark everything approved" switch on. That tool's own
@@ -613,6 +672,8 @@ aggregator.
 
 ## N · Can a customer review a contractor before any work is done?
 
+**Decided 11 Sep 2026:** a review opens once work is in progress, meaning after the contractor accepted the plan and work started, not on the day of the hire.
+
 Today a customer can leave a review — including one star — on a hire the day it
 starts, before the contractor has done anything. Reviewing twice for one job,
 reviewing yourself, and reviewing someone you never hired are all already
@@ -629,6 +690,8 @@ the answer.
 ---
 
 ## K · Every contractor's quote is readable by anyone — live, in production, today
+
+**Decided 11 Sep 2026:** not yet. No live deploy.
 
 **This one is not about the new system. It is the Firebase app your users are on
 right now.**
@@ -651,6 +714,9 @@ I'll prepare it and walk you through the deploy.
 ---
 
 ## L · Account deletion doesn't work in the new schema for most real users
+
+**Decided 11 Sep 2026:** block, then tombstone: a soft delete that stamps `deleted_at`, and the record is never removed.
+A reviewer found the same day that neither a deletion nor a suspension reached the person's sessions, so both will end every session and refuse sign-in. Asked who may suspend, the owner chose moderators, with a reason and an optional end date, recorded, and never an account they are party to. And a deleted account's phone number stays with the deleted record: the same number cannot sign up again.
 
 In the new database, deleting an account fails for anyone who has ever sent or
 received a chat message, moved or paid a payment milestone, negotiated a quote,
@@ -679,6 +745,8 @@ transaction as a deletion.
 
 ## M · A sponsored ad has no licence check
 
+**Decided 11 Sep 2026:** acceptable for launch.
+
 Sponsored ads aren't charged for, have no category limit, and have no field for
 the REGA advertising licence that property adverts require. So only a
 moderator's eye stops someone running a property advert as a sponsored ad
@@ -690,6 +758,8 @@ barred from property content (or require the same licence)?
 ---
 
 ## J · A customer un-hires a contractor who has already started work
+
+**Decided 11 Sep 2026:** refuse, which is the current default.
 
 A customer can approve a contractor's quote and later un-approve it. Until now
 nothing stopped that after the contractor had begun the payment plan. A peer
@@ -712,6 +782,9 @@ nothing already built. One word from you and I'll change it.
 ---
 
 ## F · Someone with a complaint against them asks to delete their account
+
+**Decided 11 Sep 2026:** refuse while a complaint is open.
+Asked the same day whether a complaint nobody has reviewed yet should count, since anyone can file one without an account and could keep one open by re-filing: yes, any open complaint blocks the deletion, reviewed or not. The owner accepted that trade. A complaint about content counts against the content's owner (`mokawlon-2f`).
 
 Right now they cannot, and nobody decided that.
 
@@ -743,6 +816,8 @@ discover during a support conversation.
 ---
 
 ## H · The demo numbers are real accounts, and they are the one weak spot
+
+**Decided 11 Sep 2026:** existing accounts, left as they are.
 
 The app stores will not review an app they cannot log into, and a reviewer in
 California cannot receive a Saudi SMS. So a few phone numbers are configured to
@@ -784,6 +859,8 @@ attacking you as it is to a reviewer. (`mokawlon-90` found the missing counter;
 ---
 
 ## G · What is the reporting side of the platform allowed to see?
+
+**Decided 11 Sep 2026:** the money and the public boards.
 
 There is a separate, locked-down database login for reporting — it can read and
 never write, and it is the one a dashboard would use. It turns out to hold
@@ -1056,10 +1133,8 @@ it is rather than as an early box.
 
 ## 9 · Rotate the remaining credentials
 
-All five have been exposed or shared:
+All four have been exposed or shared:
 
-- **Firebase service account** — new key into **both** `/opt/mokawlon/service-account.json`
-  and the Vercel environment copy. This key bypasses `firestore.rules` entirely.
 - **OTP pepper**
 - **WhatsApp / Appsender**
 - **The demo account code**
@@ -1092,6 +1167,8 @@ nobody has fired is a hypothesis in the same way an untested backup is.
 ---
 
 ## 11 · One decision, worth starting NOW
+
+**Decided 11 Sep 2026:** ask Unifonic and Msegat for prices first.
 
 **Which Saudi SMS provider.** OTP now goes out over WhatsApp through Appsender,
 with SMS as the fallback for people who don't use WhatsApp. Firebase's SMS

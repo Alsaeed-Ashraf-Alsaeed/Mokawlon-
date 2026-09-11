@@ -218,6 +218,12 @@ paragraph used to say 152 and YOUR-STEPS said 32, and a reviewer found the two
 documents, and the row above, disagreeing with each other and with the data. The repository
 is private, and that is mitigation rather than absolution.
 
+The two numbers counted as the owner's are confirmed: on 11 September 2026 the
+owner answered that both are theirs (YOUR-STEPS.md, item E). They are the
+platform's own published contact numbers, allowed by name in
+`packages/etl/src/phone-census.mjs` (`OURS`). If either ever stops being the
+owner's, delete its entry there and let the census go red.
+
 The rule, stated so the next tool does not have to rediscover it: **no output
 derived from production data enters this repository — not an export, not a
 sample, not a profile, not a fixture, and not a test failure message.** A
