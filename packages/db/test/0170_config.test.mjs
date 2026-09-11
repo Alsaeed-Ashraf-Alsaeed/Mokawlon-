@@ -323,6 +323,94 @@ describe('the ETL keeps its own books', () => {
   });
 });
 
+describe('every term of the ETL gate is measured, not reported', () => {
+  // `migration_runs_check` is `source_rows = loaded_rows + quarantined`, and the
+  // lesson it taught costs a paragraph to state and three commits to learn.
+  //
+  // `loaded_rows` was once whatever the loader returned. `contractors` returned
+  // `docs.length - quarantined`, which satisfies the CHECK for every possible
+  // input; the runner was changed to count `migration_id_map` instead, a table
+  // the loader writes and does not summarise. A reviewer verified that, and both
+  // of us then described the tautology as dead. It was not. It moved into the two
+  // operands neither of us looked at: `source_rows` was the length of what the
+  // loader had chosen to read, and `quarantined` was a counter in memory.
+  //
+  // THE GENERAL FORM, which is why this test exists rather than a comment:
+  // making one input of an N-input check independent is closing one of N. It is
+  // not progress toward closing the class, and it reads exactly like progress.
+  // The question to ask of any invariant is how many terms it has and where each
+  // one comes from. (`mokawlon-40`, correcting their own verification of it.)
+  //
+  // So the terms are read from the constraint itself. Add a fourth column to the
+  // arithmetic and this goes red until somebody writes down what measures it.
+  const MEASURED_BY = new Map([
+    ['source_rows', 'the export manifest, written by the exporter against '
+                  + "Firestore's server-side count; a loader declares which "
+                  + 'collections it consumes, never how many documents are in them'],
+    ['loaded_rows', 'count(*) over migration_id_map for the run — one row per '
+                  + 'source document that landed, written by the loader and '
+                  + 'summarised by the runner'],
+    ['quarantined', 'count(*) over migration_quarantine for the run where '
+                  + 'counts_as_document — the register, not a counter in memory'],
+  ]);
+
+  test('the arithmetic still has exactly the terms we have accounted for', async () => {
+    const { rows: [{ d }] } = await db.query(
+      `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint
+        WHERE conrelid = 'migration_runs'::regclass AND conname = 'migration_runs_check'`);
+    // The equality, not the null-guards: `a = b + c` is the part with terms.
+    //
+    // Balanced-paren scan, not `[^)]*`. The first version used the latter and
+    // stopped at the first `)` — so a term written `coalesce(x, 0)` was invisible
+    // to it and a fourth operand would have passed unnoticed. A test about
+    // silently-satisfied checks, silently satisfied. Verified by adding such a
+    // term to a scratch database and watching it report nothing.
+    const at = d.search(/source_rows\s*=/);
+    assert.ok(at >= 0, `could not find the equality in: ${d}`);
+    let i = d.indexOf('=', at) + 1, depth = 0, rhs = '';
+    for (; i < d.length; i++) {
+      const c = d[i];
+      if (c === '(') depth++;
+      else if (c === ')') { if (depth === 0) break; depth--; }
+      rhs += c;
+    }
+    // `coalesce`, `least` and friends are SQL, not columns. Only names that are
+    // actually columns of this table count as terms.
+    const { rows: cols } = await db.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'migration_runs'`);
+    const isColumn = new Set(cols.map((c) => c.column_name));
+    const terms = new Set(['source_rows',
+                           ...(rhs.match(/[a-z_]+/g) ?? []).filter((n) => isColumn.has(n))]);
+
+    const unaccounted = [...terms].filter((t) => !MEASURED_BY.has(t));
+    assert.deepEqual(unaccounted, [],
+      'these terms of the ETL gate have nobody saying what measures them:\n  '
+      + `${unaccounted.join('\n  ')}\n`
+      + '  A term the loader reports about itself makes the CHECK true by construction.');
+
+    const stale = [...MEASURED_BY.keys()].filter((k) => !terms.has(k));
+    assert.deepEqual(stale, [],
+      `these are documented as measured but are no longer in the check: ${stale.join(', ')}`);
+  });
+
+  test('and the runner writes those three from its own counts, not the loader’s', async () => {
+    // Static, because the regression is a one-word edit — `inSource` back to
+    // `r.sourceRows` — that no run would fail on, since a loader that counts
+    // honestly produces the same number. It only diverges for the loader that
+    // is wrong, which is the one nobody is looking at.
+    const src = readFileSync(new URL('../../etl/src/load.mjs', import.meta.url), 'utf8');
+    const call = src.match(/UPDATE migration_runs[\s\S]*?WHERE id = \$1`,\s*\n\s*\[([^\]]*)\]/);
+    assert.ok(call, 'could not find the migration_runs UPDATE in packages/etl/src/load.mjs');
+    const params = call[1].split(',').map((x) => x.trim());
+    const fromLoader = params.filter((x) => /\br\.(sourceRows|loaded|quarantined)\b/.test(x));
+    assert.deepEqual(fromLoader, [],
+      'the runner is writing a number the loader supplied:\n  ' + fromLoader.join('\n  ')
+      + '\n  The loader\'s figures are a cross-check that refuses on mismatch. They are'
+      + '\n  not the figures of record, because a loader cannot audit itself.');
+  });
+});
+
 describe('one identity, one account', () => {
   test('the second account to claim a national id is told, and told nothing else', async () => {
     const hmac = Buffer.from('9'.repeat(32));

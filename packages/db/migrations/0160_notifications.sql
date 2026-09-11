@@ -288,6 +288,41 @@ CREATE TRIGGER notifications_emit AFTER INSERT ON notifications
 -- is written either way.
 CREATE FUNCTION push_allowed(p_actor uuid, p_recipient uuid, p_by_system boolean)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  -- THE CALLER MUST FAIL OPEN. This is the one place in the schema where that
+  -- is true, and it is written here because the worker that calls it does not
+  -- exist yet and its author will reach for the house convention.
+  --
+  -- The house convention is fail-CLOSED, and `0020_identity` argues for it
+  -- correctly: with the database down there is nothing left to protect, so
+  -- refusing is the honest answer. `functions/index.js` makes the opposite
+  -- choice here, on purpose, for a reason specific to pushes — a meter that
+  -- fails closed silences every notification in the product the moment the
+  -- datastore hiccups, and a missed push is a worse outcome than an unmetered
+  -- one. A quota is a courtesy; delivery is the feature.
+  --
+  -- Both rules are right for their own case and they disagree, so the
+  -- disagreement is recorded rather than left to be rediscovered by whoever
+  -- inverts it. (`mokawlon-90`, who noticed before the worker was written
+  -- rather than after.)
+  --
+  -- TWO DIVERGENCES from the JS, both deliberate, neither previously written
+  -- down:
+  --
+  --  * THE DAY IS RIYADH'S, NOT UTC'S. `dayStamp()` is
+  --    `new Date().toISOString().slice(0,10)`, so the original's quota resets at
+  --    03:00 local. This resets at local midnight, for the reason `riyadh_year()`
+  --    exists and `rate_limits.day_stamp` already uses. It matters for anyone
+  --    comparing push volumes across the cutover: the same actor's sixty land in
+  --    a different twenty-four hours.
+  --
+  --  * IT COUNTS NOTIFICATIONS CREATED, NOT PUSHES SENT. The JS checks the block
+  --    first and returns before `countActorPush`, so an actor whose notifications
+  --    are all suppressed by blocks burns no quota. Here the count is over
+  --    `notifications`, which exist either way, so suppressed pushes consume it.
+  --    Stricter than the original, for precisely the actor the ceiling is aimed
+  --    at — somebody messaging people who have blocked them — which is why it is
+  --    kept rather than corrected.
+  --
   -- Directional, and it has to be: `hasBlocked(recipient, senderPhone)` asks
   -- whether the RECIPIENT blocked the actor. The symmetric question would also
   -- silence a blocker's own notifications about the person they blocked — which
