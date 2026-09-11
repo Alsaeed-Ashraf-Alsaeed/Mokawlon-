@@ -780,12 +780,31 @@ REVOKE SELECT ON
 -- evidence that the views need something `accounts` does not. Grants fix both;
 -- definers fix one.
 --
--- AND EVALUABLE IS NOT VISIBLE. The grants make the views RUN; whether `ro` sees
--- ROWS depends on the quals. The board arm — `status = 'approved' AND
--- account_is_live(owner_id)` — needs no caller identity, so an approved listing
--- owned by a live account should be visible to an identity-less analytics
--- session, which is what G wants. That is reasoned, not measured: nobody has run
--- it against real listings yet, and it is the claim in this block to prove first.
+-- AND EVALUABLE IS NOT VISIBLE — THE RIGHT WORRY, AND IT RESOLVED IN G's FAVOUR.
+-- The grants make the views RUN; whether `ro` sees ROWS depends on the quals,
+-- and those are two claims rather than one. Both are now measured, each with the
+-- negative control that makes a positive mean anything (`mokawlon-3a`,
+-- `mokawlon-2f`):
+--   accounts              1 row of 2 present — it FILTERS, rather than merely
+--                         stopping erroring. `app_account_id()` is NULL for
+--                         analytics, so the identity arms contribute nothing
+--                         instead of failing, and the contractor_profiles EXISTS
+--                         arm, which needs no caller identity, carries the row.
+--   listings_live         approved, live owner: VISIBLE.  Pending: HIDDEN.
+--   contractor_directory  a profiled account: VISIBLE.     A canary: HIDDEN.
+--
+-- So G is deliverable by grants alone: no definer helpers, no policy rewrite, no
+-- silent zero, and every filter that protects somebody still closes.
+--
+-- ONE ARM REMAINS UNTESTED, and it is the one this file's own suspension work
+-- makes reachable: AN APPROVED LISTING WHOSE OWNER IS SUSPENDED MUST NOT APPEAR.
+-- The fixtures above prove `account_is_live` admits a live owner; none proves it
+-- excludes a stopped one, and if it does not, the boards hand analytics the
+-- content of stopped accounts. It could not be built before 0165 existed, so it
+-- is a required case in G's commit rather than an open question (`mokawlon-3a`).
+--
+-- And every measurement here is on fixtures in a near-empty schema. It proves
+-- the policies and the grants behave. It does not prove production data does.
 --
 -- One oddity for the same build: `account_is_suspended(accounts)` is the only
 -- helper in that chain that is NOT a definer — an invoker taking a row type,
