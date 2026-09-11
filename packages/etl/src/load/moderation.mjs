@@ -17,6 +17,13 @@ import { parseDate } from './accounts.mjs';
 export const id = 'moderation';
 export const source = 'verificationRequests';
 export const sources = ['verificationRequests', 'reports'];
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['verification_requests', 'reports'];
 export const targets = ['verification_requests', 'verification_documents', 'reports'];
 export const after = ['accounts', 'contractors', 'listings', 'properties', 'ads', 'requests'];
 export const REASONS_HERE = ['verification_orphan', 'report_orphan'];
@@ -26,16 +33,16 @@ const str = (v, max) => String(v ?? '').slice(0, max);
 export const FIELDS = {
   verification_requests: {
     contractor_name: (d) => str(d.contractorName, 120),
-    document_number: (d) => str(d.documentNumber, 60),
-    note: (d) => str(d.note, 1000),
+    document_number: (d) => str(d.documentNumber, 40),
+    note: (d) => str(d.note, 500),
     registry_name: (d) => str(d.registryName, 200),
-    registry_detail: (d) => str(d.registryDetail, 1000),
+    registry_detail: (d) => str(d.registryDetail, 500),
     decided_at: (d) => parseDate(d.decidedAt),
     submitted_at: (d) => parseDate(d.submittedAt) ?? parseDate(d.createdAt),
     legacy_date_text: (d) => str(d.submittedAt ?? d.createdAt, 60) || null,
   },
   verification_documents: {
-    object_path: (d) => str(d.documentPath, 500),
+    object_path: (d) => str(d.documentPath, 400),
     // THE SOURCE HAS NO SCAN TIMESTAMP, and the schema requires one:
     // `CHECK ((scanned_at IS NULL) = (scan_ok IS NULL))` — you may not claim a
     // scan result without saying when.
@@ -55,13 +62,13 @@ export const FIELDS = {
       ?? (d.documentScanned === undefined ? null : parseDate(d.submittedAt)),
     scan_ok: (d) => (d.documentScanned === undefined ? null : d.documentScanned === true),
     scan_matched: (d) => (d.documentMatches === undefined ? null : d.documentMatches === true),
-    scan_note: (d) => str(d.documentScanNote, 500),
+    scan_note: (d) => str(d.documentScanNote, 300),
   },
   reports: {
-    details: (d) => str(d.details, 2000),
+    details: (d) => str(d.details, 500),
     content_summary: (d) => str(d.contentSummary, 500),
-    content_key: (d) => str(d.contentId, 300) || null,
-    resolution_note: (d) => str(d.resolutionNote, 1000),
+    content_key: (d) => str(d.contentId, 200) || null,
+    resolution_note: (d) => str(d.resolutionNote, 300),
     filed_at: (d) => parseDate(d.createdAt),
     legacy_date_text: (d) => str(d.createdAt, 60) || null,
     resolved_at: (d) => parseDate(d.resolvedAt),

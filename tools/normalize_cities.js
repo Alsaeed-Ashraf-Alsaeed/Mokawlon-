@@ -93,6 +93,11 @@ const LISTED = {
   'الجوف': 'الجـوف',
   'الاحساء': 'الأحساء',
   'الإحساء': 'الأحساء',
+  // جازان — `جيزان` is the same ي/ا split as `جده`/`جدة` one city over, and
+  // `ar_fold` does not bridge ا and ي, so it resolves to nothing. Three
+  // contractors in Jazan were invisible to a Jazan filter. Found by a
+  // reviewer reading the 145 unresolved location strings in the export.
+  'جيزان': 'جازان',
   'بريده': 'بريدة',
 };
 

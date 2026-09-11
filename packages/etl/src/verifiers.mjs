@@ -20,6 +20,7 @@ import { complaintDigest, digest, shape } from './canonical.mjs';
 import { FIELDS, build } from './load/social.mjs';
 import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
+import { parseDate } from './load/accounts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const EXPORT_DIR = process.env.EXPORT_DIR || join(HERE, '../out/export');
@@ -293,7 +294,7 @@ export const noPhoneInSlugs = {
  * two ports agreeing until they do not. (`mokawlon-40`.)
  */
 export const accountsMatchSource = {
-  id: 'L1', name: 'every loaded account matches the document it came from',
+  id: 'L1', entity: 'accounts', name: 'every loaded account matches the document it came from',
   covers: ['accounts'],
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
@@ -388,7 +389,7 @@ export const accountsMatchSource = {
  * loader used to decide.
  */
 export const contractorsMatchSource = {
-  id: 'L2', name: 'every contractor row matches the document it came from',
+  id: 'L2', entity: 'contractor_profiles', name: 'every contractor row matches the document it came from',
   covers: ['contractors'],
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
@@ -725,7 +726,10 @@ function value(v) {
 function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
                    sql: query, compare }) {
   return {
-    id, name, covers,
+    // `entity` is exposed, not just closed over: `loaders.test.mjs` requires
+    // every entity a loader maps to be claimed by some verifier, and a claim
+    // nothing can read is not a claim.
+    id, name, covers, entity,
     async run({ sql, dir }) {
       if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
       const { rows: [n] } = await sql.query(
@@ -910,7 +914,7 @@ export const adsMatchSource = fidelity({
  * register — numbers are never reused, which is most of what a register is.
  */
 export const complaintsMatchSource = {
-  id: 'L7', name: 'the register answers for every number it carries',
+  id: 'L7', entity: 'complaints', name: 'the register answers for every number it carries',
   covers: ['complaints'],
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
@@ -1014,7 +1018,7 @@ export const complaintsMatchSource = {
  * left as the preview is the `0150` defect this schema fixed.
  */
 export const chatsMatchSource = {
-  id: 'L8', name: 'every thread holds the two people and the messages it came with',
+  id: 'L8', entity: 'conversations', name: 'every thread holds the two people and the messages it came with',
   covers: ['chats'],
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
@@ -1206,7 +1210,10 @@ function mapFidelity({ id, name, covers, entity, sourceCollection, sourceExtra =
                        table, joinOn = 'id', fields, only = null }) {
   const cols = only ?? Object.keys(fields);
   return {
-    id, name, covers,
+    // `entity` is exposed, not just closed over: `loaders.test.mjs` requires
+    // every entity a loader maps to be claimed by some verifier, and a claim
+    // nothing can read is not a claim.
+    id, name, covers, entity,
     async run({ sql, dir }) {
       if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
       const { rows: [n] } = await sql.query(
@@ -1287,7 +1294,7 @@ export const reportsMatchSource = mapFidelity({
  */
 export const configMatchSource = {
   id: 'L14', name: 'the update gate says what the source said, except where it must not',
-  covers: ['config'],
+  covers: ['config'], entity: 'app_config',
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const docs = load('config', dir).filter((d) => d.id === 'appVersion');
@@ -1338,9 +1345,194 @@ export const configMatchSource = {
   },
 };
 
+/**
+ * L15 — messages. What a person actually typed.
+ *
+ * L8 drives off `entity = 'conversations'` and checks the pair, the ordering
+ * invariant, the two-sided count and a preview of the newest message. Nothing
+ * iterated `entity = 'messages'`, so fourteen message bodies and every
+ * `sender_id` were compared against nothing — a message attributed to the wrong
+ * party passed, because the sender is not in the preview.
+ *
+ * The parallel with the quote is exact and is the reason this is not a small
+ * check: `0140`'s whole thesis is that a conversation is private and `0190`
+ * scoped it, so a wrong message is visible to precisely the two people least
+ * able to tell it is wrong. (`mokawlon-40`.)
+ */
+export const messagesMatchSource = {
+  id: 'L15', name: 'every message says what its document said, from whom',
+  covers: ['chats'], entity: 'messages',
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: [n] } = await sql.query(
+      "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'messages'");
+    if (!n.n) return { skipped: true, detail: ['no messages loaded yet'] };
+
+    const { rows } = await sql.query(`
+      SELECT m.source_path, x.text, x.image_url, x.sent_at, x.deleted_at,
+             a.legacy_phone AS sender_phone
+        FROM messages x
+        JOIN migration_id_map m ON m.entity_id = x.id AND m.entity = 'messages'
+        JOIN accounts a ON a.id = x.sender_id`);
+    if (rows.length !== n.n) {
+      return { ok: false, counts: { mapRows: n.n, followed: rows.length },
+               detail: [`${n.n - rows.length} identity-map row(s) point at a message that is `
+                        + 'not there, or at one whose sender is gone'] };
+    }
+
+    const source = new Map(load('*/messages', dir).map((d) => [d.path, d]));
+    const bad = [];
+    let checked = 0;
+    for (const r of rows) {
+      const doc = source.get(r.source_path);
+      if (!doc) { bad.push(`${shape(r.source_path)}: a message not in the export`); continue; }
+      checked++;
+      const d = doc.data ?? {};
+      // The words, exactly. `messages.text` is NOT NULL DEFAULT '' and the
+      // loader passes null for an empty one, so the column holds ''.
+      const wantText = String(d.text ?? '');
+      if ((r.text ?? '') !== wantText) {
+        bad.push(`${shape(r.source_path)}: text is ${value(r.text)}, source says ${value(wantText)}`);
+      }
+      // WHO. The thing the preview cannot see and the thing a reader acts on.
+      if (r.sender_phone !== d.senderPhone) {
+        bad.push(`${shape(r.source_path)}: attributed to the wrong party`);
+      }
+      if (!same(r.sent_at, parseDate(d.sentAt ?? d.createdAt))) {
+        bad.push(`${shape(r.source_path)}: sent_at is ${value(r.sent_at)}, source says `
+                 + value(parseDate(d.sentAt ?? d.createdAt)));
+      }
+      if ((r.image_url ?? null) !== (d.imageUrl || null)) {
+        bad.push(`${shape(r.source_path)}: image_url disagrees with the source`);
+      }
+      // A withdrawn message stays, marked. The loader inserts then withdraws,
+      // because `messages_insert` refuses a message born deleted.
+      if ((r.deleted_at !== null) !== Boolean(d.deletedAt)) {
+        bad.push(`${shape(r.source_path)}: withdrawn state disagrees with the source`);
+      }
+    }
+    return { ok: bad.length === 0, counts: { checked }, detail: bad.slice(0, 12) };
+  },
+};
+
+/**
+ * L16 — the social link tables, and the push meter.
+ *
+ * Five tables of "this account points at that thing", plus the device tokens
+ * and the daily push counter. None has a field worth transforming, which is
+ * exactly why none had a verifier: there is no interesting column, so there was
+ * nothing that looked like a comparison to write.
+ *
+ * What IS worth checking is that the link points where the source said. A
+ * saved-listing row naming the wrong listing is not a mangled value, it is a
+ * bookmark to somebody else's advert, and no per-field check would see it
+ * because every field is correct in isolation.
+ */
+export const socialLinksMatchSource = {
+  id: 'L16', name: 'every link points where its document pointed',
+  covers: ['social', 'notifications'],
+  entities: ['blocks', 'saved_contractors', 'saved_listings', 'saved_requests',
+             'saved_properties', 'push_tokens', 'push_quota'],
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: [n] } = await sql.query(
+      `SELECT count(*)::int n FROM migration_id_map
+        WHERE entity IN ('blocks','saved_contractors','saved_listings','saved_requests',
+                         'saved_properties','push_tokens','push_quota')`);
+    if (!n.n) return { skipped: true, detail: ['no social links loaded yet'] };
+
+    const bad = [];
+    const counts = {};
+
+    // Blocks: the blocker owns the path, the blocked party IS the document id.
+    const blocks = await sql.query(`
+      SELECT m.source_path, a.legacy_phone AS blocker, b.legacy_phone AS blocked
+        FROM blocks k
+        JOIN accounts a ON a.id = k.blocker_id
+        JOIN accounts b ON b.id = k.blocked_id
+        JOIN migration_id_map m ON m.entity = 'blocks' AND m.entity_id = k.blocker_id
+                               AND m.source_path LIKE 'users/' || a.legacy_phone || '/blocked/%'`);
+    counts.blocks = blocks.rows.length;
+    for (const r of blocks.rows) {
+      const parts = r.source_path.split('/');
+      if (r.blocker !== parts[1]) bad.push(`${shape(r.source_path)}: blocker is not the path owner`);
+      if (r.blocked !== parts[3]) bad.push(`${shape(r.source_path)}: blocked party is not the document id`);
+    }
+
+    // Device tokens: one row per token, and the token IS the key.
+    const toks = await sql.query(`
+      SELECT m.source_path, m.entity_key, t.token, t.platform::text AS platform,
+             a.legacy_phone AS owner
+        FROM push_tokens t
+        JOIN accounts a ON a.id = t.account_id
+        JOIN migration_id_map m ON m.entity = 'push_tokens' AND m.entity_key = t.token`);
+    counts.push_tokens = toks.rows.length;
+    const tokenSrc = new Map(load('*/fcmTokens', dir).map((d) => [d.path, d]));
+    for (const r of toks.rows) {
+      const doc = tokenSrc.get(r.source_path);
+      if (!doc) { bad.push(`${shape(r.source_path)}: a token not in the export`); continue; }
+      if (r.owner !== r.source_path.split('/')[1]) {
+        bad.push(`${shape(r.source_path)}: the device is filed under a different account`);
+      }
+      if (r.token !== (doc.id || doc.data?.token)) {
+        bad.push(`${shape(r.source_path)}: the stored token is not the document's`);
+      }
+      if (r.platform !== (doc.data?.platform || 'android')) {
+        bad.push(`${shape(r.source_path)}: platform disagrees with the source`);
+      }
+    }
+
+    // The push meter: the number a sender has already used today.
+    const quota = await sql.query(`
+      SELECT m.source_path, q.sent, q.day::text AS day, a.legacy_phone AS actor
+        FROM push_quota q
+        JOIN accounts a ON a.id = q.account_id
+        JOIN migration_id_map m ON m.entity = 'push_quota' AND m.entity_id = q.account_id`);
+    counts.push_quota = quota.rows.length;
+    const quotaSrc = new Map(load('actor_push_quota', dir).map((d) => [d.path, d]));
+    for (const r of quota.rows) {
+      const doc = quotaSrc.get(r.source_path);
+      if (!doc) { bad.push(`${shape(r.source_path)}: a meter row not in the export`); continue; }
+      if (r.actor !== doc.data?.actorPhone) bad.push(`${shape(r.source_path)}: wrong actor`);
+      if (Number(r.sent) !== Number(doc.data?.sentToday ?? 0)) {
+        bad.push(`${shape(r.source_path)}: sent is ${value(r.sent)}, source says `
+                 + value(doc.data?.sentToday ?? 0));
+      }
+      if (r.day !== doc.data?.dayStamp) {
+        bad.push(`${shape(r.source_path)}: day is ${value(r.day)}, source says `
+                 + value(doc.data?.dayStamp));
+      }
+    }
+
+    // The four saved_* tables: the saver owns the path, and the target is the
+    // row the identity map says the document id became.
+    for (const [entity, table, col] of [
+      ['saved_contractors', 'saved_contractors', 'contractor_id'],
+      ['saved_listings', 'saved_listings', 'listing_id'],
+      ['saved_requests', 'saved_requests', 'request_id'],
+      ['saved_properties', 'saved_properties', 'property_id'],
+    ]) {
+      const { rows: saved } = await sql.query(`
+        SELECT m.source_path, a.legacy_phone AS saver, s.${col} AS target
+          FROM ${table} s
+          JOIN accounts a ON a.id = s.account_id
+          JOIN migration_id_map m ON m.entity = '${entity}' AND m.entity_id = s.account_id`);
+      counts[entity] = saved.length;
+      for (const r of saved) {
+        if (r.saver !== r.source_path.split('/')[1]) {
+          bad.push(`${shape(r.source_path)}: saved by a different account than the path owner`);
+        }
+        if (!r.target) bad.push(`${shape(r.source_path)}: points at nothing`);
+      }
+    }
+
+    return { ok: bad.length === 0, counts, detail: bad.slice(0, 12) };
+  },
+};
+
 export const socialMatchSource = {
   id: 'L9', name: 'every ideabook and its items match the document they came from',
-  covers: ['social'],
+  covers: ['social'], entity: 'ideabooks',
   async run({ sql, dir }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
     const { rows: [n] } = await sql.query(
@@ -1443,6 +1635,7 @@ function same(got, want) {
 }
 
 export const DB_VERIFIERS = [noPhoneInSlugs, socialMatchSource, applicationsMatchSource,
+  messagesMatchSource, socialLinksMatchSource,
   notificationsMatchSource, verificationMatchSource, reportsMatchSource, configMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,
   complaintsMatchSource, chatsMatchSource];

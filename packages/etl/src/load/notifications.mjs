@@ -20,6 +20,13 @@ import { parseDate } from './accounts.mjs';
 export const id = 'notifications';
 export const source = '*/notifications';
 export const sources = ['*/notifications', '*/fcmTokens', 'actor_push_quota'];
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['notifications', 'push_tokens', 'push_quota'];
 export const targets = ['notifications', 'push_tokens', 'push_quota'];
 export const after = ['accounts', 'contractors', 'requests', 'listings',
                       'properties', 'ads'];
@@ -33,14 +40,14 @@ const str = (v, max) => String(v ?? '').slice(0, max);
 
 export const FIELDS = {
   notifications: {
-    title: (d) => str(d.title, 200),
-    body: (d) => str(d.body, 2000),
+    title: (d) => str(d.title, 120),
+    body: (d) => str(d.body, 500),
     read: (d) => d.read === true,
     by_system: (d) => d.bySystem === true,
     created_at: (d) => parseDate(d.createdAt),
     // The original target string, whatever it was and whether or not it
     // resolves. `target_id` is the resolved uuid; this is the receipt.
-    legacy_target: (d) => str(d.targetId, 300) || null,
+    legacy_target: (d) => str(d.targetId, 200) || null,
   },
   push_tokens: {
     created_at: (d) => parseDate(d.updatedAt),
@@ -169,7 +176,10 @@ export async function run({ sql, dir, runId, log }) {
         platform: d.data?.platform || 'android',
         ...build('push_tokens', d.data ?? {}),
       }, null, { platform: 'device_platform' });
-      await mapRow(sql, runId, d.path, 'push_tokens', account);
+      // Keyed by the TOKEN, because that is this table's primary key. Mapping
+      // it to the owner made the map row ambiguous — an account has many
+      // tokens — so nothing could join through it to check one.
+      await mapKey(sql, runId, d.path, 'push_tokens', token);
       counts.tokens++; loaded++;
     }
   }
@@ -210,6 +220,13 @@ export async function run({ sql, dir, runId, log }) {
   log(`  quarantined: ${q.summary()}`);
   log(`  flagged:     ${q.flagSummary()}`);
   return { sourceRows: considered, loaded, quarantined: q.total, flags: q.flags };
+}
+
+async function mapKey(sql, runId, path, entity, key) {
+  await sql.query(
+    `INSERT INTO migration_id_map (source_path, entity, entity_key, run_id)
+     VALUES ($1,$2,$3,$4) ON CONFLICT (source_path, entity) DO NOTHING`,
+    [path, entity, key, runId]);
 }
 
 async function mapRow(sql, runId, path, entity, entityId) {

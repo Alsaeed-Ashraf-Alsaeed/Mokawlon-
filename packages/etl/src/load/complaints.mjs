@@ -29,6 +29,13 @@ import { parseDate } from './accounts.mjs';
 
 export const id = 'complaints';
 export const source = 'complaints';
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['complaints'];
 export const targets = ['complaints', 'complaint_timeline', 'complaint_evidence',
                         'complaint_counters'];
 export const after = ['accounts'];

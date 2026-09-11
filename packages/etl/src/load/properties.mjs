@@ -20,9 +20,17 @@ import { parseDate } from './accounts.mjs';
 
 export const id = 'properties';
 export const source = 'properties';
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['properties'];
 export const targets = ['properties', 'property_images'];
 export const after = ['accounts'];
-export const REASONS_HERE = ['orphan_advert'];
+export const REASONS_HERE = ['orphan_advert',
+                             'location_unresolved'];
 
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'properties');
@@ -50,7 +58,13 @@ export async function run({ sql, dir, runId, log }) {
 
     const { city, region, sentinel } = await place.city(data.city);
     if (sentinel) q.flag('sentinel_city');
-    else if (city === null) q.flag('city_unmapped');
+    else if (city === null) {
+      q.flag('city_unmapped');
+      // The string, not only the count — see `accounts`.
+      await q.addPart(source, `${d.path}#location`, 'location_unresolved',
+                      String(data.location ?? ''),
+                      JSON.stringify({ location: data.location ?? null }), 'city_unmapped');
+    }
     const district = await place.district(data.district, city);
     if (data.district && district === null) q.flag('district_unmapped');
 

@@ -22,6 +22,13 @@ export const source = '*/askedServices';
 // both source documents, and this loader is the only one that answers for
 // either. Declared so the runner can total them from the manifest.
 export const sources = ['*/askedServices', '*/applications'];
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['requests', 'applications'];
 export const targets = ['requests', 'request_trades', 'request_photos', 'applications'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['orphan_request', 'services_overflow'];

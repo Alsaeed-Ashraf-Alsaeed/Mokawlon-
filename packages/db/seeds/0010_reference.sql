@@ -884,7 +884,7 @@ INSERT INTO districts (city_id, name_ar, ordinal) VALUES
   ((SELECT id FROM cities WHERE name_ar = 'الأحساء'), 'الصالحية', 8)
 ON CONFLICT (city_id, name_ar) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- place_aliases: 17 spellings, folded and merged by the database
+-- place_aliases: 18 spellings, folded and merged by the database
 CREATE TEMP TABLE _alias_in (alias text, city text, listed boolean) ON COMMIT DROP;
 INSERT INTO _alias_in VALUES
   ('مكة المكرمة', 'مكـة المكرمة', true),
@@ -899,6 +899,7 @@ INSERT INTO _alias_in VALUES
   ('الجوف', 'الجـوف', true),
   ('الاحساء', 'الأحساء', true),
   ('الإحساء', 'الأحساء', true),
+  ('جيزان', 'جازان', true),
   ('بريده', 'بريدة', true),
   ('مكه', 'مكـة المكرمة', false),
   ('مكة', 'مكـة المكرمة', false),

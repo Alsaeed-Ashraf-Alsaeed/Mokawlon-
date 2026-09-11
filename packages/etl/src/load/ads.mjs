@@ -15,9 +15,17 @@ import { parseDate } from './accounts.mjs';
 
 export const id = 'ads';
 export const source = 'sponsoredAds';
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['sponsored_ads'];
 export const targets = ['sponsored_ads', 'sponsored_ad_images', 'sponsored_ad_trades'];
 export const after = ['accounts'];
-export const REASONS_HERE = ['orphan_advert', 'services_overflow'];
+export const REASONS_HERE = ['orphan_advert', 'services_overflow',
+                             'location_unresolved'];
 
 const MAX_TRADES = 3;
 
@@ -50,7 +58,13 @@ export async function run({ sql, dir, runId, log }) {
 
     const { city, region, sentinel } = await place.city(data.location);
     if (sentinel) q.flag('sentinel_city');
-    else if (city === null) q.flag('city_unmapped');
+    else if (city === null) {
+      q.flag('city_unmapped');
+      // The string, not only the count — see `accounts`.
+      await q.addPart(source, `${d.path}#location`, 'location_unresolved',
+                      String(data.location ?? ''),
+                      JSON.stringify({ location: data.location ?? null }), 'city_unmapped');
+    }
 
     // `price` is a GENERATED column — `parse_loose_price(price_text)`, bounded
     // and rounded, computed by the database from the text the advertiser

@@ -597,6 +597,42 @@ describe('every loader has something checking what it wrote', () => {
       + 'NO_FIDELITY_VERIFIER with the reason.');
   });
 
+  test('and every ENTITY a loader maps is verified, not just the loader', async () => {
+    // `covers` is loader-level, and a loader can map more than one entity.
+    //
+    // `requests` maps `requests` and `applications`; L3 declared
+    // `entity: 'requests'` and the loader-level test was satisfied, while ten
+    // quotes carried unchecked prices. `chats` maps `conversations` and
+    // `messages`; L8 drives off the first, and fourteen message bodies and
+    // senders were compared against nothing. Fixing each instance leaves the
+    // third to arrive the same way, so this is the entity-level version.
+    // (`mokawlon-40`, who found the second and named the class.)
+    //
+    // The other half lives in `load.mjs`: a loader that maps an entity it did
+    // not declare fails the run. So the declaration cannot drift below the code
+    // and this cannot pass by a loader quietly mapping less.
+    const { DB_VERIFIERS } = await import('../src/verifiers.mjs');
+    const { NO_FIDELITY_VERIFIER } = await import('../src/transitions.mjs');
+    // A verifier claims one entity with `entity`, or several with `entities` —
+    // the link tables are seven near-identical checks that are one verifier.
+    const verified = new Set(
+      DB_VERIFIERS.flatMap((v) => v.entities ?? (v.entity ? [v.entity] : [])));
+
+    const unverified = [];
+    for (const name of LOADERS) {
+      if (name in NO_FIDELITY_VERIFIER) continue;
+      const mod = await import(`../src/load/${name}.mjs`);
+      for (const e of (mod.entities ?? [])) {
+        if (!verified.has(e)) unverified.push(`${name} maps ${e}`);
+      }
+    }
+    assert.deepEqual(unverified, [],
+      'these entities are written to the database and compared against their source by '
+      + `nothing:\n  ${unverified.join('\n  ')}\n`
+      + '  A verifier claims an entity with `entity: \'<name>\'`, which is also what its '
+      + 'identity-map join uses — so claiming it and checking it are the same act.');
+  });
+
   test('and nothing is exempt that already has a verifier', async () => {
     // The list shrinks by itself, like NOT_YET_LOADED.
     const { DB_VERIFIERS } = await import('../src/verifiers.mjs');

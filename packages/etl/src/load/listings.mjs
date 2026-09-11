@@ -37,9 +37,17 @@ export const source = 'listings';
 // loader chose for itself. Every good is now either loaded or recorded as
 // already-a-listing, and the arithmetic covers all 1,247 documents.
 export const sources = ['listings', '*/goods'];
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['listings'];
 export const targets = ['listings', 'listing_images'];
 export const after = ['accounts'];
-export const REASONS_HERE = ['orphan_advert', 'good_already_a_listing'];
+export const REASONS_HERE = ['orphan_advert', 'good_already_a_listing',
+                             'location_unresolved'];
 
 const HOLDING_EQUIPMENT = 'excavator';
 const HOLDING_MATERIAL = 'cement';
@@ -88,7 +96,13 @@ export async function run({ sql, dir, runId, log }) {
     }
     const { city, region, sentinel } = await place.city(data.city);
     if (sentinel) q.flag('sentinel_city');
-    else if (city === null) q.flag('city_unmapped');
+    else if (city === null) {
+      q.flag('city_unmapped');
+      // The string, not only the count — see `accounts`.
+        await q.addPart(sourceCollection, `${sourcePath}#location`, 'location_unresolved',
+                        String(data.city ?? ''),
+                        JSON.stringify({ city: data.city ?? null }), 'city_unmapped');
+    }
     const district = await place.district(data.district, city);
     if (data.district && district === null) q.flag('district_unmapped');
 

@@ -28,6 +28,14 @@ export const id = 'social';
 export const source = '*/blocked';
 export const sources = ['*/blocked', '*/saved', '*/savedGoods',
                         '*/savedProperties', '*/savedRequests', '*/ideabooks'];
+// The identity-map entities this loader writes. Declared rather than inferred:
+// four of these six are named through a variable, so nothing reading the source
+// can see them. The runner refuses an entity written but not declared, and
+// `loaders.test.mjs` refuses one declared but not covered by a verifier — which
+// is how `messages` went unverified while `covers: ['chats']` looked satisfied.
+// (`mokawlon-40`.)
+export const entities = ['blocks', 'saved_contractors', 'saved_listings',
+                         'saved_requests', 'saved_properties', 'ideabooks'];
 export const targets = ['blocks', 'saved_contractors', 'saved_listings',
                         'saved_requests', 'saved_properties',
                         'ideabooks', 'ideabook_items'];
@@ -97,6 +105,12 @@ export async function run({ sql, dir, runId, log }) {
   const { rows: mapped } = await sql.query(
     'SELECT source_path, entity, entity_id FROM migration_id_map');
   const byPath = new Map(mapped.map((m) => [`${m.entity}:${m.source_path}`, m.entity_id]));
+  // A good that became a listing keeps `{ownerPhone}__{goodId}` as its
+  // legacy_slug, so the good's own id is the half after the underscores.
+  const { rows: lslugs } = await sql.query(
+    'SELECT legacy_slug, id FROM listings WHERE legacy_slug IS NOT NULL');
+  const byLegacySlugSuffix = new Map(
+    lslugs.map((l) => [String(l.legacy_slug).split('__')[1] ?? l.legacy_slug, l.id]));
 
   let loaded = 0, considered = 0;
   const counts = { blocks: 0, saved: 0, books: 0, items: 0 };
@@ -144,13 +158,23 @@ export async function run({ sql, dir, runId, log }) {
     { coll: '*/saved', table: 'saved_contractors', col: 'contractor_id',
       resolve: (d) => byPhone.get(d.id) },
     { coll: '*/savedGoods', table: 'saved_listings', col: 'listing_id',
-      // A saved good is keyed by the good's own id under its owner's phone, and
-      // the listing it became may have loaded from either collection.
-      resolve: (d, owner) => byPath.get(`listings:users/${owner}/goods/${d.id}`)
-                          ?? byPath.get(`listings:listings/${d.data?.listingId ?? d.id}`) },
+      // The document id is the LISTING's id — `savedGoods` is named for the old
+      // collection, not for what it points at. The first version looked under
+      // `users/{saver}/goods/{id}`, which is wrong twice over: a saved advert
+      // belongs to somebody else, and these have been listings for a while.
+      resolve: (d) => byPath.get(`listings:listings/${d.data?.listingId ?? d.id}`)
+                   ?? byLegacySlugSuffix.get(d.id) },
     { coll: '*/savedRequests', table: 'saved_requests', col: 'request_id',
-      resolve: (d) => byPath.get(`requests:askedServices/${d.id}`)
-                   ?? byPath.get(`requests:users/${d.id.split('|')[0]}/askedServices/${d.id}`) },
+      // `{customerPhone}|{date}` — Firestore's composite key, and the two halves
+      // are the two path segments. Passing the whole string as the date found
+      // nothing, silently, which the saved_orphan count made look like a
+      // customer bookmarking a deleted request.
+      resolve: (d) => {
+        const bar = d.id.indexOf('|');
+        if (bar < 0) return null;
+        return byPath.get(
+          `requests:users/${d.id.slice(0, bar)}/askedServices/${d.id.slice(bar + 1)}`) ?? null;
+      } },
     { coll: '*/savedProperties', table: 'saved_properties', col: 'property_id',
       resolve: (d) => byPath.get(`properties:properties/${d.id}`) },
   ];

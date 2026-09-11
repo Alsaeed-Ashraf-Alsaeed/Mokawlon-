@@ -23,11 +23,19 @@ import { alreadyLoaded } from '../insert.mjs';
 
 export const id = 'accounts';
 export const source = 'users';
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['accounts'];
 export const targets = ['accounts'];
 // The reasons this loader can produce, and therefore the only ones it may
 // clear from a previous run. Declared rather than inferred, so a loader can
 // never wipe another's rows for a document they both read.
-export const REASONS_HERE = ['phone_duplicate'];
+export const REASONS_HERE = ['phone_duplicate',
+                             'location_unresolved'];
 
 /** «الكل» and the empty string are placeholders the picker wrote, not places. */
 const SENTINEL = new Set(['', 'الكل', 'كل المدن', 'all']);
@@ -105,7 +113,16 @@ export async function run({ sql, dir, runId, log }) {
     let city = null, region = null;
     if (SENTINEL.has(place)) q.flag('sentinel_city');
     else if (cityOf.has(place)) ({ city, region } = cityOf.get(place));
-    else q.flag('city_unmapped');
+    else {
+      q.flag('city_unmapped');
+      // And WHICH string, not only how many. The count was always here; the
+      // strings were not, so "which aliases are missing" needed the export
+      // re-read. Recorded only when somebody TYPED something — the sentinel
+      // (blank, `الكل`) is an answer, not a failure to resolve one.
+      await q.addPart(source, `${d.path}#location`, 'location_unresolved',
+                      String(data.location ?? ''),
+                      JSON.stringify({ location: data.location ?? null }), 'city_unmapped');
+    }
 
     const { rows: [row] } = await sql.query(
       `INSERT INTO accounts (

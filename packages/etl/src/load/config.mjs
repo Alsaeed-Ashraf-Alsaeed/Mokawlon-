@@ -21,6 +21,13 @@ import { insertRow, alreadyLoaded } from '../insert.mjs';
 export const id = 'config';
 export const source = 'config';
 export const sources = ['config', 'info'];
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['app_config'];
 export const targets = ['app_version', 'app_config'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['config_not_settings'];

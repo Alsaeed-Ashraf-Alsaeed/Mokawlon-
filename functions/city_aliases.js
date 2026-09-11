@@ -40,6 +40,10 @@ const CITY_ALIASES = {
   'الجوف': 'الجـوف',
   'الاحساء': 'الأحساء',
   'الإحساء': 'الأحساء',
+  // جازان — `جيزان` is the same ي/ا split as `جده`/`جدة` one city over, and
+  // `ar_fold` does not bridge ا and ي, so it resolves to nothing. Three
+  // contractors in Jazan were invisible to a Jazan filter.
+  'جيزان': 'جازان',
   'بريده': 'بريدة',
 };
 

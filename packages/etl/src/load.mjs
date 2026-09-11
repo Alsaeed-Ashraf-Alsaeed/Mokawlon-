@@ -128,6 +128,28 @@ try {
         '  record it with q.expected() rather than filtering it away.');
     }
 
+    // A loader may not map an entity it did not declare.
+    //
+    // `covers` is loader-level, so a loader writing two entities satisfies the
+    // coverage test with a verifier for one of them: `requests` carried unchecked
+    // application prices behind `covers: ['requests']`, and `chats` carried
+    // unverified message bodies behind `covers: ['chats']`. Fixing each instance
+    // leaves the third to arrive the same way. (`mokawlon-40`.)
+    //
+    // So entities are declared, `loaders.test.mjs` requires a verifier for each,
+    // and this refuses a write that was never declared — the half that stops the
+    // declaration quietly falling behind the code.
+    const { rows: wrote } = await sql.query(
+      'SELECT DISTINCT entity FROM migration_id_map WHERE run_id = $1', [run.id]);
+    const declared = new Set(mod.entities ?? []);
+    const undeclared = wrote.map((w) => w.entity).filter((e) => !declared.has(e));
+    if (undeclared.length) {
+      throw new Error(
+        `${mod.id} mapped ${undeclared.join(', ')} without declaring it in `
+        + '`entities`.\n'
+        + '  An undeclared entity is one nothing is required to verify.');
+    }
+
     // And the third term, from the register rather than a counter in memory.
     // `migration_quarantine` is the same kind of table as `migration_id_map` —
     // written by the loader, summarised by nobody — and until now it was the

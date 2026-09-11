@@ -262,6 +262,68 @@ describe('every table can be addressed and secured', () => {
     assert.deepEqual(stale, [], `these exemptions describe nothing: ${stale.join(', ')}`);
   });
 
+  test('and no loader slices a value wider than the column it writes to', async () => {
+    // A class the `FIELDS` map cannot catch by construction.
+    //
+    // Sharing one definition between a loader and its verifier removes drift
+    // between THOSE TWO and is blind to drift with the third party: both would
+    // compute the same too-long string, agree with each other perfectly, and be
+    // refused by the column. Eleven such caps existed in the two newest loaders
+    // — `reports.details` sliced to 2000 against a column of 500, and so on —
+    // and every one was latent, because no production value came close.
+    //
+    // Latent is the reason to fix it rather than not. A value between the two
+    // caps is sliced to the wider one and then refused by the CHECK, and a
+    // loader group is ONE transaction: a single over-long document number
+    // aborts the whole load, at cutover, which is the moment with the least
+    // appetite for a surprise. (`mokawlon-90`.)
+    //
+    // Attribution has to be per table block. A loose matcher blames the wrong
+    // one — `social.mjs` slices `ideabooks.title` to 60 and
+    // `ideabook_items.title` to 120 — and reports artifacts, which is how a
+    // check like this gets switched off.
+    const capOf = new Map();
+    for (const r of await rows(`
+      SELECT rel.relname AS tbl, att.attname AS col, pg_get_constraintdef(con.oid) AS def
+        FROM pg_constraint con
+        JOIN pg_class rel ON rel.oid = con.conrelid
+        JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY (con.conkey)
+        JOIN pg_namespace n ON n.oid = rel.relnamespace
+       WHERE con.contype = 'c' AND n.nspname = 'public'`)) {
+      const m = /length\((?:\(?[a-z_]+\)?)\)\s*(?:<=|BETWEEN\s+\d+\s+AND)\s*(\d+)/i
+        .exec(r.def.replace(/\s+/g, ' '));
+      if (!m) continue;
+      const k = `${r.tbl}.${r.col}`;
+      capOf.set(k, Math.min(capOf.get(k) ?? Infinity, Number(m[1])));
+    }
+    assert.ok(capOf.size > 50,
+      `only ${capOf.size} length caps parsed out of the schema — the CHECK shape has `
+      + 'probably changed, and a test that parses nothing passes');
+
+    const dir = new URL('../../etl/src/load/', import.meta.url);
+    const wider = [];
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.mjs'))) {
+      const src = readFileSync(new URL(file, dir), 'utf8');
+      const at = src.indexOf('export const FIELDS');
+      if (at < 0) continue;
+      const body = braced(src, src.indexOf('{', at));
+      for (const [table, block] of tableBlocks(body)) {
+        const re = /([a-z_]+):\s*\([^)]*\)\s*=>[^,]*?str\([^,]+,\s*(\d+)\)/g;
+        let m;
+        while ((m = re.exec(block)) !== null) {
+          const cap = capOf.get(`${table}.${m[1]}`);
+          if (cap !== undefined && Number(m[2]) > cap) {
+            wider.push(`${file}: ${table}.${m[1]} slices to ${m[2]}, the column allows ${cap}`);
+          }
+        }
+      }
+    }
+    assert.deepEqual(wider, [],
+      'a loader that slices wider than its column produces a value the column refuses, and a '
+      + `loader group is one transaction:\n  ${wider.join('\n  ')}`);
+  });
+
+
   test('and no view runs as its definer, which would bypass every one of them', async () => {
     // The third failure mode, and the one specific to this schema: 21 views
     // were written before any policy existed. One added later without
@@ -855,6 +917,28 @@ describe('a grant cannot be talked into anything', () => {
       `definer functions with no caller check:\n  ${unguarded.join('\n  ')}`);
   });
 });
+
+/** The text inside the braces starting at `open`, balanced. */
+function braced(src, open) {
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') { depth--; if (!depth) return src.slice(open + 1, i); }
+  }
+  return '';
+}
+
+/** `[tableName, blockBody]` for each `table: { … }` entry in a FIELDS object. */
+function tableBlocks(body) {
+  const out = [];
+  const re = /([a-z_]+):\s*\{/g;
+  let m;
+  while ((m = re.exec(body)) !== null) {
+    const open = body.indexOf('{', m.index + m[0].length - 1);
+    out.push([m[1], braced(body, open)]);
+  }
+  return out;
+}
 
 describe('the indexes are the ones the README promises', () => {
   test('no two indexes cover the same thing', async () => {

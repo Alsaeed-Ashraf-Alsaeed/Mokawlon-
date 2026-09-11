@@ -40,6 +40,13 @@ export const source = 'chats';
 // other loaders had: those documents were excluded, these were WRITTEN.
 // (`mokawlon-3a`, who went looking here after `requests` came out clean.)
 export const sources = ['chats', '*/messages'];
+// The identity-map entities this loader writes. Declared rather than inferred:
+// `social` names four of its six through a variable, so nothing reading the
+// source can see them. The runner refuses an entity written but not declared,
+// and `loaders.test.mjs` refuses one declared but not covered by a verifier —
+// which is how `messages` went unverified while its loader's `covers: ['chats']`
+// looked satisfied. (`mokawlon-40`.)
+export const entities = ['conversations', 'messages'];
 export const targets = ['conversations', 'messages'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['chat_orphan', 'message_sender_not_party'];
