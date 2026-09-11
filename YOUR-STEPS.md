@@ -496,6 +496,33 @@ If it takes more than an hour, the plan says the migration stops until we know
 why. On a laptop-sized database it takes a second; the real number is the one
 that counts, and it is also the number you will want at 3am one day.
 
+**This one has moved up the list, and here is why.** Three defects have been
+found in this script by reading it, after it was written and after the parts of
+it that could be tested were tested:
+
+- a check that guarded against restoring *too little* read its floor out of
+  `OPS.md`, a file you write notes in. An incident note reading
+  "restored a subset by hand: accounts 12" set the bar to 9, and a restore
+  bringing back 10 of 3,000 accounts would have passed. It did not error — it
+  quietly lowered the bar, which is worse.
+- a check that guarded against restoring *too little of the day* ran after the
+  script had already shut the database down, so it never ran at all. When its
+  query failed, it counted that as a pass. Every drill would have written
+  PASS on a check that could not fire.
+- the target you type was only ever checked for being a real date if the
+  restored database had rows in it.
+
+All three are fixed and the fixes are tested. But they were found by tracing the
+script by hand, and that does not scale. **The drill has still never been run
+once end to end on a real box, and it is the half of this system with a parser
+in it.** Everything else here waits behind it anyway, so running it is the
+cheapest thing on this page.
+
+It now writes two files: `OPS.md`, which is yours to read and annotate freely,
+and `drill-history.tsv` beside it, which is the drill's own. Nothing you write
+in `OPS.md` can move the bar in either direction any more. Don't hand-edit the
+`.tsv`.
+
 ---
 
 ## 9 · Rotate the remaining credentials

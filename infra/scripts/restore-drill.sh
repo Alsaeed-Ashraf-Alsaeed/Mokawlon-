@@ -20,7 +20,10 @@ PORT=${PORT:-5433}
 BIN=${BIN:-/usr/lib/postgresql/18/bin}
 OPS=${OPS:-/opt/mokawlon/OPS.md}
 TARGET=${1:-$(date -u -d '30 minutes ago' '+%Y-%m-%d %H:%M:%S+00')}
+LEDGER=${LEDGER:-$(dirname "$OPS")/drill-history.tsv}
 alert() { command -v /usr/local/bin/alert >/dev/null && /usr/local/bin/alert "$@" || true; }
+# shellcheck source=drill-ledger.sh
+. "$(dirname "${BASH_SOURCE[0]}")/drill-ledger.sh"
 
 echo "==> drill: restoring stanza '$STANZA' to '$TARGET'"
 started=$(date +%s)
@@ -70,6 +73,22 @@ if ! counts=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tAF' ' -v ON_ERROR_S
 fi
 read -r accounts requests complaints <<<"$counts"
 
+# Canonicalise the target ONCE, unconditionally, in the same parser that every
+# comparison below uses — `timestamptz`, not `date -d`. A target two parsers
+# read differently is worse than one neither accepts.
+#
+# Unconditionally because the old script only ever fed $TARGET to Postgres
+# INSIDE `if [ -n "$newest" ]`: restore to a target early enough that both
+# tables are empty and a malformed target was never parsed by anything, so the
+# drill passed without ever having understood what it was asked for.
+if ! target_epoch=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+  "SELECT extract(epoch FROM '$TARGET'::timestamptz)::bigint" 2>&1); then
+  sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
+  alert "restore drill: '$TARGET' is not a timestamp — $target_epoch"
+  echo "FAILED: could not read '$TARGET' as a timestamp: $target_epoch" >&2
+  exit 1
+fi
+
 # Proof that it landed WHERE IT WAS TOLD, not merely that it landed.
 #
 # Without this the drill asserts `accounts >= 1`, which is "a cluster came back
@@ -117,7 +136,37 @@ if [ -n "$newest" ]; then
     echo "FAILED: asked for $TARGET, restored data as new as $newest" >&2
     exit 1
   fi
-  echo "==> newest row $newest is at or before the target"
+  # And the target from BELOW, with a deliberately generous window. It catches
+  # a replay that stopped hours or days early; it cannot catch one that stopped
+  # minutes early, and at this write volume nothing time-based could.
+  #
+  # It lives HERE, and not below where it was written, for two reasons found by
+  # `mokawlon-40` tracing execution order by hand:
+  #
+  #   PLACEMENT. It was written after the `pg_ctl stop`, so every run queried a
+  #   cluster that was already down. It needs no table — the arithmetic is over
+  #   two literals — but it needs a server to do the parsing.
+  #
+  #   POLARITY. It was `if behind=$(...); then`, so a psql that could not run at
+  #   all was a PASS. Fifteen lines above, the same question is asked as
+  #   `if ! overshot=$(...); then exit 1`. A query that cannot answer must be a
+  #   refusal, here as everywhere else in this repository.
+  #
+  # Together: the check never executed and the drill still wrote PASS.
+  if ! behind=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
+    "SELECT extract(epoch FROM ('$TARGET'::timestamptz - '$newest'::timestamptz))::bigint" 2>&1); then
+    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
+    alert "restore drill: could not measure how far behind the target it landed — $behind"
+    echo "FAILED: could not measure '$newest' against '$TARGET', so the target is unverified: $behind" >&2
+    exit 1
+  fi
+  if [ "$behind" -gt "${DRILL_MAX_BEHIND:-604800}" ]; then
+    sudo -u postgres "$BIN/pg_ctl" -D "$DRILL" -m immediate -w stop >/dev/null 2>&1 || true
+    alert "restore drill LANDED FAR SHORT: newest row $newest, target $TARGET (${behind}s behind)"
+    echo "FAILED: asked for $TARGET and the newest row is $newest — ${behind}s short" >&2
+    exit 1
+  fi
+  echo "==> newest row $newest is at or before the target (${behind}s behind)"
 else
   echo "==> both tables are empty at this target, which is a legitimate answer"
 fi
@@ -154,13 +203,22 @@ fi
 # report, and compared to nothing. (`mokawlon-3a`, reading the script rather
 # than running it, and saying which it was.)
 #
+# It then read that count back out of OPS.md, a document humans write in, and a
+# hand-written incident note could lower the floor without erroring. The number
+# now comes from `drill-history.tsv`, which only this script writes — see
+# `drill-ledger.sh` for why the fix is a different file rather than a better
+# regex. `DRILL_BASELINE` overrides it for a deliberate point-in-time drill;
+# it is an argument a human types at the moment of the run, not a line a
+# document can carry.
+#
 # A TIME bound is the obvious fix and is weak HERE: at ~3,000 accounts over three
 # years this database goes quiet for days, so "the newest row is five hours
 # before the target" is ordinary. The count ratchet is the load-bearing one, and
 # both are kept because they fail on different things — a timeline that stopped
 # early, versus a base backup that was short at a correct target.
-prev=$(grep -oE 'accounts [0-9]+' "$OPS" 2>/dev/null | tail -1 | awk '{print $2}' || true)
-if [ -n "${prev:-}" ]; then
+ledger_seed_from_ops "$LEDGER" "$OPS"
+prev=${DRILL_BASELINE:-$(ledger_prev "$LEDGER" "$target_epoch")}
+if [ -n "${prev:-}" ] && [ "$prev" -gt 0 ]; then
   # Integer arithmetic, floor at 80%: a live database grows, so any real fall is
   # worth stopping for. The slack is for deletions and account closures.
   floor=$(( prev * 80 / 100 ))
@@ -170,30 +228,34 @@ if [ -n "${prev:-}" ]; then
     echo "        and every other check in this script passes on a short restore." >&2
     exit 1
   fi
-  echo "==> $accounts accounts, previous drill $prev"
+  echo "==> $accounts accounts, high-water mark $prev"
 else
   echo "==> no previous drill to compare against; this run becomes the baseline"
 fi
 
-# And the target from BELOW, with a deliberately generous window. It catches a
-# replay that stopped hours or days early; it cannot catch one that stopped
-# minutes early, and at this write volume nothing time-based could.
-if [ -n "$newest" ]; then
-  if behind=$(sudo -u postgres psql -p "$PORT" -d mokawlon -tA -v ON_ERROR_STOP=1 -c \
-      "SELECT extract(epoch FROM ('$TARGET'::timestamptz - '$newest'::timestamptz))::bigint" 2>&1); then
-    if [ "$behind" -gt "${DRILL_MAX_BEHIND:-604800}" ]; then
-      alert "restore drill LANDED FAR SHORT: newest row $newest, target $TARGET (${behind}s behind)"
-      echo "FAILED: asked for $TARGET and the newest row is $newest — ${behind}s short" >&2
-      exit 1
-    fi
-  fi
-fi
-
 
 install -d "$(dirname "$OPS")"
-[ -f "$OPS" ] || printf '# OPS\n\n## Restore drills\n\n| run | target | wall clock | rows |\n|---|---|---|---|\n' > "$OPS"
+[ -f "$OPS" ] || printf '%s' '# OPS
+
+## Restore drills
+
+Written by `restore-drill.sh`. This table is for people. The drill reads its
+count ratchet from `drill-history.tsv` and not from here, so annotating this
+table, pasting a row into it, or writing an incident note below it cannot move
+the floor in either direction.
+
+| run | target | wall clock | rows |
+|---|---|---|---|
+' > "$OPS"
 echo "$line" >> "$OPS"
-echo "==> recorded in $OPS"
+
+# The authoritative record. Written AFTER every check above has passed, so a
+# failed drill never raises the floor for the next one.
+ledger_append "$LEDGER" \
+  "$started" "$(date -u -d "@$started" '+%Y-%m-%dT%H:%M:%SZ')" \
+  "$target_epoch" "$TARGET" "$elapsed" \
+  "$accounts" "$requests" "$complaints" "${newest:--}" "$STANZA"
+echo "==> recorded in $OPS and $LEDGER"
 
 # The plan's own tripwire: a restore that cannot be done inside an hour stops
 # the migration where it stands. Deliberately AFTER the OPS.md line is written
