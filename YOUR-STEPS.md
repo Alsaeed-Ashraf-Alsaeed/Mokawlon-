@@ -42,7 +42,10 @@ below keep their reasoning, and each now opens with what was decided.
 
 ## Still to ask
 
-These go on the decisions page in the next round. Only 7 and 8 hold anything up, because they decide what deleting an account does. Where another item touches what is being built, it says what the build does until you answer.
+These are on the decisions page now, as AA to AG, published 12 September 2026. Items 7 and 8 are asked there
+as one item, AA, because answering one without the other leaves the build undecided; item 2 rides AA as well,
+since it only matters if the number is kept. Only AA holds anything up, because it decides what deleting an
+account does. Where another item touches what is being built, it says what the build does until you answer.
 
 1. **The same person on a new number.** A deleted account keeps its Nafath identity, and one identity can belong to one account. So a person who deleted their account and signs up again on a different number can never pass Nafath again, and posting a property needs it. Either that is what "cannot sign up again" means (the person, not only the number), and the refusal says so plainly, or the identity is released when the account is deleted and they may come back. Until you answer, the build keeps the identity on the deleted account, so that person cannot pass Nafath on a new account. (`mokawlon-2f`.)
 2. **What the privacy text says about a deleted number.** Keeping the phone number after someone asks to be deleted is personal data kept on purpose. The privacy policy should say it is kept so the number cannot register again; the wording is yours to approve. It only matters if 8 keeps the number, so answer it with 8. (`mokawlon-e6`.)
