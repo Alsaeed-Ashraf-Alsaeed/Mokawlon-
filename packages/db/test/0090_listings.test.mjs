@@ -122,6 +122,20 @@ describe('parse_loose_price is the Dart it was ported from', () => {
     // `.....` or a trailing currency symbol, the corpus as written would not
     // have said so.
     '.', '.....', '2000$',
+    // A THIRD POPULATION: what a Saudi user could plausibly type that two ports
+    // of an Arabic-aware parser would disagree about. `mokawlon-90` built 38 of
+    // these adversarially — bidi marks, every separator, currency on both
+    // sides, twenty-digit numbers — and 36 agreed exactly; the two that differ
+    // are the 1e11 clamp, which is already the one permitted divergence.
+    //
+    // These four are the ones 90 said they would have bet on failing, which is
+    // the only reason to keep four rather than all 38: a case somebody expected
+    // to break and did not is worth pinning, and a variation on a case already
+    // reasoned about is not.
+    '1\u202F000',                            // narrow no-break space as a separator
+    '\u200F1000\u200F',                     // digits wrapped in RIGHT-TO-LEFT MARKs
+    'ريال 100',                             // the currency word LEADING the number
+    '\u00A0250\u00A0',                      // ordinary no-break space padding
   ];
   // TWO POPULATIONS, AND THE ARGUMENT FOR EACH IS DIFFERENT. This corpus is
   // built from the BRANCHES of the two implementations; 3a's is built from the
@@ -133,7 +147,15 @@ describe('parse_loose_price is the Dart it was ported from', () => {
   //
   // Worth recording that 3a also flagged their own extraction: matching field
   // names on /price/i caught `priceUnit`, so two of the shapes they first
-  // reported as missing (`perDay`, `total`) are not prices at all.
+  // reported as missing (`perDay`, `total`) are not prices at all. 90 then
+  // replicated the whole measurement with a separate extraction and harness —
+  // 196 distinct values, zero disagreements — so it is replicated rather than
+  // reported.
+  //
+  // And 90's sentence is the one that settles why a data-built corpus cannot
+  // stand alone: A CORPUS BUILT FROM PRODUCTION DATA IS A CORPUS BUILT FROM
+  // WHAT SURVIVED. `5.000.000` is in the export because it was stored as five
+  // — its presence is a consequence of the bug, not evidence against it.
 
   const dartRuns = (() => {
     try { execFileSync('dart', ['--version'], { stdio: 'ignore' }); return true; }
@@ -205,6 +227,9 @@ describe('parse_loose_price is the Dart it was ported from', () => {
       ['a number over the clamp', /^\d{12,}$/],
       ['punctuation with no digits', /^\.+$/],
       ['a trailing currency symbol', /\$/],
+      ['a bidi mark', /[\u200E\u200F]/],
+      ['a no-break space', /[\u00A0\u202F]/],
+      ['a leading currency word', /^[\u0600-\u06FF]+\s+\d/],
     ]) assert.ok(has(re), `the corpus no longer contains ${name}`);
   });
 
