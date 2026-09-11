@@ -11,7 +11,7 @@
 // A verifier nobody has seen fail is a verifier that agrees with you.
 //
 // Each returns { ok, detail, counts? }. `ok: false` fails the pipeline.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { complaintDigest, digest, shape } from './canonical.mjs';
@@ -24,6 +24,7 @@ import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 import { parseDate } from './load/accounts.mjs';
 import { placeResolver } from './place.mjs';
 import { nationalsIn } from './phone-identity.mjs';
+import { NOT_YET_LOADED } from './transitions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // ONE ANSWER TO «WHERE IS THE DATA», re-exported rather than restated. There
@@ -758,7 +759,19 @@ export const triggersAsExpected = {
     const live = rows
       .filter((r) => /UPDATE OF/.test(r.def) && !/\bINSERT\b/.test(r.def))
       .map((r) => r.tbl).sort();
-    const expected = ['applications', 'messages', 'plan_stages', 'reviews'];
+    // WHAT THE ETL PLANS FOR, READ FROM WHERE IT IS DECLARED. This was a
+    // hardcoded four. When `sessions` gained `sessions_revoke_elevations`,
+    // `transitions.mjs` and the migrations test both learned the fifth while
+    // this list did not, so a dry load refused to commit over a table the ETL
+    // had already written down as never loaded. The plan is what the loaders
+    // declare in `TRANSITIONS` plus what `NOT_YET_LOADED` excuses; a list of
+    // its own was one more copy to forget.
+    const planned = new Set(Object.keys(NOT_YET_LOADED));
+    const dir = new URL('./load/', import.meta.url);
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs'))) {
+      for (const t of (await import(new URL(f, dir))).TRANSITIONS ?? []) planned.add(t);
+    }
+    const expected = [...planned].sort();
     const missing = expected.filter((t) => !live.includes(t));
     const extra = live.filter((t) => !expected.includes(t));
     const bad = [];

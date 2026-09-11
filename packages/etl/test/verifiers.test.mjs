@@ -21,7 +21,8 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { digest, canonical, complaintDigest } from '../src/canonical.mjs';
 import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor,
-         sourceParity, noPhoneInSlugs, applicationsMatchSource } from '../src/verifiers.mjs';
+         sourceParity, noPhoneInSlugs, applicationsMatchSource,
+         triggersAsExpected } from '../src/verifiers.mjs';
 
 let dir;
 before(() => { dir = mkdtempSync(join(tmpdir(), 'mk-verify-')); });
@@ -302,5 +303,39 @@ describe('L10 — a timestamp the database writes is one the verifier can read',
     const src = readFileSync(join(import.meta.dirname, '../src/verifiers.mjs'), 'utf8');
     assert.doesNotMatch(src, /HH24:MI:SS\.USOF'/,
       'a timestamp is formatted with OF, which is hours only and unparseable by V8');
+  });
+});
+
+describe('T — the live trigger list is held to the plan the loaders declare', () => {
+  // A list of its own went stale here: when `sessions` gained its UPDATE-only
+  // trigger, `transitions.mjs` and the migrations test both learned the fifth,
+  // and a dry load refused to commit over a table the ETL had already written
+  // down as never loaded.
+  const triggers = (tables) => ({
+    query: async () => ({
+      rows: tables.map((t) => ({
+        tbl: t, tgname: `${t}_moves`,
+        def: `CREATE TRIGGER ${t}_moves AFTER UPDATE OF status ON public.${t} `
+          + 'FOR EACH ROW EXECUTE FUNCTION f()',
+      })),
+    }),
+  });
+  const PLANNED = ['applications', 'messages', 'plan_stages', 'reviews', 'sessions'];
+
+  test('the tables the plan names pass', async () => {
+    const r = await triggersAsExpected.run({ sql: triggers(PLANNED) });
+    assert.equal(r.ok, true, (r.detail ?? []).join('; '));
+  });
+
+  test('one no loader plans for fails, and is named', async () => {
+    const r = await triggersAsExpected.run({ sql: triggers([...PLANNED, 'widgets']) });
+    assert.equal(r.ok, false);
+    assert.match(r.detail[0], /^widgets gained an UPDATE-only trigger/);
+  });
+
+  test('and a planned one that is gone fails too', async () => {
+    const r = await triggersAsExpected.run({ sql: triggers(PLANNED.filter((t) => t !== 'sessions')) });
+    assert.equal(r.ok, false);
+    assert.match(r.detail[0], /^sessions no longer has one/);
   });
 });
