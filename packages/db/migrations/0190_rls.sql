@@ -66,7 +66,8 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'sessions', 'push_tokens', 'notifications', 'blocks',
     'saved_contractors', 'saved_listings', 'saved_requests', 'saved_properties',
-    'ideabooks', 'account_identity', 'nafath_transactions', 'moderator_elevations']
+    'ideabooks', 'account_identity', 'nafath_transactions', 'moderator_elevations',
+    'account_consents']
   LOOP
     col := CASE t WHEN 'blocks' THEN 'blocker_id' ELSE 'account_id' END;
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

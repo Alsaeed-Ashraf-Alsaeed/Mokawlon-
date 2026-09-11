@@ -304,6 +304,13 @@ export type Point = {
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AccountConsents {
+  acceptedAt: Generated<Timestamp>;
+  accountId: string;
+  document: string;
+  version: string;
+}
+
 export interface AccountIdentity {
   accountId: string;
   assertedAt: Generated<Timestamp>;
@@ -340,6 +347,7 @@ export interface Accounts {
   phoneVerifiedAt: Timestamp | null;
   previousPhone: string | null;
   privacyAcceptedAt: Timestamp | null;
+  privacyVersion: string | null;
   regionId: number | null;
   rowCreatedAt: Generated<Timestamp>;
   search: Generated<string | null>;
@@ -1940,6 +1948,7 @@ export interface ViewTargets {
 }
 
 export interface DB {
+  accountConsents: AccountConsents;
   accountIdentity: AccountIdentity;
   accounts: Accounts;
   appConfig: AppConfig;

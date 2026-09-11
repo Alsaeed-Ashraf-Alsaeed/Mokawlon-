@@ -8,6 +8,7 @@ import { CITIES } from "@/lib/generated/geo";
 import { CENTRES, DISTRICTS } from "@/lib/generated/places";
 import { PLACES, REGIONS } from "@/lib/cities";
 import { TRADES } from "@/lib/generated/services";
+import { PRIVACY, TERMS } from "@/lib/generated/legal";
 
 /**
  * `src/lib/generated/` is copied by hand from the Flutter source. Its headers
@@ -190,5 +191,36 @@ describe("generated/places.ts", () => {
       expect(lng, place).toBeGreaterThanOrEqual(34);
       expect(lng, place).toBeLessThanOrEqual(56);
     }
+  });
+});
+
+describe("generated/legal.ts", () => {
+  // The published consent versions (`app_config.legal`, 0170) are fingerprints
+  // of these two texts, so a copy that drifts from the app records consent to
+  // words nobody was shown. The privacy copy had drifted already: it still said a
+  // contractor's city is typed, under the same «آخر تحديث» as the corrected text
+  // (`mokawlon-2f`). Both are compared with the Dart itself.
+  const tripleQuoted = (source: string, declaration: string): string => {
+    const open = source.indexOf(declaration);
+    if (open < 0) throw new Error(`'${declaration}' not found — the Dart moved`);
+    const from = open + declaration.length;
+    const to = source.indexOf("''';", from);
+    if (to < 0) throw new Error(`unterminated '${declaration}'`);
+    return source.slice(from, to);
+  };
+
+  it("holds the terms the sign-up screen shows, character for character", () => {
+    const dart = readFileSync(repo("mobile-app/lib/data.dart"), "utf8");
+    expect(TERMS).toBe(tripleQuoted(dart, "String conditions = '''"));
+  });
+
+  it("holds the privacy policy the app shows, as tools/build_site.mjs extracts it", () => {
+    const dart = readFileSync(repo("mobile-app/lib/data/privacy_policy.dart"), "utf8");
+    const stamp = /const String privacyPolicyUpdatedAt = '([^']+)'/.exec(dart);
+    if (!stamp) throw new Error("privacyPolicyUpdatedAt not found — the Dart moved");
+    const body = tripleQuoted(dart, "const String privacyPolicy = '''")
+      .replaceAll("$privacyPolicyUpdatedAt", stamp[1])
+      .trim();
+    expect(PRIVACY).toBe(body);
   });
 });

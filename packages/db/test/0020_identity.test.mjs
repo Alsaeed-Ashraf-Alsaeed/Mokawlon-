@@ -205,7 +205,8 @@ describe('an account is what it claims to be', () => {
 describe('server-owned columns are owned by the server', () => {
   for (const col of ['verification_status', 'verified_at', 'nafath_verified_at', 'phone',
                      'signed_up_as', 'suspended_at', 'is_canary', 'slug', 'created_at',
-                     'email_verified_at', 'terms_accepted_at', 'terms_version', 'privacy_accepted_at']) {
+                     'email_verified_at', 'terms_accepted_at', 'terms_version', 'privacy_accepted_at',
+                     'privacy_version']) {
     test(`the app role cannot UPDATE accounts.${col}`, async () => {
       assert.equal(await one(
         `SELECT has_column_privilege('mokawlon_app','accounts',$1,'UPDATE') AS v`, [col]), false);
@@ -340,6 +341,49 @@ describe('a changed email is an unverified email', () => {
     await db.query('UPDATE accounts SET email = $2, email_verified_at = now() WHERE id = $1',
       [p.id, `third${p.n}@mokawlon.example`]);
     assert.equal(await verified(p.id), true);
+  });
+
+  test('and an old stamp carried across to a new address is not a verification of it', async () => {
+    // A row copy, or an ORM writing every column, sets the new address and writes
+    // the old stamp back beside it. Only a newer stamp counts (`mokawlon-2f`).
+    const p = await person();
+    await db.query('UPDATE accounts SET email = $2, email_verified_at = email_verified_at WHERE id = $1',
+      [p.id, `fourth${p.n}@mokawlon.example`]);
+    assert.equal(await verified(p.id), false, 'the old verification was carried to a new address');
+    const q = await person();
+    await db.query(`UPDATE accounts SET email = $2, email_verified_at = email_verified_at - interval '1 day'
+                     WHERE id = $1`, [q.id, `fifth${q.n}@mokawlon.example`]);
+    assert.equal(await verified(q.id), false, 'an older stamp verified a new address');
+  });
+});
+
+describe('a proven phone is proven now', () => {
+  // `phone_verified_at` may be named when an account arrives, but its date was
+  // the caller's: an insert naming 2000 stored 2000 (`mokawlon-e6`).
+  test('an account the app creates carries the server’s date, whatever it names', async () => {
+    const fresh = await one('SELECT uuidv7() AS v');
+    await app.query('BEGIN');
+    try {
+      await app.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [fresh]);
+      await app.query(`INSERT INTO accounts (id, phone, phone_verified_at) VALUES ($1, $2, '2000-01-01')`,
+        [fresh, `+9665599${String(1).padStart(5, '0')}`]);
+      await app.query('COMMIT');
+    } catch (e) { await app.query('ROLLBACK'); throw e; }
+    assert.equal(await one(
+      'SELECT abs(extract(epoch FROM now() - phone_verified_at)) < 60 AS v FROM accounts WHERE id = $1', [fresh]),
+      true, 'a sign-up dated its own phone verification');
+  });
+
+  test('but the ETL keeps the date the source recorded', async () => {
+    const phone = `+9665599${String(2).padStart(5, '0')}`;
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query(`INSERT INTO accounts (phone, phone_verified_at) VALUES ($1, '2024-03-05T08:11:00+03:00')`, [phone]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal(new Date(await one('SELECT phone_verified_at AS v FROM accounts WHERE phone = $1', [phone]))
+      .toISOString(), new Date('2024-03-05T08:11:00+03:00').toISOString(), 'the import lost the source’s date');
   });
 });
 

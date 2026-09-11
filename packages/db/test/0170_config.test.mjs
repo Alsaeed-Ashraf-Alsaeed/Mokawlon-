@@ -550,7 +550,7 @@ describe('one identity, one account', () => {
   });
 });
 
-describe('consent is recorded by the platform, to the terms it published', () => {
+describe('consent is recorded by the platform, to the texts it published', () => {
   // `mokawlon-3a`: the three consent columns were in the app's UPDATE grant, so a
   // client could date its acceptance 2000 or 2099, to a terms version never
   // published. Production has never recorded consent at all, so these are the
@@ -562,7 +562,7 @@ describe('consent is recorded by the platform, to the terms it published', () =>
     // than typed here, because a copy in the test would only agree with itself.
     const seed = /INSERT INTO app_config \(key, value, note\) VALUES\s*\('legal',[\s\S]*?\);/
       .exec(read('packages/db/migrations/0170_config.sql'));
-    assert.ok(seed, 'the migration no longer seeds the published legal version');
+    assert.ok(seed, 'the migration no longer seeds the published legal versions');
     await db.query("DELETE FROM app_config WHERE key = 'legal'");
     await db.query(seed[0]);
   });
@@ -576,53 +576,132 @@ describe('consent is recorded by the platform, to the terms it published', () =>
       return r;
     } catch (e) { await app.query('ROLLBACK'); throw e; }
   };
-  const published = async () =>
-    (await db.query("SELECT value->>'version' AS v FROM app_config WHERE key = 'legal'")).rows[0]?.v;
+  const published = async (text) =>
+    (await db.query("SELECT value->>$1 AS v FROM app_config WHERE key = 'legal'", [text])).rows[0]?.v;
 
-  test('the published version names the texts the sign-up screen actually shows', async () => {
-    // A fingerprint of the terms as generated from the app's own copy, and the
-    // privacy policy's own «آخر تحديث». Change either text and this fails until
-    // the published version changes with it: the moment consent has to be asked
-    // for again.
+  test('each published version names the text it is a fingerprint of', async () => {
+    // Change a text and this fails until its version moves with it: the moment
+    // consent has to be asked for again. The website's drift test holds the two
+    // generated copies to the Dart they come from.
     const { createHash } = await import('node:crypto');
     const { TERMS, PRIVACY } = await import('@/lib/generated/legal');
+    const sha12 = (t) => createHash('sha256').update(t, 'utf8').digest('hex').slice(0, 12);
     // The generator once read the app's triple quote as a quote plus two
     // characters of text, at both ends of the terms.
     assert.doesNotMatch(TERMS, /^'|'$/, 'the terms begin or end with a stray quote again');
-    const months = { 'يناير': 1, 'فبراير': 2, 'مارس': 3, 'أبريل': 4, 'مايو': 5, 'يونيو': 6,
-      'يوليو': 7, 'أغسطس': 8, 'سبتمبر': 9, 'أكتوبر': 10, 'نوفمبر': 11, 'ديسمبر': 12 };
-    const m = /آخر تحديث:\s*(\d{1,2})\s+(\S+)\s+(\d{4})/.exec(PRIVACY);
-    assert.ok(m && months[m[2]], 'the privacy policy no longer says when it was last updated');
-    const expected = `terms-${createHash('sha256').update(TERMS, 'utf8').digest('hex').slice(0, 12)}`
-      + `+privacy-${m[3]}-${String(months[m[2]]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-    assert.equal(await published(), expected);
+    assert.equal(await published('terms'), `terms-${sha12(TERMS)}`);
+    assert.equal(await published('privacy'), `privacy-${sha12(PRIVACY)}`);
   });
 
-  test('a signed-in person accepts the published version, stamped by the server', async () => {
-    const version = await published();
-    const stamped = (await asUser(a, 'SELECT account_accept_terms($1) AS v', [version])).rows[0].v;
+  test('the terms are accepted on their own, stamped by the server, and so is the privacy policy', async () => {
+    const version = await published('terms');
+    const stamped = (await asUser(a, "SELECT account_record_consent('terms', $1) AS v", [version])).rows[0].v;
     const row = (await db.query(
-      `SELECT terms_version, terms_accepted_at, privacy_accepted_at,
+      `SELECT terms_version, terms_accepted_at, privacy_version, privacy_accepted_at,
               abs(extract(epoch FROM now() - terms_accepted_at)) < 60 AS fresh
          FROM accounts WHERE id = $1`, [a])).rows[0];
     assert.equal(row.terms_version, version);
     assert.equal(row.fresh, true, 'consent carried a clock that was not the server’s');
     assert.equal(row.terms_accepted_at.getTime(), new Date(stamped).getTime());
-    assert.equal(row.privacy_accepted_at.getTime(), row.terms_accepted_at.getTime());
+    assert.equal(row.privacy_accepted_at, null,
+      'accepting the terms recorded consent to a privacy policy nobody was shown');
+    assert.equal(row.privacy_version, null);
+    // The privacy policy is accepted where it is shown, on its own.
+    const privacy = await published('privacy');
+    const pstamp = (await asUser(a, "SELECT account_record_consent('privacy', $1) AS v", [privacy])).rows[0].v;
+    const after = (await db.query(
+      'SELECT privacy_version, privacy_accepted_at FROM accounts WHERE id = $1', [a])).rows[0];
+    assert.equal(after.privacy_version, privacy);
+    assert.equal(after.privacy_accepted_at.getTime(), new Date(pstamp).getTime());
   });
 
-  test('and nothing else records it: not a client write, not an old version, not nobody', async () => {
+  test('accepting a version again keeps its first date, and a new version is a second record', async () => {
+    const version = await published('terms');
+    const first = (await asUser(b, "SELECT account_record_consent('terms', $1) AS v", [version])).rows[0].v;
+    await new Promise((r) => setTimeout(r, 20));
+    const again = (await asUser(b, "SELECT account_record_consent('terms', $1) AS v", [version])).rows[0].v;
+    assert.equal(new Date(again).getTime(), new Date(first).getTime(), 'accepting again moved the date');
+    assert.equal(Number(await one('SELECT count(*) AS v FROM account_consents WHERE account_id = $1', [b])), 1);
+    await db.query(`UPDATE app_config SET value = jsonb_set(value, '{terms}', '"terms-000000000001"')
+                     WHERE key = 'legal'`);
+    try {
+      await asUser(b, "SELECT account_record_consent('terms', $1)", ['terms-000000000001']);
+    } finally {
+      await db.query(`UPDATE app_config SET value = jsonb_set(value, '{terms}', to_jsonb($1::text))
+                       WHERE key = 'legal'`, [version]);
+    }
+    assert.deepEqual((await db.query(
+      `SELECT version FROM account_consents WHERE account_id = $1 AND document = 'terms'
+        ORDER BY accepted_at`, [b])).rows.map((r) => r.version), [version, 'terms-000000000001'],
+      'a new version rewrote the record of the old one');
+    assert.equal(await one('SELECT terms_version AS v FROM accounts WHERE id = $1', [b]), 'terms-000000000001');
+  });
+
+  test('two acceptances in flight together leave one record and one date', async () => {
+    const c = (await db.query(`INSERT INTO accounts (phone, name) VALUES ($1, 'قبول') RETURNING id`,
+      [`+9665598${String(1).padStart(5, '0')}`])).rows[0].id;
+    const version = await published('terms');
+    const other = new pg.Client({ connectionString: (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon').replace('mokawlon_owner', 'mokawlon_app') });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [c]);
+      const firstStamp = (await other.query("SELECT account_record_consent('terms', $1) AS v", [version])).rows[0].v;
+      let settled = false;
+      const second = asUser(c, "SELECT account_record_consent('terms', $1) AS v", [version])
+        .then((r) => r.rows[0].v).finally(() => { settled = true; });
+      second.catch(() => {});
+      for (const until = Date.now() + 5000; !settled && Date.now() < until;) {
+        if ((await other.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted) AS v',
+          [app.processID])).rows[0].v) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await other.query('COMMIT');
+      assert.equal(new Date(await second).getTime(), new Date(firstStamp).getTime(),
+        'two acceptances in flight recorded two dates');
+    } finally {
+      await other.query('ROLLBACK').catch(() => {});
+      await other.end();
+    }
+    assert.equal(Number(await one('SELECT count(*) AS v FROM account_consents WHERE account_id = $1', [c])), 1);
+  });
+
+  test('and nothing else records it, edits it, or reads another person’s', async () => {
     await assert.rejects(() => asUser(b,
       `UPDATE accounts SET terms_accepted_at = '2000-01-01', privacy_accepted_at = '2099-01-01',
-                           terms_version = 'v999-never-shown' WHERE id = $1`, [b]),
+                           terms_version = 'v999-never-shown', privacy_version = 'v999' WHERE id = $1`, [b]),
       (e) => e.code === '42501', 'a client wrote its own consent record');
-    await assert.rejects(() => asUser(b, 'SELECT account_accept_terms($1)',
-      ['terms-000000000000+privacy-2020-01-01']),
+    await assert.rejects(() => asUser(b, "SELECT account_record_consent('privacy', $1)", ['privacy-000000000000']),
       (e) => e.code === '23514', 'consent to a version never published was recorded');
-    const version = await published();
-    await assert.rejects(() => app.query('SELECT account_accept_terms($1)', [version]),
+    const version = await published('terms');
+    // A name that is neither text is the caller's mistake. Read as a stale
+    // screen, it would be told to show the text again, forever.
+    await assert.rejects(() => asUser(b, "SELECT account_record_consent('cookies', $1)", [version]),
+      (e) => e.code === '22023', 'a document that is neither text read as a stale screen');
+    await assert.rejects(() => app.query("SELECT account_record_consent('terms', $1)", [version]),
       (e) => e.code === '42501', 'consent was recorded for nobody');
-    assert.equal((await db.query('SELECT terms_accepted_at FROM accounts WHERE id = $1', [b])).rows[0]
-      .terms_accepted_at, null);
+    await assert.rejects(() => asUser(b,
+      `INSERT INTO account_consents (account_id, document, version) VALUES ($1, 'terms', 'x')`, [b]),
+      (e) => e.code === '42501', 'the app wrote a consent record directly');
+    // A record is a record, for the owner too.
+    await assert.rejects(() => db.query(
+      `UPDATE account_consents SET accepted_at = '2000-01-01' WHERE account_id = $1`, [b]),
+      (e) => e.code === '42501' && /append_only/.test(e.message), 'a consent record was edited');
+    await assert.rejects(() => db.query('DELETE FROM account_consents WHERE account_id = $1', [b]),
+      (e) => e.code === '42501', 'a consent record was deleted');
+    // A person reads their own records, and nobody else's.
+    assert.ok(Number((await asUser(b, 'SELECT count(*) AS n FROM account_consents')).rows[0].n) >= 1);
+    assert.equal(Number((await asUser(a,
+      'SELECT count(*) AS n FROM account_consents WHERE account_id = $1', [b])).rows[0].n), 0,
+      'one account read another’s consent records');
+  });
+
+  test('and a published version has to fit the column that records it', async () => {
+    await assert.rejects(() => db.query(
+      `UPDATE app_config SET value = jsonb_set(value, '{privacy}', to_jsonb(repeat('p', 41)))
+        WHERE key = 'legal'`),
+      (e) => e.code === '23514', 'a version too long to record was published');
   });
 });

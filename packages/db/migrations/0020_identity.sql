@@ -170,6 +170,9 @@ CREATE TABLE accounts (
   terms_accepted_at   timestamptz,
   terms_version       text CHECK (terms_version IS NULL OR length(terms_version) <= 40),
   privacy_accepted_at timestamptz,
+  -- Each text carries its own version beside its own date; `account_consents`
+  -- (0170) keeps every acceptance, and these hold the current one of each.
+  privacy_version     text CHECK (privacy_version IS NULL OR length(privacy_version) <= 40),
 
   -- [new] Ops. `is_canary` is the account the five-minute health check signs
   -- in as; every count and board must exclude it.
@@ -256,7 +259,10 @@ CREATE TRIGGER accounts_row_arrival BEFORE INSERT OR UPDATE ON accounts
 -- the first verified user to change their email would have kept the verified
 -- flag on an address nobody verified (`mokawlon-3a`). Compared by value, so it
 -- holds however the statement is spelled. A statement that sets both — the
--- verification step, which only a definer can write — is left alone.
+-- verification step, which only a definer can write — is left alone, but only
+-- when the stamp it writes is newer than the one before: a statement that copies
+-- the old stamp across to a new address, as a row copy or an ORM writing every
+-- column does, carries a verification nobody made (`mokawlon-2f`).
 CREATE FUNCTION trg_accounts_email_unverified() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -265,8 +271,28 @@ BEGIN
 END $$;
 CREATE TRIGGER accounts_email_unverified BEFORE UPDATE ON accounts
   FOR EACH ROW WHEN (OLD.email IS DISTINCT FROM NEW.email
-                     AND NEW.email_verified_at IS NOT DISTINCT FROM OLD.email_verified_at)
+                     AND NOT (NEW.email_verified_at IS NOT NULL
+                              AND (OLD.email_verified_at IS NULL
+                                   OR NEW.email_verified_at > OLD.email_verified_at)))
   EXECUTE FUNCTION trg_accounts_email_unverified();
+
+-- A PROVEN PHONE IS PROVEN NOW. `phone_verified_at` may be named when an account
+-- arrives, because the sign-up that creates one follows the code the phone
+-- answered, but its date was the caller's: an insert naming 2000 stored 2000, a
+-- date the platform asserts about a person, taken from the request
+-- (`mokawlon-e6`). The server's clock replaces it. The ETL keeps the date the
+-- source recorded, the one place a past date is the truth.
+CREATE FUNCTION trg_accounts_phone_verified_now() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF app_is_etl() THEN RETURN NEW; END IF;
+  IF NEW.phone_verified_at IS NOT NULL THEN
+    NEW.phone_verified_at := now();
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER accounts_phone_verified_now BEFORE INSERT ON accounts
+  FOR EACH ROW EXECUTE FUNCTION trg_accounts_phone_verified_now();
 
 -- Server-owned columns, enumerated once. After this the app role cannot name
 -- them in an UPDATE at all — not with the right WHERE clause, not from a
@@ -276,10 +302,10 @@ SELECT app_lock_cols('accounts', ARRAY[
   'slug', 'signed_up_as',
   'verification_status', 'verified_at', 'verification_note', 'nafath_verified_at',
   'email_verified_at',
-  -- Consent is recorded by `account_accept_terms` (0170), never written: in the
+  -- Consent is recorded by `account_record_consent` (0170), never written: in the
   -- grant, a client could date its acceptance 2000 or 2099, to a terms version
   -- nobody published (`mokawlon-3a`).
-  'terms_accepted_at', 'terms_version', 'privacy_accepted_at',
+  'terms_accepted_at', 'terms_version', 'privacy_accepted_at', 'privacy_version',
   'legacy_serial', 'legacy_stars', 'legacy_date_text',
   'suspended_at', 'suspended_until', 'suspended_by', 'suspension_reason',
   'is_canary', 'created_at', 'row_created_at', 'deleted_at', 'deletion_reason'],

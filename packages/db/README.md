@@ -607,10 +607,22 @@ silence:
   scan only beside the submission it answered (`scan_submissions`), so a
   resubmission that kept the file reads "not scanned" until its own scan lands.
   (`mokawlon-e6`.)
-- **Consent is recorded with `account_accept_terms(version)`**, passing the
-  version the screen showed, read from `app_config.legal`. A refusal means the
-  published texts changed under the screen: show the current ones again. The
-  consent columns cannot be written any other way. (`mokawlon-3a`.)
+- **Consent is recorded where each text is shown.** The screen that shows the
+  terms calls `account_record_consent('terms', version)`, and the one that
+  shows the privacy policy calls `account_record_consent('privacy', version)`,
+  each with the version it showed, read from `app_config.legal` (`terms`,
+  `privacy`). A 23514 means the published text changed under the screen: show
+  the current one again. A 22023 is a bug in the caller, never a reason to show
+  the text again. Accepting a version already accepted returns its first date.
+  Every acceptance stays in `account_consents`; the `accounts` columns hold the
+  current one of each, and cannot be written any other way. (`mokawlon-3a`,
+  `mokawlon-2f`, `mokawlon-e6`.)
+- **Verifying an email binds the code to the address it was sent to**, in one
+  statement: `UPDATE accounts SET email_verified_at = now() WHERE id = me AND
+  email = <the address the code went to>`. An address changed between sending
+  and confirming then verifies nothing, and an old stamp copied across to a new
+  address is cleared by `accounts_email_unverified`. (`mokawlon-e6`,
+  `mokawlon-2f`.)
 - **Nafath answers one of three ways, and none is an error.** `nafath_assert`
   returns `verified`; `identity_taken` when another account holds that
   identity, including one claiming it at the same moment; or

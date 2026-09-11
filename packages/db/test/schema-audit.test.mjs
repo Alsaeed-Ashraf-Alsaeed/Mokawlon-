@@ -217,7 +217,7 @@ const APP_DEFINERS = [
     open: 'refreshing is what a caller whose access token expired does; it is found by the hash and answers an outcome' },
   { sig: 'session_logout()', call: 'session_logout()', open: null },
   { sig: 'session_logout_all()', call: 'session_logout_all()', open: null },
-  { sig: 'account_accept_terms(text)', call: "account_accept_terms('x')", open: null },
+  { sig: 'account_record_consent(text,text)', call: "account_record_consent('terms','x')", open: null },
   { sig: 'slug_resolve(notification_target,text)',
     call: "slug_resolve('request'::notification_target,'x')",
     open: 'resolving a published address is what following a year-old link does' },
@@ -716,7 +716,7 @@ describe('every table can be addressed and secured', () => {
     // editing this can see it is the three tables they just revoked rather than
     // counting to a hundred and twelve. (`mokawlon-40`, who caught it stale.)
     const EXPECTED_READABLE = {
-      mokawlon_app: 111, mokawlon_worker: 116, mokawlon_ro: 77,
+      mokawlon_app: 112, mokawlon_worker: 117, mokawlon_ro: 77,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -1829,7 +1829,8 @@ describe('nothing is declared and then forgotten', () => {
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down', 'moderator_totp_challenge',
       'moderator_totp_fail', 'trg_moderator_elevations_family', 'trg_sessions_revoke_elevations',
       'session_start', 'session_rotate', 'session_logout', 'session_logout_all', 'session_expire_due',
-      'account_accept_terms', 'trg_accounts_email_unverified',
+      'account_record_consent',
+      'trg_accounts_email_unverified', 'trg_accounts_phone_verified_now',
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL

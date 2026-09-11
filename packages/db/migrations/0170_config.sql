@@ -116,40 +116,95 @@ CREATE INDEX app_version_editor ON app_version (updated_by) WHERE updated_by IS 
 -- first consent record the platform will have. They carry the server's clock
 -- and the version actually published.
 --
--- THE VERSION NAMES THE TEXTS. The terms are undated, so their half is a
--- fingerprint of the generated copy the sign-up screen shows; the privacy
--- policy's half is its own «آخر تحديث». Change either text and the test that
--- reads them fails until this row changes with it, which is exactly the moment
--- consent has to be asked for again.
+-- EACH TEXT HAS ITS OWN VERSION, AND EACH IS ACCEPTED WHERE IT IS SHOWN. A
+-- version is a fingerprint of the text itself: the terms the sign-up screen
+-- shows, and the privacy policy the app shows. A test recomputes both from the
+-- generated copies, and the website's drift test holds those copies to the Dart
+-- they come from, so an edit to either text fails until its version moves with
+-- it, which is exactly the moment consent has to be asked for again. The privacy
+-- half used to be a date, and the website's copy had already drifted under that
+-- same date (`mokawlon-2f`). They are accepted separately because they are shown
+-- separately: both sign-up screens show the terms, and the privacy policy only
+-- later, from the profile page, so recording privacy acceptance from the terms
+-- checkbox recorded consent to a text nobody was shown (`mokawlon-2f`).
 INSERT INTO app_config (key, value, note) VALUES
-  ('legal', jsonb_build_object('version', 'terms-6b5c2e4f8c80+privacy-2026-08-29'),
-   'the terms and privacy policy a sign-up accepts, named by their texts');
+  ('legal', jsonb_build_object('terms', 'terms-6b5c2e4f8c80', 'privacy', 'privacy-bef9fcef67c2'),
+   'the terms and the privacy policy, each named by a fingerprint of its own text');
 
--- The caller names the version it showed, and one that is not the published
--- version is refused, so a screen still showing yesterday's terms cannot
--- consent to today's.
-CREATE FUNCTION account_accept_terms(p_version text) RETURNS timestamptz
+-- A published version has to fit the column that records it. One that did not
+-- would fail that column's CHECK inside the acceptance, and read to the screen
+-- as "not the version currently published", looping (`mokawlon-2f`).
+ALTER TABLE app_config ADD CONSTRAINT app_config_legal_versions_fit
+  CHECK (key <> 'legal'
+         OR (coalesce(length(value->>'terms'), 0) BETWEEN 1 AND 40
+             AND coalesce(length(value->>'privacy'), 0) BETWEEN 1 AND 40));
+
+-- Every acceptance, kept. `accounts` holds the current one of each text; this
+-- holds them all, so a person who accepted one version of the terms and later
+-- another has both on record, each with its date: the evidence a PDPL question
+-- asks for (`mokawlon-e6`, `mokawlon-2f`). Re-accepting a version already
+-- accepted adds nothing and moves no date. A row is a record, so `deny_change`
+-- refuses UPDATE and DELETE to everyone but the ETL, and the account it is about
+-- is never removed (decision L), so the reference refuses a delete rather than
+-- taking the evidence with it.
+CREATE TABLE account_consents (
+  account_id  uuid NOT NULL REFERENCES accounts ON DELETE RESTRICT,
+  document    text NOT NULL CHECK (document IN ('terms', 'privacy')),
+  version     text NOT NULL CHECK (length(version) BETWEEN 1 AND 40),
+  accepted_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, document, version)
+);
+CREATE TRIGGER account_consents_append_only BEFORE UPDATE OR DELETE ON account_consents
+  FOR EACH ROW EXECUTE FUNCTION deny_change();
+REVOKE INSERT, UPDATE, DELETE ON account_consents FROM mokawlon_app;
+-- Every row is somebody's, and analytics is nobody, so a SELECT here could only
+-- ever answer zero, which reads as "nobody consented".
+REVOKE ALL ON account_consents FROM mokawlon_ro;
+
+-- The one way consent is recorded, for either text. The caller names the
+-- version it showed, and one that is not the published version is refused, so a
+-- screen still showing yesterday's text cannot consent to today's. The first
+-- acceptance of a version is the record: accepting it again returns that first
+-- date, and two acceptances in flight together leave one row and one date,
+-- because the second waits on the first's insert and then reads it. The screen
+-- names the text it showed, and a name that is neither text is refused as the
+-- caller's mistake: read as a stale screen, it would be told to show the text
+-- again, forever.
+CREATE FUNCTION account_record_consent(p_document text, p_version text) RETURNS timestamptz
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE me uuid := app_account_id(); published text; stamped timestamptz;
 BEGIN
   IF me IS NULL THEN
     RAISE EXCEPTION 'consent belongs to a signed-in account' USING ERRCODE = '42501';
   END IF;
+  IF p_document IS NULL OR p_document NOT IN ('terms', 'privacy') THEN
+    RAISE EXCEPTION 'consent is to the terms or to the privacy policy' USING ERRCODE = '22023';
+  END IF;
   IF p_version IS NULL THEN
     RAISE EXCEPTION 'consent names the version it was shown' USING ERRCODE = '22023';
   END IF;
-  SELECT c.value->>'version' INTO published FROM app_config c WHERE c.key = 'legal';
+  SELECT c.value->>p_document INTO published FROM app_config c WHERE c.key = 'legal';
   IF published IS NULL OR p_version <> published THEN
-    RAISE EXCEPTION 'that is not the version currently published; show the current terms again'
+    RAISE EXCEPTION 'that is not the version currently published; show the current text again'
       USING ERRCODE = '23514';
   END IF;
-  UPDATE accounts
-     SET terms_accepted_at = now(), privacy_accepted_at = now(), terms_version = published
-   WHERE id = me
-  RETURNING terms_accepted_at INTO stamped;
+  INSERT INTO account_consents (account_id, document, version)
+  VALUES (me, p_document, published)
+  ON CONFLICT (account_id, document, version) DO NOTHING;
+  SELECT k.accepted_at INTO stamped FROM account_consents k
+   WHERE k.account_id = me AND k.document = p_document AND k.version = published;
+  IF p_document = 'terms' THEN
+    UPDATE accounts SET terms_accepted_at = stamped, terms_version = published
+     WHERE id = me AND (terms_version IS DISTINCT FROM published
+                        OR terms_accepted_at IS DISTINCT FROM stamped);
+  ELSE
+    UPDATE accounts SET privacy_accepted_at = stamped, privacy_version = published
+     WHERE id = me AND (privacy_version IS DISTINCT FROM published
+                        OR privacy_accepted_at IS DISTINCT FROM stamped);
+  END IF;
   RETURN stamped;
 END $$;
-GRANT EXECUTE ON FUNCTION account_accept_terms(text) TO mokawlon_app;
+GRANT EXECUTE ON FUNCTION account_record_consent(text, text) TO mokawlon_app;
 
 CREATE VIEW app_config_public WITH (security_invoker = true) AS
   SELECT key, value FROM app_config WHERE is_public;

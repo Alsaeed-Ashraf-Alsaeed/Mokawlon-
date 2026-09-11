@@ -27,6 +27,9 @@ export default function PrivacyPage() {
       />
 
       <Container width="prose" className="pb-[var(--section-y)] pt-11">
+        <p className="mb-8 text-sm text-ink-muted">
+          النص أدناه مطابق لما يعرضه التطبيق داخل: حسابي ← سياسة الخصوصية
+        </p>
         <LegalText text={PRIVACY} />
 
         <div className="mt-14 border-t border-line/70 pt-8">
