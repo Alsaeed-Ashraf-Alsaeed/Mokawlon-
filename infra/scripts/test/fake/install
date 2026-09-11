@@ -4,4 +4,11 @@ args=()
 while [ $# -gt 0 ]; do
   case $1 in -o|-g) shift 2 ;; *) args+=("$1"); shift ;; esac
 done
-exec /usr/bin/install "${args[@]}"
+# Not `install` — that would find this file again. Not one hard-coded path
+# either: it is /usr/bin/install on both Linux and macOS today, and a suite that
+# breaks on a runner because of a path is the kind of red that teaches people to
+# skip suites.
+for real in /usr/bin/install /bin/install; do
+  [ -x "$real" ] && exec "$real" "${args[@]}"
+done
+echo "fake install: no real install(1) found" >&2; exit 127

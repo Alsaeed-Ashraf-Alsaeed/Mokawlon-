@@ -31,6 +31,10 @@ run "webapp typecheck"    sh -c 'cd webapp && npx tsc --noEmit'
 run "webapp tests"        sh -c 'cd webapp && npm test --silent'
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 run "legacy JS parses"    sh -c "find functions tools rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 -P4 node --check"
+# Both drill suites, because they are seconds and because the thing they guard
+# is the one piece of this system that has never been run for real.
+run "drill ratchet"       bash infra/scripts/test/restore-drill-ratchet.test.sh
+run "drill, executed"     bash infra/scripts/test/restore-drill-e2e.test.sh
 
 # The database suite needs a database it is allowed to empty: nineteen of its
 # files begin with TRUNCATE. The first version of this hook looked for a
