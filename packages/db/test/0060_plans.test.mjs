@@ -436,8 +436,8 @@ describe('the schedule is the customer’s to draft', () => {
 
   test('redrafting clears the contractor’s acceptance', async () => {
     // A schedule they agreed to is not the schedule any more.
-    await db.query('UPDATE project_plans SET accepted_by_contractor_at = now() WHERE request_id=$1',
-                   [p.req]);
+    await db.query(`UPDATE project_plans SET accepted_by_contractor_at = now(), accepted_total = total_amount
+                     WHERE request_id=$1`, [p.req]);
     await asRole(p.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
       [p.req, JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 100000 }])]);
     assert.equal(await one(
@@ -670,6 +670,33 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await accept(h);
     assert.equal(Number(await one(
       'SELECT accepted_total AS v FROM project_plans WHERE request_id=$1', [h.req])), 30000);
+  });
+
+  test('and a closed and reopened schedule does not reuse a version an acceptance could name', async () => {
+    // `mokawlon-e6`: versions counted per plan, so after `plan_close` and
+    // `plan_open` the new schedule's first draft was version 1 again, and an
+    // acceptance of «version 1 at 300,000» landed on «version 1 at 30,000».
+    const h = await hired(30);
+    await drafted(h);
+    const seen = await one(
+      'SELECT structure_version AS v FROM project_plans WHERE request_id=$1', [h.req]);
+    await asParty(h.cu, 'SELECT plan_close($1)', [h.req]);
+    await asParty(h.cu, 'SELECT plan_open($1)', [h.req]);
+    await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [h.req, JSON.stringify(
+      JSON.parse(three).map((s) => ({ ...s, amount: 10000 })))]);
+    await assert.rejects(() => asParty(h.co, 'SELECT plan_accept($1, $2)', [h.req, seen]),
+      (e) => e.code === '23514' && /changed after it was opened/.test(e.message));
+  });
+
+  test('and an acceptance is always of a figure', async () => {
+    // `mokawlon-2f`: a timestamp with no `accepted_total` made an accepted plan
+    // closable and its floor fall back to the quote. Only a loader could write
+    // it, and the loader is not written yet.
+    const h = await hired(31);
+    await drafted(h);
+    await assert.rejects(() => db.query(
+      'UPDATE project_plans SET accepted_by_contractor_at = now() WHERE request_id = $1', [h.req]),
+      (e) => e.code === '23514');
   });
 
   test('a save that changes nothing leaves the acceptance where it was', async () => {

@@ -68,6 +68,14 @@ INSERT INTO stage_transitions (moved_by, from_status, to_status, label_ar) VALUE
 -- A subcollection holding exactly one document with a fixed id: a 1:1 wearing a
 -- collection, because Firestore had no other way to put a differently-permitted
 -- document beside a request.
+-- Every draft of every schedule gets a number no other draft will ever have.
+-- A per-plan counter repeated: `plan_close` drops the header, `plan_open` makes
+-- a new one, and the new schedule's first draft was version 1 again — so an
+-- acceptance of «version 1, 300,000» landed on «version 1, 30,000» (`mokawlon-e6`,
+-- the ABA the version check was written to prevent, let back in by the door
+-- that deleted the row it counted on).
+CREATE SEQUENCE plan_structure_version_seq;
+
 CREATE TABLE project_plans (
   request_id    uuid PRIMARY KEY REFERENCES requests ON DELETE CASCADE,
   -- [doc] contractorPhone
@@ -86,8 +94,10 @@ CREATE TABLE project_plans (
   -- [new] Which draft of the schedule this is. A redraft that changes anything
   -- moves it, and an acceptance has to name the draft it accepts, so a
   -- re-price between the contractor opening the plan and tapping accept is a
-  -- refusal rather than their agreement (`mokawlon-e6`).
-  structure_version int NOT NULL DEFAULT 0 CHECK (structure_version >= 0),
+  -- refusal rather than their agreement (`mokawlon-e6`). From a sequence, so a
+  -- number names one draft for ever, across a close and a reopen.
+  structure_version bigint NOT NULL DEFAULT nextval('plan_structure_version_seq')
+                    CHECK (structure_version > 0),
   -- [doc] createdAt
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
@@ -97,7 +107,13 @@ CREATE TABLE project_plans (
   -- not have to sum the stages to show a total.
   total_amount  numeric(12,2) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
   paid_amount   numeric(12,2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
-  CHECK (paid_amount <= total_amount)
+  CHECK (paid_amount <= total_amount),
+  -- An acceptance is of a figure. `plan_close` and the completion floor both
+  -- read `accepted_total`, so an acceptance stamped without it — which only the
+  -- owner or a loader could write — made an accepted plan closable and dropped
+  -- its floor back to the quote (`mokawlon-2f`). The loader for plans is not
+  -- written yet, and its note tells it to stamp acceptance; this keeps it honest.
+  CHECK (accepted_by_contractor_at IS NULL OR accepted_total IS NOT NULL)
 );
 CREATE INDEX project_plans_contractor ON project_plans (contractor_id);
 
@@ -532,7 +548,7 @@ GRANT EXECUTE ON FUNCTION plan_open(uuid) TO mokawlon_app;
 -- figure. `coalesce` so pressing accept twice is the first acceptance rather
 -- than a fresh one — nothing can have changed in between, because every
 -- redraft clears it.
-CREATE FUNCTION plan_accept(p_plan uuid, p_version int) RETURNS timestamptz
+CREATE FUNCTION plan_accept(p_plan uuid, p_version bigint) RETURNS timestamptz
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE at_ timestamptz;
 BEGIN
@@ -572,8 +588,8 @@ BEGIN
   PERFORM plan_recount(p_plan);
   RETURN at_;
 END $$;
-REVOKE ALL ON FUNCTION plan_accept(uuid, int) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION plan_accept(uuid, int) TO mokawlon_app;
+REVOKE ALL ON FUNCTION plan_accept(uuid, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_accept(uuid, bigint) TO mokawlon_app;
 
 -- And closing one nobody agreed to. Revoking DELETE on the header shut a
 -- completion hole — delete the plan, and «تم إنجاز المشروع» found none to ask
@@ -777,7 +793,7 @@ BEGIN
   -- The draft's version moves with it, so an acceptance names the schedule it
   -- was given rather than whatever the schedule is by the time the tap lands.
   UPDATE project_plans
-     SET accepted_by_contractor_at = NULL, structure_version = structure_version + 1
+     SET accepted_by_contractor_at = NULL, structure_version = nextval('plan_structure_version_seq')
    WHERE request_id = p_plan;
 
   DELETE FROM plan_stages s WHERE s.plan_id = p_plan

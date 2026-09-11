@@ -185,7 +185,7 @@ const APP_DEFINERS = [
     call: "plan_stage_move($1, 'inProgress'::stage_status)", open: null },
   { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
   { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
-  { sig: 'plan_accept(uuid,integer)', call: 'plan_accept($1, 0)', open: null },
+  { sig: 'plan_accept(uuid,bigint)', call: 'plan_accept($1, 0)', open: null },
   { sig: 'plan_close(uuid)', call: 'plan_close($1)', open: null },
   // The moderator's doors and sign-in steps, reached through the API as the app
   // role. Every one asks `app_is_moderator()` or the `moderators` table first,
