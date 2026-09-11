@@ -1659,6 +1659,81 @@ export const legacySlugsResolve = {
   },
 };
 
+/**
+ * P1 — nothing analytics can read looks like a phone number or an identity one.
+ *
+ * `app_hide_cols` denies `mokawlon_ro` the phone columns. That boundary is
+ * drawn around column NAMES — `schema-audit` matches `attname LIKE '%phone%'` —
+ * and data does not respect column names. Production's free-text location field
+ * contains two Saudi mobiles and three values in the national-ID/iqama shape,
+ * because people type whatever into a free-text box, and the ETL was about to
+ * carry them into a column analytics could read.
+ *
+ * `location_raw` is hidden now. This is the class rather than the instance: it
+ * asks the catalogue which text columns `mokawlon_ro` may actually read, and
+ * looks at what is in them. A column added later, or a hide-list entry removed,
+ * is caught by the same question.
+ *
+ * It runs against LOADED DATA and it has to — the grants are correct and the
+ * defect only exists once real values are in them, which is an argument for
+ * running this before cutover rather than reasoning about the schema after it.
+ * (`mokawlon-90`.)
+ */
+export const noPiiForAnalytics = {
+  id: 'P1', name: 'nothing analytics can read is a phone number or an identity number',
+  covers: [],
+  async run({ sql, ran }) {
+    void ran;
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+
+    // Text columns the analytics role may SELECT, on tables that hold migrated
+    // rows. Generated and id-ish columns are skipped: a slug is derived from
+    // data already public, and scanning it would report the business's own
+    // published support number forever.
+    // BASE TABLES ONLY, and the reason is a correction to this check's own first
+    // run. `has_column_privilege` on a VIEW reports the grant on the view, which
+    // is not the effective answer: these views are `security_invoker`, so
+    // reading one re-checks the base table at execution. The first version
+    // reported `listings_live.contact_phone` (572 values) and
+    // `complaint_queue.complainant_phone` as readable by analytics. Both are
+    // actually refused — "permission denied for table listings" — so the
+    // catalogue said yes and the database said no, and the database is right.
+    //
+    // (The comment is out here rather than inside the query because a backtick
+    // in a SQL comment inside a template literal ends the literal. Sixth time.)
+    const { rows: cols } = await sql.query(`
+      SELECT c.table_name AS tbl, c.column_name AS col
+        FROM information_schema.columns c
+        JOIN pg_class k ON k.relname = c.table_name
+        JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'
+       WHERE k.relkind = 'r'
+         AND c.table_schema = 'public' AND c.data_type IN ('text', 'character varying')
+         AND c.is_generated = 'NEVER'
+         AND c.column_name NOT IN ('slug', 'legacy_slug', 'old_slug', 'case_number')
+         AND has_column_privilege('mokawlon_ro', k.oid, c.column_name, 'SELECT')
+       ORDER BY 1, 2`);
+
+    const bad = [];
+    let scanned = 0;
+    for (const { tbl, col } of cols) {
+      // `norm_phone` is the schema's own definition of a phone number, and the
+      // national-ID shape is `complaint_register`'s. Both already exist; a third
+      // reading of either is the mistake this codebase keeps making.
+      const { rows: [hit] } = await sql.query(`
+        SELECT count(*)::int n FROM ${tbl} t
+         WHERE t.${col} IS NOT NULL
+           AND (norm_phone(t.${col}) IS NOT NULL
+                OR regexp_replace(t.${col}, '\\D', '', 'g') ~ '^[12][0-9]{9}$')`);
+      scanned++;
+      if (hit.n) {
+        bad.push(`${tbl}.${col} holds ${hit.n} value(s) shaped like a phone or identity `
+                 + 'number, and mokawlon_ro can read it');
+      }
+    }
+    return { ok: bad.length === 0, counts: { columnsScanned: scanned }, detail: bad };
+  },
+};
+
 export const socialMatchSource = {
   id: 'L9', name: 'every ideabook and its items match the document they came from',
   covers: ['social'], entity: 'ideabooks',
@@ -1763,7 +1838,7 @@ function same(got, want) {
   return String(got) === String(want);
 }
 
-export const DB_VERIFIERS = [noPhoneInSlugs, legacySlugsResolve, socialMatchSource, applicationsMatchSource,
+export const DB_VERIFIERS = [noPhoneInSlugs, noPiiForAnalytics, legacySlugsResolve, socialMatchSource, applicationsMatchSource,
   messagesMatchSource, socialLinksMatchSource,
   notificationsMatchSource, verificationMatchSource, reportsMatchSource, configMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,

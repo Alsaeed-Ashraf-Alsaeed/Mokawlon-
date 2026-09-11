@@ -220,6 +220,33 @@ END $$;
 -- map, that namespace is reserved: a live row may not take an address that
 -- already redirects to a different row. It also gives the load order a reason —
 -- `legacy_slugs` wants loading early, not at cutover.
+-- slug_resolve — what a 301 actually needs, and the only thing it needs.
+--
+-- `legacy_slugs` is unreadable to every role. That is not caution: `old_slug`
+-- for a `worker` IS `accounts.legacy_phone`, verbatim, beside the account id,
+-- and `app_hide_cols` denies `mokawlon_ro` that column deliberately. Granting
+-- `SELECT` on this table — which an earlier version did, to make redirects
+-- work — hands out 3,071 phone numbers through a column whose name contains
+-- nothing phone-shaped. The listing form is `{phone}__{date}`, which the
+-- sitemap already declines to publish for the same reason.
+--
+-- The distinction that was missed: "a crawler already holds this address" is
+-- true of a LOOKUP and false of a grant. Holding `/contractor/+9665…` is
+-- holding one number. `USING (true)` grants the SET, and nobody holds the set.
+--
+-- So: one address in, one row out, and no way to enumerate. A caller who
+-- already has an address learns where it went; a caller who has none learns
+-- nothing. No authorisation check, deliberately — resolving a published address
+-- is what an anonymous visitor following a year-old link does, and it is the
+-- whole purpose. (`mokawlon-40`.)
+CREATE FUNCTION slug_resolve(p_entity notification_target, p_old_slug text)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT entity_id FROM legacy_slugs
+   WHERE entity = p_entity AND old_slug = p_old_slug
+$$;
+REVOKE ALL ON FUNCTION slug_resolve(notification_target, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION slug_resolve(notification_target, text) TO mokawlon_app;
+
 -- SECURITY DEFINER, and it is not optional.
 --
 -- This ran as the INVOKING role. `legacy_slugs` had RLS enabled with no policy,

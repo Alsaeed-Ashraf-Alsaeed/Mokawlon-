@@ -465,9 +465,25 @@ REVOKE ALL ON nafath_transactions FROM mokawlon_ro;
 
 -- The analytics role gets everything about an account except the ways to
 -- contact or identify the person behind it.
+-- `location_raw` is hidden from analytics WITH the phone columns, and for the
+-- same reason rather than a related one.
+--
+-- `phone` is denied to `mokawlon_ro` deliberately. `location_raw` sat beside it
+-- readable — and production's location field, being free text, contains at
+-- least two Saudi mobile numbers and three values in the national-ID/iqama
+-- shape. People type whatever into a free-text box; that is unremarkable. What
+-- matters is that the ETL carries it into a column analytics can read, past a
+-- privacy boundary drawn around column NAMES: `schema-audit` matched
+-- `attname LIKE '%phone%'`, and data does not respect column names.
+--
+-- It is a repair field for an operator — the string somebody typed, kept so a
+-- NULL `city_id` can be fixed — not an analytics dimension. Nothing in a funnel
+-- needs it. (`mokawlon-90`, whose finding this is, and who noted it is an
+-- ETL-time defect rather than a schema one: the grants are as designed and the
+-- problem only exists once real data is in them.)
 SELECT app_hide_cols('accounts', 'mokawlon_ro'::regrole, ARRAY[
   'phone', 'legacy_phone', 'previous_phone', 'email', 'suspension_reason',
-  'deletion_reason']);
+  'deletion_reason', 'location_raw']);
 
 -- An account created by the product has a number it proved. Only the ETL may
 -- write one without, and the rows it writes that way are findable rather than

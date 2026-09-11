@@ -185,7 +185,7 @@ CREATE TRIGGER sponsored_ads_touch BEFORE UPDATE ON sponsored_ads
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
 SELECT app_hide_cols('sponsored_ads', 'mokawlon_ro'::regrole,
-  ARRAY['contact_phone', 'legacy_contact_phone']);
+  ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw']);
 SELECT app_lock_cols('sponsored_ads', ARRAY[
   'id', 'publisher_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'priority',

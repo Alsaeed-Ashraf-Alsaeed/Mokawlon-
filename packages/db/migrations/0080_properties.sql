@@ -217,7 +217,7 @@ CREATE TRIGGER properties_touch BEFORE UPDATE ON properties
 -- A way to reach a person that analytics has no business with. Caught by the
 -- audit, as the last two were: a column-level REVOKE would not have worked.
 SELECT app_hide_cols('properties', 'mokawlon_ro'::regrole,
-  ARRAY['contact_phone', 'legacy_contact_phone']);
+  ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw']);
 
 SELECT app_lock_cols('properties', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',

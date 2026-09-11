@@ -349,17 +349,40 @@ describe('every table can be addressed and secured', () => {
     //
     // The exemptions are functions that name an RLS table without reading it to
     // decide anything — a counter, a wake-up. Each needs its reason.
-    const MAY_BE_INVOKER = new Map([
-      ['touch_updated_at', 'assigns NEW.updated_at; the mention of a table is in a comment, '
-                         + 'and it reads nothing'],
-      ['trg_outbox_wake', 'pg_notify only; it refuses nothing and reads nothing'],
-    ]);
+    // NO EXEMPTIONS, and getting to zero is the point.
+    //
+    // Both entries that used to be here were false positives of the SOURCE
+    // MATCH, from two different causes: `touch_updated_at` named `ideabooks`
+    // only in a comment, and `trg_outbox_wake` named `outbox` only inside
+    // `pg_notify('outbox', …)` — a channel name that happens to equal a table
+    // name.
+    //
+    // They were not noise. A reviewer rewrote `touch_updated_at` to genuinely
+    // read an RLS table as its caller to decide a refusal — the exact class this
+    // test exists for, on a function attached to fourteen tables — and the test
+    // stayed GREEN, because the exemption is keyed on the NAME and asserts
+    // nothing about the body. The comment match did not merely add noise; it
+    // manufactured the hole. (`mokawlon-40`.)
+    //
+    // So comments and single-quoted literals are stripped before matching, both
+    // entries vanish, and the map is empty. The stale check below makes that
+    // self-enforcing: the strip and the cleanup cannot be separated.
+    //
+    // What this still cannot see, named because the check will outlive the code
+    // it was written against: a guard built with EXECUTE format(...), and one
+    // selecting from a `security_invoker` view instead of the base table.
+    // Neither exists today.
+    const MAY_BE_INVOKER = new Map([]);
     const fns = await rows(`
       SELECT p.proname, p.prosecdef,
              (SELECT string_agg(DISTINCT c.relname, ', ')
                 FROM pg_class c JOIN pg_namespace nn ON nn.oid = c.relnamespace
                WHERE nn.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
-                 AND p.prosrc ~ ('\\m' || c.relname || '\\M')) AS reads
+                 AND regexp_replace(
+                       regexp_replace(
+                         regexp_replace(p.prosrc, '--[^\n]*', '', 'g'),
+                       '/\\*.*?\\*/', '', 'gs'),
+                     '''[^'']*''', '''''', 'g') ~ ('\\m' || c.relname || '\\M')) AS reads
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prorettype = 'trigger'::regtype
          AND NOT p.prosecdef`);
@@ -609,6 +632,10 @@ describe('nothing is declared and then forgotten', () => {
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
       'app_is_etl', 'app_is_system',                      // the two role-backed gates
+      // The API resolves a legacy address through this. It has no caller in the
+      // database on purpose: the table it reads is unreadable to every role, so
+      // this IS the read path, one address at a time.
+      'slug_resolve',
       'push_quota_take',                                  // the worker's, before every send
       'trg_accounts_identity',                            // only the ETL may load a phoneless row
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down',
@@ -979,6 +1006,7 @@ describe('a grant cannot be talked into anything', () => {
       push_allowed: 'answers a question about two accounts it is given and writes nothing',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
       moderator_step_down: 'scoped to the caller own elevation by its WHERE; with no context it matches nothing',
+      slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',
     };
     const unguarded = (await rows(`
       SELECT p.proname AS f, p.prosrc AS src, p.proargnames AS args FROM pg_proc p

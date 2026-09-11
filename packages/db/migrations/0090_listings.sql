@@ -287,7 +287,7 @@ CREATE TRIGGER listings_touch BEFORE UPDATE ON listings
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
 SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole,
-  ARRAY['contact_phone', 'legacy_contact_phone']);
+  ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw']);
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',

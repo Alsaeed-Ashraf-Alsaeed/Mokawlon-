@@ -433,7 +433,27 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'outbox', 'complaint_counters', 'migration_runs', 'migration_id_map',
     'migration_quarantine', 'moderators', 'signup_tickets', 'otp_requests',
-      -- `legacy_slugs` WAS in this list and is not any more.
+      -- `legacy_slugs` LEFT this list and came back, and the round trip is the
+      -- point.
+      --
+      -- It was deny-all; that made `trg_slug_not_reserved` blind and the site
+      -- unable to resolve a redirect, so it moved to the read-open set. That
+      -- fixed both symptoms and opened something worse: `old_slug` for a
+      -- `worker` IS `accounts.legacy_phone`, verbatim, beside the account id —
+      -- and `app_hide_cols` denies `mokawlon_ro` that column on purpose. A
+      -- policy of `USING (true)` handed analytics all 3,071 phone numbers the
+      -- hide list exists to withhold, through a text column whose name contains
+      -- nothing phone-shaped. The same boundary-drawn-around-names failure as
+      -- the commit before it, caused by the fix for it.
+      --
+      -- The reasoning was wrong in a specific way worth keeping: "a crawler
+      -- already holds the address" is true of a LOOKUP and false of a grant. A
+      -- crawler holding `/contractor/+9665…` has that one number; `USING (true)`
+      -- grants enumeration of the set, and nobody holds the set.
+      --
+      -- So the table is unreadable again and `slug_resolve()` in `0170` answers
+      -- one address at a time, which is what a 301 actually needs.
+      -- (`mokawlon-40`.)
       --
       -- Deny-all looked right: the app must never write a redirect. But the
       -- table is READ by two things that matter, and neither could see it.
@@ -452,7 +472,7 @@ BEGIN
       -- It is public data by definition — it maps an address a crawler already
       -- has to a row the boards already show — so it moves to the read-open
       -- loop below, writes still revoked.
-    'rate_limits', 'app_write_surface', 'push_quota',
+      'rate_limits', 'app_write_surface', 'push_quota', 'legacy_slugs',
     'migration_files']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
@@ -471,10 +491,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'app_config', 'app_version', 'view_targets', 'report_targets', 'report_reasons',
     'registry_decisions', 'stage_transitions', 'complaint_categories',
-    'complaint_statuses', 'complaint_actions', 'content_view_counts',
-    -- A redirect maps an address a crawler already holds to a row the boards
-    -- already show. Reading it is the product; writing it stays the ETL's.
-    'legacy_slugs']
+    'complaint_statuses', 'complaint_actions', 'content_view_counts']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY %I_read ON %I FOR SELECT '
@@ -557,10 +574,7 @@ BEGIN
        'contractor_legacy_assessments', 'app_config', 'app_version',
        'view_targets', 'report_targets', 'report_reasons', 'registry_decisions',
        'stage_transitions', 'complaint_categories', 'complaint_statuses',
-         'complaint_actions', 'content_view_counts',
-         -- A redirect maps an address a crawler already holds to a row the
-         -- boards already show. Public is exactly the product here.
-         'legacy_slugs']);
+         'complaint_actions', 'content_view_counts']);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'these policies are present and filter nothing: %', bad;
   END IF;

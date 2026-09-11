@@ -145,6 +145,12 @@ CREATE INDEX requests_unresolved_city ON requests (location_raw)
 CREATE TRIGGER requests_touch BEFORE UPDATE ON requests
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
+-- `location_raw` is hidden from analytics for the reason `0020` gives: the
+-- free-text location field in production contains phone numbers and values in
+-- the national-ID shape, and this is a repair column for an operator rather
+-- than an analytics dimension.
+SELECT app_hide_cols('requests', 'mokawlon_ro'::regrole, ARRAY['location_raw']);
+
 SELECT app_lock_cols('requests', ARRAY[
   'id', 'customer_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'reject_reason_ordinal',
