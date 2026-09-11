@@ -115,7 +115,25 @@ describe('parse_loose_price is the Dart it was ported from', () => {
     'من 500 إلى 1000',                      // a range sorts by its lower bound
     '14/كيس',
     '100000000000', '100000000000000',      // at the cap and over it
+    // THE THREE SHAPES THE DATA HAS AND THIS CORPUS DID NOT, found by
+    // `mokawlon-3a` running all 226 distinct price-ish values in the export
+    // through both implementations: zero disagreements, so these are a LATENT
+    // gap rather than a live one — but if the two ports ever drifted on a bare
+    // `.....` or a trailing currency symbol, the corpus as written would not
+    // have said so.
+    '.', '.....', '2000$',
   ];
+  // TWO POPULATIONS, AND THE ARGUMENT FOR EACH IS DIFFERENT. This corpus is
+  // built from the BRANCHES of the two implementations; 3a's is built from the
+  // INPUTS that exist. Neither subsumes the other: `'100000000000000'` and
+  // `'1.2.3'` do not occur in the data and are exactly where two ports drift,
+  // and `5.000.000` — the value that already bit — is a boundary case a
+  // data-built corpus would only contain by luck. The three additions above are
+  // the other direction of the same point.
+  //
+  // Worth recording that 3a also flagged their own extraction: matching field
+  // names on /price/i caught `priceUnit`, so two of the shapes they first
+  // reported as missing (`perDay`, `total`) are not prices at all.
 
   const dartRuns = (() => {
     try { execFileSync('dart', ['--version'], { stdio: 'ignore' }); return true; }
@@ -185,6 +203,8 @@ describe('parse_loose_price is the Dart it was ported from', () => {
       ['a leading sign', /^-/],
       ['a range', /من|إلى/],
       ['a number over the clamp', /^\d{12,}$/],
+      ['punctuation with no digits', /^\.+$/],
+      ['a trailing currency symbol', /\$/],
     ]) assert.ok(has(re), `the corpus no longer contains ${name}`);
   });
 
