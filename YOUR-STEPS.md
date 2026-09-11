@@ -339,6 +339,25 @@ Nothing is blocked on either answer.
 
 ---
 
+## Y · A verified contractor can change their name and keep the badge
+
+The verified badge is given after a moderator, or the commercial registry,
+checked a name and a registration number together. The verification record keeps
+the name that was checked, so the record itself stays honest. But the name on the
+contractor's public profile is theirs to change at any time, and nothing reacts
+when they do: the checkmark stays next to whatever name they pick next. The live
+app has the same gap today.
+
+| option | effect |
+|---|---|
+| **Re-check on rename** (my recommendation) | changing the name on a verified account sends the badge back to review |
+| **Show the checked name** | the badge stays, and the profile shows the name that was verified beside it |
+| **Leave it** | the same as today's app |
+
+**What I need from you:** which. (Raised by `mokawlon-2f`.)
+
+---
+
 ## X · A new moderator's authenticator is whoever enrols first
 
 When a number is added to the moderators list, the first authenticator

@@ -527,6 +527,15 @@ silence:
   pair (case number, phone) is the credential, and the database answers a wrong
   pair with the same nothing as a missing case, which stops enumeration by
   message, not by volume. (`mokawlon-2f`.)
+- **An uploaded paper is never overwritten.** The schema pins which object a
+  verification request or a complaint points at: `verification_documents.object_path`
+  cannot be re-pointed and the row cannot be deleted, and complaint evidence keys
+  are fixed as `evidence/<case>/<n>.<ext>`. It cannot see the bytes at that path,
+  and a moderator who verified a registration verified the file that was there
+  at the time. So every verification upload gets a fresh key that is never
+  reused, and the bucket refuses a PUT to a key that already exists (object
+  lock, or an upload policy with no overwrite). That matters most for the
+  complaint keys, because they are predictable. (`mokawlon-2f`.)
 
 ### Carried debt inside this package
 

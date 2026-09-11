@@ -236,6 +236,83 @@ describe('the trigger does not fire on its own mirror write', () => {
   });
 });
 
+describe('the badge answers to the evidence it was given for', () => {
+  // A request the registry confirmed: verified, and the badge with it.
+  const confirmed = async () => {
+    const id = await submit();
+    await db.query(
+      `SELECT verification_record_registry($1,'confirmed','مؤسسة البناء الحديث')`, [id]);
+    assert.equal(await badge(id), 'verified');
+    return id;
+  };
+  const submittedAt = async (id) => new Date(await one(
+    'SELECT submitted_at AS v FROM verification_requests WHERE account_id=$1', [id]));
+
+  test('changing anything that was checked sends the request and the badge back, and forgets the registry', async () => {
+    // `mokawlon-90`: a verified contractor replaced the registration number
+    // without moving `submitted_at`, and the early return kept the request and
+    // the badge verified on a number nobody had checked. Each piece of the
+    // evidence counts on its own, and the registry's answer goes with the
+    // number it was about (`mokawlon-2f`).
+    const cases = [
+      ['the name', `contractor_name = 'مؤسسة أخرى للمقاولات'`, 'pending'],
+      ['the kind of document', `document = 'freelanceCertificate'`, 'pending'],
+      ['the number', `document_number = '1010101011'`, 'pending'],
+      ['the number, to a malformed one', `document_number = '123'`, 'rejected'],
+      ['the file', 'document_ordinal = 2', 'pending'],
+    ];
+    for (const [what, set, expected] of cases) {
+      const id = await confirmed();
+      const before = await submittedAt(id);
+      await db.query(
+        `INSERT INTO verification_documents (account_id, ordinal, object_path)
+         VALUES ($1, 2, $2)`, [id, `verification/${id}/cr-2.jpg`]);
+      await db.query(`UPDATE verification_requests SET ${set} WHERE account_id=$1`, [id]);
+      const r = await state(id);
+      assert.equal(r.status, expected, `changing ${what} left the request ${r.status}`);
+      assert.equal(await badge(id), expected, `changing ${what} left the badge behind`);
+      assert.equal(r.submissions, 2, `changing ${what} was not counted as a submission`);
+      assert.equal(r.registry_outcome, null, `the registry's answer outlived a change of ${what}`);
+      assert.equal(await one('SELECT verified_at AS v FROM accounts WHERE id=$1', [id]), null);
+      assert.ok(await submittedAt(id) > before, `changing ${what} kept its old place in the queue`);
+    }
+  });
+
+  test('a resubmission takes the badge back into review with it', async () => {
+    // `UPDATE OF status, note` fired only when the statement named them, and a
+    // resubmission names `submitted_at`: the request went back to pending in a
+    // BEFORE trigger, and the profile stayed verified while it sat in the queue.
+    const id = await confirmed();
+    await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
+    assert.equal((await state(id)).status, 'pending');
+    assert.equal(await badge(id), 'pending',
+      'the profile stayed verified while the request was in the queue');
+    assert.equal(await one('SELECT verification_note AS v FROM accounts WHERE id=$1', [id]),
+      'تم استلام طلبك وهو قيد المراجعة');
+  });
+
+  test('but a write that changes none of it is not a resubmission, and leaves the account row alone', async () => {
+    const id = await confirmed();
+    const version = () => one('SELECT xmin::text AS v FROM accounts WHERE id=$1', [id]);
+    const before = await version();
+    // The evidence written back as it was, and a mirror write of the kind the
+    // worker makes. Neither moves the status or its note.
+    await db.query(
+      `UPDATE verification_requests
+          SET contractor_name = contractor_name, document = document,
+              document_number = document_number, document_ordinal = document_ordinal
+        WHERE account_id=$1`, [id]);
+    await db.query('UPDATE verification_requests SET last_scan_at = now() WHERE account_id=$1', [id]);
+    const r = await state(id);
+    assert.equal(r.status, 'verified');
+    assert.equal(r.submissions, 1);
+    assert.equal(r.registry_outcome, 'confirmed');
+    assert.equal(await badge(id), 'verified');
+    assert.equal(await version(), before,
+      'a write that moved neither the status nor its note rewrote the account row');
+  });
+});
+
 describe('the paid work has a ceiling', () => {
   test('ten minutes, the number the function names', async () => {
     const [, a, b] = /SCAN_COOLDOWN_MS = (\d+) \* (\d+) \* 1000;/.exec(read(FUNCS));

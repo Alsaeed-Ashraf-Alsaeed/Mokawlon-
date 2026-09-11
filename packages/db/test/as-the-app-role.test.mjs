@@ -577,6 +577,38 @@ describe('the badge answers to the worker, not to a caller', () => {
         refused(['42501']));
     });
   });
+
+  test('and a contractor who swaps the number that was checked is back in review, badge and all', async () => {
+    // `mokawlon-90`, as the app role: the number is the contractor's to edit,
+    // and editing it without moving `submitted_at` kept a verified badge on a
+    // number nobody had checked. `asApp` rolls back, so the outcome is read
+    // inside its transaction.
+    const was = (await owner.query(
+      'SELECT status::text, note, decided_at FROM verification_requests WHERE account_id=$1',
+      [pending])).rows[0];
+    await owner.query(
+      `UPDATE verification_requests SET status='verified', note='تم التوثيق', decided_at=now()
+        WHERE account_id=$1`, [pending]);
+    try {
+      assert.equal(await one(
+        'SELECT verification_status::text AS v FROM accounts WHERE id=$1', [pending]), 'verified');
+      await asApp(pending, 'user', async (q) => {
+        const { rowCount } = await q(
+          `UPDATE verification_requests SET document_number='1010101011' WHERE account_id=$1`,
+          [pending]);
+        assert.equal(rowCount, 1, 'the contractor could not edit their own number');
+        const { rows } = await q(
+          `SELECT r.status::text AS status, a.verification_status::text AS badge
+             FROM verification_requests r JOIN accounts a ON a.id = r.account_id
+            WHERE r.account_id=$1`, [pending]);
+        assert.deepEqual({ ...rows[0] }, { status: 'pending', badge: 'pending' });
+      });
+    } finally {
+      await owner.query(
+        'UPDATE verification_requests SET status=$2, note=$3, decided_at=$4 WHERE account_id=$1',
+        [pending, was.status, was.note, was.decided_at]);
+    }
+  });
 });
 
 describe('every definer door the app can reach is knocked on', () => {

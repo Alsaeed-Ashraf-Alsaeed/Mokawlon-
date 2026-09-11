@@ -276,10 +276,24 @@ DECLARE problem text;
 BEGIN
   IF app_is_etl() THEN RETURN NEW; END IF;
 
-  -- A resubmission is `submitted_at` moving. Nothing else is: the mirrors below
-  -- are columns the submitter cannot name, so a mirror write cannot look like
-  -- one and re-run the paid checks.
-  IF TG_OP = 'UPDATE' AND NEW.submitted_at IS NOT DISTINCT FROM OLD.submitted_at THEN
+  -- A resubmission is `submitted_at` moving, or the evidence changing. The
+  -- mirrors below are columns the submitter cannot name, so a mirror write
+  -- cannot look like either and re-run the paid checks.
+  --
+  -- THE EVIDENCE COUNTS ON ITS OWN. This used to return whenever `submitted_at`
+  -- stayed put, so a verified contractor could replace the registration number
+  -- a moderator had checked and keep the badge on a number nobody had looked at
+  -- (`mokawlon-90`). The live rules send every client edit back to `pending`
+  -- (`firestore.rules:2123-2140`), but the live function's loop guard skips an
+  -- edit that keeps `submittedAt`, so the live badge has the same hole. Here a
+  -- change to anything that was checked — the name, the kind of document, its
+  -- number, or which file — is a resubmission. It runs the whole reset below,
+  -- and the registry's answer about the old number goes with it (`mokawlon-2f`).
+  IF TG_OP = 'UPDATE'
+     AND NEW.submitted_at IS NOT DISTINCT FROM OLD.submitted_at
+     AND (NEW.contractor_name, NEW.document, NEW.document_number, NEW.document_ordinal)
+         IS NOT DISTINCT FROM
+         (OLD.contractor_name, OLD.document, OLD.document_number, OLD.document_ordinal) THEN
     RETURN NEW;
   END IF;
 
@@ -305,6 +319,11 @@ BEGIN
     NEW.submissions := OLD.submissions + 1;
     -- The cooldown is the one thing a resubmission does not reset.
     NEW.last_scan_at := OLD.last_scan_at;
+    -- An edit of the evidence is dated when it arrived, so the oldest-first
+    -- queue sees a new submission, not one that kept its old place in line.
+    IF NEW.submitted_at IS NOT DISTINCT FROM OLD.submitted_at THEN
+      NEW.submitted_at := now();
+    END IF;
   END IF;
 
   -- "It rejects outright on a malformed number, which is most bad submissions
@@ -327,6 +346,12 @@ CREATE TRIGGER verification_submit BEFORE INSERT OR UPDATE ON verification_reque
 CREATE FUNCTION trg_verification_badge() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  -- A write that moves neither the status nor its note leaves the account row
+  -- alone: a scan stamping its cooldown is no reason to rewrite a hot row.
+  IF TG_OP = 'UPDATE' AND NEW.status IS NOT DISTINCT FROM OLD.status
+     AND NEW.note IS NOT DISTINCT FROM OLD.note THEN
+    RETURN NULL;
+  END IF;
   UPDATE accounts
      SET verification_status = NEW.status,
          verification_note = left(NEW.note, 500),
@@ -396,7 +421,16 @@ END $$;
 -- decision, rather than the `FOR ALL` that was written for SELECT and INSERT.
 REVOKE DELETE ON verification_requests, verification_documents FROM mokawlon_app;
 
-CREATE TRIGGER verification_badge AFTER INSERT OR UPDATE OF status, note
+-- NOT `UPDATE OF status, note`. That fires only when a statement NAMES one of
+-- them, and a resubmission names `submitted_at`: `trg_verification_submit`
+-- moves the status back to pending in a BEFORE trigger, which does not count.
+-- So a verified contractor who resubmitted stayed verified on their profile
+-- while the request sat in the queue, and one who resubmitted a malformed
+-- number was refused on the request and still verified on the profile. The
+-- live function wrote the badge on every genuine resubmission
+-- (`functions/index.js:1733`). The function compares values instead, so it
+-- answers to what changed rather than to how the statement was spelled.
+CREATE TRIGGER verification_badge AFTER INSERT OR UPDATE
   ON verification_requests FOR EACH ROW EXECUTE FUNCTION trg_verification_badge();
 
 -- AND THE BADGE DOES NOT OUTLIVE ITS EVIDENCE. The trigger above had no DELETE
