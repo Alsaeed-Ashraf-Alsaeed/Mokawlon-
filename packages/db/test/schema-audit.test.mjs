@@ -364,6 +364,76 @@ describe('every table can be addressed and secured', () => {
   });
 
 
+  test('and no guard lets NULL decide, which is how both leaks happened', async () => {
+    // `mokawlon-90` swept the 26 definers the audit clears by name and found
+    // the house idiom, which predates both leaks by three files: every NULL-safe
+    // guard here is written `IS DISTINCT FROM`. `request_complete` has
+    // `r.customer_id IS DISTINCT FROM app_account_id()`, `slug_retire` has
+    // `owner_ IS DISTINCT FROM app_account_id()`, `plan_save_structure` has
+    // `plan_role_of(p_plan) IS DISTINCT FROM 'customer'`. That operator returns
+    // a boolean and never NULL, so all three refuse a caller with no id.
+    //
+    // The two that leaked were the two that departed from it — `app_account_id()
+    // IN (…)` under a `CASE WHEN NOT`, where a NULL caller makes the whole
+    // expression NULL and the CASE falls to its ELSE.
+    //
+    // This FLAGS a known-bad spelling rather than CLEARING anything, which is
+    // the direction a text check is safe in: a false positive is loud and a
+    // miss leaves things exactly as they are. It is not a substitute for the
+    // behavioural tests in 0150 and 0160 that call these as a guest.
+    const bad = (await rows(`
+      SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prosecdef`))
+      .filter((r) => /CASE\s+WHEN\s+NOT\s*\([^)]*app_account_id\s*\(\)/i.test(
+        r.src.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')))
+      .map((r) => r.f);
+    assert.deepEqual(bad, [],
+      'these decide a refusal from an expression that is NULL for a caller with no session, '
+      + 'so the refusal branch cannot be reached by the caller who proved least:\n  '
+      + `${bad.join('\n  ')}\n  `
+      + 'Put the permit under a positively-true WHEN, or use IS DISTINCT FROM.');
+  });
+
+  test('and the definers the application may execute are the ones we named', async () => {
+    // `bootstrap.sql`'s event trigger takes EXECUTE on every new definer away
+    // from `mokawlon_app`, because for a definer EXECUTE is the privilege: the
+    // body runs as the owner and the only thing between a signed-in caller and
+    // the owner's view is whatever check the body happens to contain. Sixty-
+    // eight were reachable by nothing but the blanket default, five had ever
+    // been revoked by name, and not one was a decision — the API does not exist
+    // yet, so none has a caller. (`mokawlon-90`, who priced it.)
+    //
+    // This is the other half. A REVOKE by default and a GRANT by name is only
+    // as good as somebody noticing a grant that crept back — and one already
+    // did during this change, silently: `conversation_open` was granted in 0140
+    // and `0150` does `CREATE OR REPLACE` on it, which re-fires the trigger and
+    // takes the grant back. So the list is declared here and reconciled with
+    // the database, the way `app_write_surface` is for tables.
+    const NAMED = {
+      app_is_moderator: 'asked on every /admin route; takes no argument and answers about the caller',
+      blocked_between: 'the list filter; refuses a caller who is not one of the two',
+      complaint_register: 'Q1 — a complaints channel that refuses an anonymous complainant is not one',
+      content_view: 'a view counter; writes its own row, reads none back, names nobody',
+      conversation_open: 'J2 — the only way to open a thread, since the app holds no INSERT',
+      slug_resolve: 'resolving a published address is what following a year-old link does',
+    };
+    const actual = (await rows(`
+      SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prokind = 'f' AND p.prosecdef
+         AND p.prorettype <> 'trigger'::regtype
+         AND has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
+         -- created and dropped by as-the-app-role, which grants it explicitly:
+         -- the fixture obeying the same rule as the schema.
+         AND p.proname <> 'audit_guard_probe'
+       ORDER BY 1`)).map((r) => r.f);
+    assert.deepEqual(actual, Object.keys(NAMED).sort(),
+      'the definers the app can execute are not the ones declared here. A new name means '
+      + 'a grant nobody decided — or one that crept back through a CREATE OR REPLACE, which '
+      + 'is how `conversation_open` lost and regained its own. A missing name means a grant '
+      + 'was undone and something will fail the first time it is called.');
+  });
+
   test('and no guard decides a refusal from a table its caller may not see', async () => {
     // A plain trigger function runs as the INVOKING role. So a guard that
     // consults a row the caller cannot see gets nothing back, its condition

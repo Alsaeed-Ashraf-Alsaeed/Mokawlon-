@@ -463,6 +463,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
        AND e.revoked_at IS NULL AND m.revoked_at IS NULL
        AND e.expires_at > now())
 $$;
+-- Named, because a definer is not born reachable by the application: the app asks it on every /admin route and every policy that mentions a
+-- moderator reads it; it takes no argument and answers about the caller
+-- alone, so there is nothing to probe with.
+REVOKE ALL ON FUNCTION app_is_moderator() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_is_moderator() TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- nafath_transactions — the handshake, in flight

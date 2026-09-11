@@ -141,6 +141,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     ELSE false
   END
 $$;
+-- Named, because a definer is not born reachable by the application: the list filter, which is the consumer this was written for. Safe to hand
+-- the app only because it refuses a caller who is not one of the two — see
+-- the CASE above, and the reason it is written that way round.
+REVOKE ALL ON FUNCTION blocked_between(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION blocked_between(uuid, uuid) TO mokawlon_app;
 
 -- ## Where a block is enforced, and where it deliberately is not
 --
@@ -187,6 +192,17 @@ BEGIN
   RETURNING id INTO found;
   RETURN found;
 END $$;
+
+-- Named, because a definer is not born reachable by the application — see the
+-- event trigger in `bootstrap.sql`. J2: opening a thread is a thing a signed-in
+-- person does, and this is the only way to do it, since the app holds no INSERT
+-- on `conversations` at all.
+--
+-- HERE rather than beside the original definition in 0140, because the replace
+-- above re-fires the event trigger and would take the grant back. The last
+-- definition of a function is the one its grants have to follow.
+REVOKE ALL ON FUNCTION conversation_open(uuid, text, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION conversation_open(uuid, text, uuid) TO mokawlon_app;
 
 -- The list, with the threads a block has taken out of it. `chat.ts` filters
 -- these in the handler today; here the filter is the query.

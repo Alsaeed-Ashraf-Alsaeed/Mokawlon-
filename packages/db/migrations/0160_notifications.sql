@@ -618,6 +618,13 @@ BEGIN
   RETURN FOUND;
 END $$;
 
+-- Named, because a definer is not born reachable by the application — see the
+-- event trigger in `bootstrap.sql`. A view counter is open by design: a guest
+-- key is the point, and it counts once a day for whoever asks. It writes only
+-- its own row and can neither read one back nor name a person.
+REVOKE ALL ON FUNCTION content_view(notification_target, uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION content_view(notification_target, uuid, text) TO mokawlon_app;
+
 -- ## The column that moves
 --
 -- `views` came off `requests`, `properties`, `listings` and `sponsored_ads` and

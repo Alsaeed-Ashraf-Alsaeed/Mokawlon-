@@ -181,7 +181,8 @@ jobs:
             | xargs -0 -n1 -P4 node --check
 
   infra:
-    # 102 assertions over the restore drill, and they need a job of their own
+    # Both drill suites, each asserting its own assertion count in its own tail
+    # so that a scenario quietly ceasing to run is red. They need a job of their own
     # because they are shell. They were written in a day during which the drill
     # was found to have four defects, every one found by a person reading or
     # running the script rather than by anything automatic — which is the
@@ -204,11 +205,25 @@ jobs:
         run: bash infra/scripts/test/restore-drill-ratchet.test.sh
       - name: The whole drill, against fakes
         run: bash infra/scripts/test/restore-drill-e2e.test.sh
+      # By shebang, not by extension, and not by a hand-kept tail beside it.
+      # Eight bash scripts here have no `.sh`: `alert`, `pre-push`, and the six
+      # fakes the job above rests on. The first two were named by hand and the
+      # fakes were covered by nothing — and a fake that will not parse does not
+      # produce a fast red, it produces a HANG: `restore-drill.sh` waits
+      # 120 × 1s for a cluster that can never answer, per drill invocation, so
+      # the job sits for twelve minutes and gets cancelled rather than read.
+      # (`mokawlon-90`, who broke `fake/psql` and timed it.)
+      #
+      # The empty check is the other half. A list that matches nothing makes
+      # this step vacuously green, which is the same failure as the list being
+      # wrong — and selecting on a name rather than on the property is how
+      # `legacy_slug` once ended up beside `slug` on an exclusion list.
       - name: Every infra script still parses
         run: |
-          find infra/scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
-          bash -n infra/scripts/pre-push
-          bash -n infra/scripts/alert
+          scripts=$(grep -rl '^#!.*bash' infra/scripts)
+          [ -n "$scripts" ] || { echo 'no scripts matched — this step is checking nothing' >&2; exit 1; }
+          echo "$scripts" | xargs -n1 bash -n
+          echo "$scripts" | wc -l | xargs echo 'parsed scripts:'
 
   gate:
     # A single result to read, and the one thing to require if branch

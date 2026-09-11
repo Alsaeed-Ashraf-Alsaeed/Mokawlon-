@@ -523,6 +523,10 @@ BEGIN
   RETURN QUERY SELECT c.case_number, c.registered_at, c.due_at
                  FROM complaints c WHERE c.id = v_id;
 END $$;
+-- Named, because a definer is not born reachable by the application: Q1, and the register is a public intake by design: a complaints channel
+-- that refuses an anonymous complainant is not a complaints channel.
+REVOKE ALL ON FUNCTION complaint_register(text, text, complaint_category, text, text, text, bytea, text, text, text, inet) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION complaint_register(text, text, complaint_category, text, text, text, bytea, text, text, text, inet) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- Opening a case: the pair, and nothing else

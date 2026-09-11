@@ -326,4 +326,17 @@ is "OPS.md replaced wholesale changes nothing"   "$(ledger_prev "$T/drill-histor
 
 echo
 echo "$pass passed, $fail failed"
-[ "$fail" -eq 0 ]
+# The count lives here, next to the thing that already refuses.
+#
+# It was stated in `ci.yml` and again in `infra/README.md`, by hand, and had
+# already drifted on the day it was written — 102 in one file and 90 in the
+# other, about the same two suites. Worse than wrong: `mokawlon-90` deleted two
+# assertions and the step stayed green, which is the shape of a scenario that
+# quietly stops being reached rather than of somebody removing a test on
+# purpose. A count is the cheapest detector there is for a path nobody runs any
+# more, and it belongs in the file whose change should move it — adding a test
+# is then a one-line edit in the file you were already editing.
+[ "$fail" -eq 0 ] && [ "$pass" -eq 44 ] || {
+  [ "$fail" -eq 0 ] && echo "expected 44 assertions, ran $pass — update the count in this file" >&2
+  exit 1
+}

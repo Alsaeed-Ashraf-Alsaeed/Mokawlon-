@@ -220,6 +220,12 @@ describe('the guards are asked through a definer, which is the only way to ask',
       RETURNS TABLE (is_etl boolean, is_system boolean, is_moderator boolean)
       LANGUAGE sql SECURITY DEFINER SET search_path = public AS
       $fn$ SELECT app_is_etl(), app_is_system(), app_is_moderator() $fn$`);
+    // A definer is not born reachable by the application — the event trigger in
+    // `bootstrap.sql` takes it away as this statement ends — so this probe has
+    // to be granted like any other. Which is the point: the test fixture now
+    // obeys the same rule the schema does, and would have been a false negative
+    // if it did not.
+    await owner.query('GRANT EXECUTE ON FUNCTION audit_guard_probe() TO mokawlon_app');
   });
   after(() => owner.query('DROP FUNCTION IF EXISTS audit_guard_probe()'));
 

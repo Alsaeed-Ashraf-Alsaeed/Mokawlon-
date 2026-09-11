@@ -219,6 +219,12 @@ BEGIN
   RETURNING id INTO found;
   RETURN found;
 END $$;
+-- The grant for this one is in 0150, not here, and that is not tidiness.
+-- `0150_social` does `CREATE OR REPLACE FUNCTION conversation_open` to add the
+-- block check, which fires the event trigger in `bootstrap.sql` again and takes
+-- the grant back. A grant placed before a later replace is silently undone —
+-- which is the hazard that comes with making definers unreachable by default,
+-- and is worth one comment at each end rather than a rediscovery.
 
 -- ---------------------------------------------------------------------------
 -- Sending

@@ -116,15 +116,55 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
 -- the next migration cannot forget. Every function created from this point on
 -- is reachable by the application and the worker and by nobody else; one that
 -- analytics genuinely needs is granted by name, visibly.
+--
+-- AND NO DEFINER IS BORN REACHABLE BY THE APPLICATION EITHER.
+--
+-- The default privilege three statements above grants EXECUTE on every function
+-- to the app and the worker. For a SECURITY INVOKER function that grants
+-- nothing — the body runs as the caller, under the caller's own RLS and column
+-- grants — so a blanket grant there is harmless. For a definer, EXECUTE IS THE
+-- PRIVILEGE: the body runs as the owner, and the only thing between a signed-in
+-- caller and the owner's view of the database is whatever check the body
+-- happens to contain.
+--
+-- Measured: 68 definers the application could execute, five ever revoked from
+-- it by name. Not one of those 68 was a decision — the API does not exist yet,
+-- so none has a caller. The compensating control was an audit that clears a
+-- definer if its source text mentions one of five function names, and
+-- `mokawlon-90` pointed out that mentioning a name is not refusing: it cleared
+-- `blocked_between`, whose caller check could not fire for a signed-out caller,
+-- and 25 others by the same rule. That is the `FROM (\w+)` lesson in a
+-- different file on the same day.
+--
+-- It also contradicts what the paragraph above this one says about the worker:
+-- "Anything it turns out to need is granted here, explicitly, and fails loudly
+-- until it is." The very next statement made functions the exception without
+-- saying so.
+--
+-- So the app is named on the definers it needs, and the rest fail loudly the
+-- first time something reaches for them. The worker is left alone deliberately:
+-- it IS `app_is_system()`, it is server-side, and it is the intended caller of
+-- most of these — narrowing it too would double the change without narrowing
+-- the surface that faces a request.
+--
+-- This is the cheapest it will ever be. Today a named GRANT is one line beside
+-- the function where the reasoning already lives; after the API exists, each is
+-- an outage somebody diagnoses.
 CREATE OR REPLACE FUNCTION mokawlon_no_public_functions() RETURNS event_trigger
 LANGUAGE plpgsql AS $ddl$
 DECLARE obj record;
 BEGIN
-  FOR obj IN SELECT * FROM pg_event_trigger_ddl_commands()
-              WHERE command_tag IN ('CREATE FUNCTION', 'CREATE PROCEDURE')
+  FOR obj IN SELECT c.object_identity, p.prosecdef
+               FROM pg_event_trigger_ddl_commands() c
+               JOIN pg_proc p ON p.oid = c.objid
+              WHERE c.command_tag IN ('CREATE FUNCTION', 'CREATE PROCEDURE')
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, mokawlon_ro',
                    obj.object_identity);
+    IF obj.prosecdef THEN
+      EXECUTE format('REVOKE ALL ON FUNCTION %s FROM mokawlon_app',
+                     obj.object_identity);
+    END IF;
   END LOOP;
 END $ddl$;
 
