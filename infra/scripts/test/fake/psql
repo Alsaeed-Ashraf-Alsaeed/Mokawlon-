@@ -15,6 +15,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 echo "psql -p $port :: ${sql:0:60}" >> "$SCEN/psql.log"
+# The FULL statement, as issued, with psql variables substituted the way psql
+# would. The logs above truncate to 60 characters for legibility; this file is
+# what `infra-queries-the-schema.test.mjs` checks against a real database, so a
+# query that reaches a table or column that does not exist fails there. Regexes
+# over the script's text could not do that job: a JOIN is invisible to a
+# `FROM (\w+)` pattern and a qualified `a.column` is invisible to the column
+# pattern, and the shape assertion cannot see what the regexes cannot.
+# (`mokawlon-40`, who wrote the query that got past all five.)
+printf '%s\n;;;\n' "${sql//:\'tgt\'/\'2026-09-10 14:00:00+00\'}" >> "$SCEN/queries.sql"
 # One log both fakes write to, so ORDER between them is a fact this
 # suite can read rather than a line-number comparison.
 echo "psql -p $port :: ${sql:0:60}" >> "$SCEN/events.log"

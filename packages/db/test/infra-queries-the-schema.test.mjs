@@ -24,7 +24,9 @@
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
@@ -45,50 +47,75 @@ before(async () => { db = new pg.Client({ connectionString: OWNER_URL }); await 
 after(async () => { await db.end(); });
 
 const uniq = (a) => [...new Set(a)].sort();
-const found = (re) => uniq([...DRILL.matchAll(re)].map((m) => m[1]));
 
-// `FROM accounts`, `FROM requests`, ...
-const tables = found(/\bFROM\s+([a-z_][a-z0-9_]*)\b/g).filter((t) => t !== 'pg_database');
-// `max(created_at)`, `WHERE row_created_at <=`
-const columns = uniq([
-  ...found(/\bmax\(([a-z_][a-z0-9_]*)\)/g),
-  ...found(/\bWHERE\s+([a-z_][a-z0-9_]*)\s*<=/g),
-]).filter((c) => c !== 't');
+describe('every query the drill actually issues is one the schema can answer', () => {
+  // The instrument, rather than the regexes below.
+  //
+  // `mokawlon-40` wrote a statement that got past all five of those:
+  //
+  //   SELECT count(*) FROM accounts a JOIN ideabooks i ON i.owner_id = a.id
+  //    WHERE a.wishlist_at <= now()
+  //
+  // `ideabooks` is invisible to a `FROM (\w+)` pattern because it arrives by
+  // JOIN, and `a.wishlist_at` is invisible to the column pattern because the
+  // class stops at the dot. And the shape assertion cannot save it: a query the
+  // regexes CANNOT see leaves the found set identical, so it passes. Both
+  // repairs made to that extraction so far were on the false-positive side.
+  //
+  // So this reads the queries the drill ISSUES. `restore-drill-e2e.test.sh`
+  // already runs the whole script against a fake psql that sees every statement
+  // on every branch a scenario reaches; it now dumps them, and each is EXPLAINed
+  // here — which parses and plans against the real catalogue, resolving every
+  // table, column and function, without executing anything.
+  //
+  // The honest boundary this replaces the regex one with: coverage is "every
+  // query an e2e scenario reaches", which is narrower than "every query two
+  // regexes recognise" and, unlike it, assertable — the count below fails if the
+  // scenario set stops exercising the script.
+  let observed = [];
+  before(() => {
+    const dir = mkdtempSync(join(tmpdir(), 'drill-q-'));
+    const dump = join(dir, 'queries.sql');
+    try {
+      // A failing e2e run still logged the statements it issued before it died,
+      // and those are exactly the ones worth checking — a drill that asks for a
+      // column the schema has not got fails the run AND is the thing this test
+      // is for. The e2e suite reports its own failures; this one reads the
+      // evidence either way.
+      try {
+        execFileSync('bash', [join(REPO, 'infra/scripts/test/restore-drill-e2e.test.sh')],
+          { env: { ...process.env, DRILL_QUERY_DUMP: dump }, stdio: 'pipe' });
+      } catch { /* its own suite is the one that reports that */ }
+      observed = [...new Set(readFileSync(dump, 'utf8').split('\n;;;\n')
+        .map((q) => q.trim()).filter(Boolean))];
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test('the harness reached enough of the drill to be worth checking', () => {
+    // A dump that collapses to nothing passes every assertion below it.
+    assert.ok(observed.length >= 6,
+      `only ${observed.length} distinct statements observed — the e2e scenarios stopped `
+      + 'exercising the drill, and this whole check silently covers less');
+  });
+
+  test('each one plans against a migrated database', async () => {
+    for (const q of observed) {
+      await assert.doesNotReject(() => db.query(`EXPLAIN ${q}`),
+        `the drill issues a statement this schema cannot answer:\n${q}`);
+    }
+  });
+});
 
 describe('every table and column the restore drill names is real', () => {
-  test('the extraction found what the drill is known to query', () => {
-    // If this fails, the drill grew a query in a shape the regexes above do not
-    // see, and the rest of this file silently stopped covering it. Failing here
-    // is the point: a check that quietly covers less is the thing this whole
-    // week has been about.
-    assert.deepEqual(tables, ['accounts', 'complaints', 'requests'],
-      `the drill's FROM clauses changed: ${tables}`);
-    // One column, on both tables, for both bounds. Everything else in this
-    // schema that looks like a date is history the ETL replayed.
-    assert.deepEqual(columns, ['row_created_at'],
-      `the drill's column references changed: ${columns}`);
-  });
-
-  test('each table exists', async () => {
-    for (const t of tables) {
-      const { rows } = await db.query('SELECT to_regclass($1) IS NOT NULL AS ok', [`public.${t}`]);
-      assert.equal(rows[0].ok, true, `restore-drill.sh queries ${t}, which does not exist`);
-    }
-  });
-
-  test('each column exists on a table the drill names', async () => {
-    for (const c of columns) {
-      const { rows } = await db.query(
-        `SELECT array_agg(table_name ORDER BY table_name) AS on_tables
-           FROM information_schema.columns
-          WHERE table_schema = 'public' AND column_name = $1 AND table_name = ANY($2)`,
-        [c, tables]);
-      assert.ok(rows[0].on_tables,
-        `restore-drill.sh reads ${c}, which is on none of ${tables}. ` +
-        'The drill would lose its floor silently: psql errors, primary_floor goes ' +
-        'empty, and on a fresh box there is no ledger to fall back to.');
-    }
-  });
+  // Three assertions that used to sit here — that the extraction recognised the
+  // drill's queries, that each table it named exists, and that each column
+  // exists — are gone. EXPLAINing the statements the drill actually issues
+  // covers all three strictly better, and `mokawlon-40` showed the regexes
+  // could not see a table arriving by JOIN or a qualified `a.column` at all.
+  //
+  // What stays below is the part regex is the RIGHT tool for: these do not ask
+  // whether a column exists, they assert which column was chosen. EXPLAIN is
+  // perfectly happy to plan `max(created_at)`; that is the bug, not a typo.
 
   test('both bounds on the target read arrival, not history', () => {
     // `mokawlon-40`: the UPPER bound read `max(created_at)`/`max(posted_at)`,

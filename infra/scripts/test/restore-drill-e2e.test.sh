@@ -227,5 +227,15 @@ is "...before any psql sees it"                    "$(wrote "$SCEN/psql.log")" "
 scen newline_target; go "$(printf '2026-01-01\n12:00:00+00')"
 is "a target carrying a newline is refused"        "$rc" "1"
 
+# Every distinct statement any scenario made the drill issue. The schema suite
+# runs this file with DRILL_QUERY_DUMP set and EXPLAINs each one against a
+# migrated database — coverage becomes "every query a scenario reaches", which
+# is narrower than "every query two regexes recognise" and, unlike it,
+# assertable.
+if [ -n "${DRILL_QUERY_DUMP:-}" ]; then
+  cat "$TMP"/*/queries.sql > "$DRILL_QUERY_DUMP" 2>/dev/null || true
+  echo "  (wrote $(grep -c ';;;' "$DRILL_QUERY_DUMP" 2>/dev/null || echo 0) observed statements)"
+fi
+
 printf '\n%s\n' "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
