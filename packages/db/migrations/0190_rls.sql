@@ -799,7 +799,15 @@ REVOKE SELECT ON
 --                         does not permanently delist content. Performed
 --                         through `account_suspend` by an elevated moderator
 --                         rather than a hand-written UPDATE, so what was
---                         measured is the path production takes.
+--                         measured is the path production takes. Twice, on two
+--                         containers: one fixture showed it return after an
+--                         unsuspend, the other showed 1 of 2 listings rather
+--                         than 0 of 0 — the second ruling out an empty-table
+--                         pass, which the first could not.
+--                         And the exclusion is the PUBLIC arm only: the stopped
+--                         owner still sees their own content and a moderator
+--                         still sees all of it, so the other two arms of the
+--                         board qual are doing their jobs.
 --
 -- So G is deliverable by grants alone: no definer helpers, no policy rewrite, no
 -- silent zero, and every filter that protects somebody still closes.
