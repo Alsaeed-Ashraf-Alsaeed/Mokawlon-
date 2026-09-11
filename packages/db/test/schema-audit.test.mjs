@@ -276,7 +276,7 @@ describe('every table can be addressed and secured', () => {
       // point-in-time restore aimed before the migration. (`mokawlon-90`, on
       // the commit that added the column and locked it against the only role
       // that was never going to write it.)
-      ['accounts_row_arrival',
+      ['row_arrival',
        'row_created_at is arrival time, not history: the ETL is the writer it must override'],
     ]);
     const fns = await rows(`
@@ -673,7 +673,7 @@ describe('nothing is declared and then forgotten', () => {
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down',
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
-      'accounts_row_arrival',                             // and the one that must not exempt the ETL
+      'row_arrival',                                      // and the one that must not exempt the ETL
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',

@@ -30,7 +30,13 @@ import { dirname, join } from 'node:path';
 import pg from 'pg';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const DRILL = readFileSync(join(REPO, 'infra/scripts/restore-drill.sh'), 'utf8');
+const DRILL_FILE = readFileSync(join(REPO, 'infra/scripts/restore-drill.sh'), 'utf8');
+// Comment lines out. That script explains itself at length, and the explanations
+// name the columns it deliberately does NOT read — so extracting over the whole
+// file made a paragraph about `max(created_at)` indistinguishable from a query
+// using it. Full-line comments only: this file has no trailing ones inside SQL,
+// and the shape assertion below fails if that stops being true.
+const DRILL = DRILL_FILE.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 const OWNER_URL = process.env.DATABASE_URL
   || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon';
 
@@ -57,7 +63,9 @@ describe('every table and column the restore drill names is real', () => {
     // week has been about.
     assert.deepEqual(tables, ['accounts', 'complaints', 'requests'],
       `the drill's FROM clauses changed: ${tables}`);
-    assert.deepEqual(columns, ['created_at', 'posted_at', 'row_created_at'],
+    // One column, on both tables, for both bounds. Everything else in this
+    // schema that looks like a date is history the ETL replayed.
+    assert.deepEqual(columns, ['row_created_at'],
       `the drill's column references changed: ${columns}`);
   });
 
@@ -80,6 +88,18 @@ describe('every table and column the restore drill names is real', () => {
         'The drill would lose its floor silently: psql errors, primary_floor goes ' +
         'empty, and on a fresh box there is no ledger to fall back to.');
     }
+  });
+
+  test('both bounds on the target read arrival, not history', () => {
+    // `mokawlon-40`: the UPPER bound read `max(created_at)`/`max(posted_at)`,
+    // which for a migrated row are Firestore dates. A restore that overshoots
+    // past cutover and brings the whole migration back then reports a newest
+    // row of 2021 against a 2026 target and passes — the same category error
+    // as the floor's, in the check that a real drill actually exercised.
+    assert.match(DRILL, /max\(row_created_at\) AS t FROM accounts/);
+    assert.match(DRILL, /UNION ALL SELECT max\(row_created_at\) FROM requests/);
+    assert.doesNotMatch(DRILL, /max\(created_at\)|max\(posted_at\)/,
+      'a bound on the target may not read a date the ETL carried over');
   });
 
   test('the floor is counted by arrival, not by the date the ETL carried over', async () => {

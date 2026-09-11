@@ -349,3 +349,37 @@ BEGIN
     EXECUTE format('GRANT INSERT (%s) ON %s TO mokawlon_app', ins, tbl);
   END IF;
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- row_arrival() — when this row appeared in THIS database
+-- ---------------------------------------------------------------------------
+-- The counterpart to `touch_updated_at`, and the one place where the rule it
+-- embodies inverts.
+--
+-- Every business date in this schema is history: the ETL replays Firestore, so
+-- `accounts.created_at` and `requests.posted_at` hold dates from years before
+-- Postgres existed. That is correct and every trigger that stamps `now()`
+-- exempts the ETL for it.
+--
+-- `row_created_at` asks the other question — not when did this happen, but when
+-- did this ROW land here — and for a migrated row the answer is load time and
+-- nothing else. So this trigger has NO `app_is_etl()` bypass, and its absence is
+-- the point rather than an oversight: the ETL is the writer whose value would be
+-- wrong. `schema-audit.test.mjs` enforces the rule and names this function as
+-- its declared exception, with a staleness check under it so the exemption
+-- cannot outlive the trigger.
+--
+-- The restore drill is what needs it. Both of its bounds on the target ask an
+-- ARRIVAL question — did the restore bring back rows that did not exist at the
+-- instant asked for, and did it bring back enough — and both were reading
+-- business dates, which after the ETL answer something else entirely.
+CREATE FUNCTION row_arrival() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN NEW.row_created_at := now();
+  ELSE                     NEW.row_created_at := OLD.row_created_at;
+  END IF;
+  RETURN NEW;
+END $$;
+COMMENT ON FUNCTION row_arrival() IS
+  'Forces row_created_at to the load instant. Deliberately has no app_is_etl() bypass.';
+

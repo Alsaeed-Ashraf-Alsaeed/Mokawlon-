@@ -97,6 +97,13 @@ CREATE TABLE requests (
   -- the board, which is a different moment from when it was written and the one
   -- the board actually orders by.
   posted_at        timestamptz NOT NULL DEFAULT now(),
+  -- [new] Arrival, not history. `posted_at` is the Firestore date for every
+  -- migrated request, so the restore drill's bound on the target — "did this
+  -- restore bring back rows that did not exist at the instant I asked for" —
+  -- cannot be asked of it. See `row_arrival()` in 0001. Both tables carry it
+  -- because the drill unions them: one table can be quiet across the window and
+  -- prove nothing, which is why there are two.
+  row_created_at   timestamptz NOT NULL DEFAULT now(),
   legacy_date_text text,
   published_at     timestamptz,
   updated_at       timestamptz NOT NULL DEFAULT now(),
@@ -153,9 +160,13 @@ SELECT app_hide_cols('requests', 'mokawlon_ro'::regrole, ARRAY['location_raw']);
 
 SELECT app_lock_cols('requests', ARRAY[
   'id', 'customer_id', 'slug', 'legacy_key', 'legacy_date_text', 'posted_at',
+  'row_created_at',
   'status', 'review_note', 'reviewed_at', 'reviewed_by', 'reject_reason_ordinal',
   'published_at', 'completed_at', 'applications_count', 'deleted_at'],
   ARRAY['id', 'customer_id', 'slug']::text[]);
+
+CREATE TRIGGER requests_row_arrival BEFORE INSERT OR UPDATE ON requests
+  FOR EACH ROW EXECUTE FUNCTION row_arrival();
 
 -- The trades wanted, capped at five: MAX_TRADES_PER_PROJECT in
 -- `functions/index.js:1187`, which is also why the fan-out ran at most five

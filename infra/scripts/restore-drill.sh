@@ -170,6 +170,22 @@ fi
 #
 # So: the newest row must not be newer than the instant requested. Two tables,
 # because one of them can be quiet across the window and prove nothing.
+#
+# `row_created_at` on both, NOT `created_at` and `posted_at`. Those are the
+# Firestore dates for every migrated row, and this check asks an ARRIVAL
+# question — did the restore bring back anything that did not exist at the
+# target. Reading business dates, a restore that overshoots past cutover and
+# brings the whole migration back reports `max(created_at)` of 2021 against a
+# 2026 target and passes. And there is no second line under it: for a target
+# before cutover the primary's count at that instant is 0, so the floor does not
+# run either.
+#
+# This is the only bound a real drill has ever exercised — `infra/README.md`
+# records "a target the restore lands past fails with exit 1" — and that run
+# predates the migration, when arrival and `created_at` were the same thing. The
+# evidence for it stopped being evidence the moment the ETL ran. (`mokawlon-40`,
+# who went looking for the sibling of the defect 90 had just found in the
+# floor.)
 # (Raised by `mokawlon-40`; the check existed only as something a human did by
 # hand once, which is the difference between an observation and an assertion.)
 # A bare `|| echo` with stderr discarded would make a broken query look like an
@@ -183,8 +199,8 @@ fi
 # (`mokawlon-40`, who found this fifteen lines below the comment saying not to.)
 if ! newest=$(sudo -u postgres psql -p "$PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
   "SELECT coalesce(max(t)::text,'') FROM (
-     SELECT max(created_at) AS t FROM accounts
-     UNION ALL SELECT max(posted_at) FROM requests) s" 2>&1); then
+     SELECT max(row_created_at) AS t FROM accounts
+     UNION ALL SELECT max(row_created_at) FROM requests) s" 2>&1); then
   alert "restore drill: the target check could not run — $newest"
   echo "FAILED: target check did not run, so the target is unverified: $newest" >&2
   exit 1
