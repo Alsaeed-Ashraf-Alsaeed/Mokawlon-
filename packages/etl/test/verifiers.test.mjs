@@ -15,13 +15,13 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { digest, canonical, complaintDigest } from '../src/canonical.mjs';
 import { exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor,
-         sourceParity, noPhoneInSlugs } from '../src/verifiers.mjs';
+         sourceParity, noPhoneInSlugs, applicationsMatchSource } from '../src/verifiers.mjs';
 
 let dir;
 before(() => { dir = mkdtempSync(join(tmpdir(), 'mk-verify-')); });
@@ -244,5 +244,63 @@ describe('nothing printed by a verifier identifies anybody', () => {
     const printed = r.detail.join('\n');
     assert.doesNotMatch(printed, /\+9665\d{8}/, 'a real phone number reached stdout');
     assert.match(printed, /\+999999999999/, 'the shape was lost as well as the value');
+  });
+});
+
+describe('L10 — a timestamp the database writes is one the verifier can read', () => {
+  // `ab941ed` added three timestamp comparisons to L10 and formatted them with
+  // `to_char(… 'HH24:MI:SS.USOF')`. `OF` is HOURS ONLY, so Postgres emits
+  // `2026-09-04T07:02:11.240000+00` — and V8's `new Date` refuses a two-digit
+  // offset, so `instant()` turned every database-side value into the string
+  // `unparseable: …` while the source side was a number. They could not be
+  // equal for any non-null timestamp, in any session timezone: a Riyadh
+  // session emits `+03`, which V8 refuses too.
+  //
+  // `mokawlon-3a` found it the only way it could be found: by running all
+  // fourteen loaders against the real export. Twenty-one verifiers passed, L10
+  // failed, and the load refused to commit — every time, on every machine. The
+  // loader was right. The verifier was wrong. And it shipped under «98 tests,
+  // 0 fail», because this suite has no database and nothing called `compare`.
+  //
+  // So this calls it directly, with rows shaped exactly as `to_char` shapes
+  // them. No database needed, which is the whole point.
+  const source = {
+    date: '2026-09-04 10:02:11.240000',        // Dart DateTime.toString(), Riyadh
+    visitAt: '2026-09-07T17:00:00.000',        // toIso8601String(), Riyadh
+  };
+  // What the database holds after a correct load, in UTC.
+  const rowWith = (offset) => ({
+    message: '', price: '0', cost_labour: null, cost_materials: null,
+    cost_equipment: null, cost_other: null, vat_rate: null, duration_days: null,
+    valid_days: null, materials: 'unspecified', vat: 'unspecified',
+    visit_status: 'none', legacy_date_text: '2026-09-04 10:02:11.240000',
+    filed_at: `2026-09-04T07:02:11.240000${offset}`,
+    visit_at: `2026-09-07T14:00:00.000000${offset}`,
+    decided_at: null,
+  });
+  // The same comparison `run()` makes, loose `!=` included.
+  const mismatches = (row) => applicationsMatchSource.compare(row, source)
+    .filter(([, got, want]) => got != want)   // eslint-disable-line eqeqeq
+    .map(([label, got, want]) => `${label}: ${got} vs ${want}`);
+
+  test('a row in the shape the fixed format emits matches its source', () => {
+    // `TZH:TZM` always writes ±HH:MM, which V8 parses, in any session timezone.
+    assert.deepEqual(mismatches(rowWith('+00:00')), []);
+  });
+
+  test('and the shape the broken format emitted does not — which is the bug', () => {
+    // Without this, the test above would pass for a verifier that compared
+    // nothing. This is the exact string `USOF` produced, and it must fail.
+    const bad = mismatches(rowWith('+00'));
+    assert.ok(bad.some((m) => m.startsWith('filed_at:')),
+      `a two-digit offset was accepted, so this test cannot see the defect: ${bad}`);
+  });
+
+  test('and the verifier formats its timestamps with a full offset', () => {
+    // The data-free half above proves the comparison; this pins the SQL that
+    // feeds it, so reverting the format is red here and not only in a load.
+    const src = readFileSync(join(import.meta.dirname, '../src/verifiers.mjs'), 'utf8');
+    assert.doesNotMatch(src, /HH24:MI:SS\.USOF'/,
+      'a timestamp is formatted with OF, which is hours only and unparseable by V8');
   });
 });

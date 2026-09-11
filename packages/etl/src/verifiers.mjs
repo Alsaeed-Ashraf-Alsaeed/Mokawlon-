@@ -865,7 +865,16 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
     // `entity` is exposed, not just closed over: `loaders.test.mjs` requires
     // every entity a loader maps to be claimed by some verifier, and a claim
     // nothing can read is not a claim.
-    id, name, covers, entity,
+    // `compare` is exposed for the same reason, and the reason arrived as a
+    // blocked migration. It is a PURE function — a database row and a source
+    // document in, field tuples out — yet it was reachable only through `run()`,
+    // which needs a database AND a real load. So nothing tested it: `ab941ed`
+    // added three timestamp comparisons to L10, reported «98 tests, 0 fail»
+    // from a suite with no database in it, and the comparison had never met a
+    // row. `mokawlon-3a` ran the whole load against the real export and it
+    // refused to commit, every time, on every machine. A verifier that only a
+    // real load can execute is tested by nothing but a real load.
+    id, name, covers, entity, compare,
     async run({ sql, dir, ran }) {
       if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
       const { rows: [n] } = await sql.query(
@@ -1392,9 +1401,9 @@ export const applicationsMatchSource = fidelity({
                a.materials, a.vat, a.vat_rate, a.cost_labour, a.cost_materials,
                a.cost_equipment, a.cost_other, a.visit_status::text AS visit_status,
                a.legacy_date_text,
-               to_char(a.visit_at,  'YYYY-MM-DD"T"HH24:MI:SS.USOF') AS visit_at,
-               to_char(a.filed_at,  'YYYY-MM-DD"T"HH24:MI:SS.USOF') AS filed_at,
-               to_char(a.decided_at,'YYYY-MM-DD"T"HH24:MI:SS.USOF') AS decided_at
+               to_char(a.visit_at,  'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS visit_at,
+               to_char(a.filed_at,  'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS filed_at,
+               to_char(a.decided_at,'YYYY-MM-DD"T"HH24:MI:SS.USTZH:TZM') AS decided_at
           FROM applications a
           JOIN migration_id_map m ON m.entity_id = a.id AND m.entity = 'applications'`,
   compare: (r, d) => [
