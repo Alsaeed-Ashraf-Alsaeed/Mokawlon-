@@ -39,7 +39,10 @@ export const NOT_YET_LOADED = {
   plan_stages: 'the plans loader is not written. When it is: insert each stage at its '
     + 'ORIGINAL status and move it through the matrix, so `plan_stage_events` records how '
     + 'it got there. `plan_totals` will make the money add up either way, which is exactly '
-    + 'what makes getting this wrong hard to see.',
+    + 'what makes getting this wrong hard to see. Set the plan\'s acceptance before moving '
+    + 'any stage to paid, from `acceptedAt` or the first start: `plan_recount` has no loader '
+    + 'exemption, and a schedule finishes a job only when it was accepted or pays the last '
+    + 'figure agreed.',
   reviews: 'the reviews loader is not written. A review whose reply is already present must '
     + 'be inserted without it and then updated, or `reviews_reply` never runs. Today there '
     + 'are zero reviews in the source, so this costs nothing yet.',

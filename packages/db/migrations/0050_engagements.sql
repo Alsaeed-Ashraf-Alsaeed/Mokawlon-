@@ -289,6 +289,22 @@ BEGIN
            cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL
     RETURNING id INTO eng;
 
+    -- AND THE SCHEDULE FOLLOWS THE HIRE. An un-hire that was allowed — every
+    -- milestone still pending — left the plan naming the contractor who had
+    -- gone: the new one could not act on it, the customer could not re-point it
+    -- or open another, and deleting it was the only way out (`mokawlon-2f`).
+    -- Both columns move together, because the composite foreign key demands it,
+    -- and the acceptance and the figure it recorded go with them: the new
+    -- contractor has agreed to nothing yet. Only while nothing has started,
+    -- which is the same condition that let the un-hire happen at all.
+    UPDATE project_plans p
+       SET contractor_id = NEW.contractor_id, engagement_id = eng,
+           accepted_by_contractor_at = NULL, accepted_total = NULL
+     WHERE p.request_id = NEW.request_id
+       AND NOT EXISTS (SELECT 1 FROM plan_stages st
+                        WHERE st.plan_id = p.request_id
+                          AND st.status IS DISTINCT FROM 'pending');
+
   ELSIF OLD.status = 'approved' THEN
     -- A FINISHED HIRE IS NOT UN-HIRED. The engagement's own CHECK refused it
     -- already — completed and cancelled cannot both be set — but as «violates

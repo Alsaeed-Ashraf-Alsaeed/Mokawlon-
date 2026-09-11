@@ -78,6 +78,11 @@ CREATE TABLE project_plans (
   -- [doc] acceptedByContractor + acceptedAt, collapsed: a boolean and its
   -- timestamp are one fact and two columns can disagree.
   accepted_by_contractor_at timestamptz,
+  -- [new] The schedule's total at the moment the contractor accepted it. Kept
+  -- when a redraft clears the acceptance, because it is the last figure they
+  -- agreed to — and a schedule paying at least that much may finish a job
+  -- without waiting for them again (`mokawlon-e6`).
+  accepted_total numeric(12,2) CHECK (accepted_total IS NULL OR accepted_total >= 0),
   -- [doc] createdAt
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
@@ -117,10 +122,19 @@ CREATE TRIGGER project_plans_touch BEFORE UPDATE ON project_plans
 
 -- Structure is the customer's to draft and status is nobody's to set directly;
 -- both go through the functions below.
-SELECT app_lock_cols('project_plans',
-  ARRAY['request_id', 'contractor_id', 'engagement_id', 'created_at',
-        'completed_at', 'total_amount', 'paid_amount'],
-  ARRAY['request_id', 'contractor_id', 'engagement_id', 'created_at']::text[]);
+-- THE HEADER IS THE FUNCTIONS', not the app's. Every column on it was locked
+-- except `accepted_by_contractor_at`, which left the contractor's agreement in
+-- the customer's hands — with any timestamp they liked, so it could be
+-- back-dated (`mokawlon-3a`). That is not a column to lock and leave: the
+-- acceptance decides whether a milestone may start and whether a schedule may
+-- finish a job, so it is written by `plan_accept` and by nothing else.
+--
+-- A table-level REVOKE rather than a longer lock list, because a lock covering
+-- every column is a list somebody has to keep complete, and three doors —
+-- `plan_open`, `plan_save_structure`, `plan_accept` — are the whole write
+-- surface now. DELETE stays: a party may drop a schedule nothing has started,
+-- which is how a wrong one is replaced.
+REVOKE INSERT, UPDATE ON project_plans FROM mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- plan_stages
@@ -188,7 +202,13 @@ CREATE INDEX plan_stage_photos_adder ON plan_stage_photos (added_by)
   WHERE added_by IS NOT NULL;
 -- Evidence for a payment milestone is a record too: the photos go in through
 -- `plan_stage_move`, and nothing re-points one at another milestone afterwards.
-SELECT app_lock_cols('plan_stage_photos', ARRAY['stage_id', 'ordinal', 'added_at', 'added_by'], '{}');
+-- EVIDENCE IS ATTACHED THROUGH THE MOVE. The lock here covered UPDATE and,
+-- with an empty insert list, nothing at all on INSERT — so either party could
+-- write a photograph row directly, naming any stage, any ordinal and anyone as
+-- its author: a stronger version of what `mokawlon-2f` measured through
+-- `plan_stage_move`. `app_write_surface` already said the door was the move;
+-- this makes the grant say so too, as `plan_stages` does.
+REVOKE INSERT, UPDATE, DELETE ON plan_stage_photos FROM mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- plan_stage_events — [new], the whole table
@@ -341,6 +361,7 @@ CREATE TRIGGER plan_stage_move BEFORE UPDATE OF status ON plan_stages
 CREATE FUNCTION plan_recount(plan_ uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE total numeric; paid numeric; n_open int;
+        done boolean; accepted boolean; floor_ numeric;
 BEGIN
   SELECT coalesce(sum(amount), 0),
          coalesce(sum(amount) FILTER (WHERE status = 'paid'), 0),
@@ -348,13 +369,46 @@ BEGIN
     INTO total, paid, n_open
     FROM plan_stages WHERE plan_id = plan_;
 
+  -- A SCHEDULE FINISHES A JOB ONLY IF IT IS ONE THE CONTRACTOR AGREED TO, and
+  -- «every milestone paid» alone was not that. It was a second completion door
+  -- that skipped the first one's guard: a customer who had paid 100,000 of
+  -- 300,000 deleted the two unpaid milestones — allowed, neither had started —
+  -- and the plan completed itself, crediting the contractor and closing the job
+  -- 200,000 short while `request_complete` refused the same thing (`mokawlon-e6`,
+  -- HIGH). A redraft clears the contractor's acceptance, so asking for it here
+  -- is what makes a shrunk schedule wait for them.
+  --
+  -- OR it pays at least the figure they last agreed to — the larger of what the
+  -- hire agreed and what the schedule totalled when they accepted it. That is
+  -- the exit the same reviewer asked for: without it, a contractor who stops
+  -- answering after being paid in full leaves the customer a project that can
+  -- never finish, which is YOUR-STEPS S with a new way in before S has a way
+  -- out. A shrink cannot reach this branch, because a shrunk schedule totals
+  -- less than the last accepted one and a paid milestone's amount is frozen.
+  --
+  -- THE FLOOR HAS TO BE ABOVE ZERO, and the first version of this rule, which
+  -- used the hire's price alone, missed that before it landed. A quote priced
+  -- «after the site visit» is filed at 0 and hired at `agreed_price` 0, so
+  -- «pays at least what the hire agreed» was true from the first riyal and the
+  -- shrink came straight back for every unpriced hire — a normal path here, and
+  -- the one where the plan is the only record of the money (`mokawlon-e6`).
+  -- The accepted total is what closes it: a milestone cannot start without an
+  -- acceptance, so any plan with money paid carries one.
+  SELECT p.accepted_by_contractor_at IS NOT NULL,
+         greatest(coalesce((SELECT e.agreed_price FROM engagements e
+                             WHERE e.id = p.engagement_id), 0),
+                  coalesce(p.accepted_total, 0))
+    INTO accepted, floor_
+    FROM project_plans p WHERE p.request_id = plan_;
+  done := n_open = 0 AND total > 0 AND (accepted OR (floor_ > 0 AND total >= floor_));
+
   UPDATE project_plans
      SET total_amount = total, paid_amount = paid,
-         completed_at = CASE WHEN n_open = 0 AND total > 0 THEN coalesce(completed_at, now()) END
+         completed_at = CASE WHEN done THEN coalesce(completed_at, now()) END
    WHERE request_id = plan_;
 
-  -- Every milestone paid finishes the work, on the request and on the hire.
-  IF n_open = 0 AND total > 0 THEN
+  -- A finished schedule finishes the work, on the request and on the hire.
+  IF done THEN
     UPDATE requests SET status = 'completed', completed_at = coalesce(completed_at, now())
      WHERE id = plan_ AND status = 'inProgress';
     -- FROM THE ENGAGEMENT, THE WAY `request_complete` DOES IT. The previous
@@ -390,6 +444,94 @@ END $$;
 -- writes `project_plans`, `requests`, `engagements` and `contractor_jobs_done`.
 REVOKE ALL ON FUNCTION plan_recount(uuid)
   FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
+
+-- ---------------------------------------------------------------------------
+-- Opening one, and agreeing to it
+-- ---------------------------------------------------------------------------
+-- NOBODY COULD CREATE A PLAN AT ALL. `project_plans_party` is
+-- `USING (plan_role_of(request_id) IS NOT NULL)` for every command, and
+-- `plan_role_of` reads the plan, so the policy admitting an INSERT asked a
+-- question only a row already there can answer. Three reviewers reached that
+-- dead end from different directions, and the schema's answer was a payment
+-- plan that could exist only if the loader made it.
+--
+-- Opening one is the customer's, like drafting it, and it needs a live hire:
+-- `plan_role_of`'s contractor arm is true only while the engagement is, so a
+-- plan opened without one names a contractor who can never act on it. One per
+-- project, because the table is keyed by the request.
+--
+-- Opt-in rather than opened at every approval: a hire with no milestones is
+-- normal here — «the only route for a hire that never had one, and there are
+-- more of those than not», says `request_complete` — so a plan every hire got
+-- would be a plan most hires abandon empty.
+CREATE FUNCTION plan_open(p_request uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r requests%ROWTYPE; e engagements%ROWTYPE;
+BEGIN
+  IF p_request IS NULL THEN
+    RAISE EXCEPTION 'opening a schedule needs a project' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO r FROM requests WHERE id = p_request FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such project' USING ERRCODE = '23503';
+  END IF;
+  IF NOT app_is_etl() AND r.customer_id IS DISTINCT FROM app_account_id() THEN
+    RAISE EXCEPTION 'a payment schedule is opened by the customer who asked for the project'
+      USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM project_plans WHERE request_id = p_request) THEN
+    RAISE EXCEPTION 'this project already has a payment schedule' USING ERRCODE = '23505';
+  END IF;
+  -- Not on a finished, closed or deleted project, or the completion rule comes
+  -- back in reverse: a plan opened after «تم إنجاز المشروع» reopens a job that
+  -- is done (`mokawlon-2f`, `mokawlon-e6`).
+  SELECT * INTO e FROM engagements
+   WHERE request_id = p_request AND cancelled_at IS NULL AND completed_at IS NULL;
+  IF NOT FOUND OR r.status IS DISTINCT FROM 'inProgress' OR r.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a payment schedule belongs to a project with a contractor working on it'
+      USING ERRCODE = '23514';
+  END IF;
+  INSERT INTO project_plans (request_id, contractor_id, engagement_id)
+  VALUES (p_request, e.contractor_id, e.id);
+  RETURN p_request;
+END $$;
+REVOKE ALL ON FUNCTION plan_open(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_open(uuid) TO mokawlon_app;
+
+-- And the contractor's agreement to it, which is load-bearing twice now: a
+-- milestone does not start without it, and a schedule does not finish a job
+-- without it unless it pays the last figure agreed. Accepting records that
+-- figure. `coalesce` so pressing accept twice is the first acceptance rather
+-- than a fresh one — nothing can have changed in between, because every
+-- redraft clears it.
+CREATE FUNCTION plan_accept(p_plan uuid) RETURNS timestamptz
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE at_ timestamptz;
+BEGIN
+  IF p_plan IS NULL THEN
+    RAISE EXCEPTION 'accepting needs a schedule' USING ERRCODE = '22023';
+  END IF;
+  IF NOT app_is_etl() AND plan_role_of(p_plan) IS DISTINCT FROM 'contractor' THEN
+    RAISE EXCEPTION 'a schedule is accepted by the contractor it is for' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM plan_stages WHERE plan_id = p_plan) THEN
+    RAISE EXCEPTION 'there are no milestones to accept yet' USING ERRCODE = '23514';
+  END IF;
+  UPDATE project_plans
+     SET accepted_total = CASE WHEN accepted_by_contractor_at IS NULL THEN total_amount
+                               ELSE accepted_total END,
+         accepted_by_contractor_at = coalesce(accepted_by_contractor_at, now())
+   WHERE request_id = p_plan
+  RETURNING accepted_by_contractor_at INTO at_;
+  IF at_ IS NULL THEN
+    RAISE EXCEPTION 'no such schedule' USING ERRCODE = '23503';
+  END IF;
+  -- Accepting a schedule whose milestones are already paid is what finishes it.
+  PERFORM plan_recount(p_plan);
+  RETURN at_;
+END $$;
+REVOKE ALL ON FUNCTION plan_accept(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_accept(uuid) TO mokawlon_app;
 
 CREATE FUNCTION trg_plan_totals() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -462,6 +604,18 @@ BEGIN
   -- request never noticed; the ETL loads plans in a loop, and `0060_plans.test`
   -- already drives this function as `app.role='etl'` on the note that this is
   -- how plans will actually be loaded. It would have failed on the second plan.
+  -- A FINISHED PROJECT'S SCHEDULE IS A RECORD. Nothing asked, so after «تم
+  -- إنجاز المشروع» the customer could add a milestone, the contractor could
+  -- start it, and `plan_recount` flipped the plan's own completion off and on
+  -- again while money moved on a project that says it is done (`mokawlon-2f`).
+  -- Owner decision U: if work after handover is a real need it gets its own
+  -- state rather than a silent reopening.
+  IF NOT app_is_etl()
+     AND (SELECT r.status FROM requests r WHERE r.id = p_plan) = 'completed' THEN
+    RAISE EXCEPTION 'this project is finished, and its schedule is a record now'
+      USING ERRCODE = '23514';
+  END IF;
+
   DROP TABLE IF EXISTS _in;
   CREATE TEMP TABLE _in ON COMMIT DROP AS
     SELECT o::smallint AS ordinal,
@@ -508,6 +662,16 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  -- THE ACCEPTANCE GOES FIRST. Every stage write below fires `plan_totals`,
+  -- which recounts the plan and may finish it, and a recount that still sees
+  -- the old acceptance finishes a shrunk schedule on it — exactly the shrink
+  -- the completion rule refuses. It got through because this line used to be
+  -- the function's last: the unpaid milestones were deleted, the recount saw
+  -- «every milestone paid, and accepted», the job completed, and only then was
+  -- the acceptance cleared. The test written for the rule caught it before the
+  -- rule landed.
+  UPDATE project_plans SET accepted_by_contractor_at = NULL WHERE request_id = p_plan;
+
   DELETE FROM plan_stages s WHERE s.plan_id = p_plan
      AND NOT EXISTS (SELECT 1 FROM _in i WHERE i.stage_key = s.stage_key);
   UPDATE plan_stages s SET ordinal = i.ordinal, title = i.title,
@@ -518,7 +682,6 @@ BEGIN
    WHERE NOT EXISTS (SELECT 1 FROM plan_stages s
                       WHERE s.plan_id = p_plan AND s.stage_key = i.stage_key);
 
-  UPDATE project_plans SET accepted_by_contractor_at = NULL WHERE request_id = p_plan;
 END $$;
 -- Granted by name, as the customer's plan screen will call it. Until now only
 -- the worker could, and the tempting route — a user's request on the worker's
@@ -532,7 +695,7 @@ GRANT EXECUTE ON FUNCTION plan_save_structure(uuid, jsonb) TO mokawlon_app;
 CREATE FUNCTION plan_stage_move(p_stage uuid, p_next stage_status,
                                 p_note text DEFAULT NULL, p_photos text[] DEFAULT NULL)
 RETURNS stage_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE n int;
+DECLARE n int; role_ party_role;
 BEGIN
   -- Both refusals below DO fire on a NULL — the scalar subquery returns no row
   -- so the IS NULL is true, and the UPDATE matches nothing so NOT FOUND is
@@ -548,10 +711,31 @@ BEGIN
   -- move to the status a milestone already holds does not fire it — and the
   -- note and the photos would then be written by anyone at all. The party check
   -- belongs here as well as there.
-  IF NOT app_is_etl() AND (SELECT plan_role_of(s.plan_id) FROM plan_stages s
-                               WHERE s.id = p_stage) IS NULL THEN
+  SELECT plan_role_of(s.plan_id) INTO role_ FROM plan_stages s WHERE s.id = p_stage;
+  IF NOT app_is_etl() AND role_ IS NULL THEN
     RAISE EXCEPTION 'only the two parties to this project may move a milestone'
       USING ERRCODE = '42501';
+  END IF;
+  -- STARTING IS ON AN ACCEPTED SCHEDULE. The acceptance was recorded and read
+  -- by nothing, so work could begin on a schedule the contractor never agreed
+  -- to (`mokawlon-3a`) — and a customer may still re-price a PENDING milestone,
+  -- which clears the acceptance, so a contractor who started without noticing
+  -- would have agreed to the new amount by working. Owner decision T. Only the
+  -- start: the customer sending a submitted milestone back is not a beginning.
+  IF NOT app_is_etl() AND p_next = 'inProgress'
+     AND EXISTS (SELECT 1 FROM plan_stages s JOIN project_plans p ON p.request_id = s.plan_id
+                  WHERE s.id = p_stage AND s.status = 'pending'
+                    AND p.accepted_by_contractor_at IS NULL) THEN
+    RAISE EXCEPTION 'the payment schedule is accepted before a milestone starts'
+      USING ERRCODE = '23514';
+  END IF;
+  -- And nothing moves on a finished project, for the reason the redraft stops
+  -- there (`mokawlon-2f`).
+  IF NOT app_is_etl()
+     AND EXISTS (SELECT 1 FROM plan_stages s JOIN requests r ON r.id = s.plan_id
+                  WHERE s.id = p_stage AND r.status = 'completed') THEN
+    RAISE EXCEPTION 'this project is finished, and its schedule is a record now'
+      USING ERRCODE = '23514';
   END IF;
 
   UPDATE plan_stages
@@ -561,11 +745,37 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'no such milestone' USING ERRCODE = 'P0002'; END IF;
 
   IF p_photos IS NOT NULL THEN
+    -- EVIDENCE IS THE CONTRACTOR'S CLAIM. That is production's rule and its
+    -- reason: «a customer who could write it could manufacture proof of work
+    -- they then approved» (`attachStagePhotos`). The port let either party
+    -- attach, and both shared the same six slots, so a customer's four photos
+    -- silently ate the contractor's resubmission (`mokawlon-2f`).
+    IF NOT app_is_etl() AND role_ IS DISTINCT FROM 'contractor' THEN
+      RAISE EXCEPTION 'the photographs on a milestone are the contractor''s evidence'
+        USING ERRCODE = '42501';
+    END IF;
     SELECT coalesce(max(ordinal), 0) INTO n FROM plan_stage_photos WHERE stage_id = p_stage;
+    -- REFUSED, NOT DROPPED. `WHERE n + o <= 6` filtered the overflow away and
+    -- reported success, so evidence a contractor believed attached was not
+    -- there — the worst direction for a photograph, which is somebody's proof
+    -- of work in a dispute.
+    IF n + coalesce(array_length(p_photos, 1), 0) > 6 THEN
+      RAISE EXCEPTION 'a milestone carries six photographs, and this one already has %', n
+        USING ERRCODE = '23514';
+    END IF;
+    -- And a photograph is a photograph. Only the length was checked, so
+    -- `javascript:alert(1)`, a tracking pixel on somebody else's host and a
+    -- `data:` payload all stored as evidence (`mokawlon-2f`). The site's own
+    -- renderer refuses those; the app and the API would not have. Pinning the
+    -- storage host as well needs the origin in configuration rather than in a
+    -- migration, and belongs with the sweep of every other image column.
+    IF EXISTS (SELECT 1 FROM unnest(p_photos) u
+                WHERE u !~ '^https://' OR length(u) NOT BETWEEN 1 AND 800) THEN
+      RAISE EXCEPTION 'a milestone photograph is an https address' USING ERRCODE = '23514';
+    END IF;
     INSERT INTO plan_stage_photos (stage_id, ordinal, url, added_by)
     SELECT p_stage, (n + o)::smallint, u, app_account_id()
-      FROM unnest(p_photos) WITH ORDINALITY AS a(u, o)
-     WHERE n + o <= 6 AND length(u) BETWEEN 1 AND 800;
+      FROM unnest(p_photos) WITH ORDINALITY AS a(u, o);
   END IF;
   RETURN p_next;
 END $$;

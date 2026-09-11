@@ -51,7 +51,7 @@ const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
 const has = (t, c) => cols.get(t)?.has(c) ?? false;
 
 /** A hired contractor, a customer, and a three-milestone schedule. */
-async function plan(tag) {
+async function plan(tag, { accept = true } = {}) {
   const [cu, co] = (await db.query(
     `INSERT INTO accounts (phone) VALUES ($1),($2) RETURNING id`,
     [`+96655420${tag}1`, `+96655420${tag}2`])).rows.map((r) => r.id);
@@ -78,6 +78,13 @@ async function plan(tag) {
     { id: 's3', title: 'التشطيب', amount: 80000 },
   ])]);
   await db.query('COMMIT');
+  // Accepted, because these tests move milestones and a milestone does not
+  // start on a schedule nobody accepted. Acceptance has its own tests below.
+  if (accept) {
+    await db.query(
+      `UPDATE project_plans SET accepted_by_contractor_at = now(), accepted_total = total_amount
+        WHERE request_id = $1`, [req]);
+  }
   const stages = (await db.query(
     'SELECT id, stage_key FROM plan_stages WHERE plan_id=$1 ORDER BY ordinal', [req])).rows;
   return { cu, co, req, eng, stages };
@@ -91,6 +98,18 @@ async function moveAs(account, stageId, next) {
                    [account]);
     await db.query('SELECT plan_stage_move($1, $2)', [stageId, next]);
     await db.query('COMMIT');
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+}
+
+/** One statement as a particular person, committed or not at all. */
+async function asParty(account, sql, params) {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                   [account]);
+    const r = await db.query(sql, params);
+    await db.query('COMMIT');
+    return r;
   } catch (e) { await db.query('ROLLBACK'); throw e; }
 }
 
@@ -432,6 +451,201 @@ describe('the schedule is the customer’s to draft', () => {
     await assert.rejects(() => db.query(
       `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount)
        VALUES ($1, 9, 's1', 'مكرر', 1)`, [p.req]), (e) => e.code === '23505');
+  });
+});
+
+describe('a schedule is opened, agreed to, and only then finishes a job', () => {
+  // Every refusal here has its legitimate sibling succeeding in the same
+  // fixture, because a refusal from the wrong cause reads exactly like the
+  // guard working — which is how a missing plan header once made a freeze test
+  // pass for everybody (`mokawlon-3a`).
+  async function hired(tag, price = 300000) {
+    const [cu, co] = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ($1),($2) RETURNING id`,
+      [`+96655420${tag}1`, `+96655420${tag}2`])).rows.map((r) => r.id);
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [co]);
+    const req = (await db.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1,$2,'بناء عظم','open',now()) RETURNING id`, [cu, `r-plan-${tag}`])).rows[0].id;
+    const app_ = (await db.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,$3) RETURNING id`,
+      [req, co, price])).rows[0].id;
+    await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app_]);
+    return { cu, co, req, app: app_ };
+  }
+  const three = JSON.stringify([
+    { id: 's1', title: 'الأساسات', amount: 100000 },
+    { id: 's2', title: 'العظم', amount: 120000 },
+    { id: 's3', title: 'التشطيب', amount: 80000 },
+  ]);
+  const drafted = async (h) => {
+    await asParty(h.cu, 'SELECT plan_open($1)', [h.req]);
+    await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [h.req, three]);
+  };
+  const stageId = (h, key) => one(
+    'SELECT id AS v FROM plan_stages WHERE plan_id=$1 AND stage_key=$2', [h.req, key]);
+  const pay = async (h, key) => {
+    const id = await stageId(h, key);
+    await moveAs(h.co, id, 'inProgress');
+    await moveAs(h.co, id, 'submitted');
+    await moveAs(h.cu, id, 'approved');
+    await moveAs(h.cu, id, 'paid');
+  };
+  const state = async (h) => (await db.query(
+    `SELECT r.status::text AS request, p.completed_at IS NOT NULL AS plan_done,
+            (SELECT count(*)::int FROM contractor_jobs_done j WHERE j.account_id = $2) AS credits
+       FROM requests r JOIN project_plans p ON p.request_id = r.id WHERE r.id = $1`,
+    [h.req, h.co])).rows[0];
+
+  test('the customer opens it, once, and only where somebody is working', async () => {
+    const h = await hired(15);
+    await assert.rejects(() => asParty(h.co, 'SELECT plan_open($1)', [h.req]),
+      (e) => e.code === '42501' && /opened by the customer/.test(e.message));
+    await asParty(h.cu, 'SELECT plan_open($1)', [h.req]);
+    assert.equal(await one('SELECT contractor_id AS v FROM project_plans WHERE request_id=$1',
+      [h.req]), h.co);
+    await assert.rejects(() => asParty(h.cu, 'SELECT plan_open($1)', [h.req]),
+      (e) => e.code === '23505' && /already has a payment schedule/.test(e.message));
+    const unhired = (await db.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1,'r-plan-unhired','x','open',now()) RETURNING id`, [h.cu])).rows[0].id;
+    await assert.rejects(() => asParty(h.cu, 'SELECT plan_open($1)', [unhired]),
+      (e) => e.code === '23514' && /contractor working on it/.test(e.message));
+  });
+
+  test('the contractor accepts it, and a milestone does not start before they do', async () => {
+    const h = await hired(16);
+    await drafted(h);
+    const s1 = await stageId(h, 's1');
+    await assert.rejects(() => moveAs(h.co, s1, 'inProgress'),
+      (e) => e.code === '23514' && /accepted before a milestone starts/.test(e.message));
+    await assert.rejects(() => asParty(h.cu, 'SELECT plan_accept($1)', [h.req]),
+      (e) => e.code === '42501' && /accepted by the contractor it is for/.test(e.message));
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    assert.equal(Number(await one(
+      'SELECT accepted_total AS v FROM project_plans WHERE request_id=$1', [h.req])), 300000);
+    await moveAs(h.co, s1, 'inProgress');
+    assert.equal(await one('SELECT status::text AS v FROM plan_stages WHERE id=$1', [s1]),
+      'inProgress');
+  });
+
+  test('a customer who deletes the unpaid milestones does not finish the job by it', async () => {
+    // `mokawlon-e6`'s sequence, HIGH: 100,000 of 300,000 paid, the two unpaid
+    // milestones dropped, and the plan completed itself.
+    const h = await hired(17);
+    await drafted(h);
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    await pay(h, 's1');
+    await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [h.req, JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 100000 }])]);
+    // THE WHOLE DEFENCE IS THAT A REMOVAL CLEARS THE ACCEPTANCE, as every
+    // redraft does. If a later change narrowed that to "terms changed", the
+    // acceptance would survive a pure removal and this plan would complete on
+    // it (`mokawlon-90`, red-teaming the rule before it landed).
+    assert.equal(await one(
+      'SELECT accepted_by_contractor_at AS v FROM project_plans WHERE request_id=$1', [h.req]), null);
+    assert.deepEqual(await state(h), { request: 'inProgress', plan_done: false, credits: 0 });
+    // Until the contractor agrees to the smaller job.
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    assert.deepEqual(await state(h), { request: 'completed', plan_done: true, credits: 1 });
+  });
+
+  test('nor on an unpriced hire, where the agreed price is zero', async () => {
+    // The rule's first draft compared against the hire's price alone, and a
+    // quote priced after the site visit is hired at 0 (`mokawlon-e6`).
+    const h = await hired(18, 0);
+    await drafted(h);
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    await pay(h, 's1');
+    await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [h.req, JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 100000 }])]);
+    assert.deepEqual(await state(h), { request: 'inProgress', plan_done: false, credits: 0 });
+  });
+
+  test('but a schedule paid in full finishes without a contractor who went quiet', async () => {
+    // The exit from the stuck state the acceptance rule would otherwise make:
+    // every milestone started under an acceptance, a redraft that changed
+    // nothing cleared it, and the contractor never came back to accept again.
+    const h = await hired(19);
+    await drafted(h);
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    const ids = (await db.query(
+      'SELECT id FROM plan_stages WHERE plan_id=$1 ORDER BY ordinal', [h.req])).rows.map((r) => r.id);
+    for (const id of ids) await moveAs(h.co, id, 'inProgress');
+    await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)', [h.req, three]);
+    assert.equal(await one(
+      'SELECT accepted_by_contractor_at AS v FROM project_plans WHERE request_id=$1', [h.req]), null);
+    for (const id of ids) {
+      await moveAs(h.co, id, 'submitted');
+      await moveAs(h.cu, id, 'approved');
+      await moveAs(h.cu, id, 'paid');
+    }
+    assert.deepEqual(await state(h), { request: 'completed', plan_done: true, credits: 1 });
+  });
+
+  test('a finished project’s schedule is a record, not a draft', async () => {
+    // `mokawlon-2f`: a milestone added after completion was started and paid,
+    // and the plan's own completion flipped off and on again. A completed
+    // project with a pending milestone has no app path to it any more, so the
+    // loader makes one to show the move is refused too.
+    const h = await hired(20);
+    await drafted(h);
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    await db.query(
+      "UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [h.req]);
+    await assert.rejects(() => asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [h.req, three]), (e) => e.code === '23514' && /is finished/.test(e.message));
+    const s1 = await stageId(h, 's1');
+    await assert.rejects(() => moveAs(h.co, s1, 'inProgress'),
+      (e) => e.code === '23514' && /is finished/.test(e.message));
+  });
+
+  test('when the hire changes before anything starts, the schedule follows it', async () => {
+    // `mokawlon-2f`: the plan kept naming the contractor who had gone, and
+    // nobody could re-point it.
+    const h = await hired(22);
+    await drafted(h);
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    const other = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+96655420223') RETURNING id`)).rows[0].id;
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [other]);
+    await db.query("UPDATE applications SET status='pending', decided_at=NULL WHERE id=$1", [h.app]);
+    const second = (await db.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,280000) RETURNING id`,
+      [h.req, other])).rows[0].id;
+    await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [second]);
+    const p = (await db.query(
+      `SELECT p.contractor_id, e.contractor_id AS hired, p.accepted_by_contractor_at, p.accepted_total
+         FROM project_plans p JOIN engagements e ON e.id = p.engagement_id
+        WHERE p.request_id = $1`, [h.req])).rows[0];
+    assert.deepEqual([p.contractor_id, p.hired, p.accepted_by_contractor_at, p.accepted_total],
+      [other, other, null, null], 'the schedule did not follow the hire');
+    await assert.rejects(() => asParty(h.co, 'SELECT plan_accept($1)', [h.req]),
+      (e) => e.code === '42501' && /accepted by the contractor it is for/.test(e.message));
+    await asParty(other, 'SELECT plan_accept($1)', [h.req]);
+    await moveAs(other, await stageId(h, 's1'), 'inProgress');
+  });
+
+  test('the photographs are the contractor’s evidence: six at most, and https', async () => {
+    // `mokawlon-2f`: the customer could attach, the two shared six slots, the
+    // overflow vanished while the call reported success, and `javascript:` was
+    // stored as a photograph.
+    const h = await hired(21);
+    await drafted(h);
+    await asParty(h.co, 'SELECT plan_accept($1)', [h.req]);
+    const s1 = await stageId(h, 's1');
+    const photo = (n) => `https://files.mokawlon.com/public/images/evidence-${n}.webp`;
+    const attach = (who, next, urls) => asParty(who,
+      'SELECT plan_stage_move($1, $2, NULL, $3::text[])', [s1, next, urls]);
+    await attach(h.co, 'inProgress', [photo(1), photo(2)]);
+    await assert.rejects(() => attach(h.cu, 'inProgress', [photo(3)]),
+      (e) => e.code === '42501' && /contractor's evidence/.test(e.message));
+    await assert.rejects(() => attach(h.co, 'inProgress', [3, 4, 5, 6, 7].map(photo)),
+      (e) => e.code === '23514' && /six photographs/.test(e.message));
+    await assert.rejects(() => attach(h.co, 'inProgress', ['javascript:alert(1)']),
+      (e) => e.code === '23514' && /https address/.test(e.message));
+    assert.equal(await one('SELECT count(*)::int AS v FROM plan_stage_photos WHERE stage_id=$1',
+      [s1]), 2);
   });
 });
 

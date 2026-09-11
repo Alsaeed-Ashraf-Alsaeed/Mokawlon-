@@ -238,6 +238,7 @@ describe('the payment schedule takes no raw DML at all', () => {
       await asApp(fixture.customer, 'user', async (q) => {
         await q('SELECT plan_save_structure($1, $2::jsonb)', [fixture.mine, draft(90000)]);
         await q("SELECT set_config('app.account_id',$1,true)", [fixture.contractor]);
+        await q('SELECT plan_accept($1)', [fixture.mine]);
         await q(`SELECT plan_stage_move($1,'inProgress')`, [stage]);
         await q("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
         await assert.rejects(() => q('SELECT plan_save_structure($1, $2::jsonb)',
@@ -245,6 +246,40 @@ describe('the payment schedule takes no raw DML at all', () => {
           (e) => e.code === '23514' && /keeps the amount, title and date/.test(e.message));
       });
     });
+
+  test('the contractor’s acceptance is theirs to give, and nobody writes it for them', async () => {
+    // The customer could stamp it, with any timestamp (`mokawlon-3a`), and it
+    // now decides whether a milestone starts and whether a schedule finishes.
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `UPDATE project_plans SET accepted_by_contractor_at = '2020-01-01' WHERE request_id = $1`,
+        [fixture.mine]), (e) => e.code === '42501' && /permission denied/.test(e.message));
+      await assert.rejects(() => q('SELECT plan_accept($1)', [fixture.mine]),
+        (e) => e.code === '42501' && /accepted by the contractor it is for/.test(e.message));
+    });
+    await asApp(fixture.contractor, 'user', async (q) => {
+      assert.ok((await q('SELECT plan_accept($1) AS v', [fixture.mine])).rows[0].v,
+        'the contractor could not accept their own schedule');
+    });
+  });
+
+  test('and a milestone’s photographs are attached by the contractor, through the move', async () => {
+    const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
+    const url = 'https://files.mokawlon.com/public/images/evidence.webp';
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q(
+        'INSERT INTO plan_stage_photos (stage_id, ordinal, url) VALUES ($1, 1, $2)', [stage, url]),
+        (e) => e.code === '42501' && /permission denied/.test(e.message));
+      await assert.rejects(() => q(
+        `SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]),
+        (e) => e.code === '42501' && /contractor's evidence/.test(e.message));
+    });
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await q(`SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]);
+      assert.equal((await q('SELECT count(*)::int AS v FROM plan_stage_photos WHERE stage_id=$1',
+        [stage])).rows[0].v, 1);
+    });
+  });
 });
 
 describe('the guards are asked through a definer, which is the only way to ask', () => {

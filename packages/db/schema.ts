@@ -1289,6 +1289,7 @@ export interface ProjectFamilies {
 
 export interface ProjectPlans {
   acceptedByContractorAt: Timestamp | null;
+  acceptedTotal: Numeric | null;
   completedAt: Timestamp | null;
   contractorId: string;
   createdAt: Generated<Timestamp>;
