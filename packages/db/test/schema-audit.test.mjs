@@ -170,7 +170,7 @@ const APP_DEFINERS = [
     call: "plan_stage_move($1, 'inProgress'::stage_status)", open: null },
   { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
   { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
-  { sig: 'plan_accept(uuid)', call: 'plan_accept($1)', open: null },
+  { sig: 'plan_accept(uuid,integer)', call: 'plan_accept($1, 0)', open: null },
   { sig: 'slug_resolve(notification_target,text)',
     call: "slug_resolve('request'::notification_target,'x')",
     open: 'resolving a published address is what following a year-old link does' },

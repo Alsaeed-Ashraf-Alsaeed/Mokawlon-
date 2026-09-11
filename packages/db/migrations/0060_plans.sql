@@ -83,6 +83,11 @@ CREATE TABLE project_plans (
   -- agreed to — and a schedule paying at least that much may finish a job
   -- without waiting for them again (`mokawlon-e6`).
   accepted_total numeric(12,2) CHECK (accepted_total IS NULL OR accepted_total >= 0),
+  -- [new] Which draft of the schedule this is. A redraft that changes anything
+  -- moves it, and an acceptance has to name the draft it accepts, so a
+  -- re-price between the contractor opening the plan and tapping accept is a
+  -- refusal rather than their agreement (`mokawlon-e6`).
+  structure_version int NOT NULL DEFAULT 0 CHECK (structure_version >= 0),
   -- [doc] createdAt
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
@@ -132,9 +137,16 @@ CREATE TRIGGER project_plans_touch BEFORE UPDATE ON project_plans
 -- A table-level REVOKE rather than a longer lock list, because a lock covering
 -- every column is a list somebody has to keep complete, and three doors —
 -- `plan_open`, `plan_save_structure`, `plan_accept` — are the whole write
--- surface now. DELETE stays: a party may drop a schedule nothing has started,
--- which is how a wrong one is replaced.
-REVOKE INSERT, UPDATE ON project_plans FROM mokawlon_app;
+-- surface now.
+--
+-- DELETE TOO, and the first version of this kept it, «so a party may drop a
+-- schedule nothing has started». That was the same hole by a wider door: the
+-- customer deleted the header, the unpaid milestones went with it through the
+-- cascade, and «تم إنجاز المشروع» then found no plan to ask about and finished
+-- the job with 250,000 still owed (`mokawlon-3a`, as the app role). Nothing
+-- legitimate needs it — a wrong schedule is redrafted, not deleted, and a
+-- change of contractor moves the plan with the hire.
+REVOKE INSERT, UPDATE, DELETE ON project_plans FROM mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- plan_stages
@@ -378,13 +390,20 @@ BEGIN
   -- HIGH). A redraft clears the contractor's acceptance, so asking for it here
   -- is what makes a shrunk schedule wait for them.
   --
-  -- OR it pays at least the figure they last agreed to — the larger of what the
-  -- hire agreed and what the schedule totalled when they accepted it. That is
+  -- OR it pays at least the figure they last agreed to: the total they accepted,
+  -- or the hire's price where they never accepted one. That is
   -- the exit the same reviewer asked for: without it, a contractor who stops
   -- answering after being paid in full leaves the customer a project that can
   -- never finish, which is YOUR-STEPS S with a new way in before S has a way
   -- out. A shrink cannot reach this branch, because a shrunk schedule totals
   -- less than the last accepted one and a paid milestone's amount is frozen.
+  --
+  -- The last acceptance, not the larger of the two, which was the first
+  -- version: that stranded a customer who had paid every riyal of a schedule
+  -- agreed below the quote — 250,000 accepted on a 300,000 hire — until the
+  -- contractor came back (`mokawlon-e6`). A deal renegotiated down is normal,
+  -- and `accepted_total` is written only by the contractor's own acceptance,
+  -- so it cannot be lowered without them.
   --
   -- THE FLOOR HAS TO BE ABOVE ZERO, and the first version of this rule, which
   -- used the hire's price alone, missed that before it landed. A quote priced
@@ -393,11 +412,14 @@ BEGIN
   -- shrink came straight back for every unpriced hire — a normal path here, and
   -- the one where the plan is the only record of the money (`mokawlon-e6`).
   -- The accepted total is what closes it: a milestone cannot start without an
-  -- acceptance, so any plan with money paid carries one.
+  -- acceptance, so any plan with money paid carries one. The `> 0` and the
+  -- accepted total guard each other — removing either alone leaves the
+  -- unpriced test green, because the other still holds (`mokawlon-e6`, by
+  -- mutation) — so drop neither in the belief that the other is the one that
+  -- matters.
   SELECT p.accepted_by_contractor_at IS NOT NULL,
-         greatest(coalesce((SELECT e.agreed_price FROM engagements e
-                             WHERE e.id = p.engagement_id), 0),
-                  coalesce(p.accepted_total, 0))
+         coalesce(p.accepted_total,
+                  (SELECT e.agreed_price FROM engagements e WHERE e.id = p.engagement_id), 0)
     INTO accepted, floor_
     FROM project_plans p WHERE p.request_id = plan_;
   done := n_open = 0 AND total > 0 AND (accepted OR (floor_ > 0 AND total >= floor_));
@@ -504,7 +526,7 @@ GRANT EXECUTE ON FUNCTION plan_open(uuid) TO mokawlon_app;
 -- figure. `coalesce` so pressing accept twice is the first acceptance rather
 -- than a fresh one — nothing can have changed in between, because every
 -- redraft clears it.
-CREATE FUNCTION plan_accept(p_plan uuid) RETURNS timestamptz
+CREATE FUNCTION plan_accept(p_plan uuid, p_version int) RETURNS timestamptz
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE at_ timestamptz;
 BEGIN
@@ -514,6 +536,16 @@ BEGIN
   IF NOT app_is_etl() AND plan_role_of(p_plan) IS DISTINCT FROM 'contractor' THEN
     RAISE EXCEPTION 'a schedule is accepted by the contractor it is for' USING ERRCODE = '42501';
   END IF;
+  -- AN ACCEPTANCE NAMES THE SCHEDULE IT IS FOR. Without the version, a customer
+  -- who re-priced the pending milestones between the contractor opening the
+  -- plan and tapping accept got an acceptance of a schedule the contractor never
+  -- saw — 30,000 accepted from a screen showing 300,000 — and that acceptance
+  -- is what lets work start and what sets the figure a plan may finish on
+  -- (`mokawlon-e6`). The check every «I agree to these terms» button needs.
+  IF p_version IS NULL THEN
+    RAISE EXCEPTION 'accepting needs the version of the schedule being accepted'
+      USING ERRCODE = '22023';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM plan_stages WHERE plan_id = p_plan) THEN
     RAISE EXCEPTION 'there are no milestones to accept yet' USING ERRCODE = '23514';
   END IF;
@@ -521,17 +553,21 @@ BEGIN
      SET accepted_total = CASE WHEN accepted_by_contractor_at IS NULL THEN total_amount
                                ELSE accepted_total END,
          accepted_by_contractor_at = coalesce(accepted_by_contractor_at, now())
-   WHERE request_id = p_plan
+   WHERE request_id = p_plan AND structure_version = p_version
   RETURNING accepted_by_contractor_at INTO at_;
   IF at_ IS NULL THEN
+    IF EXISTS (SELECT 1 FROM project_plans WHERE request_id = p_plan) THEN
+      RAISE EXCEPTION 'the schedule changed after it was opened; review it and accept again'
+        USING ERRCODE = '23514';
+    END IF;
     RAISE EXCEPTION 'no such schedule' USING ERRCODE = '23503';
   END IF;
   -- Accepting a schedule whose milestones are already paid is what finishes it.
   PERFORM plan_recount(p_plan);
   RETURN at_;
 END $$;
-REVOKE ALL ON FUNCTION plan_accept(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION plan_accept(uuid) TO mokawlon_app;
+REVOKE ALL ON FUNCTION plan_accept(uuid, int) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_accept(uuid, int) TO mokawlon_app;
 
 CREATE FUNCTION trg_plan_totals() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -662,6 +698,24 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  -- A SAVE THAT CHANGES NOTHING IS NOT A REDRAFT. Pressing «save» on an
+  -- untouched plan cleared the contractor's acceptance, which stops the next
+  -- milestone starting and — with a deal agreed below the quote — left a
+  -- customer who had paid every riyal unable to finish without the contractor
+  -- coming back (`mokawlon-e6`). Every real change still clears it: an
+  -- addition, a removal, a new amount, title or date, and a reorder. That
+  -- invariant is what the shrink defence rests on (`mokawlon-90`).
+  IF NOT EXISTS (SELECT stage_key, ordinal, title, round(amount, 2), due_at FROM _in
+                 EXCEPT
+                 SELECT stage_key, ordinal, title, amount, due_at
+                   FROM plan_stages WHERE plan_id = p_plan)
+     AND NOT EXISTS (SELECT stage_key, ordinal, title, amount, due_at
+                       FROM plan_stages WHERE plan_id = p_plan
+                     EXCEPT
+                     SELECT stage_key, ordinal, title, round(amount, 2), due_at FROM _in) THEN
+    RETURN;
+  END IF;
+
   -- THE ACCEPTANCE GOES FIRST. Every stage write below fires `plan_totals`,
   -- which recounts the plan and may finish it, and a recount that still sees
   -- the old acceptance finishes a shrunk schedule on it — exactly the shrink
@@ -670,7 +724,11 @@ BEGIN
   -- «every milestone paid, and accepted», the job completed, and only then was
   -- the acceptance cleared. The test written for the rule caught it before the
   -- rule landed.
-  UPDATE project_plans SET accepted_by_contractor_at = NULL WHERE request_id = p_plan;
+  -- The draft's version moves with it, so an acceptance names the schedule it
+  -- was given rather than whatever the schedule is by the time the tap lands.
+  UPDATE project_plans
+     SET accepted_by_contractor_at = NULL, structure_version = structure_version + 1
+   WHERE request_id = p_plan;
 
   DELETE FROM plan_stages s WHERE s.plan_id = p_plan
      AND NOT EXISTS (SELECT 1 FROM _in i WHERE i.stage_key = s.stage_key);
@@ -770,7 +828,7 @@ BEGIN
     -- storage host as well needs the origin in configuration rather than in a
     -- migration, and belongs with the sweep of every other image column.
     IF EXISTS (SELECT 1 FROM unnest(p_photos) u
-                WHERE u !~ '^https://' OR length(u) NOT BETWEEN 1 AND 800) THEN
+                WHERE u IS NULL OR u !~ '^https://' OR length(u) NOT BETWEEN 1 AND 800) THEN
       RAISE EXCEPTION 'a milestone photograph is an https address' USING ERRCODE = '23514';
     END IF;
     INSERT INTO plan_stage_photos (stage_id, ordinal, url, added_by)
@@ -786,7 +844,7 @@ GRANT EXECUTE ON FUNCTION plan_stage_move(uuid, stage_status, text, text[]) TO m
 -- The board a party actually looks at
 -- ---------------------------------------------------------------------------
 CREATE VIEW plan_board WITH (security_invoker = true) AS
-  SELECT p.request_id, p.contractor_id, r.customer_id, p.accepted_by_contractor_at,
+  SELECT p.request_id, p.contractor_id, r.customer_id, p.accepted_by_contractor_at, p.structure_version,
          p.total_amount, p.paid_amount, p.completed_at,
          s.id AS stage_id, s.ordinal, s.stage_key, s.title, s.amount, s.status,
          s.note, s.due_at, s.updated_at,

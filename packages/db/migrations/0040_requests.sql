@@ -797,6 +797,22 @@ BEGIN
     RAISE EXCEPTION 'this project has a payment plan with milestones still to pay; it finishes when the last one is paid'
       USING ERRCODE = '23514';
   END IF;
+  -- AND A PLAN THAT HAS NOT FINISHED IS NOT FINISHED BY THIS BUTTON. The check
+  -- above asks only whether a milestone is unpaid, and after a shrink none is.
+  -- A customer who had paid 100,000 of 300,000 deleted the rest; the plan
+  -- rightly refused to complete on that, because the contractor had not agreed
+  -- to the smaller schedule; and then «تم إنجاز المشروع» completed the request,
+  -- the hire and the credit anyway, 200,000 short (`mokawlon-2f`, HIGH). Two
+  -- copies of «may this job finish», disagreeing. So once a plan has
+  -- milestones the plan is the completion path: a plan that met its rule has
+  -- already completed the request, and this door then answers «only a project
+  -- in progress finishes». An empty header still lets a lump-sum hire finish.
+  IF EXISTS (SELECT 1 FROM project_plans p
+              WHERE p.request_id = p_id AND p.completed_at IS NULL
+                AND EXISTS (SELECT 1 FROM plan_stages s WHERE s.plan_id = p.request_id)) THEN
+    RAISE EXCEPTION 'this project''s payment plan has not finished: the contractor has not accepted the schedule as it now stands'
+      USING ERRCODE = '23514';
+  END IF;
 
   UPDATE requests SET status = 'completed', completed_at = coalesce(completed_at, now())
    WHERE id = p_id;

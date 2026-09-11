@@ -1242,6 +1242,7 @@ export interface PlanBoard {
   stageId: string | null;
   stageKey: string | null;
   status: StageStatus | null;
+  structureVersion: number | null;
   title: string | null;
   totalAmount: Numeric | null;
   updatedAt: Timestamp | null;
@@ -1296,6 +1297,7 @@ export interface ProjectPlans {
   engagementId: string | null;
   paidAmount: Generated<Numeric>;
   requestId: string;
+  structureVersion: Generated<number>;
   totalAmount: Generated<Numeric>;
   updatedAt: Generated<Timestamp>;
 }

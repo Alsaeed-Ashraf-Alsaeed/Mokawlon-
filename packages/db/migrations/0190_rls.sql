@@ -389,10 +389,14 @@ CREATE POLICY engagement_parties_own ON engagement_parties FOR SELECT
   USING (account_id = app_account_id() OR counterparty_id = app_account_id());
 
 ALTER TABLE project_plans ENABLE ROW LEVEL SECURITY;
-CREATE POLICY project_plans_party ON project_plans FOR ALL
+-- SELECT only. Every write to a plan header is a definer's — `plan_open`,
+-- `plan_save_structure`, `plan_accept` — and the app holds no INSERT, UPDATE or
+-- DELETE on the table, so a FOR ALL policy described privileges nobody has:
+-- the shape that reads wider than the grant (`mokawlon-3a`). Its INSERT arm
+-- was circular besides, asking `plan_role_of` about the row being inserted.
+CREATE POLICY project_plans_party ON project_plans FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro
-  USING (plan_role_of(request_id) IS NOT NULL)
-  WITH CHECK (plan_role_of(request_id) IS NOT NULL);
+  USING (plan_role_of(request_id) IS NOT NULL);
 ALTER TABLE plan_stages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY plan_stages_party ON plan_stages FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro USING (plan_role_of(plan_id) IS NOT NULL);

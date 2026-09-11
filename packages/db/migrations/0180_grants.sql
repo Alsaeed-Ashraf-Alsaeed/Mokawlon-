@@ -86,7 +86,7 @@ INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   ('applications',             true,  true,  true,  'a contractor edits their own quote until it is decided'),
   ('proposed_stages',          true,  true,  true,  'the payment schedule a quote proposes'),
   ('negotiation_rounds',       true,  false, false, 'append-only: a round is a record of an offer, not a working copy'),
-  ('project_plans',            false, false, true,  'opened, drafted and accepted by function; a party may drop one nothing has started'),
+  ('project_plans',            false, false, false, 'opened, drafted and accepted by function; a header that could be deleted took its unpaid milestones with it'),
   ('plan_stage_photos',        false, false, false, 'the contractor''s evidence, attached through plan_stage_move'),
 
   -- Reputation.
