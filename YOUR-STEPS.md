@@ -310,6 +310,37 @@ yours, it gets changed like the six that already were.
 
 ---
 
+## F · Someone with a complaint against them asks to delete their account
+
+Right now they cannot, and nobody decided that.
+
+Your terms promise people they can delete their account. The complaints register
+has to keep a record of what was filed and against whom — that is what REGA is
+asking for. Those two collide, and today the collision is settled by an accident
+of how two unrelated rules were written: deleting the account tries to blank the
+name on the complaint, a separate rule says the filed record may never change,
+so the whole deletion fails. I reproduced it.
+
+The outcome is probably the right one. A register whose subject can erase
+themselves out of it is a register with a hole in it. But nobody chose it, and
+the person pressing «حذف الحساب» gets a database error rather than an answer.
+
+| your answer | what happens |
+|---|---|
+| **refuse while a complaint is open** | what happens today, but said properly: the app explains it and names the case, and deletion works again once every complaint naming them is closed |
+| **let them go; the register keeps the phone number** | the account is deleted, the complaint keeps naming them by number rather than by account. The schema was built for this — the phone is stored beside the link precisely so the register keeps a handle when the account goes. Nearly free |
+| **let them go and anonymise the complaint too** | a clean erasure, and the one I think REGA would refuse, because the register would stop identifying who a case was about |
+
+I would pick the second if a lawyer has not told you otherwise, and the first if
+you would rather nothing about an open case can move. Either way it should be
+your answer and not a trigger's. (`mokawlon-90` found it.)
+
+**This is not urgent.** It cannot happen before there are complaints in
+Postgres, which is after cutover. But it is cheaper to decide now than to
+discover during a support conversation.
+
+---
+
 # LATER — when the API needs somewhere to live
 
 Everything below is written and waiting. Do not start it until I say the API is
@@ -325,7 +356,7 @@ ready to soak somewhere — realistically several weeks.
 > | **Step 4 · WireGuard** | never run. Two machines cannot be simulated on one usefully |
 > | **Step 5 · the two provisioning scripts** | `bash -n` only. This is the first time they meet apt and systemd |
 > | Step 7 · Caddy config | validated by Caddy itself |
-> | Step 8 · the restore drill | run end to end against real pgBackRest and MinIO, both when it should pass and when it should fail |
+> | Step 8 · the restore drill | run end to end against real pgBackRest and MinIO once, before the migration existed. Everything added to it since — the row-count floor, the bound on how far SHORT it landed, the mechanism-only first run — has been tested only against a stand-in, and half of what that one real run proved expired when the migration changed what its dates mean |
 > | Step 10 · the alert path | both failure paths run; a real delivery never made |
 >
 > **A provisioning script failing partway through is an ordinary outcome, not
