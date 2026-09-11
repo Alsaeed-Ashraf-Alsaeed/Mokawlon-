@@ -325,7 +325,12 @@ CREATE VIEW contractor_directory WITH (security_invoker = true) AS
          p.avg_response_minutes, p.hourly_rate_minor, p.hourly_rate_text
     FROM accounts a
     JOIN contractor_profiles p ON p.account_id = a.id
-   WHERE a.deleted_at IS NULL AND a.suspended_at IS NULL AND NOT a.is_canary;
+   WHERE a.deleted_at IS NULL AND NOT account_is_suspended(a) AND NOT a.is_canary;
+-- `account_is_suspended(a)`, not `a.suspended_at IS NULL`. Nothing clears the
+-- suspension columns when a fixed-term suspension runs out — `account_unsuspend`
+-- is for ending one early — so the plain column read hid a contractor from the
+-- directory for good once their week was served (`mokawlon-2f`, before the
+-- suspension door existed to write those columns at all).
 -- Reputation is attached to an account and nothing may re-point it at another
 -- one: a portfolio photo, a trade, a service area and a finished job are each a
 -- claim about a person.

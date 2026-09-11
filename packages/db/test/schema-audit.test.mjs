@@ -99,6 +99,24 @@ const APP_DEFINERS = [
     open: 'no argument, answers about the caller; there is nothing to probe with' },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
     open: null },
+  // Suspension (0165). The two doors refuse anyone without a live elevation,
+  // exactly as `verification_decide` does. `moderation_bars` answers nothing
+  // rather than raising, because a queue asking "what would refuse me" from an
+  // unelevated session is an empty screen, not an error — and an error would
+  // tell that caller the question exists.
+  { sig: 'account_suspend(uuid,text,timestampwithtimezone)',
+    call: "account_suspend($1, 'تدقيق')", open: null },
+  { sig: 'account_unsuspend(uuid,text)',
+    call: "account_unsuspend($1, 'تدقيق')", open: null },
+  { sig: 'moderation_bars()', call: 'moderation_bars()', open: null },
+  // And the one that does NOT refuse, on purpose. Every board policy calls it,
+  // as all three roles, so it has to answer for any caller; it says only
+  // whether an account's content is still served, and false for an id that is
+  // nobody, so a stranger asking learns nothing they could not get from the
+  // board itself.
+  { sig: 'account_is_live(uuid)', call: 'account_is_live($1)',
+    open: 'a board predicate every role must be able to run; it answers whether content is served, '
+          + 'and false for an account that does not exist, so there is nothing to enumerate' },
   // The OTP flow. Pre-identity by nature, like `complaint_register`: the caller
   // has no account yet and that is what these are for. What bounds them is that
   // none hands out what it was given — `otp_verify` takes a hash and returns an
@@ -718,7 +736,7 @@ describe('every table can be addressed and secured', () => {
     // editing this can see it is the three tables they just revoked rather than
     // counting to a hundred and twelve. (`mokawlon-40`, who caught it stale.)
     const EXPECTED_READABLE = {
-      mokawlon_app: 112, mokawlon_worker: 117, mokawlon_ro: 77,
+      mokawlon_app: 113, mokawlon_worker: 117, mokawlon_ro: 77,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -1525,6 +1543,7 @@ describe('every table can be addressed and secured', () => {
     assert.ok(await one(`SELECT count(*)::int AS v FROM pg_class c
        JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='public' AND c.relkind='v'`) >= 20, 'the views this checks are not there');
+
   });
 
   test('the deliberately-public list names only tables that exist', async () => {
@@ -1884,6 +1903,14 @@ describe('nothing is declared and then forgotten', () => {
       'push_token_register', 'push_token_forget', 'push_token_bury',
       'trg_content_views_count', 'trg_content_views_frozen', 'content_view',
       'slug_retire', 'nafath_assert', 'trg_slug_not_reserved',
+      // Suspension (0165). `account_is_suspended` is the one definition of
+      // "suspended right now"; `account_is_live` is the same question from
+      // outside, for a caller holding an id and not the row. `accounts_related`
+      // is decision W's helper and `accounts_conflict_arms` its counterpart —
+      // the arms too weak to refuse on, recorded instead.
+      'account_is_suspended', 'account_is_live',
+      'accounts_related', 'accounts_conflict_arms',
+      'account_suspend', 'account_unsuspend', 'moderation_bars',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -2087,7 +2114,14 @@ describe('a grant cannot be talked into anything', () => {
     // a definer at all only because as an invoker it recursed with that very
     // policy until the stack ran out. It reports the CALLER's own role in a
     // plan, and analytics has no `app_account_id()`, so it can only answer NULL.
-    const POLICY_PREDICATE = new Set(['app_is_moderator', 'plan_role_of']);
+    // `account_is_live` is the third, granted to analytics by 0020 for the same
+    // reason: the board policies on requests, listings, properties, ads and
+    // reviews all name analytics, and every one of them calls it. It answers
+    // whether an account's content is still served — false for a deleted or
+    // suspended one, and false for an id that is nobody, so there is nothing to
+    // learn from asking. Analytics can already read `accounts` and compute the
+    // same answer; what it cannot do is skip the predicate.
+    const POLICY_PREDICATE = new Set(['app_is_moderator', 'plan_role_of', 'account_is_live']);
     const reachable = (await rows(`
       SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prosecdef
@@ -2256,6 +2290,7 @@ describe('a grant cannot be talked into anything', () => {
       session_rotate: 'the credential IS the hash it takes — the refresh token only its holder has, unreadable to both roles — and it answers an outcome, never a stored hash',
       account_register: 'a single-use signup ticket IS the credential, spent in the same statement that makes the account for the number it proved',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
+      account_is_live: 'a board predicate rather than a door: every `*_board` policy calls it, as the app, the worker AND analytics, so it cannot authorise a caller — a policy whose own predicate is unexecutable fails with "permission denied" instead of with zero rows. It answers one boolean about an account id and returns false for one that is nobody, so it separates neither a suspended account from a deleted one nor either from an id that never existed',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',
     };
     const reachable = await rows(`

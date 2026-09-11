@@ -245,6 +245,47 @@ CREATE INDEX accounts_suspended_by ON accounts (suspended_by) WHERE suspended_by
 ALTER TABLE accounts ADD CONSTRAINT accounts_city_in_region
   FOREIGN KEY (city_id, region_id) REFERENCES cities (id, region_id);
 
+-- IS THIS ACCOUNT SUSPENDED RIGHT NOW? The columns record a suspension that was
+-- imposed; this is the question every caller actually has, and they are not the
+-- same question. A suspension with an end date lapses on its own and nobody
+-- lifts it, so `suspended_at IS NOT NULL` stays true for good afterwards — a
+-- reader written that way keeps a person out long after their week is served
+-- (`mokawlon-2f` found exactly that in `contractor_directory`).
+--
+-- Written once, here, so there is one definition of "suspended" rather than a
+-- spelling per caller. Takes the row, not the id, so it inlines where the row
+-- is already in hand — which is every board and every view.
+CREATE FUNCTION account_is_suspended(a accounts) RETURNS boolean
+LANGUAGE sql STABLE PARALLEL SAFE AS
+$$ SELECT a.suspended_at IS NOT NULL
+          AND (a.suspended_until IS NULL OR a.suspended_until > now()) $$;
+
+-- The same question from outside, where the caller holds an id and not the row:
+-- is this account's content still served? Used by the board policies, which see
+-- an owner id and nothing else.
+--
+-- SECURITY DEFINER, and it has to be. A policy expression runs as the QUERYING
+-- role, so a plain SQL function reading `accounts` would itself be filtered by
+-- `accounts_read` — and that policy has no arm for an ordinary person who is
+-- not a contractor, has no reviews and is nobody's counterparty. Their row is
+-- invisible, the function answers "not live", and their listings disappear for
+-- everybody. The answer is a boolean, not the row: the same reasoning that
+-- makes `app_is_moderator` a definer.
+--
+-- False for an account that does not exist as well as for one deleted or
+-- suspended, so it cannot be asked whether an id is real.
+CREATE FUNCTION account_is_live(p_account uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
+$$ SELECT EXISTS (SELECT 1 FROM accounts a
+                   WHERE a.id = p_account AND a.deleted_at IS NULL
+                     AND NOT account_is_suspended(a)) $$;
+REVOKE ALL ON FUNCTION account_is_live(uuid) FROM PUBLIC;
+-- Named for all three: the board policies list the worker and analytics beside
+-- the app, and a policy whose expression a role cannot execute does not fail
+-- open — it fails that role's reads entirely.
+GRANT EXECUTE ON FUNCTION account_is_live(uuid)
+  TO mokawlon_app, mokawlon_worker, mokawlon_ro;
+
 CREATE TRIGGER accounts_touch BEFORE UPDATE ON accounts
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
@@ -644,10 +685,22 @@ CREATE FUNCTION session_start(p_refresh_hash bytea,
 RETURNS TABLE (session_id uuid, valid_until timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 #variable_conflict use_column
-DECLARE me uuid := app_account_id(); proof text;
+DECLARE me uuid := app_account_id(); proof text; who accounts%ROWTYPE;
 BEGIN
   IF me IS NULL THEN
     RAISE EXCEPTION 'a session belongs to a signed-in account' USING ERRCODE = '42501';
+  END IF;
+  -- A SUSPENSION THAT DOES NOT REFUSE THE NEXT SIGN-IN IS A LOGOUT. Ending the
+  -- live sessions is half of it; without this the person signs straight back in
+  -- with a fresh code. Two messages rather than one, because the app tells a
+  -- suspended person why and a deleted one something else, and because the
+  -- suspension is in the terms of use by name.
+  SELECT * INTO who FROM accounts WHERE id = me;
+  IF who.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a deleted account does not sign in' USING ERRCODE = '42501';
+  END IF;
+  IF account_is_suspended(who) THEN
+    RAISE EXCEPTION 'a suspended account does not sign in' USING ERRCODE = '42501';
   END IF;
   UPDATE otp_requests o SET consumed_at = now()
     FROM accounts a

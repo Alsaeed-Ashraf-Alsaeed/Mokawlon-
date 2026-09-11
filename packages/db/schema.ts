@@ -320,6 +320,17 @@ export interface AccountIdentity {
   provider: Generated<string>;
 }
 
+export interface AccountModeration {
+  accountId: string;
+  action: string;
+  at: Generated<Timestamp>;
+  byId: string;
+  conflicts: Generated<string[]>;
+  id: Generated<string>;
+  reason: string;
+  until: Timestamp | null;
+}
+
 export interface Accounts {
   aboutMe: Generated<string>;
   cityId: number | null;
@@ -1952,6 +1963,7 @@ export interface ViewTargets {
 export interface DB {
   accountConsents: AccountConsents;
   accountIdentity: AccountIdentity;
+  accountModeration: AccountModeration;
   accounts: Accounts;
   appConfig: AppConfig;
   appConfigPublic: AppConfigPublic;

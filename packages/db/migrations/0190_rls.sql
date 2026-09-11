@@ -161,6 +161,15 @@ CREATE POLICY accounts_own ON accounts FOR UPDATE
 -- everybody who accepted the terms; decision L keeps a deleted account as a
 -- tombstone, and until that exists nothing deletes one (`mokawlon-2f`).
 
+-- The record of what moderators did to accounts (0165). A moderator reads it,
+-- and nobody else: the reason is free text one person wrote about another. The
+-- suspended person sees their own current reason on their own `accounts` row,
+-- which is where it belongs. Written only by `account_suspend` and
+-- `account_unsuspend`, which run as the owner and so are not filtered here.
+ALTER TABLE account_moderation ENABLE ROW LEVEL SECURITY;
+CREATE POLICY account_moderation_read ON account_moderation FOR SELECT
+  TO mokawlon_app USING (app_is_moderator());
+
 DO $$
 DECLARE t text;
 BEGIN
@@ -185,9 +194,30 @@ END $$;
 -- forever. Here the board is a view over the live rows and the policy is what
 -- makes a pending advert invisible to everybody but its owner.
 ALTER TABLE requests ENABLE ROW LEVEL SECURITY;
+
+-- ---------------------------------------------------------------------------
+-- A board hides content whose OWNER is gone, and the view cannot do it
+-- ---------------------------------------------------------------------------
+-- `listings_live`, `properties_live`, `sponsored_ads_live`, the request board
+-- and the review feed all filter the content's own columns — status, is_active,
+-- deleted_at, expires_at — and not one of them joins `accounts`. So none hides
+-- anything because of who owns it, and a suspended or deleted person's approved
+-- listings stay readable straight from the base table by any app caller, even
+-- once the views have stopped showing them (`mokawlon-2f`).
+--
+-- The predicate therefore belongs in the POLICIES, which is where a base-table
+-- read passes through. `account_is_live` (0020) is a definer for the reason
+-- given there: a policy expression runs as the querying role, so a plain read of
+-- `accounts` inside one would be filtered by `accounts_read` and make an
+-- ordinary owner's content vanish for everybody.
+--
+-- Only the PUBLIC arm gains it. The owner still sees their own rows — a
+-- suspended person must be able to read what they have — and a moderator still
+-- sees everything, which is the whole point of the queue.
 CREATE POLICY requests_board ON requests FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro
-  USING (status NOT IN ('pending', 'rejected') OR customer_id = app_account_id()
+  USING ((status NOT IN ('pending', 'rejected') AND account_is_live(customer_id))
+         OR customer_id = app_account_id()
          OR app_is_moderator());
 CREATE POLICY requests_own ON requests FOR ALL TO mokawlon_app
   USING (customer_id = app_account_id()) WITH CHECK (customer_id = app_account_id());
@@ -201,8 +231,9 @@ BEGIN
     EXECUTE format(
       'CREATE POLICY %I_board ON %I FOR SELECT '
       'TO mokawlon_app, mokawlon_worker, mokawlon_ro '
-      'USING (status = ''approved'' OR %I = app_account_id() OR app_is_moderator())',
-      t, t, owner_col);
+      'USING ((status = ''approved'' AND account_is_live(%I)) '
+      '       OR %I = app_account_id() OR app_is_moderator())',
+      t, t, owner_col, owner_col);
     EXECUTE format(
       'CREATE POLICY %I_own ON %I FOR ALL TO mokawlon_app '
       'USING (%I = app_account_id()) WITH CHECK (%I = app_account_id())',
@@ -235,9 +266,23 @@ END $$;
 -- Reviews are public and permanent; a deleted one is nobody's to see but a
 -- moderator's.
 ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
+-- THE SUBJECT, NOT THE RATER, AND THE DIFFERENCE IS SOMEBODY ELSE'S PROPERTY.
+-- A review names two accounts, and the reputation belongs to the one it is
+-- about. Keying this on the author would mean a customer closing their account
+-- quietly lowers a contractor's rating — destroying a stake a second person
+-- holds, which is the one thing every branch of decision L refuses to do. The
+-- author's identity is dealt with where it lives, by blanking their `accounts`
+-- row; the review stays, with no name on it (`mokawlon-2f`).
+--
+-- Keying on the subject also keeps the denormalised aggregates honest. The rows
+-- this hides belong to a contractor whose profile is hidden anyway, so
+-- `rating_count` can only disagree with the reviews on display for somebody
+-- whose page is already gone. On the author it would have disagreed for LIVE
+-- contractors — "12 reviews, 9 shown" — which nobody notices until one of them
+-- complains.
 CREATE POLICY reviews_read ON reviews FOR SELECT
   TO mokawlon_app, mokawlon_worker, mokawlon_ro
-  USING (deleted_at IS NULL OR app_is_moderator());
+  USING ((deleted_at IS NULL AND account_is_live(subject_id)) OR app_is_moderator());
 CREATE POLICY reviews_write ON reviews FOR INSERT TO mokawlon_app
   WITH CHECK (rater_id = app_account_id());
 CREATE POLICY reviews_reply ON reviews FOR UPDATE TO mokawlon_app
@@ -584,6 +629,17 @@ BEGIN
   -- 2. A view that runs as its definer. All 21 carry `security_invoker`; a
   --    twenty-second without it would read the base tables as the owner and
   --    bypass every policy above, silently, while every test stayed green.
+  --
+  --    NO EXCEPTIONS, AND ONE WAS NEARLY SPENT HERE. `moderation_bars` (0165)
+  --    has to read `moderators`, which the app role cannot see at all, so as an
+  --    invoker view it would return zero rows for everybody. The fix that
+  --    suggests itself is an owner-rights view with the check in its WHERE —
+  --    which then needs `security_barrier`, needs this rule to grow a list,
+  --    needs `schema-audit` to grow the same list, and leaves the next
+  --    owner-rights view a precedent to point at. It is a `SECURITY DEFINER`
+  --    function instead: the gate is a statement in the body, so there is
+  --    nothing for a caller's predicate to be pushed underneath, and this rule
+  --    stays absolute (`mokawlon-2f`).
   SELECT string_agg(c.relname, ', ') INTO bad
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname = 'public' AND c.relkind = 'v'
