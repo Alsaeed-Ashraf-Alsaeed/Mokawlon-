@@ -26,7 +26,14 @@ import { placeResolver } from './place.mjs';
 import { nationalsIn } from './phone-identity.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const EXPORT_DIR = process.env.EXPORT_DIR || join(HERE, '../out/export');
+// ONE ANSWER TO «WHERE IS THE DATA», re-exported rather than restated. There
+// were two, and they disagreed: this one honoured `EXPORT_DIR` and the copy in
+// `phone-census.mjs` did not, so every `L` verifier read an export the PII
+// census then reported as absent — a silent skip on the half of that check
+// which can tell a real number from an invented one. (`mokawlon-3a`, running
+// the suite from a worktree with the variable set.)
+export { EXPORT_DIR } from './phone-census.mjs';
+import { EXPORT_DIR } from './phone-census.mjs';
 
 /** One collection's exported documents, as objects. */
 export function load(name, dir = EXPORT_DIR) {

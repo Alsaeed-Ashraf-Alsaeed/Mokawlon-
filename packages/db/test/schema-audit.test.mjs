@@ -36,15 +36,24 @@ const rows = async (sql, params = []) => (await db.query(sql, params)).rows;
 const one = async (sql, params = []) => (await db.query(sql, params)).rows[0]?.v;
 
 /** Written by a seed, never deleted, joined by nearly every query. */
-const REFERENCE_TABLES = [
-  'countries', 'regions', 'cities', 'districts', 'place_aliases', 'trades',
-  'offer_groups', 'property_groups', 'property_offer_types', 'property_types',
-  'property_type_offers', 'listing_families', 'listing_groups',
-  'listing_offer_types', 'listing_units', 'listing_types', 'listing_type_units',
-  'listing_type_offers', 'project_families', 'project_scopes', 'project_types',
-  'project_type_trades', 'project_type_scopes', 'spec_fields', 'reject_reasons',
-];
-
+// ONE LIST, READ OUT OF THE MIGRATION THAT ENFORCES IT. These 25 names were
+// written twice — here, and in the `ARRAY[…]` of `0190_rls.sql`'s RLS sweep —
+// with nothing comparing the copies. `mokawlon-90` found it while asking my own
+// staleness question of every list in this file, which is the right way round.
+//
+// The migration is the original: it is the thing that actually exempts a table
+// from `ENABLE ROW LEVEL SECURITY`, and this file only describes that decision.
+// So the description is derived rather than repeated, the way
+// `infra-queries-the-schema` reads the drill's SQL instead of restating it.
+const REFERENCE_TABLES = (() => {
+  const sql = readFileSync(join(REPO, 'packages/db/migrations/0190_rls.sql'), 'utf8');
+  const m = /no row-level security[\s\S]*?/.test(sql)
+    && /relname <> ALL \(ARRAY\[([\s\S]*?)\]\)/.exec(sql);
+  if (!m) throw new Error('the RLS exemption array is not where this expects it in 0190_rls.sql');
+  const names = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  if (names.length < 20) throw new Error(`only ${names.length} reference tables parsed out of 0190_rls.sql`);
+  return names;
+})();
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -1592,17 +1601,74 @@ describe('nothing is declared and then forgotten', () => {
   test('every enum is used by a column, or reserved by name', async () => {
     // Types for tables that have not landed yet. The list shrinks as they do,
     // and an enum on it that is never used is one nobody needed.
-    const RESERVED = new Set([
-      'notification_type', 'notification_target', 'saved_kind', 'outbox_status',
-    ]);
-    const unused = (await rows(`
+    //
+    // EMPTY, AND ALL FOUR ENTRIES WERE DEAD. Every one named an enum a column
+    // uses now, so each passed the check below without its reservation and the
+    // sentence above could never fire. `mokawlon-40` reported three; the
+    // assertion under this found the fourth, which is the argument for the
+    // assertion rather than the review — a list is checked by asking the
+    // catalogue, not by reading it.
+    const RESERVED = new Set([]);
+    const unusedNow = (await rows(`
       SELECT t.typname AS e FROM pg_type t
         JOIN pg_namespace n ON n.oid = t.typnamespace
        WHERE n.nspname = 'public' AND t.typtype = 'e'
          AND NOT EXISTS (SELECT 1 FROM pg_attribute a
                           WHERE a.atttypid = t.oid AND a.attnum > 0 AND NOT a.attisdropped)
-       ORDER BY 1`)).map((r) => r.e).filter((e) => !RESERVED.has(e));
+       ORDER BY 1`)).map((r) => r.e);
+    const unused = unusedNow.filter((e) => !RESERVED.has(e));
     assert.deepEqual(unused, [], `enums nobody uses and nobody reserved: ${unused.join(', ')}`);
+    // AND THE RESERVATION EXPIRES WHEN THE COLUMN ARRIVES. The comment above
+    // says «an enum on it that is never used is one nobody needed», and three
+    // of the four entries were stopping that sentence from ever firing: they
+    // name enums a column uses now, so they pass the check above without the
+    // reservation. The harm is the third shape from `OPEN_BY_DESIGN` — the day
+    // the column using `notification_type` is dropped, a dead entry silently
+    // resumes excusing it. (`mokawlon-40`, asking my own staleness question of
+    // every list in this file rather than only the one I had just fixed.)
+    const claimed = [...RESERVED].filter((e) => !unusedNow.includes(e));
+    assert.deepEqual(claimed, [],
+      'these are reserved as unused and a column now uses them, so the reservation '
+      + `is excusing nothing and would silently resume if the column went:\n  ${claimed.join('\n  ')}`);
+  });
+
+  test('and the app can actually READ every reference table', async () => {
+    // THE EXEMPTION NOW OWES A CHECK RATHER THAN SILENCING ONE. Being on
+    // `REFERENCE_TABLES` excuses a table from the RLS sweep in `0190`, and
+    // `mokawlon-90` measured what that hides: enable RLS on `spec_fields` with
+    // no policy and the whole suite stays green — 61 pass, 0 fail — while the
+    // app reads 0 of its 1,241 rows. `spec_fields` is the specification
+    // catalogue behind every property and listing form, so that state is every
+    // spec dropdown in the product going empty, silently, with nothing in 835
+    // tests noticing.
+    //
+    // THE READABILITY SWEEP DOES NOT CATCH IT, and the reason is the one 90
+    // raised when it was written: it asserts «does not raise», and RLS with no
+    // policy does not raise, it returns zero. For a party-scoped table an empty
+    // answer IS the policy working, which is why that assertion is right there
+    // and wrong here. Nobody is scoped out of `cities`.
+    //
+    // So reference tables get the assertion that only they can safely carry:
+    // a non-zero count. A dead entry on the list then fails twice — once for
+    // being dead, and once for the table it names having become unreadable.
+    const url = (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+      .replace('mokawlon_owner', 'mokawlon_app');
+    const app = new pg.Client({ connectionString: url });
+    await app.connect();
+    try {
+      const empty = [];
+      for (const t of REFERENCE_TABLES) {
+        try {
+          const n = Number((await app.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n);
+          if (n === 0) empty.push(`${t}: 0 rows`);
+        } catch (e) { empty.push(`${t}: ${e.code} ${e.message}`); }
+      }
+      assert.deepEqual(empty, [],
+        'the application role reads nothing from these reference tables. They are '
+        + 'exempt from the RLS sweep, so nothing else will tell you — and an empty '
+        + `catalogue is an empty dropdown in the product:\n  ${empty.join('\n  ')}`);
+    } finally { await app.end(); }
   });
 
   test('the reserved list names only enums that exist', async () => {
@@ -1613,7 +1679,24 @@ describe('nothing is declared and then forgotten', () => {
       assert.ok(present.has(e), `${e} was reserved and does not exist`);
   });
 
-  test('every helper function is called by something, or is an entry point', async () => {
+  test('every function in the schema is one this file has been told about', async () => {
+    // RENAMED, because the old name — «called by something, or is an entry
+    // point» — promised a check this does not perform. `mokawlon-40` read it as
+    // an exemption list and reported eleven of its fifteen «entry points» as
+    // dead, on the ground that they ARE called by another function. They are;
+    // the list is not an exemption list. It is an exhaustive inventory,
+    // compared with `deepEqual` against every function in `public`, so nothing
+    // on it can go stale — a name that stops describing a function fails
+    // immediately, in the other direction.
+    //
+    // That is worth having: a function appearing without a migration behind it
+    // fails here, which is what caught `app_batch` the day it was added. But
+    // the name claimed a second thing, and a test whose name overstates what it
+    // does is the same class as an exemption whose reason is no longer the
+    // reason. The missing half — «is this function reachable from anything at
+    // all» — is real and unbuilt: `pg_depend` records no function→function
+    // dependency for a `$$` body, so it needs a source sweep across policies,
+    // defaults, triggers and other bodies. Named here rather than pretended.
     const ENTRY = new Set([
       'app_account_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',

@@ -16,7 +16,26 @@ import { join, resolve } from 'node:path';
 import { nationalsIn } from './phone-identity.mjs';
 
 export const REPO = resolve(import.meta.dirname, '../../..');
-export const EXPORT_DIR = join(REPO, 'packages/etl/out/export');
+
+/** Where the production export is, and `EXPORT_DIR` decides — the same way
+ *  `verifiers.mjs` decides, because there cannot be two answers to «where is
+ *  the data».
+ *
+ * This was repo-relative and ignored the variable, which `mokawlon-3a` caught
+ * by running the suite from a worktree with `EXPORT_DIR` pointed at a real
+ * export: every `L` verifier read it happily and this said «no production
+ * export available to compare against». The message was true about the
+ * directory it looked in and false about the question it was asked.
+ *
+ * And it failed in the silent direction, on the half of the PII protection that
+ * can tell a real number from an invented one — so anybody auditing from a
+ * worktree, or a runner that mounts the export elsewhere, got the green without
+ * the check. The data-free ratchet still runs everywhere, so the first line
+ * held; this is the second, and it exists precisely because the first cannot
+ * tell real from fake. */
+export const EXPORT_DIR = process.env.EXPORT_DIR
+  ? resolve(process.env.EXPORT_DIR)
+  : join(REPO, 'packages/etl/out/export');
 export const KNOWN_LIST = 'packages/etl/fixtures/known-numbers.txt';
 
 /** The platform's OWN published contact numbers.
