@@ -261,7 +261,13 @@ CREATE VIEW verification_queue WITH (security_invoker = true) AS
          -- (`mokawlon-2f`).
          CASE WHEN d.scan_submissions = r.submissions AND d.scanned_at IS NOT NULL
               THEN d.scan_note ELSE 'not scanned' END AS document_scan_note,
-         rd.decided        AS registry_decision
+         -- What the registry's answer decided, not what such an answer can
+         -- decide: shown only when it is the decision the request carries. A
+         -- confirmation held for a scan has decided nothing yet, and one a
+         -- mismatch or a moderator overruled decided nothing either; a screen
+         -- reading "verified" beside "pending" would invite approving it
+         -- without looking at the image (`mokawlon-2f`).
+         CASE WHEN rd.decided = r.status THEN rd.decided END AS registry_decision
     FROM verification_requests r
     JOIN accounts a ON a.id = r.account_id
     LEFT JOIN verification_documents d
@@ -711,7 +717,9 @@ BEGIN
           AND doc.scan_ok
           AND doc.scanned_at >= r.last_scan_at) THEN
     decides := NULL;
-    says := 'السجل التجاري قائم، والصورة غير مقروءة أو غير مرفقة، وطلبك قيد المراجعة اليدوية';
+    -- A note true of every hold. The image may be missing, unreadable, or
+    -- scanned under an earlier claim, and the queue shows which (`mokawlon-2f`).
+    says := 'السجل التجاري قائم، وطلبك قيد المراجعة اليدوية';
   END IF;
   -- AND ONLY UNDER THE CLAIM THAT PAID FOR IT. A lookup takes seconds, and a
   -- contractor who swapped the number meanwhile put the request back to

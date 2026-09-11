@@ -664,10 +664,15 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     const c1 = await claimFor(first);
     assert.equal(await registry(first, c1, 'confirmed'), 'pending', 'a confirmation took the badge before any scan');
     assert.equal((await state(first)).registry_outcome, 'confirmed');
+    // The queue says what the registry's answer decided, which is nothing yet (`mokawlon-2f`).
+    const decision = (id) => one(
+      'SELECT registry_decision::text AS v FROM verification_queue WHERE account_id = $1', [id]);
+    assert.equal(await decision(first), null, 'the queue read a held confirmation as a verdict');
     assert.equal(await scan(first, c1, false, null, 'the provider was down'), true);
     assert.equal((await state(first)).status, 'pending', 'a failed scan completed the pair');
     assert.equal(await scan(first, c1, true, true, 'match'), true);
     assert.equal((await state(first)).status, 'verified', 'the pair was complete and nothing decided');
+    assert.equal(await decision(first), 'verified');
     assert.equal(await badge(first), 'verified');
 
     // The scan first, failing; then the registry; then the scan retried (`mokawlon-2f`).
@@ -685,6 +690,7 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     assert.equal(await registry(vetoed, c3, 'confirmed'), 'pending');
     assert.equal(await scan(vetoed, c3, true, false, 'number not found'), true);
     assert.equal((await state(vetoed)).status, 'rejected');
+    assert.equal(await decision(vetoed), null, 'the queue showed a confirmation the scan overruled as a verdict');
     assert.equal(await one('SELECT scan_matched AS v FROM verification_documents WHERE account_id = $1', [vetoed]), false);
 
     // No document: a confirmation waits for a person, the queue says why nobody
@@ -698,6 +704,7 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     assert.deepEqual(queued, { outcome: 'confirmed', document_scanned: false });
     const refused = await submit({ document_ordinal: null });
     assert.equal(await registry(refused, await claimFor(refused), 'notFound'), 'rejected');
+    assert.equal(await decision(refused), 'rejected', 'the queue hid a rejection the registry made');
   });
 
   test('and an answer under an earlier claim does not complete this one', async () => {
@@ -709,6 +716,10 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     assert.equal(await scan(scanned, await claimFor(scanned)), true);
     assert.equal(await registry(scanned, await claimFor(scanned), 'confirmed'), 'pending',
       "an earlier claim's scan stood in for this one");
+    // Held beside a scan that matched, so the note blames nothing (`mokawlon-2f`).
+    assert.equal((await state(scanned)).note,
+      await one(`SELECT note_ar AS v FROM registry_decisions WHERE outcome = 'nameMismatch'`),
+      'the held note said the image was unreadable beside a scan that matched');
     const confirmed = await submit();
     assert.equal(await registry(confirmed, await claimFor(confirmed), 'confirmed'), 'pending');
     assert.equal(await scan(confirmed, await claimFor(confirmed)), true);
@@ -1164,7 +1175,7 @@ describe('the papers stay papers', () => {
 
   test('analytics keeps the funnel and none of the papers', async () => {
     for (const col of ['document_number', 'document_digits', 'contractor_name',
-                       'registry_name', 'registry_detail', 'note']) {
+                       'registry_name', 'registry_detail', 'note', 'scan_claim_id']) {
       assert.equal(await one(
         `SELECT has_column_privilege('mokawlon_ro','verification_requests',$1,'SELECT') AS v`,
         [col]), false, `analytics reads verification_requests.${col}`);
