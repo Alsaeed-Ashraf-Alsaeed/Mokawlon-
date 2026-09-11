@@ -17,6 +17,18 @@
 # reports safety nobody has. The slow half — Flutter, the full database
 # rebuild — is what the workflow is for.
 set -euo pipefail
+# STDIN IS READ FIRST AND ONCE. Git hands a pre-push hook
+# `<local ref> <local sha> <remote ref> <remote sha>` per line, and it is the
+# only description of what is being pushed that this hook will ever get: every
+# other check here looks at the working tree, which is a different question.
+# Read before `cd`, before the first `run`, and never inside one — a check that
+# consumed it would silently leave the next one with nothing, and a scan of an
+# empty range reports ok.
+#
+# `[ -t 0 ]` for the case where somebody runs this file by hand to see what it
+# does: without it, the hook hangs on a terminal and the first thing anybody
+# learns about it is that it hangs.
+if [ -t 0 ]; then REFS=""; else REFS=$(cat); fi
 cd "$(git rev-parse --show-toplevel)"
 fail=0
 # `mktemp`, not a fixed path: more than one agent works in this repository at
@@ -40,6 +52,15 @@ run "legacy JS parses"    sh -c "find functions tools rules-tests -name '*.js' -
 # the job went green. This machine has the export. This is the only place the
 # check can do its job, and until now it ran nowhere automatically at all.
 run "etl (incl. the PII scan)" sh -c 'cd packages/etl && npm test --silent'
+# THE PUSHED RANGE, WHICH IS A DIFFERENT QUESTION FROM THE TREE. Everything
+# above reads the working tree, so a number added in one commit and tidied away
+# in the next passes all of it and goes into the history anyway. `mokawlon-90`
+# demonstrated that with two commits: the ETL suite at the tip was 83/83 green
+# and `git log -p` over the range found the number twice. The tip answers "is it
+# in the repository"; this answers "did this push put it in the history", and
+# only the second is what a pre-push hook is for.
+run "numbers in the pushed range" \
+  sh -c 'printf %s "$0" | node packages/etl/scripts/scan-pushed-range.mjs --stdin' "$REFS"
 run "drill ratchet"       bash infra/scripts/test/restore-drill-ratchet.test.sh
 run "drill, executed"     bash infra/scripts/test/restore-drill-e2e.test.sh
 

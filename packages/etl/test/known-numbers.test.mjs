@@ -29,15 +29,11 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { nationalsIn } from '../src/phone-identity.mjs';
+import { REPO, KNOWN_LIST as LIST, knownNumbers } from '../src/phone-census.mjs';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const LIST = 'packages/etl/fixtures/known-numbers.txt';
-
-const known = new Set(readFileSync(join(REPO, LIST), 'utf8')
-  .split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+const known = knownNumbers();
 
 /** Every Saudi mobile in every tracked file, and where it is. */
 function scan() {

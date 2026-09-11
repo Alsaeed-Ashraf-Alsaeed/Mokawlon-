@@ -34,43 +34,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { nationalsIn } from '../src/phone-identity.mjs';
-
-const REPO = resolve(import.meta.dirname, '../../..');
-const EXPORT_DIR = join(REPO, 'packages/etl/out/export');
-
-function numbersInProduction() {
-  const found = new Set();
-  for (const f of readdirSync(EXPORT_DIR)) {
-    if (!f.endsWith('.jsonl')) continue;
-    const text = readFileSync(join(EXPORT_DIR, f), 'utf8');
-    for (const line of text.split('\n')) {
-      for (const n of nationalsIn(line)) found.add(n);
-    }
-  }
-  return found;
-}
-
-// The platform's OWN published contact numbers. These are in production (they
-// have accounts) so membership flags them, and they are in the repository on
-// purpose: the support number is the one printed in the site footer and on the
-// support pages, which is what a support number is for.
-//
-// Every entry is the 9-digit national form, and every entry needs a reason. An
-// entry whose reason is "the test was red" is the bug this file exists to stop.
-const OURS = new Map([
-  // Support number: SiteFooter.tsx, /support, /complaints; moderator; enrolled
-  // by tools/enrol-moderator.mjs. Published since January 2024.
-  ['559020008', 'the platform support number, published on purpose'],
-  // Second moderator handset; same enrolment list.
-  ['539783865', 'the second moderator number'],
-]);
-// PENDING: the owner has been asked to confirm both are theirs (YOUR-STEPS.md,
-// item 1). Until they say so this allowlist is an assumption, not a fact — and
-// if either turns out not to be theirs, DELETE THE ENTRY. The test going red is
-// the point; it is how the number gets found and changed.
+// The export reader, the `OURS` allowlist and the fixture ledger live in
+// `phone-census.mjs` because three checks ask the same two questions — this
+// one, `known-numbers`, and the pushed-range scanner — and a second copy of
+// `OURS` here would go stale the first time the owner answers YOUR-STEPS item 1.
+import { REPO, EXPORT_DIR, OURS, hasExport, numbersInProduction }
+  from '../src/phone-census.mjs';
 
 function trackedTextFiles() {
   const out = execFileSync('git', ['-C', REPO, 'ls-files', '-z'], { maxBuffer: 1 << 28 });
@@ -99,9 +71,7 @@ test('no tracked file carries a phone number that is in the production export', 
   // depends on something it does not control, with a failure message pointing
   // away from the cause. A zero-row parse stays an assertion for the case where
   // there IS an export.
-  const hasExport = existsSync(EXPORT_DIR)
-    && readdirSync(EXPORT_DIR).some((f) => f.endsWith('.jsonl'));
-  if (!hasExport) {
+  if (!hasExport()) {
     // Not `t.skip()` with a shrug: say what was not checked, so a green run
     // never reads as "verified" when nothing was verified.
     t.diagnostic('NO EXPORT ON DISK — this check did NOT run.');

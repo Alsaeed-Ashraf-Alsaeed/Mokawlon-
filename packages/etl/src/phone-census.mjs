@@ -1,0 +1,140 @@
+// منصة مقاولون — who the numbers in this repository are, in one place.
+//
+// Three checks ask the same two questions and used to answer them three ways:
+// `known-numbers` asks "was this number already accounted for", and both
+// `fixtures-vs-production` and the pushed-range scanner ask "is this number a
+// real subscriber". The lists behind those answers — the fixture ledger, the
+// production export, the platform's own published handsets — belong to the
+// repository rather than to any one test, and a second copy of `OURS` in the
+// scanner would have gone stale the first time the owner answered item 1 of
+// YOUR-STEPS.md. Same argument as `nationalsIn` living in `phone-identity.mjs`:
+// the thing that FINDS a number and the thing that EXCUSES one cannot be
+// allowed to disagree.
+import { execFileSync } from 'node:child_process';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { nationalsIn } from './phone-identity.mjs';
+
+export const REPO = resolve(import.meta.dirname, '../../..');
+export const EXPORT_DIR = join(REPO, 'packages/etl/out/export');
+export const KNOWN_LIST = 'packages/etl/fixtures/known-numbers.txt';
+
+/** The platform's OWN published contact numbers.
+ *
+ * These are in production — they have accounts — so membership flags them, and
+ * they are in the repository on purpose: the support number is the one printed
+ * in the site footer and on the support pages, which is what a support number
+ * is for.
+ *
+ * Every entry needs a reason. An entry whose reason is "the test was red" is
+ * the bug these checks exist to stop.
+ *
+ * PENDING: the owner has been asked to confirm both are theirs (YOUR-STEPS.md,
+ * item 1). Until they say so this allowlist is an assumption, not a fact — and
+ * if either turns out not to be theirs, DELETE THE ENTRY. The check going red
+ * is the point; it is how the number gets found and changed.
+ */
+export const OURS = new Map([
+  // Support number: SiteFooter.tsx, /support, /complaints; moderator; enrolled
+  // by tools/enrol-moderator.mjs. Published since January 2024.
+  ['559020008', 'the platform support number, published on purpose'],
+  // Second moderator handset; same enrolment list.
+  ['539783865', 'the second moderator number'],
+]);
+
+/** The fixture ledger: numbers somebody has already accounted for. */
+export const knownNumbers = () => new Set(
+  readFileSync(join(REPO, KNOWN_LIST), 'utf8')
+    .split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+
+/** GUARDED ON WHAT IS NEEDED, NOT ON THE DIRECTORY: `out/export/manifest.json`
+ *  is tracked, so git creates `out/export/` on every checkout and an
+ *  `existsSync` on the directory alone is true on a runner that has no data.
+ *  (`mokawlon-90`.) */
+export const hasExport = () => existsSync(EXPORT_DIR)
+  && readdirSync(EXPORT_DIR).some((f) => f.endsWith('.jsonl'));
+
+/** Every Saudi mobile in the production export. */
+export function numbersInProduction() {
+  const found = new Set();
+  for (const f of readdirSync(EXPORT_DIR)) {
+    if (!f.endsWith('.jsonl')) continue;
+    for (const line of readFileSync(join(EXPORT_DIR, f), 'utf8').split('\n')) {
+      for (const n of nationalsIn(line)) found.add(n);
+    }
+  }
+  return found;
+}
+
+const ZERO = /^0{40,64}$/;
+
+/** Does this clone know of any remote-tracking ref at all?
+ *
+ * `--not --remotes` subtracts nothing when `--remotes` matches nothing, so a
+ * clone without them turns a range scan into a scan of the ENTIRE history.
+ * `mokawlon-90` measured it: 1 commit here, 501 with no remote refs, and the
+ * scan over those 501 reports 153 undeclared numbers — the oldest being the
+ * real ones already in `1e6bbfe`. Permanently red, and red for the worst
+ * available reason: truthfully reporting a leak that is already history, in the
+ * one place where that can only read as noise.
+ */
+export const hasRemoteRefs = ({ cwd = REPO } = {}) => execFileSync(
+  'git', ['-C', cwd, 'for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes'],
+  { encoding: 'utf8' }).trim() !== '';
+
+/** What to scan for one `<local ref> <local sha> <remote ref> <remote sha>`
+ *  line of a pre-push hook's stdin.
+ *
+ * Returns `{revs}` to scan, `{skip}` with a reason, or `null` for a line that
+ * pushes no content.
+ *
+ * A deletion (local sha all zeros) is `null`. A NEW ref has no remote sha, and
+ * `$local` alone would mean the branch's entire history — every commit ever
+ * written, including the numbers already known to be back there — so the range
+ * is everything no remote already has. For an update `$remote..$local` is
+ * well-defined on its own, and `--remotes` is belt to that; `$remote` is
+ * excluded explicitly too, in case nobody has fetched lately.
+ *
+ * THE NEW-REF CASE DEPENDS ON THE CLONE'S REF LAYOUT RATHER THAN ON THE
+ * REPOSITORY'S CONTENTS, which is the class `fixtures-vs-production` was in
+ * when it depended on the export being on disk — and the answer there was a
+ * loud skip rather than a guess. Same answer: a range scan with no remote to
+ * subtract is not a range scan.
+ */
+export function revsFor(local, remote, opts = {}) {
+  if (!local || ZERO.test(local)) return null;
+  if (!ZERO.test(remote ?? '')) return { revs: [local, '--not', '--remotes', remote] };
+  if (!hasRemoteRefs(opts)) {
+    return { skip: 'this clone has no remote-tracking refs, so there is nothing to '
+      + 'subtract and the "range" would be the whole history' };
+  }
+  return { revs: [local, '--not', '--remotes'] };
+}
+
+/** Numbers added by the commits `revs` selects, and which commit added each.
+ *
+ * ADDED LINES ONLY, and no `--diff-filter`: a pure deletion produces no `+`
+ * line at all, so filtering by A/M would only have dropped a rename that also
+ * changed content — a file arriving under a new name with a number in it,
+ * which is the case the filter most needed to keep.
+ *
+ * `--unified=0` because context lines are unchanged text: counted, they would
+ * report every number within three lines of any edit as an arrival.
+ */
+export function numbersAddedIn(revs, { cwd = REPO } = {}) {
+  const out = execFileSync('git', [
+    '-C', cwd, 'log', '-p', '--unified=0', '--no-color', '--no-renames',
+    '--format=%x00%H', ...revs, '--', '.', `:(exclude)${KNOWN_LIST}`,
+  ], { encoding: 'utf8', maxBuffer: 1 << 29 });
+  const found = new Map();
+  let sha = '';
+  for (const line of out.split('\n')) {
+    if (line.startsWith('\0')) { sha = line.slice(1, 13); continue; }
+    if (!line.startsWith('+') || line.startsWith('+++')) continue;
+    for (const n of nationalsIn(line.slice(1))) {
+      if (!found.has(n)) found.set(n, new Set());
+      found.get(n).add(sha);
+    }
+  }
+  return found;
+}
