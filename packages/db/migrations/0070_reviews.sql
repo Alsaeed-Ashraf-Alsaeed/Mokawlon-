@@ -229,6 +229,10 @@ BEGIN
      SET rating_count = n, rating_sum = s,
          rating_avg   = CASE WHEN n > 0 THEN round(a, 3) END,
          rating_score = rating_score(n, a),
+         -- `now()` is the only honest answer: this is a recomputation, and no
+         -- rating timestamp exists in the source. (One of the four `now()`
+         -- writers with no `app_is_etl()` bypass, each correct for its own
+         -- reason — `mokawlon-90`'s sweep of all forty trigger functions.)
          rating_updated_at = now()
    WHERE account_id = subj;
 

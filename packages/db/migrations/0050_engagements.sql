@@ -223,6 +223,18 @@ BEGIN
     -- writes the app shipped every combination of them landing without the
     -- others (`users_firestore.dart:1198`).
     UPDATE applications
+       -- `now()` HERE IS TRUE OF TODAY'S DATA, NOT OF THE SCHEMA, which is why
+       -- it is written down. `mokawlon-90` swept all forty trigger functions
+       -- for `now()` writers on the ETL path: five are guarded by
+       -- `app_is_etl()`, one was the verification badge and was wrong, and this
+       -- is one of the two that are correct for a reason rather than by a rule.
+       --
+       -- It cannot fire during the migration: the export holds 13 application
+       -- records, ALL `pending`, none approved — and the source has no
+       -- `decidedAt` field at all, so there is no original date to overwrite if
+       -- it did. Both halves are properties of THIS EXPORT. If a later export
+       -- carries an approved application, the rivals it rejects will be dated
+       -- migration day, and this paragraph is where that is decided.
        SET status = 'rejected', decided_at = now()
      WHERE request_id = NEW.request_id AND id <> NEW.id AND status = 'pending';
 

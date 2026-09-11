@@ -58,7 +58,7 @@ INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   -- Identity. The account writes its own profile; everything about its standing
   -- — the badge, the suspension, the phone it proved — is column-locked.
   ('accounts',                 true,  true,  true,  'a person edits their own profile; the badge and the suspension are locked columns'),
-  ('account_identity',         true,  true,  true,  'written by the Nafath callback; the app may only clear its own'),
+  ('account_identity',         false, true,  false, 'written by nafath_assert and nobody else: a binding a user can delete is not one identity per person'),
   ('sessions',                 true,  true,  true,  'the auth path creates and revokes; the expiry is absolute and locked'),
   -- These three were `true, true, true` and the grants matched, and every
   -- write still failed: RLS was on and no policy admitted any of them. Giving
@@ -103,8 +103,30 @@ INSERT INTO app_write_surface (table_name, ins, upd, del, why) VALUES
   ('sponsored_ad_trades',      true,  true,  true,  'the trades a sponsored announcement is about'),
 
   -- Verification.
-  ('verification_requests',    true,  true,  true,  'a contractor submits and resubmits; every mirror is the worker''s'),
-  ('verification_documents',   true,  true,  true,  'the papers they attach; the scan result is the worker''s'),
+  -- DELETE REVOKED, and this was live. `mokawlon_app` held it, the policy is
+  -- `FOR ALL` so it covered DELETE, and `verification_badge` has no DELETE arm
+  -- — so a signed-in contractor could destroy their own verification request
+  -- and KEEP THE VERIFIED BADGE. `mokawlon-3a` proved it as the app role on its
+  -- own connection with a real session identity, not as the owner: request
+  -- deleted, 0 remaining, `verification_status` still `verified`.
+  --
+  -- Not a judgement call about whether these records matter, because this
+  -- schema already made that call five times — `complaint_evidence`,
+  -- `complaint_timeline`, `negotiation_rounds`, `plan_stage_events` and
+  -- `registry_decisions` are all undeletable by the app. These two were the
+  -- only rows in this table carrying regulatory evidence that it could destroy:
+  -- the document number, the registry outcome, the moderator who decided and
+  -- when. `complaints.mjs` states the principle for the other half of the
+  -- platform — «a register row is never dropped».
+  --
+  -- The asymmetry is the tell: `trg_verification_submit` raises «a client may
+  -- only ever ask; the platform decides» on the way IN, and there was nothing
+  -- on the way out. A contractor withdrawing a PENDING request would be a
+  -- narrow `FOR DELETE` policy with `status = 'pending'` in its USING clause —
+  -- a decision, rather than the `FOR ALL` that was almost certainly written for
+  -- SELECT and INSERT.
+  ('verification_requests',    true,  true,  false, 'a verification that can vanish is not a verification: the badge outlived it'),
+  ('verification_documents',   true,  true,  false, 'the papers are the evidence behind the badge; same reason'),
 
   -- Reports.
   ('reports',                  true,  false, false, 'filed once and closed by report_resolve: a report that can vanish is not a log'),

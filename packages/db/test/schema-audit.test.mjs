@@ -1766,7 +1766,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_sponsored_ads_publish', 'ad_review', 'retire_expired_ads',
       'verification_digits', 'verification_number_problem', 'verification_number_ok',
       'verification_scan_cooldown', 'verification_may_scan',
-      'trg_verification_submit', 'trg_verification_badge',
+      'trg_verification_submit', 'trg_verification_badge', 'trg_verification_badge_gone',
       'verification_record_scan', 'verification_record_registry', 'verification_decide',
       'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
       'plan_recount',                                     // called by its trigger

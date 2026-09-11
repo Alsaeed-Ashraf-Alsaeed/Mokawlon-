@@ -330,6 +330,28 @@ BEGIN
   UPDATE accounts
      SET verification_status = NEW.status,
          verification_note = left(NEW.note, 500),
+         -- AND «EVERY TRIGGER THAT WRITES now() HAS AN app_is_etl() GUARD» IS
+         -- NOT THE INVARIANT, which is why no lint asserts it. `mokawlon-90`
+         -- swept all forty trigger functions: five write `now()`
+         -- unconditionally and all five open with the bypass, including
+         -- `trg_messages_insert`, where every migrated message dated migration
+         -- day would collapse a chat history. Four write it without one, and
+         -- each is correct for its own reason — `row_arrival` because `now()`
+         -- IS the meaning (the restore drill reads it as arrival time),
+         -- `trg_reviews_aggregate` because the source has no rating timestamp,
+         -- `trg_application_approval` because today's export holds no approved
+         -- application, and this one.
+         --
+         -- The badge was the outlier because it needed the ETL to RUN it rather
+         -- than to skip it: the badge must be set, it just had to be dated
+         -- correctly. A bypass would have been the wrong fix and the house
+         -- idiom would have hidden the bug, and a lint demanding the guard
+         -- would have flagged this line before the fix AND gone on flagging it
+         -- after. The real invariant is narrower and cannot be asserted
+         -- mechanically: a trigger may write `now()` only where the source has
+         -- no better answer, and the four that do are each true for a reason
+         -- that is written beside them.
+         --
          -- `NEW.decided_at` BEFORE `now()`, or every migrated badge is dated
          -- migration day. `mokawlon-3a` proved it end to end in the ETL's own
          -- session context:
@@ -354,8 +376,47 @@ BEGIN
    WHERE id = NEW.account_id;
   RETURN NULL;
 END $$;
+-- DELETE IS NOT THE CONTRACTOR'S. `mokawlon_app` held it, the policy is
+-- `FOR ALL` so it covered DELETE, and the badge trigger had no DELETE arm — so
+-- a signed-in contractor could destroy their own verification request and KEEP
+-- THE VERIFIED BADGE. `mokawlon-3a` proved it as the app role on its own
+-- connection with a real session identity: request deleted, 0 remaining,
+-- `verification_status` still `verified`.
+--
+-- Not a judgement about whether these records matter: this schema made that
+-- call five times already — `complaint_evidence`, `complaint_timeline`,
+-- `negotiation_rounds`, `plan_stage_events` and `registry_decisions` are all
+-- undeletable by the app. These two were the only rows carrying regulatory
+-- evidence that it could destroy.
+--
+-- The asymmetry is the tell: `trg_verification_submit` raises «a client may
+-- only ever ask; the platform decides» on the way IN, and there was nothing on
+-- the way out. A contractor withdrawing a PENDING request would be a narrow
+-- `FOR DELETE` policy with `status = 'pending'` in its USING clause — a
+-- decision, rather than the `FOR ALL` that was written for SELECT and INSERT.
+REVOKE DELETE ON verification_requests, verification_documents FROM mokawlon_app;
+
 CREATE TRIGGER verification_badge AFTER INSERT OR UPDATE OF status, note
   ON verification_requests FOR EACH ROW EXECUTE FUNCTION trg_verification_badge();
+
+-- AND THE BADGE DOES NOT OUTLIVE ITS EVIDENCE. The trigger above had no DELETE
+-- arm, so a deleted request left `verification_status = 'verified'` standing
+-- with nothing behind it. `mokawlon-3a` found it from the other side — the app
+-- role held DELETE — and that grant is revoked in `0180`, which is the real
+-- fix. This is the half that survives the owner and the ETL: a derived value
+-- must not be able to disagree with its source by any route the source can
+-- take, which is the third time this week that has been the answer.
+CREATE FUNCTION trg_verification_badge_gone() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE accounts
+     SET verification_status = 'unverified', verified_at = NULL, verification_note = ''
+   WHERE id = OLD.account_id
+     AND NOT EXISTS (SELECT 1 FROM verification_requests r WHERE r.account_id = OLD.account_id);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER verification_badge_gone AFTER DELETE ON verification_requests
+  FOR EACH ROW EXECUTE FUNCTION trg_verification_badge_gone();
 
 -- ---------------------------------------------------------------------------
 -- The paid checks

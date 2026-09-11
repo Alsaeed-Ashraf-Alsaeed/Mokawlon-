@@ -320,6 +320,27 @@ CREATE POLICY applications_own ON applications FOR ALL TO mokawlon_app
          OR EXISTS (SELECT 1 FROM requests r
                      WHERE r.id = request_id AND r.customer_id = app_account_id()))
   WITH CHECK (contractor_id = app_account_id());
+-- AND AN APPROVED QUOTE IS A RECORD, NOT CONTENT. `applications_own` is
+-- `FOR ALL`, so DELETE came with SELECT and INSERT — and `mokawlon-3a` proved
+-- as the app that a contractor can delete their own APPROVED application while
+-- the engagement it justified survives. «The hire, and the money», with the
+-- record behind it gone; `trg_application_approval` has no DELETE arm.
+--
+-- The engagement SHOULD survive — `0050` says a cancelled one stays so reviews
+-- resolve — which is exactly why the approved application must not go. And the
+-- `USING` above covers the customer too, so both parties could do it.
+--
+-- RESTRICTIVE, because it must AND with the permissive policy rather than
+-- offer an alternative route. Withdrawing an undecided quote is D14's job and
+-- sets `status = 'withdrawn'`; deleting a pending row is still allowed, and
+-- only by the contractor who wrote it.
+--
+-- `IS DISTINCT FROM`, which cannot matter here because `status` is NOT NULL,
+-- and is the house spelling for the same reason `<>` keeps turning up on the
+-- wrong side of a review in this file.
+CREATE POLICY applications_decided_stay ON applications AS RESTRICTIVE FOR DELETE
+  TO mokawlon_app
+  USING (contractor_id = app_account_id() AND status IS DISTINCT FROM 'approved');
 
 DO $$
 DECLARE r record;

@@ -466,6 +466,33 @@ REVOKE ALL ON migration_runs, migration_id_map, migration_quarantine
 -- callback comes through — it cannot read whose identity a hash belongs to, and
 -- neither can its caller: it answers `taken`, and the account it names is
 -- always the caller's own.
+-- ONE NATIONAL ID, ONE ACCOUNT — and a user could undo that for themselves.
+-- `mokawlon-3a` proved it as the app role across four connections:
+--
+--     A inserts national_id_hmac X         succeeds
+--     B inserts the SAME X                 REFUSED  (the unique index working)
+--     A deletes its own binding            succeeds
+--     B inserts X again                    SUCCEEDS
+--
+-- So the constraint that enforces one identity per person was removable by the
+-- person it constrains — and `accounts.nafath_verified_at` SURVIVES the
+-- deletion, so A keeps everything Nafath bought it while holding no identity
+-- record. That column gates property posting at `0080`, which makes it one
+-- national ID standing behind two posting-enabled accounts.
+--
+-- The grants were redundant: `nafath_assert` below is the only legitimate
+-- writer, it runs as owner, and it does the INSERT with `ON CONFLICT DO UPDATE`
+-- and sets `nafath_verified_at` in the same body. Revoking INSERT also closes
+-- the lesser half 3a was careful to grade separately — a user could insert an
+-- arbitrary hmac with `provider = 'nafath'`, which buys nothing directly
+-- because only the definer sets the trust column, but is still a row claiming
+-- an identity provider asserted something it did not.
+--
+-- UPDATE is left alone deliberately: 3a's measurement covers INSERT and DELETE,
+-- the column grants already bound what an UPDATE may touch, and widening past
+-- what was measured is how a declaration stops describing a decision.
+REVOKE INSERT, DELETE ON account_identity FROM mokawlon_app;
+
 CREATE FUNCTION nafath_assert(p_account uuid, p_hmac bytea, p_enc bytea,
                               p_name text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$

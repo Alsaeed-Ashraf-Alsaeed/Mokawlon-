@@ -663,3 +663,80 @@ describe('the register takes nothing from the application role', () => {
     });
   });
 });
+
+describe('a record the platform wrote about you is not content you may destroy', () => {
+  // `FOR ALL` is the default policy shape in `0190`, and on most tables it is
+  // right — a saved listing, a push token, your own ideabook is content you
+  // wrote and may delete. `mokawlon-3a` found the four where it is wrong, and
+  // named the distinguishing question: not «whose row is it», which the policy
+  // answers correctly, but «who wrote it, and did they write it as evidence».
+  // All three below were proven as this role, on its own connection, with a
+  // real session identity — which is the only way to see them, because the
+  // owner is exempt from exactly what is being fixed.
+  before(async () => {
+    // Self-contained rather than borrowed from the badge block above: a test
+    // resting on another block's `before` is the shape `run-each-alone.sh`
+    // exists to catch, one level down.
+    await owner.query(
+      `INSERT INTO verification_documents (account_id, ordinal, object_path)
+       VALUES ($1, 1, 'verification/x/cr.jpg') ON CONFLICT DO NOTHING`, [fixture.contractor]);
+    await owner.query(
+      `INSERT INTO verification_requests (account_id, contractor_name, document,
+                                          document_number, document_ordinal)
+       VALUES ($1,'مؤسسة','commercialRegistration','1010101010',1)
+       ON CONFLICT DO NOTHING`, [fixture.contractor]);
+    await owner.query(
+      `INSERT INTO account_identity (account_id, national_id_hmac)
+       VALUES ($1, decode(repeat('ab', 32), 'hex')) ON CONFLICT DO NOTHING`, [fixture.customer]);
+  });
+
+  test('a contractor cannot delete their verification and keep the badge', async () => {
+    // The app held DELETE, the policy is `FOR ALL`, and the badge trigger had
+    // no DELETE arm: request gone, `verification_status` still `verified`.
+    await asApp(fixture.contractor, 'user', async (q) => {
+      await assert.rejects(() => q('DELETE FROM verification_requests WHERE account_id=$1',
+        [fixture.contractor]), refused(['42501']));
+      await assert.rejects(() => q('DELETE FROM verification_documents WHERE account_id=$1',
+        [fixture.contractor]), refused(['42501']));
+    });
+    assert.equal(Number(await one(
+      'SELECT count(*) AS v FROM verification_requests WHERE account_id=$1',
+      [fixture.contractor])), 1, 'the evidence behind the badge was destroyed');
+  });
+
+  test('and one national ID cannot be freed to verify a second account', async () => {
+    // A deleted its binding, B inserted the same hmac, and
+    // `accounts.nafath_verified_at` survived on A — one person, two verified
+    // accounts, and that column gates property posting. `nafath_assert` is the
+    // only legitimate writer and runs as owner, so the app needs neither.
+    await asApp(fixture.customer, 'user', async (q) => {
+      await assert.rejects(() => q('DELETE FROM account_identity WHERE account_id=$1',
+        [fixture.customer]), refused(['42501']));
+    });
+    await asApp(fixture.stranger, 'user', async (q) => {
+      await assert.rejects(() => q(
+        `INSERT INTO account_identity (account_id, national_id_hmac)
+         VALUES ($1, decode(repeat('cd', 32), 'hex'))`, [fixture.stranger]),
+        refused(['42501']));
+    });
+    assert.equal(Number(await one(
+      'SELECT count(*) AS v FROM account_identity WHERE account_id=$1', [fixture.customer])), 1);
+  });
+
+  test('and an approved quote outlives the wish of either party to remove it', async () => {
+    // AN RLS REFUSAL ON DELETE DOES NOT RAISE — it deletes zero rows. So this
+    // asserts the row survives rather than expecting 42501, which would pass
+    // for the wrong reason or fail for no reason. The engagement it justified
+    // survives by design, which is exactly why the application must too.
+    for (const who of [fixture.contractor, fixture.customer]) {
+      const gone = await asApp(who, 'user', async (q) => (await q(
+        `DELETE FROM applications WHERE request_id=$1 AND status='approved'`,
+        [fixture.mine])).rowCount);
+      assert.equal(gone, 0, `the ${who === fixture.contractor ? 'contractor' : 'customer'} `
+        + 'deleted an approved application');
+    }
+    assert.equal(Number(await one(
+      `SELECT count(*) AS v FROM applications WHERE request_id=$1 AND status='approved'`,
+      [fixture.mine])), 1);
+  });
+});
