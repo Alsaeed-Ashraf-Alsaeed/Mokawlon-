@@ -652,6 +652,10 @@ BEGIN
 
   PERFORM complaint_stage(c.id, p_status, p_action, 'platform', p_note, app_account_id());
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION complaint_decide(text, complaint_status, complaint_action, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION complaint_decide(text, complaint_status, complaint_action, text) TO mokawlon_app;
 
 -- The complainant answering a request for clarification. Banks the pause, and
 -- "only if the clock was actually paused".

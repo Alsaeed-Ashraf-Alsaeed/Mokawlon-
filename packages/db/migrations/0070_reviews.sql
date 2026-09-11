@@ -197,6 +197,10 @@ BEGIN
          delete_reason = left(p_reason, 300)
    WHERE id = p_review AND deleted_at IS NULL;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION review_delete(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION review_delete(uuid, text) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- The aggregates

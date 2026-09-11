@@ -578,6 +578,24 @@ describe('the badge answers to the worker, not to a caller', () => {
 });
 
 describe('every definer door the app can reach is knocked on', () => {
+  // An elevated moderator of this block's own, for the sibling half of every
+  // refusal below: a refusal that the legitimate caller does not also get past
+  // could be the door and not the check.
+  const moderator = {};
+  before(async () => {
+    moderator.id = (await owner.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966558800009','مشرف') RETURNING id`)).rows[0].id;
+    await owner.query('INSERT INTO moderators (account_id) VALUES ($1)', [moderator.id]);
+    moderator.session = (await owner.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now()+interval '1 day')
+       RETURNING id`, [moderator.id])).rows[0].id;
+    await owner.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+       VALUES ($1,$2, now()+interval '1 hour')`, [moderator.id, moderator.session]);
+  });
+  after(async () => { await owner.query('DELETE FROM accounts WHERE id = $1', [moderator.id]); });
+
   test('the internal ones are not reachable at all, from any role', async () => {
     // `REVOKE ... FROM PUBLIC`, not from one role: PostgreSQL grants EXECUTE on
     // a new function to PUBLIC, so "the app cannot call it" is never true until
@@ -597,27 +615,59 @@ describe('every definer door the app can reach is knocked on', () => {
     }
   });
 
-  test('and the ones it may call all refuse it', async () => {
+  test('and the moderator doors refuse a non-moderator by their own check', async () => {
     // Driven for real rather than read out of `pg_proc`: the table grants pass
     // in every one of these cases, so a table-level test sees nothing.
+    //
+    // BY THEIR OWN CHECK. This test used to assert only 42501 over thirteen
+    // names — and not one of them was executable by the app, so every one was
+    // refused with «permission denied for function», which is also 42501. It
+    // passed while none of the checks it names was ever reached: the shape
+    // `mokawlon-e6` found in three plan tests, found again here by reconciling
+    // every definer the app could not execute.
+    const doors = [
+      [`SELECT verification_decide($1,'verified')`, [fixture.contractor], /moderators only/],
+      [`SELECT request_review($1,'open')`, [fixture.theirs], /moderators only/],
+      [`SELECT complaint_decide('MK-2026-000001','resolved')`, [], /moderators only/],
+      [`SELECT report_resolve(gen_random_uuid(),'dismissed')`, [], /moderators only/],
+      [`SELECT report_restore(gen_random_uuid())`, [], /moderators only/],
+      [`SELECT review_delete(gen_random_uuid())`, [], /moderators only/],
+      [`SELECT ad_review(gen_random_uuid(),'approved')`, [], /moderators only/],
+      [`SELECT property_review(gen_random_uuid(),'approved')`, [], /moderators only/],
+      [`SELECT listing_review(gen_random_uuid(),'approved')`, [], /moderators only/],
+      [`SELECT moderator_elevate(gen_random_uuid())`, [], /forbidden/],
+      [`SELECT moderator_enrol(sha256('x'))`, [], /forbidden/],
+    ];
+    await asApp(fixture.stranger, 'user', async (q) => {
+      for (const [sql, params, why] of doors) {
+        await assert.rejects(() => q(sql, params),
+          (e) => e.code === '42501' && why.test(e.message),
+          `not refused by its own check: ${sql.slice(0, 46)}`);
+      }
+    });
+    // The sibling: an elevated moderator gets past every one of those checks —
+    // to some other answer, or to none — so the refusal above is the check.
+    await asApp(moderator.id, 'moderator', async (q) => {
+      for (const [sql, params, why] of doors) {
+        const call = sql.replace('moderator_elevate(gen_random_uuid())',
+                                 `moderator_elevate('${moderator.session}')`);
+        try { await q(call, params); } catch (e) {
+          assert.ok(!why.test(e.message),
+            `an elevated moderator was refused as a stranger: ${sql.slice(0, 46)} — ${e.message}`);
+        }
+      }
+    });
+  });
+
+  test('and the worker’s doors are not the app’s to knock on at all', async () => {
     await asApp(fixture.stranger, 'user', async (q) => {
       for (const [sql, params] of [
-        [`SELECT verification_decide($1,'verified')`, [fixture.contractor]],
-        [`SELECT request_review($1,'open')`, [fixture.theirs]],
-        [`SELECT moderator_elevate(gen_random_uuid())`, []],
-        [`SELECT moderator_enrol(sha256('x'))`, []],
-        [`SELECT complaint_decide('MK-2026-000001','resolved')`, []],
-        [`SELECT report_resolve(gen_random_uuid(),'dismissed')`, []],
-        [`SELECT report_restore(gen_random_uuid())`, []],
-        [`SELECT review_delete(gen_random_uuid())`, []],
-        [`SELECT ad_review(gen_random_uuid(),'approved')`, []],
-        [`SELECT property_review(gen_random_uuid(),'approved')`, []],
-        [`SELECT listing_review(gen_random_uuid(),'approved')`, []],
         [`SELECT verification_record_scan($1,true,false,'x')`, [fixture.contractor]],
         [`SELECT verification_record_registry($1,'confirmed')`, [fixture.contractor]],
       ]) {
-        await assert.rejects(() => q(sql, params), refused(['42501']),
-          `did not refuse: ${sql.slice(0, 46)}`);
+        await assert.rejects(() => q(sql, params),
+          (e) => e.code === '42501' && /permission denied for function/.test(e.message),
+          `the app reached a worker door: ${sql.slice(0, 46)}`);
       }
     });
   });

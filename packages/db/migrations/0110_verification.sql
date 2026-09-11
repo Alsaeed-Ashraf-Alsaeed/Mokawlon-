@@ -539,6 +539,10 @@ BEGIN
     RAISE EXCEPTION 'no such verification request' USING ERRCODE = '23503';
   END IF;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION verification_decide(uuid, verification_status, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION verification_decide(uuid, verification_status, text) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- Where every field of a `verificationRequests` document lands

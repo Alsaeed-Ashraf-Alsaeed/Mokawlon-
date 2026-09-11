@@ -386,6 +386,10 @@ BEGIN
                            ELSE expires_at END
    WHERE id = p_id;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION property_review(uuid, moderation_status, text, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION property_review(uuid, moderation_status, text, integer) TO mokawlon_app;
 
 -- The sweeper, as one statement. `retireExpiredListings` runs hourly, batches
 -- at 200, and re-checks each document in a loop because the query cannot

@@ -609,6 +609,10 @@ BEGIN
   VALUES (me, p_session, until, p_ip);
   RETURN until;
 END $$;
+-- Named: the moderator's own sign-in step, called by the API as the app role
+-- for the signed-in moderator, and refused inside to anyone who is not one.
+REVOKE ALL ON FUNCTION moderator_elevate(uuid, inet) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION moderator_elevate(uuid, inet) TO mokawlon_app;
 
 -- Enrolling the second factor, which is the moderator's own act in the app.
 -- There is deliberately no way to *un*-enrol: `totp_secret_enc` and
@@ -634,14 +638,27 @@ BEGIN
     RAISE EXCEPTION 'already_enrolled' USING ERRCODE = '23505';
   END IF;
 END $$;
+-- Named: the moderator's own sign-in step, called by the API as the app role
+-- for the signed-in moderator, and refused inside to anyone who is not one.
+REVOKE ALL ON FUNCTION moderator_enrol(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION moderator_enrol(bytea) TO mokawlon_app;
 
 -- Signing out of the elevation, which is the one thing the holder may do to it.
 CREATE FUNCTION moderator_step_down(p_session uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  -- Refused with no session rather than matching nothing, the way every other
+  -- writer the app may call does, so the no-session probe can tell it from a leak.
+  IF app_account_id() IS NULL THEN
+    RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501';
+  END IF;
   UPDATE moderator_elevations SET revoked_at = now()
    WHERE session_id = p_session AND account_id = app_account_id() AND revoked_at IS NULL;
 END $$;
+-- Named: the moderator's own sign-in step, called by the API as the app role
+-- for the signed-in moderator, and refused inside to anyone who is not one.
+REVOKE ALL ON FUNCTION moderator_step_down(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION moderator_step_down(uuid) TO mokawlon_app;
 SELECT app_lock_cols('nafath_transactions', ARRAY[
   'id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip'],
   ARRAY['id', 'account_id', 'state', 'nonce', 'provider', 'created_at', 'ip']::text[]);

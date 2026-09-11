@@ -266,6 +266,10 @@ BEGIN
                            ELSE expires_at END
    WHERE id = p_id;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION ad_review(uuid, moderation_status, text, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ad_review(uuid, moderation_status, text, integer) TO mokawlon_app;
 
 -- The 30-day window, swept. `isExpired` kept it honest on the client "with no
 -- Cloud Function behind it" — this is that guard moved to the one place both

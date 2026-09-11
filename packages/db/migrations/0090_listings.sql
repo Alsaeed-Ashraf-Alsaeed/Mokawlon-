@@ -418,6 +418,10 @@ BEGIN
                            ELSE expires_at END
    WHERE id = p_id;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION listing_review(uuid, moderation_status, text, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION listing_review(uuid, moderation_status, text, integer) TO mokawlon_app;
 
 -- The 90-day run window, swept. Unlike a property this is not a regulatory
 -- deadline, so an expired listing simply leaves the board.

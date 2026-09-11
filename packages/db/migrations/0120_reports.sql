@@ -279,6 +279,10 @@ BEGIN
          took_down_at = CASE WHEN hidden > 0 THEN v_now ELSE took_down_at END
    WHERE id = p_report;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION report_resolve(uuid, report_status, text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION report_resolve(uuid, report_status, text, boolean) TO mokawlon_app;
 
 -- Undoing one. A takedown is one moderator's judgement made in a second, and
 -- until now the only state a wrongly-hidden photo could reach was hidden with no
@@ -313,6 +317,10 @@ BEGIN
          resolved_by = app_account_id(), resolved_at = now()
    WHERE id = p_report;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION report_restore(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION report_restore(uuid, text) TO mokawlon_app;
 
 -- How many open reports name this account, and this row. The number a triage
 -- screen leads with, and the one Firestore could only get by reading the queue.

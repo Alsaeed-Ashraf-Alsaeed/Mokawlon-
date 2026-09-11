@@ -186,6 +186,23 @@ const APP_DEFINERS = [
   { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
   { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
   { sig: 'plan_accept(uuid,integer)', call: 'plan_accept($1, 0)', open: null },
+  // The moderator's doors and sign-in steps, reached through the API as the app
+  // role. Every one asks `app_is_moderator()` or the `moderators` table first,
+  // and `moderator_step_down` refuses a caller with no session like the other
+  // writers. Before these were named, the test that claimed they all refused
+  // the app passed on «permission denied» for every one.
+  { sig: 'request_review(uuid,request_status,text)', call: "request_review($1,'open'::request_status)", open: null },
+  { sig: 'ad_review(uuid,moderation_status,text,integer)', call: "ad_review($1,'approved'::moderation_status)", open: null },
+  { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
+  { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
+  { sig: 'verification_decide(uuid,verification_status,text)', call: "verification_decide($1,'verified'::verification_status)", open: null },
+  { sig: 'complaint_decide(text,complaint_status,complaint_action,text)', call: "complaint_decide('x','resolved'::complaint_status)", open: null },
+  { sig: 'report_resolve(uuid,report_status,text,boolean)', call: "report_resolve($1,'dismissed'::report_status)", open: null },
+  { sig: 'report_restore(uuid,text)', call: 'report_restore($1)', open: null },
+  { sig: 'review_delete(uuid,text)', call: 'review_delete($1)', open: null },
+  { sig: 'moderator_elevate(uuid,inet)', call: 'moderator_elevate($1)', open: null },
+  { sig: 'moderator_enrol(bytea)', call: "moderator_enrol(sha256('x'))", open: null },
+  { sig: 'moderator_step_down(uuid)', call: 'moderator_step_down($1)', open: null },
   { sig: 'slug_resolve(notification_target,text)',
     call: "slug_resolve('request'::notification_target,'x')",
     open: 'resolving a published address is what following a year-old link does' },

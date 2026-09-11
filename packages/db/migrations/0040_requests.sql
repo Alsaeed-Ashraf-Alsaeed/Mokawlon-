@@ -742,6 +742,10 @@ BEGIN
     RAISE EXCEPTION 'no project awaiting review here' USING ERRCODE = '23503';
   END IF;
 END $$;
+-- Named: a moderator's door, reached through the API as the app role and
+-- refused inside to anyone without a live elevation.
+REVOKE ALL ON FUNCTION request_review(uuid, request_status, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION request_review(uuid, request_status, text) TO mokawlon_app;
 
 -- ## One key, both doors
 --
