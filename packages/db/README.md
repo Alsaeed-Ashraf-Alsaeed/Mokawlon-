@@ -533,6 +533,15 @@ first ETL run.
 - **The counter-sweep exemption list is 28 tables in three categories** and is
   written as a list of names, not as a reason a test can check. `mokawlon-90`
   proposed the sharper version: tables with zero INSERT column grants.
+- ~~The caller-check sweep's `OPEN_BY_DESIGN` list had no staleness assertion.~~
+  **Closed.** It had five dead entries, for three different reasons, and none
+  was visible by reading it — every reason on the list was still a true sentence
+  about its function. Two of the five name functions that are not `SECURITY
+  DEFINER` and so never enter the sweep; two are already cleared by the
+  derives-the-caller rule; three gained `app_is_system()` and kept an exemption
+  that stayed true and stopped being the reason. That last shape is the one to
+  watch for elsewhere: a reason that is true and no longer load-bearing cannot
+  be found by re-reading it.
 - **Query plans are measured for `accounts`, and for nothing else.** At 50,004
   accounts, 12,502 contractors and 100k conversations, `ANALYZE`d, read as
   `mokawlon_app` with a stranger's context:

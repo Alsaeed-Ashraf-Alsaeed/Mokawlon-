@@ -2020,18 +2020,29 @@ describe('a grant cannot be talked into anything', () => {
     const ACCOUNT_SHAPED = /^(p_)?(account|user|self|me|caller)(_id)?$/;
     const DERIVES = (r) => /app_account_id\(\)/.test(r.src)
       && !(r.args ?? []).some((n) => ACCOUNT_SHAPED.test(n));
+    // FIVE ENTRIES WERE DEAD WHEN THE STALENESS CHECK BELOW WAS ADDED, for
+    // three different reasons, and not one of them was visible by reading the
+    // list — every reason on it was still a true sentence about its function:
+    //
+    //   complaint_digest, complaint_processing  are not SECURITY DEFINER at
+    //     all, so they never enter this sweep. «A pure hash of its arguments»
+    //     is correct and describes something the sweep was never looking at.
+    //   app_is_moderator, content_view          are already cleared by DERIVES,
+    //     because they read `app_account_id()` and take no account-shaped
+    //     argument. The exemption was a second answer to a question already
+    //     answered.
+    //   retire_expired_ads and its two siblings gained `app_is_system()`, so
+    //     CHECKS clears them now. «Touches only rows whose own expiry has
+    //     passed» stayed true and stopped being the reason.
+    //
+    // That last one is the hardest kind of stale entry to notice: a reason that
+    // is true and no longer load-bearing, which re-reading cannot detect.
     const OPEN_BY_DESIGN = {
       complaint_register: 'anyone may file a complaint — that is the whole point of the register',
-      complaint_processing: 'reads one row and returns a duration',
-      complaint_digest: 'a pure hash of its arguments',
       // Nothing here may claim to be unreachable — a function whose EXECUTE is
       // actually revoked never reaches this filter, so an entry saying so is
       // the shape that hid `complaint_stage`: an unguarded definer INSERT into
       // an append-only register, exempted by a comment that was not true.
-      retire_expired_ads: 'touches only rows whose own expiry has passed',
-      retire_expired_listings: 'the same, for listings',
-      retire_expired_properties: 'the same, for properties',
-      app_is_moderator: 'the check itself',
       complaint_open: 'the credential IS the pair it takes — a case number and the phone it was filed under',
       otp_issue: 'requesting a code is the anonymous act; the cooldown and the daily cap are enforced inside it rather than by the caller',
       otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
@@ -2039,23 +2050,37 @@ describe('a grant cannot be talked into anything', () => {
       rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
       signup_ticket_issue: 'writes a ticket for a phone the caller supplies and returns only its expiry; A2 is what decides a ticket may be issued',
       signup_ticket_claim: 'a single-use token IS the credential, and the claim is the UPDATE that consumes it',
-      content_view: 'records that a page was opened; a guest key is the point, and it counts once a day whoever asks',
       conversation_recount: 'derives two counters from rows that are already there; it cannot invent one',
-      moderator_step_down: 'scoped to the caller own elevation by its WHERE; with no context it matches nothing',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',
     };
-    const unguarded = (await rows(`
+    const reachable = await rows(`
       SELECT p.proname AS f, p.prosrc AS src, p.proargnames AS args FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.prosecdef AND p.prokind = 'f'
          AND p.prorettype <> 'trigger'::regtype
          AND (has_function_privilege('mokawlon_app', p.oid, 'EXECUTE')
               OR has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE'))
-       ORDER BY 1`))
-      .filter((r) => !CHECKS.test(r.src) && !DERIVES(r) && !(r.f in OPEN_BY_DESIGN))
-      .map((r) => r.f);
+       ORDER BY 1`);
+    const wouldReport = reachable.filter((r) => !CHECKS.test(r.src) && !DERIVES(r));
+    const unguarded = wouldReport.filter((r) => !(r.f in OPEN_BY_DESIGN)).map((r) => r.f);
     assert.deepEqual(unguarded, [],
       `definer functions with no caller check:\n  ${unguarded.join('\n  ')}`);
+
+    // AND THE LIST DESCRIBES SOMETHING. Without this, an entry survives every
+    // change to the function it names — including the change that makes it
+    // wrong. Three entries were already dead when this was written: the
+    // `retire_expired_*` family gained `app_is_system()` and kept its
+    // exemptions saying «touches only rows whose own expiry has passed», which
+    // is still true and no longer the reason it passes. A reason that is true
+    // and no longer load-bearing is the hardest kind to notice, because
+    // re-reading it tells you nothing is wrong.
+    //
+    // Same assertion as the one under `MAY_STAMP` and the phone ledger's
+    // staleness check, and this file has now needed it in five places.
+    const stale = Object.keys(OPEN_BY_DESIGN).filter((f) => !wouldReport.some((r) => r.f === f));
+    assert.deepEqual(stale, [],
+      'these are exempted from the caller-check sweep and would not be reported anyway — '
+      + `either they gained a guard, or they are no longer reachable:\n  ${stale.join('\n  ')}`);
   });
 });
 
