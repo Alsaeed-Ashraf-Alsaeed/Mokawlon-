@@ -50,7 +50,7 @@ export const derived = true;
 export const targets = ['legacy_slugs'];
 export const entities = [];
 export const after = ['accounts', 'requests', 'properties', 'listings', 'ads'];
-export const REASONS_HERE = [];
+export const REASONS_HERE = ['legacy_slug_unusable'];
 
 /**
  * Each address the live site serves, and where it comes from.
@@ -114,15 +114,33 @@ export async function run({ sql, runId, log }) {
   let derivedRows = 0, loaded = 0;
   const counts = {};
 
+  // Distinct addresses: two queries can derive the same one, and that is one
+  // address rather than two. Counting both would put a number in `sourceRows`
+  // that no count of rows could satisfy.
+  const seen = new Set();
+
   for (const a of ADDRESSES) {
     const { rows } = await sql.query(a.sql);
     for (const r of rows) {
-      derivedRows++;
       const slug = String(r.old_slug ?? '').trim();
-      // An address longer than the column, or empty, is not an address. There
-      // are none today; the branch exists because `old_slug` is CHECKed and a
-      // loader group is one transaction.
-      if (!slug || slug.length > 200) { q.flag('legacy_slug_unusable'); continue; }
+      const key = `${a.entity}|${slug}`;
+      if (seen.has(key)) continue;              // the same address, derived twice
+      seen.add(key);
+      derivedRows++;
+      // An address that cannot be stored is RECORDED, not flagged. A flag is a
+      // count and is not one of the three terms of `source_rows = loaded_rows +
+      // quarantined`, so a flagged address would sit in the denominator and in
+      // neither of the others — making the run unclosable the moment one
+      // appeared, with a failure that reads as a data problem. It is also
+      // decidable: that URL is in the sitemap and nothing will answer for it.
+      // (`mokawlon-90`.)
+      if (!slug || slug.length > 200) {
+        await q.add('(derived)', `${a.entity}/${slug.slice(0, 80) || '(empty)'}`,
+                    'legacy_slug_unusable',
+                    `a published ${a.entity} address that cannot be stored`,
+                    JSON.stringify({ entity: a.entity, length: slug.length }));
+        continue;
+      }
       // `ON CONFLICT DO NOTHING` is a MECHANISM here, not an optimisation: a
       // listing reached by both its id and its `{phone}__{date}` form yields two
       // rows with the same (entity, old_slug) only if the two forms coincide,
@@ -139,8 +157,12 @@ export async function run({ sql, runId, log }) {
   log(`  ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}`);
   log(`  quarantined: ${q.summary()}`);
   log(`  flagged:     ${q.flagSummary()}`);
-  // A derived loader's denominator is what it derived. Every address is either
-  // recorded or flagged; none is dropped.
-  return { sourceRows: derivedRows, loaded: derivedRows, quarantined: q.total,
-           flags: q.flags };
+  // A derived loader's denominator is what it derived, and the three terms
+  // partition it: every distinct address is either a row or a register entry.
+  //
+  // `loaded` was `derivedRows` here, with the honest count already in scope and
+  // thrown away. The runner measures a row DELTA for a derived loader, so any
+  // address that did not become a row would have failed the run — with a message
+  // about identity-map rows, for the one loader that writes none.
+  return { sourceRows: derivedRows, loaded, quarantined: q.total, flags: q.flags };
 }
