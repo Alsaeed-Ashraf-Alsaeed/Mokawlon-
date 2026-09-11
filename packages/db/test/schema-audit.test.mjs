@@ -140,26 +140,26 @@ describe('every table can be addressed and secured', () => {
     // policy present, syntactically correct, and filtering nothing. `USING
     // (true)` on the directory and the catalogue is the product; anywhere else
     // it is a policy that looks like a control and is not one.
-    const PUBLIC_BY_DESIGN = new Set([
-        // `applications` was here and is not any more: its quote was readable by
-        // every rival contractor. Being on this list is a claim that public is the
-        // product, and for a price it never was.
-        'accounts', 'contractor_profiles', 'contractor_trades',
-      'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
-      'contractor_criteria_avg', 'contractor_comments_legacy',
-      'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
-      'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
-      'complaint_categories', 'complaint_statuses', 'complaint_actions',
-      'content_view_counts',
-      // A redirect maps an address a crawler already holds to a row the boards
-      // already show — public is the product. It was deny-all, so the app could
-      // not read one of the 4,360 redirects it had just loaded, and
-      // `trg_slug_not_reserved` — running as the INVOKER — read an empty table
-      // and fell through. Every test passed, because tests run as the owner and
-      // an owner is not subject to its own RLS. (`mokawlon-3a`, who checked as
-      // the app role.)
-      'legacy_slugs',
-    ]);
+      const PUBLIC_BY_DESIGN = new Set([
+        // THREE tables have left this list: `applications`, whose quote was
+        // readable by every rival contractor; `accounts`, now scoped to the
+        // directory, the counterparties and the moderator; and `legacy_slugs`,
+        // whose `USING (true)` published 3,071 phone numbers to analytics.
+        //
+        // All three left the POLICY and stayed on this LIST, which
+        // pre-authorised putting them back: a reviewer recreated
+        // `legacy_slugs_read` verbatim and the entire audit passed green. An
+        // entry here is a standing permission, so the staleness check below is
+        // not tidiness — it is what stops the list outliving the decision.
+        // (`mokawlon-40`, who re-added one and watched.)
+        'contractor_profiles', 'contractor_trades',
+        'contractor_service_areas', 'contractor_portfolio', 'contractor_jobs_done',
+        'contractor_criteria_avg', 'contractor_comments_legacy',
+        'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
+        'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
+        'complaint_categories', 'complaint_statuses', 'complaint_actions',
+        'content_view_counts',
+      ]);
     const open = (await rows(`
       SELECT tablename AS t, policyname AS p FROM pg_policies
        WHERE schemaname = 'public' AND qual = 'true' ORDER BY 1, 2`))
@@ -167,6 +167,24 @@ describe('every table can be addressed and secured', () => {
       .map((r) => `${r.t}.${r.p}`);
     assert.deepEqual(open, [],
       `present and filtering nothing:\n  ${open.join('\n  ')}`);
+
+      // AND THE LIST ONLY SHRINKS.
+      //
+      // The three Map-shaped exemption lists in this file each have a staleness
+      // check. The Set-shaped ones did not — and this is the Set where a stale
+      // entry is a pre-authorised RLS regression, because it says "an open policy
+      // on this table is fine" about a table whose policy was removed for cause.
+      // `accounts` and `legacy_slugs` both sat here after being scoped away, so
+      // re-adding either passed green. (`mokawlon-40`, who re-added one and
+      // watched.)
+      const withOpen = new Set((await rows(
+        "SELECT tablename AS t FROM pg_policies WHERE schemaname = 'public' AND qual = 'true'"))
+        .map((r) => r.t));
+      const staleOpen = [...PUBLIC_BY_DESIGN].filter((t) => !withOpen.has(t));
+      assert.deepEqual(staleOpen, [],
+        'these tables are allowlisted to carry an open policy and carry none — an entry here '
+        + 'is a standing permission, so a stale one pre-authorises its return:\n  '
+        + staleOpen.join('\n  '));
   });
 
   test('and no table is more readable than its own children', async () => {

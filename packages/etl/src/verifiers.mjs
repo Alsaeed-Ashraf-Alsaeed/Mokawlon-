@@ -1590,9 +1590,20 @@ export const legacySlugsResolve = {
     const bad = [];
     // `notification_target` → the table the id must be in. The same mapping
     // `trg_slug_not_reserved` makes, in the same direction.
+    // The third column is what the SITE PUBLISHED, which is the population the
+    // coverage half must be measured against.
+    //
+    // `sitemap.ts` builds `/contractor/{phone}` from `allContractorPhones`,
+    // which filters `wasCustomer == false` — a customer's contractor URL was
+    // never served. Asserting "every migrated account has a redirect" would
+    // demand 553 redirects for addresses nobody can have followed, and the
+    // loader would satisfy it by writing a membership oracle. The verifier has
+    // to encode the same definition the loader does or it pulls the other way.
     const WHERE = [
-      ['worker', 'accounts'], ['property', 'properties'], ['listing', 'listings'],
-      ['request', 'requests'], ['sponsoredAd', 'sponsored_ads'],
+      ['worker', 'accounts',
+       'EXISTS (SELECT 1 FROM contractor_profiles p WHERE p.account_id = t.id)'],
+      ['property', 'properties', 'true'], ['listing', 'listings', 'true'],
+      ['request', 'requests', 'true'], ['sponsoredAd', 'sponsored_ads', 'true'],
     ];
     const counts = {};
     for (const [entity, table] of WHERE) {
@@ -1630,16 +1641,61 @@ export const legacySlugsResolve = {
     // test fixtures as missing addresses — which cost the reviewer three false
     // starts and would cost every future reader one, because this verifier is
     // run against databases that have fixtures in them.
-    for (const [entity, table] of WHERE) {
+    for (const [entity, table, published] of WHERE) {
       const { rows: [gap] } = await sql.query(
         `SELECT count(*)::int n FROM ${table} t
-          WHERE EXISTS (SELECT 1 FROM migration_id_map m WHERE m.entity_id = t.id)
+          WHERE ${published}
+            AND EXISTS (SELECT 1 FROM migration_id_map m WHERE m.entity_id = t.id)
             AND NOT EXISTS (SELECT 1 FROM legacy_slugs g
                              WHERE g.entity = $1::notification_target
                                AND g.entity_id = t.id)`, [entity]);
       if (gap.n) {
         bad.push(`${gap.n} migrated ${table} row(s) have NO redirect — their published `
                  + 'addresses will 404');
+      }
+    }
+
+    // MULTIPLICITY, not just existence.
+    //
+    // "This row has at least one redirect" cannot see a whole FORM vanishing.
+    // Deleting all 623 id-form listing addresses passed, because every listing
+    // still had its `{phone}__{date}` form — 623 published URLs dead, silently.
+    // And when the other form was deleted instead, the check reported ONE
+    // missing row, because a single listing happened to have no second form:
+    // the number it reports is uncovered ROWS, and dead ADDRESSES differ from it
+    // by three orders of magnitude.
+    //
+    // The two forms come from two separate entries in the loader's query list,
+    // so one entry returning nothing is exactly this failure, and that is a
+    // plausible edit rather than a contrived one. (`mokawlon-3a`.)
+    //
+    // A listing built from a `good` has two addresses; everything else has one.
+    // That is the `1247 = 624 + 623` reconciliation, asserted rather than
+    // observed.
+    //
+    // Each form is reconciled against ITS OWN source, which is what catches one
+    // of the loader's query entries returning nothing. Counting addresses per
+    // row cannot: a listing built from an unmigrated good has no `listings/`
+    // path and so has only its legacy form, legitimately — so "every listing has
+    // two" is false, and "every listing has at least one" is the check that
+    // missed 623 dead URLs.
+    {
+      const { rows: [idForm] } = await sql.query(`
+        SELECT count(*)::int n FROM migration_id_map
+         WHERE entity = 'listings' AND source_path LIKE 'listings/%'`);
+      const { rows: [slugForm] } = await sql.query(
+        "SELECT count(*)::int n FROM listings WHERE legacy_slug IS NOT NULL");
+      const { rows: [have] } = await sql.query(`
+        SELECT count(*) FILTER (WHERE g.old_slug NOT LIKE '%\\_\\_%')::int AS ids,
+               count(*) FILTER (WHERE g.old_slug LIKE '%\\_\\_%')::int AS slugs
+          FROM legacy_slugs g WHERE g.entity = 'listing'`);
+      if (have.ids !== idForm.n) {
+        bad.push(`${idForm.n} listings came from a listings/ path and ${have.ids} have an `
+                 + 'id-form address — a whole form is missing and those URLs are dead');
+      }
+      if (have.slugs !== slugForm.n) {
+        bad.push(`${slugForm.n} listings carry a legacy_slug and ${have.slugs} have that `
+                 + 'address form — a whole form is missing and those URLs are dead');
       }
     }
 

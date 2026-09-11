@@ -65,8 +65,26 @@ const ADDRESSES = [
     // IS the address. This is the set the migration is replacing with slugs,
     // so it is also the set whose inbound links are worth the most.
     entity: 'worker',
-    sql: `SELECT legacy_phone AS old_slug, id AS entity_id
-            FROM accounts WHERE legacy_phone IS NOT NULL`,
+    // CONTRACTORS ONLY, and it is a security property rather than a tidy-up.
+    //
+    // `sitemap.ts:63` builds these from `allContractorPhones`, which filters
+    // `wasCustomer == false` — so a customer's `/contractor/{phone}` was never
+    // published. Including them meant 553 redirects for URLs the site never
+    // served, and `slug_resolve('worker', X)` returning non-null for them is a
+    // membership oracle: it turns a phone number into "this person has a
+    // Mokawlon account" for anyone holding the app role. For a contractor that
+    // is already public, because the sitemap says so. For everybody else it is
+    // not.
+    //
+    // A contractor profile is the same discriminator one representation later,
+    // so this asks the database what the sitemap asks Firestore. (`mokawlon-3a`,
+    // who found it by reading what the sitemap publishes rather than assuming
+    // the set was uniform — their own diagnosis of the recommendation that
+    // caused the previous regression.)
+    sql: `SELECT a.legacy_phone AS old_slug, a.id AS entity_id
+            FROM accounts a
+            JOIN contractor_profiles p ON p.account_id = a.id
+           WHERE a.legacy_phone IS NOT NULL`,
   },
   {
     // `/properties/{firestoreId}` — the document id, straight from the path.

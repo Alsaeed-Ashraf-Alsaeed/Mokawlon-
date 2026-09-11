@@ -479,6 +479,20 @@ BEGIN
   END LOOP;
 END $$;
 
+-- And REVOKE, because deny-all RLS is a STATE and this should be a structure.
+--
+-- `bootstrap.sql` default-grants SELECT on every table to the three roles, so
+-- their privilege on `legacy_slugs` arrived automatically rather than by
+-- decision. That left unreadability resting entirely on `relrowsecurity` staying
+-- true with no policy ever added — which is exactly the distinction this file
+-- learned the hard way one commit ago between a lookup and a grant.
+--
+-- With no table privilege, a policy added by mistake grants nothing. That is the
+-- difference between "nobody may read it today" and "nobody can be given read by
+-- accident". `0020_identity` already uses this idiom for `account_identity`,
+-- `sessions`, `signup_tickets` and the rest. (`mokawlon-40`.)
+REVOKE ALL ON legacy_slugs FROM mokawlon_app, mokawlon_worker, mokawlon_ro;
+
 -- ---------------------------------------------------------------------------
 -- Read by everyone: the settings, the vocabularies, the counters
 -- ---------------------------------------------------------------------------
