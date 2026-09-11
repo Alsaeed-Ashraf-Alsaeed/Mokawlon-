@@ -263,7 +263,21 @@ describe('every table can be addressed and secured', () => {
     // So it is a catalogue query rather than a habit. (`mokawlon-90`, who found
     // the survivor and proposed the sweep.)
     const MAY_STAMP = new Map([
-      // none today: every trigger that stamps returns early for the ETL.
+      // The one column where the rule inverts, and it has to be declared HERE
+      // rather than argued in a comment beside the trigger — a rule with an
+      // undeclared exception is a rule nobody can trust.
+      //
+      // `accounts.row_created_at` means "when this row arrived in THIS
+      // database". For a migrated row that is load time and nothing else, so
+      // the ETL is not the writer to exempt — it is precisely the writer whose
+      // value would be wrong. The restore drill's count floor asks the primary
+      // how many accounts existed at the instant it is restoring to, and
+      // answering that with a date the ETL carried over fails a correct
+      // point-in-time restore aimed before the migration. (`mokawlon-90`, on
+      // the commit that added the column and locked it against the only role
+      // that was never going to write it.)
+      ['accounts_row_arrival',
+       'row_created_at is arrival time, not history: the ETL is the writer it must override'],
     ]);
     const fns = await rows(`
       SELECT p.proname, p.prosrc FROM pg_proc p
@@ -659,6 +673,7 @@ describe('nothing is declared and then forgotten', () => {
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down',
       'request_review', 'request_complete', 'job_key',
       'deny_change', 'touch_updated_at',                  // trigger functions
+      'accounts_row_arrival',                             // and the one that must not exempt the ETL
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',

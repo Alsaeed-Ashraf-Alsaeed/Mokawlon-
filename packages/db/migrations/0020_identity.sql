@@ -245,6 +245,35 @@ ALTER TABLE accounts ADD CONSTRAINT accounts_city_in_region
 CREATE TRIGGER accounts_touch BEFORE UPDATE ON accounts
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
+-- `row_created_at` is when the row arrived HERE, and nothing may say otherwise.
+--
+-- `app_lock_cols` keeps `mokawlon_app` out by grant. It does not keep the ETL
+-- out: the ETL runs as `mokawlon_owner`, owns this table, and is the writer that
+-- populates every migrated row. So the guarantee the restore drill's count floor
+-- rests on held only because no loader happened to name the column — and the
+-- mistake is the natural one, because `created_at` and `row_created_at` sit
+-- adjacent in the column list, both `timestamptz`, and every other such pair in
+-- the loaders is set from the source date for symmetry. Nothing would catch it:
+-- the arithmetic would balance and the drill would go back to failing the
+-- point-in-time restore aimed before the migration. (`mokawlon-90`.)
+--
+-- READ THIS BEFORE ADDING THE BYPASS. Every other trigger in this schema opens
+-- with `IF app_is_etl() THEN RETURN NEW; END IF;`, because the ETL replays
+-- history and `now()` is not the source — `touch_updated_at` above is exactly
+-- that, and it is right. This trigger must NOT have it, and its absence is the
+-- point rather than an oversight. The column means "when this row arrived in
+-- THIS database"; for a migrated row that is load time and nothing else, so the
+-- ETL is precisely the writer whose value would be wrong.
+CREATE FUNCTION accounts_row_arrival() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN NEW.row_created_at := now();
+  ELSE                     NEW.row_created_at := OLD.row_created_at;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER accounts_row_arrival BEFORE INSERT OR UPDATE ON accounts
+  FOR EACH ROW EXECUTE FUNCTION accounts_row_arrival();
+
 -- Server-owned columns, enumerated once. After this the app role cannot name
 -- them in an UPDATE at all — not with the right WHERE clause, not from a
 -- handler that forgot a check. This is `serverOwnedOnUpdate` as a grant.

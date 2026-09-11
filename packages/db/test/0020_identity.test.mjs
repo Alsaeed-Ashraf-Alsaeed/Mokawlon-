@@ -474,26 +474,44 @@ describe('`created_at` is history and `row_created_at` is arrival', () => {
       'row_created_at must be when the row landed, not the date the ETL carried over');
   });
 
-  test('no loader names it — the ETL is the owner, so no grant stops it', () => {
-    // This is the one that matters. `app_lock_cols` keeps `mokawlon_app` out by
-    // grant, but the ETL runs as `mokawlon_owner` and owns the table, so no
-    // grant stops it there. What stops it is that no loader names the column,
-    // and a loader written later would have no way to know that. Assert it
-    // rather than remember it: the whole value of the column is that `now()` at
-    // INSERT is the only value it can ever hold.
-    const dir = join(REPO, 'packages/etl/src');
-    const named = [];
-    const walk = (d) => {
-      for (const e of readdirSync(d, { withFileTypes: true })) {
-        const f = join(d, e.name);
-        if (e.isDirectory()) walk(f);
-        else if (e.name.endsWith('.mjs') && readFileSync(f, 'utf8').includes('row_created_at'))
-          named.push(f.slice(REPO.length + 1));
-      }
-    };
-    walk(dir);
-    assert.deepEqual(named, [],
-      `these name row_created_at, which would overwrite the drill floor's only honest input: ${named}`);
+  test('the ETL cannot set it, and the ETL is the one that would', async () => {
+    // `mokawlon-90`, on the commit that added this column: it was locked
+    // against `mokawlon_app`, which was never going to write it, and not
+    // against the ETL, which populates every migrated row. The guarantee the
+    // restore drill's floor rests on held only because no loader happened to
+    // name the column — and the mistake is the natural one, since `created_at`
+    // and `row_created_at` sit adjacent and every other such pair in the
+    // loaders is set from the source date for symmetry.
+    //
+    // The first version of this test asserted that no file under
+    // `packages/etl/src` contains the string. That is a text assertion about
+    // code that might be written differently, which is the kind this repository
+    // spent the day removing. This one names the column and watches what the
+    // database does with it.
+    // In a transaction, because `SET LOCAL` outside one is silently a no-op —
+    // the first version of this test ran as an ordinary owner session, so
+    // adding the very `app_is_etl()` bypass it exists to forbid left it green.
+    // A test that cannot reach the branch it is about is the same failure as
+    // the code it is testing for.
+    await db.query('BEGIN');
+    await db.query(`SET LOCAL app.role = 'etl'`);
+    const { rows: [e] } = await db.query('SELECT app_is_etl() AS yes');
+    assert.equal(e.yes, true, 'this test must actually be the ETL to mean anything');
+    const { rows: [r] } = await db.query(
+      `INSERT INTO accounts (phone, name, created_at, row_created_at)
+       VALUES ('+966555901002', 'مهاجر', '2020-01-01+03', '2020-01-01+03')
+       RETURNING created_at, row_created_at,
+                 row_created_at > now() - interval '1 minute' AS forced_to_now`);
+    assert.equal(r.created_at.toISOString(), new Date('2019-12-31T21:00:00Z').toISOString(),
+      'created_at is history and the ETL still writes it');
+    assert.equal(r.forced_to_now, true,
+      'the ETL named row_created_at outright and the row kept the load time');
+
+    const { rows: [u] } = await db.query(
+      `UPDATE accounts SET row_created_at = '2019-01-01+03' WHERE phone = '+966555901002'
+       RETURNING row_created_at > now() - interval '1 minute' AS still_now`);
+    assert.equal(u.still_now, true, 'an UPDATE may not move it either');
+    await db.query('COMMIT');
   });
 
   test('mokawlon_app cannot write it', async () => {
