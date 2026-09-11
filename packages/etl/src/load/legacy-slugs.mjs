@@ -123,6 +123,16 @@ export async function run({ sql, runId, log }) {
     const { rows } = await sql.query(a.sql);
     for (const r of rows) {
       const slug = String(r.old_slug ?? '').trim();
+      // The key is injective ONLY because `entity` is a closed enum with no `|`
+      // in any of its six labels: if the entities differ the strings differ
+      // before the first `|`, and if they match then the slugs must too. A slug
+      // MAY contain one — the CHECKs on `slug` exclude only slash and
+      // whitespace, and `old_slug` restricts nothing — so the whole guarantee
+      // rests on `notification_target`, which is defined in `0160`, three files
+      // away. If that ever became text, two addresses would collide and one
+      // would be dropped SILENTLY: the primary key only catches true duplicates
+      // and never sees the one this discarded. (`mokawlon-90` and `mokawlon-3a`,
+      // independently, on a concern I raised as a bug and which is not one.)
       const key = `${a.entity}|${slug}`;
       if (seen.has(key)) continue;              // the same address, derived twice
       seen.add(key);

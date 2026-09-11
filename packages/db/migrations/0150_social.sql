@@ -88,11 +88,43 @@ CREATE TRIGGER blocks_own BEFORE INSERT OR UPDATE OR DELETE ON blocks
 -- one direction, and so does refusing to open a thread: see `conversation_open`
 -- below, and `push_allowed` in `0160`. Collapsing the direction turns a silent
 -- block into an announced one.
+-- SECURITY DEFINER, because this READ EXISTS TO FIND A REASON TO REFUSE.
+--
+-- The direction of the predicate decides whether RLS filtering is safe.
+-- `conversation_has`, `can_review`, `engagement_between` and `plan_role_of` all
+-- PERMIT on finding a row, so a caller seeing fewer rows is permitted less —
+-- they fail closed, and are fine as invokers. This one returns TRUE to refuse,
+-- so a caller seeing no rows gets `false` and is let through.
+--
+-- And it cannot see the row that matters. `blocks_own` is
+-- `USING (blocker_id = app_account_id())`, so a block is visible only to the
+-- person who made it — while the question this answers is always about somebody
+-- ELSE's block. The worker sees none at all, its `app_account_id()` being NULL
+-- by design.
+--
+-- Nothing is exposed today: it has no callers, and the two paths that enforce a
+-- block — `conversation_open` and `push_allowed` — are both definers that do
+-- their own check. It is a trap for the next author. The list filter is the
+-- consumer that has not been written and is exactly what would reach for this
+-- name. (`mokawlon-40`, who classified the whole family by predicate direction.)
 CREATE FUNCTION blocked_between(p_a uuid, p_b uuid) RETURNS boolean
-LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT EXISTS (SELECT 1 FROM blocks
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  -- AND IT AUTHORISES ITS CALLER, which the grants suite required the moment it
+  -- became a definer — correctly, because a definer anybody may call with two
+  -- arbitrary ids is a probe: ask it about every pair and read back the whole
+  -- block graph, which is a list of who has fallen out with whom.
+  --
+  -- The caller must be one of the two. That is not a restriction on the real
+  -- use: the question a list filter asks is "is there a block between me and
+  -- this person", and the answer for a pair the caller is not in is nobody's
+  -- business. `app_is_system()` is the worker, which enforces blocks on push and
+  -- whose `app_account_id()` is NULL by design.
+  SELECT CASE
+    WHEN NOT (app_is_system() OR app_account_id() IN (p_a, p_b)) THEN false
+    ELSE EXISTS (SELECT 1 FROM blocks
                   WHERE (blocker_id = p_a AND blocked_id = p_b)
                      OR (blocker_id = p_b AND blocked_id = p_a))
+  END
 $$;
 
 -- ## Where a block is enforced, and where it deliberately is not

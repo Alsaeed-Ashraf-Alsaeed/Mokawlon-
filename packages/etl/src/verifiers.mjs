@@ -1618,6 +1618,31 @@ export const legacySlugsResolve = {
       if (!known.has(k.entity)) bad.push(`redirects of kind '${k.entity}' are unchecked`);
     }
 
+    // THE MISSING DIRECTION: everything the site serves is IN the table.
+    //
+    // Everything above asks whether what is in `legacy_slugs` is sound. Deleting
+    // every one of the 4,360 addresses passed all of it — the exact state that
+    // caused the original bug, every published URL 404ing on day one, green.
+    // `got > want` in L2 again: the check tested the direction that cannot do
+    // the damage. (`mokawlon-3a`, who deleted them and watched.)
+    //
+    // Scoped to rows the ETL loaded, via `migration_id_map`. Unscoped it reports
+    // test fixtures as missing addresses — which cost the reviewer three false
+    // starts and would cost every future reader one, because this verifier is
+    // run against databases that have fixtures in them.
+    for (const [entity, table] of WHERE) {
+      const { rows: [gap] } = await sql.query(
+        `SELECT count(*)::int n FROM ${table} t
+          WHERE EXISTS (SELECT 1 FROM migration_id_map m WHERE m.entity_id = t.id)
+            AND NOT EXISTS (SELECT 1 FROM legacy_slugs g
+                             WHERE g.entity = $1::notification_target
+                               AND g.entity_id = t.id)`, [entity]);
+      if (gap.n) {
+        bad.push(`${gap.n} migrated ${table} row(s) have NO redirect — their published `
+                 + 'addresses will 404');
+      }
+    }
+
     // And the collision the ETL bypass could hide.
     for (const [entity, table] of WHERE) {
       const { rows: clash } = await sql.query(
