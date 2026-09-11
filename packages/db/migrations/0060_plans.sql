@@ -411,6 +411,16 @@ CREATE FUNCTION plan_stage_move(p_stage uuid, p_next stage_status,
 RETURNS stage_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE n int;
 BEGIN
+  -- Both refusals below DO fire on a NULL — the scalar subquery returns no row
+  -- so the IS NULL is true, and the UPDATE matches nothing so NOT FOUND is
+  -- true. Written down rather than relied on: that is a property of how a
+  -- scalar subquery answers, which nobody here chose and no test occupies, and
+  -- the same sentence was true of `otp_verify` until a NULL hash turned it into
+  -- a login. A guard that holds for a reason its author did not pick is not a
+  -- guard, it is a coincidence with a good record.
+  IF p_stage IS NULL OR p_next IS NULL THEN
+    RAISE EXCEPTION 'a move needs a milestone and a status' USING ERRCODE = '22023';
+  END IF;
   -- The matrix trigger is `WHEN (old.status IS DISTINCT FROM new.status)`, so a
   -- move to the status a milestone already holds does not fire it — and the
   -- note and the photos would then be written by anyone at all. The party check

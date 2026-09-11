@@ -254,6 +254,43 @@ describe('الإجراءات التي تمت بشأنها — the actions, as a 
       `SELECT complaint_decide($1,'inReview','listingLicenceChecked','تحققنا')`, [case_number]));
     assert.equal(await stages(), after + 1, 'an action-only change recorded nothing');
   });
+
+  test('a NULL decision is refused, loudly', async () => {
+    // Before the argument check, all three of these were already refused — and
+    // by three different components, none of which had been asked to. A NULL
+    // status reached `INTO STRICT` and answered «query returned no rows»; a
+    // NULL action reached the UPDATE and answered «null value in column
+    // last_action»; and the idempotency short-circuit above, which reads like
+    // an equality, quietly stopped being one. Measured, not assumed.
+    //
+    // What was wrong there was not the outcome, it was that nobody had decided
+    // it: the same sentence — «it refuses anyway» — was true of `otp_verify`
+    // right up until a NULL hash turned it into a login.
+    const { case_number } = await file();
+    const id = (await caseRow(case_number)).id;
+    const before = await one(
+      'SELECT count(*)::int AS v FROM complaint_timeline WHERE complaint_id = $1', [id]);
+    // Bound as parameters, not written as the word NULL: a literal has no type
+    // and the overload resolution, not the function, would do the refusing.
+    for (const [args, what] of [[[null, 'inReview', 'underStudy'], 'case'],
+                                [[case_number, null, 'underStudy'], 'status'],
+                                [[case_number, 'inReview', null], 'action']]) {
+      await assert.rejects(
+        () => asModerator(() => db.query(
+          'SELECT complaint_decide($1::text, $2::complaint_status, $3::complaint_action)', args)),
+        (e) => e.code === '22023',
+        `a NULL ${what} was refused by something downstream instead of here`);
+    }
+    // ...and a NULL note is not a NULL decision: it means «keep the note the
+    // complainant has been reading», and widening the check to include it would
+    // have broken every move that carries no new note.
+    await asModerator(() => db.query(
+      `SELECT complaint_decide($1,'inReview','underStudy',NULL)`, [case_number]));
+    assert.equal((await caseRow(case_number)).status, 'inReview');
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM complaint_timeline WHERE complaint_id = $1', [id]), before + 1,
+      'only the note-less move should have filed a stage');
+  });
 });
 
 describe('مدة معالجتها — the duration, and the clock behind it', () => {

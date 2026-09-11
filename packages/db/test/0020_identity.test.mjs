@@ -707,6 +707,32 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
       `SELECT outcome FROM otp_verify($1, ${H('right')})`, [PHONE])).rows[0].outcome, 'ok');
   });
 
+  test('a NULL hash is not a wrong code, and it was a login', async () => {
+    // The worst bug of the migration, and it was found while arguing about a
+    // lint rather than while looking for a hole. `IF cur.code_hash <> p_hash
+    // THEN outcome := 'wrong_code'; RETURN; END IF;` — and `x <> NULL` is NULL,
+    // so with a NULL hash the wrong-code branch did not fire and execution fell
+    // through to `SET verified_at = now()` and `outcome := 'ok'`.
+    //
+    // Measured before the fix: `otp_verify(phone, NULL)` returned ok and marked
+    // the row verified, for any phone with a pending code. `otp_verify` is
+    // granted to `mokawlon_app`. That is the whole of login, for anybody.
+    // (`mokawlon-90`, listing the eight guards their own lint could not see.)
+    await reset();
+    await db.query(`SELECT otp_issue($1, ${H('secret')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec')`, [PHONE]);
+    await assert.rejects(() => db.query(`SELECT otp_verify($1, NULL)`, [PHONE]),
+      (e) => e.code === '22023', 'a NULL hash verified a code');
+    await assert.rejects(() => db.query(`SELECT otp_verify(NULL, ${H('secret')})`),
+      (e) => e.code === '22023');
+    assert.equal(await one(
+      'SELECT (verified_at IS NOT NULL) AS v FROM otp_requests WHERE phone=$1', [PHONE]), false,
+      'the row was marked verified by a call that supplied no hash');
+    // ...and the real code still works, so the guard has not eaten the feature.
+    assert.equal((await db.query(
+      `SELECT outcome FROM otp_verify($1, ${H('secret')})`, [PHONE])).rows[0].outcome, 'ok');
+  });
+
   test('the attempt ceiling is a ceiling, and it is not resettable from outside', async () => {
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',

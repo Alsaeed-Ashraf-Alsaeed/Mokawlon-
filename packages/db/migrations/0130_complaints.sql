@@ -581,6 +581,20 @@ BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
   END IF;
+  -- A decision is three values and none of them is optional. Without this the
+  -- refusals still happened, but by accident and in three different dialects: a
+  -- NULL status fell through to `INTO STRICT` and said «query returned no
+  -- rows», a NULL action reached the UPDATE and said «null value in column
+  -- last_action», and the idempotency short-circuit below quietly stopped being
+  -- an equality at all. Each of those is an argument check written by the
+  -- component that happened to be standing next to the mistake. This one says
+  -- what it means, and it is what makes the short-circuit below an equality
+  -- rather than a three-valued expression. (`mokawlon-90`'s lint, which listed
+  -- that short-circuit among the guards nothing was looking at.)
+  IF p_case IS NULL OR p_status IS NULL OR p_action IS NULL THEN
+    RAISE EXCEPTION 'a decision needs a case, a status and an action'
+      USING ERRCODE = '22023';
+  END IF;
   SELECT * INTO c FROM complaints WHERE case_number = upper(btrim(p_case)) FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'no such case' USING ERRCODE = '23503';

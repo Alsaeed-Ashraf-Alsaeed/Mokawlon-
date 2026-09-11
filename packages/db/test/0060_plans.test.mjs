@@ -107,6 +107,23 @@ describe('the hole SECURITY.md describes is shut', () => {
     assert.match(read('SECURITY.md'), /a \*\*contractor\*\* can mark their own milestone approved/);
   });
 
+  test('a NULL move is refused here, not by whatever it would have reached', async () => {
+    // Both refusals in `plan_stage_move` already fired on a NULL before the
+    // argument check: a scalar subquery over no rows is NULL so the party check
+    // raised, and an UPDATE matching no row leaves NOT FOUND true. The outcome
+    // was right and nobody had chosen it — which is the sentence that was also
+    // true of `otp_verify` until a NULL hash turned it into a login. So the
+    // check is explicit now, and this asserts it is THIS check answering:
+    // 22023, not the 42501 the party check raises or the P0002 the UPDATE does.
+    await assert.rejects(() => moveAs(p.co, null, 'inProgress'),
+      (e) => e.code === '22023', 'a NULL milestone was refused by the party check instead');
+    await assert.rejects(() => moveAs(p.co, p.stages[2].id, null),
+      (e) => e.code === '22023', 'a NULL status reached the UPDATE');
+    assert.equal((await db.query('SELECT status FROM plan_stages WHERE id=$1',
+                                 [p.stages[2].id])).rows[0].status, 'pending',
+      'a refused move still moved the milestone');
+  });
+
   test('a contractor cannot approve their own milestone', async () => {
     await moveAs(p.co, p.stages[0].id, 'inProgress');
     await moveAs(p.co, p.stages[0].id, 'submitted');

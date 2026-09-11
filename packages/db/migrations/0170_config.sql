@@ -193,7 +193,12 @@ BEGIN
   -- somewhere else, and discarding that quietly is how a real mapping is lost.
   SELECT entity_id INTO held FROM legacy_slugs
    WHERE entity = p_entity AND old_slug = slug_;
-  IF held IS NOT NULL AND held <> p_id THEN
+  -- Same correction as `nafath_assert`, same reason: `held <> NULL` is NULL, so
+  -- "that address already redirects somewhere else" stopped refusing when the
+  -- caller passed no id. `IS DISTINCT FROM` returns a boolean and never NULL,
+  -- which is the idiom this schema already uses everywhere else — including
+  -- eight lines below, in this same function.
+  IF held IS NOT NULL AND held IS DISTINCT FROM p_id THEN
     RAISE EXCEPTION 'that address already redirects somewhere else' USING ERRCODE = '23505';
   END IF;
 
@@ -470,7 +475,17 @@ BEGIN
     RAISE EXCEPTION 'the identity provider answers to the worker' USING ERRCODE = '42501';
   END IF;
   SELECT account_id INTO holder FROM account_identity WHERE national_id_hmac = p_hmac;
-  IF holder IS NOT NULL AND holder <> p_account THEN
+  -- `IS DISTINCT FROM`, not `<>`, and `holder IS NOT NULL AND` is not enough:
+  -- the NULL that matters is `p_account`, and `holder <> NULL` is NULL, so
+  -- `true AND NULL` is NULL and this refusal never fired. "This identity
+  -- already belongs to somebody else" stopped refusing for a caller who passed
+  -- no account. Latent — only the worker and the ETL reach this — and it is the
+  -- same shape as the one that was not latent two functions over.
+  --
+  -- The `IS NOT NULL` on the line was on the COLUMN, which is why a lint that
+  -- cleared a guard for containing the phrase would have cleared exactly this.
+  -- (`mokawlon-90`, listing the eight guards their own lint could not see.)
+  IF holder IS NOT NULL AND holder IS DISTINCT FROM p_account THEN
     RETURN 'identity_taken';
   END IF;
 

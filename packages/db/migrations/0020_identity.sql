@@ -988,6 +988,30 @@ CREATE FUNCTION otp_verify(p_phone text, p_hash bytea,
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE cur otp_requests%ROWTYPE; p_max_attempts int := otp_max_attempts();
 BEGIN
+  -- A NULL HASH IS NOT A WRONG CODE, IT IS A CALLER THAT FAILED TO COMPUTE ONE
+  -- — and without this line it was a LOGIN.
+  --
+  -- `IF cur.code_hash <> p_hash THEN … RETURN` is the wrong-code branch, and
+  -- `x <> NULL` is NULL, so with a NULL hash the branch did not fire and
+  -- execution fell through to `SET verified_at = now()` and `outcome := 'ok'`.
+  -- Measured: `otp_verify(phone, NULL)` returned ok and marked the row
+  -- verified, for any phone with a pending code. `otp_verify` is granted to
+  -- `mokawlon_app`, so that is the whole of login, for anybody.
+  --
+  -- Found by `mokawlon-90`, and not as a finding: they were showing that the
+  -- plpgsql lint matched none of the eight guards in this schema that compare a
+  -- parameter, and listed this one among the eight. The lint's green had been
+  -- read as "there are none unsafe left" when it meant "it is looking at
+  -- nothing", and an authentication bypass was sitting inside the difference.
+  --
+  -- RAISE rather than `wrong_code`, on the same line as every other argument
+  -- check here: it fails immediately and universally on a caller bug rather
+  -- than late and selectively on a user's request, and an outcome is a value a
+  -- missing branch can default past.
+  IF p_phone IS NULL OR p_hash IS NULL THEN
+    RAISE EXCEPTION 'a phone and a hash are both required to verify a code'
+      USING ERRCODE = '22023';
+  END IF;
   SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
   IF NOT FOUND THEN outcome := 'no_pending_code'; RETURN; END IF;
 
@@ -1021,6 +1045,8 @@ BEGIN
     RETURNING attempts INTO cur.attempts;
   attempts_remaining := greatest(p_max_attempts - cur.attempts, 0);
 
+  -- Safe only because `p_hash` is NULL-checked at the top; `<>` against NULL
+  -- is NULL, and a NULL here used to mean the wrong-code branch was skipped.
   IF cur.code_hash <> p_hash THEN outcome := 'wrong_code'; RETURN; END IF;
   UPDATE otp_requests SET verified_at = now() WHERE phone = p_phone;
   outcome := 'ok';

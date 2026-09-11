@@ -988,68 +988,91 @@ describe('every table can be addressed and secured', () => {
       + `permits: \n  ${permitted.join('\n  ')}`);
   });
 
-  test('and no plpgsql IF compares a parameter without saying what NULL means', () => {
-    // The blind spot the lint below cannot see, with two real instances in two
-    // days: `IF p_per_day < 1 THEN RETURN false` (a NULL ceiling let the first
-    // take of the day through and refused every one after it, forever) and
-    // `IF p_cooldown > p_ttl THEN RAISE` (a NULL cooldown removed the cooldown,
-    // silently). Both were added deliberately, by someone who had just read the
-    // previous NULL bug. That is not carelessness — SQL's three-valued logic
-    // makes the safe spelling and the natural spelling different, and the
-    // natural one is what you write while thinking about what the guard is FOR.
-    // Which is the argument for a cheap wide lint rather than for trying
-    // harder. (`mokawlon-40`, who asked for one of the two lines and then asked
-    // what it does when either side is NULL.)
+  test('and no plpgsql guard compares a PARAMETER without saying what NULL means', () => {
+    // Rebuilt, because the first version matched NOTHING. Its pattern required
+    // the parameter to be the first operand immediately after IF, so of the
+    // eight guards in this schema that compare a parameter it saw none — and
+    // its green was read in a commit message as "there are none unsafe left"
+    // when it meant "it is looking at nothing". An authentication bypass was
+    // sitting inside that difference: otp_verify compared a hash with <>, and
+    // <> against NULL is NULL, so a NULL hash skipped the wrong-code branch and
+    // fell through to marking the code verified. (`mokawlon-90`, who listed the
+    // eight while arguing about the lint rather than about a hole.)
     //
-    // WIDE ON PURPOSE, and it does not try to decide which parameters are
-    // nullable: PostgreSQL has no NOT NULL on function arguments, so every one
-    // of them is. The population is therefore "guards that compare a
-    // parameter", and each needs an explicit NULL test or a named reason —
-    // which is the same shape as the definer exemption list, and today costs
-    // nothing because there are none left.
+    // THE PARAMETER LIST IS `proargnames`, NOT THE `p_` PREFIX. The prefix is a
+    // convention: `otp_verify` declares a LOCAL called `p_max_attempts`, and a
+    // lint keyed on spelling would have reported it forever.
     //
-    // Comments stripped first. That is now three tests in this file that had to
-    // learn it, because a file explaining what it does not do reads to a regex
-    // exactly like a file doing it.
+    // Either side of the comparison, because `held <> p_id` and `p_id <> held`
+    // are the same bug.
+    //
+    // And the NULL test has to NAME THE PARAMETER. Both real instances read
+    // `holder IS NOT NULL AND holder <> p_account` — the IS NOT NULL is on the
+    // COLUMN, so a lint clearing a guard for containing the phrase would have
+    // cleared exactly the two it needed to catch. Same error as clearing a
+    // definer because its source mentions `app_is_system`.
+    const SAFE_BY_SHAPE = [
+      // An EXISTS is a boolean and is never NULL; a NULL parameter makes the
+      // subquery match nothing, which is a row-level effect rather than a
+      // three-valued one. Cleared as a shape, and the residual is polarity —
+      // which is why the four such guards here were each read before this line
+      // was written rather than after.
+      'EXISTS[[:space:]]*[(]',
+    ];
+    // KEYED BY FUNCTION AND PARAMETER, because a reason is about a parameter.
+    // Keyed by function alone it went green while `complaint_decide` had three
+    // parameters on the exempted line and only one of them had been read — the
+    // same shape as a definer cleared because some other line in its body
+    // mentions `app_is_system`, which this file already refuses to do twice.
+    // EMPTY, AND THAT IS A DECISION RATHER THAN A FINDING. The first draft had
+    // two entries here — `complaint_decide` and `plan_stage_move` — each with a
+    // paragraph arguing that a NULL could not hurt. Both arguments were true.
+    // Both were also about a mechanism nobody had chosen: a NOT NULL column two
+    // statements downstream, a scalar subquery that answers NULL when it
+    // matches nothing. Writing the argument down is what showed that the
+    // cheaper move was to make the argument unnecessary, so both functions now
+    // check their arguments and neither needs a line here.
+    //
+    // Keyed `fn(arg)` when it is not empty, because a reason is about a
+    // parameter: keyed by function alone this went green while
+    // `complaint_decide` had three parameters on the exempted line and only one
+    // of them had been read. Same shape as clearing a definer because some
+    // other line in its body mentions `app_is_system`, which this file already
+    // refuses to do twice.
+    const NAMED = new Map();
     return db.query(`
-      SELECT p.proname AS fn, m[1] AS guard
-        FROM pg_proc p
-        JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public',
-        LATERAL regexp_matches(
-          ${stripComments('p.prosrc')},
-          -- CHECKS THE HEAD OF AN IF, AND ONLY THAT. Adding IS NULL to a guard
-          -- moves it OUT of this pattern, so a repaired guard leaves coverage
-          -- and the next comparison appended to one is unguarded and unseen.
-          -- (Still no backticks in here. Five and counting.)
-          -- And a ceiling enforced in a WHERE rather than an IF was never in
-          -- scope at all, which is how push_quota_take carried the same bug
-          -- through three days of this. The class is closed by the behavioural
-          -- test below; this is the cheap wide net over one spelling, and its
-          -- name says so. (mokawlon-40.)
-          --
-          -- A parenthesised prefix, not an optional NOT: IF NOT (p_x >= 1) and
-          -- IF (p_x < 1) both got past the first version, and parenthesising a
-          -- condition is ordinary rather than an evasion. Those two were mine;
-          -- 40 found the block comment and confirmed the line splits, and said
-          -- so rather than let the attribution set in a comment. A line-split
-          -- guard was already covered, since [[:space:]] spans newlines. No
-          -- backticks in here: this is inside a JS template literal, which has
-          -- now eaten four SQL comments.
-          '(IF[[:space:]]+((NOT|[(])[[:space:]]*)*p_[a-z_]+[[:space:]]*(<|>|<=|>=|=|<>)[^` + String.fromCharCode(92) + `n]{0,40})',
-          'g') m
-       WHERE p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
-       ORDER BY 1`).then(({ rows }) => {
-      const NAMED = new Map([
-        // Entries here claim the comparison cannot be reached with a NULL, or
-        // that NULL falling through is the intended answer. There are none.
-      ]);
-      const bare = rows
-        .filter((r) => !NAMED.has(`${r.fn}: ${r.guard.trim()}`))
-        .map((r) => `${r.fn}: ${r.guard.trim()}`);
+      WITH src AS (
+        SELECT p.proname, ${stripComments('p.prosrc')} AS body, p.proargnames AS args
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public'
+           AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')),
+      a AS (SELECT s.proname, s.body, x.arg FROM src s, unnest(s.args) x(arg)
+             WHERE x.arg IS NOT NULL),
+      hits AS (
+        SELECT a.proname, a.arg, a.body, m[1] AS guard FROM a,
+        LATERAL regexp_matches(a.body,
+          '(IF[^;]{0,250}?(\\m' || a.arg || '\\M[[:space:]]*(<>|<=|>=|<|>|=)'
+          || '|(<>|<=|>=|<|>|=)[[:space:]]*\\m' || a.arg || '\\M)[^;]{0,120}?THEN)', 'g') m)
+      SELECT DISTINCT proname AS fn, arg,
+             regexp_replace(guard, '[[:space:]]+', ' ', 'g') AS guard
+        FROM hits
+       WHERE guard !~ '${SAFE_BY_SHAPE[0]}'
+         -- A precondition at the top of the function counts: somebody named
+         -- this parameter and NULL in the same breath.
+         AND body !~ ('\\m' || arg || '\\M[[:space:]]+IS[[:space:]]+NULL')
+         AND guard !~ ('\\m' || arg || '\\M[[:space:]]+IS[[:space:]]+(NOT[[:space:]]+)?(NULL|DISTINCT)')
+         AND guard !~ ('IS[[:space:]]+(NOT[[:space:]]+)?DISTINCT[[:space:]]+FROM[[:space:]]+\\m' || arg || '\\M')
+         AND guard !~ ('coalesce[[:space:]]*[(][^)]*\\m' || arg || '\\M')
+       ORDER BY 1, 2`).then(({ rows }) => {
+      const key = (r) => `${r.fn}(${r.arg})`;
+      const bare = rows.filter((r) => !NAMED.has(key(r)))
+        .map((r) => `${r.fn} [${r.arg}]  ${r.guard}`);
       assert.deepEqual(bare, [],
-        'these compare a parameter without an IS NULL beside it, and every function '
-        + 'parameter in PostgreSQL is nullable — so each is a guard that does not fire '
-        + `for the caller who supplied least:\n  ${bare.join('\n  ')}`);
+        'these compare a function PARAMETER without an IS NULL that names it, and every '
+        + 'parameter in PostgreSQL is nullable — so each is a guard that does not fire for '
+        + `the caller who supplied least:\n  ${bare.join('\n  ')}`);
+      const stale = [...NAMED.keys()].filter((k) => !rows.some((r) => key(r) === k));
+      assert.deepEqual(stale, [], `these exemptions describe nothing: ${stale.join(', ')}`);
     });
   });
 
