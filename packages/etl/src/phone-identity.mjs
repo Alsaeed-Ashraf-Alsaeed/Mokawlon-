@@ -53,6 +53,23 @@ export function nationalsIn(line) {
   return out;
 }
 
+/** Every Saudi mobile in a line, blanked however it is written, and how many.
+ *
+ *  The finder decides WHAT is there and `matcherFor` removes exactly that, so
+ *  the two halves cannot disagree about a spelling — the property the tests in
+ *  `phone-identity.test.mjs` hold them to. The digits never leave this
+ *  function: a caller gets the text back and a count, so nothing it records can
+ *  carry the number. A line with no number comes back exactly as it was.
+ *  (Owner decision D, YOUR-STEPS, 11 September 2026.) */
+export function redactNationals(line) {
+  const original = String(line ?? '');
+  const found = [...new Set(nationalsIn(original))];
+  if (!found.length) return { text: original, redacted: 0 };
+  let text = original;
+  for (const n of found) text = text.replace(matcherFor(n), '');
+  return { text: text.replace(/\s{2,}/g, ' ').trim(), redacted: found.length };
+}
+
 /** Does this line contain this national number, however it is written?
  *
  *  Delegates to `matcherFor`, which is the whole point of the module: the

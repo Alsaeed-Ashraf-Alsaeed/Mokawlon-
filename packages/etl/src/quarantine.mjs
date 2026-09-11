@@ -62,6 +62,7 @@ export const EXPECTED = {
 
 /** The row is not in the database. */
 export const REASONS = {
+  third_party_number_redacted: 'A phone number blanked from a legacy comment author\'s name on load, by owner decision D (YOUR-STEPS, 11 September 2026). Measured before the decision, all seven were a different account\'s number: not the commenter\'s, and not the profile owner\'s. The comment loaded and the rest of the name was kept; only the digits are gone, and they are not recorded here either. Nothing to do unless the count moves past seven, which would mean the export changed.',
   phone_duplicate: 'Two source documents normalise to the same E.164. Only the first loads. Look at both before deciding which one is the account.',
   services_overflow: 'More services than the schema allows. The contractor loaded and the first N services with them; the rest are here, in order, with the whole list in source_json. Decide whether any of the overflow is a trade the directory should be filtering on, because right now nobody can search for it.',
   account_not_loaded: 'This document has a contractor profile to build and its account row is not there — so it was quarantined by `accounts` first, and the reason it gives is the one to read. Fixing that reason fixes this row too; nothing here needs a separate decision.',

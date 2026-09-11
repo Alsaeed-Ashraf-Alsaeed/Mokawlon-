@@ -14,6 +14,8 @@ import { load } from '../verifiers.mjs';
 import { Quarantine } from '../quarantine.mjs';
 import { parseDate } from './accounts.mjs';
 import { alreadyLoaded } from '../insert.mjs';
+import { placeResolver } from '../place.mjs';
+import { redactNationals } from '../phone-identity.mjs';
 
 export const id = 'contractors';
 export const source = 'users';
@@ -28,7 +30,7 @@ export const targets = ['contractor_profiles', 'contractor_trades', 'contractor_
                         'contractor_portfolio', 'contractor_comments_legacy',
                         'contractor_legacy_assessments', 'contractor_criteria_avg'];
 export const after = ['accounts'];
-export const REASONS_HERE = ['account_not_loaded', 'services_overflow', 'bad_element',
+export const REASONS_HERE = ['third_party_number_redacted', 'account_not_loaded', 'services_overflow', 'bad_element',
                              'duplicate_service', 'freetext_overflow',
                              // The two `expected` reasons. They write register rows
                              // like any other, so they must be cleared like any other.
@@ -37,6 +39,7 @@ export const REASONS_HERE = ['account_not_loaded', 'services_overflow', 'bad_ele
 const MAX_TRADES = 20;
 
 export async function run({ sql, dir, runId, log }) {
+  const places = await placeResolver(sql);
   const done = await alreadyLoaded(sql, 'contractor_profiles');
   // EVERY user document, not the ones this loader likes.
   //
@@ -214,13 +217,22 @@ export async function run({ sql, dir, runId, log }) {
     // --- service area -----------------------------------------------------
     // The account already resolved its city; reusing that resolution rather
     // than repeating it means the two cannot disagree.
+    //
+    // A location naming several cities is served in each, the first as primary
+    // (owner decision A, YOUR-STEPS, 11 September 2026). The first still comes
+    // from the account row, so the account and its areas cannot disagree about
+    // which city leads.
     const { rows: [acc] } = await sql.query(
       'SELECT city_id FROM accounts WHERE id = $1', [account]);
     if (acc.city_id !== null) {
-      await sql.query(
-        `INSERT INTO contractor_service_areas (account_id, city_id, is_primary)
-         VALUES ($1,$2,true) ON CONFLICT DO NOTHING`, [account, acc.city_id]);
-      counts.areas++;
+      const named = (await places.city(data.location)).cities;
+      const areas = named && named[0] === acc.city_id ? named : [acc.city_id];
+      for (const [k, cityId] of areas.entries()) {
+        await sql.query(
+          `INSERT INTO contractor_service_areas (account_id, city_id, is_primary)
+           VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [account, cityId, k === 0]);
+        counts.areas++;
+      }
     }
 
     // --- portfolio, comments, assessments ---------------------------------
@@ -232,13 +244,23 @@ export async function run({ sql, dir, runId, log }) {
         [account, i, String(p.name ?? '').slice(0, 120), String(p.comment ?? '').slice(0, 2000),
          p.imageUrl ?? '', p.date ?? null, parseDate(p.date)]));
 
-    counts.comments += await loadArray(sql, q, d, data.comments, 'comments', async (c, i) =>
-      sql.query(
+    counts.comments += await loadArray(sql, q, d, data.comments, 'comments', async (c, i) => {
+      // A phone number in an author's name is somebody else's: measured, all
+      // seven were a third account's. Blanked on load and each one recorded,
+      // without the digits (owner decision D, YOUR-STEPS, 11 September 2026).
+      const author = redactNationals(String(c.commenterName ?? ''));
+      if (author.redacted) {
+        await q.addPart(source, `${d.path}#comments[${i}].commenterName`, 'third_party_number_redacted',
+                        `${author.redacted} phone number(s) blanked from a comment author's name`,
+                        JSON.stringify({ field: 'commenterName', numbers: author.redacted }));
+      }
+      return sql.query(
         `INSERT INTO contractor_comments_legacy
            (account_id, ordinal, body, author_name, author_image_url, legacy_date_text, created_at)
          VALUES ($1,$2,$3,$4,$5,$6, coalesce($7::timestamptz, now()))`,
-        [account, i, String(c.body ?? '').slice(0, 2000), String(c.commenterName ?? '').slice(0, 120),
-         c.commenterImageUrl ?? '', c.date ?? null, parseDate(c.date)]));
+        [account, i, String(c.body ?? '').slice(0, 2000), author.text.slice(0, 120),
+         c.commenterImageUrl ?? '', c.date ?? null, parseDate(c.date)]);
+    });
 
     counts.assessments += await loadArray(sql, q, d, data.assessments, 'assessments', async (a, i) =>
       sql.query(

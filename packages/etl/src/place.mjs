@@ -11,9 +11,45 @@
 const SENTINEL = new Set(['', 'الكل', 'كل المدن', 'all']);
 export const isSentinel = (s) => SENTINEL.has(String(s ?? '').trim());
 
+/**
+ * Several cities in one string, such as «جده ومكه» or «الدمام الخبر».
+ *
+ * The owner decided on 11 September 2026 (YOUR-STEPS, item A) that a contractor
+ * who names several cities serves several, and appears under each. Pure over
+ * `resolve` (text → a city id, or null) so it is tested without a database.
+ *
+ * Greedy from the left, longest span first, because a city's name can be more
+ * than one word (مكة المكرمة, خميس مشيط). A word may carry the conjunction و on
+ * its front (ومكه); the span is tried as written first, since a name can begin
+ * with it (وادي الدواسر). EVERY word must belong to a city: a string with
+ * anything else in it is not a list of cities, and stays unresolved rather than
+ * guessed at. Answers the cities in the order written, each once, or null.
+ */
+export async function splitCities(raw, resolve) {
+  const words = String(raw ?? '').split(/[\s،,/]+/).filter((w) => w && w !== 'و');
+  const found = [];
+  for (let i = 0; i < words.length;) {
+    let hit = null, used = 0;
+    for (let take = words.length - i; take >= 1 && hit === null; take--) {
+      const span = words.slice(i, i + take).join(' ');
+      const candidates = span.startsWith('و') && span.length > 1 ? [span, span.slice(1)] : [span];
+      for (const text of candidates) {
+        const id = await resolve(text);
+        if (id != null) { hit = id; used = take; break; }
+      }
+    }
+    if (hit === null) return null;
+    if (!found.includes(hit)) found.push(hit);
+    i += used;
+  }
+  return found.length ? found : null;
+}
+
 export async function placeResolver(sql) {
   const cities = new Map();
   const districts = new Map();
+  const spans = new Map();
+  const regions = new Map();
 
   return {
     /** { city, region } or null, with `sentinel` telling the two nulls apart. */
@@ -46,10 +82,10 @@ export async function placeResolver(sql) {
       // name — the error is under-inclusion rather than mis-location, which is
       // strictly less harm than today, where they appear in no city at all. But
       // about half name two cities, and choosing the first is a product decision
-      // about whether a contractor serves one city or several:
-      // `contractor_service_areas` is built for several, and `verifiers.mjs`
-      // currently calls more than one an error. Those stay unresolved and go to
-      // the owner; only the unambiguous half is recovered here.
+      // about whether a contractor serves one city or several. The owner
+      // answered on 11 September 2026 (YOUR-STEPS, item A): several. So a string
+      // that is a list of cities resolves below, after this, to every city it
+      // names; only the city-with-district half is recovered here.
       // (`mokawlon-3a`, who raised it six times and was right each time.)
       //
       // The district comes back too — having identified it, making the caller
@@ -77,6 +113,30 @@ export async function placeResolver(sql) {
           cities.set(place, hit);
           return hit;
         }
+      }
+
+      // A LIST OF CITIES — «جده ومكه», «الدمام الخبر». Tried last, after a city
+      // with its district, so «جده حي البوادي» stays one place. It resolves only
+      // when every word belongs to a city; the account takes the first named,
+      // and the contractors loader serves all of them.
+      const several = await splitCities(place, async (text) => {
+        if (!spans.has(text)) {
+          const { rows: [s] } = await sql.query(
+            `SELECT c.id, c.region_id FROM cities c
+              WHERE c.name_ar = $1 OR c.name_folded = ar_fold($1)
+                 OR EXISTS (SELECT 1 FROM place_aliases a
+                             WHERE a.city_id = c.id AND a.alias_folded = ar_fold($1))
+              LIMIT 1`, [text]);
+          spans.set(text, s ?? null);
+          if (s) regions.set(s.id, s.region_id);
+        }
+        return spans.get(text)?.id ?? null;
+      });
+      if (several) {
+        const hit = { city: several[0], region: regions.get(several[0]), cities: several,
+                      sentinel: false, recoveredFrom: 'cities' };
+        cities.set(place, hit);
+        return hit;
       }
 
       const out = { city: null, region: null, sentinel: false };

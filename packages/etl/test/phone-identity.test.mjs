@@ -19,7 +19,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic } from '../src/phone-identity.mjs';
+import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic, redactNationals } from '../src/phone-identity.mjs';
 
 const toArabic = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0x0660 + Number(d)));
 
@@ -118,5 +118,30 @@ describe('what is deliberately NOT a match', () => {
   test('foldArabic leaves Persian digits alone, as documented', () => {
     assert.equal(foldArabic('٥٥'), '55');
     assert.equal(foldArabic('۵۵'), '۵۵');
+  });
+});
+
+describe('redaction blanks exactly what the finder found (owner decision D)', () => {
+  test('every spelling of a number is blanked, and the words around it stay', () => {
+    for (const n of NATIONALS) {
+      for (const s of spellings(n)) {
+        const { text, redacted } = redactNationals(`أبو محمد ${s} المقاول`);
+        assert.equal(redacted, 1, `not counted: ${s}`);
+        assert.deepEqual(nationalsIn(text), [], `survived redaction: ${s}`);
+        assert.equal(text, 'أبو محمد المقاول', `took more, or less, than the number: ${s}`);
+      }
+    }
+  });
+
+  test('two different numbers are both blanked, and counted as two', () => {
+    const { text, redacted } = redactNationals(`${NATIONALS[0]} و ${toArabic('0' + NATIONALS[1])}`);
+    assert.equal(redacted, 2);
+    assert.deepEqual(nationalsIn(text), []);
+  });
+
+  test('a name with no number, or digits that are not a mobile, comes back untouched', () => {
+    for (const name of ['مؤسسة البناء الحديث', 'فرع  2024', 'طلب رقم 123456789012345678']) {
+      assert.deepEqual(redactNationals(name), { text: name, redacted: 0 });
+    }
   });
 });

@@ -478,6 +478,7 @@ export const contractorsMatchSource = {
                     'duplicate_service', 'freetext_overflow')
        GROUP BY 1, 2`);
     const parkedParts = new Map(partRows.map((x) => [`${x.doc}#${x.field}`, x.n]));
+    const places = await placeResolver(sql);
 
     for (const r of rows) {
       const doc = source.get(r.source_path);
@@ -559,7 +560,13 @@ export const contractorsMatchSource = {
                  + `with ${parkedServices} parked — ${services - named - parkedServices} unaccounted for`);
       }
 
-      if (r.areas > 1) bad.push(`${shape(doc.path)}: ${r.areas} service areas from one location string`);
+      // One area per city the location names (owner decision A, 11 September
+      // 2026): a list of cities is served in each, anything else in one at most.
+      const several = (await places.city(d.location)).cities;
+      if (several ? r.areas !== several.length : r.areas > 1) {
+        bad.push(`${shape(doc.path)}: ${r.areas} service areas from a location naming `
+                 + (several ? `${several.length} cities` : 'one city'));
+      }
     }
 
     return { ok: bad.length === 0,
@@ -2062,21 +2069,14 @@ export const noPiiForAnalytics = {
       ['contractor_portfolio.note', 'a public portfolio entry'],
       ['contractor_portfolio.image_url', 'a public photo URL'],
       ['contractor_comments_legacy.body', 'a public comment on a contractor'],
-      // Found only once the SQL gate learned Arabic-Indic digits, and the reason
-      // first written here was wrong: "seven commenters put their own number".
-      // Measured — all seven are a DIFFERENT account's number, none the profile
-      // owner's. `0030_contractors` says why that cannot be inferred: "the
-      // author is a name and a photo with no phone beside them, so there is
-      // nothing to join to an account."
-      //
-      // The exemption stands on the rendering clause and not the ownership one:
-      // these load read-only so an old profile still renders what it has always
-      // rendered, and the number is already in the page source. But a third
-      // party's number on somebody else's public profile is a REDACTION
-      // question, not an exemption one — it is in `YOUR-STEPS.md` for the owner
-      // rather than settled here. (`mokawlon-40`, who wrote the query that
-      // distinguishes the two cases.)
-      ['contractor_comments_legacy.author_name', 'rendered with the comment — 0030_contractors.sql'],
+      // `contractor_comments_legacy.author_name` is NOT exempt any more. Once the
+      // SQL gate learned Arabic-Indic digits it found seven author names holding
+      // a phone number, and measured, all seven were a DIFFERENT account's: none
+      // the commenter's, none the profile owner's (`mokawlon-40`, who wrote the
+      // query that tells the cases apart). A third party's number on somebody
+      // else's public profile was a redaction question, and the owner answered it
+      // on 11 September 2026: blank them on load (YOUR-STEPS, item D). The loader
+      // does, and this sweep now holds the column to having none.
       ['contractor_comments_legacy.author_image_url', 'a public avatar URL'],
       ['contractor_profiles.hourly_rate_text', 'the rate shown on the directory'],
       ['listings.title', 'advert — webapp/src/app/marketplace/[slug]/page.tsx'],
