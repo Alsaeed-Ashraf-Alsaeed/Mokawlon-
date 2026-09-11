@@ -34,7 +34,17 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export DATABASE_URL=${DATABASE_URL:-postgres://mokawlon_owner:dev@localhost:55432/mokawlon}
 fail=0
 for f in test/*.test.mjs; do
-  ./sql/dev-up.sh >/dev/null 2>&1 || { echo "  BUILD FAILED before $f"; fail=1; continue; }
+  # SAY WHY. This threw the build's output away and printed «BUILD FAILED
+  # before <file>», which names when and not what — so when the runner started
+  # failing every build and the same script passed here, there was nothing to
+  # read. A failure message that points away from its own cause is the thing
+  # this repository has spent a day removing from the schema; it was in the
+  # runner for it too.
+  if ! build=$(./sql/dev-up.sh 2>&1); then
+    echo "  BUILD FAILED before $f"
+    echo "$build" | tail -15 | sed 's/^/      /'
+    fail=1; continue
+  fi
   out=$(# DELIBERATELY WITHOUT `--import ./test/null-probe-hook.mjs`, and not an
 # oversight — `mokawlon-90` spotted the asymmetry and asked. This script runs
 # each file ALONE to catch a different class (a test that only passes because

@@ -58,6 +58,30 @@ jobs:
       # block that does the same thing differently. A CI-only path to the
       # database is a second definition of the schema's starting state, and the
       # two drift silently because only one of them is used every day.
+      # THE DART TOOLCHAIN, because without it the price differential does not
+      # run and the job stays green. `mokawlon-3a` measured rather than assumed:
+      # `ubuntu-latest` ships no Dart — "dart" appears zero times in the
+      # runner-image manifests, against nine for node/python/ruby/swift — so
+      # `dartRuns` was false here and BOTH comparison tests skipped.
+      #
+      # The whole point of `0090`'s rewrite was that the old test compared the
+      # SQL with a reimplementation of the SQL, and its own comment says «a
+      # green run that checked nothing is the exact shape this test replaced».
+      # It replaced it on a laptop. In CI it still was it.
+      #
+      # The second skipped test is the anti-unfalsifiability guard — the one
+      # asserting the 1e11 clamp allowance is EXERCISED — so the allowance was
+      # unguarded here and the comparison it guards was absent. The only one of
+      # the three still running asserts the corpus CONTAINS certain strings,
+      # which is coverage of nothing with no comparison behind it.
+      #
+      # Installed rather than guarded on `process.env.CI`: red would say Dart is
+      # missing, and green after this says the two parsers agree. Only the
+      # second is a fact anybody wanted. And unlike the PII check — which
+      # genuinely had to be split, because one half needs production data this
+      # runner must never hold — this one needs only a toolchain, which is the
+      # easy case and wants no split at all.
+      - uses: dart-lang/setup-dart@v1
       - name: Build the database from empty
         run: ./sql/dev-up.sh
         working-directory: packages/db
