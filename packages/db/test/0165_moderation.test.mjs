@@ -400,6 +400,57 @@ describe('what a suspension does', () => {
     assert.equal(await listed(), 1, 'a served suspension must not be a life sentence');
   });
 
+  test('and a review goes with the contractor it is about, not with its author', async () => {
+    // `reviews_read` keys on the SUBJECT. The board test above uses requests and
+    // never touches it, so removing the predicate from this policy killed no
+    // test at all until this one existed.
+    const mod = await elevate(), customer = await acct(), contractor = await acct(),
+          stranger = await acct();
+    const e = await engage(customer, contractor);
+    // As the rater: `trg_reviews_gate` refuses a review filed by anybody other
+    // than its author, and the owner connection is nobody until it says so.
+    await actingAs(customer, () => db.query(
+      `INSERT INTO reviews (subject_id, rater_id, engagement_id, rate, body)
+       VALUES ($1,$2,$3,4.5,'عمل متقن')`, [contractor, customer, e]), 'user');
+    await session(stranger);
+    const seen = async () => {
+      await app.query('BEGIN');
+      try {
+        await app.query(
+          `SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true),
+                  set_config('app.session_id',$2,true)`, [stranger, sessionOf.get(stranger)]);
+        return (await app.query(
+          `SELECT count(*)::int AS v FROM reviews WHERE subject_id = $1`, [contractor])).rows[0].v;
+      } finally { await app.query('COMMIT').catch(() => app.query('ROLLBACK')); }
+    };
+    assert.equal(await seen(), 1);
+    await suspend(mod, contractor);
+    assert.equal(await seen(), 0, 'a stopped contractor’s reviews are still being served');
+    await unsuspend(mod, contractor);
+    assert.equal(await seen(), 1, 'and they come back when the suspension is lifted');
+  });
+
+  test('a lapsed suspension leaves the stamp behind, and the stamp is not the answer',
+    async () => {
+      // After a fixed term runs out nothing clears `suspended_at`, so reading
+      // that column as "is suspended" is wrong while the account is fully live —
+      // the same mistake in a second costume as scanning for an 'unsuspend' row.
+      // It is why `account_is_suspended()` exists and why the directory had to
+      // stop reading the column. (`mokawlon-2f` measured the lapse itself.)
+      const target = await acct();
+      await db.query(
+        `UPDATE accounts SET suspended_at = now() - interval '2 days',
+                             suspended_until = now() - interval '1 day',
+                             suspension_reason = 'انتهت' WHERE id = $1`, [target]);
+      const a = await row(
+        `SELECT suspended_at, suspended_until, account_is_suspended(accounts) AS susp,
+                account_is_live(id) AS live FROM accounts WHERE id = $1`, [target]);
+      assert.ok(a.suspended_at, 'the stamp stays behind — that is the trap');
+      assert.ok(a.suspended_until);
+      assert.equal(a.susp, false, 'and it must not be read as the answer');
+      assert.equal(a.live, true, 'the account is fully live again, with nobody lifting anything');
+    });
+
   test('and the boards stop serving what they posted', async () => {
     const mod = await elevate(), target = await acct(), stranger = await acct();
     const req = await requestOf(target);
@@ -612,6 +663,37 @@ describe('the refusals nothing else can see', () => {
     assert.equal(rows[0].bars_all_moderators, true,
       'one live moderator, barred, means only the owner can act — that is the alarm');
   });
+
+  test('a moderator who has not elevated sees nothing, which the self-scope alone allows',
+    async () => {
+      // THE GATE, ISOLATED. "A non-moderator sees nothing" cannot test it: the
+      // self-scope already returns zero rows for anyone with no `moderators`
+      // row, so removing `IF NOT app_is_moderator()` leaves that case green.
+      // Only a caller who IS a live moderator and holds NO elevation separates
+      // them — the scope passes and the gate is the one thing left. A mutation
+      // round found this; the test that looked like it covered the gate was
+      // covering the scope. (`mokawlon-e6`'s shape, one level in.)
+      const enrolled = await acct();
+      await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [enrolled]);
+      await session(enrolled);                       // a sign-in, but never elevated
+      const target = await acct();
+      await engage(enrolled, target);
+      assert.deepEqual(await barsFor(enrolled, 'moderator'), [],
+        'an unelevated moderator reached the rows: the gate is gone and the scope hid it');
+
+      // AND THE POSITIVE CONTROL, on the SAME moderator and the SAME bar.
+      // Without it the assertion above is "empty" over an empty domain and
+      // passes whether or not the gate exists — green by absence of the data
+      // rather than by the gate withholding it, which is the ∀-over-empty and
+      // the NULL proacl in a third costume. Elevating is the only thing that
+      // changes between the two reads, so the gate is the only variable
+      // (`mokawlon-e6`).
+      await db.query(
+        `INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+         VALUES ($1, $2, now() + interval '1 hour')`, [enrolled, sessionOf.get(enrolled)]);
+      assert.deepEqual((await barsFor(enrolled, 'moderator')).map((r) => r.account_id), [target],
+        'the bar was never visible to this moderator, so the empty above proved nothing');
+    });
 
   test('and a manufactured conflict does not raise it', async () => {
     // It is computed from the BAR — the moderator-side arms — and never from the
