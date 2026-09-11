@@ -653,17 +653,64 @@ describe('every table can be addressed and secured', () => {
     //
     // `mokawlon-40` wrote it and verified it BOTH ways: it names
     // `project_plans_party -> plan_role_of` when the invoker is put back, and
-    // it is silent on the schema as it stands. It reports the ROOT only —
+    // it is silent on the schema as it stands. `mokawlon-90` then walked past
+    // it twice — once through a `security_invoker` VIEW and once through a
+    // second function — with both probes recursing identically. Both are caught
+    // now, and neither was contrived: the view hop is the house convention and
+    // the function hop is a refactor. It reports the ROOT only —
     // `plan_stages` and `plan_board` recursed through `project_plans` rather
     // than through themselves — which is right, because fixing the root fixed
     // all three and listing the victims makes the output harder to act on.
     return db.query(`
-      SELECT p.tablename || '.' || p.policyname || ' -> ' || f.proname || '()' AS hit
+      WITH RECURSIVE
+      -- EXACT, because pg_rewrite records view -> base. The view hop needs no
+      -- text at all, and it is the realistic one: security_invoker views are
+      -- the house convention here, so a helper written against the read view
+      -- rather than the table is the natural thing to reach for.
+      viewdep AS (
+        SELECT v.oid AS root, t.oid AS base
+          FROM pg_class v
+          JOIN pg_rewrite rw ON rw.ev_class = v.oid
+          JOIN pg_depend d ON d.objid = rw.oid AND d.classid = 'pg_rewrite'::regclass
+          JOIN pg_class t ON t.oid = d.refobjid AND t.relkind IN ('r','v','m','p')
+         WHERE v.relkind = 'v' AND t.oid <> v.oid
+        UNION
+        SELECT vd.root, t.oid FROM viewdep vd
+          JOIN pg_rewrite rw ON rw.ev_class = vd.base
+          JOIN pg_depend d ON d.objid = rw.oid AND d.classid = 'pg_rewrite'::regclass
+          JOIN pg_class t ON t.oid = d.refobjid AND t.relkind IN ('r','v','m','p')
+         WHERE t.oid <> vd.base),
+      -- TEXT, AND THIS HOP STAYS TEXT. Postgres records no function -> relation
+      -- dependency for a \$\$-quoted body — which is why you can drop a table a
+      -- function reads — so no version of this can be exact at the last step.
+      -- Widening it further would buy coverage without buying a boundary.
+      reach AS (
+        SELECT f.oid AS fn, f.proname, c.oid AS rel
+          FROM pg_proc f
+          JOIN pg_class c ON c.relnamespace = 'public'::regnamespace
+                         AND c.relkind IN ('r','v','m','p')
+         WHERE f.pronamespace = 'public'::regnamespace AND NOT f.prosecdef
+           AND f.prosrc ~ ('\\m' || c.relname || '\\M')),
+      -- One hop of function indirection, also text. Extracting a lookup into a
+      -- helper is a refactor rather than a mistake, so it is the one to expect.
+      reach2 AS (
+        SELECT g.oid AS fn, g.proname, r.rel
+          FROM pg_proc g
+          JOIN reach r ON g.prosrc ~ ('\\m' || r.proname || '\\s*\\(')
+         WHERE g.pronamespace = 'public'::regnamespace AND NOT g.prosecdef
+           AND g.oid <> r.fn),
+      all_reach AS (
+        SELECT fn, proname, rel FROM reach
+        UNION SELECT fn, proname, rel FROM reach2
+        UNION SELECT r.fn, r.proname, vd.base FROM reach r JOIN viewdep vd ON vd.root = r.rel)
+      SELECT DISTINCT p.tablename || '.' || p.policyname || ' -> ' || a.proname || '()' AS hit
         FROM pg_policies p
-        JOIN pg_proc f ON f.pronamespace = 'public'::regnamespace AND NOT f.prosecdef
+        JOIN pg_class pc ON pc.relname = p.tablename
+                        AND pc.relnamespace = 'public'::regnamespace
+        JOIN all_reach a ON a.rel = pc.oid
        WHERE p.schemaname = 'public'
-         AND coalesce(p.qual, '') || coalesce(p.with_check, '') ~ ('\\m' || f.proname || '\\s*\\(')
-         AND f.prosrc ~ ('\\m' || p.tablename || '\\M')
+         AND coalesce(p.qual, '') || coalesce(p.with_check, '')
+             ~ ('\\m' || a.proname || '\\s*\\(')
        ORDER BY 1`).then(({ rows }) => {
       const hits = rows.map((r) => r.hit);
       assert.deepEqual(hits, [],
