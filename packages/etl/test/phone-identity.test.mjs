@@ -19,7 +19,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic, redactNationals, SQL_NUMBER_PREFILTER } from '../src/phone-identity.mjs';
+import { nationalsIn, lineHas, matcherFor, runsIn, foldArabic, redactNationals, SQL_NUMBER_PREFILTER, identitiesIn } from '../src/phone-identity.mjs';
 
 const toArabic = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0x0660 + Number(d)));
 const toPersian = (s) => s.replace(/\d/g, (d) => String.fromCharCode(0x06F0 + Number(d)));
@@ -107,6 +107,9 @@ describe('what is deliberately NOT a match', () => {
     // wolf is switched off within a week.
     assert.deepEqual(runsIn('9'.repeat(17)), []);
     assert.equal(runsIn('9'.repeat(16)).length, 1);
+    // And the lower bound, which nothing held (`mokawlon-e6`).
+    assert.deepEqual(runsIn('9'.repeat(8)), []);
+    assert.equal(runsIn('9'.repeat(9)).length, 1);
   });
 
   test('a non-Saudi number is not this module’s business', () => {
@@ -221,5 +224,49 @@ describe('the finder, the rewriter and the analytics check agree, and redaction 
       for (const s of spellings(n)) assert.ok(gate.test(s), `P1 would never look at ${JSON.stringify(s)}`);
     }
     assert.equal(gate.test('فرع  2024'), false);
+  });
+});
+
+describe('and an identity number is read the same way, and redaction searches until nothing is left', () => {
+  const [N0] = NATIONALS;
+  // Built at run time, so no identity number is written in the tree.
+  const id = '1' + '0'.repeat(8) + '1';
+
+  test('an identity number is found in whatever digits it is written (mokawlon-2f)', () => {
+    for (const s of [id, toArabic(id), toPersian(id), `رقم ${id} 5`, `هوية:${toArabic(id)}.`]) {
+      assert.equal(identitiesIn(`هوية ${s}`).length, 1, JSON.stringify(s));
+    }
+  });
+
+  test('but not across separators, where a case number or a date runs to ten digits too', () => {
+    // Measured: that reading flagged a complaint case number, a URL token or a
+    // date nearly every time, so a spaced or dashed identity number is out of scope.
+    for (const s of [`${id.slice(0, 3)} ${id.slice(3, 6)} ${id.slice(6)}`, 'MK-2026-000123',
+                     '2023-07-15 19:33:53', `${id}9`, `9${id}`, id.slice(1), `0${N0}`]) {
+      assert.deepEqual(identitiesIn(s), [], JSON.stringify(s));
+    }
+  });
+
+  test('and a ten-digit Unix time reads as one too, which P1 flags knowingly', () => {
+    // The noisy direction, chosen: see the note on identitiesIn (`mokawlon-2f`).
+    const epoch = String(Math.floor(Date.UTC(2025, 8, 11) / 1000));
+    assert.equal(epoch.length, 10);
+    assert.deepEqual(identitiesIn(`created ${epoch}`), [epoch]);
+  });
+
+  test('a number nested deeper than any pass count is still blanked (mokawlon-2f)', () => {
+    const whole = `0${N0}`;
+    const [head, tail] = [whole.slice(0, 5), whole.slice(5)];
+    const k = 12;
+    const s = `${head}////`.repeat(k - 1) + whole + `////${tail}`.repeat(k - 1);
+    const { text, redacted } = redactNationals(s);
+    assert.equal(redacted, 1);
+    assert.deepEqual(nationalsIn(text), [], 'a number survived redaction twelve deep');
+  });
+
+  test('a lone و beside a blank at the end or the start goes with it', () => {
+    assert.equal(redactNationals(`أبو محمد و 0${N0}`).text, 'أبو محمد');
+    assert.equal(redactNationals(`0${N0} و خالد`).text, 'خالد');
+    assert.equal(redactNationals(`أبو محمد وخالد 0${N0}`).text, 'أبو محمد وخالد', 'a word that begins with و is a word');
   });
 });

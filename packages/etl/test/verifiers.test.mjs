@@ -361,8 +361,13 @@ describe('P1 — a number analytics can read, however it is written', () => {
     for (const s of spelled) assert.ok(new RegExp(SQL_NUMBER_PREFILTER).test(s), s);
   });
 
-  test('and red for an identity number, which analytics may not read either', () => {
-    assert.equal(analyticsValueCarriesNumber(`هوية ${'1' + '0'.repeat(8) + '1'}`), true);
+  test('and red for an identity number, in whatever digits it is written', () => {
+    // It was an ASCII regex, so Arabic-Indic and Persian digits passed (`mokawlon-2f`).
+    const id = '1' + '0'.repeat(8) + '1';
+    const script = (s, zero) => s.replace(/\d/g, (d) => String.fromCharCode(zero + Number(d)));
+    for (const s of [id, script(id, 0x0660), script(id, 0x06F0)]) {
+      assert.equal(analyticsValueCarriesNumber(`هوية ${s}`), true, s);
+    }
   });
 
   test('green for a year, a date, a price and an id with no number in it', () => {

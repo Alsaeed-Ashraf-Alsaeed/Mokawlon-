@@ -102,7 +102,14 @@ export const runsIn = (line) => runsWithPositions(String(line ?? ''))
   .filter((r) => r.length >= 9 && r.length <= 16);
 
 /** Every national number in a line, and where it is: a whole run, or, in a run
- *  that is not one, each unbroken group that is. */
+ *  that is not one, each unbroken group that is.
+ *
+ *  KNOWN, AND LEFT: a group inside a run joined by dots can be a decimal
+ *  fraction or a version, «12.5########» or «v1.5########.2» with eight digits
+ *  after the 5, and it reads as a *  mobile, because a bare 5 and eight digits is one. Nothing like it is in the
+ *  tracked files or the export. If P1 ever fails on a column of coordinates or
+ *  versions, the narrow fix is to require the trunk zero or the dial code for a
+ *  group inside a run that dots join (`mokawlon-2f`). */
 export function locateNationals(line) {
   const found = [];
   for (const run of runsWithPositions(String(line ?? ''))) {
@@ -120,6 +127,35 @@ export function locateNationals(line) {
 /** Every national number appearing in a line. */
 export const nationalsIn = (line) => locateNationals(line).map((x) => x.national);
 
+/** The national-identity shape `complaint_register` stores: ten digits, a 1 for
+ *  a citizen or a 2 for a resident. */
+const IDENTITY = /^[12]\d{9}$/;
+
+/** Every identity number in a line, in whatever digits it is written: an
+ *  unbroken group of ten, folded first. P1 read them with an ASCII regex over the
+ *  raw value, so one in Arabic-Indic or Persian digits passed its first stage and
+ *  not its second (`mokawlon-2f`).
+ *
+ *  NOT ACROSS SEPARATORS, and measured rather than assumed. Reading a run the way
+ *  a phone is read flagged 48 tracked lines and 5 export lines the old rule did
+ *  not, and nearly all were a complaint case number («MK-2026-000123» runs to ten
+ *  digits), a dashed URL token or a date. The first would fail P1 on the register
+ *  itself. So a spaced or dashed identity number is out of scope, and this says so.
+ *
+ *  KNOWN, AND LEFT: a Unix time in seconds is ten digits beginning with 1 for
+ *  decades yet, and reads as one, so P1 flags a column of them. That is the noisy
+ *  direction, the right one for a privacy gate. No check digit narrows it: the
+ *  product stores an identity number as any ten digits (`functions/complaints.js`,
+ *  `functions/nafath.js`), and a checksum written here with nothing to pin it to
+ *  would fail in the blind direction if it were wrong (`mokawlon-2f`). */
+export function identitiesIn(line) {
+  const found = [];
+  for (const run of runsWithPositions(String(line ?? ''))) {
+    for (const g of run) if (IDENTITY.test(g.digits)) found.push(g.digits);
+  }
+  return found;
+}
+
 /** Every Saudi mobile in a line, blanked, and how many different ones.
  *
  *  The finder decides what is there AND WHERE, and exactly those characters are
@@ -127,9 +163,12 @@ export const nationalsIn = (line) => locateNationals(line).map((x) => x.national
  *  could: the count came from the finder and the blanking from `matcherFor`,
  *  which disagreed about a four-space gap and left every digit in place while
  *  reporting one blanked (`mokawlon-2f`). What blanking leaves beside a number
- *  goes with it: a +, a /, a separator, and a lone و between two numbers or at
- *  either end (`mokawlon-e6`). Blanking can join what was on either side into a
- *  new number, so the text is searched again until it holds none. The digits
+ *  goes with it: a +, a /, a separator, and a lone و between two numbers, at
+ *  either end, or beside a number at either end (`mokawlon-e6`, `mokawlon-2f`).
+ *  Blanking can join what was on either side into a new number, so the text is
+ *  searched again until it holds none. That ends, because every pass blanks at
+ *  least nine digits; it stopped at eight passes once, and a number nested nine
+ *  deep survived it (`mokawlon-2f`). The digits
  *  never leave this function. (Owner decision D, YOUR-STEPS, 11 September 2026.) */
 export function redactNationals(line) {
   const original = String(line ?? '');
@@ -139,7 +178,7 @@ export function redactNationals(line) {
   const MARK = '\uE000';   // a private-use character no text here contains
   const edge = `[${SEPARATORS.map(inClass).join('')}+]*`;
   let text = original;
-  for (let pass = 0; hits.length && pass < 8; pass++) {
+  while (hits.length) {
     for (const h of [...hits].sort((a, b) => b.start - a.start)) {
       text = text.slice(0, h.start) + MARK + text.slice(h.end);
     }
@@ -149,6 +188,8 @@ export function redactNationals(line) {
       text = text.replace(new RegExp(`${MARK}\\s*و\\s*${MARK}`, 'g'), MARK);
     }
     text = text.replace(new RegExp(`^\\s*و\\s*${MARK}|${MARK}\\s*و\\s*$`, 'g'), MARK)
+      .replace(new RegExp(`(^|\\s)و\\s*${MARK}\\s*$`), `$1${MARK}`)
+      .replace(new RegExp(`^\\s*${MARK}\\s*و(\\s|$)`), `${MARK}$1`)
       .replace(new RegExp(`${MARK}+`, 'g'), ' ').replace(/\s{2,}/g, ' ').trim();
     hits = locateNationals(text);
   }

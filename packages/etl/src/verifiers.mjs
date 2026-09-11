@@ -23,7 +23,7 @@ import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 import { parseDate } from './load/accounts.mjs';
 import { placeResolver } from './place.mjs';
-import { nationalsIn, SQL_NUMBER_PREFILTER } from './phone-identity.mjs';
+import { nationalsIn, identitiesIn, SQL_NUMBER_PREFILTER } from './phone-identity.mjs';
 import { NOT_YET_LOADED } from './transitions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1990,10 +1990,12 @@ export const legacySlugsResolve = {
  *  at every character that was not a digit or a +, which found a number glued
  *  to a word and cut one written with separators into pieces too short to be a
  *  number (`mokawlon-2f`). Read whole, the finder does both, because letters
- *  end a run and separators join one. */
+ *  end a run and separators join one. An identity number is read by
+ *  `identitiesIn`, in whatever digits it is written; an ASCII regex let
+ *  Arabic-Indic and Persian ones through (`mokawlon-2f`). */
 export function analyticsValueCarriesNumber(value) {
   const v = String(value ?? '');
-  return nationalsIn(v).length > 0 || /(^|\D)[12]\d{9}(\D|$)/.test(v);
+  return nationalsIn(v).length > 0 || identitiesIn(v).length > 0;
 }
 
 export const noPiiForAnalytics = {
