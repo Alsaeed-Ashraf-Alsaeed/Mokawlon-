@@ -579,19 +579,30 @@ silence:
   `submissions` the queue showed to `verification_decide`, and "the request
   changed after it was opened" means reload, not retry. The worker claims a
   paid job with `verification_claim_scan(account, submissions)` before it
-  spends anything, and pays only on true: the claim is the ten-minute window's
-  charge, one claim wins per window however many jobs race for it, and no
-  answer charges anything. So a number corrected inside the window of a paid
-  check gets no automatic check, and goes to a moderator. (`mokawlon-e6`.) The
-  worker passes what it read when the job started —
-  `verification_record_registry(account, submissions, …)` and
-  `verification_record_scan(account, submissions, ordinal, …)` — and a NULL or
-  false answer means the request moved on: drop it, since the resubmission
-  queued a job of its own, which pays only if its own claim wins. An answer
-  also counts only under the claim that paid for it, inside that claim's
-  window: one with no claim behind it, or one landing after the window
-  closed, is dropped the same way, and the next claim retries.
-  (`mokawlon-2f`.) The triage screen reads the scan from
+  spends anything, and pays only when it gets a claim id back (NULL means
+  lost): the claim is the ten-minute window's charge, one claim wins per window
+  however many jobs race for it, and no answer charges anything. So a number
+  corrected inside the window of a paid check gets no automatic check, and
+  goes to a moderator. (`mokawlon-e6`.) The answers carry that id,
+  `verification_record_scan(account, claim, ordinal, …)` and
+  `verification_record_registry(account, claim, …)`, and count only for the
+  live claim, while the submission it was taken for is still the request's,
+  inside its window, on a request still pending. A false or NULL answer means
+  the claim was overtaken or the request moved on: drop it, since whatever
+  moved on has queued a job of its own. (`mokawlon-2f`.) One claim buys one
+  answer of each kind that counts: a scan that worked, or a registry outcome
+  that says something about the registration, ends that kind's answers under
+  the claim, while a failure (`scan_ok` false, or an outcome
+  `registry_decisions` marks `transient`) leaves room for a retry under the
+  same claim, inside its window, and the worker bounds those retries. The decision
+  takes both answers under one claim, in either order: a mismatch rejects, the
+  registry's notFound or inactive reject, and a confirmation verifies only
+  together with a scan that worked under the same claim, whichever arrives
+  second. With no document, or no scan that worked, a confirmation is recorded
+  and the request waits for a person, because a number and a registered name
+  are public; and a scan never files onto a request already decided.
+  (`mokawlon-e6`, `mokawlon-2f`.) The triage screen
+  reads the scan from
   `verification_queue`, never from `verification_documents`: the view shows a
   scan only beside the submission it answered (`scan_submissions`), so a
   resubmission that kept the file reads "not scanned" until its own scan lands.

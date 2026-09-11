@@ -1518,6 +1518,7 @@ export interface RegistryDecisions {
   decided: VerificationStatus | null;
   noteAr: Generated<string>;
   outcome: RegistryOutcome;
+  transient: Generated<boolean>;
 }
 
 export interface RejectReasons {
@@ -1900,6 +1901,7 @@ export interface VerificationQueue {
   registryName: string | null;
   registryOutcome: RegistryOutcome | null;
   scanClaimedSubmissions: number | null;
+  scanClaimId: string | null;
   status: VerificationStatus | null;
   submissions: number | null;
   submittedAt: Timestamp | null;
@@ -1925,6 +1927,7 @@ export interface VerificationRequests {
   registryName: Generated<string>;
   registryOutcome: RegistryOutcome | null;
   scanClaimedSubmissions: number | null;
+  scanClaimId: string | null;
   status: Generated<VerificationStatus>;
   submissions: Generated<number>;
   submittedAt: Generated<Timestamp>;

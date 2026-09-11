@@ -82,21 +82,27 @@ CREATE TABLE registry_decisions (
   outcome  registry_outcome PRIMARY KEY,
   decided  verification_status,
   note_ar  text NOT NULL DEFAULT '' CHECK (length(note_ar) <= 500),
-  CHECK (decided IS NULL OR decided IN ('verified', 'rejected'))
+  -- [new] An answer that says nothing about the registration: the registry was
+  -- down, or never configured. It decides nothing, and it does not use up the
+  -- claim it was paid under, so a retry inside the same window can still bring
+  -- an answer that does (`mokawlon-e6`).
+  transient boolean NOT NULL DEFAULT false,
+  CHECK (decided IS NULL OR decided IN ('verified', 'rejected')),
+  CHECK (NOT transient OR decided IS NULL)
 );
-INSERT INTO registry_decisions (outcome, decided, note_ar) VALUES
+INSERT INTO registry_decisions (outcome, decided, note_ar, transient) VALUES
   -- "Exists, active, and the name lines up. The only automatic approval in this
   -- system, and the only one that is actually earned."
-  ('confirmed',    'verified', 'تم التحقق من السجل التجاري'),
-  ('notFound',     'rejected', 'لا يوجد سجل تجاري بهذا الرقم'),
-  ('inactive',     'rejected', 'السجل التجاري غير نشط'),
+  ('confirmed',    'verified', 'تم التحقق من السجل التجاري', false),
+  ('notFound',     'rejected', 'لا يوجد سجل تجاري بهذا الرقم', false),
+  ('inactive',     'rejected', 'السجل التجاري غير نشط', false),
   -- "often legitimate — a registry name carries legal boilerplate an app name
   -- does not — so it escalates rather than refusing."
-  ('nameMismatch',  NULL,      'السجل التجاري قائم، وطلبك قيد المراجعة اليدوية'),
+  ('nameMismatch',  NULL,      'السجل التجاري قائم، وطلبك قيد المراجعة اليدوية', false),
   -- "A contractor is never refused because our integration was down or
   -- misconfigured."
-  ('unavailable',   NULL,      ''),
-  ('notConfigured', NULL,      '');
+  ('unavailable',   NULL,      '', true),
+  ('notConfigured', NULL,      '', true);
 
 -- The registry's vocabulary, and what each answer means, are the schema's.
 REVOKE INSERT, UPDATE, DELETE ON registry_decisions FROM mokawlon_app;
@@ -162,6 +168,11 @@ CREATE TABLE verification_requests (
   -- behind it (a retry path, a second worker) was filed, and a registry
   -- confirmation still verified (`mokawlon-2f`).
   scan_claimed_submissions int CHECK (scan_claimed_submissions >= 1),
+  -- [new] Which claim that is. A claim was a submission number and a window, so
+  -- a job that hung past its window had its late answer counted under the next
+  -- job's claim, where it decided the request (`mokawlon-2f`). The claim now
+  -- returns a fresh id, and an answer counts only under the live one.
+  scan_claim_id   uuid,
 
   -- [doc] decidedBy / decidedAt. Empty for automatic decisions.
   decided_by      uuid REFERENCES accounts ON DELETE SET NULL,
@@ -177,7 +188,8 @@ CREATE TABLE verification_requests (
   CHECK (status = 'pending' OR decided_at IS NOT NULL),
   CHECK (decided_by IS NULL OR decided_at IS NOT NULL),
   CHECK ((registry_outcome IS NULL) = (registry_checked_at IS NULL)),
-  CHECK (scan_claimed_submissions IS NULL OR last_scan_at IS NOT NULL)
+  CHECK (scan_claimed_submissions IS NULL OR last_scan_at IS NOT NULL),
+  CHECK ((scan_claim_id IS NULL) = (scan_claimed_submissions IS NULL))
 );
 
 -- ---------------------------------------------------------------------------
@@ -278,7 +290,7 @@ CREATE TRIGGER verification_requests_touch BEFORE UPDATE ON verification_request
 -- keeps the funnel — how many, how long, which way — and none of the papers.
 SELECT app_hide_cols('verification_requests', 'mokawlon_ro'::regrole, ARRAY[
   'contractor_name', 'document_number', 'document_digits',
-  'registry_name', 'registry_detail', 'note']);
+  'registry_name', 'registry_detail', 'note', 'scan_claim_id']);
 SELECT app_hide_cols('verification_documents', 'mokawlon_ro'::regrole, ARRAY[
   'object_path', 'scan_note']);
 
@@ -287,7 +299,7 @@ SELECT app_hide_cols('verification_documents', 'mokawlon_ro'::regrole, ARRAY[
 SELECT app_lock_cols('verification_requests', ARRAY[
   'account_id', 'status', 'note', 'submissions',
   'registry_outcome', 'registry_name', 'registry_detail', 'registry_checked_at',
-  'last_scan_at', 'scan_claimed_submissions', 'decided_by', 'decided_at', 'created_at'],
+  'last_scan_at', 'scan_claimed_submissions', 'scan_claim_id', 'decided_by', 'decided_at', 'created_at'],
   ARRAY['account_id']::text[]);
 SELECT app_lock_cols('verification_documents', ARRAY[
   'account_id', 'ordinal', 'object_path', 'uploaded_at',
@@ -504,8 +516,12 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT interval '10 minutes' $$;
 -- `status = 'pending'` covers the number too: the submission trigger rejects a
 -- malformed one in the statement that wrote it, so a pending request always has
 -- a number worth paying to corroborate, and a decided one is not paid for again.
+--
+-- THE CLAIM HAS AN IDENTITY. It returns a fresh id, or NULL when it is lost, and
+-- an answer counts only under the live claim's id (`mokawlon-2f`).
 CREATE FUNCTION verification_claim_scan(p_account uuid, p_submissions int)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE claim uuid;
 BEGIN
   IF NOT (app_is_system() OR app_is_etl()) THEN
     RAISE EXCEPTION 'the paid checks answer to the worker, not to a caller'
@@ -516,22 +532,25 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   UPDATE verification_requests
-     SET last_scan_at = now(), scan_claimed_submissions = p_submissions
+     SET last_scan_at = now(), scan_claimed_submissions = p_submissions,
+         scan_claim_id = gen_random_uuid()
    WHERE account_id = p_account
      AND submissions = p_submissions
      AND status = 'pending'
-     AND (last_scan_at IS NULL OR now() - last_scan_at >= verification_scan_cooldown());
-  RETURN FOUND;
+     AND (last_scan_at IS NULL OR now() - last_scan_at >= verification_scan_cooldown())
+  RETURNING scan_claim_id INTO claim;
+  RETURN claim;
 END $$;
 
 -- One OCR pass, recorded. "A document that does not contain the number the
 -- contractor typed is wrong, and saying so immediately is both certain and
 -- useful. A document that does contain it is merely consistent, and still goes
 -- to a human." A failed scan is never held against them.
-CREATE FUNCTION verification_record_scan(p_account uuid, p_submissions int, p_ordinal int,
+CREATE FUNCTION verification_record_scan(p_account uuid, p_claim uuid, p_ordinal int,
                                          p_ok boolean, p_matched boolean, p_note text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE read_submissions int; read_ordinal smallint; read_claimed int; read_window timestamptz;
+        read_claim uuid; read_status verification_status;
 BEGIN
   -- The worker reports what it paid for; nobody else reports anything. Without
   -- this line any caller could reject a competitor's pending request by
@@ -546,15 +565,15 @@ BEGIN
   -- p_matched` — did not fire, because `NOT NULL` is NULL. So the request stayed
   -- `pending` with its paid window already spent, and the case became
   -- un-rescannable and undecided at the same time, from one missing boolean in
-  -- the worker's reply. Money spent, nothing
-  -- learned, nobody told. `p_ok = false` carries no answer by definition and is
-  -- unaffected. (The one-NULL probe, against the worker's own fixture.)
+  -- the worker's reply. Money spent, nothing learned, nobody told. `p_ok =
+  -- false` carries no answer by definition and is unaffected. (The one-NULL
+  -- probe, against the worker's own fixture.)
   IF p_ok IS NULL OR (p_ok AND p_matched IS NULL) THEN
     RAISE EXCEPTION 'a scan that succeeded must say whether the document matched'
       USING ERRCODE = '22023';
   END IF;
-  IF p_account IS NULL OR p_submissions IS NULL OR p_ordinal IS NULL THEN
-    RAISE EXCEPTION 'a scan names the request, the submission and the file it read'
+  IF p_account IS NULL OR p_claim IS NULL OR p_ordinal IS NULL THEN
+    RAISE EXCEPTION 'a scan names the request, the claim it was paid under, and the file it read'
       USING ERRCODE = '22023';
   END IF;
   -- THE REQUEST IS HELD BEFORE IT IS READ. What follows compares what the
@@ -565,8 +584,9 @@ BEGIN
   -- first makes them one moment. A resubmission already in flight is waited
   -- for and then read as it now stands; one that arrives later waits for this
   -- answer to be filed, and resets the request after it.
-  SELECT r.submissions, r.document_ordinal, r.scan_claimed_submissions, r.last_scan_at
-    INTO read_submissions, read_ordinal, read_claimed, read_window
+  SELECT r.submissions, r.document_ordinal, r.scan_claimed_submissions, r.last_scan_at,
+         r.scan_claim_id, r.status
+    INTO read_submissions, read_ordinal, read_claimed, read_window, read_claim, read_status
     FROM verification_requests r WHERE r.account_id = p_account FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'no such verification request' USING ERRCODE = '23503';
@@ -575,50 +595,84 @@ BEGIN
                   WHERE account_id = p_account AND ordinal = p_ordinal) THEN
     RAISE EXCEPTION 'no document to scan' USING ERRCODE = '23514';
   END IF;
+  -- ONLY ON A REQUEST STILL WAITING FOR IT. A verdict can land while the paid
+  -- job is out, a moderator's or the registry's, and the scan used to file under
+  -- it anyway: a document could read "does not match" under a verified badge,
+  -- or have the evidence an automatic rejection rested on rewritten
+  -- (`mokawlon-2f`). So the worker answers the scan before the registry, as the
+  -- live function does; a registry verdict filed first leaves that scan unfiled.
+  IF read_status <> 'pending' THEN
+    RETURN false;
+  END IF;
+  -- AND ONLY UNDER THE CLAIM THAT PAID FOR IT: the live claim's own id, while
+  -- the submission it was taken for is still the request's, inside its window.
+  -- A claim used to be a submission number and a window, so a job that hung
+  -- past its window had its late answer counted under the next job's claim,
+  -- where it decided the request (`mokawlon-2f`). An answer with no claim, an
+  -- overtaken one, one for the submission before, or one after the window
+  -- changes nothing, and says so with `false`: whatever moved on has queued a
+  -- job of its own.
+  IF read_claim IS DISTINCT FROM p_claim
+     OR read_claimed IS DISTINCT FROM read_submissions
+     OR now() - read_window >= verification_scan_cooldown() THEN
+    RETURN false;
+  END IF;
   -- AND ONLY ON WHAT IT READ. This used to file the answer under whichever file
   -- the request pointed at when the answer arrived, so a contractor who
   -- attached a second file during the scan had file 2 marked scanned and
-  -- matched on the strength of file 1 (`mokawlon-2f`). The worker passes the
-  -- submission and the file it read when the job started. An answer about
-  -- anything else changes nothing, and says so with `false`, so the worker
-  -- drops it: the resubmission has queued its own job, which pays only if its
-  -- own claim wins. The window this answer was paid under was spent by its
-  -- claim, not here.
-  IF read_submissions <> p_submissions OR read_ordinal IS DISTINCT FROM p_ordinal THEN
+  -- matched on the strength of file 1 (`mokawlon-2f`).
+  IF read_ordinal IS DISTINCT FROM p_ordinal THEN
     RETURN false;
   END IF;
-  -- AND ONLY UNDER THE CLAIM THAT PAID FOR IT, inside that claim's window. An
-  -- answer with no claim behind it, one riding on a claim for the submission
-  -- before, or one arriving after its window closed is dropped the same way as
-  -- a stale one, and the next claim retries (`mokawlon-2f`). A claim always
-  -- stamps its window with it, so a matching claim has one.
-  IF read_claimed IS DISTINCT FROM p_submissions
-     OR now() - read_window >= verification_scan_cooldown() THEN
+  -- ONE CLAIM BUYS ONE SCAN THAT COUNTS. An answer did not use up its claim, so
+  -- inside one window a second, different answer was still filed: a retry path
+  -- or a second worker could turn a match into a rejection (`mokawlon-e6`). A
+  -- scan that worked, filed since this claim was taken, is the claim's scan. A
+  -- scan that failed is not an answer, so it leaves room for a retry under the
+  -- same claim, inside its window; the worker bounds those retries. Two answers
+  -- in flight together queue on the request lock taken above.
+  IF EXISTS (SELECT 1 FROM verification_documents d
+              WHERE d.account_id = p_account AND d.ordinal = p_ordinal
+                AND d.scan_ok
+                AND d.scanned_at >= read_window) THEN
     RETURN false;
   END IF;
   UPDATE verification_documents
      SET scanned_at = now(), scan_ok = p_ok,
          scan_matched = CASE WHEN p_ok THEN p_matched END,
          scan_note = left(coalesce(p_note, ''), 300),
-         scan_submissions = p_submissions
+         scan_submissions = read_submissions
    WHERE account_id = p_account AND ordinal = p_ordinal;
   IF p_ok AND NOT p_matched THEN
     UPDATE verification_requests
        SET status = 'rejected', decided_at = now(),
            note = 'رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة.'
      WHERE account_id = p_account AND status = 'pending';
+  ELSIF p_ok THEN
+    -- BOTH ANSWERS, EITHER ORDER. A confirmation that arrived before this scan
+    -- was recorded and left waiting; a scan that worked under the same claim
+    -- completes the pair, so it decides now, as the registry answer would have
+    -- had the scan come first. Without this, a failed scan, then the
+    -- confirmation, then a retried scan that matched left the request pending
+    -- with both answers in hand (`mokawlon-2f`).
+    UPDATE verification_requests r
+       SET status = rd.decided, decided_at = now(), note = rd.note_ar
+      FROM registry_decisions rd
+     WHERE r.account_id = p_account AND r.status = 'pending'
+       AND rd.outcome = r.registry_outcome AND rd.decided = 'verified'
+       AND r.registry_checked_at >= r.last_scan_at;
   END IF;
   RETURN true;
 END $$;
 
 -- The registry gets the last word, and what each word means is a row in
 -- `registry_decisions` rather than a branch in a handler.
-CREATE FUNCTION verification_record_registry(p_account uuid, p_submissions int,
+CREATE FUNCTION verification_record_registry(p_account uuid, p_claim uuid,
                                              p_outcome registry_outcome,
                                              p_name text DEFAULT NULL,
                                              p_detail text DEFAULT NULL)
 RETURNS verification_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE d registry_decisions%ROWTYPE; result verification_status;
+DECLARE d registry_decisions%ROWTYPE; result verification_status; decides verification_status; says text;
 BEGIN
   -- Same door, and this is the one that opens onto `verified`: `confirmed` is
   -- an automatic approval, so an ungated caller could hand themselves the badge
@@ -627,29 +681,66 @@ BEGIN
     RAISE EXCEPTION 'the registry answers to the worker, not to a caller'
       USING ERRCODE = '42501';
   END IF;
-  IF p_account IS NULL OR p_submissions IS NULL OR p_outcome IS NULL THEN
-    RAISE EXCEPTION 'a registry answer names the request, the submission it was asked about, and what it said'
+  IF p_account IS NULL OR p_claim IS NULL OR p_outcome IS NULL THEN
+    RAISE EXCEPTION 'a registry answer names the request, the claim it was paid under, and what it said'
       USING ERRCODE = '22023';
   END IF;
+  -- HELD BEFORE IT IS READ. This answer reads the scan's evidence before it
+  -- writes, and the scan reads this one's, so both take the request's lock
+  -- first: two answers in flight together then decide together (`mokawlon-2f`).
+  PERFORM 1 FROM verification_requests WHERE account_id = p_account FOR UPDATE;
   SELECT * INTO d FROM registry_decisions WHERE outcome = p_outcome;
-  -- AND ONLY ON THE SUBMISSION IT WAS ASKED ABOUT. A lookup takes seconds, and a
+  -- A CONFIRMATION IS NOT PROOF OF WHO IS ASKING. The registry confirms that a
+  -- number and a name belong together, and both are public: anyone can type a
+  -- real company's. Only the scan ties the request to somebody holding the
+  -- document, so `confirmed` verifies only together with a scan that worked,
+  -- filed for the current document under this claim, whichever arrives second:
+  -- here when the scan came first, and in `verification_record_scan` when it
+  -- comes after. A scan that worked but did not match has already rejected the
+  -- request. With no document, or no scan that worked, the confirmation is
+  -- recorded and the request waits for a person instead of taking the badge
+  -- (`mokawlon-e6`, `mokawlon-2f`). The registry's rejections need no image and
+  -- apply as they are.
+  decides := d.decided;
+  says := d.note_ar;
+  IF d.decided = 'verified' AND NOT EXISTS (
+       SELECT 1 FROM verification_requests r
+         JOIN verification_documents doc
+           ON doc.account_id = r.account_id AND doc.ordinal = r.document_ordinal
+        WHERE r.account_id = p_account
+          AND doc.scan_ok
+          AND doc.scanned_at >= r.last_scan_at) THEN
+    decides := NULL;
+    says := 'السجل التجاري قائم، والصورة غير مقروءة أو غير مرفقة، وطلبك قيد المراجعة اليدوية';
+  END IF;
+  -- AND ONLY UNDER THE CLAIM THAT PAID FOR IT. A lookup takes seconds, and a
   -- contractor who swapped the number meanwhile put the request back to
   -- pending, so an answer about the old number fitted `status = 'pending'`
   -- exactly and `confirmed` verified the new one: the automatic badge on a
-  -- number nobody looked up (`mokawlon-2f`). A stale answer changes nothing
-  -- and returns NULL, and the worker drops it; so does one with no claim behind
-  -- it, one riding on a claim for another submission, or one arriving after
-  -- its claim's window closed (`mokawlon-2f`).
+  -- number nobody looked up (`mokawlon-2f`). An answer now counts only for the
+  -- live claim's own id, while the submission that claim was taken for is still
+  -- the request's, inside its window; anything else changes nothing and
+  -- returns NULL, and the worker drops it (`mokawlon-2f`).
   UPDATE verification_requests
      SET registry_outcome = p_outcome, registry_checked_at = now(),
          registry_name = left(coalesce(p_name, ''), 200),
          registry_detail = left(coalesce(p_detail, ''), 500),
-         status = coalesce(d.decided, status),
-         note = CASE WHEN d.note_ar <> '' THEN d.note_ar ELSE note END,
-         decided_at = CASE WHEN d.decided IS NOT NULL THEN now() ELSE decided_at END
-   WHERE account_id = p_account AND status = 'pending' AND submissions = p_submissions
-     AND scan_claimed_submissions = p_submissions
+         status = coalesce(decides, status),
+         note = CASE WHEN says <> '' THEN says ELSE note END,
+         decided_at = CASE WHEN decides IS NOT NULL THEN now() ELSE decided_at END
+   WHERE account_id = p_account AND status = 'pending'
+     AND scan_claim_id = p_claim
+     AND scan_claimed_submissions = submissions
      AND now() - last_scan_at < verification_scan_cooldown()
+     -- One claim buys one registry answer that counts: an outcome that says
+     -- something about the registration, recorded since this claim was taken,
+     -- is the claim's answer, so a name mismatch cannot be followed by a
+     -- confirmation under the same claim. A transient one leaves room for a
+     -- retry inside the window (`mokawlon-e6`).
+     AND NOT EXISTS (SELECT 1 FROM registry_decisions rd
+                      WHERE rd.outcome = verification_requests.registry_outcome
+                        AND NOT rd.transient
+                        AND verification_requests.registry_checked_at >= verification_requests.last_scan_at)
   RETURNING status INTO result;
   RETURN result;
 END $$;

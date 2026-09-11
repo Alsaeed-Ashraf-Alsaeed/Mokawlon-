@@ -543,7 +543,7 @@ describe('the badge answers to the worker, not to a caller', () => {
   test('a contractor cannot confirm their own registration', async () => {
     await asApp(pending, 'user', async (q) => {
       await assert.rejects(() => q(
-        `SELECT verification_record_registry($1, 1,'confirmed','أي اسم')`, [pending]),
+        `SELECT verification_record_registry($1, gen_random_uuid(),'confirmed','أي اسم')`, [pending]),
         refused(['42501']));
     });
     assert.equal(await one(
@@ -553,7 +553,7 @@ describe('the badge answers to the worker, not to a caller', () => {
   test('nor can anyone reject a competitor’s pending request', async () => {
     await asApp(fixture.stranger, 'user', async (q) => {
       await assert.rejects(() => q(
-        `SELECT verification_record_scan($1, 1, 1, true, false, 'ha')`, [pending]),
+        `SELECT verification_record_scan($1, gen_random_uuid(), 1, true, false, 'ha')`, [pending]),
         refused(['42501']));
     });
     assert.equal(await one(
@@ -566,7 +566,7 @@ describe('the badge answers to the worker, not to a caller', () => {
       const { rows } = await q('SELECT app_is_system() AS v');
       assert.equal(rows[0].v, false);
       await assert.rejects(() => q(
-        `SELECT verification_record_registry($1, 1,'confirmed')`, [pending]), refused(['42501']));
+        `SELECT verification_record_registry($1, gen_random_uuid(),'confirmed')`, [pending]), refused(['42501']));
     });
   });
 
@@ -696,8 +696,8 @@ describe('every definer door the app can reach is knocked on', () => {
   test('and the worker’s doors are not the app’s to knock on at all', async () => {
     await asApp(fixture.stranger, 'user', async (q) => {
       for (const [sql, params] of [
-        [`SELECT verification_record_scan($1, 1, 1,true,false,'x')`, [fixture.contractor]],
-        [`SELECT verification_record_registry($1, 1,'confirmed')`, [fixture.contractor]],
+        [`SELECT verification_record_scan($1, gen_random_uuid(), 1,true,false,'x')`, [fixture.contractor]],
+        [`SELECT verification_record_registry($1, gen_random_uuid(),'confirmed')`, [fixture.contractor]],
         [`SELECT verification_claim_scan($1, 1)`, [fixture.contractor]],
       ]) {
         await assert.rejects(() => q(sql, params),
