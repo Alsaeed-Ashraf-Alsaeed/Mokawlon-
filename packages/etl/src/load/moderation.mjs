@@ -29,6 +29,12 @@ export const after = ['accounts', 'contractors', 'listings', 'properties', 'ads'
 export const REASONS_HERE = ['verification_orphan', 'report_orphan'];
 
 const str = (v, max) => String(v ?? '').slice(0, max);
+// `onVerificationRequestCreated` mirrors `documentScanned: false` and
+// `documentScanNote: 'not scanned'` when it did not scan at all: a malformed
+// number, the cooldown, or no file. `scanDocument`'s own answers never say
+// that; its failures say why. So the note is how a skipped scan is told from a
+// failed one (`mokawlon-e6`).
+const scanRan = (d) => d.documentScanned !== undefined && d.documentScanNote !== 'not scanned';
 
 export const FIELDS = {
   verification_requests: {
@@ -43,13 +49,18 @@ export const FIELDS = {
   },
   verification_documents: {
     object_path: (d) => str(d.documentPath, 400),
-    // THE SOURCE HAS NO SCAN TIMESTAMP, and the schema requires one:
-    // `CHECK ((scanned_at IS NULL) = (scan_ok IS NULL))` — you may not claim a
-    // scan result without saying when.
+    // A SCAN THAT NEVER RAN IS NOT A SCAN THAT FAILED. Such a row loads with
+    // every scan column empty, rather than as a failure at a time that never
+    // happened, which anything counting paid scans would count
+    // (`mokawlon-e6`). Flagged `scan_never_ran`.
     //
-    // The submission time is not a guess. `onVerificationRequestCreated` runs
-    // the OCR pass on create, so the scan happens within seconds of submission
-    // and always before the decision. Dropping `scan_ok` instead would be
+    // THE SOURCE HAS NO SCAN TIMESTAMP, and the schema requires one for a scan
+    // that did run: `CHECK ((scanned_at IS NULL) = (scan_ok IS NULL))` — you
+    // may not claim a scan result without saying when.
+    //
+    // The submission time is not a guess. When `onVerificationRequestCreated`
+    // scans, it does so in the run the submission fired, within seconds of it
+    // and before any decision. Dropping `scan_ok` instead would be
     // worse in a way that reaches a person: the admin queue computes
     // `document_scanned` from `scanned_at IS NOT NULL AND scan_ok`, so every
     // migrated request would read "not scanned" to a moderator and invite a
@@ -58,11 +69,16 @@ export const FIELDS = {
     //
     // Flagged as `scan_time_inferred` so the approximation is countable rather
     // than remembered.
-    scanned_at: (d) => parseDate(d.documentScannedAt)
-      ?? (d.documentScanned === undefined ? null : parseDate(d.submittedAt)),
-    scan_ok: (d) => (d.documentScanned === undefined ? null : d.documentScanned === true),
-    scan_matched: (d) => (d.documentMatches === undefined ? null : d.documentMatches === true),
-    scan_note: (d) => str(d.documentScanNote, 300),
+    scanned_at: (d) => (scanRan(d)
+      ? parseDate(d.documentScannedAt) ?? parseDate(d.submittedAt) : null),
+    scan_ok: (d) => (scanRan(d) ? d.documentScanned === true : null),
+    // Only a scan that worked has an answer: `CHECK (scan_ok IS NOT FALSE OR
+    // scan_matched IS NULL)`. A failure's live write carries `matched: false`,
+    // which is not "the number is not in the image", and would have failed the
+    // load.
+    scan_matched: (d) => (scanRan(d) && d.documentScanned === true
+      && typeof d.documentMatches === 'boolean' ? d.documentMatches : null),
+    scan_note: (d) => (scanRan(d) ? str(d.documentScanNote, 300) : ''),
     // WHICH SUBMISSION THE SCAN ANSWERED. The source never says, and
     // `verification_queue` shows a scan only beside the submission it read
     // (`mokawlon-e6`). So NULL, which the triage screen reads as not scanned
@@ -86,7 +102,7 @@ export const FIELDS = {
     // (`user_cubit.dart`, `VerificationForm.tsx`), but a hand-written call need
     // not, and the export cannot tell them apart. `1` is the migrated request's
     // `submissions`, which the loader leaves at its default.
-    scan_submissions: (d) => (d.documentScanned !== undefined && !d.decidedBy
+    scan_submissions: (d) => (scanRan(d) && !d.decidedBy
       && ['verified', 'rejected'].includes(d.status) ? 1 : null),
   },
   reports: {
@@ -155,13 +171,10 @@ export async function run({ sql, dir, runId, log }) {
       counts.verifications++; loaded++;
 
       if (data.documentPath) {
-        if (data.documentScanned !== undefined && !data.documentScannedAt) {
-          q.flag('scan_time_inferred');
-        }
+        if (scanRan(data) && !data.documentScannedAt) q.flag('scan_time_inferred');
+        if (data.documentScanned !== undefined && !scanRan(data)) q.flag('scan_never_ran');
         const file = build('verification_documents', data);
-        if (data.documentScanned !== undefined && file.scan_submissions === null) {
-          q.flag('scan_untied');
-        }
+        if (scanRan(data) && file.scan_submissions === null) q.flag('scan_untied');
         await insertRow(sql, 'verification_documents', {
           account_id: account, ordinal: 1, ...file,
         });

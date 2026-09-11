@@ -698,6 +698,7 @@ describe('every definer door the app can reach is knocked on', () => {
       for (const [sql, params] of [
         [`SELECT verification_record_scan($1, 1, 1,true,false,'x')`, [fixture.contractor]],
         [`SELECT verification_record_registry($1, 1,'confirmed')`, [fixture.contractor]],
+        [`SELECT verification_claim_scan($1, 1)`, [fixture.contractor]],
       ]) {
         await assert.rejects(() => q(sql, params),
           (e) => e.code === '42501' && /permission denied for function/.test(e.message),

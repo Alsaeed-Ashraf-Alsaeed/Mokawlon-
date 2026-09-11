@@ -46,6 +46,7 @@ These go on the decisions page in the next round. Neither blocks anything being 
 
 1. **The same person on a new number.** A deleted account keeps its Nafath identity, and one identity can belong to one account. So a person who deleted their account and signs up again on a different number can never pass Nafath again, and posting a property needs it. Either that is what "cannot sign up again" means (the person, not only the number), and the refusal says so plainly, or the identity is released when the account is deleted and they may come back. (`mokawlon-2f`.)
 2. **What the privacy text says about a deleted number.** Keeping the phone number after someone asks to be deleted is personal data kept on purpose. The privacy policy should say it is kept so the number cannot register again; the wording is yours to approve. (`mokawlon-e6`.)
+3. **The live app pays for a verification check on every re-send.** In today's Firebase app, each time a contractor re-sends their verification, the check runs again and is paid for: an image scan, and a registry lookup too once Wathq is switched on. Nothing limits how quickly re-sends can come, so one account can run up that bill. The new system allows one paid check per contractor every ten minutes. Yours to choose, as with K and Z: a short minimum interval in the live rules now, or wait for the new system. (`mokawlon-e6`.)
 
 ## Read this first: almost none of it is now
 

@@ -151,9 +151,10 @@ CREATE TABLE verification_requests (
   registry_checked_at timestamptz,
 
   -- [doc] lastScanAt — the paid-work cooldown. "One account could hold the
-  -- button down on somebody else's invoice." Written only when money was
-  -- actually spent, and it survives a resubmission on purpose: otherwise a
-  -- caller keeps the window open forever by resubmitting into it.
+  -- button down on somebody else's invoice." Written only by a claim that won
+  -- (`verification_claim_scan`), just before the money is spent, and it
+  -- survives a resubmission on purpose: otherwise a caller keeps the window
+  -- open forever by resubmitting into it.
   last_scan_at    timestamptz,
 
   -- [doc] decidedBy / decidedAt. Empty for automatic decisions.
@@ -235,8 +236,12 @@ CREATE VIEW verification_queue WITH (security_invoker = true) AS
                   AND d.scan_submissions = r.submissions, false) AS document_scanned,
          CASE WHEN d.scan_ok AND d.scan_submissions = r.submissions
               THEN d.scan_matched END AS document_matches,
-         coalesce(CASE WHEN d.scan_submissions = r.submissions
-                       THEN nullif(d.scan_note, '') END, 'not scanned') AS document_scan_note,
+         -- The note follows the scan, not its own emptiness: a scan that
+         -- answered this submission shows what the worker wrote, nothing
+         -- included, and only a file with no such scan reads "not scanned"
+         -- (`mokawlon-2f`).
+         CASE WHEN d.scan_submissions = r.submissions AND d.scanned_at IS NOT NULL
+              THEN d.scan_note ELSE 'not scanned' END AS document_scan_note,
          rd.decided        AS registry_decision
     FROM verification_requests r
     JOIN accounts a ON a.id = r.account_id
@@ -476,12 +481,39 @@ CREATE TRIGGER verification_badge_gone AFTER DELETE ON verification_requests
 CREATE FUNCTION verification_scan_cooldown() RETURNS interval
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT interval '10 minutes' $$;
 
-CREATE FUNCTION verification_may_scan(p_account uuid) RETURNS boolean
-LANGUAGE sql STABLE AS $$
-  SELECT r.number_well_formed
-     AND (r.last_scan_at IS NULL OR now() - r.last_scan_at >= verification_scan_cooldown())
-    FROM verification_requests r WHERE r.account_id = p_account
-$$;
+-- THE CLAIM IS TAKEN BEFORE THE MONEY IS SPENT. This was `verification_may_scan`,
+-- a read, and the window was stamped only when a paid answer came back. A
+-- worker that asked and then paid was check-then-act: five edits in two seconds
+-- queued five jobs, all five read a window nobody had opened yet, and all five
+-- paid (`mokawlon-e6`). The live function has the same shape, stamping
+-- `lastScanAt` at the end of its run. Here the check and the charge are one
+-- statement, so concurrent claims queue on the row and one wins per window. A
+-- job that loses pays nothing and is dropped; one that wins and then fails has
+-- still spent its window, because a lost answer is cheaper than a second bill.
+-- The claim is the charge, so no answer charges anything.
+--
+-- `status = 'pending'` covers the number too: the submission trigger rejects a
+-- malformed one in the statement that wrote it, so a pending request always has
+-- a number worth paying to corroborate, and a decided one is not paid for again.
+CREATE FUNCTION verification_claim_scan(p_account uuid, p_submissions int)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT (app_is_system() OR app_is_etl()) THEN
+    RAISE EXCEPTION 'the paid checks answer to the worker, not to a caller'
+      USING ERRCODE = '42501';
+  END IF;
+  IF p_account IS NULL OR p_submissions IS NULL THEN
+    RAISE EXCEPTION 'a claim names the request and the submission it would pay for'
+      USING ERRCODE = '22023';
+  END IF;
+  UPDATE verification_requests
+     SET last_scan_at = now()
+   WHERE account_id = p_account
+     AND submissions = p_submissions
+     AND status = 'pending'
+     AND (last_scan_at IS NULL OR now() - last_scan_at >= verification_scan_cooldown());
+  RETURN FOUND;
+END $$;
 
 -- One OCR pass, recorded. "A document that does not contain the number the
 -- contractor typed is wrong, and saying so immediately is both certain and
@@ -503,9 +535,9 @@ BEGIN
   -- A SCAN THAT SUCCEEDED HAS AN ANSWER. With `p_matched` NULL and `p_ok` true,
   -- `scan_matched` was set to NULL and the rejection below — `IF p_ok AND NOT
   -- p_matched` — did not fire, because `NOT NULL` is NULL. So the request stayed
-  -- `pending` while `last_scan_at` was stamped, and `verification_may_scan`
-  -- reads that stamp: the case became un-rescannable and undecided at the same
-  -- time, from one missing boolean in the worker's reply. Money spent, nothing
+  -- `pending` with its paid window already spent, and the case became
+  -- un-rescannable and undecided at the same time, from one missing boolean in
+  -- the worker's reply. Money spent, nothing
   -- learned, nobody told. `p_ok = false` carries no answer by definition and is
   -- unaffected. (The one-NULL probe, against the worker's own fixture.)
   IF p_ok IS NULL OR (p_ok AND p_matched IS NULL) THEN
@@ -533,15 +565,15 @@ BEGIN
                   WHERE account_id = p_account AND ordinal = p_ordinal) THEN
     RAISE EXCEPTION 'no document to scan' USING ERRCODE = '23514';
   END IF;
-  -- Money was spent whether or not the answer was useful, or still current.
-  UPDATE verification_requests SET last_scan_at = now() WHERE account_id = p_account;
   -- AND ONLY ON WHAT IT READ. This used to file the answer under whichever file
   -- the request pointed at when the answer arrived, so a contractor who
   -- attached a second file during the scan had file 2 marked scanned and
   -- matched on the strength of file 1 (`mokawlon-2f`). The worker passes the
   -- submission and the file it read when the job started. An answer about
-  -- anything else changes nothing but the cooldown, and says so with `false`,
-  -- so the worker drops it: the resubmission has queued its own job.
+  -- anything else changes nothing, and says so with `false`, so the worker
+  -- drops it: the resubmission has queued its own job, which pays only if its
+  -- own claim wins. The window this answer was paid under was spent by its
+  -- claim, not here.
   IF read_submissions <> p_submissions OR read_ordinal IS DISTINCT FROM p_ordinal THEN
     RETURN false;
   END IF;
@@ -581,14 +613,12 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   SELECT * INTO d FROM registry_decisions WHERE outcome = p_outcome;
-  -- The lookup was paid for whether or not its answer is still current.
-  UPDATE verification_requests SET last_scan_at = now() WHERE account_id = p_account;
   -- AND ONLY ON THE SUBMISSION IT WAS ASKED ABOUT. A lookup takes seconds, and a
   -- contractor who swapped the number meanwhile put the request back to
   -- pending, so an answer about the old number fitted `status = 'pending'`
   -- exactly and `confirmed` verified the new one: the automatic badge on a
   -- number nobody looked up (`mokawlon-2f`). A stale answer changes nothing
-  -- but the cooldown and returns NULL, and the worker drops it.
+  -- and returns NULL, and the worker drops it.
   UPDATE verification_requests
      SET registry_outcome = p_outcome, registry_checked_at = now(),
          registry_name = left(coalesce(p_name, ''), 200),

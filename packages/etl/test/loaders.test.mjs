@@ -751,4 +751,23 @@ describe('a migrated scan is tied to its request only where the scan’s own run
                        decidedBy: 'a moderator' }), null);
     assert.equal(tie({ status: 'rejected' }), null);
   });
+
+  test('a scan that never ran is not a scan, and ties nothing', () => {
+    // The live function writes `documentScanned: false, documentScanNote:
+    // 'not scanned'` when it skipped the scan (`mokawlon-e6`).
+    const skipped = { documentScanned: false, documentMatches: null, documentScanNote: 'not scanned',
+                      status: 'rejected', submittedAt: '2026-07-15 19:33:53.661033' };
+    const f = MODERATION.verification_documents;
+    assert.deepEqual([f.scanned_at(skipped), f.scan_ok(skipped), f.scan_matched(skipped),
+                      f.scan_note(skipped), f.scan_submissions(skipped)], [null, null, null, '', null]);
+  });
+
+  test('a scan that failed has no answer, whatever the live write carried', () => {
+    const failed = { documentScanned: false, documentMatches: false, documentScanNote: 'no text found',
+                     status: 'pending', submittedAt: '2026-07-15 19:33:53.661033' };
+    const f = MODERATION.verification_documents;
+    assert.equal(f.scan_ok(failed), false);
+    assert.equal(f.scan_matched(failed), null, 'a failure was loaded as "the number is not there"');
+    assert.ok(f.scanned_at(failed), 'a scan that ran lost its time');
+  });
 });

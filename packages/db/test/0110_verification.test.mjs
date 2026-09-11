@@ -188,7 +188,8 @@ describe('a client may only ever ask', () => {
     assert.equal(r.number_well_formed, false);
     assert.equal(await badge(id), 'rejected');
     // And it is never worth paying to corroborate one.
-    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
+    assert.equal(await one('SELECT verification_claim_scan($1, 1) AS v', [id]), false);
+    assert.equal((await state(id)).last_scan_at, null, 'a refused claim spent a window');
   });
 });
 
@@ -358,9 +359,12 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     assert.equal(await badge(id), 'verified');
   });
 
-  test('the registry’s answer about a number since replaced decides nothing, and still costs its cooldown', async () => {
+  test('the registry’s answer about a number since replaced decides nothing, and moves no window', async () => {
     const id = await submit();
     const asked = (await state(id)).submissions;
+    // The job claims before it pays, as the worker must.
+    assert.equal(await asWorker('SELECT verification_claim_scan($1, $2) AS v', [id, asked]), true);
+    const claimed = (await state(id)).last_scan_at;
     await swap(id);
     assert.equal(await asWorker(
       `SELECT verification_record_registry($1, $2, 'confirmed', 'مؤسسة البناء الحديث')::text AS v`,
@@ -369,7 +373,7 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     assert.equal(r.status, 'pending', 'a confirmation of the old number verified the new one');
     assert.equal(r.registry_outcome, null);
     assert.equal(await badge(id), 'pending');
-    assert.ok(r.last_scan_at, 'a stale answer did not cost its cooldown');
+    assert.deepEqual(r.last_scan_at, claimed, 'an answer moved the window its claim opened');
     assert.equal(await asWorker(
       `SELECT verification_record_registry($1, $2, 'confirmed', 'مؤسسة البناء الحديث')::text AS v`,
       [id, r.submissions]), 'verified');
@@ -378,6 +382,8 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
   test('a scan is filed under the file and submission it read, not whatever the request points at when it returns', async () => {
     const id = await submit();
     const read = await state(id);
+    assert.equal(await asWorker('SELECT verification_claim_scan($1, $2) AS v', [id, read.submissions]), true);
+    const claimed = (await state(id)).last_scan_at;
     await db.query(
       `INSERT INTO verification_documents (account_id, ordinal, object_path) VALUES ($1, 2, $2)`,
       [id, `verification/${id}/cr-2.jpg`]);
@@ -392,7 +398,15 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
       'a stale scan was filed under a file');
     const r = await state(id);
     assert.equal(r.status, 'pending', 'a mismatch on the old file rejected the new one');
-    assert.ok(r.last_scan_at, 'a stale scan did not cost its cooldown');
+    assert.deepEqual(r.last_scan_at, claimed, 'an answer moved the window its claim opened');
+    // The current submission, but a file the request no longer names: refused
+    // too, or a mismatch on file 1 would reject a submission that points at
+    // file 2 (`mokawlon-e6`).
+    assert.equal(await asWorker(
+      `SELECT verification_record_scan($1, $2, 1, true, false, 'number not found') AS v`,
+      [id, r.submissions]), false, 'a scan of a file the request no longer names was filed');
+    assert.deepEqual((await docs()).map((d) => d.scanned), [false, false]);
+    assert.equal((await state(id)).status, 'pending');
     assert.equal(await asWorker(
       `SELECT verification_record_scan($1, $2, 2, true, true, 'match') AS v`, [id, r.submissions]), true);
     assert.deepEqual((await docs()).map((d) => [d.scanned, d.scan_matched]), [[false, null], [true, true]]);
@@ -433,7 +447,6 @@ describe('a verdict lands on the submission it judged, or not at all', () => {
     const r = await state(id);
     assert.equal(r.submissions, asked + 1);
     assert.equal(r.status, 'pending', 'the resubmission was rejected on the old number’s mismatch');
-    assert.ok(r.last_scan_at, 'a scan that was paid for cost no cooldown');
     assert.equal(await one(
       `SELECT scanned_at IS NOT NULL AS v FROM verification_documents
         WHERE account_id = $1 AND ordinal = 1`, [id]), false,
@@ -449,8 +462,60 @@ describe('the paid work has a ceiling', () => {
     assert.equal(await one('SELECT verification_scan_cooldown()::text AS v'), '00:10:00');
   });
 
-  test('a fresh submission may pay', async () => {
-    assert.equal(await one('SELECT verification_may_scan($1) AS v', [await submit()]), true);
+  test('a fresh submission may claim its paid check, once', async () => {
+    const id = await submit();
+    assert.equal(await one('SELECT verification_claim_scan($1, 1) AS v', [id]), true);
+    assert.ok((await state(id)).last_scan_at, 'a claim that won opened no window');
+    assert.equal(await one('SELECT verification_claim_scan($1, 1) AS v', [id]), false,
+      'a second job paid inside the window the first one opened');
+  });
+
+  test('two claims at the same moment: one pays, the other is told no', async () => {
+    // Check-then-act was the defect: every job read a window nobody had opened
+    // yet (`mokawlon-e6`). The first claim holds the row until it commits; the
+    // second has to wait for it, and then see the window it opened.
+    const id = await submit();
+    const first = new pg.Client({ connectionString: process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    await first.connect();
+    try {
+      await first.query('BEGIN');
+      assert.equal((await first.query('SELECT verification_claim_scan($1, 1) AS v', [id])).rows[0].v, true);
+      let settled = false;
+      const second = db.query('SELECT verification_claim_scan($1, 1) AS v', [id])
+        .then((r) => r.rows[0].v).finally(() => { settled = true; });
+      second.catch(() => {});
+      // Until the second is waiting on the row, or has finished without
+      // waiting, which is the defect, and the assertion below says so.
+      for (const until = Date.now() + 5000; !settled && Date.now() < until;) {
+        if ((await first.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted) AS v',
+          [db.processID])).rows[0].v) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await first.query('COMMIT');
+      assert.equal(await second, false, 'two jobs paid inside one window');
+    } finally {
+      await first.query('ROLLBACK').catch(() => {});
+      await first.end();
+    }
+  });
+
+  test('a claim for a submission since replaced pays for nothing, and opens no window', async () => {
+    const id = await submit();
+    await db.query(
+      `UPDATE verification_requests SET document_number = '1010101011' WHERE account_id = $1`, [id]);
+    assert.equal(await one('SELECT verification_claim_scan($1, 1) AS v', [id]), false,
+      'a job paid for a submission that had been replaced');
+    assert.equal((await state(id)).last_scan_at, null);
+    assert.equal(await one('SELECT verification_claim_scan($1, 2) AS v', [id]), true);
+  });
+
+  test('nor is a decided request paid for again', async () => {
+    const id = await submit();
+    await db.query(`SELECT verification_record_scan($1, 1, 1, true, false, 'number not found')`, [id]);
+    assert.equal((await state(id)).status, 'rejected');
+    assert.equal(await one('SELECT verification_claim_scan($1, 1) AS v', [id]), false);
   });
 
   test('the badge carries the date the decision was taken, not the date it was loaded', async () => {
@@ -497,9 +562,9 @@ describe('the paid work has a ceiling', () => {
   test('a scan that succeeded must say whether it matched', async () => {
     // With `p_matched` NULL and `p_ok` true, `scan_matched` was set to NULL and
     // the rejection below it — `IF p_ok AND NOT p_matched` — did not fire,
-    // because `NOT NULL` is NULL. So the request stayed `pending` while
-    // `last_scan_at` was stamped, and `verification_may_scan` reads that stamp:
-    // the case became un-rescannable and undecided at the same time, from one
+    // because `NOT NULL` is NULL. So the request stayed `pending` with its paid
+    // window already spent, and the case became un-rescannable and undecided at
+    // the same time, from one
     // missing boolean in the worker's reply. Money spent, nothing learned,
     // nobody told. (The one-NULL probe, against the worker's own fixture.)
     const id = await submit();
@@ -509,32 +574,33 @@ describe('the paid work has a ceiling', () => {
     await assert.rejects(
       () => db.query('SELECT verification_record_scan($1, 1, 1, NULL, true, $2)', [id, 'n']),
       (e) => e.code === '22023');
-    assert.equal((await state(id)).last_scan_at, null,
-      'a refused scan still started the cooldown, which is the half that hurts');
     assert.equal(await one('SELECT status::text AS v FROM verification_requests WHERE account_id=$1',
                            [id]), 'pending');
     // A FAILED scan carries no answer by definition and is unaffected.
-    await db.query(`SELECT verification_record_scan($1, 1, 1, false, NULL, 'the provider was down')`, [id]);
-    assert.ok((await state(id)).last_scan_at, 'a failed scan should still cost its cooldown');
+    assert.equal(await one(
+      `SELECT verification_record_scan($1, 1, 1, false, NULL, 'the provider was down') AS v`, [id]), true);
+    assert.equal((await state(id)).status, 'pending', 'a failed scan was held against the contractor');
   });
 
-  test('a resubmission inside the window may not — the cooldown survives it', async () => {
+  test('a resubmission inside the window may not claim another — the window survives it', async () => {
     // "otherwise a caller could keep the window open forever by resubmitting
     // into it."
     const id = await submit();
-    await db.query(`SELECT verification_record_scan($1, 1, 1, true, true, 'match')`, [id]);
-    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
+    assert.equal(await one('SELECT verification_claim_scan($1, 1) AS v', [id]), true);
     await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
-    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
-    assert.ok((await state(id)).last_scan_at, 'the cooldown was reset by a resubmission');
+    const r = await state(id);
+    assert.equal(r.submissions, 2);
+    assert.ok(r.last_scan_at, 'the window was reset by a resubmission');
+    assert.equal(await one('SELECT verification_claim_scan($1, 2) AS v', [id]), false,
+      'a resubmission bought a second paid check inside the window');
   });
 
-  test('and once the window passes, it may pay again', async () => {
+  test('and once the window passes, the next claim wins', async () => {
     const id = await submit();
     await db.query(`UPDATE verification_requests
                       SET last_scan_at = now() - verification_scan_cooldown() - interval '1 second'
                     WHERE account_id=$1`, [id]);
-    assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), true);
+    assert.equal(await one('SELECT verification_claim_scan($1, 1) AS v', [id]), true);
   });
 
   test('a scan that does not find the number rejects; one that does, does not', async () => {
@@ -792,6 +858,18 @@ describe('the triage screen reads one row', () => {
     await db.query(`SELECT verification_record_scan($1, 2, 1, true, true, 'match')`, [id]);
     assert.deepEqual(await queue(), { submissions: 2, document_scanned: true,
       document_matches: true, document_scan_note: 'match' });
+  });
+
+  test('and a scan with nothing to say reads as scanned, not as "not scanned"', async () => {
+    // The fallback followed the note's emptiness rather than the scan, so a
+    // worker that passed no note produced scanned, matches, "not scanned"
+    // (`mokawlon-2f`).
+    const id = await submit();
+    await db.query('SELECT verification_record_scan($1, 1, 1, true, true, NULL)', [id]);
+    const row = (await db.query(
+      `SELECT document_scanned, document_matches, document_scan_note
+         FROM verification_queue WHERE account_id=$1`, [id])).rows[0];
+    assert.deepEqual(row, { document_scanned: true, document_matches: true, document_scan_note: '' });
   });
 });
 

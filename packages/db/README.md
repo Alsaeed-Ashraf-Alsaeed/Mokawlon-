@@ -577,12 +577,18 @@ silence:
   where the number is typed rather than as a lost badge. (`mokawlon-e6`.)
 - **A verdict carries back what it judged.** The moderator screen passes the
   `submissions` the queue showed to `verification_decide`, and "the request
-  changed after it was opened" means reload, not retry. The worker passes what
-  it read when a paid job started — `verification_record_registry(account,
-  submissions, …)` and `verification_record_scan(account, submissions, ordinal,
-  …)` — and a NULL or false answer means the request moved on: drop it, since
-  the resubmission queued a job of its own. The cooldown is charged either
-  way. (`mokawlon-2f`.) The triage screen reads the scan from
+  changed after it was opened" means reload, not retry. The worker claims a
+  paid job with `verification_claim_scan(account, submissions)` before it
+  spends anything, and pays only on true: the claim is the ten-minute window's
+  charge, one claim wins per window however many jobs race for it, and no
+  answer charges anything. So a number corrected inside the window of a paid
+  check gets no automatic check, and goes to a moderator. (`mokawlon-e6`.) The
+  worker passes what it read when the job started —
+  `verification_record_registry(account, submissions, …)` and
+  `verification_record_scan(account, submissions, ordinal, …)` — and a NULL or
+  false answer means the request moved on: drop it, since the resubmission
+  queued a job of its own, which pays only if its own claim wins.
+  (`mokawlon-2f`.) The triage screen reads the scan from
   `verification_queue`, never from `verification_documents`: the view shows a
   scan only beside the submission it answered (`scan_submissions`), so a
   resubmission that kept the file reads "not scanned" until its own scan lands.
