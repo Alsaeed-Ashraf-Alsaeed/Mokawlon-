@@ -195,13 +195,13 @@ one.
 
 | What | Where it lives |
 |---|---|
-| Android upload keystore + its passwords | **Currently committed — see below** |
+| Android upload keystore + its passwords | Committed on purpose — a maintainer decision, see `AGENTS.md` |
 | App Store demo sign-in code | `functions/.env` (`DEMO_ACCOUNTS`), gitignored |
 | OTP pepper, WhatsApp token | Secret Manager (`firebase functions:secrets:set`) |
 | Service account JSON | `webapp/service-account.json`, gitignored; `/opt/mokawlon/` on the server, 600 |
 | Moderator TOTP secrets | `serverConfig/moderatorTotp`, denied to every client |
 | Moderator TOTP attempt counters | `serverConfig/moderatorTotpAttempts`, same |
-| **Production personal data, in any form** | **Nowhere in this repository — see below** |
+| **Production personal data, in any form** | **Not in the current tree, but in pushed history since 10 September 2026 — see below** |
 
 ### Personal data is not a secret, which is why this row was missing
 
@@ -209,8 +209,13 @@ Every entry above is a credential. The list was written by asking "what could
 somebody use to break in", and personal data is not that, so it was not
 considered — and on 10 September 2026 a schema profiler wrote a summary of
 production Firestore into `packages/etl/out/` and it was committed and pushed:
-152 phone numbers, hundreds of names, and the `documentNumber` of seven
-verification requests, which are national ID and iqama numbers. The repository
+37 phone numbers that exist in production (35 besides the owner's own two),
+hundreds of names, and the `documentNumber` of seven verification requests —
+national ID, iqama and registration numbers. Across everything pushed, 40
+production numbers appear, 38 besides the owner's. Those figures are measured
+against the production export with `packages/etl/src/phone-census.mjs`. This
+paragraph used to say 152 and YOUR-STEPS said 32, and a reviewer found the two
+documents, and the row above, disagreeing with each other and with the data. The repository
 is private, and that is mitigation rather than absolution.
 
 The rule, stated so the next tool does not have to rediscover it: **no output
@@ -264,17 +269,18 @@ what `npm test -w @mokawlon/etl` now does on every run, against the export when
 one is on disk — so this is enforced rather than remembered. If it ever fails,
 it prints the file and line, and the fix is the fixture, never the test.
 
-### Outstanding: the Android signing key
+### The Android signing key is committed on purpose
 
-`mobile-app/upload-keystore.jks` and `mobile-app/android/key.properties` — the
-release upload key and its passwords in plain text — are committed and are in
-the history of every clone. Removing them from `HEAD` does not remove them from
-the history.
+`mobile-app/upload-keystore.jks` and `mobile-app/android/key.properties` are in
+the repository because the maintainer decided they should be, with the
+trade-off stated — see «The Android signing key stays in the repo» in
+`AGENTS.md`. Leave them where they are.
 
-Fix it by rotating the upload key in Play Console (App integrity → request
-upload key reset), or by purging both files with `git filter-repo` and
-force-pushing. Until one of those happens, anyone who has ever cloned this
-repository can sign an APK that Android accepts as an update to yours.
+This section used to list them as outstanding and prescribe a purge, which
+contradicted that decision: a reviewer who read this file first did exactly what
+`AGENTS.md` asks nobody to do, and filed it with the purge as the fix. If the
+key ever needs replacing, it is replaced in place and the Play Console upload
+key is reset to match — the maintainer's call, not a remediation waiting here.
 
 ### Outstanding: the server's root password
 

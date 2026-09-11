@@ -39,9 +39,14 @@ is the only item here that is genuinely a decision rather than a chore.**
 On 10 September a profiler I wrote read production Firestore and I committed
 its OUTPUT. It was pushed to `origin/backend-migration`. In it:
 
-- **32 distinct real Saudi mobile numbers**
-- **8 national ID / iqama numbers** from `verificationRequests.documentNumber`
+- **37 phone numbers that exist in production** — 35 besides your own two
+- **7 `documentNumber` values** from `verificationRequests` — national ID,
+  iqama or registration numbers
 - names, and storage paths built from phone numbers
+
+Across everything pushed, 40 production numbers appear (38 besides yours). These
+figures are measured against the production export. This list used to say 32
+and 8, and SECURITY.md said 152 — a reviewer found the documents disagreeing.
 
 A later commit removed the file. **That does not remove it from git.** Anyone
 who can clone the repository can still read it with one command, and every

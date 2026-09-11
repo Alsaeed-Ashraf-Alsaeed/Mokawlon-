@@ -58,6 +58,18 @@ app.*.map.json
 # Cloud Functions dependencies
 functions/node_modules/
 
+# Credentials, wherever they land. Nothing tracked matches these; they are here
+# so a secret written anywhere in the repository is not one `git add .` from a
+# commit — `packages/etl` and `tools/` both read production credentials, and
+# only `webapp/` and `functions/` had rules of their own. The Android upload
+# key is deliberately not listed: it is committed on purpose (see AGENTS.md).
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
 # Security-rules test dependencies
 rules-tests/node_modules/
 tools/node_modules/
