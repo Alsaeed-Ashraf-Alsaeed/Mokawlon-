@@ -65,7 +65,15 @@ export async function run({ sql, dir, runId, log }) {
                       String(data.location ?? ''),
                       JSON.stringify({ location: data.location ?? null }), 'city_unmapped');
     }
-    const district = await place.district(data.district, city);
+    // The recovered district, when the location string carried one.
+    //
+    // «جده حي البوادي» resolves to Jeddah AND to البوادي in one step, and
+    // this used to throw the second half away and re-derive from the
+    // document's own district field — usually empty on those rows, so the
+    // district the recovery had just identified was discarded. `place.mjs`
+    // returns it for exactly this reason.
+    const district = (await place.city(data.city)).district
+      ?? await place.district(data.district, city);
     if (data.district && district === null) q.flag('district_unmapped');
 
     const posted = parseDate(data.date);

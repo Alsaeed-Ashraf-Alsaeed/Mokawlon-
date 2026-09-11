@@ -52,6 +52,43 @@ export const REASONS_HERE = ['orphan_advert', 'good_already_a_listing',
 const HOLDING_EQUIPMENT = 'excavator';
 const HOLDING_MATERIAL = 'cement';
 
+/**
+ * A `goods` document in the shape a `listings` document has.
+ *
+ * Exported because `L5` needs it. This was an object literal inside the loop,
+ * so the verifier had to restate the one mapping it cared about — and restated
+ * it WRONG: `(d) => d.city ?? d.location`, which prefers a field this never
+ * writes. The two agreed only because no good in the export carries a `city`
+ * (0 of 624). The day one does, the fidelity check would compare the stored
+ * value against a resolution of a field the loader never read.
+ *
+ * That is the `FIELDS` pattern one level up — not one definition per column,
+ * but one definition of how a foreign shape becomes the native one. A verifier
+ * that has to guess the mapping is the second implementation in a different
+ * coat. (`mokawlon-90`, who measured the branch and found it never taken.)
+ */
+export function normaliseGood(g) {
+  const d = g.data ?? {};
+  const owner = g.path.split('/')[1];
+  const heavy = d.wasLargeEquipment === true;
+  return {
+    ownerPhone: owner,
+    contactPhone: d.phone ?? owner,
+    title: String(d.name ?? '').slice(0, 200),
+    description: String(d.comment ?? '').slice(0, 2000),
+    category: heavy ? HOLDING_EQUIPMENT : HOLDING_MATERIAL,
+    offerType: 'sale', offerGroup: 'sale',
+    price: typeof d.price === 'number' ? d.price : null,
+    priceText: typeof d.price === 'string' ? d.price : null,
+    city: d.location, images: d.imagesUrl ? [d.imagesUrl] : [],
+    date: d.date, status: 'pending',
+    isActive: d.isAvailable !== false,
+    specs: { migrated: true },
+    legacySlug: `${owner}__${g.id}`,
+  };
+}
+
+
 export async function run({ sql, dir, runId, log }) {
   const done = await alreadyLoaded(sql, 'listings');
   const docs = load(source, dir).filter((d) => !done.has(d.path));
@@ -103,7 +140,15 @@ export async function run({ sql, dir, runId, log }) {
                         String(data.city ?? ''),
                         JSON.stringify({ city: data.city ?? null }), 'city_unmapped');
     }
-    const district = await place.district(data.district, city);
+    // The recovered district, when the location string carried one.
+    //
+    // «جده حي البوادي» resolves to Jeddah AND to البوادي in one step, and
+    // this used to throw the second half away and re-derive from the
+    // document's own district field — usually empty on those rows, so the
+    // district the recovery had just identified was discarded. `place.mjs`
+    // returns it for exactly this reason.
+    const district = (await place.city(data.city)).district
+      ?? await place.district(data.district, city);
     if (data.district && district === null) q.flag('district_unmapped');
 
     const specs = { ...(data.specs ?? {}) };
@@ -192,23 +237,8 @@ export async function run({ sql, dir, runId, log }) {
   // other 624, so the one that arrives late is indistinguishable from the ones
   // that did not.
   for (const g of unmigrated) {
-    const d = g.data ?? {};
-    const heavy = d.wasLargeEquipment === true;
-    await insertOne(g.path, '*/goods', {
-      ownerPhone: g.path.split('/')[1],
-      contactPhone: d.phone ?? g.path.split('/')[1],
-      title: String(d.name ?? '').slice(0, 200),
-      description: String(d.comment ?? '').slice(0, 2000),
-      category: heavy ? HOLDING_EQUIPMENT : HOLDING_MATERIAL,
-      offerType: 'sale', offerGroup: 'sale',
-      price: typeof d.price === 'number' ? d.price : null,
-      priceText: typeof d.price === 'string' ? d.price : null,
-      city: d.location, images: d.imagesUrl ? [d.imagesUrl] : [],
-      date: d.date, status: 'pending',
-      isActive: d.isAvailable !== false,
-      specs: { migrated: true },
-      legacySlug: `${g.path.split('/')[1]}__${g.id}`,
-    }, heavy);
+    await insertOne(g.path, '*/goods', normaliseGood(g),
+                    (g.data ?? {}).wasLargeEquipment === true);
     fromGoods++;
   }
 

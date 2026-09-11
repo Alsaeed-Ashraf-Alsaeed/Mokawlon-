@@ -18,6 +18,7 @@ import { complaintDigest, digest, shape } from './canonical.mjs';
 // The loader's own field definitions, so L9 compares against the thing that
 // wrote the row rather than against a second reading of it.
 import { FIELDS, build } from './load/social.mjs';
+import { normaliseGood } from './load/listings.mjs';
 import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 import { parseDate } from './load/accounts.mjs';
@@ -792,6 +793,22 @@ function emptyMeans(ran, covers, what) {
  */
 const pick = (d, f) => (typeof f === 'function' ? f(d) : d[f]);
 
+/**
+ * A source document in the shape its loader sees.
+ *
+ * A `goods` document reaches the listings loader through `normaliseGood`, which
+ * renames `location` to `city` among other things. A verifier comparing the
+ * loaded row has to see the same shape — and the version that guessed the
+ * mapping guessed it wrong, preferring a field the loader never reads.
+ *
+ * One entry, because there is one foreign shape. If a second appears it belongs
+ * here beside it rather than inside whichever verifier meets it first.
+ */
+function normaliseDoc(doc) {
+  if (doc.path?.includes('/goods/')) return normaliseGood(doc);
+  return doc.data ?? {};
+}
+
 function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
                    sql: query, compare, placeFrom = null }) {
   return {
@@ -835,14 +852,22 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
       if (placeFrom) {
         const resolver = await placeResolver(sql);
         for (const doc of source.values()) {
-          const d = doc.data ?? {};
+          const d = normaliseDoc(doc);
+          // Keyed on BOTH, because the district depends on both. Keyed on the
+          // city alone, two properties in one city with different districts
+          // shared a cache entry and the second was compared against the
+          // first's district — a verifier failing on its own memo.
           const city = String(pick(d, placeFrom.city) ?? '').trim();
-          if (places.has(city)) continue;
+          const dist = placeFrom.district
+            ? String(pick(d, placeFrom.district) ?? '').trim() : '';
+          const key = `${city}\u0000${dist}`;
+          if (places.has(key)) continue;
           const hit = await resolver.city(city);
-          const district = placeFrom.district
-            ? await resolver.district(String(pick(d, placeFrom.district) ?? ''), hit.city)
-            : null;
-          places.set(city, { ...hit, districtOf: district });
+          // A city-plus-district string carries its own district; otherwise the
+          // document's district field is resolved inside the city it named.
+          const district = !placeFrom.district ? null
+            : (hit.district ?? await resolver.district(dist, hit.city));
+          places.set(key, { ...hit, districtOf: district });
         }
       }
 
@@ -856,11 +881,32 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
         }
         checked++;
         if (placeFrom) {
-          const d = doc.data ?? {};
-          const want = places.get(String(pick(d, placeFrom.city) ?? '').trim());
+          const d = normaliseDoc(doc);
+          const want = places.get(
+            `${String(pick(d, placeFrom.city) ?? '').trim()}\u0000`
+            + (placeFrom.district ? String(pick(d, placeFrom.district) ?? '').trim() : ''));
           if (want && want.city !== row.city_id) {
             bad.push(`${shape(row.source_path)}: city_id is not what the resolver produces `
                      + 'from its own location string');
+          }
+          // AND THE DISTRICT, which was computed, cached, selected — and never
+          // read. The commit that added the city comparison said district was
+          // covered too. It was not: `districtOf` appeared once, on the line
+          // that writes it. (`mokawlon-40`, who mutation-tested all three cases
+          // and found the wrong-district row passing.)
+          //
+          // The composite FK `(district_id, city_id)` already refuses a district
+          // belonging to another city. What this adds is the wrong district
+          // within the RIGHT city — a property on the board under the wrong
+          // neighbourhood filter, which is the whole point of comparing it.
+          //
+          // `?? null` on both sides: a document with no district resolves to
+          // null and the column is null, and those must compare equal rather
+          // than failing every row that never had one.
+          if (want && placeFrom.district
+              && (want.districtOf ?? null) !== (row.district_id ?? null)) {
+            bad.push(`${shape(row.source_path)}: district_id is not what the resolver `
+                     + 'produces from its own district string');
           }
         }
         for (const [label, got, want] of compare(row, doc.data ?? {}, doc)) {
@@ -929,9 +975,10 @@ export const propertiesMatchSource = fidelity({
 /** L5 — listings. The largest loader and the one with the most transformation. */
 export const listingsMatchSource = fidelity({
   id: 'L5', name: 'every listing matches the document it came from',
-  // A good names its city `location`; a listing names it `city`. The loader
-  // maps the first onto the second when it builds a listing from a good.
-  placeFrom: { city: (d) => d.city ?? d.location, district: 'district' },
+  // `city` for BOTH shapes now, because the loader's goods→listing mapping is a
+  // function this file calls rather than a branch it guesses. `normaliseDoc`
+  // below applies it; the field name is then the same on either side.
+  placeFrom: { city: 'city', district: 'district' },
   covers: ['listings'], entity: 'listings', sourceCollection: 'listings',
   sourceExtra: ['*/goods'],
   sql: `SELECT m.source_path, l.legacy_slug, l.title, l.status::text AS status,
@@ -1860,37 +1907,71 @@ export const noPiiForAnalytics = {
          AND has_column_privilege('mokawlon_ro', k.oid, c.column_name, 'SELECT')
        ORDER BY 1, 2`);
 
-    // PUBLISHED BY DESIGN. Every entry is a column the website already shows to
-    // anybody, so a phone number in one was put there by the person it belongs
-    // to, publishing it. Hiding those from analytics would be theatre: they are
-    // on the public directory.
+    // RENDERED TO ANYBODY. Every entry is a column the website puts on a public
+    // page, so whatever is in it is already in the page source — and hiding it
+    // from analytics while it sits there would be theatre.
     //
-    // The point of the list is what is NOT on it. `location_raw` and the chat
-    // `legacy_key`s were the findings, and both are hidden now — neither was
-    // ever shown to anyone.
+    // THE REASON USED TO SAY "put there by the person it belongs to", and that
+    // is false for three of these rows. An independent sweep by MEMBERSHIP —
+    // every value against the 3,073 real account numbers, across all 195
+    // readable text columns, ignoring this list entirely — found a real number
+    // in `listings.description`, `accounts.image_url` and `listing_images.url`,
+    // and in three of the four cases it is SOMEBODY ELSE'S. `accounts.image_url`
+    // is the clearest: its digits are the storage path, the storage path is a
+    // phone number, and Firebase built it from whoever uploaded.
+    //
+    // The exemption still holds, on the stronger ground rather than the written
+    // one: these are public surfaces. But a third party's number in a published
+    // advert is a MODERATION matter — there is a reports and takedown path for
+    // exactly that — and it is not this check's business. What mattered is that
+    // the next reader would have applied the narrow reason to the next column.
+    // Fifth instance of one class, one level up from the columns.
+    // (`mokawlon-3a`, whose sweep is also the negative result that says P1
+    // knows about everything there is.)
+    //
+    // EACH REASON CARRIES A LOCATION where one exists, because "is this still
+    // published" is a decision made in `webapp/src` and the catalogue cannot see
+    // it. `listings.legacy_key` was stale for exactly that reason: the sitemap
+    // stopped advertising the form and nothing here could know. A pointer is
+    // weaker than a test and is the strongest thing available for a claim whose
+    // truth lives in another package. (`mokawlon-90`.)
+    //
+    // The point of the list is what is NOT on it. `location_raw`, the chat
+    // `legacy_key`s, `notifications.legacy_target` and both listings legacy
+    // columns were the findings, and all are hidden — none was ever rendered.
     const PUBLISHED = new Map([
-      ['accounts.about_me', 'the contractor bio on the public directory'],
-      ['accounts.name', 'the display name on the public directory'],
+      ['accounts.about_me', 'contractor bio — webapp/src/app/contractor/[phone]/page.tsx'],
+      ['accounts.name', 'display name — webapp/src/app/contractors/page.tsx'],
       ['accounts.image_url', 'a public avatar URL; the digits are the storage path'],
       ['accounts.legacy_serial', 'the old sequential id, not an identity number'],
       ['contractor_portfolio.title', 'a public portfolio entry'],
       ['contractor_portfolio.note', 'a public portfolio entry'],
       ['contractor_portfolio.image_url', 'a public photo URL'],
       ['contractor_comments_legacy.body', 'a public comment on a contractor'],
-      // Found only once the SQL gate learned Arabic-Indic digits: seven
-      // commenters put their own number in the name field, in the script they
-      // type. Published on the contractor's page like the comment itself, so
-      // it is on this list for the same reason and not a new one.
-      ['contractor_comments_legacy.author_name', 'the commenter name, shown with the comment'],
+      // Found only once the SQL gate learned Arabic-Indic digits, and the reason
+      // first written here was wrong: "seven commenters put their own number".
+      // Measured — all seven are a DIFFERENT account's number, none the profile
+      // owner's. `0030_contractors` says why that cannot be inferred: "the
+      // author is a name and a photo with no phone beside them, so there is
+      // nothing to join to an account."
+      //
+      // The exemption stands on the rendering clause and not the ownership one:
+      // these load read-only so an old profile still renders what it has always
+      // rendered, and the number is already in the page source. But a third
+      // party's number on somebody else's public profile is a REDACTION
+      // question, not an exemption one — it is in `YOUR-STEPS.md` for the owner
+      // rather than settled here. (`mokawlon-40`, who wrote the query that
+      // distinguishes the two cases.)
+      ['contractor_comments_legacy.author_name', 'rendered with the comment — 0030_contractors.sql'],
       ['contractor_comments_legacy.author_image_url', 'a public avatar URL'],
       ['contractor_profiles.hourly_rate_text', 'the rate shown on the directory'],
-      ['listings.title', 'a public advert'],
-      ['listings.description', 'a public advert'],
+      ['listings.title', 'advert — webapp/src/app/marketplace/[slug]/page.tsx'],
+      ['listings.description', 'advert body — webapp/src/app/marketplace/[slug]/page.tsx'],
 
       ['listing_images.url', 'a public photo URL'],
       ['sponsored_ads.title', 'a public advert'],
       ['sponsored_ads.details', 'a public advert'],
-      ['properties.title', 'a public advert'],
+      ['properties.title', 'advert — webapp/src/app/properties/[slug]/page.tsx'],
       ['properties.description', 'a public advert'],
       ['property_images.url', 'a public photo URL'],
       ['sponsored_ad_images.url', 'a public photo URL'],

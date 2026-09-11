@@ -86,7 +86,18 @@ CREATE TABLE cities (
   UNIQUE (region_id, ordinal) DEFERRABLE INITIALLY DEFERRED,
   CHECK ((lat IS NULL) = (lng IS NULL))
 );
-CREATE INDEX cities_folded ON cities (name_folded);
+-- UNIQUE, because `placeResolver` ends its lookup with `LIMIT 1` and no
+-- ORDER BY: if two cities ever folded to the same name, the one a contractor
+-- got would be arbitrary, and a re-seed could move them between cities without
+-- anything failing.
+--
+-- It is true of the catalogue today — 0 collisions across 139 cities — but that
+-- is a property of the data rather than of the schema, and the whole point of
+-- the fold is that two spellings become one string. The day somebody adds a
+-- city that collides with an existing one, this refuses the seed instead of
+-- making the resolver silently non-deterministic. (`mokawlon-90`, who found the
+-- `LIMIT 1` and checked all three ways it could stop being unambiguous.)
+CREATE UNIQUE INDEX cities_folded ON cities (name_folded);
 -- No index on (region_id, ordinal): the UNIQUE constraint above already builds
 -- one, and a second is write amplification on every insert for a read nobody
 -- gains — the planner picks one and maintains both.

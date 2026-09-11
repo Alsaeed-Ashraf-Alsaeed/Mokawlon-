@@ -20,7 +20,7 @@ So the split is:
 | when | what |
 |---|---|
 | **Now** | steps 1–3 below. One is a decision about customer data already in git; two are free and overdue |
-| **Also now** | four one-word answers the real data asked for — section after that. No work, just decisions |
+| **Also now** | five one-word answers the real data asked for — section after that. No work, just decisions |
 | **In a few weeks**, when the API needs somewhere to soak | steps 3 onward |
 | **Never, if we choose** | the second and third boxes — see "How little you can get away with" |
 
@@ -187,7 +187,7 @@ test account" actually means. Two of the seven look like this:
 The first is an account made once and never used. The second has a handset.
 Neither created anything.
 
-**What is left for you: one word about two numbers** — now asked as question D
+**What is left for you: one word about two numbers** — now asked as question E
 below, so all the decisions sit together. Both are almost certainly yours — a support number in the site footer and support pages since
 January 2024, and one in moderator tooling across 55 files. One of them has 38
 properties, 21 sponsored adverts and 8 verification requests in production,
@@ -229,7 +229,7 @@ kind of thing that stays undone for a year.
 
 ---
 
-# ALSO NOW — four questions the real data asked
+# ALSO NOW — five questions the real data asked
 
 These came out of loading your actual export. None takes longer than reading
 it. Each is a decision I could make for you and shouldn't, because each one
@@ -278,7 +278,28 @@ changes what a contractor wrote about themselves, which is why I did not.
 
 Say the word if you want them scrubbed.
 
-## D · Are these two numbers yours?
+## D · Seven phone numbers on public profiles belong to someone else
+
+A privacy sweep found seven old comments where the **author's name field
+contains a phone number** — and it is not the commenter's own, nor the
+contractor whose profile it sits on. All seven are a third account's number,
+measured rather than assumed.
+
+This is not new and the migration did not cause it: those comments are legacy
+snapshots that load read-only so an old profile keeps rendering what it has
+always rendered. The numbers are on your site today, in the page source.
+
+It is a moderation question rather than a technical one, which is why it is
+here. You already have a reports-and-takedown path for exactly this.
+
+| your answer | what happens |
+|---|---|
+| **redact them** | I blank the number in those seven names on load and record each one |
+| **leave them** | nothing changes; they render as they do today |
+
+Seven rows, and I can show you which profiles.
+
+## E · Are these two numbers yours?
 
 `+966559020008` — the support number in the site footer since January 2024 —
 and `+966539783865`. Both are enrolled as moderators, and one has 38 properties
