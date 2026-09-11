@@ -744,19 +744,54 @@ REVOKE SELECT ON
 -- plan_board, report_queue, verification_queue, hire_history, chat_threads,
 -- chat_threads_open, saved_all, ideabook_contents, listings_awaiting_category.
 --
--- TWO CAUSES, AND THEY WANT OPPOSITE REMEDIES — which is the part worth having
--- written down, because fixing the loud one makes the other sixteen look fixed:
---   1. `accounts`. `ro` has the grants, but `accounts_read`'s body does EXISTS
---      over engagement_parties, contractor_profiles, conversations and requests.
---      A policy qual is evaluated with the CALLER's privileges, so it cannot be
---      evaluated at all and the read ERRORS rather than returning fewer rows.
---      The remedy is SECURITY DEFINER helpers, as `plan_role_of` and
---      `app_is_moderator` already are, for exactly this reason.
---   2. The seventeen views. All carry `security_invoker`, over base tables `ro`
---      has no privilege on whatever. Definer helpers in `accounts_read` fix NONE
---      of them; the remedy is the opposite — grant `ro` SELECT on those base
---      tables and let the policies that already name it do the filtering they
---      were written for.
+-- TWO FAILURE MODES, ONE REMEDY. They look like they want different fixes and
+-- they do not, which was measured rather than reasoned — and the reasoning got
+-- it wrong first (`mokawlon-3a`, correcting their own advice and mine):
+--   * `accounts` errors because `accounts_read`'s body does EXISTS over
+--     engagement_parties, contractor_profiles, conversations and requests. A
+--     policy qual is evaluated with the CALLER's privileges, so it cannot be
+--     evaluated at all and the read ERRORS rather than returning fewer rows.
+--     Measured: `permission denied for table engagement_parties`, on a read of
+--     `accounts`, and NOT data-dependent — a row satisfying an earlier OR arm
+--     does not short-circuit past the forbidden one (`mokawlon-2f` disproved
+--     that hypothesis by measuring it).
+--   * The seventeen views are `security_invoker` over base tables `ro` cannot
+--     read at all. Measured: `contractor_directory` fails on `accounts`.
+--
+-- GRANTING `ro` THE CLOSURE FIXES BOTH, and fixes `accounts` first: once it can
+-- read those four tables the EXISTS arms become evaluable and the policy filters
+-- instead of erroring. No definer helper is involved. Measured to fixpoint by
+-- re-running the sweep after each grant: 77 readable/18 refused, then 91/7, then
+-- 100/1, then 103/0.
+--   layer 1 (14): accounts, complaints, complaint_evidence, complaint_timeline,
+--                 conversations, engagement_parties, ideabooks, listings,
+--                 project_plans, properties, reports, saved_contractors,
+--                 sponsored_ads, verification_requests
+--   layer 2 (5) : engagements, ideabook_items, plan_stages, saved_listings,
+--                 verification_documents   + EXECUTE on account_is_suspended(accounts)
+--                 and blocked_between(uuid, uuid)
+--   layer 3 (2) : saved_requests, saved_properties
+-- The layers are discovery order, not structure: it is one closure, and its
+-- depth is why reading it off the view definitions by hand missed two thirds.
+--
+-- THE TRAP, NARROWED TO WHAT IS ACTUALLY TRUE. Fixing `accounts` with definer
+-- helpers DOES work for `accounts` and leaves the seventeen views dead — which
+-- reads as progress and is not. That is a reason to take the grant route, not
+-- evidence that the views need something `accounts` does not. Grants fix both;
+-- definers fix one.
+--
+-- AND EVALUABLE IS NOT VISIBLE. The grants make the views RUN; whether `ro` sees
+-- ROWS depends on the quals. The board arm — `status = 'approved' AND
+-- account_is_live(owner_id)` — needs no caller identity, so an approved listing
+-- owned by a live account should be visible to an identity-less analytics
+-- session, which is what G wants. That is reasoned, not measured: nobody has run
+-- it against real listings yet, and it is the claim in this block to prove first.
+--
+-- One oddity for the same build: `account_is_suspended(accounts)` is the only
+-- helper in that chain that is NOT a definer — an invoker taking a row type,
+-- where `account_is_live`, `blocked_between` and `plan_role_of` are all
+-- definers. That is why `contractor_directory` needs an explicit EXECUTE for it,
+-- and why every new role will too.
 --
 -- WHY IT IS NOT FIXED HERE. Decision G is answered — "the money and the public
 -- boards" — and contractor_directory, listings_live, properties_live and
@@ -774,6 +809,14 @@ REVOKE SELECT ON
 -- test for the fix must assert a live SELECT returning rows, never
 -- `has_column_privilege`: that function is the proxy that hid this, and a test
 -- built on it goes green on the broken state.
+--
+-- And it must enumerate by COLUMN privilege, not table privilege. `ro` holds no
+-- table-level grant on `accounts` at all — 35 column grants and nothing else —
+-- so a sweep written on `has_table_privilege` never visits the one table this
+-- whole finding is about, and reports it in neither the readable list nor the
+-- refused one. The two ways of counting differ by eighteen relations
+-- (`mokawlon-2f`, whose first sweep returned 60/17 against 77/18 for exactly
+-- this reason).
 
 GRANT EXECUTE ON FUNCTION conversation_has(uuid, uuid) TO mokawlon_ro;
 GRANT EXECUTE ON FUNCTION plan_role_of(uuid) TO mokawlon_ro;
