@@ -21,12 +21,22 @@ docker run -d --name "$CONTAINER" \
 # `pg_isready` answers yes to the temporary server initdb runs on its own
 # socket, seconds before the real one exists — so this asks the database the
 # question the next line depends on instead of asking whether a port is open.
+#
+# AND IT ASKS OVER TCP. Over the socket the temporary server could answer this
+# too: the entrypoint creates `mokawlon` (POSTGRES_DB) on it before shutting it
+# down, so `SELECT 1` once succeeded on a server about to stop, and the
+# bootstrap below met "the database system is shutting down" and then no socket
+# at all (`mokawlon-e6`: one rebuild in about seven, and not reproducible on
+# demand, since one probe takes about as long as that server lives). The
+# temporary server listens on nothing but its socket (`listen_addresses=''`),
+# so an answer over TCP can only come from the real one: a fix by
+# construction, not by reproduction.
 printf '==> waiting for postgres'
 for _ in $(seq 1 60); do
-  docker exec "$CONTAINER" psql -U postgres -d mokawlon -tAc 'SELECT 1' >/dev/null 2>&1 && break
+  docker exec "$CONTAINER" psql -h 127.0.0.1 -U postgres -d mokawlon -tAc 'SELECT 1' >/dev/null 2>&1 && break
   printf '.'; sleep 1
 done
-echo " up: $(docker exec "$CONTAINER" psql -U postgres -d mokawlon -tAc 'select version()' | cut -d, -f1)"
+echo " up: $(docker exec "$CONTAINER" psql -h 127.0.0.1 -U postgres -d mokawlon -tAc 'select version()' | cut -d, -f1)"
 
 echo "==> bootstrap (superuser)"
 docker exec -i "$CONTAINER" psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 < sql/bootstrap.sql
