@@ -202,6 +202,15 @@ describe('every table can be addressed and secured', () => {
         'contractor_criteria_avg', 'contractor_comments_legacy',
         'contractor_legacy_assessments', 'app_config', 'app_version', 'view_targets',
         'report_targets', 'report_reasons', 'registry_decisions', 'stage_transitions',
+        // `otp_requests`, `rate_limits` and `signup_tickets` are a narrower claim
+        // than the rest of this list. The others say "public is the product for
+        // this table". These three say a caller-keyed predicate is impossible in
+        // principle: `app_account_id()` is NULL by definition while an OTP is
+        // being requested, which is what the tables are for. They had NO policy
+        // at all until `mokawlon-40` found that every write the app attempted
+        // failed — the whole of login, declared writable and granted, with the
+        // third fact nobody compared.
+        'otp_requests', 'rate_limits', 'signup_tickets',
         'complaint_categories', 'complaint_statuses', 'complaint_actions',
         'content_view_counts',
       ]);
@@ -563,6 +572,42 @@ describe('every table can be addressed and secured', () => {
       assert.deepEqual(hits, [],
         'these policies call a SECURITY INVOKER function that reads the policy own table, '
         + `which recurses until the stack runs out for every role but the owner:\n  ${hits.join('\n  ')}`);
+    });
+  });
+
+  test('and every write the app is declared to do is admitted by some policy', () => {
+    // The write side of the readability sweep, and it found the same shape with
+    // the verb changed: `otp_requests`, `rate_limits` and `signup_tickets` were
+    // declared app-writable, granted, RLS on, and had NO POLICY AT ALL. Every
+    // write the application attempted raised `new row violates row-level
+    // security policy` — the OTP path, the rate limit that guards it, and
+    // signup. The whole of login, for everyone, at cutover.
+    //
+    // It hid in the same place `plan_board` did. `app_write_surface` reconciles
+    // the DECLARATION against the GRANTS, and the grants were right. Whether
+    // any policy admits the write is a third fact nothing compared.
+    // (`mokawlon-40`.)
+    //
+    // Static on purpose. It proves less than attempting each write would — a
+    // policy can exist and still refuse every row — but it needs no valid row
+    // per table, which is where the behavioural version would rot. Same
+    // division as the recursion detector and the readability sweep: a cause
+    // named statically, a symptom proved by running.
+    return db.query(`
+      WITH d AS (SELECT table_name, unnest(ARRAY['INSERT','UPDATE','DELETE']) AS cmd,
+                        unnest(ARRAY[ins, upd, del]) AS declared FROM app_write_surface)
+      SELECT d.table_name || ' ' || d.cmd AS hit
+        FROM d JOIN pg_class c ON c.relname = d.table_name AND c.relkind = 'r'
+       WHERE d.declared AND c.relrowsecurity
+         AND NOT EXISTS (SELECT 1 FROM pg_policies p
+                          WHERE p.schemaname = 'public' AND p.tablename = d.table_name
+                            AND (p.cmd = d.cmd OR p.cmd = 'ALL')
+                            AND ('mokawlon_app' = ANY(p.roles) OR 'public' = ANY(p.roles)))
+       ORDER BY 1`).then(({ rows }) => {
+      const hits = rows.map((r) => r.hit);
+      assert.deepEqual(hits, [],
+        'the write surface declares these and no policy admits them, so every attempt '
+        + `raises rather than writing:\n  ${hits.join('\n  ')}`);
     });
   });
 
@@ -1369,6 +1414,29 @@ describe('a grant cannot be talked into anything', () => {
       'sponsored_ads.search', 'sponsored_ads.price',
       'contractor_portfolio.search', 'complaints.case_number',
     ]);
+    // THE ROWS THIS TEST NEEDS, CREATED RATHER THAN BORROWED. Five of the ten
+    // generated columns live on `accounts`, `contractor_profiles` and
+    // `verification_requests`, and they had rows only because other files run
+    // first and leave some behind. Run this file alone and the assertion
+    // reported five columns "checked against zero rows" — correctly, and for a
+    // reason that is about file order rather than about the schema.
+    //
+    // That is the same shape `mokawlon-40` caught in the fixture two tests
+    // above, and the same one that let the project board ship unreadable: a
+    // check whose reach depends on something outside it. The allowance list
+    // below now holds only what this file genuinely cannot seed cheaply.
+    const seeded = (await db.query(`
+      WITH a AS (
+        INSERT INTO accounts (phone, name, about_me)
+        VALUES ('+966550000904', 'مولّد', 'نص للفحص') RETURNING id),
+      c AS (
+        INSERT INTO contractor_profiles (account_id) SELECT id FROM a RETURNING account_id),
+      v AS (
+        INSERT INTO verification_requests (account_id, document, document_number)
+        SELECT id, 'commercialRegistration'::verification_document, '١٢٣٤٥٦٧٨٩٠' FROM a
+        RETURNING account_id)
+      SELECT (SELECT id FROM a) AS id`)).rows[0].id;
+
     const stale = [], vacuous = [];
     for (const { tbl, col, expr } of cols) {
       const { rows: [r] } = await db.query(
@@ -1380,6 +1448,11 @@ describe('a grant cannot be talked into anything', () => {
         vacuous.push(`${tbl}.${col}`);
       }
     }
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('DELETE FROM accounts WHERE id = $1', [seeded]);
+    await db.query('COMMIT');
+
     assert.deepEqual(stale, [],
       `these were computed by a different definition:\n  ${stale.join('\n  ')}`);
     assert.deepEqual(vacuous, [],

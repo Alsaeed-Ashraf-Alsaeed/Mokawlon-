@@ -180,6 +180,32 @@ jobs:
           find functions tools rules-tests -name '*.js' -not -path '*/node_modules/*' -print0 \
             | xargs -0 -n1 -P4 node --check
 
+  db-solo:
+    # The same files, one at a time, each against a database built from empty.
+    #
+    # `npm test` runs them in one process against one database, so a file can
+    # assert over rows another file left behind — and twice in one day that hid
+    # something: a generated-column check that silently covered five fewer
+    # columns when run alone, and a fixture that detonated rather than failed,
+    # taking twenty unrelated tests with it and burying its own cause.
+    #
+    # Its own job because it is slow — a real rebuild per file rather than a
+    # cheaper reset that would be a second definition of the starting state.
+    # Slow in parallel costs nothing.
+    name: packages/db — every file, alone
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: packages/db/package-lock.json
+      - run: npm ci
+        working-directory: packages/db
+      - run: ./test/run-each-alone.sh
+        working-directory: packages/db
+
   infra:
     # Both drill suites, each asserting its own assertion count in its own tail
     # so that a scenario quietly ceasing to run is red. They need a job of their own
@@ -233,7 +259,7 @@ jobs:
     # adding a job above should not mean remembering a settings page.
     name: all green
     runs-on: ubuntu-latest
-    needs: [db, webapp, etl, infra, mobile, legacy]
+    needs: [db, db-solo, webapp, etl, infra, mobile, legacy]
     if: always()
     steps:
       # A result is one of success, failure, cancelled or skipped, so "none of

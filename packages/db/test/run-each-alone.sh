@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# منصة مقاولون — every schema test file, alone, against a database from empty.
+#
+# `npm test` runs the files in one process against one database, so a file can
+# assert over rows another file left behind and nobody finds out. Twice in one
+# day that hid something real:
+#
+#   * `schema-audit`'s generated-column check reported five columns "checked
+#     against zero rows" when run by itself — correct, and about file order
+#     rather than about the schema.
+#   * the definer-refusal test borrowed two accounts with `ORDER BY id LIMIT 2`,
+#     and on a database with none it did not fail, it detonated: the fixture
+#     INSERT died on a missing `$1`, the transaction was never closed, and
+#     twenty later tests failed as collateral with the cause sixth from the top.
+#
+# Both are the same shape as the project board being unreadable — a check whose
+# reach depends on something outside it. This is the only way to tell a test
+# that stands on its own from one standing on somebody else's rows.
+#
+# Slow on purpose: a real rebuild per file, because a cheaper reset that is not
+# what `dev-up.sh` does would be a second definition of the starting state.
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export DATABASE_URL=${DATABASE_URL:-postgres://mokawlon_owner:dev@localhost:55432/mokawlon}
+fail=0
+for f in test/*.test.mjs; do
+  ./sql/dev-up.sh >/dev/null 2>&1 || { echo "  BUILD FAILED before $f"; fail=1; continue; }
+  out=$(node --import ./seeds/ts-alias-hook.mjs --test --test-force-exit "$f" 2>&1)
+  n=$(echo "$out" | grep -oE '^ℹ fail [0-9]+' | awk '{print $3}')
+  printf '  %-42s %s pass, %s fail\n' "$(basename "$f")" \
+    "$(echo "$out" | grep -oE '^ℹ pass [0-9]+' | awk '{print $3}')" "${n:-?}"
+  if [ "${n:-1}" != "0" ]; then fail=1; echo "$out" | grep -E '^  ✖' | sed 's/^/      /'; fi
+done
+[ "$fail" -eq 0 ] || { echo "at least one file cannot stand on its own"; exit 1; }
+echo "every file stands on its own"
