@@ -236,7 +236,34 @@ else
   echo "==> both tables are empty at this target, which is a legitimate answer"
 fi
 else
-  echo "==> no schema yet: this is a MECHANISM drill, not a data drill."
+  # "There is no schema yet" and "the restore came back WITHOUT the schema" are
+  # the same observation, and after Phase A only the second one is possible.
+  # Exiting 0 on it, writing `mechanism only`, and advising "run this again
+  # after the migrations" is advice that is exactly wrong in the state where the
+  # migrations have already run and the restore dropped them — and it is the
+  # failure this whole script exists to catch. (`mokawlon-40`, who ran the
+  # mechanism path against a box whose own ledger proved a schema had existed.)
+  #
+  # Two witnesses, either of which settles it, and both are already here.
+  if ! primary_schema=$(sudo -u postgres psql -p "$PRIMARY_PORT" -d "$DB" -tA -v ON_ERROR_STOP=1 -c \
+    "SELECT to_regclass('public.accounts') IS NOT NULL" 2>&1); then
+    alert "restore drill: the primary cannot say whether a schema should exist — $primary_schema"
+    echo "FAILED: the restored cluster has no schema, and the primary could not be asked" >&2
+    echo "        whether that is expected: $primary_schema" >&2
+    echo "        A drill that cannot tell 'not migrated yet' from 'the restore lost" >&2
+    echo "        everything' must not report either one." >&2
+    exit 1
+  fi
+  drilled=$(ledger_data_rows "$LEDGER")
+  if [ "$primary_schema" = "t" ] || [ "$drilled" -gt 0 ]; then
+    alert "restore drill RESTORED A CLUSTER WITH NO SCHEMA: primary has one, or $drilled past drills counted rows"
+    echo "FAILED: the restored cluster has no 'accounts' table, and this box has had one." >&2
+    echo "        primary has a schema: $primary_schema; drills that counted rows: $drilled" >&2
+    echo "        This is not 'the migrations have not run yet'. A restore that comes" >&2
+    echo "        back without the schema is the failure this drill exists to catch." >&2
+    exit 1
+  fi
+  echo "==> no schema here and none on the primary: this is a MECHANISM drill."
   echo "    Proven: the backup restored, the cluster came up and answered."
   echo "    NOT proven: that it landed on the instant asked for, or that it"
   echo "    brought back the right number of rows. Both need tables. Run this"

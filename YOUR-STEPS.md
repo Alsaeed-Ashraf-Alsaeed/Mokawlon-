@@ -531,6 +531,15 @@ and `drill-history.tsv` beside it, which is the drill's own. Nothing you write
 in `OPS.md` can move the bar in either direction any more. Don't hand-edit the
 `.tsv`.
 
+**What the first run will say.** The database exists by then and the schema does
+not — the migrations are the next phase and this drill is its gate — so the
+first run proves the mechanism only: that a backup restores, comes up, and lands
+on the instant asked for. It prints that plainly and records the row as
+`mechanism only`. That is the right result, not a half-failure. Send me the
+line. The row-count checks begin at the drill after the migrations, and from
+then on a restore that comes back without the schema is reported as the failure
+it is rather than as an early box.
+
 ---
 
 ## 9 · Rotate the remaining credentials

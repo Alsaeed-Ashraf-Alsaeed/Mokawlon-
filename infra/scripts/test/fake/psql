@@ -37,7 +37,11 @@ answer() { # answer <file> <default>
 }
 case $sql in
   *"SELECT 1"*)                     echo 1 ;;
-  *"to_regclass"*)                  answer schema "t" ;;
+  # Asked of both clusters and they are different questions: does the RESTORE
+  # have a schema, and did this box ever have one.
+  *"to_regclass"*)
+      if [ "$port" = "${SCEN_PRIMARY_PORT:-5432}" ]; then answer primary_schema "f"
+      else                                                answer schema "t"; fi ;;
   *"count(*) FROM accounts), "*)    answer counts "3071 12 4" ;;
   *":'tgt'"*)                       answer "seedepoch_$tgt" "" ;;
   *"coalesce(max(t)::text"*)        answer newest "2026-09-10 13:55:00+00" ;;

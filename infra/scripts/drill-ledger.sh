@@ -181,3 +181,14 @@ ledger_floor() { # ledger_floor <ledger> <target_epoch> <primary_count|""> -> "<
   fi
   [ -n "${best:-}" ] && printf '%s %s\n' "$best" "$src"
 }
+
+# How many drills with a row count this ledger records.
+#
+# A witness that a schema existed on this box: a drill that counted rows found
+# tables to count them in. Used to tell "no schema yet" from "the restore came
+# back without the schema", which are the same observation and opposite events.
+ledger_data_rows() {
+  local ledger=$1
+  [ -f "$ledger" ] || { echo 0; return 0; }
+  awk '/^#/ { next } NF > 0 { n++ } END { print n + 0 }' "$ledger" 2>/dev/null || echo 0
+}

@@ -146,14 +146,40 @@ is "...and records itself as mechanism only"       "$(grep -c 'mechanism only' "
 is "...and writes NOTHING to the ledger"           "$(wrote "$SCEN/drill-history.tsv")" "nothing"
 is "...and asked no question about accounts"       "$(grep -c 'FROM accounts' "$SCEN/psql.log")" "0"
 
-# The floor a real drill set must survive a mechanism drill run afterwards —
-# a run with no count may not reset one either.
+# `mokawlon-40`: the two states look identical and are opposite events. After
+# the migrations, a restore that comes back without `accounts` is not "not
+# migrated yet" — it is the failure the whole drill exists to catch, and the
+# first version of this path exited 0 on it while advising "run this again after
+# the migrations".
 scen mech_after_data; ans primary 3071; go
 is "a data drill sets the floor"                   "$(grep -c '3071' "$SCEN/drill-history.tsv")" "1"
 ans schema "f"; go
-is "a later mechanism drill does not touch it"     "$(grep -c '3071' "$SCEN/drill-history.tsv")" "1"
+is "a mechanism drill AFTER a data drill FAILS"    "$rc" "1"
+is "...calling it a lost schema, not an early box" "$(echo "$out" | grep -c 'this box has had one')" "1"
+is "...and still does not touch the floor"         "$(grep -c '3071' "$SCEN/drill-history.tsv")" "1"
 ans schema "t"; ans counts "300 1 0"; : > "$SCEN/primary_down"; go
 is "...and the floor it left is still enforced"    "$rc" "1"
+
+# The primary is the other witness, and it settles it alone — a fresh ledger
+# with a migrated primary is a lost schema just as surely.
+scen mech_primary_has_schema; ans schema "f"; ans primary_schema "t"; go
+is "no ledger, but the primary has a schema: FAILS" "$rc" "1"
+
+# A ledger stripped back to its header is a state the header itself tells the
+# operator to create — "delete the lines whose fourth column is a target you do
+# not recognise" — so its comment lines must not count as evidence that a schema
+# once existed. Without this the recovery path turns every later mechanism drill
+# into a failure.
+scen mech_header_only; ans primary 3071; go
+grep '^#' "$SCEN/drill-history.tsv" > "$SCEN/h" && mv "$SCEN/h" "$SCEN/drill-history.tsv"
+ans schema "f"; ans primary_schema "f"; go
+is "a ledger stripped to its header is not evidence" "$rc" "0"
+is "...and still reads as a mechanism drill"       "$(grep -c 'mechanism only' "$SCEN/OPS.md")" "1"
+
+# And a primary that cannot answer must not let either story through.
+scen mech_primary_silent; ans schema "f"; : > "$SCEN/primary_down"; go
+is "a primary that cannot be asked is a refusal"   "$rc" "1"
+is "...saying it could not tell the two apart"     "$(echo "$out" | grep -c 'could not be asked')" "1"
 
 say "== the original defect, end to end"
 # `mokawlon-3a`'s finding, as the drill actually experiences it: a box with
