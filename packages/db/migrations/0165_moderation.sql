@@ -118,6 +118,17 @@ CREATE TRIGGER account_moderation_append_only
 --                 `engagement_parties` holds a row per party naming its
 --                 counterparty, so one direction of the lookup covers both.
 --   review        either way — it cannot exist without a completed engagement.
+--                 AND IT IS ALMOST ALWAYS REDUNDANT, WHICH MATTERS ONLY IF
+--                 SOMEBODY LATER TIDIES. `reviews_check1` is
+--                 `legacy OR engagement_id IS NOT NULL`, so an ordinary review
+--                 carries an engagement — and the engagement arm above has
+--                 already barred on it. This arm does independent work for
+--                 LEGACY reviews alone: the migrated ones with no engagement
+--                 row, which the Firebase import is full of. So the dependency
+--                 runs one way. Engagement carries this; removing the engagement
+--                 arm because "review covers it" would remove the one that does
+--                 (`mokawlon-3a`, who found it by having to use a legacy review
+--                 to isolate the arm at all).
 --   complaint     only where the MODERATOR complained. `complaint_register`
 --                 accepts a filing naming anyone by phone, so a complaint
 --                 AGAINST a moderator is the target's own act, and counting it
