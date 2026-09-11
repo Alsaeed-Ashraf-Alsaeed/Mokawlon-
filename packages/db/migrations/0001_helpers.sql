@@ -266,7 +266,20 @@ END $$;
 
 CREATE FUNCTION touch_updated_at() RETURNS trigger
 LANGUAGE plpgsql AS
-$$ BEGIN NEW.updated_at := now(); RETURN NEW; END $$;
+$$ BEGIN
+  -- The ETL sets timestamps from the source, and `now()` is not the source.
+  --
+  -- `deny_change()` already carries this bypass; this did not, and the effect
+  -- was invisible for fourteen tables because a loader INSERTs and this fires
+  -- on UPDATE. It bites where a CHILD's trigger updates its parent:
+  -- `trg_ideabook_items_touch` sets `ideabooks.updated_at = now()` on every
+  -- item, so a book migrated with its real history came out stamped with the
+  -- moment of migration, and there was no UPDATE that could put it back —
+  -- this trigger would overwrite that too. Found by the loader's own fidelity
+  -- verifier on its first run, which is what that verifier is for.
+  IF app_is_etl() THEN RETURN NEW; END IF;
+  NEW.updated_at := now(); RETURN NEW;
+END $$;
 
 -- Column-level UPDATE locking.
 --

@@ -15,6 +15,9 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { complaintDigest, digest, shape } from './canonical.mjs';
+// The loader's own field definitions, so L9 compares against the thing that
+// wrote the row rather than against a second reading of it.
+import { FIELDS, build } from './load/social.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const EXPORT_DIR = process.env.EXPORT_DIR || join(HERE, '../out/export');
@@ -418,6 +421,24 @@ export const contractorsMatchSource = {
     const source = new Map(load('users', dir).map((d) => [d.path, d]));
     const bad = [];
     let checked = 0, arrays = 0;
+    // Every parked PART, keyed by the document and the array it came out of.
+    //
+    // This used to be one `count(*)` over the whole table, reported in `counts`
+    // and compared to nothing — a number in a report that the comment above it
+    // called a check. Per document and per array is what makes "fewer elements
+    // than the source had" answerable: the deficit either equals the parts
+    // parked for that array, or an element went missing and nobody said so.
+    const { rows: partRows } = await sql.query(`
+      SELECT split_part(source_path, '#', 1) AS doc,
+             split_part(split_part(source_path, '#', 2), '[', 1) AS field,
+             count(*)::int AS n
+        FROM migration_quarantine
+       WHERE collection = 'users' AND NOT counts_as_document
+         AND reason IN ('bad_element', 'services_overflow',
+                    'duplicate_service', 'freetext_overflow')
+       GROUP BY 1, 2`);
+    const parkedParts = new Map(partRows.map((x) => [`${x.doc}#${x.field}`, x.n]));
+
     for (const r of rows) {
       const doc = source.get(r.source_path);
       if (!doc) { bad.push(`${shape(r.source_path)}: a profile whose source document is not in the export`); continue; }
@@ -444,33 +465,66 @@ export const contractorsMatchSource = {
       // nine that loaded eight is the failure this exists for, and it is
       // invisible to anything counting documents.
       const arr = (x) => (Array.isArray(x) ? x.length : 0);
-      const cmp = [['portfolio', r.portfolio, arr(d.projects)],
-                   ['comments', r.comments, arr(d.comments)],
-                   ['assessments', r.assessments, arr(d.assessments)]];
-      for (const [what, got, want] of cmp) {
+      // The fourth column is the SOURCE field name, because that is what a parked
+      // path carries: `{doc}#projects[3]`, not `#portfolio[3]`.
+      const cmp = [['portfolio', r.portfolio, arr(d.projects), 'projects'],
+                   ['comments', r.comments, arr(d.comments), 'comments'],
+                   ['assessments', r.assessments, arr(d.assessments), 'assessments']];
+      for (const [what, got, want, field] of cmp) {
         arrays++;
-        // A non-map element is parked rather than loaded, so fewer is only
-        // acceptable when quarantine says so — checked in aggregate below.
-        if (got > want) bad.push(`${shape(doc.path)}: ${got} ${what} rows from ${want} source elements`);
+        // BOTH directions, and the downward one is the whole point.
+        //
+        // This read `if (got > want)` four lines under a comment saying "a
+        // portfolio of nine that loaded eight is the failure this exists for".
+        // Nine that loaded eight is `got < want`. It tested the only direction
+        // that cannot happen — the loader inserts one row per element and never
+        // invents one — so two thirds of a contractor's portfolio could be
+        // dropped with every verifier green. Shown by mutation: three elements
+        // loading as one, passing. (`mokawlon-3a`, who watched it fail rather
+        // than reading that it would.)
+        //
+        // Fewer is acceptable only when the register says where they went, so the
+        // deficit is compared against the parts parked for THIS document and THIS
+        // array — not against a total printed at the bottom of the report.
+        const parked = parkedParts.get(`${doc.path}#${field}`) ?? 0;
+        if (got > want) {
+          bad.push(`${shape(doc.path)}: ${got} ${what} rows from ${want} source elements`);
+        } else if (want - got !== parked) {
+          bad.push(`${shape(doc.path)}: ${want} source ${field} became ${got} ${what} rows `
+                   + `with ${parked} parked — ${want - got - parked} element(s) vanished`);
+        }
       }
 
       // Trades plus free text must account for every service named. Neither
       // alone does: a trade that failed to resolve goes to free text, and the
       // two counts moving in opposite directions is precisely the silent case.
       const services = arr(d.services);
-      if (r.trades + (r.freetext ?? 0) > services)
+      const named = r.trades + (r.freetext ?? 0);
+      const parkedServices = parkedParts.get(`${doc.path}#services`) ?? 0;
+      // The same asymmetry: `>` alone passes a contractor whose nine services
+      // became four trades and no free text. Overflow parks ONE row covering a
+      // range (`#services[4..]`), so a row count cannot give the number dropped —
+      // the assertion is therefore "all accounted for, OR the register says why
+      // not", which is exact in the direction that matters and honest about the
+      // other.
+      // `services_overflow` parks ONE row for a whole range (`#services[21..]`), so
+      // once it is present the arithmetic cannot be exact and the assertion drops
+      // back to "the register says why". Without it, it IS exact: every service is
+      // a trade, a free-text entry, or a parked part.
+      const overflowed = parkedServices > 0 && arr(d.services) > 20;
+      if (named > services) {
         bad.push(`${shape(doc.path)}: ${r.trades} trades + ${r.freetext} freetext from ${services} services`);
+      } else if (!overflowed && named + parkedServices !== services) {
+        bad.push(`${shape(doc.path)}: ${services} services became ${named} trades+freetext `
+                 + `with ${parkedServices} parked — ${services - named - parkedServices} unaccounted for`);
+      }
 
       if (r.areas > 1) bad.push(`${shape(doc.path)}: ${r.areas} service areas from one location string`);
     }
 
-    // The aggregate the per-row check deliberately leaves: every source element
-    // that did not become a row is in quarantine under its own path.
-    const { rows: [parked] } = await sql.query(
-      `SELECT count(*)::int n FROM migration_quarantine WHERE reason IN ('bad_element','services_overflow')`);
-
     return { ok: bad.length === 0,
-             counts: { checked, arraysCompared: arrays, partsParked: parked.n },
+             counts: { checked, arraysCompared: arrays,
+                       partsParked: [...parkedParts.values()].reduce((a, b) => a + b, 0) },
              detail: bad.slice(0, 8) };
   },
 };
@@ -1022,7 +1076,135 @@ export const chatsMatchSource = {
 };
 
 export const EXPORT_VERIFIERS = [sourceParity, exportComplete, exportIntact, complaintsRecompute, goodsAccountedFor];
-export const DB_VERIFIERS = [noPhoneInSlugs, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
+/**
+ * L9 — ideabooks, and the first fidelity check whose comparison is not written
+ * by hand.
+ *
+ * Every `compare` above is a SECOND implementation of its loader's
+ * transformation, written by somebody reading the first. A reviewer session
+ * demonstrated what that costs by auditing the existing loaders' field fidelity
+ * that way: their probe was wrong three times before it was right once —
+ * comparing `p.title` where the source key is `name`, then missing the loader's
+ * `.slice(0, 120)`, then trimming before slicing where the loader slices before
+ * storing. Every wrong version produced a plausible finding.
+ *
+ * So this one imports `FIELDS` from the loader and applies the same functions
+ * to the source document. It cannot be one `.trim()` out of step, because there
+ * is nothing for it to be out of step WITH. What it still checks is real: that
+ * the row in the database holds what those functions produce from the document
+ * the identity map says it came from — so a value mangled between build and
+ * insert, or by a trigger, or by a column's own CHECK, is caught.
+ *
+ * What it deliberately does NOT check is whether the transformation is the
+ * right one. Nothing automatic can: that is a question about intent, and it is
+ * answered by reading `FIELDS`, which is now the only place to read.
+ * (`mokawlon-3a`.)
+ */
+export const socialMatchSource = {
+  id: 'L9', name: 'every ideabook and its items match the document they came from',
+  covers: ['social'],
+  async run({ sql, dir }) {
+    if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
+    const { rows: [n] } = await sql.query(
+      "SELECT count(*)::int n FROM migration_id_map WHERE entity = 'ideabooks'");
+    if (!n.n) return { skipped: true, detail: ['no ideabooks loaded yet'] };
+
+    const { rows } = await sql.query(`
+      SELECT m.source_path, b.title, b.created_at, b.updated_at, b.legacy_key,
+             coalesce((SELECT json_agg(to_json(i) ORDER BY i.ordinal)
+                         FROM ideabook_items i WHERE i.book_id = b.id), '[]') AS items
+        FROM ideabooks b
+        JOIN migration_id_map m ON m.entity_id = b.id AND m.entity = 'ideabooks'`);
+    if (rows.length !== n.n) {
+      return { ok: false, counts: { mapRows: n.n, followed: rows.length },
+               detail: [`${n.n - rows.length} identity-map row(s) point at an ideabook `
+                        + 'that is not there'] };
+    }
+
+    const source = new Map(load('*/ideabooks', dir).map((d) => [d.path, d]));
+    const bad = [];
+    let checked = 0, items = 0;
+    for (const row of rows) {
+      const doc = source.get(row.source_path);
+      if (!doc) {
+        bad.push(`${shape(row.source_path)}: loaded from a document not in the export`);
+        continue;
+      }
+      checked++;
+      const data = doc.data ?? {};
+      for (const [col, fn] of Object.entries(FIELDS.ideabooks)) {
+        const want = fn(data);
+        /* eslint-disable-next-line eqeqeq */
+        if (!same(row[col], want)) {
+          bad.push(`${shape(row.source_path)}: ideabooks.${col} is ${preview(row[col])}, `
+                   + `the loader's own definition produces ${preview(want)}`);
+        }
+      }
+      // Items, in order. The loader drops non-maps, photoless entries and
+      // duplicates, so the source index and the ordinal are NOT the same
+      // number — matching by image_url is what survives that.
+      const byUrl = new Map((row.items ?? []).map((i) => [i.image_url, i]));
+      for (const it of (Array.isArray(data.items) ? data.items : [])) {
+        if (!it || typeof it !== 'object') continue;
+        const want = build('ideabook_items', it);
+        const got = byUrl.get(want.image_url);
+        if (!got) continue;                 // dropped on purpose; the register says why
+        items++;
+        for (const col of Object.keys(FIELDS.ideabook_items)) {
+          if (!same(got[col], want[col])) {
+            bad.push(`${shape(row.source_path)}: ideabook_items.${col} is ${preview(got[col])}, `
+                     + `the loader's own definition produces ${preview(want[col])}`);
+          }
+        }
+      }
+    }
+    return { ok: bad.length === 0, counts: { checked, items }, detail: bad.slice(0, 20) };
+  },
+};
+
+/**
+ * A value, short enough for a log line and safe to put in one.
+ *
+ * "X disagrees with the loader's definition" is not actionable — the first
+ * version of this verifier said exactly that and cost an hour of guessing at
+ * which half was wrong. `shape()` masks digits, so a title or a name cannot
+ * turn a verifier report into the thing the report is about.
+ */
+function preview(v) {
+  if (v === null || v === undefined) return 'null';
+  if (v instanceof Date) return v.toISOString();
+  if (Array.isArray(v)) return `[${v.length} item(s)]`;
+  const s = String(v);
+  // A timestamp goes through unmasked. `shape()` turns every digit into a 9,
+  // which is right for a phone-shaped id and useless for a date — the first
+  // run of this printed `9999-99-99a99:99:99` on both sides of a real
+  // disagreement, which says less than saying nothing.
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) return s.slice(0, 44);
+  return shape(s).slice(0, 44);
+}
+
+/** Loose equality that knows about the shapes `pg` hands back. */
+function same(got, want) {
+  if (Array.isArray(want)) {
+    const g = Array.isArray(got) ? got : [];
+    return g.length === want.length && g.every((v, i) => String(v) === String(want[i]));
+  }
+  // Timestamps compare as INSTANTS, not as text. `json_agg` hands back a string
+  // in UTC while the loader's definition produces the same moment written with
+  // a `+03:00` offset — identical times, different characters, and the first
+  // run of this reported them as a disagreement. A verifier whose first finding
+  // is its own formatting teaches people to ignore it.
+  const stamp = (v) => v instanceof Date
+    || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(v));
+  if (stamp(want) || stamp(got)) {
+    const d = (v) => (v == null ? null : new Date(v).getTime());
+    return d(got) === d(want);
+  }
+  if (want === null || want === undefined) return got === null || got === undefined;
+  return String(got) === String(want);
+}
+
+export const DB_VERIFIERS = [noPhoneInSlugs, socialMatchSource, accountsMatchSource, contractorsMatchSource, countersRecompute, engagementsWellFormed, triggersAsExpected,
   requestsMatchSource, propertiesMatchSource, listingsMatchSource, adsMatchSource,
   complaintsMatchSource, chatsMatchSource];
 export const ALL = [...EXPORT_VERIFIERS, ...DB_VERIFIERS];

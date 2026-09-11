@@ -22,6 +22,7 @@ export const targets = ['contractor_profiles', 'contractor_trades', 'contractor_
                         'contractor_legacy_assessments', 'contractor_criteria_avg'];
 export const after = ['accounts'];
 export const REASONS_HERE = ['account_not_loaded', 'services_overflow', 'bad_element',
+                             'duplicate_service', 'freetext_overflow',
                              // The two `expected` reasons. They write register rows
                              // like any other, so they must be cleared like any other.
                              'customer', 'no_was_customer_flag'];
@@ -154,7 +155,8 @@ export async function run({ sql, dir, runId, log }) {
     const freetext = [];
     let ordinal = 0;
     const usedTrade = new Set();
-    for (const raw of services) {
+    // Indexed, because a dropped service now records WHICH one it was.
+    for (const [i, raw] of services.entries()) {
       const name = String(raw ?? '').trim();
       if (!name) continue;
       if (ordinal >= MAX_TRADES) {
@@ -169,7 +171,17 @@ export async function run({ sql, dir, runId, log }) {
         tradeId = tradeFolded.get(f.f);
       }
       if (tradeId === undefined) { freetext.push(name); q.flag('unknown_trade'); continue; }
-      if (usedTrade.has(tradeId)) continue;   // the same trade listed twice
+      if (usedTrade.has(tradeId)) {
+        // The same trade twice — deduplicated by TRADE, so two spellings of one
+        // trade land here as well. Correct to drop, and it was dropped SILENTLY:
+        // "2 services became 1 trade" then had no explanation, and the
+        // strengthened L2 could not tell it from a service going missing. A
+        // `continue` that is right still has to say so.
+        await q.addPart(source, `${d.path}#services[${i + 1}]`, 'duplicate_service',
+                        'this contractor already has that trade', JSON.stringify(name),
+                        'duplicate_dropped');
+        continue;
+      }
       usedTrade.add(tradeId);
       ordinal++;
       await sql.query(
@@ -178,9 +190,18 @@ export async function run({ sql, dir, runId, log }) {
       counts.trades++;
     }
     if (freetext.length) {
+      // `services_freetext` is capped at 20 by a CHECK. `.slice(0, 20)` dropped
+      // the rest silently AND `counts.freetext` counted them as loaded, so the
+      // verifier was told about services that are not in the row.
+      const kept = freetext.slice(0, 20);
+      for (const [k, extra] of freetext.slice(20).entries()) {
+        await q.addPart(source, `${d.path}#services[over:${k + 21}]`, 'freetext_overflow',
+                        'past the twentieth free-text service', JSON.stringify(extra),
+                        'partial_document');
+      }
       await sql.query('UPDATE contractor_profiles SET services_freetext = $2 WHERE account_id = $1',
-                      [account, freetext.slice(0, 20)]);
-      counts.freetext += freetext.length;
+                      [account, kept]);
+      counts.freetext += kept.length;
     }
 
     // --- service area -----------------------------------------------------

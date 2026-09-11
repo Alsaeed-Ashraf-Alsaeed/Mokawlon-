@@ -297,6 +297,13 @@ CREATE TRIGGER ideabooks_touch BEFORE UPDATE ON ideabooks
 CREATE FUNCTION trg_ideabook_items_touch() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  -- Not during the ETL. The book's `updated_at` came from the source document,
+  -- and touching it here replaces a real history with the migration's clock.
+  -- `touch_updated_at` carries the same bypass for the same reason, and did
+  -- not until this trigger revealed why it needed one: a loader INSERTs, so a
+  -- BEFORE UPDATE touch looks harmless right up until a child updates its
+  -- parent. Found by the ideabooks fidelity verifier on its first run.
+  IF app_is_etl() THEN RETURN NULL; END IF;
   UPDATE ideabooks SET updated_at = now()
    WHERE id = coalesce(NEW.book_id, OLD.book_id);
   RETURN NULL;
