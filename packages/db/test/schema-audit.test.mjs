@@ -479,6 +479,93 @@ describe('every table can be addressed and secured', () => {
       `these answered a caller who proved nothing:\n  ${leaked.join('\n  ')}`);
   });
 
+  test('every relation the app may SELECT can actually be read by the app', async () => {
+    // The general form of four separate findings this week, all of which are
+    // one thing: A TEST THAT CANNOT OCCUPY THE POSITION IT IS ASSERTING ABOUT.
+    // `trg_slug_not_reserved` verified as the owner. `SET LOCAL` outside a
+    // transaction, so a test about the ETL ran as an ordinary owner session.
+    // A fixture that could not reach its own state. And the project board,
+    // which every test read as the owner — the one role that bypasses RLS and
+    // therefore the one role for which the recursion never happened.
+    //
+    // Reading every app-visible relation AS THE APP, with a session, would have
+    // caught `plan_board` the day it landed rather than the day somebody swept.
+    // Nothing else here requires a new view or policy to be read by the role
+    // that will read it in production. (`mokawlon-40`.)
+    //
+    // The assertion is "does not raise", not "returns rows" — most of these are
+    // legitimately empty for a caller who is party to nothing, and an empty
+    // answer is the policy working.
+    const url = (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon');
+    const app = new pg.Client({ connectionString: url.replace('mokawlon_owner', 'mokawlon_app') });
+    await app.connect();
+    const who = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ('+966550000903','قارئ') RETURNING id`)).rows[0].id;
+    const rels = (await db.query(`
+      SELECT c.relname AS r FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m')
+         AND has_table_privilege('mokawlon_app', c.oid, 'SELECT')
+       ORDER BY 1`)).rows.map((x) => x.r);
+    assert.ok(rels.length >= 60, `only ${rels.length} app-readable relations found`);
+    const broke = [];
+    try {
+      await app.query('BEGIN');
+      await app.query("SELECT set_config('app.role','user',true)");
+      await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
+      for (const r of rels) {
+        try { await app.query(`SELECT * FROM "${r}" LIMIT 1`); }
+        catch (e) {
+          broke.push(`${r}: ${e.message.split('\n')[0]}`);
+          await app.query('ROLLBACK'); await app.query('BEGIN');
+          await app.query("SELECT set_config('app.role','user',true)");
+          await app.query("SELECT set_config('app.account_id',$1,true)", [who]);
+        }
+      }
+    } finally {
+      await app.query('ROLLBACK').catch(() => {});
+      await app.end();
+      await db.query('BEGIN');
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query('DELETE FROM accounts WHERE id = $1', [who]);
+      await db.query('COMMIT');
+    }
+    assert.deepEqual(broke, [],
+      `the application cannot read these at all, whatever the policy says:\n  ${broke.join('\n  ')}`);
+  });
+
+  test('and no policy calls an invoker that reads the policy own table', () => {
+    // The class the project board belonged to, as a catalogue query rather than
+    // as a memory. A policy whose USING or WITH CHECK calls a NON-definer
+    // function whose body reads the policy's own table recurses: reading the
+    // table evaluates the policy, the policy calls the function, the function
+    // reads the table. Postgres's own "infinite recursion detected in policy"
+    // cannot see it, because the self-reference is inside a function rather
+    // than in the policy expression — so it blows the stack instead of naming
+    // the cause. That is what `plan_role_of` did to `project_plans`, and it
+    // made the project board unreadable by every role except the owner.
+    //
+    // `mokawlon-40` wrote it and verified it BOTH ways: it names
+    // `project_plans_party -> plan_role_of` when the invoker is put back, and
+    // it is silent on the schema as it stands. It reports the ROOT only —
+    // `plan_stages` and `plan_board` recursed through `project_plans` rather
+    // than through themselves — which is right, because fixing the root fixed
+    // all three and listing the victims makes the output harder to act on.
+    return db.query(`
+      SELECT p.tablename || '.' || p.policyname || ' -> ' || f.proname || '()' AS hit
+        FROM pg_policies p
+        JOIN pg_proc f ON f.pronamespace = 'public'::regnamespace AND NOT f.prosecdef
+       WHERE p.schemaname = 'public'
+         AND coalesce(p.qual, '') || coalesce(p.with_check, '') ~ ('\\m' || f.proname || '\\s*\\(')
+         AND f.prosrc ~ ('\\m' || p.tablename || '\\M')
+       ORDER BY 1`).then(({ rows }) => {
+      const hits = rows.map((r) => r.hit);
+      assert.deepEqual(hits, [],
+        'these policies call a SECURITY INVOKER function that reads the policy own table, '
+        + `which recurses until the stack runs out for every role but the owner:\n  ${hits.join('\n  ')}`);
+    });
+  });
+
   test('and no role holds SELECT it can never use', () => {
     // `mokawlon-90`: `mokawlon_ro` held SELECT on the plan tables while the
     // only policy naming it keys on `app_account_id()` — which analytics does
