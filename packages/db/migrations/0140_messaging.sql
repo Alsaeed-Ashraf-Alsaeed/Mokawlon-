@@ -150,8 +150,25 @@ REVOKE UPDATE, DELETE ON messages FROM mokawlon_app;
 -- A conversation is between two named people about a named project. Analytics
 -- gets that it happened and nothing that was said.
 SELECT app_hide_cols('conversations', 'mokawlon_ro'::regrole,
-                     ARRAY['project_summary', 'last_message_text']);
-SELECT app_hide_cols('messages', 'mokawlon_ro'::regrole, ARRAY['text', 'image_url']);
+                     ARRAY['project_summary', 'last_message_text', 'legacy_key']);
+-- `legacy_key` joins them, and it is worse in kind than the message text.
+--
+-- A Firestore chat id is `sorted(digits(a), digits(b)).join('_')` — TWO phone
+-- numbers by construction, which is the reason this file's header gives for the
+-- thread id having to stop being one. It stopped being the ADDRESS; it is still
+-- in the table as `legacy_key`, and `mokawlon_ro` could read it while being
+-- correctly denied `accounts.phone`.
+--
+-- So it is not one leaked number, it is a social graph: who talked to whom, in
+-- plaintext, for every conversation ever migrated. Five rows in this export and
+-- it only grows, because a legacy key is kept forever by design.
+--
+-- `location_raw` was a user typing a number into the wrong box. This is the
+-- schema faithfully carrying what Firestore used as a key, so it will be true
+-- of `legacy_*` columns this migration has not written yet. (`mokawlon-90`,
+-- from a content sweep over the 68 text columns analytics can read.)
+SELECT app_hide_cols('messages', 'mokawlon_ro'::regrole,
+  ARRAY['text', 'image_url', 'legacy_key']);
 
 -- ---------------------------------------------------------------------------
 -- Who is in this conversation

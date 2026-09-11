@@ -126,6 +126,27 @@ const ADDRESSES = [
   },
 ];
 
+/**
+ * How many distinct addresses the site serves, counted by Postgres.
+ *
+ * The runner calls this instead of taking `sourceRows` from the loop that
+ * produced the rows. That is not ceremony: the previous version compared the
+ * loader's number to itself, and a loader dropping every second address
+ * reported five of ten with both controls green — the drop is upstream of the
+ * row delta AND of the self-report, so neither could see it.
+ *
+ * It is the same queries `ADDRESSES` uses, unioned and counted DISTINCT, so it
+ * moves with them. What it does not share is the JavaScript that iterates them,
+ * which is where a `continue` hides. (`mokawlon-40`.)
+ */
+export async function denominator({ sql }) {
+  const union = ADDRESSES.map((a) =>
+    `SELECT ${"'"}${a.entity}${"'"} AS e, old_slug FROM (${a.sql}) x`).join(' UNION ');
+  const { rows: [n] } = await sql.query(
+    `SELECT count(DISTINCT (e, old_slug))::int AS n FROM (${union}) all_addresses`);
+  return n.n;
+}
+
 export async function run({ sql, runId, log }) {
   const q = new Quarantine(sql, runId);
   void runId;

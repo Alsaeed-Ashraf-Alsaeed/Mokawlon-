@@ -216,7 +216,22 @@ CREATE INDEX notifications_actor  ON notifications (actor_id) WHERE actor_id IS 
 -- client-side notification writer in both front ends is deleted by this
 -- migration's design, not merely discouraged.
 REVOKE INSERT, UPDATE, DELETE ON notifications FROM mokawlon_app;
-SELECT app_hide_cols('notifications', 'mokawlon_ro'::regrole, ARRAY['title', 'body']);
+-- `legacy_target` is here WITH the title and body, and for the same reason.
+--
+-- Firestore's `targetId` is `+9665…` for a worker and `{phone}/{date}` for a
+-- request or a good, so 83 of these carry a phone number — and a notification is
+-- private to the person who received it. `app_hide_cols` already denies
+-- `mokawlon_ro` the phone columns; this is the same data through a column whose
+-- name says `target`.
+--
+-- Third instance of one class, and a reviewer predicted the rest before this one
+-- was found: `location_raw` was a user typing into the wrong box, the chat
+-- `legacy_key`s are a Firestore id that IS two phone numbers, and this is a
+-- Firestore id that IS one. It will keep being true of `legacy_*` columns this
+-- migration has not written yet — which is why `P1` scans CONTENT rather than
+-- column names, and why `P1` is what found this one. (`mokawlon-90`.)
+SELECT app_hide_cols('notifications', 'mokawlon_ro'::regrole,
+  ARRAY['title', 'body', 'legacy_target']);
 
 -- Reading one, and reading all of them. The only two things a client does to
 -- its own inbox.

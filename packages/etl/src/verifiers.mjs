@@ -22,6 +22,7 @@ import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
 import { parseDate } from './load/accounts.mjs';
 import { placeResolver } from './place.mjs';
+import { nationalsIn } from './phone-identity.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const EXPORT_DIR = process.env.EXPORT_DIR || join(HERE, '../out/export');
@@ -379,7 +380,20 @@ export const accountsMatchSource = {
           bad.push(`${shape(doc.path)}: city_id is not what the resolver produces from `
                    + 'its own location string');
         }
+        // AND THE OTHER DIRECTION, which is the one a regression lives in.
+        //
+        // The branch above fires only when `city_id` is NOT NULL, so a row that
+        // SHOULD resolve and does not was counted and never failed. That is the
+        // shape the district recovery regresses in: if the rule breaks, the
+        // loader and this check both ask the same resolver, both say null, and
+        // this stays green while thirteen contractors leave the city filter.
+        // `got > want` a third time — L2's arrays, L17's coverage, here.
+        // (`mokawlon-40`, who ran both directions rather than reading one.)
       } else if (place === '' || place === 'الكل') sentinel++;
+      else if ((await place_.city(place)).city !== null) {
+        bad.push(`${shape(doc.path)}: the resolver places this location and the row has `
+                 + 'no city — a resolution that used to work has stopped');
+      }
       else unmapped++;
     }
 
@@ -1783,21 +1797,86 @@ export const noPiiForAnalytics = {
          AND has_column_privilege('mokawlon_ro', k.oid, c.column_name, 'SELECT')
        ORDER BY 1, 2`);
 
+    // PUBLISHED BY DESIGN. Every entry is a column the website already shows to
+    // anybody, so a phone number in one was put there by the person it belongs
+    // to, publishing it. Hiding those from analytics would be theatre: they are
+    // on the public directory.
+    //
+    // The point of the list is what is NOT on it. `location_raw` and the chat
+    // `legacy_key`s were the findings, and both are hidden now — neither was
+    // ever shown to anyone.
+    const PUBLISHED = new Map([
+      ['accounts.about_me', 'the contractor bio on the public directory'],
+      ['accounts.name', 'the display name on the public directory'],
+      ['accounts.image_url', 'a public avatar URL; the digits are the storage path'],
+      ['accounts.legacy_serial', 'the old sequential id, not an identity number'],
+      ['contractor_portfolio.title', 'a public portfolio entry'],
+      ['contractor_portfolio.note', 'a public portfolio entry'],
+      ['contractor_portfolio.image_url', 'a public photo URL'],
+      ['contractor_comments_legacy.body', 'a public comment on a contractor'],
+      ['contractor_comments_legacy.author_image_url', 'a public avatar URL'],
+      ['contractor_profiles.hourly_rate_text', 'the rate shown on the directory'],
+      ['listings.title', 'a public advert'],
+      ['listings.description', 'a public advert'],
+      ['listings.legacy_key', 'the old marketplace address, published for a year'],
+      ['listing_images.url', 'a public photo URL'],
+      ['sponsored_ads.title', 'a public advert'],
+      ['sponsored_ads.details', 'a public advert'],
+      ['properties.title', 'a public advert'],
+      ['properties.description', 'a public advert'],
+      ['property_images.url', 'a public photo URL'],
+      ['sponsored_ad_images.url', 'a public photo URL'],
+      ['request_photos.url', 'a public photo URL'],
+      ['requests.details', 'a public request'],
+      // NOT published, and deliberately readable: a moderator's note is
+      // operational, and analytics reads it to measure the queue.
+      ['sponsored_ads.review_note', 'a moderator note; operational, and the phone in it is the advertiser\'s own'],
+      ['applications.message', 'a quote covering note; party-scoped in the API, and analytics counts quotes'],
+    ]);
+
     const bad = [];
     let scanned = 0;
     for (const { tbl, col } of cols) {
+      if (PUBLISHED.has(`${tbl}.${col}`)) continue;
       // `norm_phone` is the schema's own definition of a phone number, and the
       // national-ID shape is `complaint_register`'s. Both already exist; a third
       // reading of either is the mistake this codebase keeps making.
-      const { rows: [hit] } = await sql.query(`
-        SELECT count(*)::int n FROM ${tbl} t
-         WHERE t.${col} IS NOT NULL
-           AND (norm_phone(t.${col}) IS NOT NULL
-                OR regexp_replace(t.${col}, '\\D', '', 'g') ~ '^[12][0-9]{9}$')`);
+      // EMBEDDED, not whole-value. `norm_phone(col)` asks whether the ENTIRE
+      // value is a phone, so it missed `conversations.legacy_key` — a Firestore
+      // chat id is `sorted(digits(a), digits(b)).join('_')`, two numbers with a
+      // separator between them, which normalises to nothing. A social graph, in
+      // a column analytics could read, invisible to a check written to find
+      // exactly that. (`mokawlon-90`.)
+      //
+      // Postgres narrows to values carrying a long digit run; `nationalsIn`
+      // decides. That keeps the one definition of "the same number" rather than
+      // growing a third in SQL, and it is why the digit runs come back at all
+      // instead of a count.
+      const { rows: maybe } = await sql.query(
+        `SELECT t.${col} AS v FROM ${tbl} t
+          WHERE t.${col} ~ '[0-9]{9}' LIMIT 400`);
       scanned++;
-      if (hit.n) {
-        bad.push(`${tbl}.${col} holds ${hit.n} value(s) shaped like a phone or identity `
-                 + 'number, and mokawlon_ro can read it');
+      let n = 0;
+      for (const m of maybe) {
+        const digits = String(m.v).replace(/\D/g, '');
+        // TWO rules, both of which this schema already defines elsewhere, and
+        // no third. The first version added "any digit run of 20+" and a loose
+        // international pattern, and reported 400+ hits on `image_url` —
+        // storage paths carry long digit runs. A check that cries wolf gets
+        // switched off, which is the failure this whole file keeps guarding
+        // against from the other side.
+        //
+        // The limit, stated rather than discovered: a non-Saudi number embedded
+        // in free text is not distinguishable from an identifier, so this does
+        // not claim to find one. Production chat ids are Saudi digits and
+        // `nationalsIn` reads them; the fixtures in this export are Egyptian and
+        // it does not.
+        void digits;
+        if (nationalsIn(String(m.v)).length || /(^|\D)[12]\d{9}(\D|$)/.test(String(m.v))) n++;
+      }
+      if (n) {
+        bad.push(`${tbl}.${col} holds ${n}+ value(s) carrying a phone or identity number, `
+                 + 'and mokawlon_ro can read it');
       }
     }
     return { ok: bad.length === 0, counts: { columnsScanned: scanned }, detail: bad };

@@ -149,7 +149,32 @@ try {
     // A derived loader's denominator is what it derived, and the runner has just
     // measured that as `landed`. Asserting it against a manifest would be
     // asserting it against collections it never read.
-    const inSource = mod.derived ? r.sourceRows : consumed.reduce((n, c) => {
+    // A DERIVED loader declares `denominator({ sql })`, and the runner calls it.
+    //
+    // This read `mod.derived ? r.sourceRows`, which made the comparison below
+    // `r.sourceRows !== r.sourceRows` — a check that cannot fail, three lines
+    // above the message saying a loader may not choose its own denominator.
+    // Reproduced: a loader with an injected `continue` dropping every second
+    // address reported `sourceRows=5 loaded=5` from ten, and both controls
+    // passed. The row-delta cross-check cannot see it either, because the drop
+    // is upstream of both numbers.
+    //
+    // `ADDRESSES` is SQL, so the denominator is computable by Postgres over the
+    // union of those queries — independent of the JS loop that produces the
+    // numerator, which keeps the rule intact rather than exempting the one
+    // loader from it. (`mokawlon-40`, three rounds running.)
+    const inSource = mod.derived
+      ? await (async () => {
+          if (typeof mod.denominator !== 'function') {
+            throw new Error(
+              `${mod.id} is derived and does not export denominator({ sql }).\n` +
+              '  A derived loader has no manifest to check against, so it must offer an\n' +
+              '  independent count — computed from the same source its rows come from,\n' +
+              '  not from the loop that produced them.');
+          }
+          return mod.denominator({ sql });
+        })()
+      : consumed.reduce((n, c) => {
       const entry = mf.collections[c];
       if (!entry) {
         throw new Error(
