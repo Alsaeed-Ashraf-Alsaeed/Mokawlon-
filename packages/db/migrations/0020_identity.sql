@@ -1734,6 +1734,24 @@ CREATE FUNCTION signup_ticket_issue(p_phone text, p_proof_hash bytea, p_ticket_h
 RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE proved timestamptz; until timestamptz;
 BEGIN
+  -- The ticket is what the caller comes back with, so a missing or wrong-sized
+  -- one is a caller mistake and has to say so. Without this it fell through to
+  -- `token_hash`'s NOT NULL as a raw 23502, or to its length CHECK as a raw
+  -- 23514 — a constraint name in a log, which reads as a schema fault
+  -- (`mokawlon-2f`).
+  --
+  -- AND IT GOES FIRST, WHICH IS THE HALF THAT IS NOT TIDYING. Below the proof
+  -- lookup, a null ticket answered 23502 for a number holding a live verified
+  -- proof and 42501 for one that was not — so a caller who supplied no ticket at
+  -- all could tell the two apart by the error code, on any number they liked.
+  -- Validating the argument before the lookup collapses both to one answer that
+  -- says nothing about the number. `p_phone` is deliberately NOT checked here:
+  -- it is the lookup key, a null one genuinely has no proof, and `proof_missing`
+  -- is the honest answer that leaks nothing (`mokawlon-2f` measured both).
+  IF p_ticket_hash IS NULL OR length(p_ticket_hash) <> 32 THEN
+    RAISE EXCEPTION 'a signup ticket is found by a 32-byte token hash'
+      USING ERRCODE = '22023';
+  END IF;
   SELECT o.verified_at INTO proved FROM otp_requests o
    WHERE o.phone = p_phone
      AND o.proof_hash = p_proof_hash

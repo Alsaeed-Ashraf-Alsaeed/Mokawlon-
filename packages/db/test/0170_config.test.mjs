@@ -593,6 +593,46 @@ describe('consent is recorded by the platform, to the texts it published', () =>
     assert.equal(await published('privacy'), `privacy-${sha12(PRIVACY)}`);
   });
 
+  test('a session naming an account that is not there is told so, not shown a constraint',
+    async () => {
+      // `app.account_id` is a string the API sets, and the function checked only
+      // that it was present — so an id that never existed reached the INSERT and
+      // came back as `account_consents_account_id_fkey`, a bare constraint name
+      // where every other refusal here is a sentence. (`mokawlon-e6` found it,
+      // `mokawlon-2f` measured the raw error.)
+      const version = await published('terms');
+      await assert.rejects(
+        () => asUser('00000000-0000-7000-8000-000000000000',
+                     "SELECT account_record_consent('terms', $1)", [version]),
+        (e) => {
+          assert.equal(e.code, '23503');
+          assert.match(e.message, /no such account/);
+          return true;
+        });
+    });
+
+  test('and a deleted account agrees to nothing', async () => {
+    // This SUCCEEDED before: the platform recorded a fresh agreement on behalf
+    // of somebody it had deleted, and wrote the row. Wrong under either branch
+    // of decision L, which is why it did not wait for one. (`mokawlon-e6`,
+    // measured by `mokawlon-2f`.)
+    const version = await published('terms');
+    const gone = (await db.query(
+      `INSERT INTO accounts (phone, name) VALUES ($1, 'محذوف') RETURNING id`,
+      [`+9665598${String(3).padStart(5, '0')}`])).rows[0].id;
+    await db.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [gone]);
+    await assert.rejects(
+      () => asUser(gone, "SELECT account_record_consent('terms', $1)", [version]),
+      (e) => {
+        assert.equal(e.code, '42501');
+        assert.match(e.message, /deleted account/);
+        return true;
+      });
+    assert.equal((await db.query(
+      'SELECT count(*)::int AS v FROM account_consents WHERE account_id = $1', [gone])).rows[0].v,
+      0, 'a refusal that still wrote the row would be worse than no refusal');
+  });
+
   test('the terms are accepted on their own, stamped by the server, and so is the privacy policy', async () => {
     const version = await published('terms');
     const stamped = (await asUser(a, "SELECT account_record_consent('terms', $1) AS v", [version])).rows[0].v;

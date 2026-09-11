@@ -417,6 +417,35 @@ describe('an account is made for a number that proved itself, and by nothing els
     assert.equal(await one('SELECT count(*)::int AS v FROM accounts WHERE id = $1', [mine]), 1);
   });
 
+  test('a ticket needs a token hash of the right size, and says so before looking anything up',
+    async () => {
+      // Two things at once. The refusal is NAMED, rather than falling through to
+      // `token_hash`'s NOT NULL as a raw 23502 or its length CHECK as a raw
+      // 23514 (`mokawlon-2f`). And it happens BEFORE the proof lookup, which is
+      // the half that is not error hygiene: underneath it, a null ticket
+      // answered 23502 for a number holding a live verified proof and 42501 for
+      // one that was not — so a caller supplying no ticket at all could tell
+      // those two apart, on any number they chose.
+      //
+      // THE FIXTURE CARRIES A REAL PROOF, and the control at the end spends it.
+      // Without that, this test passes whenever the proof check refuses first —
+      // which is exactly how it would pass on the build it exists to catch
+      // (`mokawlon-2f` measured that, on their own probe, before I wrote it).
+      const phone = number();
+      const proof = await prove(phone);
+      const malformed = (e) => e.code === '22023' && /32-byte token hash/.test(e.message);
+      await assert.rejects(
+        () => asApp(null, 'SELECT signup_ticket_issue($1, sha256($2), NULL)', [phone, proof]),
+        malformed, 'a null token hash fell through to the column');
+      await assert.rejects(
+        () => asApp(null, 'SELECT signup_ticket_issue($1, sha256($2), $3)',
+                    [phone, proof, Buffer.from([1, 2, 3])]),
+        malformed, 'a token hash of the wrong size fell through to the CHECK');
+      assert.ok((await asApp(null, 'SELECT signup_ticket_issue($1, sha256($2), sha256($3)) AS v',
+                             [phone, proof, await bytes()])).rows[0].v,
+        'the control did not issue, so the two refusals above proved nothing');
+    });
+
   test('a ticket is issued only to the caller holding a fresh, unspent verification’s proof', async () => {
     const noProof = (e) => e.code === '42501' && /proof_missing/.test(e.message);
     await assert.rejects(() => ticketFor(number()), noProof, 'a ticket for a number that never answered a code');

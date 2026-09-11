@@ -172,10 +172,25 @@ REVOKE ALL ON account_consents FROM mokawlon_ro;
 -- again, forever.
 CREATE FUNCTION account_record_consent(p_document text, p_version text) RETURNS timestamptz
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE me uuid := app_account_id(); published text; stamped timestamptz;
+DECLARE me uuid := app_account_id(); published text; stamped timestamptz; gone timestamptz;
 BEGIN
   IF me IS NULL THEN
     RAISE EXCEPTION 'consent belongs to a signed-in account' USING ERRCODE = '42501';
+  END IF;
+  -- A SESSION MAY NAME AN ACCOUNT THAT IS NOT THERE. `app.account_id` is a
+  -- string the API sets, and nothing above proves it points at a row — so an id
+  -- that never existed reached the INSERT and came back as a raw foreign-key
+  -- violation naming a constraint, which reads in a log as a schema fault
+  -- rather than a caller one (`mokawlon-e6`).
+  SELECT a.deleted_at INTO gone FROM accounts a WHERE a.id = me;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such account' USING ERRCODE = '23503';
+  END IF;
+  -- AND A DELETED ACCOUNT DOES NOT AGREE TO ANYTHING. Decision L keeps the row
+  -- as a record, not as somebody who can consent, and a consent stamped after a
+  -- deletion is evidence of something that did not happen (`mokawlon-e6`).
+  IF gone IS NOT NULL THEN
+    RAISE EXCEPTION 'a deleted account does not record consent' USING ERRCODE = '42501';
   END IF;
   IF p_document IS NULL OR p_document NOT IN ('terms', 'privacy') THEN
     RAISE EXCEPTION 'consent is to the terms or to the privacy policy' USING ERRCODE = '22023';
