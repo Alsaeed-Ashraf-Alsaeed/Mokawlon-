@@ -598,6 +598,43 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
       'daily_limit', 'deleting the request row handed the phone a fresh daily budget');
   });
 
+  test('a refused take does not count itself, or the meter runs away', async () => {
+    // `push_quota_take` had this right with the reason in a test — "otherwise
+    // the meter runs away and a quiet day never lets anyone back under" — and
+    // `rate_limit_take` charged first and decided after, so five calls against
+    // a cap of three left the counter at five.
+    //
+    // Harmless there only because `rate_limits` has no upper CHECK.
+    // `mokawlon-90` found the same inversion in the demo meter while it lived
+    // on `otp_requests`, where there WAS one: 960 refused guesses drove it into
+    // `CHECK (demo_attempts BETWEEN 0 AND 1000)`, and a reviewer submitting the
+    // CORRECT code then got a database exception rather than a session — a
+    // denial of service on the one login path that exists for app review.
+    await db.query(`DELETE FROM rate_limits WHERE scope = 'probe'`);
+    const takes = [];
+    for (let i = 0; i < 5; i++) {
+      takes.push(await one(`SELECT rate_limit_take('probe','runaway',NULL,NULL,3) AS v`));
+    }
+    assert.deepEqual(takes, [true, true, true, false, false]);
+    assert.equal(Number(await one(
+      `SELECT day_count AS v FROM rate_limits WHERE scope='probe' AND key='runaway'`)), 3,
+      'the meter counted the calls it refused, so it climbs without bound');
+  });
+
+  test('a cooldown may not outlive the code it guards', async () => {
+    // The cooldown stays on the request row, and the reason is that a row is
+    // swept only once expired, and an expired row is one whose cooldown has
+    // passed. That holds when the TTL is at least the cooldown, and both are
+    // arguments — `mokawlon-40` inverted them, swept, and the cooldown was
+    // gone. Nobody would pass that pair, which is what made it worth closing:
+    // it is a bound stated in prose resting on a relationship nobody checks,
+    // the same shape as "the column grants bound these tables".
+    await assert.rejects(
+      () => db.query(`SELECT otp_issue($1, ${H('x')}, 'whatsapp',
+                                       interval '1 s', interval '1 hour')`, [PHONE]),
+      /outlives the row that records it/);
+  });
+
   test('a wrong code counts, a right one verifies, and a repeat is idempotent', async () => {
     await reset();
     await db.query(`SELECT otp_issue($1, ${H('right')}, 'whatsapp', interval '5 min',
@@ -696,11 +733,17 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     assert.equal(await take(2, 10), true);
     assert.equal(await take(2, 10), true);
     assert.equal(await take(2, 10), false, 'the third use inside a window was allowed past two');
-    // A refusal still counts, which is what makes a ceiling a ceiling rather
-    // than a speed bump somebody retries past.
+    // A refusal does NOT count, which is `push_quota_take`'s rule and the
+    // original's order — `functions/index.js:681` checks before it writes.
+    // This test asserted the opposite until the inversion was found, and the
+    // sentence it carried ("a refusal still counts, which is what makes a
+    // ceiling a ceiling") was a plausible argument for the wrong behaviour: a
+    // meter that counts its own refusals climbs without bound, so a quiet day
+    // never lets anyone back under, and where there is an upper CHECK it
+    // becomes a denial of service.
     assert.equal(Number((await db.query(
       `SELECT window_count AS v FROM rate_limits WHERE scope='probe' AND key=$1`,
-      [PHONE])).rows[0].v), 3);
+      [PHONE])).rows[0].v), 2);
   });
 });
 

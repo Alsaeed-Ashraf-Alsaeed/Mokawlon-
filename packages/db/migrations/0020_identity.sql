@@ -777,23 +777,53 @@ ALTER TABLE demo_accounts ENABLE ROW LEVEL SECURITY;
 CREATE FUNCTION rate_limit_take(p_scope text, p_key text, p_per_window int,
                                 p_window interval, p_per_day int)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date; r rate_limits%ROWTYPE;
+DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
 BEGIN
+  IF p_per_day < 1 THEN RETURN false; END IF;
+  -- A REFUSED TAKE MUST NOT COUNT ITSELF, which is the `ON CONFLICT … WHERE`
+  -- rather than a test on the value afterwards.
+  --
+  -- It charged first and decided after, so `day_count` climbed on every refused
+  -- call. Harmless here only because `rate_limits` has no upper CHECK — and
+  -- `mokawlon-90` found the same inversion in the demo meter when it lived on
+  -- `otp_requests`, where there WAS one: 960 refused guesses drove the counter
+  -- into `CHECK (demo_attempts BETWEEN 0 AND 1000)`, and a reviewer submitting
+  -- the CORRECT code then got a database exception instead of a session. A
+  -- denial of service on the one login path that exists so an app store can let
+  -- the app through.
+  --
+  -- That version is gone — the meter moved here — but the inversion travelled
+  -- with it, and safe-because-nobody-added-a-ceiling is `mokawlon-40`'s rule
+  -- landing on the function: when the reason something is safe is a property
+  -- nobody chose, it is not safe, it is untested. The next meter will be copied
+  -- from this one.
+  --
+  -- `push_quota_take` already had it right, with the reason in a test: "a
+  -- refusal must not have counted itself — otherwise the meter runs away and a
+  -- quiet day never lets anyone back under." Two functions doing one job, and
+  -- only one of them had the argument written down.
+  --
+  -- `functions/index.js:681` checks before it writes too, so this is also the
+  -- faithful order.
   INSERT INTO rate_limits (scope, key, window_start, window_count, day_stamp, day_count, updated_at)
        VALUES (p_scope, p_key, now(), 1, d, 1, now())
   ON CONFLICT (scope, key) DO UPDATE
-          SET window_start = CASE WHEN rate_limits.window_start < now() - p_window
+          SET window_start = CASE WHEN p_window IS NOT NULL
+                                   AND rate_limits.window_start < now() - p_window
                                   THEN now() ELSE rate_limits.window_start END,
-              window_count = CASE WHEN rate_limits.window_start < now() - p_window
+              window_count = CASE WHEN p_window IS NOT NULL
+                                   AND rate_limits.window_start < now() - p_window
                                   THEN 1 ELSE rate_limits.window_count + 1 END,
               day_stamp    = d,
               day_count    = CASE WHEN rate_limits.day_stamp < d
                                   THEN 1 ELSE rate_limits.day_count + 1 END,
               updated_at   = now()
-    RETURNING * INTO r;
-  RETURN (p_per_window IS NULL OR r.window_count <= p_per_window)
-         AND r.day_count <= p_per_day
-         AND (r.blocked_until IS NULL OR r.blocked_until <= now());
+        WHERE (p_per_window IS NULL
+               OR (p_window IS NOT NULL AND rate_limits.window_start < now() - p_window)
+               OR rate_limits.window_count < p_per_window)
+          AND (rate_limits.day_stamp < d OR rate_limits.day_count < p_per_day)
+          AND (rate_limits.blocked_until IS NULL OR rate_limits.blocked_until <= now());
+  RETURN FOUND;
 END $$;
 
 -- Issue or re-issue a code. Refuses inside the cooldown or past the daily cap,
@@ -811,6 +841,24 @@ DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
         demo boolean := EXISTS (SELECT 1 FROM demo_accounts WHERE phone = p_phone);
         p_per_day int := otp_max_sends_per_day();
 BEGIN
+  -- THE COOLDOWN MAY NOT OUTLIVE THE CODE, and this line is what makes the
+  -- sentence below it structurally true rather than conventionally true.
+  --
+  -- The cooldown stays on the request row, and the reason given is that a row
+  -- is swept only once expired and an expired row is one whose cooldown has
+  -- passed. That holds when the TTL is at least the cooldown — and both are
+  -- arguments. `mokawlon-40` inverted them: a one-second TTL with an hour
+  -- cooldown, sweep the expired row, and the cooldown is gone.
+  --
+  -- Nobody will pass that pair, which is exactly what made it worth fixing. It
+  -- is the same shape as "the column grants bound these tables" from two nights
+  -- ago: a bound stated in prose, resting on a relationship nobody checks. That
+  -- one was false on inspection; this one is true for every sensible input and
+  -- still not the standard the rest of this file holds itself to.
+  IF p_cooldown > p_ttl THEN
+    RAISE EXCEPTION 'a cooldown longer than the code it guards (% > %) outlives the row that records it',
+      p_cooldown, p_ttl USING ERRCODE = '22023';
+  END IF;
   SELECT * INTO cur FROM otp_requests WHERE phone = p_phone FOR UPDATE;
   IF FOUND AND NOT demo THEN
     IF cur.last_sent_at > now() - p_cooldown THEN

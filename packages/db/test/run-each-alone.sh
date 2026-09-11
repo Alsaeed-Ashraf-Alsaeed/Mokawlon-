@@ -19,6 +19,16 @@
 #
 # Slow on purpose: a real rebuild per file, because a cheaper reset that is not
 # what `dev-up.sh` does would be a second definition of the starting state.
+#
+# WHAT THIS CANNOT PROVE. It shows no file DEPENDS on another's rows. It cannot
+# show no file is BROKEN BY another's rows, because that only appears in
+# combination, which is what `npm test` covers. The two runs are complementary
+# and neither is sufficient — and the pair is only meaningful ON ONE COMMIT.
+# `mokawlon-3a` ran this against a live tree while a commit landed underneath
+# them, got a red combined suite from files before it and a database migrated
+# after it, and had a finding half-written before they caught it. An instrument
+# that is not pinned is not an instrument, and "the same code" is not enough if
+# it is not also the same moment.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export DATABASE_URL=${DATABASE_URL:-postgres://mokawlon_owner:dev@localhost:55432/mokawlon}
