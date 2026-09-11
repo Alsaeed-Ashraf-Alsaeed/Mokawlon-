@@ -386,6 +386,6 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
       WHERE q.status = 'approved' AND q.is_active AND q.offer_group <> 'wanted'
         AND (q.ad_license_expiry IS NULL
              OR q.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date)
-      ORDER BY q.ad_license_expiry LIMIT p_limit)
+      ORDER BY q.ad_license_expiry LIMIT app_batch(p_limit, 200))
   RETURNING p.id, p.owner_id, p.title
 $$;

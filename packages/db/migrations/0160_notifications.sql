@@ -117,7 +117,7 @@ BEGIN
         AND q.run_after <= now()
         AND (q.locked_until IS NULL OR q.locked_until <= now())
       ORDER BY q.run_after, q.id
-      LIMIT least(greatest(p_limit, 1), 100)
+      LIMIT app_batch(p_limit, 100)
       FOR UPDATE SKIP LOCKED)
   RETURNING o.*;
 END $$;

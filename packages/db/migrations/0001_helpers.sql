@@ -301,6 +301,50 @@ END $$;
 -- handler forgot to check — and so does an INSERT that names it, which is the
 -- half the first version of this function did not have. Generated columns are
 -- skipped: they cannot be granted and including one raises.
+-- ---------------------------------------------------------------------------
+-- A batch size, and the fact that NULL is not one
+-- ---------------------------------------------------------------------------
+-- `LIMIT NULL` IS NO LIMIT. Four functions here take a batch size and put it
+-- straight into a LIMIT — `outbox_claim` and the three `retire_expired_*` — and
+-- a caller that passes NULL where a batch size goes got the whole table in one
+-- transaction: every row updated, every RETURNING row returned, one lock. That
+-- is the opposite of what a batch size is for, and `LIMIT 200` is named in the
+-- migration plan as the blast-radius cap.
+--
+-- Measured by `mokawlon-40`, on twelve expired announcements:
+--
+--     retire_expired_ads(3)    retired 3
+--     retire_expired_ads(NULL) retired 9      -- i.e. all of them
+--
+-- A DEFAULT covers an omitted argument and says nothing whatever about an
+-- explicit NULL. `least(greatest(p_limit, 1), 200)` would also have contained
+-- it, because `greatest` ignores NULLs — which is how `outbox_claim` survived
+-- the same call, claiming one row. That is a property of `greatest` that nobody
+-- here chose, and a ceiling that holds for a reason its author did not pick is
+-- a coincidence with a good record. (`mokawlon-40` again, whose rule this is.)
+--
+-- A FUNCTION RATHER THAN FOUR COPIES OF A GUARD: three of the four are
+-- `LANGUAGE sql` and have nowhere to put an `IF` at all, which is the reason
+-- the bare `LIMIT p_limit` is in three places and the clamp in one.
+CREATE FUNCTION app_batch(p_limit int, p_max int) RETURNS int
+LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+BEGIN
+  IF p_limit IS NULL OR p_limit < 1 THEN
+    RAISE EXCEPTION 'a batch size is required, and it is at least one'
+      USING ERRCODE = '22023';
+  END IF;
+  -- The cap is a literal at all four call sites, so this cannot fire today. It
+  -- is here because the sentence above is about the caller who supplied least,
+  -- and a NULL cap would silently restore exactly the unbounded batch.
+  IF p_max IS NULL OR p_max < 1 THEN
+    RAISE EXCEPTION 'a batch ceiling is required, and it is at least one'
+      USING ERRCODE = '22023';
+  END IF;
+  RETURN least(p_limit, p_max);
+END $$;
+COMMENT ON FUNCTION app_batch(int, int) IS
+  'A batch size, clamped to a ceiling. Refuses NULL: LIMIT NULL is no limit.';
+
 CREATE FUNCTION app_lock_cols(tbl regclass, locked text[],
                               insertable text[] DEFAULT '{}') RETURNS void
 LANGUAGE plpgsql AS $$

@@ -262,7 +262,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
    WHERE a.id IN (SELECT q.id FROM sponsored_ads q
                    WHERE q.status = 'approved' AND q.is_active
                      AND q.expires_at IS NOT NULL AND q.expires_at <= now()
-                   ORDER BY q.expires_at, q.id LIMIT p_limit)
+                   ORDER BY q.expires_at, q.id LIMIT app_batch(p_limit, 200))
   RETURNING a.id, a.publisher_id, a.title
 $$;
 

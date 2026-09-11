@@ -1040,7 +1040,11 @@ describe('every table can be addressed and secured', () => {
     // other line in its body mentions `app_is_system`, which this file already
     // refuses to do twice.
     const NAMED = new Map();
-    return db.query(`
+    // ONE DEFINITION OF THE POPULATION, used by the assertion and by the floor
+    // under it. Two spellings of "every plpgsql guard that mentions a
+    // parameter" would drift, and the floor's whole job is to be true about the
+    // set the assertion actually looked at.
+    const HITS = `
       WITH src AS (
         SELECT p.proname, ${stripComments('p.prosrc')} AS body, p.proargnames AS args
           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -1052,7 +1056,9 @@ describe('every table can be addressed and secured', () => {
         SELECT a.proname, a.arg, a.body, m[1] AS guard FROM a,
         LATERAL regexp_matches(a.body,
           '(IF[^;]{0,250}?(\\m' || a.arg || '\\M[[:space:]]*(<>|<=|>=|<|>|=)'
-          || '|(<>|<=|>=|<|>|=)[[:space:]]*\\m' || a.arg || '\\M)[^;]{0,120}?THEN)', 'g') m)
+          || '|(<>|<=|>=|<|>|=)[[:space:]]*\\m' || a.arg || '\\M)[^;]{0,120}?THEN)', 'g') m)`;
+    const POPULATION = `${HITS} SELECT count(*)::int AS n FROM hits`;
+    return db.query(`${HITS}
       SELECT DISTINCT proname AS fn, arg,
              regexp_replace(guard, '[[:space:]]+', ' ', 'g') AS guard
         FROM hits
@@ -1063,7 +1069,7 @@ describe('every table can be addressed and secured', () => {
          AND guard !~ ('\\m' || arg || '\\M[[:space:]]+IS[[:space:]]+(NOT[[:space:]]+)?(NULL|DISTINCT)')
          AND guard !~ ('IS[[:space:]]+(NOT[[:space:]]+)?DISTINCT[[:space:]]+FROM[[:space:]]+\\m' || arg || '\\M')
          AND guard !~ ('coalesce[[:space:]]*[(][^)]*\\m' || arg || '\\M')
-       ORDER BY 1, 2`).then(({ rows }) => {
+       ORDER BY 1, 2`).then(async ({ rows }) => {
       const key = (r) => `${r.fn}(${r.arg})`;
       const bare = rows.filter((r) => !NAMED.has(key(r)))
         .map((r) => `${r.fn} [${r.arg}]  ${r.guard}`);
@@ -1073,6 +1079,29 @@ describe('every table can be addressed and secured', () => {
         + `the caller who supplied least:\n  ${bare.join('\n  ')}`);
       const stale = [...NAMED.keys()].filter((k) => !rows.some((r) => key(r) === k));
       assert.deepEqual(stale, [], `these exemptions describe nothing: ${stale.join(', ')}`);
+      // A FLOOR ON THE POPULATION, WHICH IS WHAT THE FIRST VERSION LACKED.
+      // Empty `bare` and empty `stale` is the state a perfectly clean schema is
+      // in AND the state a regex that has stopped matching is in, and the
+      // commit message for the first version read the second as the first.
+      // `seen` is the row count BEFORE the clearance clauses, so repairing a
+      // guard does not lower it — otherwise fixing everything would trip the
+      // floor, and a floor that punishes repair gets deleted.
+      //
+      // The idiom is already twice in this file, one of them the trigger sweep
+      // at ~1247 written on the first night of this work. This lint did not
+      // carry it, and 40 — who asked for the lint and supplied the pattern —
+      // is the one who noticed that. A floor of 8 against today's count would
+      // have made the first version fail on arrival instead of reading as an
+      // empty allowance list.
+      // COUNTED SEPARATELY, because when every guard is clean the query above
+      // returns no rows and a count carried on a row would be unavailable in
+      // exactly the state the floor exists to distinguish from silence.
+      const seen = Number((await db.query(POPULATION)).rows[0].n);
+      assert.ok(seen >= 8,
+        `the guard pattern matched only ${seen} comparisons across every plpgsql `
+        + 'function in the schema. It has probably stopped matching, and a lint that '
+        + 'matches nothing has an empty allowance list for the wrong reason — which '
+        + 'is exactly the state this one was rebuilt from.');
     });
   });
 
@@ -1484,6 +1513,10 @@ describe('nothing is declared and then forgotten', () => {
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
+      // The four batch functions put their argument straight into a LIMIT, and
+      // three are LANGUAGE sql with nowhere to put an IF. This is where "a
+      // batch size is not NULL" is decided, once.
+      'app_batch',
       'app_is_etl', 'app_is_system',                      // the two role-backed gates
       // The API resolves a legacy address through this. It has no caller in the
       // database on purpose: the table it reads is unreadable to every role, so

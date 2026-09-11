@@ -412,7 +412,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
    WHERE l.id IN (SELECT q.id FROM listings q
                    WHERE q.status = 'approved' AND q.is_active
                      AND q.expires_at IS NOT NULL AND q.expires_at <= now()
-                   ORDER BY q.expires_at LIMIT p_limit)
+                   ORDER BY q.expires_at LIMIT app_batch(p_limit, 200))
   RETURNING l.id, l.owner_id, l.title
 $$;
 

@@ -107,6 +107,82 @@ describe('the hole SECURITY.md describes is shut', () => {
     assert.match(read('SECURITY.md'), /a \*\*contractor\*\* can mark their own milestone approved/);
   });
 
+  test('a NULL list of milestones is not an empty schedule', async () => {
+    // The worst thing in this file, and it wiped money. `jsonb_array_length(NULL)`
+    // is NULL and `jsonb_typeof(NULL)` is NULL, so every disjunct of
+    // `jsonb_typeof(p_stages) <> 'array' OR n < 1 OR n > 30` was NULL, the
+    // disjunction was NULL, the IF did not fire, and execution walked into the
+    // delete-and-rewrite below it. Measured before the fix, as the customer:
+    //
+    //     stages before: 3   total 300000.00   paid 100000.00
+    //     plan_save_structure(plan, NULL)  -> no error
+    //     stages after:  0   total      0.00   paid      0.00
+    //
+    // `paid_amount` is money already released. (`mokawlon-90`.)
+    const q = await plan(9);
+    const stages = async () => Number(await one(
+      'SELECT count(*) AS v FROM plan_stages WHERE plan_id=$1', [q.req]));
+    assert.equal(await stages(), 3);
+    // As the customer, which is who drafts a schedule — otherwise the party
+    // check answers first and this would be asserting about that instead.
+    const asCustomer = async (body) => {
+      await db.query('BEGIN');
+      try {
+        await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                       [q.cu]);
+        const out = await body(); await db.query('COMMIT'); return out;
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
+    };
+    await assert.rejects(
+      () => asCustomer(() => db.query('SELECT plan_save_structure($1, $2::jsonb)', [q.req, null])),
+      (e) => e.code === '22023', 'a NULL list was accepted');
+    // A NULL PLAN IS ANSWERED BY THE PARTY CHECK, and that is the right order:
+    // `plan_role_of(NULL)` is NULL, `IS DISTINCT FROM 'customer'` is true, and
+    // authorization refusing first is a habit worth keeping. The argument check
+    // still matters, for the one caller the party check waves through —
+    const one_ = JSON.stringify([{ id: 'a', title: 'أ' }]);
+    await assert.rejects(
+      () => db.query('SELECT plan_save_structure($1::uuid, $2::jsonb)', [null, one_]),
+      (e) => e.code === '42501', 'a NULL plan got past the party check');
+    // — the ETL, which is the loader that will call this in a loop.
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await assert.rejects(
+        () => db.query('SELECT plan_save_structure($1::uuid, $2::jsonb)', [null, one_]),
+        (e) => e.code === '22023', 'the ETL could save a schedule onto no plan at all');
+    } finally { await db.query('ROLLBACK'); }
+    // A jsonb that is not an array gets its own sentence rather than «cannot
+    // get array length of a non-array», which is what the old order produced
+    // because `jsonb_array_length` RAISES instead of returning NULL.
+    for (const bad of ['{}', '"x"', 'null', '3']) {
+      await assert.rejects(
+        () => asCustomer(() => db.query('SELECT plan_save_structure($1, $2::jsonb)', [q.req, bad])),
+        (e) => e.code === '22023', `${bad} was not refused as a non-list`);
+    }
+    assert.equal(await stages(), 3, 'a refused save still changed the schedule');
+  });
+
+  test('and it can be called twice in one transaction, which the ETL will do', async () => {
+    // `CREATE TEMP TABLE _in ON COMMIT DROP` drops at COMMIT, not at RETURN, so
+    // the second call in a transaction failed with 42P07 «relation "_in"
+    // already exists». One plan per request never noticed. The loader will save
+    // plans in a loop — the fixture above already drives this function as
+    // `app.role='etl'` on exactly that note — and would have failed on the
+    // second plan, at cutover, with a message about a temp table.
+    const q = await plan(8);
+    const two = JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 1 }]);
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query('SELECT plan_save_structure($1,$2::jsonb)', [q.req, two]);
+      await db.query('SELECT plan_save_structure($1,$2::jsonb)', [q.req, two]);
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal(Number(await one(
+      'SELECT count(*) AS v FROM plan_stages WHERE plan_id=$1', [q.req])), 1);
+  });
+
   test('a NULL move is refused here, not by whatever it would have reached', async () => {
     // Both refusals in `plan_stage_move` already fired on a NULL before the
     // argument check: a scalar subquery over no rows is NULL so the party check

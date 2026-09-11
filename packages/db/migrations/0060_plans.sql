@@ -372,11 +372,48 @@ BEGIN
   IF NOT app_is_etl() AND plan_role_of(p_plan) IS DISTINCT FROM 'customer' THEN
     RAISE EXCEPTION 'drafting the schedule belongs to the customer' USING ERRCODE = '42501';
   END IF;
+  -- A NULL LIST IS NOT AN EMPTY SCHEDULE, AND WITHOUT THIS IT DELETED ONE.
+  -- `jsonb_array_length(NULL)` is NULL and `jsonb_typeof(NULL)` is NULL, so all
+  -- three disjuncts below were NULL, the disjunction was NULL, the IF did not
+  -- fire, and execution walked into the delete-and-rewrite underneath.
+  -- Measured against a real plan, called as its customer:
+  --
+  --     stages before: 3   total 300000.00   paid 100000.00
+  --     plan_save_structure(plan, NULL)  -> no error
+  --     stages after:  0   total      0.00   paid      0.00
+  --
+  -- `paid_amount` is money already released, and `plan_stage_events` and
+  -- `plan_stage_photos` are ON DELETE CASCADE on `plan_stages`, so the movement
+  -- history and the milestone photographs go with the rows. Not reachable by a
+  -- request today — this is one of the definers `bootstrap.sql` revoked from
+  -- `mokawlon_app` — which makes now the time, because the day the plan-editing
+  -- screen needs a named grant is the day a handler that forgets to validate
+  -- its body can send `null` and wipe a customer's schedule. (`mokawlon-90`.)
+  --
+  -- The idiom was already three lines above: `plan_role_of(p_plan) IS DISTINCT
+  -- FROM 'customer'`, NULL-safe, in this function, written by the same hand.
+  IF p_plan IS NULL OR p_stages IS NULL THEN
+    RAISE EXCEPTION 'a plan and a list of milestones are both required'
+      USING ERRCODE = '22023';
+  END IF;
+  -- TYPE BEFORE LENGTH, because `jsonb_array_length` RAISES on a non-array
+  -- rather than returning NULL — so the old order reported «cannot get array
+  -- length of a non-array» for a malformed body and never reached the sentence
+  -- written for it. `IS DISTINCT FROM` for the same reason as everywhere else.
+  IF jsonb_typeof(p_stages) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'the schedule is a list of milestones' USING ERRCODE = '22023';
+  END IF;
   n := jsonb_array_length(p_stages);
-  IF jsonb_typeof(p_stages) <> 'array' OR n < 1 OR n > 30 THEN
+  IF n < 1 OR n > 30 THEN
     RAISE EXCEPTION 'too_many_stages' USING ERRCODE = '23514';
   END IF;
 
+  -- `ON COMMIT DROP` drops at COMMIT, not at RETURN, so the SECOND call in one
+  -- transaction failed with 42P07 «relation "_in" already exists». One plan per
+  -- request never noticed; the ETL loads plans in a loop, and `0060_plans.test`
+  -- already drives this function as `app.role='etl'` on the note that this is
+  -- how plans will actually be loaded. It would have failed on the second plan.
+  DROP TABLE IF EXISTS _in;
   CREATE TEMP TABLE _in ON COMMIT DROP AS
     SELECT o::smallint AS ordinal,
            coalesce(nullif(e->>'id', ''), e->>'title') AS stage_key,

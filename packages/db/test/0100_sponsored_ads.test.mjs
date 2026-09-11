@@ -425,7 +425,25 @@ describe('the run window', () => {
 
   test('and it is bounded, like every other sweep here', () => {
     assert.match(read(SQL), /retire_expired_ads\(p_limit int DEFAULT 200\)/);
-    assert.match(read(SQL), /ORDER BY q\.expires_at, q\.id LIMIT p_limit/);
+    // `app_batch`, not a bare `p_limit`: a DEFAULT covers an omitted argument
+    // and says nothing about an explicit NULL, and `LIMIT NULL` is no limit.
+    // Measured by `mokawlon-40` before the fix, on twelve expired ads:
+    // `retire_expired_ads(3)` retired 3 and `retire_expired_ads(NULL)` retired
+    // all 9 that were left. The behaviour is asserted below rather than only
+    // the spelling.
+    assert.match(read(SQL), /ORDER BY q\.expires_at, q\.id LIMIT app_batch\(p_limit, 200\)/);
+  });
+
+  test('and a NULL batch size is refused, not read as "all of them"', async () => {
+    const swept = async (n) => (await db.query(
+      'SELECT count(*)::int AS v FROM retire_expired_ads($1)', [n])).rows[0].v;
+    await assert.rejects(() => swept(null), (e) => e.code === '22023',
+      'a NULL batch size retired rows instead of being refused');
+    await assert.rejects(() => swept(0), (e) => e.code === '22023');
+    // ...and the ceiling is a ceiling in the other direction too: a caller may
+    // ask for less than 200, never for more.
+    assert.match(read('packages/db/migrations/0001_helpers.sql'),
+      /RETURN least\(p_limit, p_max\);/);
   });
 });
 
