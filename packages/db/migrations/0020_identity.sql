@@ -779,7 +779,42 @@ CREATE FUNCTION rate_limit_take(p_scope text, p_key text, p_per_window int,
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE d date := (now() AT TIME ZONE 'Asia/Riyadh')::date;
 BEGIN
-  IF p_per_day < 1 THEN RETURN false; END IF;
+  -- THE ARGUMENTS, REFUSED LOUDLY. Both of these are relationships only this
+  -- function can see, and both fail immediately and universally on bad
+  -- configuration rather than late and selectively on a good request — which is
+  -- the line between a RAISE and an `outcome`, and the reason the
+  -- `sent_count_today` CHECK was wrong to be an exception and these are right.
+  --
+  -- `p_per_day < 1` alone was the guard, and NULL < 1 is NULL, so a NULL
+  -- ceiling fell straight through. Not a clean fail-open, which is what made it
+  -- nasty: the INSERT path has no `WHERE` to satisfy, so the first take of the
+  -- day was allowed and every one after it refused forever, because the
+  -- `ON CONFLICT … WHERE` can never admit against a NULL. "The first login
+  -- attempt of the day works and nothing after it does" is about as hard to
+  -- diagnose as a symptom gets, and `p_per_day` is where the API's own numbers
+  -- go — an unset environment variable arrives as NULL. (`mokawlon-90`, in a
+  -- guard I had added one commit earlier to fix a meter, in a file that has
+  -- spent three days removing `IF <expression that is NULL> THEN`.)
+  --
+  -- A daily meter with no daily cap is a programming error, not a request to
+  -- allow everything or to allow one. Returning false would silently throttle a
+  -- scope to zero, which is the other half of the same confusion.
+  IF p_per_day IS NULL OR p_per_day < 1 THEN
+    RAISE EXCEPTION 'a meter with no daily ceiling is not a meter (scope %)', p_scope
+      USING ERRCODE = '22023';
+  END IF;
+  -- And the fourth combination of the two nullable ceilings, which is a
+  -- permanent lockout: `window_start` only advances under `p_window IS NOT
+  -- NULL`, so a per-window cap with no window means the counter never resets
+  -- and the WHERE reduces to `window_count < p_per_window` forever. Ten years
+  -- and a day later, still refused. Not reachable today — both OTP meters pass
+  -- `p_per_window := NULL` — and it is the slip somebody makes, because setting
+  -- a cap and forgetting its window is the natural one. (`mokawlon-40`, who
+  -- enumerated all four.)
+  IF p_per_window IS NOT NULL AND p_window IS NULL THEN
+    RAISE EXCEPTION 'a per-window ceiling with no window never resets (scope %)', p_scope
+      USING ERRCODE = '22023';
+  END IF;
   -- A REFUSED TAKE MUST NOT COUNT ITSELF, which is the `ON CONFLICT … WHERE`
   -- rather than a test on the value afterwards.
   --
@@ -806,13 +841,21 @@ BEGIN
   -- `functions/index.js:681` checks before it writes too, so this is also the
   -- faithful order.
   INSERT INTO rate_limits (scope, key, window_start, window_count, day_stamp, day_count, updated_at)
-       VALUES (p_scope, p_key, now(), 1, d, 1, now())
+       -- 0 in day-only mode, so a row created by the first take says which
+       -- kind of meter it is too. The ON CONFLICT path below was guarded and
+       -- this one was not, which is the half of a rule that gets forgotten.
+       VALUES (p_scope, p_key, now(), CASE WHEN p_window IS NULL THEN 0 ELSE 1 END,
+               d, 1, now())
   ON CONFLICT (scope, key) DO UPDATE
-          SET window_start = CASE WHEN p_window IS NOT NULL
-                                   AND rate_limits.window_start < now() - p_window
+          -- Untouched in day-only mode, so a row says which kind of meter it
+          -- is. They used to climb for a scope that has no window, and an
+          -- operator reading `rate_limits` saw what looked like a window meter
+          -- and was not one. (`mokawlon-40`.)
+          SET window_start = CASE WHEN p_window IS NULL THEN rate_limits.window_start
+                                  WHEN rate_limits.window_start < now() - p_window
                                   THEN now() ELSE rate_limits.window_start END,
-              window_count = CASE WHEN p_window IS NOT NULL
-                                   AND rate_limits.window_start < now() - p_window
+              window_count = CASE WHEN p_window IS NULL THEN rate_limits.window_count
+                                  WHEN rate_limits.window_start < now() - p_window
                                   THEN 1 ELSE rate_limits.window_count + 1 END,
               day_stamp    = d,
               day_count    = CASE WHEN rate_limits.day_stamp < d

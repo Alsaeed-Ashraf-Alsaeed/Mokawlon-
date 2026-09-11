@@ -621,6 +621,47 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
       'the meter counted the calls it refused, so it climbs without bound');
   });
 
+  test('a meter with no ceiling is refused, loudly, on the first call', async () => {
+    // `p_per_day < 1` was the guard, and NULL < 1 is NULL — so a NULL ceiling
+    // fell through, and then the INSERT path (which has no WHERE to satisfy)
+    // allowed the FIRST take of the day and the `ON CONFLICT … WHERE` refused
+    // every one after it forever. "The first login attempt of the day works and
+    // nothing after it does", from an unset environment variable arriving as
+    // NULL. (`mokawlon-90`, in a guard added one commit earlier to fix a meter.)
+    //
+    // Loud rather than safe: a daily meter with no daily cap is a programming
+    // error, and returning false would silently throttle a scope to zero.
+    await assert.rejects(
+      () => db.query(`SELECT rate_limit_take('nullprobe','k',NULL,NULL,NULL)`),
+      (e) => e.code === '22023', 'a NULL daily ceiling was accepted');
+    await assert.rejects(
+      () => db.query(`SELECT rate_limit_take('nullprobe','k',NULL,NULL,0)`),
+      (e) => e.code === '22023');
+
+    // And the fourth combination of the two nullable ceilings: a per-window cap
+    // with no window never resets, so the counter climbs to the cap and the
+    // scope is locked out permanently. `mokawlon-40` pushed `window_start` back
+    // ten years and it was still refused.
+    await assert.rejects(
+      () => db.query(`SELECT rate_limit_take('nullprobe','k',3,NULL,10)`),
+      (e) => e.code === '22023', 'a per-window cap with no window was accepted');
+  });
+
+  test('and a day-only meter leaves the window columns alone', async () => {
+    // So a row says which kind of meter it is. They used to climb for a scope
+    // with no window, and an operator reading `rate_limits` saw what looked
+    // like a window meter and was not one. (`mokawlon-40`.)
+    await db.query(`DELETE FROM rate_limits WHERE scope = 'dayonly'`);
+    for (let i = 0; i < 3; i++) {
+      await db.query(`SELECT rate_limit_take('dayonly','k',NULL,NULL,10)`);
+    }
+    const r = (await db.query(
+      `SELECT window_count, day_count FROM rate_limits WHERE scope='dayonly'`)).rows[0];
+    assert.equal(Number(r.dayCount ?? r.day_count), 3);
+    assert.equal(Number(r.windowCount ?? r.window_count), 0,
+      'a day-only meter is keeping a window counter nothing resets');
+  });
+
   test('a cooldown may not outlive the code it guards', async () => {
     // The cooldown stays on the request row, and the reason is that a row is
     // swept only once expired, and an expired row is one whose cooldown has
