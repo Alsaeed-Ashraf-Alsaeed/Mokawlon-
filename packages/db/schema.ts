@@ -1870,6 +1870,7 @@ export interface VerificationDocuments {
   scannedAt: Timestamp | null;
   scanNote: Generated<string>;
   scanOk: boolean | null;
+  scanSubmissions: number | null;
   uploadedAt: Generated<Timestamp>;
 }
 

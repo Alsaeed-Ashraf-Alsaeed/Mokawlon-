@@ -63,6 +63,31 @@ export const FIELDS = {
     scan_ok: (d) => (d.documentScanned === undefined ? null : d.documentScanned === true),
     scan_matched: (d) => (d.documentMatches === undefined ? null : d.documentMatches === true),
     scan_note: (d) => str(d.documentScanNote, 300),
+    // WHICH SUBMISSION THE SCAN ANSWERED. The source never says, and
+    // `verification_queue` shows a scan only beside the submission it read
+    // (`mokawlon-e6`). So NULL, which the triage screen reads as not scanned
+    // with the result itself still loaded, unless the export shows the tie.
+    //
+    // It shows it in one state, and that is strong evidence, not proof. A
+    // contractor's write can only ever set `status` to `pending` (both
+    // `firestore.rules` rules pin it), and a moderator's verdict must sign
+    // `decidedBy`. So a request that is decided and unsigned was last written
+    // by `onVerificationRequestCreated` itself, in a run that made a scan. What
+    // that cannot prove is that the run read the number the document holds now:
+    // the live write is a non-transactional merge-set from the trigger's
+    // snapshot, so a resubmission during the run can be overwritten by the
+    // older run's result (`mokawlon-e6`) — the race 0110 closes for the new
+    // system. Only a submit-then-fix inside one run's few seconds gets there,
+    // and such a row is decided, not waiting in the queue.
+    //
+    // A pending request, or one a moderator decided, may have been edited after
+    // its scan with no run at all, because the live guard does not re-scan an
+    // edit that keeps `submittedAt`. Both apps stamp a fresh one on every submit
+    // (`user_cubit.dart`, `VerificationForm.tsx`), but a hand-written call need
+    // not, and the export cannot tell them apart. `1` is the migrated request's
+    // `submissions`, which the loader leaves at its default.
+    scan_submissions: (d) => (d.documentScanned !== undefined && !d.decidedBy
+      && ['verified', 'rejected'].includes(d.status) ? 1 : null),
   },
   reports: {
     details: (d) => str(d.details, 500),
@@ -133,9 +158,12 @@ export async function run({ sql, dir, runId, log }) {
         if (data.documentScanned !== undefined && !data.documentScannedAt) {
           q.flag('scan_time_inferred');
         }
+        const file = build('verification_documents', data);
+        if (data.documentScanned !== undefined && file.scan_submissions === null) {
+          q.flag('scan_untied');
+        }
         await insertRow(sql, 'verification_documents', {
-          account_id: account, ordinal: 1,
-          ...build('verification_documents', data),
+          account_id: account, ordinal: 1, ...file,
         });
         counts.documents++;
         // Point the request at its document. The composite FK

@@ -199,7 +199,7 @@ describe('the trigger does not fire on its own mirror write', () => {
 
   test('a mirror write is not a resubmission', async () => {
     const id = await submit();
-    await db.query(`SELECT verification_record_registry($1,'nameMismatch','مؤسسة البناء الحديث ذ.م.م')`,
+    await db.query(`SELECT verification_record_registry($1, 1,'nameMismatch','مؤسسة البناء الحديث ذ.م.م')`,
                    [id]);
     const r = await state(id);
     assert.equal(r.submissions, 1, 'the mirror write counted as a submission');
@@ -209,7 +209,7 @@ describe('the trigger does not fire on its own mirror write', () => {
 
   test('a new submitted_at is, and it resets every mirror', async () => {
     const id = await submit();
-    await db.query(`SELECT verification_record_registry($1,'nameMismatch','X')`, [id]);
+    await db.query(`SELECT verification_record_registry($1, 1,'nameMismatch','X')`, [id]);
     await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
     const r = await state(id);
     assert.equal(r.submissions, 2);
@@ -226,7 +226,7 @@ describe('the trigger does not fire on its own mirror write', () => {
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
                    [mod, sessionOf.get(mod)]);
-    await db.query(`SELECT verification_decide($1,'rejected','الصورة غير واضحة')`, [id]);
+    await db.query(`SELECT verification_decide($1, 1,'rejected','الصورة غير واضحة')`, [id]);
     await db.query('COMMIT');
     assert.equal((await state(id)).decided_by, mod);
     await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
@@ -241,7 +241,7 @@ describe('the badge answers to the evidence it was given for', () => {
   const confirmed = async () => {
     const id = await submit();
     await db.query(
-      `SELECT verification_record_registry($1,'confirmed','مؤسسة البناء الحديث')`, [id]);
+      `SELECT verification_record_registry($1, 1,'confirmed','مؤسسة البناء الحديث')`, [id]);
     assert.equal(await badge(id), 'verified');
     return id;
   };
@@ -313,6 +313,134 @@ describe('the badge answers to the evidence it was given for', () => {
   });
 });
 
+describe('a verdict lands on the submission it judged, or not at all', () => {
+  // Each of these takes seconds or minutes, and the contractor's edits do not
+  // wait: a moderator's open screen, the registry lookup, the OCR pass
+  // (`mokawlon-2f`). Each now carries back what it read. The worker's answers
+  // run on the worker's own login, as in production.
+  let worker;
+  before(async () => {
+    worker = new pg.Client({ connectionString: (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+      .replace('mokawlon_owner', 'mokawlon_worker') });
+    await worker.connect();
+  });
+  after(() => worker?.end());
+  const asWorker = async (sql, params) => (await worker.query(sql, params)).rows[0]?.v;
+  const swap = (id) => db.query(
+    `UPDATE verification_requests SET document_number = '1010101011' WHERE account_id = $1`, [id]);
+
+  test('a moderator’s verdict on a request that changed after it was opened is refused', async () => {
+    const id = await submit();
+    const mod = await elevate();
+    const decide = async (account, submissions) => {
+      await db.query('BEGIN');
+      try {
+        await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
+                       [mod, sessionOf.get(mod)]);
+        await db.query(`SELECT verification_decide($1, $2, 'verified')`, [account, submissions]);
+        await db.query('COMMIT');
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
+    };
+    const opened = (await state(id)).submissions;
+    await swap(id);
+    await assert.rejects(() => decide(id, opened),
+      (e) => e.code === '23514' && /changed after it was opened/.test(e.message),
+      'a verdict on the old number landed on the new one');
+    assert.equal((await state(id)).status, 'pending');
+    assert.equal(await badge(id), 'pending');
+    // A request that does not exist is a different refusal.
+    const nobody = await one('SELECT gen_random_uuid() AS v');
+    await assert.rejects(() => decide(nobody, 1), (e) => e.code === '23503');
+    // ...and the verdict on the submission as it now stands goes through.
+    await decide(id, (await state(id)).submissions);
+    assert.equal((await state(id)).status, 'verified');
+    assert.equal(await badge(id), 'verified');
+  });
+
+  test('the registry’s answer about a number since replaced decides nothing, and still costs its cooldown', async () => {
+    const id = await submit();
+    const asked = (await state(id)).submissions;
+    await swap(id);
+    assert.equal(await asWorker(
+      `SELECT verification_record_registry($1, $2, 'confirmed', 'مؤسسة البناء الحديث')::text AS v`,
+      [id, asked]), null, 'a stale answer was recorded');
+    const r = await state(id);
+    assert.equal(r.status, 'pending', 'a confirmation of the old number verified the new one');
+    assert.equal(r.registry_outcome, null);
+    assert.equal(await badge(id), 'pending');
+    assert.ok(r.last_scan_at, 'a stale answer did not cost its cooldown');
+    assert.equal(await asWorker(
+      `SELECT verification_record_registry($1, $2, 'confirmed', 'مؤسسة البناء الحديث')::text AS v`,
+      [id, r.submissions]), 'verified');
+  });
+
+  test('a scan is filed under the file and submission it read, not whatever the request points at when it returns', async () => {
+    const id = await submit();
+    const read = await state(id);
+    await db.query(
+      `INSERT INTO verification_documents (account_id, ordinal, object_path) VALUES ($1, 2, $2)`,
+      [id, `verification/${id}/cr-2.jpg`]);
+    await db.query('UPDATE verification_requests SET document_ordinal = 2 WHERE account_id = $1', [id]);
+    const docs = async () => (await db.query(
+      `SELECT scanned_at IS NOT NULL AS scanned, scan_matched
+         FROM verification_documents WHERE account_id = $1 ORDER BY ordinal`, [id])).rows;
+    assert.equal(await asWorker(
+      `SELECT verification_record_scan($1, $2, 1, true, false, 'number not found') AS v`,
+      [id, read.submissions]), false, 'a stale scan was recorded');
+    assert.deepEqual((await docs()).map((d) => d.scanned), [false, false],
+      'a stale scan was filed under a file');
+    const r = await state(id);
+    assert.equal(r.status, 'pending', 'a mismatch on the old file rejected the new one');
+    assert.ok(r.last_scan_at, 'a stale scan did not cost its cooldown');
+    assert.equal(await asWorker(
+      `SELECT verification_record_scan($1, $2, 2, true, true, 'match') AS v`, [id, r.submissions]), true);
+    assert.deepEqual((await docs()).map((d) => [d.scanned, d.scan_matched]), [[false, null], [true, true]]);
+  });
+
+  test('a scan that returns while a resubmission is committing waits for it, then files nothing', async () => {
+    // The check and the writes after it were separate statements, so a
+    // resubmission that committed between them was rejected on the old
+    // number's mismatch (`mokawlon-e6`). Here the resubmission holds the row
+    // while the answer arrives: the answer has to wait for it, and then see it.
+    const id = await submit();
+    const asked = (await state(id)).submissions;
+    const contractorSide = new pg.Client({ connectionString: process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon' });
+    await contractorSide.connect();
+    try {
+      await contractorSide.query('BEGIN');
+      await contractorSide.query(
+        `UPDATE verification_requests SET document_number = '1010101011' WHERE account_id = $1`, [id]);
+      let settled = false;
+      const answer = worker.query(
+        `SELECT verification_record_scan($1, $2, 1, true, false, 'number not found') AS v`, [id, asked])
+        .then((r) => r.rows[0].v).finally(() => { settled = true; });
+      answer.catch(() => {});
+      // Until the answer is waiting on the row, or has finished without
+      // waiting, which is the defect, and the assertions below say so.
+      for (const until = Date.now() + 5000; !settled && Date.now() < until;) {
+        if (await one('SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted) AS v',
+                      [worker.processID])) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await contractorSide.query('COMMIT');
+      assert.equal(await answer, false, 'an answer about the replaced number was filed');
+    } finally {
+      await contractorSide.query('ROLLBACK').catch(() => {});
+      await contractorSide.end();
+    }
+    const r = await state(id);
+    assert.equal(r.submissions, asked + 1);
+    assert.equal(r.status, 'pending', 'the resubmission was rejected on the old number’s mismatch');
+    assert.ok(r.last_scan_at, 'a scan that was paid for cost no cooldown');
+    assert.equal(await one(
+      `SELECT scanned_at IS NOT NULL AS v FROM verification_documents
+        WHERE account_id = $1 AND ordinal = 1`, [id]), false,
+      'the old answer was filed under the file the resubmission kept');
+  });
+});
+
 describe('the paid work has a ceiling', () => {
   test('ten minutes, the number the function names', async () => {
     const [, a, b] = /SCAN_COOLDOWN_MS = (\d+) \* (\d+) \* 1000;/.exec(read(FUNCS));
@@ -376,17 +504,17 @@ describe('the paid work has a ceiling', () => {
     // nobody told. (The one-NULL probe, against the worker's own fixture.)
     const id = await submit();
     await assert.rejects(
-      () => db.query('SELECT verification_record_scan($1, true, NULL, $2)', [id, 'n']),
+      () => db.query('SELECT verification_record_scan($1, 1, 1, true, NULL, $2)', [id, 'n']),
       (e) => e.code === '22023', 'a successful scan with no answer was recorded');
     await assert.rejects(
-      () => db.query('SELECT verification_record_scan($1, NULL, true, $2)', [id, 'n']),
+      () => db.query('SELECT verification_record_scan($1, 1, 1, NULL, true, $2)', [id, 'n']),
       (e) => e.code === '22023');
     assert.equal((await state(id)).last_scan_at, null,
       'a refused scan still started the cooldown, which is the half that hurts');
     assert.equal(await one('SELECT status::text AS v FROM verification_requests WHERE account_id=$1',
                            [id]), 'pending');
     // A FAILED scan carries no answer by definition and is unaffected.
-    await db.query(`SELECT verification_record_scan($1, false, NULL, 'the provider was down')`, [id]);
+    await db.query(`SELECT verification_record_scan($1, 1, 1, false, NULL, 'the provider was down')`, [id]);
     assert.ok((await state(id)).last_scan_at, 'a failed scan should still cost its cooldown');
   });
 
@@ -394,7 +522,7 @@ describe('the paid work has a ceiling', () => {
     // "otherwise a caller could keep the window open forever by resubmitting
     // into it."
     const id = await submit();
-    await db.query(`SELECT verification_record_scan($1, true, true, 'match')`, [id]);
+    await db.query(`SELECT verification_record_scan($1, 1, 1, true, true, 'match')`, [id]);
     assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
     await db.query('UPDATE verification_requests SET submitted_at=now() WHERE account_id=$1', [id]);
     assert.equal(await one('SELECT verification_may_scan($1) AS v', [id]), false);
@@ -411,19 +539,19 @@ describe('the paid work has a ceiling', () => {
 
   test('a scan that does not find the number rejects; one that does, does not', async () => {
     const mismatch = await submit();
-    await db.query(`SELECT verification_record_scan($1, true, false, 'number not found')`, [mismatch]);
+    await db.query(`SELECT verification_record_scan($1, 1, 1, true, false, 'number not found')`, [mismatch]);
     assert.equal((await state(mismatch)).status, 'rejected');
     assert.equal(await badge(mismatch), 'rejected');
 
     const match = await submit();
-    await db.query(`SELECT verification_record_scan($1, true, true, 'match')`, [match]);
+    await db.query(`SELECT verification_record_scan($1, 1, 1, true, true, 'match')`, [match]);
     // "A match is corroboration, never proof." It stays pending, and a human decides.
     assert.equal((await state(match)).status, 'pending');
   });
 
   test('a scan that failed is never held against the contractor', async () => {
     const id = await submit();
-    await db.query(`SELECT verification_record_scan($1, false, false, 'no text found')`, [id]);
+    await db.query(`SELECT verification_record_scan($1, 1, 1, false, false, 'no text found')`, [id]);
     assert.equal((await state(id)).status, 'pending');
     const d = (await db.query(
       'SELECT scan_ok, scan_matched FROM verification_documents WHERE account_id=$1', [id])).rows[0];
@@ -434,7 +562,7 @@ describe('the paid work has a ceiling', () => {
   test('and a submission with no document cannot be scanned at all', async () => {
     const id = await submit({ document_ordinal: null });
     await assert.rejects(() => db.query(
-      `SELECT verification_record_scan($1, true, true, 'match')`, [id]), (e) => e.code === '23514');
+      `SELECT verification_record_scan($1, 1, 1, true, true, 'match')`, [id]), (e) => e.code === '23514');
   });
 });
 
@@ -460,7 +588,7 @@ describe('what the registry says, and what it means, are two tables apart', () =
   test('a confirmation verifies, and stamps the badge', async () => {
     const id = await submit();
     assert.equal(await one(
-      `SELECT verification_record_registry($1,'confirmed','مؤسسة البناء الحديث')::text AS v`, [id]),
+      `SELECT verification_record_registry($1, 1,'confirmed','مؤسسة البناء الحديث')::text AS v`, [id]),
       'verified');
     assert.equal(await badge(id), 'verified');
     assert.ok(await one('SELECT verified_at AS v FROM accounts WHERE id=$1', [id]));
@@ -472,7 +600,7 @@ describe('what the registry says, and what it means, are two tables apart', () =
     for (const [outcome, note] of [['notFound', 'لا يوجد سجل تجاري بهذا الرقم'],
                                    ['inactive', 'السجل التجاري غير نشط']]) {
       const id = await submit();
-      await db.query('SELECT verification_record_registry($1,$2)', [id, outcome]);
+      await db.query('SELECT verification_record_registry($1, 1,$2)', [id, outcome]);
       const r = await state(id);
       assert.equal(r.status, 'rejected');
       assert.equal(r.note, note);
@@ -483,7 +611,7 @@ describe('what the registry says, and what it means, are two tables apart', () =
   test('and a registry we could not reach decides nothing', async () => {
     for (const outcome of ['unavailable', 'notConfigured']) {
       const id = await submit();
-      await db.query('SELECT verification_record_registry($1,$2)', [id, outcome]);
+      await db.query('SELECT verification_record_registry($1, 1,$2)', [id, outcome]);
       const r = await state(id);
       assert.equal(r.status, 'pending', `${outcome} decided something`);
       assert.equal(r.note, 'تم استلام طلبك وهو قيد المراجعة');
@@ -507,7 +635,7 @@ describe('the human decision', () => {
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
                    [mod, sessionOf.get(mod)]);
-    await db.query(`SELECT verification_decide($1,'verified')`, [id]);
+    await db.query(`SELECT verification_decide($1, 1,'verified')`, [id]);
     await db.query('COMMIT');
     const r = await state(id);
     assert.equal(r.status, 'verified');
@@ -521,7 +649,7 @@ describe('the human decision', () => {
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
                    [id]);
-    await assert.rejects(() => db.query(`SELECT verification_decide($1,'verified')`, [id]),
+    await assert.rejects(() => db.query(`SELECT verification_decide($1, 1,'verified')`, [id]),
       (e) => e.code === '42501');
     await db.query('ROLLBACK');
     assert.equal(await badge(id), 'pending');
@@ -533,7 +661,7 @@ describe('the human decision', () => {
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)",
                    [mod, sessionOf.get(mod)]);
-    await assert.rejects(() => db.query(`SELECT verification_decide($1,'unverified')`, [id]),
+    await assert.rejects(() => db.query(`SELECT verification_decide($1, 1,'unverified')`, [id]),
       (e) => e.code === '23514');
     await db.query('ROLLBACK');
     // Nor is it a status a request can hold at all.
@@ -632,7 +760,7 @@ describe('the triage screen reads one row', () => {
 
   test('and a scanned one carries its evidence', async () => {
     const id = await submit();
-    await db.query(`SELECT verification_record_scan($1, true, true, 'match')`, [id]);
+    await db.query(`SELECT verification_record_scan($1, 1, 1, true, true, 'match')`, [id]);
     const row = (await db.query(
       `SELECT document_scanned, document_matches, document_scan_note, contractor_phone
          FROM verification_queue WHERE account_id=$1`, [id])).rows[0];
@@ -640,6 +768,30 @@ describe('the triage screen reads one row', () => {
     assert.equal(row.document_matches, true);
     assert.equal(row.document_scan_note, 'match');
     assert.match(row.contractor_phone, /^\+9665/);
+  });
+
+  test('a scan shows beside the submission it read, not beside the one that replaced it', async () => {
+    // A contractor who corrects only the number keeps the file, and the file
+    // keeps its scan, which read the old number (`mokawlon-e6`).
+    const id = await submit();
+    await db.query(`SELECT verification_record_scan($1, 1, 1, true, true, 'match')`, [id]);
+    const queue = async () => (await db.query(
+      `SELECT submissions, document_scanned, document_matches, document_scan_note
+         FROM verification_queue WHERE account_id = $1`, [id])).rows[0];
+    assert.deepEqual(await queue(), { submissions: 1, document_scanned: true,
+      document_matches: true, document_scan_note: 'match' });
+    await db.query(
+      `UPDATE verification_requests SET document_number = '1010101011' WHERE account_id = $1`, [id]);
+    assert.deepEqual(await queue(), { submissions: 2, document_scanned: false,
+      document_matches: null, document_scan_note: 'not scanned' },
+      'a match on the replaced number was shown as evidence for the new one');
+    // The evidence is kept, only not offered for a number it never read.
+    assert.equal(await one(
+      'SELECT scan_matched AS v FROM verification_documents WHERE account_id = $1', [id]), true);
+    // And the new submission's own scan shows as soon as it lands.
+    await db.query(`SELECT verification_record_scan($1, 2, 1, true, true, 'match')`, [id]);
+    assert.deepEqual(await queue(), { submissions: 2, document_scanned: true,
+      document_matches: true, document_scan_note: 'match' });
   });
 });
 

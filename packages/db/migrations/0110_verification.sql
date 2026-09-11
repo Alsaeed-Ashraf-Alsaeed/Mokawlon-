@@ -200,11 +200,21 @@ CREATE TABLE verification_documents (
   scan_ok      boolean,
   scan_matched boolean,
   scan_note    text NOT NULL DEFAULT '' CHECK (length(scan_note) <= 300),
+  -- WHICH SUBMISSION THE SCAN ANSWERED. The file outlives the submission that
+  -- attached it: a contractor who corrects only the number keeps the same
+  -- file, and the scan above still describes the number they replaced. So
+  -- `verification_queue` shows a scan only beside the submission it read, and
+  -- a "matches" about a number nobody has typed since is not offered as
+  -- evidence for the one that replaced it (`mokawlon-e6`). NULL is a scan no
+  -- submission can be tied to, which reads as not scanned; the result itself
+  -- stays here either way.
+  scan_submissions int CHECK (scan_submissions >= 1),
 
   PRIMARY KEY (account_id, ordinal),
   UNIQUE (account_id, object_path),
   CHECK ((scanned_at IS NULL) = (scan_ok IS NULL)),
-  CHECK (scan_ok IS NOT FALSE OR scan_matched IS NULL)
+  CHECK (scan_ok IS NOT FALSE OR scan_matched IS NULL),
+  CHECK (scan_submissions IS NULL OR scanned_at IS NOT NULL)
 );
 
 ALTER TABLE verification_requests
@@ -213,15 +223,20 @@ ALTER TABLE verification_requests
 
 -- The triage queue, with the current document's scan folded back into the shape
 -- the screen reads. A request with no document reads exactly as the trigger
--- reported one: not scanned, and nothing held against it.
+-- reported one: not scanned, and nothing held against it. Nor does one whose
+-- scan answered an earlier submission: after a resubmission that kept the
+-- file, it reads not scanned until the new submission's own scan lands.
 CREATE VIEW verification_queue WITH (security_invoker = true) AS
   SELECT r.*,
          a.phone           AS contractor_phone,
          a.name            AS account_name,
          d.object_path     AS document_path,
-         coalesce(d.scanned_at IS NOT NULL AND d.scan_ok, false) AS document_scanned,
-         CASE WHEN d.scan_ok THEN d.scan_matched END AS document_matches,
-         coalesce(nullif(d.scan_note, ''), 'not scanned') AS document_scan_note,
+         coalesce(d.scanned_at IS NOT NULL AND d.scan_ok
+                  AND d.scan_submissions = r.submissions, false) AS document_scanned,
+         CASE WHEN d.scan_ok AND d.scan_submissions = r.submissions
+              THEN d.scan_matched END AS document_matches,
+         coalesce(CASE WHEN d.scan_submissions = r.submissions
+                       THEN nullif(d.scan_note, '') END, 'not scanned') AS document_scan_note,
          rd.decided        AS registry_decision
     FROM verification_requests r
     JOIN accounts a ON a.id = r.account_id
@@ -264,7 +279,7 @@ SELECT app_lock_cols('verification_requests', ARRAY[
   ARRAY['account_id']::text[]);
 SELECT app_lock_cols('verification_documents', ARRAY[
   'account_id', 'ordinal', 'object_path', 'uploaded_at',
-  'scanned_at', 'scan_ok', 'scan_matched', 'scan_note'],
+  'scanned_at', 'scan_ok', 'scan_matched', 'scan_note', 'scan_submissions'],
   ARRAY['account_id', 'ordinal', 'object_path', 'uploaded_at']::text[]);
 
 -- ---------------------------------------------------------------------------
@@ -472,10 +487,10 @@ $$;
 -- contractor typed is wrong, and saying so immediately is both certain and
 -- useful. A document that does contain it is merely consistent, and still goes
 -- to a human." A failed scan is never held against them.
-CREATE FUNCTION verification_record_scan(p_account uuid, p_ok boolean,
-                                         p_matched boolean, p_note text)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE ord smallint;
+CREATE FUNCTION verification_record_scan(p_account uuid, p_submissions int, p_ordinal int,
+                                         p_ok boolean, p_matched boolean, p_note text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE read_submissions int; read_ordinal smallint;
 BEGIN
   -- The worker reports what it paid for; nobody else reports anything. Without
   -- this line any caller could reject a competitor's pending request by
@@ -497,28 +512,58 @@ BEGIN
     RAISE EXCEPTION 'a scan that succeeded must say whether the document matched'
       USING ERRCODE = '22023';
   END IF;
-  SELECT document_ordinal INTO ord FROM verification_requests WHERE account_id = p_account;
-  IF ord IS NULL THEN
+  IF p_account IS NULL OR p_submissions IS NULL OR p_ordinal IS NULL THEN
+    RAISE EXCEPTION 'a scan names the request, the submission and the file it read'
+      USING ERRCODE = '22023';
+  END IF;
+  -- THE REQUEST IS HELD BEFORE IT IS READ. What follows compares what the
+  -- worker read with what the request holds, then writes on the strength of
+  -- that, and under READ COMMITTED those are separate moments: a resubmission
+  -- committing between them was judged by the answer about what it replaced,
+  -- and rejected on a mismatch it never had (`mokawlon-e6`). Locking the row
+  -- first makes them one moment. A resubmission already in flight is waited
+  -- for and then read as it now stands; one that arrives later waits for this
+  -- answer to be filed, and resets the request after it.
+  SELECT r.submissions, r.document_ordinal INTO read_submissions, read_ordinal
+    FROM verification_requests r WHERE r.account_id = p_account FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such verification request' USING ERRCODE = '23503';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM verification_documents
+                  WHERE account_id = p_account AND ordinal = p_ordinal) THEN
     RAISE EXCEPTION 'no document to scan' USING ERRCODE = '23514';
+  END IF;
+  -- Money was spent whether or not the answer was useful, or still current.
+  UPDATE verification_requests SET last_scan_at = now() WHERE account_id = p_account;
+  -- AND ONLY ON WHAT IT READ. This used to file the answer under whichever file
+  -- the request pointed at when the answer arrived, so a contractor who
+  -- attached a second file during the scan had file 2 marked scanned and
+  -- matched on the strength of file 1 (`mokawlon-2f`). The worker passes the
+  -- submission and the file it read when the job started. An answer about
+  -- anything else changes nothing but the cooldown, and says so with `false`,
+  -- so the worker drops it: the resubmission has queued its own job.
+  IF read_submissions <> p_submissions OR read_ordinal IS DISTINCT FROM p_ordinal THEN
+    RETURN false;
   END IF;
   UPDATE verification_documents
      SET scanned_at = now(), scan_ok = p_ok,
          scan_matched = CASE WHEN p_ok THEN p_matched END,
-         scan_note = left(coalesce(p_note, ''), 300)
-   WHERE account_id = p_account AND ordinal = ord;
-  -- Money was spent whether or not the answer was useful.
-  UPDATE verification_requests SET last_scan_at = now() WHERE account_id = p_account;
+         scan_note = left(coalesce(p_note, ''), 300),
+         scan_submissions = p_submissions
+   WHERE account_id = p_account AND ordinal = p_ordinal;
   IF p_ok AND NOT p_matched THEN
     UPDATE verification_requests
        SET status = 'rejected', decided_at = now(),
            note = 'رقم الوثيقة لا يطابق الصورة المرفقة. تأكد من الرقم ومن وضوح الصورة.'
      WHERE account_id = p_account AND status = 'pending';
   END IF;
+  RETURN true;
 END $$;
 
 -- The registry gets the last word, and what each word means is a row in
 -- `registry_decisions` rather than a branch in a handler.
-CREATE FUNCTION verification_record_registry(p_account uuid, p_outcome registry_outcome,
+CREATE FUNCTION verification_record_registry(p_account uuid, p_submissions int,
+                                             p_outcome registry_outcome,
                                              p_name text DEFAULT NULL,
                                              p_detail text DEFAULT NULL)
 RETURNS verification_status LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -531,16 +576,27 @@ BEGIN
     RAISE EXCEPTION 'the registry answers to the worker, not to a caller'
       USING ERRCODE = '42501';
   END IF;
+  IF p_account IS NULL OR p_submissions IS NULL OR p_outcome IS NULL THEN
+    RAISE EXCEPTION 'a registry answer names the request, the submission it was asked about, and what it said'
+      USING ERRCODE = '22023';
+  END IF;
   SELECT * INTO d FROM registry_decisions WHERE outcome = p_outcome;
+  -- The lookup was paid for whether or not its answer is still current.
+  UPDATE verification_requests SET last_scan_at = now() WHERE account_id = p_account;
+  -- AND ONLY ON THE SUBMISSION IT WAS ASKED ABOUT. A lookup takes seconds, and a
+  -- contractor who swapped the number meanwhile put the request back to
+  -- pending, so an answer about the old number fitted `status = 'pending'`
+  -- exactly and `confirmed` verified the new one: the automatic badge on a
+  -- number nobody looked up (`mokawlon-2f`). A stale answer changes nothing
+  -- but the cooldown and returns NULL, and the worker drops it.
   UPDATE verification_requests
      SET registry_outcome = p_outcome, registry_checked_at = now(),
          registry_name = left(coalesce(p_name, ''), 200),
          registry_detail = left(coalesce(p_detail, ''), 500),
-         last_scan_at = now(),
          status = coalesce(d.decided, status),
          note = CASE WHEN d.note_ar <> '' THEN d.note_ar ELSE note END,
          decided_at = CASE WHEN d.decided IS NOT NULL THEN now() ELSE decided_at END
-   WHERE account_id = p_account AND status = 'pending'
+   WHERE account_id = p_account AND status = 'pending' AND submissions = p_submissions
   RETURNING status INTO result;
   RETURN result;
 END $$;
@@ -551,15 +607,35 @@ END $$;
 -- Two Cloud Functions, an Eventarc redelivery guard, a `decidedBy` moderator
 -- re-check and a deterministic notification id existed to make this one
 -- statement idempotent and authorised. It is one statement.
-CREATE FUNCTION verification_decide(p_account uuid, p_status verification_status,
-                                    p_note text DEFAULT NULL)
+CREATE FUNCTION verification_decide(p_account uuid, p_submissions int,
+                                    p_status verification_status, p_note text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE seen int;
 BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
   END IF;
   IF p_status NOT IN ('verified', 'rejected') THEN
     RAISE EXCEPTION 'a verdict is verified or rejected' USING ERRCODE = '23514';
+  END IF;
+  IF p_submissions IS NULL THEN
+    RAISE EXCEPTION 'a verdict names the submission it judged' USING ERRCODE = '22023';
+  END IF;
+  -- A VERDICT IS ON THE SUBMISSION THE MODERATOR OPENED. A moderator's screen
+  -- stays open for minutes, and the click verified whatever the row held at
+  -- that instant, a number swapped in after they looked included
+  -- (`mokawlon-2f`). The queue shows `submissions`, and the verdict carries it
+  -- back. A request that has moved on is refused, distinctly from one that does
+  -- not exist, as `plan_accept` does. A moderator may still change their mind
+  -- about the submission they looked at.
+  SELECT r.submissions INTO seen FROM verification_requests r
+   WHERE r.account_id = p_account FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such verification request' USING ERRCODE = '23503';
+  END IF;
+  IF seen <> p_submissions THEN
+    RAISE EXCEPTION 'the request changed after it was opened; review it again'
+      USING ERRCODE = '23514';
   END IF;
   UPDATE verification_requests
      SET status = p_status,
@@ -569,14 +645,11 @@ BEGIN
                                    ELSE 'لم يتم قبول طلب التوثيق بعد المراجعة' END), 500),
          decided_by = app_account_id(), decided_at = now()
    WHERE account_id = p_account;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'no such verification request' USING ERRCODE = '23503';
-  END IF;
 END $$;
 -- Named: a moderator's door, reached through the API as the app role and
 -- refused inside to anyone without a live elevation.
-REVOKE ALL ON FUNCTION verification_decide(uuid, verification_status, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION verification_decide(uuid, verification_status, text) TO mokawlon_app;
+REVOKE ALL ON FUNCTION verification_decide(uuid, int, verification_status, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION verification_decide(uuid, int, verification_status, text) TO mokawlon_app;
 
 -- ---------------------------------------------------------------------------
 -- Where every field of a `verificationRequests` document lands
@@ -600,4 +673,7 @@ GRANT EXECUTE ON FUNCTION verification_decide(uuid, verification_status, text) T
 --
 -- The three scan fields move to the file they describe rather than being
 -- mirrored beside it: `verification_queue` puts them back under the names the
--- triage screen reads, and one fact keeps one home.
+-- triage screen reads, and one fact keeps one home. `scan_submissions` has no
+-- field in the source, which never said which submission a scan answered; the
+-- loader ties one only where the scan's own run wrote last, which is strong
+-- evidence rather than proof (`packages/etl/src/load/moderation.mjs`).

@@ -22,6 +22,7 @@ import { parseDate } from '../src/load/accounts.mjs';
 import { REASONS, FLAGS, EXPECTED, Quarantine } from '../src/quarantine.mjs';
 import { NOT_YET_LOADED } from '../src/transitions.mjs';
 import { scanSql, scanMigrations } from '../src/trigger-scan.mjs';
+import { FIELDS as MODERATION } from '../src/load/moderation.mjs';
 
 const UUID = '01a08c71-a615-7ee9-a609-ac975de7bbef';
 
@@ -729,5 +730,25 @@ describe('no backtick inside embedded SQL, because it ends the template literal'
         if (ticks % 2 === 1) inTemplate = !inTemplate;
       }
     }
+  });
+});
+
+describe('a migrated scan is tied to its request only where the scan’s own run wrote last', () => {
+  // `verification_queue` shows a scan only beside the submission it read
+  // (`mokawlon-e6`), and the export never says which one that was. What it does
+  // say is who wrote last: a contractor can only write `pending`, and a
+  // moderator must sign. Strong evidence rather than proof; the loader says why.
+  const tie = (data) => MODERATION.verification_documents.scan_submissions(data);
+
+  test('decided by the run that made the scan: tied', () => {
+    assert.equal(tie({ documentScanned: true, documentMatches: false, status: 'rejected' }), 1);
+    assert.equal(tie({ documentScanned: true, documentMatches: true, status: 'verified' }), 1);
+  });
+
+  test('still pending, decided by a moderator, or never scanned: not tied', () => {
+    assert.equal(tie({ documentScanned: true, documentMatches: true, status: 'pending' }), null);
+    assert.equal(tie({ documentScanned: true, documentMatches: true, status: 'verified',
+                       decidedBy: 'a moderator' }), null);
+    assert.equal(tie({ status: 'rejected' }), null);
   });
 });

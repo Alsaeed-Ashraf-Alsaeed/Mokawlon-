@@ -196,7 +196,7 @@ const APP_DEFINERS = [
   { sig: 'ad_review(uuid,moderation_status,text,integer)', call: "ad_review($1,'approved'::moderation_status)", open: null },
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
-  { sig: 'verification_decide(uuid,verification_status,text)', call: "verification_decide($1,'verified'::verification_status)", open: null },
+  { sig: 'verification_decide(uuid,integer,verification_status,text)', call: "verification_decide($1, 1, 'verified'::verification_status)", open: null },
   { sig: 'complaint_decide(text,complaint_status,complaint_action,text)', call: "complaint_decide('x','resolved'::complaint_status)", open: null },
   { sig: 'report_resolve(uuid,report_status,text,boolean)', call: "report_resolve($1,'dismissed'::report_status)", open: null },
   { sig: 'report_restore(uuid,text)', call: 'report_restore($1)', open: null },

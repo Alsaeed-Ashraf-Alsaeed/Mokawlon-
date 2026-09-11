@@ -575,6 +575,18 @@ silence:
   until they resubmit: the badge honestly following the request. The request's
   `note` carries the reason (`verification_number_problem`), so the app shows it
   where the number is typed rather than as a lost badge. (`mokawlon-e6`.)
+- **A verdict carries back what it judged.** The moderator screen passes the
+  `submissions` the queue showed to `verification_decide`, and "the request
+  changed after it was opened" means reload, not retry. The worker passes what
+  it read when a paid job started — `verification_record_registry(account,
+  submissions, …)` and `verification_record_scan(account, submissions, ordinal,
+  …)` — and a NULL or false answer means the request moved on: drop it, since
+  the resubmission queued a job of its own. The cooldown is charged either
+  way. (`mokawlon-2f`.) The triage screen reads the scan from
+  `verification_queue`, never from `verification_documents`: the view shows a
+  scan only beside the submission it answered (`scan_submissions`), so a
+  resubmission that kept the file reads "not scanned" until its own scan lands.
+  (`mokawlon-e6`.)
 
 ### Carried debt inside this package
 
