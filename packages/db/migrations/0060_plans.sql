@@ -417,6 +417,12 @@ BEGIN
   -- unpriced test green, because the other still holds (`mokawlon-e6`, by
   -- mutation) — so drop neither in the belief that the other is the one that
   -- matters.
+  --
+  -- What the rule means, re-derived rather than re-run (`mokawlon-e6`): a
+  -- pending milestone cannot start without a current acceptance, a paid one is
+  -- frozen, and a started one cannot be removed — so «every milestone paid, no
+  -- current acceptance, and a total at least the last accepted one» can only
+  -- describe a contractor paid what they last agreed to.
   SELECT p.accepted_by_contractor_at IS NOT NULL,
          coalesce(p.accepted_total,
                   (SELECT e.agreed_price FROM engagements e WHERE e.id = p.engagement_id), 0)
@@ -569,6 +575,43 @@ END $$;
 REVOKE ALL ON FUNCTION plan_accept(uuid, int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION plan_accept(uuid, int) TO mokawlon_app;
 
+-- And closing one nobody agreed to. Revoking DELETE on the header shut a
+-- completion hole — delete the plan, and «تم إنجاز المشروع» found none to ask
+-- about — and with it the only way to abandon a plan: a customer who opened a
+-- schedule and then settled the job lump-sum, or whose contractor never wanted
+-- milestones, was left with un-hiring the contractor they meant to keep
+-- (`mokawlon-2f`). Both hold under one condition. The hole needed a plan the
+-- contractor had ACCEPTED; a plan they never accepted, with nothing started,
+-- closes to exactly where a hire that never had one stands. After an
+-- acceptance, closing takes the contractor too. The started-milestone refusal
+-- is for the loader's plans, which can carry history without an acceptance.
+CREATE FUNCTION plan_close(p_plan uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE p project_plans%ROWTYPE;
+BEGIN
+  IF p_plan IS NULL THEN
+    RAISE EXCEPTION 'closing needs a schedule' USING ERRCODE = '22023';
+  END IF;
+  IF NOT app_is_etl() AND plan_role_of(p_plan) IS DISTINCT FROM 'customer' THEN
+    RAISE EXCEPTION 'a schedule is closed by the customer who opened it' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO p FROM project_plans WHERE request_id = p_plan FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no such schedule' USING ERRCODE = '23503';
+  END IF;
+  IF p.accepted_total IS NOT NULL THEN
+    RAISE EXCEPTION 'the contractor has accepted this schedule, so closing it is theirs to agree to as well'
+      USING ERRCODE = '23514';
+  END IF;
+  IF EXISTS (SELECT 1 FROM plan_stages s WHERE s.plan_id = p_plan AND s.status <> 'pending') THEN
+    RAISE EXCEPTION 'a milestone on this schedule has started, and it is a record now'
+      USING ERRCODE = '23514';
+  END IF;
+  DELETE FROM project_plans WHERE request_id = p_plan;
+END $$;
+REVOKE ALL ON FUNCTION plan_close(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION plan_close(uuid) TO mokawlon_app;
+
 CREATE FUNCTION trg_plan_totals() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -631,7 +674,14 @@ BEGIN
     RAISE EXCEPTION 'the schedule is a list of milestones' USING ERRCODE = '22023';
   END IF;
   n := jsonb_array_length(p_stages);
-  IF n < 1 OR n > 30 THEN
+  -- Two refusals, not one: an empty list answered «too_many_stages», which a
+  -- client shows as "too many" for a schedule with none (`mokawlon-2f`). And an
+  -- empty list is not how a schedule is dropped — `plan_close` is.
+  IF n < 1 THEN
+    RAISE EXCEPTION 'a schedule has at least one milestone; to drop the schedule, close it'
+      USING ERRCODE = '23514';
+  END IF;
+  IF n > 30 THEN
     RAISE EXCEPTION 'too_many_stages' USING ERRCODE = '23514';
   END IF;
 

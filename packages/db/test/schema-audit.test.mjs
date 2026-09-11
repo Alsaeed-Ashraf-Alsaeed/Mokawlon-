@@ -186,6 +186,7 @@ const APP_DEFINERS = [
   { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
   { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
   { sig: 'plan_accept(uuid,integer)', call: 'plan_accept($1, 0)', open: null },
+  { sig: 'plan_close(uuid)', call: 'plan_close($1)', open: null },
   // The moderator's doors and sign-in steps, reached through the API as the app
   // role. Every one asks `app_is_moderator()` or the `moderators` table first,
   // and `moderator_step_down` refuses a caller with no session like the other
@@ -1828,7 +1829,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_application_approval',
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
-      'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept',
+      'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
       'trg_reviews_gate', 'trg_reviews_reply', 'trg_reviews_aggregate',
       'trg_review_criteria_touch', 'review_delete', 'can_review',
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',

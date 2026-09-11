@@ -711,6 +711,39 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     assert.deepEqual(await state(h), { request: 'completed', plan_done: true, credits: 1 });
   });
 
+  test('a schedule the contractor never accepted can be closed, and the job finished without it', async () => {
+    // `mokawlon-2f`: with DELETE revoked, a customer whose contractor never
+    // accepted the milestones had one exit left — un-hiring that contractor.
+    const h = await hired(27, 50000);
+    await asParty(h.cu, 'SELECT plan_open($1)', [h.req]);
+    await asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [h.req, JSON.stringify([{ id: 'all', title: 'كامل', amount: 50000 }])]);
+    await assert.rejects(() => asParty(h.co, 'SELECT plan_close($1)', [h.req]),
+      (e) => e.code === '42501' && /closed by the customer/.test(e.message));
+    await asParty(h.cu, 'SELECT plan_close($1)', [h.req]);
+    assert.equal(await one(
+      'SELECT count(*)::int AS v FROM project_plans WHERE request_id=$1', [h.req]), 0);
+    await asParty(h.cu, 'SELECT request_complete($1)', [h.req]);
+    assert.equal(await one('SELECT status::text AS v FROM requests WHERE id=$1', [h.req]),
+      'completed');
+  });
+
+  test('but not once the contractor has accepted it', async () => {
+    const h = await hired(28);
+    await drafted(h);
+    await accept(h);
+    await assert.rejects(() => asParty(h.cu, 'SELECT plan_close($1)', [h.req]),
+      (e) => e.code === '23514' && /has accepted this schedule/.test(e.message));
+  });
+
+  test('and an empty list is not how a schedule is dropped', async () => {
+    // It answered «too_many_stages» (`mokawlon-2f`).
+    const h = await hired(29);
+    await drafted(h);
+    await assert.rejects(() => asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
+      [h.req, '[]']), (e) => e.code === '23514' && /at least one milestone/.test(e.message));
+  });
+
   test('the photographs are the contractor’s evidence: six at most, and https', async () => {
     // `mokawlon-2f`: the customer could attach, the two shared six slots, the
     // overflow vanished while the call reported success, and `javascript:` was

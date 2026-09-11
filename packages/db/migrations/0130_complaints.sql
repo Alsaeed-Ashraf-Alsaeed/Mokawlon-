@@ -772,6 +772,20 @@ DECLARE c complaints%ROWTYPE; n smallint; ext text; key text;
 BEGIN
   SELECT * INTO c FROM complaints WHERE id = complaint_open(p_case, p_phone) FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
+  -- ONLY WHILE THE CASE CAN STILL BE ANSWERED OR APPEALED. It asked neither, so
+  -- a withdrawn, resolved or rejected case — the record REGA reads — kept
+  -- taking evidence and a complainant line in its timeline after it closed,
+  -- while `complaint_respond` refused with `case_closed` and `complaint_appeal`
+  -- with `appeal_closed` (`mokawlon-2f`, `mokawlon-e6`). Production does the
+  -- same, so this is a decision rather than a regression, and it is the one the
+  -- public view already publishes: `can_respond` while the case is open, and
+  -- `can_appeal` — closed, not withdrawn, inside the window — because evidence
+  -- for an appeal is legitimate.
+  IF NOT (SELECT s.is_open FROM complaint_statuses s WHERE s.status = c.status)
+     AND (c.status = 'withdrawn' OR c.closed_at IS NULL
+          OR now() - c.closed_at > complaint_appeal_window()) THEN
+    RAISE EXCEPTION 'case_closed' USING ERRCODE = '23514';
+  END IF;
   SELECT coalesce(max(ordinal), 0) INTO n FROM complaint_evidence WHERE complaint_id = c.id;
   IF n >= 5 THEN
     RAISE EXCEPTION 'too_many_files' USING ERRCODE = '23514';

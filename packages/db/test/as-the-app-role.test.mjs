@@ -798,6 +798,11 @@ describe('the register takes nothing from the application role', () => {
       assert.ok(await v(`SELECT complaint_attach($1,$2,'العقد','image/jpeg',120000) AS v`, [cn, phone]));
       assert.equal(await v('SELECT complaint_withdraw($1,$2) AS v', [cn, phone]), true);
       assert.equal(await v('SELECT status::text AS v FROM complaint_track($1,$2)', [cn, phone]), 'withdrawn');
+      // And a withdrawn case takes no more evidence: the register entry is
+      // closed, and it cannot be appealed (`mokawlon-2f`, `mokawlon-e6`).
+      await assert.rejects(() => q(
+        `SELECT complaint_attach($1,$2,'بعد السحب','image/jpeg',1000)`, [cn, phone]),
+        (e) => e.code === '23514' && /case_closed/.test(e.message));
     });
   });
 

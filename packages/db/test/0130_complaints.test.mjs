@@ -493,6 +493,40 @@ describe('the complainant’s own three actions', () => {
       `SELECT complaint_attach($1,$2,'واحد أكثر','image/jpeg',1000)`, [case_number, phone]),
       (e) => e.message === 'too_many_files');
   });
+
+  test('evidence is taken while a case can still be answered or appealed', async () => {
+    // It was taken on any case the pair opened — withdrawn and long-closed ones
+    // included — while responding and appealing refused (`mokawlon-2f`,
+    // `mokawlon-e6`). A rejected case inside its window can still be appealed,
+    // and evidence for that appeal is legitimate, so this one is taken.
+    const { case_number, phone } = await file();
+    await asModerator(() => db.query(
+      `SELECT complaint_decide($1,'rejected','noViolationFound','لم يثبت')`, [case_number]));
+    assert.equal(await one(`SELECT complaint_attach($1,$2,'دليل للتظلم','image/jpeg',1000) AS v`,
+      [case_number, phone]), `evidence/${case_number}/1.jpg`);
+  });
+
+  test('and a case closed past its appeal window takes none', async () => {
+    // Loaded as the ETL loads a legacy case, for the reason the appeal-window
+    // test above is: the dates are the point, and they cannot be moved after.
+    const days = Number(/APPEAL_WINDOW_DAYS = (\d+)/.exec(read(JS))[1]);
+    const phone = PHONE();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    const case_number = (await db.query(
+      `INSERT INTO complaints (reg_year, reg_seq, case_token, complainant_name,
+         complainant_phone, category, subject, details, status, registered_at,
+         due_at, closed_at, source_digest)
+       VALUES (riyadh_year(), 900002, 'AB3D', 'سعد', complaint_phone($1), 'ad',
+               'شكوى قديمة', 'تفاصيل كافية عن شكوى قديمة أُغلقت.', 'rejected',
+               now() - interval '40 days', now() - interval '33 days',
+               now() - make_interval(days => $2::int + 1), sha256('x'))
+       RETURNING case_number`, [phone, days])).rows[0].case_number;
+    await db.query('COMMIT');
+    await assert.rejects(() => db.query(
+      `SELECT complaint_attach($1,$2,'متأخر','image/jpeg',1000)`, [case_number, phone]),
+      (e) => e.message === 'case_closed');
+  });
 });
 
 describe('what a moderator may not do', () => {
