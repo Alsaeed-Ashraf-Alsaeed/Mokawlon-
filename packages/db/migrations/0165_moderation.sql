@@ -303,6 +303,29 @@ BEGIN
     RAISE EXCEPTION 'another moderator decides this one' USING ERRCODE = '42501';
   END IF;
 
+  -- A SECOND SUSPENSION AMENDS THE FIRST, AND THAT IS A CHOICE. Extending on
+  -- new evidence is a real need, and refusing would force an unsuspend first —
+  -- which makes the account live again for a moment and leaves the record
+  -- reading "lifted, then suspended" for what was one decision to extend. The
+  -- mirror below is current state; the record is `account_moderation`, and it
+  -- keeps every actor, reason and end date, so a second moderator changing the
+  -- first's wording is visible rather than silent. An amendment clears the same
+  -- two refusals as the original, so it cannot be made by somebody who could not
+  -- have suspended them at all.
+  --
+  -- Note what that permits: a SHORTER `until` on a second suspension is a lift
+  -- in everything but name, and `p_until = NULL` turns a fixed term into an
+  -- indefinite one. Both are allowed, because whoever does either had to clear
+  -- the bar a lift clears.
+  --
+  -- WHICH MAKES ONE READING OF THE RECORD WRONG. Neither writes an 'unsuspend'
+  -- row, so asking "was this account ever let back in?" by scanning for
+  -- action = 'unsuspend' answers no when a suspension was shortened to nothing.
+  -- The state is right and the record is complete; it is the reading that is the
+  -- hazard. The effective state is the mirror, or the latest row. 'unsuspend'
+  -- means somebody lifted it explicitly, NOT that a suspension ended.
+  -- (`mokawlon-2f` asked for this to be decided rather than left as behaviour,
+  -- and then found the consequence.)
   UPDATE accounts
      SET suspended_at = now(), suspended_until = p_until,
          suspended_by = me, suspension_reason = left(reason, 500)

@@ -436,6 +436,25 @@ describe('the record is a record', () => {
       () => db.query(`DELETE FROM account_moderation WHERE account_id = $1`, [target]));
   });
 
+  test('a second suspension amends the first, and both stand in the record', async () => {
+    const a = await elevate(), b = await elevate(), target = await acct();
+    await suspend(a, target, 'إعلانات مضللة');
+    const until = new Date(Date.now() + 30 * 86400000).toISOString();
+    await suspend(b, target, 'تكرار بعد التنبيه', until);
+    const now = await row(
+      `SELECT suspended_by, suspension_reason, suspended_until FROM accounts WHERE id = $1`,
+      [target]);
+    assert.equal(now.suspended_by, b, 'the mirror carries the later decision');
+    assert.equal(now.suspension_reason, 'تكرار بعد التنبيه');
+    assert.ok(now.suspended_until, 'and the end date it set');
+    const log = await logOf(target);
+    assert.deepEqual(log.map((r) => r.action), ['suspend', 'suspend'],
+      'an amendment appends; it does not overwrite the first moderator’s record');
+    assert.equal(log[0].by_id, a);
+    assert.equal(log[1].by_id, b);
+    assert.equal(log[0].reason, 'إعلانات مضللة', 'the first reason survives the amendment');
+  });
+
   test('lifting a suspension adds to it rather than erasing it', async () => {
     const mod = await elevate(), target = await acct();
     await suspend(mod, target, 'إعلانات مضللة');
@@ -448,6 +467,23 @@ describe('the record is a record', () => {
       `SELECT suspended_at AS v FROM accounts WHERE id = $1`, [target]), null,
       'the mirror clears on a lift, which is only safe because the record does not');
   });
+
+  test('and shortening one writes no unsuspend, which is how the record must be read',
+    async () => {
+      // A second suspension with a shorter end date — or with none, making a
+      // fixed term indefinite — changes the suspension without lifting it. So
+      // "was this account ever let back in?" answered by scanning for
+      // action = 'unsuspend' answers no when somebody shortened it to nothing.
+      // The state is right; the reading is the hazard. (`mokawlon-2f`.)
+      const a = await elevate(), b = await elevate(), target = await acct();
+      await suspend(a, target, 'مخالفة', new Date(Date.now() + 3600_000).toISOString());
+      await suspend(b, target, 'تخفيف بعد المراجعة', new Date(Date.now() + 60_000).toISOString());
+      assert.deepEqual((await logOf(target)).map((r) => r.action), ['suspend', 'suspend'],
+        'shortening a suspension is not an unsuspend, and the record must not read as one');
+      const until = await one(`SELECT suspended_until AS v FROM accounts WHERE id = $1`, [target]);
+      assert.ok(new Date(until).getTime() < Date.now() + 120_000,
+        'the mirror carries the shortened end date, which is where the truth is');
+    });
 
   test('it tidies a suspension that already ran out, and refuses one that never was',
     async () => {
@@ -483,10 +519,17 @@ describe('the refusals nothing else can see', () => {
   // A barred attempt raises and rolls back, so the record cannot hold the one
   // pattern the narrow bar is most exposed to. This answers it live instead.
   // `bars_all_moderators` is a universal over every LIVE moderator, so a test
-  // asserting it TRUE owns that set — and `node --test` runs files in parallel,
-  // so another file's `elevate()` lands a moderator who bars nothing and the
-  // boolean correctly goes false. That is a real property of the column, not a
-  // flaw in it, and it made this file pass alone and by luck in the full suite.
+  // asserting it TRUE owns that set — and `node --test` runs files in PARALLEL
+  // unless told otherwise, so another file's `elevate()` lands a moderator who
+  // bars nothing and the boolean correctly goes false. That is a real property
+  // of the column, not a flaw in it.
+  //
+  // AND IT IS NOT REACHABLE FROM `npm test`, which passes `--test-concurrency=1`
+  // and serialises the files. Two reviewers ran the canonical script before and
+  // after this guard existed and neither ever saw it; it surfaced from a
+  // mutation harness invoking node directly. Said precisely because "a flaky
+  // test" sends the next reader looking for timing in the code, and there is
+  // none (`mokawlon-3a`, `mokawlon-2f`).
   //
   // So: retire anyone else immediately before the read, then assert the set IS
   // ours. If another file enrols one in the gap, this fails saying exactly that
