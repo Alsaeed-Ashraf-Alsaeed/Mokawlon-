@@ -156,6 +156,12 @@ CREATE TABLE verification_requests (
   -- survives a resubmission on purpose: otherwise a caller keeps the window
   -- open forever by resubmitting into it.
   last_scan_at    timestamptz,
+  -- [new] Which submission that claim paid for. An answer counts only under the
+  -- claim behind it: without this, "the claim is the charge" was a rule the
+  -- worker kept rather than one the table did, and an answer with no claim
+  -- behind it (a retry path, a second worker) was filed, and a registry
+  -- confirmation still verified (`mokawlon-2f`).
+  scan_claimed_submissions int CHECK (scan_claimed_submissions >= 1),
 
   -- [doc] decidedBy / decidedAt. Empty for automatic decisions.
   decided_by      uuid REFERENCES accounts ON DELETE SET NULL,
@@ -170,7 +176,8 @@ CREATE TABLE verification_requests (
   CHECK (length(document_digits) <= 40),
   CHECK (status = 'pending' OR decided_at IS NOT NULL),
   CHECK (decided_by IS NULL OR decided_at IS NOT NULL),
-  CHECK ((registry_outcome IS NULL) = (registry_checked_at IS NULL))
+  CHECK ((registry_outcome IS NULL) = (registry_checked_at IS NULL)),
+  CHECK (scan_claimed_submissions IS NULL OR last_scan_at IS NOT NULL)
 );
 
 -- ---------------------------------------------------------------------------
@@ -280,7 +287,7 @@ SELECT app_hide_cols('verification_documents', 'mokawlon_ro'::regrole, ARRAY[
 SELECT app_lock_cols('verification_requests', ARRAY[
   'account_id', 'status', 'note', 'submissions',
   'registry_outcome', 'registry_name', 'registry_detail', 'registry_checked_at',
-  'last_scan_at', 'decided_by', 'decided_at', 'created_at'],
+  'last_scan_at', 'scan_claimed_submissions', 'decided_by', 'decided_at', 'created_at'],
   ARRAY['account_id']::text[]);
 SELECT app_lock_cols('verification_documents', ARRAY[
   'account_id', 'ordinal', 'object_path', 'uploaded_at',
@@ -490,7 +497,9 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT interval '10 minutes' $$;
 -- statement, so concurrent claims queue on the row and one wins per window. A
 -- job that loses pays nothing and is dropped; one that wins and then fails has
 -- still spent its window, because a lost answer is cheaper than a second bill.
--- The claim is the charge, so no answer charges anything.
+-- The claim is the charge, so no answer charges anything; and it names the
+-- submission it paid for, because an answer counts only under the claim behind
+-- it (`mokawlon-2f`).
 --
 -- `status = 'pending'` covers the number too: the submission trigger rejects a
 -- malformed one in the statement that wrote it, so a pending request always has
@@ -507,7 +516,7 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   UPDATE verification_requests
-     SET last_scan_at = now()
+     SET last_scan_at = now(), scan_claimed_submissions = p_submissions
    WHERE account_id = p_account
      AND submissions = p_submissions
      AND status = 'pending'
@@ -522,7 +531,7 @@ END $$;
 CREATE FUNCTION verification_record_scan(p_account uuid, p_submissions int, p_ordinal int,
                                          p_ok boolean, p_matched boolean, p_note text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE read_submissions int; read_ordinal smallint;
+DECLARE read_submissions int; read_ordinal smallint; read_claimed int; read_window timestamptz;
 BEGIN
   -- The worker reports what it paid for; nobody else reports anything. Without
   -- this line any caller could reject a competitor's pending request by
@@ -556,7 +565,8 @@ BEGIN
   -- first makes them one moment. A resubmission already in flight is waited
   -- for and then read as it now stands; one that arrives later waits for this
   -- answer to be filed, and resets the request after it.
-  SELECT r.submissions, r.document_ordinal INTO read_submissions, read_ordinal
+  SELECT r.submissions, r.document_ordinal, r.scan_claimed_submissions, r.last_scan_at
+    INTO read_submissions, read_ordinal, read_claimed, read_window
     FROM verification_requests r WHERE r.account_id = p_account FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'no such verification request' USING ERRCODE = '23503';
@@ -575,6 +585,15 @@ BEGIN
   -- own claim wins. The window this answer was paid under was spent by its
   -- claim, not here.
   IF read_submissions <> p_submissions OR read_ordinal IS DISTINCT FROM p_ordinal THEN
+    RETURN false;
+  END IF;
+  -- AND ONLY UNDER THE CLAIM THAT PAID FOR IT, inside that claim's window. An
+  -- answer with no claim behind it, one riding on a claim for the submission
+  -- before, or one arriving after its window closed is dropped the same way as
+  -- a stale one, and the next claim retries (`mokawlon-2f`). A claim always
+  -- stamps its window with it, so a matching claim has one.
+  IF read_claimed IS DISTINCT FROM p_submissions
+     OR now() - read_window >= verification_scan_cooldown() THEN
     RETURN false;
   END IF;
   UPDATE verification_documents
@@ -618,7 +637,9 @@ BEGIN
   -- pending, so an answer about the old number fitted `status = 'pending'`
   -- exactly and `confirmed` verified the new one: the automatic badge on a
   -- number nobody looked up (`mokawlon-2f`). A stale answer changes nothing
-  -- and returns NULL, and the worker drops it.
+  -- and returns NULL, and the worker drops it; so does one with no claim behind
+  -- it, one riding on a claim for another submission, or one arriving after
+  -- its claim's window closed (`mokawlon-2f`).
   UPDATE verification_requests
      SET registry_outcome = p_outcome, registry_checked_at = now(),
          registry_name = left(coalesce(p_name, ''), 200),
@@ -627,6 +648,8 @@ BEGIN
          note = CASE WHEN d.note_ar <> '' THEN d.note_ar ELSE note END,
          decided_at = CASE WHEN d.decided IS NOT NULL THEN now() ELSE decided_at END
    WHERE account_id = p_account AND status = 'pending' AND submissions = p_submissions
+     AND scan_claimed_submissions = p_submissions
+     AND now() - last_scan_at < verification_scan_cooldown()
   RETURNING status INTO result;
   RETURN result;
 END $$;

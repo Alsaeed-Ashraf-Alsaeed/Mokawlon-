@@ -587,7 +587,10 @@ silence:
   `verification_record_registry(account, submissions, …)` and
   `verification_record_scan(account, submissions, ordinal, …)` — and a NULL or
   false answer means the request moved on: drop it, since the resubmission
-  queued a job of its own, which pays only if its own claim wins.
+  queued a job of its own, which pays only if its own claim wins. An answer
+  also counts only under the claim that paid for it, inside that claim's
+  window: one with no claim behind it, or one landing after the window
+  closed, is dropped the same way, and the next claim retries.
   (`mokawlon-2f`.) The triage screen reads the scan from
   `verification_queue`, never from `verification_documents`: the view shows a
   scan only beside the submission it answered (`scan_submissions`), so a

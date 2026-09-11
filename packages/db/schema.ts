@@ -1899,6 +1899,7 @@ export interface VerificationQueue {
   registryDetail: string | null;
   registryName: string | null;
   registryOutcome: RegistryOutcome | null;
+  scanClaimedSubmissions: number | null;
   status: VerificationStatus | null;
   submissions: number | null;
   submittedAt: Timestamp | null;
@@ -1923,6 +1924,7 @@ export interface VerificationRequests {
   registryDetail: Generated<string>;
   registryName: Generated<string>;
   registryOutcome: RegistryOutcome | null;
+  scanClaimedSubmissions: number | null;
   status: Generated<VerificationStatus>;
   submissions: Generated<number>;
   submittedAt: Generated<Timestamp>;
