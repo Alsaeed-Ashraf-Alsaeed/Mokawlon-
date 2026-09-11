@@ -286,8 +286,26 @@ CREATE INDEX listings_unit     ON listings (unit_key) WHERE unit_key IS NOT NULL
 CREATE TRIGGER listings_touch BEFORE UPDATE ON listings
   FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
+-- `legacy_slug` and `legacy_key` are BOTH the seller's phone number.
+--
+-- Line 119 of the loader is `legacy_key: data.legacySlug`, and a legacySlug is
+-- `{seller phone}__{date}`: 623 of 623 in the export contain it. Fourth instance
+-- of one class — a Firestore key in this product IS a phone number — after
+-- `location_raw`, the two chat `legacy_key`s and `notifications.legacy_target`.
+--
+-- `legacy-slugs.mjs` settles the question of whether this counts as published:
+-- the sitemap deliberately stopped advertising the `{phone}__{date}` form
+-- because emitting it "would put a seller's phone back into it". The product
+-- decided NOT to publish this, for this exact reason.
+--
+-- `P1` was blind to both, by two DIFFERENT exemptions: `legacy_slug` sat on a
+-- name-based exclusion list beside `slug` — six shared characters — and
+-- `legacy_key` was allowlisted as published. A privacy boundary drawn around a
+-- column name, inside the check whose subject is that those fail.
+-- (`mokawlon-40`.)
 SELECT app_hide_cols('listings', 'mokawlon_ro'::regrole,
-  ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw']);
+  ARRAY['contact_phone', 'legacy_contact_phone', 'location_raw',
+        'legacy_slug', 'legacy_key']);
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',

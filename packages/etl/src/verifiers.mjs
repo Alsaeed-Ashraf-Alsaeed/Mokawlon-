@@ -1783,8 +1783,19 @@ export const noPiiForAnalytics = {
     // actually refused — "permission denied for table listings" — so the
     // catalogue said yes and the database said no, and the database is right.
     //
-    // (The comment is out here rather than inside the query because a backtick
-    // in a SQL comment inside a template literal ends the literal. Sixth time.)
+    // The excluded columns are `slug`, `old_slug` and `case_number` — values
+    // derived from data already public, where a hit would report the business's
+    // own published support number forever.
+    //
+    // `legacy_slug` WAS on that list and came off. It is a phone number by
+    // construction — `{seller phone}__{date}`, 623 of 623 — so it had been
+    // excluded from a privacy check by a boundary drawn around a column NAME,
+    // inside the check whose subject is that those fail. It went there because
+    // it shares six characters with `slug`. (`mokawlon-40`.)
+    //
+    // (This comment is out here rather than inside the query because a backtick
+    // in a SQL comment inside a template literal ends the literal. Seventh
+    // time, and the standing test only sees the ones it can parse.)
     const { rows: cols } = await sql.query(`
       SELECT c.table_name AS tbl, c.column_name AS col
         FROM information_schema.columns c
@@ -1793,7 +1804,7 @@ export const noPiiForAnalytics = {
        WHERE k.relkind = 'r'
          AND c.table_schema = 'public' AND c.data_type IN ('text', 'character varying')
          AND c.is_generated = 'NEVER'
-         AND c.column_name NOT IN ('slug', 'legacy_slug', 'old_slug', 'case_number')
+         AND c.column_name NOT IN ('slug', 'old_slug', 'case_number')
          AND has_column_privilege('mokawlon_ro', k.oid, c.column_name, 'SELECT')
        ORDER BY 1, 2`);
 
@@ -1818,7 +1829,7 @@ export const noPiiForAnalytics = {
       ['contractor_profiles.hourly_rate_text', 'the rate shown on the directory'],
       ['listings.title', 'a public advert'],
       ['listings.description', 'a public advert'],
-      ['listings.legacy_key', 'the old marketplace address, published for a year'],
+
       ['listing_images.url', 'a public photo URL'],
       ['sponsored_ads.title', 'a public advert'],
       ['sponsored_ads.details', 'a public advert'],
@@ -1872,7 +1883,25 @@ export const noPiiForAnalytics = {
         // `nationalsIn` reads them; the fixtures in this export are Egyptian and
         // it does not.
         void digits;
-        if (nationalsIn(String(m.v)).length || /(^|\D)[12]\d{9}(\D|$)/.test(String(m.v))) n++;
+        // A DETECTOR MAY BE STRICTER THAN THE REWRITER, and here it should be.
+        //
+        // `matcherFor`'s lookarounds exclude adjacent DIGITS and say nothing
+        // about adjacent letters, so `nationalsIn` matches a nine-digit run
+        // inside an alphanumeric token — about 1 in 300 twenty-character
+        // Firestore ids. That generosity is correct for the rewriter, which must
+        // find every written form of a number or leave one behind; its docstring
+        // says so. It is wrong here, where a missed digit run inside an auto-id
+        // is not a leak and a false positive is what gets the check switched off.
+        //
+        // So the run must be the whole field or delimited by non-alphanumerics.
+        // This is NOT a second implementation of "the same number" — it is the
+        // same `nationalsIn`, with the candidate narrowed first. Tightening the
+        // shared matcher instead would break the rewriter. (`mokawlon-90`.)
+        const v = String(m.v);
+        const delimited = v.split(/[^0-9\u0660-\u0669+]+/).filter(Boolean);
+        const hit = delimited.some((tok) => nationalsIn(tok).length)
+          || /(^|\D)[12]\d{9}(\D|$)/.test(v);
+        if (hit) n++;
       }
       if (n) {
         bad.push(`${tbl}.${col} holds ${n}+ value(s) carrying a phone or identity number, `
