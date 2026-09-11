@@ -35,7 +35,15 @@ export DATABASE_URL=${DATABASE_URL:-postgres://mokawlon_owner:dev@localhost:5543
 fail=0
 for f in test/*.test.mjs; do
   ./sql/dev-up.sh >/dev/null 2>&1 || { echo "  BUILD FAILED before $f"; fail=1; continue; }
-  out=$(node --import ./seeds/ts-alias-hook.mjs --test --test-force-exit "$f" 2>&1)
+  out=$(# DELIBERATELY WITHOUT `--import ./test/null-probe-hook.mjs`, and not an
+# oversight — `mokawlon-90` spotted the asymmetry and asked. This script runs
+# each file ALONE to catch a different class (a test that only passes because
+# an earlier file left state behind), and the probe's value comes from the
+# fixtures a whole run builds. Adding it here would roughly double the runtime
+# of a script whose whole point is to run 27 times, and the cross-process floor
+# in `null-probe-floor.mjs` would have nothing to read. `npm test` carries the
+# probe, and `pre-push` and the `db` CI job both go through `npm test`.
+node --import ./seeds/ts-alias-hook.mjs --test --test-force-exit "$f" 2>&1)
   n=$(echo "$out" | grep -oE '^ℹ fail [0-9]+' | awk '{print $3}')
   printf '  %-42s %s pass, %s fail\n' "$(basename "$f")" \
     "$(echo "$out" | grep -oE '^ℹ pass [0-9]+' | awk '{print $3}')" "${n:-?}"

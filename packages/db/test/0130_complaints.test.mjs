@@ -255,6 +255,36 @@ describe('الإجراءات التي تمت بشأنها — the actions, as a 
     assert.equal(await stages(), after + 1, 'an action-only change recorded nothing');
   });
 
+  test('a registration that fails does not burn a case number', async () => {
+    // المادة الثامنة wants a gapless register. Nothing asserted that a FAILED
+    // registration leaves no gap, and the counter is taken with `FOR UPDATE`
+    // before the insert — so if the number came from a sequence rather than a
+    // row, every rejected submission would eat one and the register would be
+    // gapless only when nobody ever typed anything wrong.
+    //
+    // Found by the one-NULL probe reporting `complaint_register` as having
+    // written while raising, which is a false positive for the probe's purpose
+    // and a real question about this table. Measured: seq 28, four failed
+    // registrations, seq 28, next case MK-2026-000029.
+    const seq = async () => Number(await one(
+      'SELECT seq AS v FROM complaint_counters WHERE reg_year = riyadh_year()'));
+    const { case_number: first } = await file();
+    const before = await seq();
+    const args = ['سعد العتيبي', PHONE(), 'ad', 'إعلان عقاري بسعر غير صحيح',
+                  'الإعلان يعرض شقة بسعر مختلف تمامًا عن السعر الحقيقي عند الاتصال.'];
+    for (let i = 0; i < args.length; i++) {
+      const bad = args.map((v, k) => (k === i ? null : v));
+      await assert.rejects(() => db.query(
+        'SELECT complaint_register($1,$2,$3::complaint_category,$4,$5)', bad),
+      `a registration with argument ${i + 1} missing was ACCEPTED`);
+    }
+    assert.equal(await seq(), before, 'a failed registration took a case number with it');
+    const { case_number: next } = await file();
+    assert.equal(Number(/^MK-\d{4}-(\d{6})/.exec(next)[1]),
+                 Number(/^MK-\d{4}-(\d{6})/.exec(first)[1]) + 1,
+                 'the register has a gap in it');
+  });
+
   test('a NULL decision is refused, loudly', async () => {
     // Before the argument check, all three of these were already refused — and
     // by three different components, none of which had been asked to. A NULL

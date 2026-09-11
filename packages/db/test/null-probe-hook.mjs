@@ -1,0 +1,308 @@
+// منصة مقاولون — one NULL among otherwise valid arguments.
+//
+// `mokawlon-90` named the class after the two worst findings of the migration
+// both turned out to sit inside it:
+//
+//   otp_verify(<a real phone with a pending code>, NULL)  -> ok, and verified
+//   plan_save_structure(<a real plan>, NULL)              -> schedule deleted
+//
+// Neither is reachable by the all-NULL sweep in `schema-audit`, and both were
+// invisible to the plpgsql lint. `otp_verify(NULL, NULL)` finds no row and
+// answers `no_pending_code`; `plan_save_structure(NULL, NULL)` bounces off the
+// party check. The bug appears only when a REAL first argument meets a NULL
+// second one, and that needs a fixture.
+//
+// A replay after the fact cannot have one: tables are truncated between files
+// and the pending code is gone. So the probe runs BESIDE the real call, while
+// the fixture the test has just built is still alive — which is why this is a
+// hook rather than a test file. The suite spends 826 tests constructing exactly
+// the states these functions are meant to be called in, and this borrows every
+// one of them rather than inventing 55 more.
+//
+// THE INVARIANT IS "MUST NOT WRITE", not "must raise", for the same reason as
+// the all-NULL sweep: it needs no allowance list. A definer answering `false`
+// to a NULL argument may be perfectly correct; one that deletes rows is not,
+// whatever it returns. A list of who may legitimately raise is a list that
+// grows, and every entry on it is somewhere a real bug can hide.
+//
+// AND ONLY WHEN THE CALL ANSWERED. A raise shows a write too — the counter
+// records the attempt — but PostgreSQL undoes the statement, so nothing
+// survives it. The distinction matters: `otp_verify` and `plan_save_structure`
+// both ANSWERED and wrote, which is the whole shape of both bugs.
+//
+// AND ONLY ARGUMENTS THE AUTHOR MADE REQUIRED — those without a DEFAULT. The
+// first version nulled every position and immediately reported `ad_review`,
+// whose third argument is `p_note text DEFAULT NULL`: the function wrote, and
+// writing was the correct answer, because a NULL note there means «keep the
+// empty one» and somebody wrote that down. `DEFAULT NULL` IS A DECISION THAT
+// NULL IS MEANINGFUL HERE, which is exactly the kind of statement the whole of
+// today has been about making instead of assuming. `pronargdefaults` is where
+// it is recorded, so the population is the first `pronargs - pronargdefaults`
+// positions and nothing else.
+//
+// That rule keeps both real findings: `otp_verify(p_phone, p_hash)` and
+// `plan_save_structure(p_plan, p_stages)` each have two arguments and no
+// defaults at all.
+//
+// Loaded with `--import` beside the alias hook, so it is on for every run of
+// the suite rather than behind a flag that turns out to run nowhere.
+import pg from 'pg';
+import { appendFileSync } from 'node:fs';
+
+const findings = [];
+const probed = new Map();          // fn -> how many argument positions were tried
+const skipped = new Map();         // why a call could not be probed -> count
+let busy = false;                  // the probe's own queries must not re-enter
+let required = null;               // fn -> argument positions worth nulling
+
+// FINDING THE CALL, AND TAKING ONE ARGUMENT OUT OF IT.
+//
+// The first version matched only `fn($1, $2)` — every argument a placeholder —
+// and nulled the VALUE. It found neither of the two bugs it was built for, and
+// the reasons are both about the suite rather than the schema:
+//
+//   `SELECT outcome FROM otp_verify($1, sha256('right'))`   <- nested parens,
+//        so the pattern did not match the call at all and the whole function
+//        went unprobed. Thirteen call sites in `0020_identity` are this shape.
+//
+//   `SELECT plan_save_structure($1, $2::jsonb)`             <- matched, but the
+//        FIRST such call is the fixture creating the schedule, where nulling
+//        the list deletes nothing because there is nothing yet. One witness per
+//        function meant the interesting states were never reached.
+//
+// So: a balanced scan for the call, a split on TOP-LEVEL commas, and every
+// witness rather than the first. An argument that is a placeholder is nulled by
+// VALUE; anything else is nulled by rewriting its TEXT to `NULL`. Both, because
+// rewriting `$2` out of the SQL leaves a value bound to nothing and Postgres
+// refuses the statement — «bind message supplies 2 parameters, but prepared
+// statement requires 1» — which would have read as the function refusing.
+export const LOOKS_LIKE_A_CALL = /^\s*SELECT\b[\s\S]{0,400}?\b([a-z][a-z0-9_]+)\s*\(/i;
+const PLACEHOLDER = /^\s*\$(\d+)\s*(::\s*[A-Za-z_][A-Za-z0-9_ ]*(\[\])?)?\s*$/;
+
+/** Split an argument list on commas that are not inside parens, brackets or a
+ *  string. `make_interval(days => 5)` and `'a, b'` are one argument each. */
+export function splitArgs(text) {
+  const out = [];
+  let depth = 0, quote = null, start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) { if (text[i + 1] === quote) i++; else quote = null; }
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && depth === 0) { out.push(text.slice(start, i)); start = i + 1; }
+  }
+  out.push(text.slice(start));
+  return out;
+}
+
+/** The first call to `fn` in `sql`, as {before, args, after}, or null. */
+export function findCall(sql, fn) {
+  const at = new RegExp(`\\b${fn}\\s*\\(`).exec(sql);
+  if (!at) return null;
+  const open = at.index + at[0].length;
+  let depth = 1, quote = null, i = open;
+  for (; i < sql.length && depth > 0; i++) {
+    const c = sql[i];
+    if (quote) { if (c === quote) { if (sql[i + 1] === quote) i++; else quote = null; } continue; }
+    if (c === "'" || c === '"') quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')') depth--;
+  }
+  if (depth !== 0) return null;                         // unbalanced: not ours to edit
+  return { before: sql.slice(0, open), args: sql.slice(open, i - 1), after: sql.slice(i - 1) };
+}
+
+const note = (k) => skipped.set(k, (skipped.get(k) ?? 0) + 1);
+
+const raw = pg.Client.prototype.query;
+const rows = async (c, sql, v) => (await raw.call(c, sql, v)).rows;
+
+/** Which argument positions of each definer are worth nulling.
+ *
+ * Two filters, and both are things the AUTHOR wrote down rather than things
+ * this probe inferred:
+ *
+ *   1. NO DEFAULT. `p_note text DEFAULT NULL` is a statement that NULL is
+ *      meaningful at that position. The first version nulled every argument and
+ *      immediately reported `ad_review`, whose third is exactly that: the
+ *      function wrote, and writing was the correct answer.
+ *
+ *   2. THE BODY DOES NOT HANDLE NULL THERE. `coalesce(p_note, '')` and
+ *      `p_per_window IS NOT NULL` are the same statement made in the body
+ *      instead of the signature, and it has to be available there because
+ *      PostgreSQL only allows TRAILING defaults — `rate_limit_take`'s
+ *      `p_per_window` cannot be given one without also defaulting the
+ *      `p_per_day` that the function raises on. This is the same clearance the
+ *      plpgsql lint in `schema-audit` uses, and it is per-ARGUMENT rather than
+ *      per-function: `verification_record_scan` coalesces `p_note` and says
+ *      nothing about `p_matched`, and only `p_note` is cleared.
+ *
+ * What is left is "a position the author required and never considered empty",
+ * which is where both of the motivating bugs were.
+ */
+async function probeable(c) {
+  const r = await rows(c, `
+    SELECT p.proname AS fn, p.prosrc AS body, p.proargnames AS names,
+           coalesce(array_length(p.proargtypes, 1), 0) - p.pronargdefaults AS required
+      FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
+     WHERE ns.nspname = 'public' AND p.prosecdef`);
+  const out = new Map();
+  for (const x of r) {
+    const names = x.names ?? [];
+    const positions = [];
+    for (let i = 0; i < Number(x.required) && i < names.length; i++) {
+      const a = names[i];
+      if (!a) continue;
+      const handled = new RegExp(
+        `coalesce\\s*\\([^)]*\\b${a}\\b|\\b${a}\\b\\s+IS\\s+(NOT\\s+)?NULL`, 'i').test(x.body);
+      if (!handled) positions.push(i);
+    }
+    // A function may be overloaded; keep the narrower answer, since probing a
+    // position one overload defaults would be a false positive on that one.
+    const prev = out.get(x.fn);
+    out.set(x.fn, prev ? positions.filter((i) => prev.includes(i)) : positions);
+  }
+  return out;
+}
+
+/** Rows this transaction has inserted, updated or deleted. Accumulates per
+ *  session rather than per transaction, so only the delta means anything — and
+ *  it counts a write a later ROLLBACK discards, which is the point: the
+ *  question is whether the function tried. */
+const touched = async (c) => Number((await rows(c,
+  `SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint AS n
+     FROM pg_stat_xact_all_tables`))[0].n);
+
+async function probe(client, sql, values, fn, call) {
+  const parts = splitArgs(call.args);
+  const positions = required.get(fn).filter((i) => i < parts.length);
+  if (!positions.length) { note(`${fn}: every argument is defaulted or NULL-handled`); return; }
+  probed.set(fn, (probed.get(fn) ?? 0) + positions.length);
+
+  let opened = false;
+  try {
+    await rows(client, 'SAVEPOINT __nullprobe');
+  } catch (e) {
+    if (e.code !== '25P01') { note(`${fn}: could not open a savepoint (${e.code})`); return; }
+    // Not inside a transaction. Open one for the probe and discard it; the real
+    // call proceeds afterwards exactly as it would have.
+    try { await rows(client, 'BEGIN'); await rows(client, 'SAVEPOINT __nullprobe'); opened = true; }
+    catch { note(`${fn}: could not open a transaction`); return; }
+  }
+  try {
+    for (const i of positions) {
+      const ph = PLACEHOLDER.exec(parts[i]);
+      let probeSql = sql, probeValues = values;
+      if (ph) {
+        const k = Number(ph[1]) - 1;
+        if (k >= values.length || values[k] === null || values[k] === undefined) continue;
+        probeValues = values.map((v, j) => (j === k ? null : v));
+      } else {
+        if (/^\s*null\s*(::|$)/i.test(parts[i])) continue;            // already NULL
+        probeSql = call.before + splitArgs(call.args)
+          .map((a, j) => (j === i ? ' NULL ' : a)).join(',') + call.after;
+      }
+      const before = await touched(client);
+      let outcome = 'raised';
+      try { await raw.call(client, probeSql, probeValues); outcome = 'answered'; }
+      catch { /* refusing is fine, and is not what is under test */ }
+      await rows(client, 'ROLLBACK TO __nullprobe');
+      const after = await touched(client);
+      // ANSWERED AND WROTE. A call that RAISED also shows a delta — the counter
+      // records the attempt, which is the property that makes it useful — but
+      // PostgreSQL rolls the statement back atomically, so nothing survives.
+      // `complaint_register` is the witness: with a NULL category it raises
+      // 23502 having already taken a number from `complaint_counters`, and the
+      // number is not burned. Measured, because the REGA register is required
+      // to be gapless and nothing asserted that across a FAILED registration.
+      // That assertion now lives in `0130_complaints.test.mjs` rather than only
+      // in this comment.
+      if (outcome === 'answered' && after !== before) {
+        const key = `${fn}: required argument ${i + 1} set to NULL — `
+          + `answered, and changed ${after - before} row(s)`;
+        if (!findings.includes(key)) findings.push(key);
+      }
+    }
+  } catch (e) {
+    note(`${fn}: probe aborted (${e.code ?? e.message})`);
+  } finally {
+    try {
+      await rows(client, 'ROLLBACK TO __nullprobe');
+      await rows(client, opened ? 'ROLLBACK' : 'RELEASE SAVEPOINT __nullprobe');
+    } catch { /* the caller's transaction is its own affair */ }
+  }
+}
+
+pg.Client.prototype.query = function query(sql, values, cb) {
+  if (busy || typeof sql !== 'string' || !Array.isArray(values) || typeof cb === 'function'
+      || !LOOKS_LIKE_A_CALL.test(sql)) {
+    return raw.apply(this, arguments);
+  }
+  busy = true;
+  return (async () => {
+    if (required === null) {
+      try { required = await probeable(this); }
+      catch (e) { note(`could not read the catalogue (${e.code})`); required = new Map(); }
+    }
+    // EVERY WITNESS, not the first. The first call to a function is often the
+    // one that builds the state the later ones act on, and nulling an argument
+    // against an empty table writes nothing whatever the function does.
+    for (const fn of required.keys()) {
+      const call = findCall(sql, fn);
+      if (call) { await probe(this, sql, values, fn, call); break; }
+    }
+  })().catch(() => {}).finally(() => { busy = false; }).then(() => raw.call(this, sql, values));
+};
+
+process.on('exit', () => {
+  const tried = [...probed.keys()];
+  // ALWAYS A LINE, even from a file that called no definer and even when the
+  // recogniser matched nothing. Returning early here made the two
+  // indistinguishable downstream: breaking the pattern produced no lines at
+  // all, and the floor then reported «the hook did not load», which is a
+  // different fault with a different fix. A message that points away from the
+  // cause is the thing this file exists to stop.
+  const quiet = !tried.length && !skipped.size;
+  const out = [];
+  if (findings.length) {
+    out.push('', 'ONE NULL AMONG VALID ARGUMENTS — these definers WROTE:',
+      ...findings.map((f) => `  ${f}`), '',
+      'A caller who supplied one fewer value than it meant to changed the database.',
+      'This is the class that produced the login bypass and the schedule wipe.');
+  }
+  // NO SILENT CAP, and a floor under it: a probe that watched nothing looks
+  // exactly like a probe that found nothing, which is the state the plpgsql
+  // lint shipped in and had its green read as coverage.
+  out.push('', `null-probe: ${tried.length} functions, `
+    + `${[...probed.values()].reduce((a, b) => a + b, 0)} argument positions nulled.`,
+    `  ${tried.sort().join(' ')}`);
+  if (skipped.size) {
+    out.push('  not probed:');
+    for (const [why, n] of [...skipped].sort((a, b) => b[1] - a[1])) out.push(`    ${n}x  ${why}`);
+  }
+  // NO RUNTIME FLOOR HERE, and the reason is worth the line: `node --test`
+  // gives each test FILE its own process, so this handler runs once per file
+  // and can only ever see that file's calls. A floor of twelve fired in all
+  // twenty-seven of them. The question a floor answers — "is the pattern still
+  // matching the calls this suite makes" — is answered statically instead, in
+  // `test/null-probe.test.mjs`, which greps the suite for definer call sites
+  // and requires this module's own regex to match them. Same question, no
+  // dependence on how many files happened to run.
+  if (!quiet) console.log(out.join('\n'));
+  // ONE LINE PER PROCESS, because `node --test` gives each test FILE its own,
+  // and "did the probe reach anything" is a question about the whole run. The
+  // floor is checked by `null-probe-floor.mjs`, which the `test` script runs
+  // after the suite whatever the suite's exit code — see the script for why
+  // that is a `;` and not an `&&`.
+  if (process.env.MK_PROBE_LOG) {
+    try {
+      appendFileSync(process.env.MK_PROBE_LOG,
+        JSON.stringify({ fns: tried, findings }) + '\n');
+    } catch { /* the report is a nicety; the findings above already failed */ }
+  }
+  if (findings.length) process.exitCode = 1;
+});

@@ -371,6 +371,18 @@ BEGIN
     RAISE EXCEPTION 'the scanner answers to the worker, not to a caller'
       USING ERRCODE = '42501';
   END IF;
+  -- A SCAN THAT SUCCEEDED HAS AN ANSWER. With `p_matched` NULL and `p_ok` true,
+  -- `scan_matched` was set to NULL and the rejection below — `IF p_ok AND NOT
+  -- p_matched` — did not fire, because `NOT NULL` is NULL. So the request stayed
+  -- `pending` while `last_scan_at` was stamped, and `verification_may_scan`
+  -- reads that stamp: the case became un-rescannable and undecided at the same
+  -- time, from one missing boolean in the worker's reply. Money spent, nothing
+  -- learned, nobody told. `p_ok = false` carries no answer by definition and is
+  -- unaffected. (The one-NULL probe, against the worker's own fixture.)
+  IF p_ok IS NULL OR (p_ok AND p_matched IS NULL) THEN
+    RAISE EXCEPTION 'a scan that succeeded must say whether the document matched'
+      USING ERRCODE = '22023';
+  END IF;
   SELECT document_ordinal INTO ord FROM verification_requests WHERE account_id = p_account;
   IF ord IS NULL THEN
     RAISE EXCEPTION 'no document to scan' USING ERRCODE = '23514';

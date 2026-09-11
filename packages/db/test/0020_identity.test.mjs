@@ -801,6 +801,33 @@ describe('the OTP flow is functions, and the tables are nobody else’s to touch
     await db.query('DELETE FROM accounts WHERE id = $1', [acct]);
   });
 
+  test('and a NULL account binds nothing, rather than binding nothing and saying yes', async () => {
+    // `verified_account IS NULL OR verified_account = p_account` matched every
+    // unbound row when `p_account` was NULL, wrote NULL over NULL, and RETURNING
+    // reported a row — so a caller that had lost its account id was told the
+    // verification was bound to it. The function was `LANGUAGE sql` and could
+    // not raise; it is plpgsql now, because `false` here means «there was no
+    // verified code to bind», which is a thing a caller retries.
+    //
+    // Found by the one-NULL probe: the suite binds real account ids, so the
+    // fixture was already there and only the argument was wrong.
+    await reset();
+    await db.query(`SELECT otp_issue($1, ${H('ok')}, 'whatsapp', interval '5 min',
+                                     interval '0 sec')`, [PHONE]);
+    await db.query(`SELECT otp_verify($1, ${H('ok')})`, [PHONE]);
+    for (const args of [[PHONE, null], [null, null]]) {
+      await assert.rejects(() => db.query('SELECT otp_bind_account($1::text,$2::uuid)', args),
+        (e) => e.code === '22023', 'a NULL account was accepted');
+    }
+    assert.equal(await one(
+      'SELECT (verified_account IS NULL) AS v FROM otp_requests WHERE phone=$1', [PHONE]), true);
+    // ...and a real one still binds, so the guard has not eaten the feature.
+    const a2 = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966555880010') RETURNING id`)).rows[0].id;
+    assert.equal(await one('SELECT otp_bind_account($1,$2) AS v', [PHONE, a2]), true);
+    await db.query('DELETE FROM accounts WHERE id = $1', [a2]);
+  });
+
   test('a signup ticket is single-use, and the second claim gets nothing', async () => {
     await db.query(`SELECT signup_ticket_issue($1, ${H('tkt')}, interval '15 min')`, [PHONE]);
     assert.equal((await db.query(`SELECT signup_ticket_claim(${H('tkt')}) AS v`)).rows[0].v, PHONE);

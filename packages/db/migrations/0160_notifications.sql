@@ -544,7 +544,13 @@ BEGIN
   IF NOT app_is_system() THEN
     RAISE EXCEPTION 'only the sender knows a token is dead' USING ERRCODE = '42501';
   END IF;
-  UPDATE push_tokens SET dead_at = now(), dead_reason = left(p_reason, 60)
+  -- `coalesce`, the way `outbox_fail` four hundred lines up already does it.
+  -- The same shape written twice, one handling a NULL and one not: a token
+  -- buried with no reason at all is a token nobody can explain later, and the
+  -- reason is the only part of the row a human ever reads. (The one-NULL probe
+  -- flagged the spelling that did not; the one that did was cleared by its own
+  -- coalesce, which is how the two came to be compared.)
+  UPDATE push_tokens SET dead_at = now(), dead_reason = left(coalesce(p_reason, ''), 60)
    WHERE token = p_token;
 END $$;
 

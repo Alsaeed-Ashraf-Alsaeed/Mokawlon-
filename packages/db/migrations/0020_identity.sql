@@ -1065,7 +1065,24 @@ END $$;
 -- still bindable, and the sentence stops being true the moment the binding
 -- lives in its own function. (`mokawlon-90`, reading it before it landed.)
 CREATE FUNCTION otp_bind_account(p_phone text, p_account uuid)
-RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ok boolean;
+BEGIN
+  -- A NULL ACCOUNT BOUND NOTHING AND ANSWERED `true`. The clause below is
+  -- `verified_account IS NULL OR verified_account = p_account`, so a NULL
+  -- account matched every unbound row, wrote NULL over NULL, and RETURNING
+  -- reported a row — a caller that had lost its account id was told the
+  -- verification was bound to it. Found by the one-NULL probe: the suite binds
+  -- accounts with real ids, so the fixture was there and only the argument was
+  -- wrong, which is the whole class.
+  --
+  -- plpgsql rather than sql, because a `LANGUAGE sql` body cannot raise and the
+  -- honest answer here is a refusal rather than `false`: `false` means "there
+  -- was no verified code to bind", which is a thing a caller retries.
+  IF p_phone IS NULL OR p_account IS NULL THEN
+    RAISE EXCEPTION 'a phone and an account are both required to bind a verification'
+      USING ERRCODE = '22023';
+  END IF;
   WITH bound AS (
     UPDATE otp_requests SET verified_account = p_account
      WHERE phone = p_phone AND verified_at IS NOT NULL AND expires_at > now()
@@ -1075,8 +1092,9 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
        -- of the two this was, which is how it became a decision.)
        AND (verified_account IS NULL OR verified_account = p_account)
      RETURNING 1)
-  SELECT EXISTS (SELECT 1 FROM bound)
-$$;
+  SELECT EXISTS (SELECT 1 FROM bound) INTO ok;
+  RETURN ok;
+END $$;
 
 -- A signup ticket carries a phone across the wall between "this number proved
 -- itself" and "this person told us who they are", and it is single-use. The

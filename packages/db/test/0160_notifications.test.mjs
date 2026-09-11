@@ -517,4 +517,29 @@ describe('the sixty-a-day ceiling is a ceiling under concurrency', () => {
         (e) => ['42501'].includes(e.code));
     }
   });
+
+  test('a token buried with no reason still records one', async () => {
+    // `outbox_fail` four hundred lines above already writes
+    // `coalesce(p_error, '')`; this one wrote `left(p_reason, 60)` and put NULL
+    // in the column. The same shape twice, one handling a NULL and one not —
+    // and the reason is the only part of the row a human ever reads. Found by
+    // the one-NULL probe, which cleared `outbox_fail` by its own coalesce and
+    // flagged this, which is how the two came to be compared at all.
+    const acct = (await db.query(
+      `INSERT INTO accounts (phone) VALUES ('+966554208801') RETURNING id`)).rows[0].id;
+    await db.query('BEGIN');
+    try {
+      await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)",
+                     [acct]);
+      await db.query(`SELECT push_token_register($1,'android')`, ['tok-bury-000000000000000001']);
+      await db.query("SELECT set_config('app.role','system',true)");
+      await db.query(`SELECT push_token_bury($1, NULL)`, ['tok-bury-000000000000000001']);
+      const r = (await db.query(
+        'SELECT dead_at, dead_reason FROM push_tokens WHERE token=$1', ['tok-bury-000000000000000001'])).rows[0];
+      assert.ok(r.dead_at, 'the token was not buried');
+      assert.equal(r.dead_reason, '', 'a NULL reason was stored as NULL');
+      await db.query('COMMIT');
+    } catch (e) { await db.query('ROLLBACK'); throw e; }
+    await db.query('DELETE FROM accounts WHERE id=$1', [acct]);
+  });
 });

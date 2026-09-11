@@ -244,6 +244,30 @@ describe('the paid work has a ceiling', () => {
     assert.equal(await one('SELECT verification_may_scan($1) AS v', [await submit()]), true);
   });
 
+  test('a scan that succeeded must say whether it matched', async () => {
+    // With `p_matched` NULL and `p_ok` true, `scan_matched` was set to NULL and
+    // the rejection below it — `IF p_ok AND NOT p_matched` — did not fire,
+    // because `NOT NULL` is NULL. So the request stayed `pending` while
+    // `last_scan_at` was stamped, and `verification_may_scan` reads that stamp:
+    // the case became un-rescannable and undecided at the same time, from one
+    // missing boolean in the worker's reply. Money spent, nothing learned,
+    // nobody told. (The one-NULL probe, against the worker's own fixture.)
+    const id = await submit();
+    await assert.rejects(
+      () => db.query('SELECT verification_record_scan($1, true, NULL, $2)', [id, 'n']),
+      (e) => e.code === '22023', 'a successful scan with no answer was recorded');
+    await assert.rejects(
+      () => db.query('SELECT verification_record_scan($1, NULL, true, $2)', [id, 'n']),
+      (e) => e.code === '22023');
+    assert.equal((await state(id)).last_scan_at, null,
+      'a refused scan still started the cooldown, which is the half that hurts');
+    assert.equal(await one('SELECT status::text AS v FROM verification_requests WHERE account_id=$1',
+                           [id]), 'pending');
+    // A FAILED scan carries no answer by definition and is unaffected.
+    await db.query(`SELECT verification_record_scan($1, false, NULL, 'the provider was down')`, [id]);
+    assert.ok((await state(id)).last_scan_at, 'a failed scan should still cost its cooldown');
+  });
+
   test('a resubmission inside the window may not — the cooldown survives it', async () => {
     // "otherwise a caller could keep the window open forever by resubmitting
     // into it."
