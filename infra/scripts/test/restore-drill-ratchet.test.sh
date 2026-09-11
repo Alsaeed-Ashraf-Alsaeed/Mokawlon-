@@ -208,39 +208,95 @@ is "...and its count is not carried at any target either" "$(seed_at "# OPS
 
 | ? | last tuesday | 400s | accounts 5000 · requests 0 · complaints 0 |" "$NOW")" ""
 
-echo "== mokawlon-3a: the documented recovery must not orphan the record"
-# Three states of the same file, and the middle caller used to disagree with the
-# other two about which of them counts as empty.
+echo "== the recovery the header documents, which two findings pulled opposite ways"
+# `mokawlon-3a`: keying the seed on file existence meant the documented recovery
+# — delete the bad carried row, keep the header — left the file existing, so the
+# history in OPS.md was unreachable forever.
+# `mokawlon-40`: keying it on data rows instead made that same recovery
+# RE-CARRY the poisoned row, so the drill stayed wedged, and `DRILL_BASELINE`
+# was no escape because the seed runs before the floor is read.
 #
-#   no ledger at all             floor none   witness 0   seed re-carries
-#   seeded from OPS.md           floor 3074   witness 1   n/a
-#   header-only, after recovery  floor none   witness 0   seed re-carries  <- was NO
+# Both proxies are wrong because neither is the fact. The seed now writes
+# `# carried-from-ops:`, which `ledger_data_rows` skips by construction.
 #
-# The third is the state the ledger's own header tells an operator to create:
-# delete the bad carried row, keep the header. While the seed keyed on file
-# existence and the witness on data rows, following those instructions made the
-# history in OPS.md unreachable forever — nobody asked again.
-recover() { # recover <ops-content> -> floor after stripping the ledger to its header
-  local ops="$T/OPS.md" led="$T/r.tsv"
-  rm -f "$ops" "$led"; printf '%s\n' "$1" > "$ops"
-  ledger_seed_from_ops "$led" "$ops" resolve 2>/dev/null
-  grep '^#' "$led" > "$led.h" && mv "$led.h" "$led"      # the documented recovery
-  ledger_seed_from_ops "$led" "$ops" resolve 2>/dev/null  # the next drill
-  ledger_prev "$led" "$NOW"
-}
-is "a header-only ledger is re-seeded from the record" "$(recover "# OPS
+#   state                              floor   witness  marker  re-carries?
+#   no ledger at all                   none    0        no      yes
+#   after the carry-over               3074    1        yes      no
+#   data rows deleted (the recovery)   none    0        yes      no   <- both fixed
+#   whole file deleted (NOT recovery)  none    0        no      yes  <- says so
+poisoned() { printf '%s\n' "# OPS
 
 ## Restore drills
 
-$TABLE")" "3074"
-is "...and the witness and the seed agree it was empty" \
-   "$(printf '%s\n' "$LEDGER_HEADER" > "$T/w.tsv"; ledger_data_rows "$T/w.tsv")" "0"
-is "...while a ledger with a real row is not re-seeded" \
-   "$(rm -f "$T/x.tsv"; ledger_append "$T/x.tsv" 0 iso 100 tgt 0 999 0 0 - -
-      ledger_seed_from_ops "$T/x.tsv" "$T/OPS.md" resolve 2>/dev/null
-      ledger_prev "$T/x.tsv" "$NOW")" "999"
+$TABLE
+| pasted from a colleague | 2026-09-01 02:30:00+00 | 0s | accounts 999999 · requests 1 · complaints 1 |"; }
+seed_once() { ledger_seed_from_ops "$T/r.tsv" "$T/OPS.md" resolve 2>/dev/null; }
 
-echo "== the seed happens once, and then OPS.md has no authority at all"
+rm -f "$T/OPS.md" "$T/r.tsv"; poisoned > "$T/OPS.md"; seed_once
+is "a pasted row wedges the floor, as documented"  "$(ledger_prev "$T/r.tsv" "$NOW")" "999999"
+
+grep '^#' "$T/r.tsv" > "$T/r.h" && mv "$T/r.h" "$T/r.tsv"   # THE documented recovery
+seed_once
+is "deleting the data rows recovers: no floor from the ledger" \
+                                                   "$(ledger_prev "$T/r.tsv" "$NOW")" ""
+is "...and the mark survived, so nothing was re-carried" \
+                                                   "$(grep -c '^# carried-from-ops:' "$T/r.tsv")" "1"
+is "...and the witness reads it as no drills, which it is" \
+                                                   "$(ledger_data_rows "$T/r.tsv")" "0"
+is "...so the primary supplies the floor instead"  "$(ledger_floor "$T/r.tsv" "$NOW" 3074)" "3074 the primary, counted at this target"
+
+rm -f "$T/r.tsv"; seed_once                                  # NOT a recovery
+is "deleting the whole file carries the poison back"  "$(ledger_prev "$T/r.tsv" "$NOW")" "999999"
+is "...which is why the header says not to"          "$(grep -c 'Deleting this whole file does NOT recover' drill-ledger.sh)" "1"
+
+# An OPS.md that EXISTS and holds no drill rows is a different path from one
+# that does not exist, and it must mark itself too — otherwise the next drill
+# carries that run's own row back in beside the ledger row it already wrote.
+rm -f "$T/OPS.md" "$T/r.tsv"
+printf '%s\n' "# OPS
+
+## Restore drills
+
+| run | target | wall clock | rows |
+|---|---|---|---|" > "$T/OPS.md"
+seed_once
+is "an OPS.md with no drill rows still marks itself done" \
+                                                   "$(grep -c '^# carried-from-ops:' "$T/r.tsv")" "1"
+ledger_append "$T/r.tsv" 0 iso 100 tgt 0 3074 0 0 - -
+printf '%s\n' "$TABLE" >> "$T/OPS.md"; seed_once
+is "...so its own row is not carried back either"  "$(awk '/^#/{next} NF{n++} END{print n+0}' "$T/r.tsv")" "1"
+
+# And the fact is RECORDED rather than inferred from the file being there. A
+# ledger that exists because a row was appended to it, and has never been
+# through the seed, must still be seeded — which is the case every proxy for
+# this gets wrong and the mark gets right.
+rm -f "$T/OPS.md" "$T/r.tsv"
+printf '%s\n' "# OPS
+
+## Restore drills
+
+$TABLE" > "$T/OPS.md"
+ledger_append "$T/r.tsv" 0 iso 50 tgt 0 10 0 0 - -   # a file, but never seeded
+seed_once
+is "a ledger that exists but was never seeded is seeded" \
+                                                   "$(ledger_prev "$T/r.tsv" "$NOW")" "3074"
+
+# The duplicate the mark also prevents: a box whose OPS.md did not exist on the
+# first drill. Without a mark written on that empty pass, the NEXT drill carries
+# that run's own OPS.md row back in beside the ledger row it already wrote.
+rm -f "$T/OPS.md" "$T/r.tsv"; seed_once
+is "a first drill with no OPS.md still marks itself done" \
+                                                   "$(grep -c '^# carried-from-ops:' "$T/r.tsv")" "1"
+ledger_append "$T/r.tsv" 0 iso 100 tgt 0 3074 0 0 - -
+printf '%s\n' "# OPS
+
+## Restore drills
+
+$TABLE" > "$T/OPS.md"; seed_once
+is "...so its own row is not carried back as a duplicate" \
+                                                   "$(awk '/^#/{next} NF{n++} END{print n+0}' "$T/r.tsv")" "1"
+
+echo "== the seed happens once, and then OPS.md has no authority at all"echo "== the seed happens once, and then OPS.md has no authority at all"
 rm -f "$T/OPS.md" "$T/drill-history.tsv"
 printf '%s\n' "# OPS
 

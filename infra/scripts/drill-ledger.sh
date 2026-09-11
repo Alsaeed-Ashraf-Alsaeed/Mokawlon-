@@ -27,11 +27,14 @@
 LEDGER_HEADER='# restore-drill history — written by restore-drill.sh, read by its count ratchet.
 # Do not hand-edit: the drill trusts this file and nothing else for the floor.
 # To correct a bad one-time carry-over from OPS.md — a note shaped like a drill
-# row can raise the floor and wedge every later drill — delete the lines whose
-# fourth column is a target you do not recognise, or delete this file entirely
-# and re-run: the floor then comes from the primary, which is the better source
-# anyway. A drill FAILING for a floor that is too high says "the restore is
-# short", so check this file before believing it.
+# row can raise the floor and wedge every later drill — DELETE THE DATA ROWS,
+# the ones not starting with '#'. Keep the comment lines: the
+# `carried-from-ops:` mark below is what stops the same rows being carried in
+# again, and the floor then comes from the primary, which is the better source.
+# Deleting this whole file does NOT recover — it removes the mark too, and the
+# next drill carries the same rows straight back out of OPS.md.
+# A drill FAILING for a floor that is too high says "the restore is short", so
+# check this file before believing it.
 # run_at_epoch	run_at_iso	target_epoch	target_iso	elapsed_s	accounts	requests	complaints	newest	stanza'
 
 # The high-water mark of accounts over drills aimed at or before this target.
@@ -112,23 +115,29 @@ ops_drill_rows() {
 # out was missing: the recovery is to delete the carried rows and re-run.
 ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
   local ledger=$1 ops=$2 resolve=$3
-  # "Have I already carried?" is asked of the DATA ROWS, not of the file.
+  # "Have I already carried?" is RECORDED, not inferred.
   #
-  # It was `[ -f "$ledger" ]`, and `ledger_data_rows` — added later, to tell
-  # "no schema yet" from "the restore lost the schema" — asks the same question
-  # about the same file the other way. The header-only state is exactly where
-  # the two answers diverge, and it is the state this file's OWN header tells an
-  # operator to create when recovering from a bad carry-over: delete the bad
-  # row, keep the header. After following those instructions the year of history
-  # in OPS.md became unreachable forever — not because carrying it was refused,
-  # but because nobody asked again. (`mokawlon-3a`, who executed the three
-  # states side by side.)
+  # It was `[ -f "$ledger" ]`. `mokawlon-3a` showed that broke the recovery this
+  # file's own header documents — delete the bad carried row, keep the header —
+  # because the file still existed, so the history in OPS.md became unreachable
+  # forever. Keying on `ledger_data_rows` instead fixed that and broke the other
+  # half: `mokawlon-40` then showed the recovery re-carried the same poisoned row
+  # and the drill stayed wedged, with `DRILL_BASELINE` no escape either, since
+  # the seed runs before the floor is read.
   #
-  # Sharing the definition makes the header-only file mean what an operator
-  # intends by it: start again from the record.
-  [ "$(ledger_data_rows "$ledger")" -gt 0 ] && return 0
+  # Both proxies are wrong because neither is the fact. File existence and row
+  # count are two other things about this file, each of which happens to track
+  # "have I carried?" until it does not. So the seed writes down that it ran.
+  #
+  # The marker is a comment, so `ledger_data_rows` skips it by construction and
+  # the schema witness is unaffected — nobody has to remember that. And it makes
+  # the header's instructions true: delete the DATA rows and the marker survives,
+  # so nothing is re-carried and the floor comes from the primary, which is the
+  # better source anyway.
+  grep -q '^# carried-from-ops:' "$ledger" 2>/dev/null && return 0
+  [ -f "$ops" ] || { _ledger_mark_carried "$ledger"; return 0; }
   local rows; rows=$(ops_drill_rows "$ops")
-  [ -n "${rows:-}" ] || return 0
+  if [ -z "${rows:-}" ]; then _ledger_mark_carried "$ledger"; return 0; fi
   local target n epoch carried=0 skipped=0
   while IFS=$'\t' read -r target n; do
     [ -n "${target:-}" ] && [ -n "${n:-}" ] || continue
@@ -140,7 +149,17 @@ ledger_seed_from_ops() { # ledger_seed_from_ops <ledger> <ops> <epoch-resolver>
   done <<<"$rows"
   [ "$carried" -gt 0 ] && echo "==> carried $carried drill row(s) over from $ops into $ledger" >&2
   [ "$skipped" -gt 0 ] && echo "==> skipped $skipped OPS.md row(s) whose target would not parse" >&2
+  _ledger_mark_carried "$ledger"
   return 0
+}
+
+# Written whether or not anything was carried, and that is the point: on a box
+# where OPS.md did not exist yet there is nothing to carry, and without the mark
+# the NEXT drill would carry that run's own OPS.md row back in as a duplicate.
+_ledger_mark_carried() {
+  local ledger=$1
+  [ -f "$ledger" ] || printf '%s\n' "$LEDGER_HEADER" > "$ledger"
+  printf '# carried-from-ops: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$ledger"
 }
 
 # A writer that cannot corrupt its own format.
