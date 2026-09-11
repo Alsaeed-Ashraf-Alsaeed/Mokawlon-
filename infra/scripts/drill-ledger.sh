@@ -259,6 +259,13 @@ ledger_lint() { # ledger_lint <ledger> -> prints the offending lines, exits 1
   local ledger=$1
   [ -f "$ledger" ] || return 0
   awk -F'\t' -v c="$LEDGER_COMMENT_RE" -v m="$LEDGER_MARK_RE" '
+    BEGIN {
+      # The fields every reader does arithmetic on, and their names for the
+      # message. 2, 4, 9 and 10 are text by design.
+      split("1 3 5 6 7 8", NUMERIC, " ")
+      NAME[1] = "run_at_epoch";  NAME[3] = "target_epoch"; NAME[5] = "elapsed_s"
+      NAME[6] = "accounts";      NAME[7] = "requests";     NAME[8] = "complaints"
+    }
     /^[ \t]*$/ { next }
     $0 ~ c {
       # A comment that is TRYING to be the mark and failing is the dangerous
@@ -276,7 +283,33 @@ ledger_lint() { # ledger_lint <ledger> -> prints the offending lines, exits 1
       }
       next
     }
-    NF != 10 { printf "  line %d has %d fields, not 10: %s\n", NR, NF, $0; bad++ }
+    NF != 10 { printf "  line %d has %d fields, not 10: %s\n", NR, NF, $0; bad++; next }
+    # TEN FIELDS OF THE RIGHT KIND. Arity alone was the first version, and it
+    # left the readers assuming "ten fields, six of them integers" — the same
+    # mistake as the mark, one level down: the fact stated, the encoding left
+    # implicit. `mokawlon-3a` executed the gap.
+    #
+    # The one that is a TYPO rather than an attack: the header now invites an
+    # operator into this file to recover, the epoch column sits directly beside
+    # `target_iso`, and writing a date where an epoch goes is the likeliest
+    # hand-edit anyone will ever make here. awk reads `2026-09-11` as 2026, so
+    # the row lands in 1970, is in scope for every target forever, and its count
+    # wins every max. A hand-edit meant to RECORD a drill becomes the floor for
+    # all of them.
+    #
+    # The one that matters most lowers silently: an epoch of 1e99 puts a real
+    # drill out of scope for every target, so its count drops out of the max and
+    # the floor falls back to an older, smaller number with nothing printed.
+    #
+    # And two that were harmless by accident rather than by decision — `-5`
+    # because a negative cannot win a max, `3074x` because awk truncates at the
+    # first non-digit. Neither was chosen. Both are decisions now.
+    {
+      for (i in NUMERIC) if ($NUMERIC[i] !~ /^[0-9]+$/) {
+        printf "  line %d field %d (%s) is not a whole number: %s\n",
+               NR, NUMERIC[i], NAME[NUMERIC[i]], $NUMERIC[i]; bad++
+      }
+    }
     END { exit (bad ? 1 : 0) }
   ' "$ledger"
 }

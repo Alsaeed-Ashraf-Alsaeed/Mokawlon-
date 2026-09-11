@@ -324,6 +324,33 @@ is "OPS.md replaced wholesale changes nothing"   "$(ledger_prev "$T/drill-histor
 # against fake `psql`/`pg_ctl`/`pgbackrest` and catches both. A test that can
 # only see the text is worse than no test where it reads as coverage.
 
+echo "== mokawlon-3a: ten fields of the RIGHT KIND, not just ten fields"
+# The lint validated arity and every reader does arithmetic, so a ten-field row
+# could pass and be read as something else entirely. The one that is a typo
+# rather than an attack is the third: `target_iso` sits directly beside
+# `target_epoch`, and the header now invites an operator into this file.
+lintrow() { # lintrow <field3> <field6>
+  rm -f "$T/lint.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/lint.tsv"
+  printf '100\tiso\t%s\ttgt\t400\t%s\t5\t2\t-\tmain\n' "$1" "$2" >> "$T/lint.tsv"
+  ledger_lint "$T/lint.tsv" >/dev/null 2>&1 && echo accepted || echo refused
+}
+is "a well-formed row is accepted"                 "$(lintrow 1789041600 3074)" "accepted"
+is "a DATE typed into the epoch column is refused" "$(lintrow 2026-09-11 3074)" "refused"
+# ...and this is what it does if the lint lets it through: awk reads
+# `2026-09-11` as 2026, so the row lands in 1970 and is in scope for a target
+# where the legitimate drill is not — its count becoming the floor for drills it
+# says nothing about.
+is "...which awk reads as 2026, in scope where the real row is not" \
+   "$(rm -f "$T/x.tsv"; printf '%s\n' "$LEDGER_HEADER" > "$T/x.tsv"
+      printf '100\tiso\t1789041600\ttgt\t400\t3074\t5\t2\t-\tmain\n' >> "$T/x.tsv"
+      printf '100\tiso\t2026-09-11\ttgt\t400\t9999\t5\t2\t-\tmain\n' >> "$T/x.tsv"
+      ledger_prev "$T/x.tsv" 100000)" "9999"
+is "an epoch in scientific notation is refused"    "$(lintrow 1e99 3000)" "refused"
+is "a count with a stray character is refused"     "$(lintrow 1789041600 3074x)" "refused"
+is "a negative count is refused"                   "$(lintrow 1789041600 -5)" "refused"
+# The last two were harmless before only by accident — awk truncates `3074x` at
+# the first non-digit, and a negative cannot win a max. Neither was a decision.
+
 echo
 echo "$pass passed, $fail failed"
 # The count lives here, next to the thing that already refuses.
@@ -336,7 +363,7 @@ echo "$pass passed, $fail failed"
 # purpose. A count is the cheapest detector there is for a path nobody runs any
 # more, and it belongs in the file whose change should move it — adding a test
 # is then a one-line edit in the file you were already editing.
-[ "$fail" -eq 0 ] && [ "$pass" -eq 44 ] || {
-  [ "$fail" -eq 0 ] && echo "expected 44 assertions, ran $pass — update the count in this file" >&2
+[ "$fail" -eq 0 ] && [ "$pass" -eq 50 ] || {
+  [ "$fail" -eq 0 ] && echo "expected 50 assertions, ran $pass — update the count in this file" >&2
   exit 1
 }

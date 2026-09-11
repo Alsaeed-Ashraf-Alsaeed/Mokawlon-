@@ -364,7 +364,111 @@ describe('every table can be addressed and secured', () => {
   });
 
 
-  test('and no guard lets NULL decide, which is how both leaks happened', async () => {
+  test('and every definer the app can reach refuses a caller with no session', async () => {
+    // The class, rather than the spelling. Two of these were asserted only
+    // after each had leaked; the other four were safe because `mokawlon-40`
+    // read their bodies, which is the standing this repository calls untested.
+    //
+    // Six is the whole list and it is the cheapest it will ever be — the same
+    // argument as naming the grants while no API exists to break.
+    const url = (process.env.DATABASE_URL
+      || 'postgres://mokawlon_owner:dev@localhost:55432/mokawlon')
+      .replace('mokawlon_owner', 'mokawlon_app');
+    const app = new pg.Client({ connectionString: url });
+    await app.connect();
+    const DETAILS = 'x'.repeat(25);
+    // [call, openByDesign] — null means it must refuse.
+    const CALLS = [
+      ['blocked_between($1,$2)', null],
+      ['push_allowed($1,$2)', 'not granted to the app at all; it is the worker\'s'],
+      ['conversation_open($1)', null],
+      ['app_is_moderator()', 'no argument, reports on the caller; nothing to probe with'],
+      [`complaint_register('x','x','other'::complaint_category,'xxxxx','${DETAILS}','',NULL,'','','web',NULL)`,
+       'Q1 — a complaints channel that refuses an anonymous complainant is not one'],
+      ["content_view('request'::notification_target,$1,'guest')",
+       'a view counter; writes its own row, reads none back, names nobody'],
+      ["slug_resolve('request'::notification_target,'x')",
+       'resolving a published address is what following a year-old link does'],
+    ];
+    const ids = (await db.query(
+      `SELECT id FROM accounts ORDER BY id LIMIT 2`)).rows.map((r) => r.id);
+    // THERE MUST BE SOMETHING TO LEAK. Without a real block between the two
+    // ids, `false` is the honest answer as well as the refusal, and this whole
+    // test passes whatever the guard does — which is what it did when first
+    // written: a differently-spelled reintroduction of the NULL bug was caught
+    // by 0150's test and sailed past this one.
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.account_id',$1,true)", [ids[0]]);
+    await db.query(`INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)
+                    ON CONFLICT DO NOTHING`, ids);
+    await db.query('COMMIT');
+    assert.equal((await db.query(
+      'SELECT blocked_between($1,$2) AS v', ids)).rows[0].v, true,
+      'the fixture this test needs is not there, so it would pass vacuously');
+    const leaked = [];
+    for (const [call, open] of CALLS) {
+      const n = (call.match(/\$\d/g) || []).length;
+      let refused = false, answer;
+      try {
+        await app.query('BEGIN');
+        await app.query("SELECT set_config('app.role','guest',true)");
+        const r = await app.query(`SELECT ${call} AS v`, ids.slice(0, n));
+        answer = r.rows[0].v;
+      } catch (e) { refused = true; answer = e.code; }
+      finally { await app.query('ROLLBACK').catch(() => {}); }
+      // Refused outright, refused by returning the safe answer, or open and
+      // saying why. Anything else is a definer answering a stranger.
+      const ok = refused || answer === false || open !== null;
+      if (!ok) leaked.push(`${call} answered ${JSON.stringify(answer)} to a caller with no session`);
+    }
+    await app.end();
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', ids);
+    await db.query('COMMIT');
+    assert.deepEqual(leaked, [],
+      `these answered a caller who proved nothing:\n  ${leaked.join('\n  ')}`);
+  });
+
+  test('and no CHECK relating two columns lapses when one of them is NULL', () => {
+    // The same NULL question as the guard below, asked of the constraint layer.
+    // A CHECK passes when it evaluates to NULL, so a rule relating two columns
+    // silently stops applying the moment either is unset — `CHECK (a <= b)` is
+    // no rule at all for a row with no `b`.
+    //
+    // Single-column range checks are exempt on purpose and are the large
+    // majority: `hourly_rate_minor >= 0` over a nullable column means "when it
+    // is set, it is not negative", which is what an optional field should say.
+    // The dangerous shape is specifically the cross-column one, where the
+    // relationship is the whole point of the constraint.
+    //
+    // This came out clean the first time it was asked — every such constraint
+    // already uses `IS NULL`, `IS NOT NULL`, `IS DISTINCT FROM`, `coalesce` or
+    // `num_nonnulls`. It is here so it stays that way, because the two guards
+    // that leaked tonight were also correct when they were written and wrong
+    // when a caller with no session arrived. A clean sweep that nobody records
+    // gets redone or, worse, assumed.
+    return db.query(`
+      SELECT t.relname || '.' || c.conname AS name, pg_get_constraintdef(c.oid) AS def
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+       WHERE n.nspname = 'public' AND c.contype = 'c'
+         AND array_length(c.conkey, 1) > 1
+         AND EXISTS (SELECT 1 FROM unnest(c.conkey) k(attnum)
+                       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+                      WHERE NOT a.attnotnull)
+         AND pg_get_constraintdef(c.oid)
+             !~* 'IS NULL|IS NOT NULL|IS DISTINCT|coalesce|num_nonnulls'
+       ORDER BY 1`).then(({ rows }) => {
+      assert.deepEqual(rows.map((r) => `${r.name}: ${r.def}`), [],
+        'these relate two or more columns, at least one nullable, without saying what '
+        + 'happens when it is unset — so the rule silently lapses for exactly the rows '
+        + 'that have least filled in');
+    });
+  });
+
+  test('no definer the app can reach uses the NULL-unsafe guard SPELLING', async () => {
     // `mokawlon-90` swept the 26 definers the audit clears by name and found
     // the house idiom, which predates both leaks by three files: every NULL-safe
     // guard here is written `IS DISTINCT FROM`. `request_complete` has
@@ -378,9 +482,16 @@ describe('every table can be addressed and secured', () => {
     // expression NULL and the CASE falls to its ELSE.
     //
     // This FLAGS a known-bad spelling rather than CLEARING anything, which is
-    // the direction a text check is safe in: a false positive is loud and a
-    // miss leaves things exactly as they are. It is not a substitute for the
-    // behavioural tests in 0150 and 0160 that call these as a guest.
+    // the direction a text check is safe in: a clearing check's miss is a
+    // silent hole AND manufactures confidence, while a refusing check's miss
+    // leaves you exactly where you were and its false positive costs five
+    // minutes and a look.
+    //
+    // THE NAME IS THE PROTECTION. A refusing lint becomes a clearing check the
+    // moment its green is read as coverage of the class, which is one careless
+    // rename away — so this one claims a SPELLING and nothing more. The class
+    // is closed by the test below, which calls each reachable definer with no
+    // session and does not care how its guard is written. (`mokawlon-40`.)
     const bad = (await rows(`
       SELECT p.proname AS f, p.prosrc AS src FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
