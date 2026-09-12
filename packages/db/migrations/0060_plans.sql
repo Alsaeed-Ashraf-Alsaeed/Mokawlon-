@@ -865,18 +865,25 @@ BEGIN
   --
   -- The middle line is the positive control: with this statement gone the
   -- acceptance still clears, so the zero new reds are evidence the TRIGGER does
-  -- the work, not that nothing does.
+  -- the work, not that nothing does. That table is ONE run in one worktree;
+  -- `mokawlon-3a` reached the same conclusion through the suite and
+  -- `mokawlon-2f` through the door, in two further trees. Three trees on the
+  -- finding, one on this table — and it is worth reporting which, because
+  -- "1076/1076, nothing red" carries none of the information that makes green
+  -- mean anything (`mokawlon-3a`, on their own reporting).
   --
   -- Which is why the wording matters. Owner decision AI invites scoping the clear
   -- by stage status — «only clear the agreement when nothing has started yet» —
   -- and anyone who makes that change HERE gets a green suite, an unchanged hole,
-  -- and every reason to believe it was closed (`mokawlon-3a`, `mokawlon-2f` and
-  -- `mokawlon-e6`, in three separate trees). The surface is
-  -- `trg_plan_stages_structure`: plan-wide rather than per milestone, ENABLE
-  -- ALWAYS, and with no ETL exemption, so it is also what lets the loader touch
-  -- these rows — a wider change than it sounds. Write the failing test FIRST: if
-  -- it cannot be made to red before the change, the change is in the wrong
-  -- statement.
+  -- and every reason to believe it was closed. The surface is
+  -- `trg_plan_stages_structure`: plan-wide — `WHERE request_id IN (NEW.plan_id,
+  -- OLD.plan_id)` — rather than per milestone, ENABLE ALWAYS, and carrying no
+  -- `app_is_etl` exemption where ten other sites in this file do (416, 579, 615,
+  -- 668, 714, 772, 924, 934, 943, 962). That absence is an asymmetry against its
+  -- own neighbours rather than a spot nobody reached, and it is what lets the
+  -- loader touch these rows at all (`mokawlon-3a` counted it; verified here). A
+  -- wider change than it sounds. Write the failing test FIRST: if it cannot be
+  -- made to red before the change, the change is in the wrong statement.
   UPDATE project_plans
      SET accepted_by_contractor_at = NULL, structure_version = nextval('plan_structure_version_seq')
    WHERE request_id = p_plan;
