@@ -343,6 +343,39 @@ describe('a moderator does not decide a case they are part of', () => {
   });
 });
 
+describe('the no-race argument is load-bearing, so it is pinned', () => {
+  test('every function the snapshot argument rests on is STABLE', async () => {
+    // The documented EQUIVALENCE of the net's predicate swap rests entirely on
+    // these being STABLE, and nothing else asserts it (`mokawlon-e6`).
+    //
+    // Within one invocation a STABLE function resolves against the calling
+    // statement's single snapshot, so the gate check and the query inside
+    // `complaints_no_decider` cannot see different worlds. That is why a
+    // revocation committing between them cannot be reached from inside one call
+    // — the seam is REAL across top-level statements (measured by `mokawlon-3a`,
+    // and again by `mokawlon-2f` over 15 interleaved calls with a live domain and
+    // a positive control: gate-true-with-rows or gate-false-with-nothing, never
+    // gate-false-with-rows) and unreachable within one.
+    //
+    // plpgsql's DEFAULT is VOLATILE. A future edit that merely drops the keyword
+    // gets the race back for free: the documented equivalent mutant becomes
+    // observable and not one other test reds. A comment carrying a semantic
+    // dependency is documentation; this is the invariant, and it breaks silently
+    // under a one-word edit.
+    //
+    // Literals, like every other expectation in this file. Reading the value out
+    // of `pg_proc` for the same function would agree with whatever it happened
+    // to be — the oracle would be the thing it guards.
+    for (const fn of ['complaint_conflict', 'complaint_has_decider',
+                      'complaint_undecidable', 'complaints_no_decider',
+                      'app_is_moderator']) {          // the last is 0020's, and the gate here
+      assert.equal(
+        await one('SELECT provolatile AS v FROM pg_proc WHERE proname = $1', [fn]), 's',
+        `${fn} must be STABLE, or the gate and the query can disagree inside one call`);
+    }
+  });
+});
+
 describe('what a suspension does', () => {
   test('it stamps the account, ends every sign-in, and writes itself down', async () => {
     const mod = await elevate(), target = await acct();
