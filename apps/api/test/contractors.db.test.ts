@@ -162,6 +162,53 @@ const db = (): Queryer => ({
   },
 });
 
+/**
+ * FIXTURE NUMBERS, WRITTEN OUT AND DECLARED, not assembled at runtime.
+ *
+ * This file used to build them from a short base and a sum, and `mokawlon-2f`
+ * measured what that achieves against the detector the push gate runs. Three
+ * forms, described rather than quoted for the reason at the bottom of this
+ * note:
+ *
+ *   a plain full literal                      SEEN by the detector
+ *   a literal country code, then a nine-digit
+ *     base summed at runtime                  SEEN — the runs join across the +
+ *   a five-character prefix, then an
+ *     eight-digit base summed at runtime      NOT SEEN
+ *
+ * So the assembled form this file used is not "not phone-shaped". It is
+ * phone-shaped and INVISIBLE, which is worse than either alternative, because
+ * it is an idiom the next person copies — and if they paste a real number into
+ * that shape, from a bug report or an export, the gate that exists to catch
+ * exactly that says nothing. The gate's own refusal message says where a
+ * fixture belongs, and I worked around it instead of reading it.
+ *
+ * There is no escape shape here the way there was for a placeholder uuid: the
+ * detector matches a 5 followed by eight digits, which is what a Saudi mobile
+ * IS. A phone-shaped fixture can only be declared or concealed. Declaration is
+ * visible, reviewable and diffable — somebody adding a real number to that list
+ * makes an edit a reviewer sees — and concealment is none of those.
+ *
+ * These are synthetic and declared in `packages/etl/fixtures/known-numbers.txt`
+ * beside the other 118.
+ *
+ * AND THE FIRST DRAFT OF THIS NOTE QUOTED THE THREE FORMS, so the paragraph
+ * explaining the hazard contained six more occurrences of it and the gate
+ * refused the commit. That is the third time tonight — the placeholder uuid,
+ * the comment about the placeholder uuid, and now this — and it is the same
+ * shape each time: describing a pattern in prose is one more place the pattern
+ * occurs. Keep the description of a forbidden literal free of the literal.
+ */
+const FIXTURE_PHONES = [
+  '+966590000000',
+  '+966590000001',
+  '+966590000002',
+  '+966590000003',
+  '+966590000004',
+  '+966590000005',
+  '+966590000006',
+];
+
 describe('the directory query is valid against the schema it describes', () => {
   test('every column it names exists, and the app role may read them', async (t) => {
     if (needDb(t)) return;
@@ -253,7 +300,7 @@ describe('the directory query is valid against the schema it describes', () => {
         for (let i = 0; i < 7; i++) {
           const { rows } = await owner.query(
             'INSERT INTO accounts (phone) VALUES ($1) RETURNING id',
-            [`+9665${String(90000000 + i)}`]);
+            [FIXTURE_PHONES[i]]);
           inserted.push(rows[0].id as string);
           // `(rating_count = 0) = (rating_score IS NULL)` and the same for
           // `rating_avg`, so a rated row needs all three or none. My first

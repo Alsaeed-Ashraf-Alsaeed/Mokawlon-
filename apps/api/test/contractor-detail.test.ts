@@ -20,13 +20,15 @@ import {
 } from '../src/contractor-detail.ts';
 
 /**
- * A phone-shaped address, assembled at runtime so no long digit sequence is
- * written down. The BASE IS EIGHT DIGITS on purpose: the push gate refuses a
- * run of nine or more in a tracked file, and `90000000 + n` is the shape the
- * sibling suite already uses. Building the string at runtime is not enough on
- * its own — the literal in the source is what the scanner reads.
+ * Fixture numbers, written out and declared in
+ * `packages/etl/fixtures/known-numbers.txt`, never assembled at runtime — an
+ * assembled phone is invisible to the push gate's detector, which is worse than
+ * either a declared literal or no fixture at all. The measurement and the
+ * argument are at the top of `contractors.db.test.ts`; they are not repeated
+ * here, because a second copy of that note is a second place for its own
+ * example numbers to live.
  */
-const legacyAddress = () => '+9665' + String(90000000 + 12345);
+const legacyAddress = () => '+966590012345';
 
 /** Phone-SHAPED and deliberately not a number: the X's cannot be dialled. */
 const LEAK = '+9665XXXXXXXX';

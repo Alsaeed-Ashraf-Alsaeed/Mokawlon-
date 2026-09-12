@@ -68,6 +68,19 @@ const via = (c: pg.Pool | pg.Client) => ({
     ({ rows: (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
 });
 
+/**
+ * Fixture numbers, written out and declared in
+ * `packages/etl/fixtures/known-numbers.txt`, never assembled at runtime — an
+ * assembled phone is invisible to the push gate's detector, which is worse than
+ * either a declared literal or no fixture at all. The measurement and the
+ * argument are at the top of `contractors.db.test.ts`; they are not repeated
+ * here, because a second copy of that note is a second place for its own
+ * example numbers to live.
+ */
+const UNKNOWN_PHONE = '+966590001999';
+const DECOY_PHONE = '+966590001001';
+const SUBJECT_PHONE = '+966590001007';
+
 // A uuid that is well-formed and belongs to nothing.
 //
 // HEX LETTERS RATHER THAN ZEROS, and not a cosmetic choice. The obvious
@@ -120,7 +133,7 @@ describe("C2's statements are valid against the schema they describe", () => {
       // cast or argument order is 42883), and that this login is allowed to
       // call it (42501). Both arrive as a throw, and the message distinguishes
       // them for whoever reads the failure.
-      const address = '+9665' + String(90000000 + 999);
+      const address = UNKNOWN_PHONE;
       const { rows } = await pool!.query(
         "SELECT slug_resolve('worker'::notification_target, $1) AS id", [address]);
       assert.equal(rows[0].id, null, 'an unknown address resolved to something');
@@ -169,7 +182,7 @@ describe("C2's collections come back in the shape the route promises", () => {
       // observable at `rows[0]`.
       const { rows: [decoy] } = await owner.query(
         'INSERT INTO accounts (phone, name) VALUES ($1, $2) RETURNING id',
-        ['+9665' + String(90000000 + 1), 'مؤسسة أخرى']);
+        [DECOY_PHONE, 'مؤسسة أخرى']);
       await owner.query(
         'INSERT INTO contractor_profiles (account_id) VALUES ($1)', [decoy.id]);
 
@@ -178,7 +191,7 @@ describe("C2's collections come back in the shape the route promises", () => {
         `INSERT INTO accounts (phone, name, about_me, city_id, region_id)
          VALUES ($1, $2, $3, $4, (SELECT region_id FROM cities WHERE id = $4))
          RETURNING id, slug, created_at`,
-        ['+9665' + String(90000000 + 7), 'مؤسسة الاختبار', ABOUT, cities[0].id]);
+        [SUBJECT_PHONE, 'مؤسسة الاختبار', ABOUT, cities[0].id]);
       const id = acct.id as string;
       await owner.query(
         `INSERT INTO contractor_profiles (account_id, rating_count, rating_avg, rating_score)
