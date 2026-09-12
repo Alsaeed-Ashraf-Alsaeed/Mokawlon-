@@ -47,13 +47,63 @@ import * as plans from '../src/load/plans.mjs';
 const CONN = process.env.DATABASE_URL ?? '';
 let db = null, dir = null, why = '';
 
+/// `npm run test:db` IS THE CALLER SAYING A DATABASE IS REQUIRED. `npm test` is
+/// not, and this file is excluded from it.
+///
+/// The step is here BECAUSE these six tests once ran in no environment at all —
+/// `ci.yml` records it — and the step added to fix that could itself pass while
+/// they ran nowhere: with no database this skipped six and exited 0, and an
+/// exit code is the entire verdict the gate reads. A banner is loud to a human
+/// and silent to CI, which is the only reader that blocks a push.
+///
+/// So the fix for "these tests run nowhere" was a step that could not tell the
+/// difference between running them and not.
+const REQUIRED = process.env.MK_DB_REQUIRED === '1';
+
+/// Turns "no database" from a skip into a failure, but only when asked for.
+function refuseIfRequired() {
+  if (!REQUIRED) return;
+  throw new Error(
+    `test:db was called and no database was reached (${why}) — `
+    + 'the six checks below would have skipped and the run would have exited 0');
+}
+
+/// The reason, not its projection. `pg` rejects a refused connection with an
+/// AggregateError whose own `.message` is the EMPTY STRING and whose reasons
+/// live one per address it tried in `.errors`, so `err.message` printed
+///
+///     NO DATABASE — the plans load order is NOT checked ()
+///
+/// for a database that was simply not running — the one case a reader needs the
+/// reason. (`mokawlon-3a`, who found it in the sibling banner in `apps/api`.)
+/// BOTH entries, not `.errors[0]`: they are one address family each, and a
+/// server listening on IPv4 only refuses ::1 and answers 127.0.0.1, so quoting
+/// the first arm alone sends the reader after the wrong stack.
+///
+/// `apps/api/src/health.ts` exports `describeRejection`, which is this logic.
+/// The two packages share no module, so this is a deliberate second copy — if
+/// you change one, the other is the one to check.
+function reasonFor(err) {
+  if (err instanceof Error && err.message !== '') return err.message;
+  const inner = err?.errors;
+  if (Array.isArray(inner)) {
+    const parts = [];
+    for (const one of inner) {
+      const m = one instanceof Error ? one.message : String(one);
+      if (m !== '' && !parts.includes(m)) parts.push(m);
+    }
+    if (parts.length > 0) return parts.join('; ');
+  }
+  return String(err);
+}
+
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'mk-plans-'));
-  if (!CONN) { why = 'DATABASE_URL is not set'; return; }
+  if (!CONN) { why = 'DATABASE_URL is not set'; refuseIfRequired(); return; }
   try {
     db = new pg.Client({ connectionString: CONN });
     await db.connect();
-  } catch (err) { db = null; why = err.message; }
+  } catch (err) { db = null; why = reasonFor(err); refuseIfRequired(); }
 });
 after(async () => {
   await db?.end();

@@ -19,12 +19,42 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { listContractors, type Queryer } from '../src/contractors.ts';
+// ONE DEFINITION FOR BOTH SITES, which is the point of the import rather than
+// a convenience. The banner below and `/health`'s failure reason had the same
+// expression and the same defect, and were found separately — a second copy
+// here would need the next shape found twice as well.
+import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
+
+// `npm run test:db` IS THE CALLER SAYING A DATABASE IS REQUIRED, and `npm test`
+// is not. That distinction already exists — the push gate and CI's database job
+// both call the db script, nothing else does — and until now the file ignored
+// it and skipped either way.
+//
+// Which means the opt-in gate could go green having checked NOTHING: an
+// unreachable database printed six banners and exited 0, and an exit code is
+// the whole verdict (`run()` in the gate reads nothing else). A banner is loud
+// to a human reading the log and silent to CI, which is the only reader that
+// blocks anything.
+//
+// This is not hypothetical and not new. `ci.yml` records the same failure one
+// step along: the etl loader tests skipped in every environment for a commit,
+// six tests written to kill a mutant running nowhere at all. Same class, same
+// gate, found by `mokawlon-3a` both times.
+const REQUIRED = process.env.MK_DB_REQUIRED === '1';
+
+/** Turns "no database" from a skip into a failure, but only when asked for. */
+function refuseIfRequired(): void {
+  if (!REQUIRED) return;
+  throw new Error(
+    `test:db was called and no database was reached (${why}) — `
+    + 'the six checks below would have skipped and the run would have exited 0');
+}
 let pool: pg.Pool | null = null, why = '';
 
 before(async () => {
-  if (!CONN) { why = 'DATABASE_URL is not set'; return; }
+  if (!CONN) { why = 'DATABASE_URL is not set'; refuseIfRequired(); return; }
   try {
     // As the APP role, never the owner: the owner bypasses row-level security,
     // so a query that works as the owner proves nothing about the one the
@@ -32,7 +62,20 @@ before(async () => {
     pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') });
     await pool.query('SELECT 1');
   } catch (err) {
-    pool = null; why = (err as Error).message;
+    pool = null;
+    // NOT `(err as Error).message`, WHICH IS EMPTY IN THE CASE THAT MATTERS.
+    // `pg` rejects a refused connection with an AggregateError carrying one
+    // Error per address it tried, and its own `.message` is ''. So a database
+    // that is simply not running printed
+    //
+    //     NO DATABASE — the contractors SQL is NOT checked ()
+    //
+    // and exited 0 with six skips. This banner is the ENTIRE mechanism by
+    // which that skip is supposed to be loud, and it went quiet in the one
+    // case a reader most needs the reason. (`mokawlon-3a`, who measured the
+    // shape at a dead port rather than inferring it.)
+    why = describeRejection(err);
+    refuseIfRequired();
     return;
   }
 

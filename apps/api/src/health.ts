@@ -42,7 +42,7 @@ export interface HealthSink {
 /**
  * Reports a failure without letting the REPORTER become one.
  *
- * The third step in one family, and the last one there is. `describe(err)` made
+ * The third step in one family, and the last one there is. `describeRejection(err)` made
  * reading the error total and the recovery total; this makes the CALL total.
  * A sink that throws re-entered the same failure by the next door along —
  * `Promise.all` rejects, the degraded report is lost, and the framework's
@@ -128,7 +128,7 @@ export async function healthReport(
       // the text is reading the body to get it. `ok: false` beside the probe's
       // name still says WHICH dependency is down, which is the part a public
       // reader legitimately needs.
-      reportFailure(sink, name, describe(err));
+      reportFailure(sink, name, describeRejection(err));
       return [name, { ok: false }] as const;
     }
   }));
@@ -165,7 +165,7 @@ function safeName(p: Probe): string {
  * into `main.ts`. (`mokawlon-3a` found it; `mokawlon-2f` found the missing sink
  * that would have made it live.)
  */
-function describe(err: unknown): string {
+export function describeRejection(err: unknown): string {
   // EVERY READ IS INSIDE THE TRY, and the catch returns a constant. The first
   // version put only `JSON.stringify` in a try and recovered with `String(err)`
   // — which is itself a read of the value, so a rejection whose `toString`
@@ -178,7 +178,41 @@ function describe(err: unknown): string {
   // is that this cannot throw for ANY value, and that is a property of the
   // structure rather than of a case list.
   try {
-    if (err instanceof Error && typeof err.message === 'string') return err.message;
+    if (err instanceof Error && typeof err.message === 'string') {
+      if (err.message !== '') return err.message;
+      // AN EMPTY MESSAGE IS STILL A STRING, and this line used to end here — so
+      // an Error carrying no message returned nothing and the caller recorded
+      // '' as the reason. That is not a corner: `pg` rejects a REFUSED
+      // CONNECTION with an AggregateError, one Error per address it tried,
+      // whose own `.message` is ''. The single most likely thing this endpoint
+      // has to describe was the thing it described worst — a dead database
+      // reported with no reason at all. (`mokawlon-3a`, who found the same
+      // expression in the skip banner of `contractors.db.test.ts`; this is the
+      // copy that runs in production.)
+      //
+      // Measured against a dead port rather than reasoned about: `.message` '',
+      // `String(err)` "AggregateError", `.errors` two entries reading "connect
+      // ECONNREFUSED ::1:59999" and "connect ECONNREFUSED 127.0.0.1:59999".
+      //
+      // BOTH ENTRIES, NOT `.errors[0]`. The two are one address family each and
+      // they differ in the case worth reading: a server listening on IPv4 only
+      // refuses ::1 and answers 127.0.0.1, so a reason quoting the first arm
+      // alone sends the reader after the wrong stack.
+      const inner: unknown = (err as { errors?: unknown }).errors;
+      const parts: string[] = [];
+      if (Array.isArray(inner)) {
+        for (const one of inner) {
+          const m = one instanceof Error && typeof one.message === 'string'
+            ? one.message : String(one);
+          if (m !== '' && !parts.includes(m)) parts.push(m);
+        }
+      }
+      // `String(err)` last, so an empty-message Error with nothing in `.errors`
+      // still names its class instead of reporting nothing. It is a read like
+      // any other and the catch below covers it — the totality argument above
+      // is unchanged, because every added read is inside the same try.
+      return parts.length > 0 ? parts.join('; ') : String(err);
+    }
     if (typeof err === 'string') return err;
     const json = JSON.stringify(err);
     if (typeof json === 'string') return json;

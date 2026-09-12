@@ -87,7 +87,13 @@ describe('/health cannot be green before the things it reports on exist', () => 
           `rejecting with ${String(thrown)} gave ${res.statusCode}`);
         assert.equal(res.json().probes.db.ok, false);
         assert.equal(logged.length, 1, `no reason recorded for ${String(thrown)}`);
-        assert.equal(typeof logged[0], 'string');
+        // NOT `typeof logged[0] === 'string'`, which is what this line said and
+        // which THE EMPTY STRING SATISFIES. That is not a small looseness: the
+        // shape pinned two tests below produced exactly the empty string, and
+        // this assertion stayed green through it. An oracle met by the failure
+        // it exists to catch is the defect, not the wording.
+        assert.ok(logged[0].length > 0,
+          `an empty reason was recorded for ${String(thrown)}`);
         await app.close();
       }
     });
@@ -134,10 +140,66 @@ describe('/health cannot be green before the things it reports on exist', () => 
       assert.equal(res.statusCode, 503, 'a hostile rejection escaped as a 500');
       assert.equal(res.json().probes.db.ok, false);
       assert.equal(logged.length, 1, 'no reason recorded');
-      assert.equal(typeof logged[0], 'string');
+      // NO `${String(thrown)}` IN THIS MESSAGE, though the sibling loop above
+      // has one. Every value in this list was chosen because it fights being
+      // read, and three of them make `String()` throw — so naming the case in
+      // the failure text throws from the assertion and reports a TypeError
+      // instead of the assertion that failed. I wrote it that way and the
+      // suite caught me: the fixture is hostile to the test's own reporting,
+      // not only to the code under test.
+      assert.ok(logged[0].length > 0, 'an empty reason was recorded');
       await app.close();
     }
   });
+
+  test('an unreachable database says why, and says which address refused',
+    async () => {
+      // THE SHAPE THAT ACTUALLY HAPPENS, and neither list above could see it.
+      // `pg` rejects a refused connection with an AggregateError — one Error
+      // per address it tried — whose own `.message` is the EMPTY STRING. An
+      // AggregateError IS an Error and '' IS a string, so
+      // `err instanceof Error && typeof err.message === 'string'` accepted it
+      // and returned nothing: `/health` reported a dead database and recorded
+      // no reason for it. The single most likely failure this endpoint exists
+      // to describe was the one it described worst.
+      //
+      // `mokawlon-3a` found it in the sibling banner in
+      // `contractors.db.test.ts`. It is the same expression, and this is the
+      // copy that runs in production.
+      //
+      // Measured against a dead port, not assumed: `.message` '',
+      // `String(err)` "AggregateError", and `.errors` two entries reading
+      // "connect ECONNREFUSED ::1:59999" and "connect ECONNREFUSED
+      // 127.0.0.1:59999".
+      const refused = new AggregateError([
+        new Error('connect ECONNREFUSED ::1:5432'),
+        new Error('connect ECONNREFUSED 127.0.0.1:5432'),
+      ]);
+      assert.equal(refused.message, '',
+        'the fixture lost the empty message that is the whole point of it');
+      const logged: string[] = [];
+      const app = buildServer({
+        probes: [{ name: 'db', run: async () => { throw refused; } }], keys: [],
+        health: { onFailure: (_n, m) => { logged.push(m); } },
+      });
+      const res = await app.inject({ method: 'GET', url: '/health' });
+      assert.equal(res.statusCode, 503);
+      assert.equal(logged.length, 1, 'no reason recorded at all');
+      // BOTH ADDRESSES, not `.errors[0]`. The entries are one address family
+      // each and they differ in the case worth reading: a server listening on
+      // IPv4 only refuses ::1 and answers 127.0.0.1, so a reason quoting the
+      // first arm alone sends the reader after the wrong stack.
+      for (const want of ['ECONNREFUSED', '::1:5432', '127.0.0.1:5432']) {
+        assert.ok(logged[0].includes(want),
+          `the reason does not mention ${want}: ${JSON.stringify(logged[0])}`);
+      }
+      // AND IT STILL MUST NOT REACH THE CALLER. The address is the thing this
+      // endpoint was cleaned of; a fix that restores the reason must restore it
+      // to the sink only.
+      assert.ok(!JSON.stringify(res.json()).includes('ECONNREFUSED'),
+        'the connection reason came back in the response body');
+      await app.close();
+    });
 
   test('a sink that throws does not become the failure, or publish itself',
     async () => {
