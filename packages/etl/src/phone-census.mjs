@@ -198,19 +198,51 @@ export const PLACEHOLDER_EMAIL =
  * silent: `found` does not shrink, the ledger does not disagree, nothing
  * reports it. The witness is real and it is partial.
  *
- * Extensionless files are a twelfth case and do NOT belong on that list, which
- * is a distinction worth keeping rather than an arithmetic quibble
- * (`mokawlon-2f`). No extensionless tracked file contains a number at all, so
- * the class never enters the population — vacuously silent, where the five
- * above are CONTINGENTLY silent: numbers do live in them, and every one happens
- * also to live somewhere else. That coincidence is what a content move ends.
+ * Extensionless files do NOT belong on that list, which is a distinction worth
+ * keeping rather than an arithmetic quibble (`mokawlon-2f`). No extensionless
+ * tracked file contains a number at all, so the class never enters the
+ * population — vacuously silent, where the five above are CONTINGENTLY silent:
+ * numbers do live in them, and every one happens also to live somewhere else.
+ * That coincidence is what a content move ends.
  *
- * AND TWO OF THOSE CLASSES HANG ON ONE NUMBER EACH (`mokawlon-2f`). The `.svg`
- * mutation reds only because exactly one number lives in a tracked `.svg` and
- * nowhere else; the day it also appears somewhere else, that mutation goes
- * inert and the witness stops seeing `.svg` narrowings at all. Same for
- * `.dart`. So the coverage is not just partial, it drifts on its own as content
- * moves, with nothing announcing the change.
+ * AND EXTENSIONLESS IS NOT A TWELFTH CASE, IT IS ONE OF THIRTY-FIVE
+ * (`mokawlon-3a`). Counted: 35 classes are read as text on every run and hold
+ * no number at all, across 176 files — `.json` 29, extensionless 27, `.xml` 13,
+ * `.sh` 12, `.plist` 9, `.h` 8, `.txt` 8, `.xcconfig` 8, and 27 more. A
+ * narrowing that drops any of them is silent by exactly the argument above.
+ * Keep one distinction or the figure inflates: a further 8 classes (114 files —
+ * `.png`, `.ttf`, `.jpg`, `.gif`, `.jks`, `.ico`, `.jpeg`, `.pdf`) are already
+ * skipped by the NUL guard, so excluding them costs nothing ever. Those are not
+ * holes. 176 is the number, not 290.
+ *
+ * WHY THAT WAS NOT IN THE TABLE ABOVE, and it is the sharpest thing in this
+ * whole comment: a class only APPEARS in that table if it holds a number. The
+ * instrument used to bound the blindness structurally cannot display most of
+ * the blindness — the eleven rows are the classes with something to lose, and
+ * the thirty-five with nothing to lose today are exactly where a first number
+ * would arrive unseen. Two sessions read that same output and neither noticed.
+ *
+ * AND SOME OF THAT COVERAGE IS HELD BY A SINGLE WITNESS, so it drifts on its
+ * own as content moves, with nothing announcing the change. The first version
+ * of this paragraph named `.svg` and `.dart` as the fragile pair. Wrong —
+ * ranked by COUNT where the axis is PROVENANCE (`mokawlon-3a`), and measured by
+ * locating each match at its real offset rather than by counting:
+ *
+ *   `.svg`   1 exclusive — SVG PATH GEOMETRY in vendored Next.js boilerplate,
+ *            a digit run inside a `d="…"` curve, not a phone number, and
+ *            referenced nowhere. Dies whenever somebody deletes an unused logo.
+ *   `.lock`  3 exclusive — all three carved out of `sha256:` digests in
+ *            `pubspec.lock`. Also not phone numbers, and ONE `flutter pub get`
+ *            rewrites all three at once. A count of 3 reads as depth and is a
+ *            single event.
+ *   `.dart`  1 exclusive — an authored fixture constant, and there are TWENTY
+ *            occurrences of it as `phone: '+…'` in one test file. Stable under
+ *            refactoring, and the least fragile of the three.
+ *
+ * So the fragile pair is `.svg` and `.lock`, and `.lock` is the worse one. Note
+ * also what the exclusivity count means: `.dart 1` is ONE NUMBER exclusive to
+ * the class, not one occurrence of it. Counting numbers and counting witnesses
+ * are different questions and this table answers only the first.
  *
  * The other limit is the sequence: the witness only disagrees while it is
  * stale, so narrowing the scan AND running `numbers:refresh` in one change
