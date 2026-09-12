@@ -6,8 +6,8 @@
     "profile": "node src/profile.mjs",
     "export": "node src/export.mjs",
     "verify": "node src/verify.mjs",
-    "test": "node --test \"test/**/*.test.mjs\"",
-    "test:db": "MK_DB_REQUIRED=1 node --test test/load-plans.test.mjs",
+    "test": "MK_DB_OPTIONAL=1 node --test \"test/**/*.test.mjs\"",
+    "test:db": "node --test test/load-plans.test.mjs",
     "numbers:refresh": "node scripts/refresh-known-numbers.mjs"
   },
   "dependencies": {

@@ -27,10 +27,27 @@ import { describeRejection } from '../src/health.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 
-// `npm run test:db` IS THE CALLER SAYING A DATABASE IS REQUIRED, and `npm test`
-// is not. That distinction already exists — the push gate and CI's database job
-// both call the db script, nothing else does — and until now the file ignored
-// it and skipped either way.
+// A DATABASE IS REQUIRED UNLESS SOMEBODY SAYS OTHERWISE, and the default is that
+// way round on purpose. The first version had it inverted — `MK_DB_REQUIRED=1`
+// on the `test:db` script — and `mokawlon-e6` measured what that left open:
+//
+//     node --test test/contractors.db.test.ts     ->  skipped 6, exit 0
+//
+// Running the file directly is the FIRST thing a new caller reaches for; it is
+// how e6 measured the disarm. Bypassing the script bypassed the arming, and the
+// disarmed state was skip-and-pass — exactly the condition an exit code cannot
+// tell from having run. So the guard against "a green that checked nothing" was
+// itself a green that checked nothing, by its own standard.
+//
+// Inverted, it fails closed: every caller gets the strict behaviour, and the one
+// place that legitimately wants a skip — the broad `npm test`, which runs in
+// environments with no database at all — opts out by name. A new caller cannot
+// disarm it by not knowing about it, only by asking.
+//
+// The original reason for any of this stands: the opt-in gate could go green
+// having checked NOTHING, because `run()` reads the exit code and nothing else.
+// A banner is loud to a human reading the log and silent to CI, which is the
+// only reader that blocks anything.
 //
 // Which means the opt-in gate could go green having checked NOTHING: an
 // unreachable database printed six banners and exited 0, and an exit code is
@@ -42,13 +59,13 @@ const CONN = process.env.DATABASE_URL ?? '';
 // step along: the etl loader tests skipped in every environment for a commit,
 // six tests written to kill a mutant running nowhere at all. Same class, same
 // gate, found by `mokawlon-3a` both times.
-const REQUIRED = process.env.MK_DB_REQUIRED === '1';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 
 /** Turns "no database" from a skip into a failure, but only when asked for. */
 function refuseIfRequired(): void {
   if (!REQUIRED) return;
   throw new Error(
-    `test:db was called and no database was reached (${why}) — `
+    `no database was reached (${why}) — `
     + 'the six checks below would have skipped and the run would have exited 0');
 }
 let pool: pg.Pool | null = null, why = '';

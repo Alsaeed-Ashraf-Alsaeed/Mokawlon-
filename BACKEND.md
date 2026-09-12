@@ -149,7 +149,7 @@ just beginning.
 | | State |
 |---|---|
 | Endpoints | 3 — the health check, the key-publishing endpoint, and the contractors directory |
-| Tests | 36 — of which **30 run everywhere and 6 need a database**, the same split as the import package |
+| Tests | 38 — of which **32 run everywhere and 6 need a database**, the same split as the import package |
 | Typecheck | wired into the push gate and CI |
 
 Both existing endpoints were built to **refuse when misconfigured** rather than
@@ -172,15 +172,19 @@ one look identical from outside.
 
 **Six of the API's tests need a database and are skipped without one** — the
 same split as the import package, and worth stating for the same reason. They
-are the only ones that run the real query against the real schema; the other 30
+are the only ones that run the real query against the real schema; the other 32
 hand it a made-up row and would not notice a renamed column. They run in the CI
 database job and in the push gate's opt-in, so the line that reads
-"api (health, JWKS) ok" on an ordinary push is running 30 of 36.
+"api (health, JWKS) ok" on an ordinary push is running 32 of 38.
 
-**And a skip is now a failure where a database was asked for.** `npm test` still
-skips those six and says so; `npm run test:db` — the script the push gate and
-CI's database job call, and nothing else — refuses instead, naming what it could
-not reach. Both of them used to skip and exit 0, which meant the gate step could
+**And a skip is now a failure unless the caller says otherwise.** A database is
+required by default; only the broad `npm test`, which runs where no database
+exists, opts out and skips those six with a banner. Every other caller — the push
+gate, CI's database job, and anyone running the file directly — gets a refusal
+naming what could not be reached. It is that way round because the first version
+was the other way round and `mokawlon-e6` measured the hole: running the test
+file directly bypassed the arming and went back to skip-and-pass, which is the
+first thing a new caller reaches for. Both of them used to skip and exit 0, which meant the gate step could
 report a pass having run nothing. That is not a hypothetical: `ci.yml` records
 the same six import-package tests running in NO environment for a commit, and
 the step added to catch that could itself have gone green while they skipped.
@@ -250,7 +254,7 @@ packages/etl    npm test                 159 tests
                 node src/load.mjs <name> load one collection (dry unless --commit)
                 node src/verify.mjs      every check, fails on any skip
 
-apps/api        npm test                 36 tests (6 skip without a database)
+apps/api        npm test                 38 tests (6 skip without a database)
                 npm run test:db          those 6; REFUSES if it cannot connect
                 npm run typecheck        the compiler
                 npm run dev              run it locally

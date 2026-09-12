@@ -47,8 +47,22 @@ import * as plans from '../src/load/plans.mjs';
 const CONN = process.env.DATABASE_URL ?? '';
 let db = null, dir = null, why = '';
 
-/// `npm run test:db` IS THE CALLER SAYING A DATABASE IS REQUIRED. `npm test` is
-/// not, and this file is excluded from it.
+/// A DATABASE IS REQUIRED UNLESS SOMEBODY SAYS OTHERWISE, and the default is that
+/// way round on purpose. The first version had it inverted — `MK_DB_REQUIRED=1`
+/// on the `test:db` script — and `mokawlon-e6` measured what that left open:
+///
+///     node --test test/load-plans.test.mjs     ->  skipped 6, exit 0
+///
+/// Running the file directly is the FIRST thing a new caller reaches for; it is
+/// how e6 measured the disarm. Bypassing the script bypassed the arming, and the
+/// disarmed state was skip-and-pass — exactly the condition an exit code cannot
+/// tell from having run. So the guard against "a green that checked nothing" was
+/// itself a green that checked nothing, by its own standard.
+///
+/// Inverted, it fails closed: every caller gets the strict behaviour, and the one
+/// place that legitimately wants a skip — the broad `npm test`, which runs in
+/// environments with no database at all — opts out by name. A new caller cannot
+/// disarm it by not knowing about it, only by asking.
 ///
 /// The step is here BECAUSE these six tests once ran in no environment at all —
 /// `ci.yml` records it — and the step added to fix that could itself pass while
@@ -58,13 +72,13 @@ let db = null, dir = null, why = '';
 ///
 /// So the fix for "these tests run nowhere" was a step that could not tell the
 /// difference between running them and not.
-const REQUIRED = process.env.MK_DB_REQUIRED === '1';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 
 /// Turns "no database" from a skip into a failure, but only when asked for.
 function refuseIfRequired() {
   if (!REQUIRED) return;
   throw new Error(
-    `test:db was called and no database was reached (${why}) — `
+    `no database was reached (${why}) — `
     + 'the six checks below would have skipped and the run would have exited 0');
 }
 
