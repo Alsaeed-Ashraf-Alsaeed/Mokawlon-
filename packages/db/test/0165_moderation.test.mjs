@@ -200,11 +200,21 @@ describe('who may be suspended', () => {
     // UNMARKED AT THE END, and the reason is not tidiness (`mokawlon-2f`). This
     // is the only fixture in the suite that marks an account and leaves it
     // marked, so in a container that survives across runs a later run starts
-    // with a platform account already present. It happens to be harmless — this
-    // account deliberately has no `moderators` row, so it can never enter
-    // `complaint_has_decider`'s join — but that safety is a property of THIS
-    // fixture rather than of any cleanup, and the next test to mark an account
-    // would not inherit it. 0130's control already toggles back; this matches.
+    // with a platform account already present.
+    //
+    // IT IS HARMLESS TODAY FOR A NARROWER REASON THAN THE OBVIOUS ONE, and the
+    // obvious one is not enough (`mokawlon-3a`). This account deliberately has
+    // no `moderators` row, so it can never enter `complaint_has_decider`'s
+    // join — but that covers the PREDICATE only. The alert's addressee lookup
+    // is a separate read with no bench filter at all: it takes every account
+    // with `is_platform` and no `deleted_at`, moderator or not, so a leaked
+    // mark WOULD join `payload->'to'` for any alert firing afterwards. What
+    // actually protects that path today is file ordering — 0130 is the only
+    // file that invokes the alert or reads the addressee, and it sorts before
+    // this one — plus there being no later caller at all. Neither is a property
+    // of this fixture, and a new test could change either silently. So: unmark,
+    // and do not let the next person to mark an account conclude that the bench
+    // check is what protects them. 0130's control already toggles both ways.
     await db.query('UPDATE accounts SET is_platform = true WHERE id = $1', [plat]);
     try {
       assert.equal(await one(
