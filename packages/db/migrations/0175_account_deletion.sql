@@ -12,6 +12,23 @@
 -- delete: the row and its id survive so nobody else's history breaks, and what
 -- the policy says is removed, is removed.
 --
+-- WHERE THAT INSTRUCTION CAME FROM, because the register does not show it and a
+-- reader checking there finds AA unanswered (`mokawlon-2f`, who queried the
+-- answers collection by id and found none, and was right to raise it). It was
+-- given directly, in conversation: "for AA, leave the policy as it (never touch
+-- it) and imoplment the deletion as soft delete", after "keep it as it poicy we
+-- delete, but we actually soft delete whcih is still deleting". The register is
+-- an input form, not the only channel, and a decision taken in one is invisible
+-- from the other — so an instruction cited in this repository names the channel
+-- it came through, or a correct audit against the page produces a false finding.
+--
+-- What the register DOES carry independently is L, answered `tombstone` with the
+-- note "soft delete , a col with deleted at but never delete the record" — the
+-- mechanism. AA exists because L contradicted the published policy, and the
+-- instruction above resolves that in the policy's favour while leaving its text
+-- alone. AA's second half, the phone number, is still unanswered and is treated
+-- as unanswered below.
+--
 -- ## A hard delete was never available, which is measured rather than assumed
 --
 -- `0060_plans.sql` says "B6 is one `DELETE FROM accounts`". It is not, and it
@@ -108,9 +125,29 @@ BEGIN
   -- Only the requests nobody was hired for. `engagements.request_id` is the
   -- test: with one, the request carries a contractor's job history and the
   -- CASCADE would take the engagement, the plan and its stages with it.
+  -- AND NOT the ones carrying a plan, which is a second test and not a
+  -- restatement of the first. `project_plans.engagement_id` is SET NULL when an
+  -- engagement is deleted, so a plan OUTLIVES its engagement and the request then
+  -- reads as unengaged while still holding the money (`mokawlon-e6`). Two
+  -- different failures come out of that one gap, both measured:
+  --
+  --   plan with no stage events -> the request, the plan and a PAID stage are
+  --     erased silently (`mokawlon-e6`: request 0, plan 0, paid stage 0, with a
+  --     control that the door ran)
+  --   plan WITH stage events    -> the cascade reaches `plan_stage_events`, whose
+  --     append-only guard raises, and the WHOLE deletion fails 42501 «append_only:
+  --     plan_stage_events is a record, not a working copy» — so the person cannot
+  --     delete their account at all (measured here, building the plan through the
+  --     doors, which is what writes the events)
+  --
+  -- The plan is the thing worth keeping and it references `request_id` directly,
+  -- so that is what to test for. Reachable only off the doors — no door deletes
+  -- an engagement, they are cancelled — but an ETL load or a repair script is a
+  -- plausible way to strand one, and the loss is money.
   DELETE FROM requests r
    WHERE r.customer_id = p_account
-     AND NOT EXISTS (SELECT 1 FROM engagements e WHERE e.request_id = r.id);
+     AND NOT EXISTS (SELECT 1 FROM engagements e WHERE e.request_id = r.id)
+     AND NOT EXISTS (SELECT 1 FROM project_plans p WHERE p.request_id = r.id);
 
   DELETE FROM notifications WHERE account_id = p_account;
   DELETE FROM push_tokens   WHERE account_id = p_account;
@@ -134,9 +171,43 @@ BEGIN
   DELETE FROM verification_documents WHERE account_id = p_account;
   DELETE FROM verification_requests  WHERE account_id = p_account;
 
+  -- Their own shopfront: the trades and areas they advertise under, and the
+  -- portfolio they built. Erased with the adverts, for the same reason.
+  DELETE FROM contractor_portfolio     WHERE account_id = p_account;
+  DELETE FROM contractor_trades        WHERE account_id = p_account;
+  DELETE FROM contractor_service_areas WHERE account_id = p_account;
+
   -- Logged out everywhere. A live refresh token outliving the deletion is the
   -- one failure here that would be a security bug rather than a privacy one.
   DELETE FROM sessions WHERE account_id = p_account;
+
+  -- THE PROFILE KEPT A REACHABLE PHONE NUMBER (`mokawlon-3a`, measured by state:
+  -- after the deletion the row survived with contact_phone, website and
+  -- services_freetext intact). The policy names the profile among what deletion
+  -- removes, and this row is where a contractor's contact details live.
+  --
+  -- SCRUBBED RATHER THAN DELETED, deliberately. Five tables CASCADE off this row
+  -- — portfolio, trades, service areas, and also `contractor_jobs_done` and
+  -- `contractor_criteria_avg`, which are NOT the person's alone: jobs-done
+  -- records work performed for customers and carries `engagement_id`, and the
+  -- criteria averages are derived from reviews other people wrote. Deleting the
+  -- row would take both, so the first three go by name above and the row itself
+  -- is emptied of everything personal while the derived history stays.
+  UPDATE contractor_profiles
+     SET contact_phone      = NULL,
+         whatsapp_phone     = NULL,
+         website            = NULL,
+         services_freetext  = DEFAULT,
+         hourly_rate_minor  = NULL,
+         hourly_rate_text   = NULL,
+         travel_radius_km   = NULL,
+         team_size          = NULL,
+         founded_year       = NULL,
+         min_project_value  = NULL,
+         max_project_value  = NULL,
+         is_available       = false,
+         updated_at         = now()
+   WHERE account_id = p_account;
 
   -- ---- scrubbed: the row survives so joins do not break -------------------
   --

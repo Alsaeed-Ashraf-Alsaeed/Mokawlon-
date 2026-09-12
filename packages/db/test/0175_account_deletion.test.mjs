@@ -70,6 +70,10 @@ const ERASED = [
   ['requests', 'customer_id'], ['notifications', 'account_id'], ['push_tokens', 'account_id'],
   ['blocks', 'blocker_id'], ['saved_requests', 'account_id'], ['ideabooks', 'account_id'],
   ['push_quota', 'account_id'],
+  ['saved_contractors', 'account_id'], ['saved_listings', 'account_id'],
+  ['saved_properties', 'account_id'], ['verification_documents', 'account_id'],
+  ['contractor_portfolio', 'account_id'], ['contractor_trades', 'account_id'],
+  ['contractor_service_areas', 'account_id'],
   ['verification_requests', 'account_id'], ['sessions', 'account_id'],
 ];
 
@@ -133,6 +137,27 @@ async function subject(tag) {
   await db.query(`INSERT INTO push_quota (account_id, day) VALUES ($1, CURRENT_DATE)`, [me]);
   await db.query(`INSERT INTO verification_requests (account_id, document, document_number)
                   VALUES ($1,'commercialRegistration','1010101010')`, [me]);
+  // (account_id, ordinal, object_path) — read from the catalogue, not guessed
+  // this time. `object_path` refuses anything shaped like a URI scheme.
+  await db.query(`INSERT INTO verification_documents (account_id, ordinal, object_path)
+                  VALUES ($1, 1, $2)`, [me, `verification/${me}/cr.jpg`]);
+  await db.query('INSERT INTO saved_contractors (account_id, contractor_id) VALUES ($1,$2)', [me, other]);
+  // The shopfront: a portfolio piece, a trade and a service area.
+  await db.query(`INSERT INTO contractor_portfolio (account_id, ordinal, image_url)
+                  VALUES ($1, 1, 'https://x/folio.webp')`, [me]);
+  await db.query(`INSERT INTO contractor_trades (account_id, trade_id, ordinal)
+                  SELECT $1, id, 1 FROM trades ORDER BY id LIMIT 1`, [me]);
+  await db.query(`INSERT INTO contractor_service_areas (account_id, city_id)
+                  SELECT $1, id FROM cities ORDER BY id LIMIT 1`, [me]);
+  // Contact details on the profile — the finding this test exists for.
+  await db.query(`UPDATE contractor_profiles
+                     SET contact_phone = $2, whatsapp_phone = $2,
+                         website = 'https://example.test', services_freetext = ARRAY['حفر']
+                   WHERE account_id = $1`, [me, phone()]);
+  await db.query(`INSERT INTO saved_listings (account_id, listing_id)
+                  SELECT $1, id FROM listings WHERE owner_id = $1 LIMIT 1`, [me]);
+  await db.query(`INSERT INTO saved_properties (account_id, property_id)
+                  SELECT $1, id FROM properties WHERE owner_id = $1 LIMIT 1`, [me]);
   // A block must be set BY the blocker through the app role.
   await asApp(me, 'user', (q) =>
     q('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2)', [me, other]));
@@ -153,6 +178,28 @@ describe('decision AA — deleting an account is a soft delete that honours the 
     assert.deepEqual(empty, [],
       `the fixture created no row in: ${empty.join(', ')} — their zero after the `
       + 'delete would prove nothing, so the fixture is what needs fixing, not the door');
+  });
+
+  test('the list above names every table the door deletes from', async () => {
+    // `mokawlon-2f`, who found four missing: the list was built by walking the
+    // POLICY's language ("saved lists and ideabooks") while the door was built
+    // from judgement, so three saved_* tables and verification_documents fell
+    // out of the prose and stayed in the code. Hand-writing the list is right —
+    // deriving it from the door would make the pair unfalsifiable — but this
+    // refuses a list that has fallen BEHIND the door, which is a different
+    // thing and makes the next gap impossible rather than findable.
+    //
+    // prosrc, not the file: the migration's header quotes `DELETE FROM accounts`
+    // while explaining why a hard delete is impossible, and a file-level regex
+    // reports that comment as a seventeenth target.
+    const src = await one("SELECT prosrc AS v FROM pg_proc WHERE proname = 'account_delete'");
+    assert.ok(src && src.length > 200, 'the door was not found, so this compares nothing');
+    const inDoor = [...new Set([...src.matchAll(/DELETE FROM ([a-z_]+)/g)].map((m) => m[1]))].sort();
+    const inList = [...new Set(ERASED.map(([t]) => t))].sort();
+    assert.ok(inDoor.length > 0, 'no DELETE found in the door — the pattern has stopped matching');
+    assert.deepEqual(inDoor, inList,
+      `the door and the list disagree.\n  door not list: ${inDoor.filter((t) => !inList.includes(t))}`
+      + `\n  list not door: ${inList.filter((t) => !inDoor.includes(t))}`);
   });
 
   test('what the policy says is removed, is removed', async () => {
@@ -208,6 +255,77 @@ describe('decision AA — deleting an account is a soft delete that honours the 
     assert.equal(await one('SELECT count(*)::int AS v FROM requests WHERE id=$1', [req]), 1,
       'a request with a job behind it was erased, taking the engagement with it');
     assert.equal(await one('SELECT count(*)::int AS v FROM engagements WHERE id=$1', [eng]), 1);
+  });
+
+  test('the contractor profile keeps no reachable contact details', async () => {
+    // `mokawlon-3a`: the row survived a deletion with contact_phone, website and
+    // services_freetext intact — a deleted contractor still reachable by phone.
+    // SCRUBBED rather than deleted: five tables cascade off this row, and two of
+    // them (jobs done, criteria averages) are not the person's alone.
+    const s = await subject('h');
+    const before = await one(
+      'SELECT contact_phone AS v FROM contractor_profiles WHERE account_id = $1', [s.me]);
+    assert.ok(before, 'control: the fixture must put a number on the profile');
+    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    const row = (await db.query(
+      `SELECT contact_phone, whatsapp_phone, website, services_freetext, is_available
+         FROM contractor_profiles WHERE account_id = $1`, [s.me])).rows[0];
+    assert.ok(row, 'the row itself stays — jobs done and criteria averages hang off it');
+    assert.equal(row.contact_phone, null, 'a deleted contractor is still reachable by phone');
+    assert.equal(row.whatsapp_phone, null);
+    assert.equal(row.website, null);
+    assert.deepEqual(row.services_freetext, []);
+    assert.equal(row.is_available, false);
+  });
+
+  test('a plan that outlived its engagement is not erased with the request', async () => {
+    // `mokawlon-e6`. project_plans.engagement_id is SET NULL when an engagement
+    // goes, so the plan outlives it and the request reads as unengaged while
+    // still holding the money. Two failures came from that one gap: silent
+    // erasure of a PAID stage, and — once the plan has stage events, which going
+    // through the doors creates — the whole deletion failing on the append-only
+    // guard, so the person cannot delete their account at all.
+    const s = await subject('i');
+    const req = (await db.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at)
+       VALUES ($1,'r-orphanplan','تشطيب','open',now()) RETURNING id`, [s.me])).rows[0].id;
+    const ap = (await db.query(
+      `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,50000) RETURNING id`,
+      [req, s.other])).rows[0].id;
+    await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [ap]);
+    const eng = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [req]);
+
+    await asApp(s.me, 'user', async (q) => {
+      await q('SELECT plan_open($1)', [req]);
+      await q('SELECT plan_save_structure($1,$2::jsonb)',
+        [req, JSON.stringify([{ id: 'a', title: 'الأساسات', amount: 50000 }])]);
+    });
+    const st = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [req]);
+    await asApp(s.other, 'user', async (q) => {
+      await q('SELECT plan_accept($1,(SELECT structure_version FROM project_plans WHERE request_id=$1))', [req]);
+      await q(`SELECT plan_stage_move($1,'inProgress')`, [st]);
+      await q(`SELECT plan_stage_move($1,'submitted')`, [st]);
+    });
+    await asApp(s.me, 'user', async (q) => {
+      await q(`SELECT plan_stage_move($1,'approved')`, [st]);
+      await q(`SELECT plan_stage_move($1,'paid')`, [st]);
+    });
+    // Strand it. No door does this — engagements are cancelled, not deleted —
+    // but an ETL load or a repair script can, which is the whole scenario.
+    await asEtl('DELETE FROM engagements WHERE id=$1', [eng]);
+    assert.equal(await one('SELECT count(*)::int AS v FROM engagements WHERE request_id=$1', [req]), 0);
+    assert.equal(await one('SELECT engagement_id IS NULL AS v FROM project_plans WHERE request_id=$1', [req]), true,
+      'control: the plan must actually be orphaned, or this tests nothing');
+    assert.equal(await one(`SELECT count(*)::int AS v FROM plan_stages WHERE plan_id=$1 AND status='paid'`, [req]), 1,
+      'control: there must be a paid stage to lose');
+
+    await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
+    assert.equal(await one('SELECT deleted_at IS NOT NULL AS v FROM accounts WHERE id=$1', [s.me]), true,
+      'control: the door must have run — a door that never ran looks like a guard that held');
+    assert.equal(await one('SELECT count(*)::int AS v FROM requests WHERE id=$1', [req]), 1);
+    assert.equal(await one('SELECT count(*)::int AS v FROM project_plans WHERE request_id=$1', [req]), 1);
+    assert.equal(await one(`SELECT count(*)::int AS v FROM plan_stages WHERE plan_id=$1 AND status='paid'`, [req]), 1,
+      'a paid milestone was erased with the request');
   });
 
   test('an account is deleted by the person who owns it, and by nobody else', async () => {
