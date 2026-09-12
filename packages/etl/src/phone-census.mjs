@@ -187,11 +187,29 @@ export const PLACEHOLDER_EMAIL =
  * WHAT ACTUALLY GUARDS THE WALK is that `known-numbers.txt` is COMMITTED and is
  * not regenerated during a run, which makes it an independent witness: a
  * narrowing shrinks `found` while the ledger stays whole, and that difference is
- * exactly what the staleness assertion reports. The walk is not an unchecked
- * oracle. Its limit is precise, though — the witness only testifies while it
- * disagrees, so narrowing the scan AND running `numbers:refresh` in one change
- * moves the baseline with it and leaves nothing to notice. That is the sequence
- * to be careful about, and the reason the refresh is a deliberate manual step.
+ * exactly what the staleness assertion reports.
+ *
+ * BUT IT ONLY TESTIFIES ABOUT A CLASS THAT HOLDS A NUMBER APPEARING NOWHERE
+ * ELSE, and that is the qualification the first version of this paragraph
+ * missed in the other direction from the claim it was correcting. Counted per
+ * file class, numbers EXCLUSIVE to it: `.mjs` 92, `.js` 3, `.lock` 3, `.ts` 2,
+ * `.dart` 1, `.svg` 1 — and `.md`, `.sql`, `.rules`, `.html`, `.tsx` and
+ * extensionless files ZERO. So a narrowing that drops one of those last six is
+ * genuinely silent today: `found` does not shrink, the ledger does not
+ * disagree, and nothing reports it. The witness is real and it is partial.
+ *
+ * AND TWO OF THOSE CLASSES HANG ON ONE NUMBER EACH (`mokawlon-2f`). The `.svg`
+ * mutation reds only because exactly one number lives in a tracked `.svg` and
+ * nowhere else; the day it also appears somewhere else, that mutation goes
+ * inert and the witness stops seeing `.svg` narrowings at all. Same for
+ * `.dart`. So the coverage is not just partial, it drifts on its own as content
+ * moves, with nothing announcing the change.
+ *
+ * The other limit is the sequence: the witness only disagrees while it is
+ * stale, so narrowing the scan AND running `numbers:refresh` in one change
+ * moves the baseline with it and leaves nothing to notice. That is the
+ * sequence to be careful about, and the reason the refresh is a deliberate
+ * manual step rather than something the suite does.
  *
  * TWO EARLIER MUTANTS SURVIVED THIS AND MEANT NOTHING, which is why a number is
  * quoted above. Skipping extensionless files and skipping `.md` both left the
