@@ -185,13 +185,41 @@ CREATE INDEX sponsored_ad_trades_trade ON sponsored_ad_trades (trade_id, ad_id);
 -- a worse outcome than the gap, so the EXISTS was written, measured, and taken
 -- back out.
 --
--- The shape that keeps both is a column on the advert maintained by a trigger on
--- `accounts` — the same denormalisation this schema already uses for
--- `applications_count` and the rating aggregates — so the view's predicate stays
--- indexable and the partial index can include it. That is a real piece of work:
--- a column, a trigger, a backfill in the import, index changes and their tests.
--- It is not urgent, because no endpoint reads these views yet and the live site
--- still reads Firestore.
+-- The shape that keeps both is a column on the advert maintained from
+-- `accounts`, so the view's predicate stays indexable and the partial index can
+-- include it.
+--
+-- AND IT IS NOT THE SAME AS THE DENORMALISATIONS ALREADY HERE, which is a
+-- correction to the first version of this note. `applications_count` and the
+-- rating aggregates are triggers on the CHILD updating the PARENT — one child
+-- write touching one parent row, and exactly one write path each: a new
+-- application always increments, a new review always re-aggregates. A flag on
+-- adverts driven by `accounts` is the other direction: one account write
+-- touching every advert that account owns, and the completeness problem that
+-- comes with fan-out. (`mokawlon-2f`, who checked the precedents rather than
+-- taking my word that they were precedents.)
+--
+-- The write paths, which is what the estimate has to include:
+--
+--     account suspended        set on every advert that account owns
+--     account unsuspended      clear on every one
+--     account deleted          set, and never cleared      (if AA lands as "keep")
+--     ADVERT INSERTED          compute from the owner's current state
+--     advert owner changed     recompute, if that is possible at all
+--
+-- The fourth is the one a fan-out design forgets, because the trigger anybody is
+-- thinking about is on the other table: an advert created by an ALREADY
+-- suspended seller must be hidden at insert, and a trigger on `accounts` never
+-- fires for it. That is a second trigger, not a detail of the first.
+--
+-- So: a column, TWO triggers, a backfill in the import, index changes and their
+-- tests. Not urgent — no endpoint reads these views yet and the live site still
+-- reads Firestore — and worth doing once rather than twice.
+--
+-- The alternatives, for whoever picks this up: a partial index including the
+-- flag only helps once the flag exists, and hiding at the API layer moves the
+-- guarantee out of the database, which is the direction this schema has
+-- consistently refused.
 CREATE VIEW sponsored_ads_live WITH (security_invoker = true) AS
   SELECT a.id, a.publisher_id, a.slug, a.title, a.details, a.kind, a.contact_phone,
          a.city_id, a.region_id, a.district_id, a.district_raw, a.location_url,
