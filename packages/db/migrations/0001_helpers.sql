@@ -96,7 +96,14 @@ $$ SELECT coalesce(nullif(current_setting('app.role', true), ''), 'anon') $$;
 -- the trade names on this platform, so the reach is much wider than "a name with
 -- a hamza in it" suggests — someone typing البناء is matching against البناا
 -- rather than against a near-miss of it. Which is the whole of why the scope
--- matters: the consequence is search, and search is where the corpus size is. Not changed here: this
+-- matters: the consequence is search, and search is where the corpus size is.
+--
+-- AND IT IS THE WHOLE HAMZA-CARRIER FAMILY, MID-WORD (`mokawlon-3a`, extending
+-- their own correction rather than stopping at 2f's). `translate` is
+-- character-by-character, so ء, ئ and ؤ are all rewritten wherever they stand,
+-- not only at a word ending: «مؤسسة الإنشاء» folds to «موسسه الانشاا» and «خدمات
+-- مسائية» to «خدمات مساييه». If البناء is the instance that matters
+-- commercially, مسائية-shaped words are the same mechanism a syllable earlier. Not changed here: this
 -- function feeds generated columns and indexes, so touching it is a reindex and
 -- a decision of its own, not a tidy-up.
 CREATE FUNCTION ar_fold(t text) RETURNS text
