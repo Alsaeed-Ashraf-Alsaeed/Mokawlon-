@@ -74,7 +74,32 @@ const ERASED = [
   ['saved_properties', 'account_id'], ['verification_documents', 'account_id'],
   ['contractor_portfolio', 'account_id'], ['contractor_trades', 'account_id'],
   ['contractor_service_areas', 'account_id'],
+  ['moderators', 'account_id'], ['nafath_transactions', 'account_id'],
   ['verification_requests', 'account_id'], ['sessions', 'account_id'],
+];
+
+/** The door's CODE, with commentary removed.
+ *
+ *  `prosrc` correctly avoids the migration header — that is why both censuses
+ *  read the catalogue rather than the file — but it keeps every `--` comment
+ *  BETWEEN BEGIN and END. So a regex over it reads prose as code, and this
+ *  function's style invites exactly the prose that would break it: it explains
+ *  what it does NOT delete and why. A comment reading "deliberately not DELETE
+ *  FROM engagements here" would give the census a phantom target and red naming
+ *  a table nobody deletes — and the two obvious ways to make that pass are
+ *  asserting an emptiness nothing causes, or deleting the comment (`mokawlon-2f`).
+ *
+ *  Every instrument that reads SQL as a string inherits this: SQL-as-string is
+ *  not SQL. Four different shapes of it turned up tonight. */
+const code = (src) => src.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
+
+/** Every column the door empties on `contractor_profiles`. Hand-written, like
+ *  ERASED: it states what MUST be scrubbed, and the census below refuses a list
+ *  that has fallen behind the door (`mokawlon-2f`, who found the door nulling
+ *  ten columns while the test asserted three). */
+const SCRUBBED = [
+  'contact_phone', 'whatsapp_phone', 'website', 'hourly_rate_minor', 'hourly_rate_text',
+  'travel_radius_km', 'team_size', 'founded_year', 'min_project_value', 'max_project_value',
 ];
 
 const counts = async (id) => {
@@ -149,6 +174,10 @@ async function subject(tag) {
                   SELECT $1, id, 1 FROM trades ORDER BY id LIMIT 1`, [me]);
   await db.query(`INSERT INTO contractor_service_areas (account_id, city_id)
                   SELECT $1, id FROM cities ORDER BY id LIMIT 1`, [me]);
+  await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [me]);
+  await db.query(`INSERT INTO nafath_transactions (account_id, state, nonce, expires_at)
+                  VALUES ($1, $2, $3, now() + interval '1 hour')`,
+    [me, `state-${tag}-`.padEnd(24, 'x'), `nonce-${tag}-`.padEnd(24, 'x')]);
   // Contact details on the profile — the finding this test exists for.
   await db.query(`UPDATE contractor_profiles
                      SET contact_phone = $2, whatsapp_phone = $2,
@@ -194,7 +223,7 @@ describe('decision AA — deleting an account is a soft delete that honours the 
     // reports that comment as a seventeenth target.
     const src = await one("SELECT prosrc AS v FROM pg_proc WHERE proname = 'account_delete'");
     assert.ok(src && src.length > 200, 'the door was not found, so this compares nothing');
-    const inDoor = [...new Set([...src.matchAll(/DELETE FROM ([a-z_]+)/g)].map((m) => m[1]))].sort();
+    const inDoor = [...new Set([...code(src).matchAll(/DELETE FROM ([a-z_]+)/g)].map((m) => m[1]))].sort();
     const inList = [...new Set(ERASED.map(([t]) => t))].sort();
     assert.ok(inDoor.length > 0, 'no DELETE found in the door — the pattern has stopped matching');
     assert.deepEqual(inDoor, inList,
@@ -257,6 +286,28 @@ describe('decision AA — deleting an account is a soft delete that honours the 
     assert.equal(await one('SELECT count(*)::int AS v FROM engagements WHERE id=$1', [eng]), 1);
   });
 
+  test('the scrub list above names every column the door empties', async () => {
+    // Same instrument as the erasure census, pointed at the second list. Pins
+    // the scrub's BREADTH, where the behavioural test pins only that it happens.
+    const src = await one("SELECT prosrc AS v FROM pg_proc WHERE proname = 'account_delete'");
+    assert.ok(src && src.length > 200, 'the door was not found, so this compares nothing');
+    const body = code(src).slice(code(src).indexOf('UPDATE contractor_profiles'));
+    const end = body.indexOf('WHERE account_id = p_account');
+    assert.ok(end > 0, 'the profile UPDATE was not found — the pattern has stopped matching');
+    // NOT anchored to the line start: the first assignment shares its line with
+    // `SET`, so `^\s*([a-z_]+)` matches SET and silently drops one column. That
+    // is how this guard first fired — on its own extractor rather than on the
+    // door, which is the cheapest possible way to learn it. The segment is
+    // already bounded by the UPDATE and its WHERE, so an unanchored match cannot
+    // reach beyond the statement.
+    const nulled = [...new Set([...body.slice(0, end).matchAll(/([a-z_]+)\s*=\s*NULL\b/g)]
+      .map((m) => m[1]))].sort();
+    assert.ok(nulled.length > 0, 'no NULLed column found — the pattern has stopped matching');
+    assert.deepEqual(nulled, [...SCRUBBED].sort(),
+      `the door and the scrub list disagree.\n  door not list: ${nulled.filter((c) => !SCRUBBED.includes(c))}`
+      + `\n  list not door: ${SCRUBBED.filter((c) => !nulled.includes(c))}`);
+  });
+
   test('the contractor profile keeps no reachable contact details', async () => {
     // `mokawlon-3a`: the row survived a deletion with contact_phone, website and
     // services_freetext intact — a deleted contractor still reachable by phone.
@@ -268,12 +319,13 @@ describe('decision AA — deleting an account is a soft delete that honours the 
     assert.ok(before, 'control: the fixture must put a number on the profile');
     await asApp(s.me, 'user', (q) => q('SELECT account_delete($1)', [s.me]));
     const row = (await db.query(
-      `SELECT contact_phone, whatsapp_phone, website, services_freetext, is_available
+      `SELECT ${SCRUBBED.join(', ')}, services_freetext, is_available
          FROM contractor_profiles WHERE account_id = $1`, [s.me])).rows[0];
     assert.ok(row, 'the row itself stays — jobs done and criteria averages hang off it');
     assert.equal(row.contact_phone, null, 'a deleted contractor is still reachable by phone');
-    assert.equal(row.whatsapp_phone, null);
-    assert.equal(row.website, null);
+    for (const col of SCRUBBED) {
+      assert.equal(row[col], null, `${col} survived the scrub`);
+    }
     assert.deepEqual(row.services_freetext, []);
     assert.equal(row.is_available, false);
   });

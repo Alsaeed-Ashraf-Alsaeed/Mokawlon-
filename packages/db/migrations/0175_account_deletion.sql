@@ -181,6 +181,28 @@ BEGIN
   -- one failure here that would be a security bug rather than a privacy one.
   DELETE FROM sessions WHERE account_id = p_account;
 
+  -- The same class, found by census rather than by reading (`mokawlon-3a`
+  -- flagged both for judgement; measured here, neither was touched):
+  --
+  --   `moderators` holds `totp_secret_enc`. A person who deletes their account
+  --   is not a moderator any more, and an enrolled second factor outliving the
+  --   account is a credential nobody can reach to revoke. The moderation AUDIT
+  --   is `account_moderation`, which is RESTRICT and stays.
+  --
+  --   `nafath_transactions` holds the `ip` an identity check was made from,
+  --   beside its state and outcome. The person's own, nobody else's stake.
+  DELETE FROM moderators          WHERE account_id = p_account;
+  DELETE FROM nafath_transactions WHERE account_id = p_account;
+
+  -- AND TWO THAT STAY, so the next census does not re-raise them.
+  -- `contractor_comments_legacy` (body, author_name, author_image_url) and
+  -- `contractor_legacy_assessments` (payload) are other people's words ABOUT
+  -- this contractor — the reviews class, not the profile class. Reviews survive
+  -- a deletion by the same reasoning, and erasing these would delete what
+  -- somebody else wrote. `account_identity` stays too, and that one is decision
+  -- AB's subject rather than an omission: until the owner answers, the identity
+  -- stays with the deleted account.
+
   -- THE PROFILE KEPT A REACHABLE PHONE NUMBER (`mokawlon-3a`, measured by state:
   -- after the deletion the row survived with contact_phone, website and
   -- services_freetext intact). The policy names the profile among what deletion
