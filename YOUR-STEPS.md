@@ -170,7 +170,7 @@ An earlier version of this file listed ten steps as though they were all
 urgent. They are not, and presenting them that way was wrong.
 
 **Development happens in Docker on your laptop.** That is where the entire
-schema was built — 22 migrations, 730 tests — and where a full pgBackRest
+schema was built — every migration and every one of its tests — and where a full pgBackRest
 backup was taken and restored to a named instant against a MinIO container.
 The ETL is being written the same way. None of it needs a server.
 
