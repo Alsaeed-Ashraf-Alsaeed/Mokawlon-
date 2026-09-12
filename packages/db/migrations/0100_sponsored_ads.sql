@@ -160,6 +160,38 @@ CREATE INDEX sponsored_ad_trades_trade ON sponsored_ad_trades (trade_id, ad_id);
 -- here: `legacy_key` (the publisher's login phone, arriving as a document key),
 -- `legacy_contact_phone` and `location_raw`. `contact_phone` is kept — it is the
 -- number on the advert.
+-- KNOWN GAP: THIS VIEW DOES NOT ASK WHETHER THE OWNER STILL EXISTS.
+--
+-- It filters on the advert and never joins `accounts`, so suspending a seller
+-- kills their login and leaves their approved adverts running here, with the
+-- advert's contact number on them and no way for the seller to sign in and take
+-- them down. `account_suspend` touches `accounts`, `sessions` and
+-- `account_moderation` and nothing else, and no trigger cascades to adverts. A
+-- moderator can remove each advert by hand; nothing links the two actions.
+--
+-- It is an omission rather than a position, and this schema contains the
+-- evidence: `contractor_directory` has excluded deleted and suspended accounts
+-- since it was written. Two surfaces disagree about the same fact.
+-- (`mokawlon-2f`, who found it while checking a consequence of the owner's
+-- deletion decision and noticed it was already true without it.)
+--
+-- THE OBVIOUS FIX HAS A MEASURED COST, WHICH IS WHY IT IS NOT APPLIED HERE.
+-- Adding `AND EXISTS (SELECT 1 FROM accounts … NOT account_is_suspended …)`
+-- works and closes it — and it defeats the index that serves the strip. Measured
+-- on a database built from empty: the planner stops using `sponsored_ads_strip`,
+-- joins `accounts` first and adds a Sort, which
+-- `0100_sponsored_ads.test.mjs`'s "the index answers it in order, with no sort
+-- and no over-fetch" catches. A board that sorts instead of walking its index is
+-- a worse outcome than the gap, so the EXISTS was written, measured, and taken
+-- back out.
+--
+-- The shape that keeps both is a column on the advert maintained by a trigger on
+-- `accounts` — the same denormalisation this schema already uses for
+-- `applications_count` and the rating aggregates — so the view's predicate stays
+-- indexable and the partial index can include it. That is a real piece of work:
+-- a column, a trigger, a backfill in the import, index changes and their tests.
+-- It is not urgent, because no endpoint reads these views yet and the live site
+-- still reads Firestore.
 CREATE VIEW sponsored_ads_live WITH (security_invoker = true) AS
   SELECT a.id, a.publisher_id, a.slug, a.title, a.details, a.kind, a.contact_phone,
          a.city_id, a.region_id, a.district_id, a.district_raw, a.location_url,

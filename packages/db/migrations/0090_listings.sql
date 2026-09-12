@@ -259,6 +259,10 @@ CREATE TABLE listing_images (
 -- are moderator fields. On an approved-only view they carry an approval note
 -- rather than a rejection, so the exposure is small; naming them here is what
 -- makes that a decision somebody can revisit rather than a wildcard's leftover.
+-- KNOWN GAP, same as `sponsored_ads_live`: this view never asks whether the
+-- advert's owner still exists, so a suspended seller's adverts stay public. The
+-- reasoning, the measured cost of the obvious fix, and the shape that keeps the
+-- index are all recorded at `sponsored_ads_live` in `0100_sponsored_ads.sql`.
 CREATE VIEW listings_live WITH (security_invoker = true) AS
   SELECT l.id, l.owner_id, l.slug, l.migrated, l.contact_phone, l.title, l.description,
          l.category_key, l.offer_type, l.offer_group, l.was_large_equipment,
