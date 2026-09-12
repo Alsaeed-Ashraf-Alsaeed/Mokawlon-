@@ -983,6 +983,7 @@ export interface Listings {
   offerGroup: string;
   offerType: string;
   ownerId: string;
+  ownerVisible: Generated<boolean>;
   postedAt: Generated<Timestamp>;
   price: Numeric | null;
   priceNegotiable: Generated<boolean>;

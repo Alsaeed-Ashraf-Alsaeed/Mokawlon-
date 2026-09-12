@@ -263,3 +263,98 @@ END $$;
 -- deleting a person.
 REVOKE ALL ON FUNCTION account_delete(uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION account_delete(uuid) TO mokawlon_app;
+
+-- ---------------------------------------------------------------------------
+-- Keeping a row and not showing it
+-- ---------------------------------------------------------------------------
+-- The owner chose, on 12 September, that deleting an account KEEPS every record
+-- rather than erasing what the privacy policy names. That answer is only safe
+-- with somewhere for the content to go, because the marketplace views ask about
+-- the ADVERT and never about the person behind it — so keeping a deleted
+-- seller's adverts, with no further change, would leave them running publicly
+-- with a contact number on them and no way for the seller to sign in and remove
+-- them.
+--
+-- SUSPENSION HAD THE SAME HOLE ALREADY, without anybody deciding it.
+-- `account_suspend` touches `accounts`, `sessions` and `account_moderation` and
+-- nothing else, so a suspended seller kept their adverts on the board. It was an
+-- omission rather than a position: `contractor_directory` has excluded deleted
+-- and suspended accounts since it was written, so two surfaces disagreed about
+-- the same fact. (`mokawlon-2f` found it while checking a consequence of the
+-- deletion answer and noticed it did not depend on that answer.)
+--
+-- `owner_visible` on each advert table is the answer to both, and the reason it
+-- is a column rather than a join is measured: an `EXISTS` against `accounts` in
+-- the views makes the planner abandon the partial indexes and sort.
+--
+-- FOUR TRIGGERS, NOT ONE, and the fourth is the one this shape forgets. The
+-- precedents in this schema — `applications_count`, the rating aggregates — are
+-- triggers on the CHILD updating the PARENT: one write, one row, one path. This
+-- is the other direction, one account write touching every advert that account
+-- owns, and fan-out brings a completeness problem fan-in does not. An advert
+-- created by an ALREADY suspended seller must be hidden at insert, and a trigger
+-- on `accounts` never fires for it. (`mokawlon-2f`, who checked the precedents
+-- rather than taking my word that they were precedents.)
+
+CREATE FUNCTION trg_owner_visibility() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE visible boolean;
+BEGIN
+  visible := NEW.deleted_at IS NULL AND NOT account_is_suspended(NEW);
+  -- Written unconditionally rather than only on a change: this fires on the
+  -- columns that decide it, and an UPDATE that sets the same value costs a row
+  -- version on rows nobody reads. Cheap next to getting the condition subtly
+  -- wrong, and there is no correct-but-skipped case to reason about.
+  UPDATE listings      SET owner_visible = visible
+   WHERE owner_id = NEW.id AND owner_visible IS DISTINCT FROM visible;
+  RETURN NULL;
+END $$;
+
+-- ONLY THE COLUMNS THAT DECIDE IT, on the update side: a trigger on every UPDATE
+-- of `accounts` would fan out on a name change, and this table is written on
+-- every sign-in.
+--
+-- AND IT FIRES ON INSERT TOO, which is a no-op — a brand-new account owns no
+-- adverts, so the statement inside matches nothing. It is here because
+-- UPDATE-ONLY IS A HAZARD THIS REPOSITORY ALREADY KNOWS BY NAME. `packages/etl`
+-- keeps a register of triggers that fire only on UPDATE, because a loader that
+-- inserts a row at its final state skips them, gets no error, and produces a
+-- table that looks right; one of them already bit, and an approved application
+-- loaded that way produced no engagement and no rejected rivals. Its test
+-- refused this trigger the moment it existed.
+--
+-- The honest fix is to not have the hazard rather than to declare it. Firing on
+-- INSERT makes "inserting at the final state does the work" literally true
+-- instead of an argument about load order, and it costs one statement matching
+-- zero rows per account created.
+CREATE TRIGGER accounts_owner_visibility
+  AFTER INSERT OR UPDATE OF deleted_at, suspended_at, suspended_until ON accounts
+  FOR EACH ROW EXECUTE FUNCTION trg_owner_visibility();
+
+CREATE FUNCTION trg_set_owner_visible() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  -- THE PATH THE TRIGGER ON `accounts` CANNOT SEE. A suspended seller who
+  -- creates an advert gets a row the account trigger will never fire for, so it
+  -- would default to visible and appear on the board. This is not a detail of
+  -- the trigger above; it is the half of the mechanism that lives on this side.
+  SELECT a.deleted_at IS NULL AND NOT account_is_suspended(a)
+    INTO NEW.owner_visible
+    FROM accounts a WHERE a.id = NEW.owner_id;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER listings_set_owner_visible
+  BEFORE INSERT ON listings
+  FOR EACH ROW EXECUTE FUNCTION trg_set_owner_visible();
+
+-- `owner_visible` IS LOCKED IN THE TABLE'S OWN `app_lock_cols` CALL, not here,
+-- and that is not tidiness. `app_lock_cols` REVOKEs UPDATE on the table and then
+-- GRANTs back everything not in the list it was given, so a second call with a
+-- short list silently unlocks everything the first call protected. Written that
+-- way first: it re-opened `listings.owner_id`, which the audit's
+-- "no column naming a parent or an owner is app-updatable" caught immediately —
+-- a foreign-key check, not a name check, and it was reading a real re-pointable
+-- reference rather than guessing from the word "owner".
+--
+-- One call per table. Adding a second is how a lock set gets quietly emptied.

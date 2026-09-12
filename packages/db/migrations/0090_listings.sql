@@ -186,6 +186,22 @@ CREATE TABLE listings (
   reviewed_at   timestamptz,
   reviewed_by   uuid REFERENCES accounts ON DELETE SET NULL,
   is_active     boolean NOT NULL DEFAULT true,
+  -- [derived] Whether the OWNER may be shown, as distinct from whether the
+  -- seller has paused the advert. Two different facts that both hide a row, and
+  -- conflating them into `is_active` would mean un-suspending an account could
+  -- not tell which adverts the seller had paused themselves.
+  --
+  -- Maintained by trigger from `accounts`, never by the API: `app_lock_cols`
+  -- below refuses it, because a seller must not be able to un-hide themselves.
+  -- Set false while the owner is deleted or suspended, true otherwise.
+  --
+  -- WHY A COLUMN RATHER THAN A JOIN. The obvious form is `AND EXISTS (SELECT 1
+  -- FROM accounts …)` in the view, and it was written and measured: the planner
+  -- stops using the partial indexes below, joins `accounts` first and sorts.
+  -- A board that sorts instead of walking its index is a worse outcome than the
+  -- gap it closes. A column keeps the predicate indexable, which is what lets it
+  -- go into the index WHERE clauses.
+  owner_visible boolean NOT NULL DEFAULT true,
 
   -- [doc] date / expiresAt. LISTING_DURATION_DAYS is 90.
   posted_at     timestamptz NOT NULL DEFAULT now(),
@@ -276,6 +292,10 @@ CREATE VIEW listings_live WITH (security_invoker = true) AS
     FROM listings l
    WHERE l.status = 'approved'
      AND l.is_active
+     -- The owner is neither deleted nor suspended. See the column's own note:
+     -- this is a maintained flag rather than a join because the join defeats the
+     -- partial indexes that serve this board.
+     AND l.owner_visible
      AND l.deal_status <> 'sold'
      AND l.deleted_at IS NULL
      AND (l.expires_at IS NULL OR l.expires_at > now());
@@ -289,11 +309,11 @@ CREATE VIEW listings_live WITH (security_invoker = true) AS
 -- Here every one of those is a WHERE clause on an ordinary index, and adding a
 -- sixteenth filter costs nothing.
 CREATE INDEX listings_board       ON listings (offer_group, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX listings_board_cat   ON listings (offer_group, category_key, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX listings_board_city  ON listings (offer_group, city_id, posted_at DESC, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 -- ## Paging a board whose sort key can be NULL
 --
 -- README rule 4 says every page is a keyset with an `id` tiebreak, and the
@@ -316,13 +336,13 @@ CREATE INDEX listings_board_city  ON listings (offer_group, city_id, posted_at D
 --
 -- «الأقل سعرًا» — a plain ASC puts NULL last, which is where unpriced belongs.
 CREATE INDEX listings_board_price ON listings (offer_group, price, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 -- «الأعلى سعرًا» — DESC puts NULL FIRST by default, so unpriced would top the
 -- most-expensive board. Said out loud, the same way `rating_score DESC NULLS
 -- LAST` is in `0030`, and the index matches the order it serves.
 CREATE INDEX listings_board_price_desc
   ON listings (offer_group, price DESC NULLS LAST, id)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 -- The four the board currently refines in memory, because a sixteenth index
 -- was not worth it.
 CREATE INDEX listings_board_cond  ON listings (offer_group, condition, posted_at DESC, id)
@@ -338,7 +358,7 @@ CREATE INDEX listings_reviewer ON listings (reviewed_by) WHERE reviewed_by IS NO
 CREATE INDEX listings_search   ON listings USING gin (search);
 CREATE INDEX listings_specs    ON listings USING gin (specs jsonb_path_ops);
 CREATE INDEX listings_geo      ON listings USING gist (location)
-  WHERE status = 'approved' AND is_active AND deleted_at IS NULL;
+  WHERE status = 'approved' AND is_active AND owner_visible AND deleted_at IS NULL;
 CREATE INDEX listings_expiry   ON listings (expires_at)
   WHERE status = 'approved' AND is_active AND expires_at IS NOT NULL;
 CREATE INDEX listings_unit     ON listings (unit_key) WHERE unit_key IS NOT NULL;
@@ -429,7 +449,12 @@ SELECT app_hide_cols('listings', 'mokawlon_app'::regrole,
 SELECT app_lock_cols('listings', ARRAY[
   'id', 'owner_id', 'slug', 'legacy_slug', 'legacy_key', 'legacy_date_text',
   'migrated', 'posted_at', 'status', 'review_note', 'reviewed_at', 'reviewed_by',
-  'expires_at', 'deleted_at'],
+  'expires_at', 'deleted_at',
+  -- Maintained by trigger from `accounts`; a seller must not be able to un-hide
+  -- themselves. It belongs in THIS call rather than a second one, because this
+  -- function revokes and re-grants — a second call with a short list unlocks
+  -- everything the first protected.
+  'owner_visible'],
   ARRAY['id', 'owner_id', 'slug']::text[]);
 SELECT app_lock_cols('listing_images', ARRAY['listing_id'],
   ARRAY['listing_id']::text[]);
@@ -450,13 +475,26 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
+  -- `owner_visible` IS IN THE EXEMPTION LIST AND HAS TO BE. It is maintained by
+  -- trigger from `accounts`, and this comparison treats any column outside the
+  -- list as a seller edit — so without it, suspending a seller rewrote
+  -- `owner_visible` on every listing they own, this trigger read that as an edit,
+  -- and every one of them went back to `pending` with its approval erased. The
+  -- suspension would then be permanent for the listings even after the account
+  -- came back, because un-suspending only restores visibility and cannot restore
+  -- an approval. Measured while building the flag: un-suspending returned 0 of 2
+  -- listings to the board, and this was why.
+  --
+  -- The general shape, for whoever adds the next system-maintained column here:
+  -- this list is the definition of "not the seller's doing", and a column added
+  -- to the table without being added here is silently treated as the seller's.
   IF (to_jsonb(NEW) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                     - 'delivery_available' - 'status' - 'review_note' - 'reviewed_at'
-                    - 'reviewed_by' - 'expires_at' - 'deleted_at')
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at' - 'owner_visible')
      IS DISTINCT FROM
      (to_jsonb(OLD) - 'is_active' - 'deal_status' - 'updated_at' - 'search'
                     - 'delivery_available' - 'status' - 'review_note' - 'reviewed_at'
-                    - 'reviewed_by' - 'expires_at' - 'deleted_at') THEN
+                    - 'reviewed_by' - 'expires_at' - 'deleted_at' - 'owner_visible') THEN
     NEW.status := 'pending';
     NEW.review_note := '';
     NEW.reviewed_at := NULL;

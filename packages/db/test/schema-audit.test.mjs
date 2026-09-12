@@ -1904,6 +1904,10 @@ describe('nothing is declared and then forgotten', () => {
       'property_review', 'retire_expired_properties',
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
+      // AA: a deleted or suspended owner's adverts stay in the table and come
+      // off the board. The second one is the insert path a fan-out design
+      // forgets — an advert created by an already-suspended seller.
+      'trg_owner_visibility', 'trg_set_owner_visible',
       'listing_review', 'retire_expired_listings',
       'trg_sponsored_ads_publish', 'ad_review', 'retire_expired_ads',
       'verification_digits', 'verification_number_problem', 'verification_number_ok',
