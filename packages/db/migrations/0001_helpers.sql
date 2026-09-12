@@ -81,6 +81,16 @@ $$ SELECT coalesce(nullif(current_setting('app.role', true), ''), 'anon') $$;
 -- White_Space property, which includes U+00A0, and `btrim` does not. A name
 -- pasted from a web page routinely carries one.
 
+-- A LIMIT WORTH KNOWING BEFORE SEARCH QUALITY IS EVER INVESTIGATED
+-- (`mokawlon-3a`, measured while checking something else). The hamza arm maps ء
+-- to ا, which MANGLES rather than normalises: «شركة الماء» folds to «شركه الماا»,
+-- which is not a word anyone writes. It is unlikely to make two different names
+-- collide — the partner would have to be a non-word too — so it is a matching
+-- quality issue rather than a correctness one. But `name_folded` and every
+-- `search` column are generated from this, so any name carrying a standalone
+-- hamza matches worse than it looks like it should. Not changed here: this
+-- function feeds generated columns and indexes, so touching it is a reindex and
+-- a decision of its own, not a tidy-up.
 CREATE FUNCTION ar_fold(t text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS
 $$

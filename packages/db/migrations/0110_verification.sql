@@ -546,6 +546,21 @@ CREATE TRIGGER verification_badge_gone AFTER DELETE ON verification_requests
 -- fixed a typo in their own name costs the contractor the checkmark and a
 -- moderator a queue slot for no change in who they are.
 --
+-- WHERE THE FOLD STOPS, MEASURED PAIR BY PAIR (`mokawlon-3a`). It normalises
+-- letters only: أإآٱءةىئؤ to اااااهييو, tatweel and harakat stripped, whitespace
+-- collapsed, latin lowercased. Digits survive in BOTH scripts, and so do
+-- punctuation and a trailing dot — so the collision that would actually matter
+-- here does not exist: «مؤسسة البناء ١» and «... ٢» are different businesses and
+-- stay apart, rather than one inheriting the other's badge on a rename.
+--
+-- THE ONE GENUINE EQUATE A PERSON WOULD DISPUTE is ى against ي: «مؤسسة على» and
+-- «مؤسسة علي» fold together, and those are different words — على the preposition,
+-- علي the name. Every other equated pair is one spelling of one word, which is
+-- the cosmetic class this clause exists for. Left as it is deliberately:
+-- removing ى/ي would bring back the typo-costs-a-badge bug this fixed, for one
+-- case. Recorded so the next person weighing the fold has the measurement rather
+-- than the worry.
+--
 -- CONSIDERED AND NOT TAKEN: recording whether the new name still matches
 -- `registry_name`, which would turn a queue item from "why is this here" into
 -- "this no longer matches the registry" for one comparison. The only place to
