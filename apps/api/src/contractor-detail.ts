@@ -175,9 +175,20 @@ export async function resolveContractor(
   // later: a repair script, a second loader, a backfill or a hand-written row
   // would each be answered by the door and refused only here.
   //
-  // Three tests hold it, and one says so in its name — "A LEGACY ADDRESS FOR A
-  // HIDDEN CONTRACTOR IS A 404, NOT A REDIRECT TO ONE". They exist for this
-  // paragraph.
+  // AND IT MUST READ THE VIEW, not a predicate that happens to exclude
+  // customers. That is the stronger form of the rule and it is `mokawlon-2f`'s:
+  // `contractor_directory` carries FOUR exclusions — a contractor profile
+  // exists, not deleted, not suspended, not canary — and substituting
+  // `accounts` here drops all four at once. One test catches that. What one
+  // test would NOT catch is the narrow repair: bolting
+  // `AND EXISTS (SELECT 1 FROM contractor_profiles …)` onto an `accounts` query
+  // makes the customer red go green while a deleted contractor's old address
+  // still resolves. So the argument is not "do not simplify this line" — it is
+  // that the subject must be the view, because the view carries the whole set
+  // and stays correct when a fifth exclusion is added to it.
+  //
+  // Four tests hold it, one named for it and one — in the db suite — planting a
+  // deleted contractor precisely to red on that narrow repair.
   const dest = await db.query(
     'SELECT id, slug FROM contractor_directory WHERE id = $1', [id]);
   return dest.rows.length > 0 ? seen(dest.rows[0], 'legacy') : null;

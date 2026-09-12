@@ -81,6 +81,7 @@ const UNKNOWN_PHONE = '+966590001999';
 const DECOY_PHONE = '+966590001001';
 const SUBJECT_PHONE = '+966590001007';
 const CUSTOMER_PHONE = '+966590001042';
+const LIVE_PHONE = '+966590001077';
 
 // A uuid that is well-formed and belongs to nothing.
 //
@@ -154,7 +155,8 @@ describe("C2's statements are valid against the schema they describe", () => {
 });
 
 describe('a customer is not a contractor, and the view is what says so', () => {
-  test('an account with no contractor profile resolves to nothing', async (t) => {
+  test('a real contractor resolves, a customer does not, a deleted one stops',
+    async (t) => {
     if (needDb(t)) return;
     // THE ASSERTION THE UNIT SUITE CANNOT MAKE. Against a fake database a
     // customer and an empty table give the same empty answer, so the exclusion
@@ -170,6 +172,26 @@ describe('a customer is not a contractor, and the view is what says so', () => {
     await owner.connect();
     try {
       await owner.query('BEGIN');
+
+      // THE POSITIVE ARM FIRST, and it is not decoration. Everything else in
+      // this test asserts `resolveContractor` returns NULL, so a version that
+      // returned null unconditionally would pass all of it — the door control
+      // below proves `slug_resolve` works and says nothing about the function
+      // wrapping it. This arm is what makes the nulls mean "refused" rather
+      // than "never worked".
+      const { rows: [pro] } = await owner.query(
+        'INSERT INTO accounts (phone, name) VALUES ($1, $2) RETURNING id, slug',
+        [LIVE_PHONE, 'مقاول حقيقي']);
+      await owner.query(
+        'INSERT INTO contractor_profiles (account_id) VALUES ($1)', [pro.id]);
+      await owner.query(
+        `INSERT INTO legacy_slugs (entity, old_slug, entity_id)
+         VALUES ('worker'::notification_target, $1, $2)`, [LIVE_PHONE, pro.id]);
+      assert.deepEqual(await resolveContractor(via(owner), LIVE_PHONE),
+        { id: pro.id, slug: pro.slug, matchedBy: 'legacy' },
+        'a real contractor did not resolve through their own legacy address, so '
+        + 'every refusal below proves nothing');
+
       const { rows: [cust] } = await owner.query(
         'INSERT INTO accounts (phone, name) VALUES ($1, $2) RETURNING id, slug',
         [CUSTOMER_PHONE, 'عميل']);
@@ -196,6 +218,23 @@ describe('a customer is not a contractor, and the view is what says so', () => {
         'the door did not resolve the planted address, so the next assertion proves nothing');
       assert.equal(await resolveContractor(via(owner), CUSTOMER_PHONE), null,
         'a legacy address resolved to a customer');
+
+      // AND ONE EXCLUSION THAT IS NOT THE PROFILE JOIN, which is the arm that
+      // stops a narrow repair. `mokawlon-2f`'s point: substituting `accounts`
+      // for the view drops all FOUR of its exclusions at once — no profile, not
+      // deleted, not suspended, not canary — and the customer assertion above
+      // catches that. But somebody fixing THAT red by bolting
+      // `AND EXISTS (SELECT 1 FROM contractor_profiles …)` onto an `accounts`
+      // query turns the customer case green again while a deleted contractor's
+      // old address still resolves. This arm reds on that repair.
+      //
+      // One exclusion is enough here. The other two ride the same line and
+      // belong to the view, which `packages/db` tests in its own right; the
+      // point of this arm is that the re-check must read something carrying the
+      // WHOLE set, not that each member needs a test at this layer.
+      await owner.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [pro.id]);
+      assert.equal(await resolveContractor(via(owner), LIVE_PHONE), null,
+        "a deleted contractor's legacy address still resolved");
     } finally {
       await owner.query('ROLLBACK').catch(() => {});
       await owner.end();
