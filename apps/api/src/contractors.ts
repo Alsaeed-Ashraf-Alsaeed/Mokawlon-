@@ -177,9 +177,33 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
     // rating sort, so unrated contractors come last and page correctly.
     params.push(cursor.key, cursor.id);
     const k = `$${params.length - 1}`, i = `$${params.length}`;
+    // THREE TERMS FOR THE RATING SORT, and two of them were wrong.
+    //
+    // `NULLS LAST` puts every unrated contractor after every rated one, so the
+    // walk has three states and the predicate needs one term each:
+    //
+    //   1. still inside the rated region        (score, id) < (key, id)
+    //   2. inside the tail, continuing down it  score IS NULL AND id < cursor id
+    //   3. CROSSING from rated into the tail    key IS NOT NULL AND score IS NULL
+    //
+    // Term 2 read `d.id > ` under `ORDER BY d.id DESC`, so the tail re-served
+    // the row it had just given out and then stopped. Term 3 did not exist at
+    // all, and it is the one that matters most: arriving with a key of '2.0000',
+    // an unrated row fails term 1 (its score is NULL) and fails term 2 (the key
+    // is not NULL), so the tail was UNREACHABLE. Paging ended one page early
+    // and returned a null cursor, which is indistinguishable from the end of
+    // the list.
+    //
+    // At cutover almost every contractor is unrated, so that silently hid most
+    // of the directory behind the handful with reviews. Measured here at
+    // `served 3 of 8` before the fix. (`mokawlon-2f` found all three and
+    // corrected their own first fix, which was necessary and not sufficient.)
+    //
+    // `AND` binds tighter than `OR`, so the outer parentheses carry it.
     where.push(sort === 'rating'
       ? `(d.${keyCol} IS NOT NULL AND (d.${keyCol}, d.id) < (${k}::numeric, ${i}::uuid)
-         OR d.${keyCol} IS NULL AND (${k}::numeric IS NULL AND d.id > ${i}::uuid))`
+         OR d.${keyCol} IS NULL AND (${k}::numeric IS NULL AND d.id < ${i}::uuid)
+         OR (${k}::numeric IS NOT NULL AND d.${keyCol} IS NULL))`
       : `(d.${keyCol}, d.id) < (${k}::timestamptz, ${i}::uuid)`);
   }
 
@@ -187,12 +211,32 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   const rows = (await db.query(
     `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
             d.verification_status, d.is_available, d.rating_count, d.rating_avg,
-            d.${keyCol} AS sort_key
+            d.${keyCol}::text AS sort_key
        FROM contractor_directory d
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY d.${keyCol} DESC ${sort === 'rating' ? 'NULLS LAST' : ''}, d.id DESC
       LIMIT $${params.length}`, params)).rows;
 
+  // `::text` ON THE SORT KEY, AND NOT `toISOString()`. `pg` parses a
+  // `timestamptz` into a JS `Date`, and `String(date)` produces
+  // "Sat Sep 12 2026 19:58:36 GMT+0300 (Eastern European Summer Time)" — which
+  // page two casts back to `timestamptz` and Postgres refuses with
+  // `time zone "gmt+0300" not recognized`. `newest` is the default sort, so
+  // that was the first "next page" any caller would ask for.
+  //
+  // AND THE OBVIOUS REPAIR IS WORSE THAN THE BUG. `toISOString()` emits
+  // milliseconds where the column holds microseconds, so a key truncated from
+  // `…46.811123` to `…46.811` excludes every remaining row inside that
+  // millisecond — measured by `mokawlon-2f` as four rows of seven silently
+  // absent. A 500 announces itself; a short page does not.
+  //
+  // That matters most exactly at cutover: the importer wraps every loader in
+  // ONE transaction, so `now()` is identical for every row it writes and
+  // `newest` paging lands almost entirely inside a single timestamp, where
+  // correctness rests wholly on the id tiebreak and an exact key.
+  //
+  // `::text` keeps full precision and round-trips verbatim, and
+  // `rating_score::text` still casts cleanly to `numeric`.
   const more = rows.length > limit;
   const page = more ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];

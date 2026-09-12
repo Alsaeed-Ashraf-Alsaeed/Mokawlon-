@@ -149,7 +149,7 @@ just beginning.
 | | State |
 |---|---|
 | Endpoints | 3 — the health check, the key-publishing endpoint, and the contractors directory |
-| Tests | 34 — of which **29 run everywhere and 5 need a database**, the same split as the import package |
+| Tests | 35 — of which **29 run everywhere and 6 need a database**, the same split as the import package |
 | Typecheck | wired into the push gate and CI |
 
 Both existing endpoints were built to **refuse when misconfigured** rather than
@@ -170,12 +170,12 @@ built to match: each one puts a phone number in and checks something removes it,
 because a query that never asked for a phone and a filter that quietly removed
 one look identical from outside.
 
-**Five of the API's tests need a database and are skipped without one** — the
+**Six of the API's tests need a database and are skipped without one** — the
 same split as the import package, and worth stating for the same reason. They
 are the only ones that run the real query against the real schema; the other 29
 hand it a made-up row and would not notice a renamed column. They run in the CI
 database job and in the push gate's opt-in, so the line that reads
-"api (health, JWKS) ok" on an ordinary push is running 29 of 34.
+"api (health, JWKS) ok" on an ordinary push is running 29 of 35.
 
 Next: the contractor detail page, and the requests board.
 

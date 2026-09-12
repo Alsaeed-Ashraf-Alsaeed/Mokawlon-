@@ -92,6 +92,82 @@ describe('the directory query is valid against the schema it describes', () => {
     await listContractors(db(), { trade: 1, city: 3, verified: true, minRating: 4 });
   });
 
+  test('PAGING IS A PARTITION: every row exactly once, following its own cursor',
+    async (t) => {
+      if (needDb(t)) return;
+      // THE TEST THAT SHOULD HAVE EXISTED FIRST. The cursor tests above build
+      // their own input — `encodeCursor('newest', '2026-01-01T…Z', id)` — which
+      // is a shape the code never mints, so they exercise a cursor that cannot
+      // occur. This one follows the cursor the CODE returns and asserts the
+      // pages form a partition of the table: every row seen exactly once, and
+      // as many rows as there are.
+      //
+      // One property, three failures. It reds if page two throws (a cursor
+      // value the cast refuses), if a row repeats (a comparison pointing the
+      // wrong way against the ORDER BY), and if a row is missing (a key
+      // truncated to less precision than the column holds). (`mokawlon-2f`,
+      // who found the first two and measured that the obvious fix for the
+      // first causes the third.)
+      //
+      // Rows are inserted and rolled back, and the sort keys are deliberately
+      // adversarial: several sharing one `created_at` — which is what the
+      // importer produces, since it wraps every loader in ONE transaction so
+      // `now()` is identical for every row it writes — and several with no
+      // rating at all, which every contractor has until somebody reviews them.
+      // One owner connection, in a transaction that is always rolled back. The
+      // owner rather than the app role because the rows are uncommitted and no
+      // other connection could see them — so this test is about the paging
+      // ARITHMETIC, not about permissions, and the five tests above are what
+      // cover the app role's view. Said plainly so nobody reads a green here as
+      // evidence about RLS.
+      const owner = new pg.Client({ connectionString: CONN });
+      await owner.connect();
+      try {
+        await owner.query('BEGIN');
+        for (let i = 0; i < 7; i++) {
+          const { rows } = await owner.query(
+            'INSERT INTO accounts (phone) VALUES ($1) RETURNING id',
+            [`+9665${String(90000000 + i)}`]);
+          // `(rating_count = 0) = (rating_score IS NULL)` and the same for
+          // `rating_avg`, so a rated row needs all three or none. My first
+          // fixture set a score alone and the row was refused — the test failed
+          // on its own SQL and had measured nothing about the defects.
+          //
+          // FOUR UNRATED AND THREE RATED, deliberately: the unrated ones are
+          // the NULL tail, which is every contractor until somebody reviews
+          // them, and the rated ones exercise the non-null branch that
+          // `mokawlon-2f` disclosed they had not reached.
+          const rated = i >= 4;
+          await owner.query(
+            `INSERT INTO contractor_profiles
+               (account_id, rating_count, rating_avg, rating_score)
+             VALUES ($1, $2, $3, $4)`,
+            [rows[0].id, rated ? i : 0, rated ? 4 : null, rated ? i - 3 : null]);
+        }
+        const via = {
+          query: async (sql: string, params: readonly unknown[] = []) =>
+            ({ rows: (await owner.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
+        };
+        for (const sort of ['newest', 'rating'] as const) {
+          const total = Number((await owner.query(
+            'SELECT count(*)::int n FROM contractor_directory')).rows[0].n);
+          const seen: string[] = [];
+          let cursor: string | undefined;
+          for (let page = 0; page < 20; page++) {
+            const r = await listContractors(via, { sort, limit: 2, cursor });
+            seen.push(...r.items.map((c) => c.id));
+            if (!r.nextCursor) break;
+            cursor = r.nextCursor;
+          }
+          const unique = new Set(seen);
+          assert.equal(unique.size, seen.length,
+            `${sort}: a row was served twice — ${seen.length} served, ${unique.size} distinct`);
+          assert.equal(seen.length, total,
+            `${sort}: paging served ${seen.length} of ${total} rows`);
+        }
+      } finally { await owner.query('ROLLBACK'); await owner.end(); }
+    });
+
   test('and the view itself exposes no contact column', async (t) => {
     if (needDb(t)) return;
     // Belt to the shaping's braces, asserted where it is true rather than

@@ -12,15 +12,20 @@ npm run dev         # node --watch src/main.ts
 
 **`npm test` does not run everything, and says so out loud.** The glob picks up
 `contractors.db.test.ts`, which SKIPS — loudly, naming the reason — when
-`DATABASE_URL` is unset, so a bare run reports 34 tests and 29 passing. Those
-five are the only ones that put the real query in front of the real schema; the
+`DATABASE_URL` is unset, so a bare run reports 35 tests and 29 passing. Those
+six are the only ones that put the real query in front of the real schema; the
 other 29 hand it a fabricated row and would survive a renamed column without
 blinking.
+
+That count has now been stale three times in one day, each time because a
+db-backed test joined the glob. The number a reader wants is not the total but
+the SPLIT, and nothing recomputes it — so if you add a test here, this line is
+part of the change.
 
 They are not orphaned: they run in the CI database job, which has a migrated
 schema, and in `pre-push` behind `MK_PREPUSH_DB=1`, which builds a database of
 its own. But the line reading `api (health, JWKS) ok` on an ordinary push is
-running 29 of 34, and a skipped check announces itself and is still read as a
+running 29 of 35, and a skipped check announces itself and is still read as a
 pass — which is the most misleading kind of green there is.
 
 ## TypeScript with no build step, and what that forbids
