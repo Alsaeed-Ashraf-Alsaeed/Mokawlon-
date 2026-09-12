@@ -561,3 +561,323 @@ describe('what a moderator may not do', () => {
       [n('MAX_TRACKS_PER_IP_PER_HOUR'), n('MAX_TRACKS_PER_IP_PER_DAY')], [60, 200]);
   });
 });
+
+describe('a moderator does not decide a complaint they are part of', () => {
+  // Decision W on the register — the one door where the bar has an exception,
+  // because the artefact is regulated and carries a clock. Everything here uses
+  // a ONE-DIRECTIONAL tie (a complaint the MODERATOR filed), because
+  // `accounts_related` is asymmetric and a mutual tie reads true both ways.
+  let wseq = 0;
+  const wphone = () => `+9665571${String(++wseq).padStart(5, '0')}`;
+  const mkAccount = async (phone) => (await db.query(
+    `INSERT INTO accounts (phone) VALUES ($1) RETURNING id`, [phone])).rows[0].id;
+
+  const elevateW = async () => {
+    const phone = wphone();
+    const m = await mkAccount(phone);
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [m]);
+    const s = (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now()+interval '1 day')
+       RETURNING id`, [m])).rows[0].id;
+    await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+                    VALUES ($1,$2, now()+interval '1 hour')`, [m, s]);
+    return { mod: m, s, phone };
+  };
+  const asGiven = async (who, body) => {
+    await db.query('BEGIN');
+    await db.query(
+      `SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true),
+              set_config('app.session_id',$2,true)`, [who.mod, who.s]);
+    try { const out = await body(); await db.query('COMMIT'); return out; }
+    catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+  // The live moderator set is global, so a test asserting anything about ALL of
+  // it must own it — and put the file's seeded moderator back, or every test
+  // after this describe loses its moderator.
+  const ownLiveSet = async (keep) => db.query(
+    `UPDATE moderators SET revoked_at = now()
+      WHERE revoked_at IS NULL AND account_id <> ALL($1::uuid[])`, [keep.map((k) => k.mod)]);
+  const restoreSeeded = () => db.query(
+    'UPDATE moderators SET revoked_at = NULL WHERE account_id = $1', [mod]);
+
+  /** A complaint naming `against` (a phone, registered or not). */
+  const fileAgainst = async (complainant, against) => (await db.query(
+    `SELECT * FROM complaint_register($1,$2,$3::complaint_category,$4,$5,'',NULL::bytea,$6)`,
+    ['مقدم', complainant, 'ad', 'موضوع الشكوى',
+     'تفاصيل كافية لوصف الشكوى المقدمة ضد الطرف الآخر.', against])).rows[0];
+  /** The moderator's OWN act: they file a complaint naming that number. */
+  const tie = (who, targetPhone) => db.query(
+    `SELECT complaint_register($1,$2,$3::complaint_category,$4,$5,'',NULL::bytea,$6)`,
+    ['وسيط', who.phone, 'ad', 'شكوى الوسيط',
+     'تفاصيل كافية لوصف شكوى تقدم بها الوسيط ضد هذا الطرف.', targetPhone]);
+  const routed = (e) => e.code === '42501' && /another moderator decides/.test(e.message);
+  const stages = async (n) => (await db.query(
+    `SELECT count(*)::int AS v FROM complaint_timeline t JOIN complaints c ON c.id = t.complaint_id
+      WHERE c.case_number = $1`, [n])).rows[0].v;
+
+  test('related to the party complained ABOUT: refused, and an unrelated moderator is not',
+    async () => {
+      const m = await elevateW(), other = await elevateW();
+      const against = wphone();
+      await mkAccount(against);
+      const { case_number } = await fileAgainst(wphone(), against);
+      await tie(m, against);                       // the moderator's own filing
+      await assert.rejects(
+        () => asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                        [case_number])), routed);
+      // The control: another moderator decides it, so the refusal was the bar.
+      await asGiven(other, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                          [case_number]));
+      assert.equal((await caseRow(case_number)).status, 'inReview');
+    });
+
+  test('and related to the COMPLAINANT: refused too', async () => {
+    const m = await elevateW();
+    const complainant = wphone();
+    await mkAccount(complainant);
+    const { case_number } = await fileAgainst(complainant, wphone());
+    await tie(m, complainant);
+    await assert.rejects(
+      () => asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                      [case_number])), routed);
+  });
+
+  test('but a complaint a PARTY filed against the moderator does not bar', async () => {
+    // The direction test. Swap the arguments inside `complaint_conflict` and
+    // this reds — a party could then veto their own case by naming a moderator.
+    const m = await elevateW();
+    const against = wphone();
+    await mkAccount(against);
+    const { case_number } = await fileAgainst(wphone(), against);
+    await db.query(                                 // the PARTY's act, not the moderator's
+      `SELECT complaint_register($1,$2,'ad'::complaint_category,$3,$4,'',NULL::bytea,$5)`,
+      ['طرف', against, 'شكوى ضد الوسيط',
+       'تفاصيل كافية لوصف شكوى تقدم بها الطرف ضد الوسيط نفسه.', m.phone]);
+    await asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                    [case_number]));
+    assert.equal((await caseRow(case_number)).status, 'inReview');
+  });
+
+  test('an UNREGISTERED party still bars, which id-first would have missed', async () => {
+    // The register is a public door: neither party need have an account, and
+    // `accounts_related` takes ids. Written id-first, an unregistered party is
+    // related to nobody by construction — least protection for exactly the
+    // people the register exists for. The phone arm is the whole computable
+    // surface for them, and it is needed on BOTH sides (`mokawlon-2f`,
+    // `mokawlon-e6`).
+    //
+    // Each half carries its positive control — the same door with the tie
+    // removed must NOT bar — so a pass means unrelated rather than uncomputed.
+    for (const side of ['against', 'complainant']) {
+      const m = await elevateW();
+      const stranger = wphone();                    // deliberately no account
+      const { case_number } = side === 'against'
+        ? await fileAgainst(wphone(), stranger)
+        : await fileAgainst(stranger, wphone());
+      await tie(m, stranger);
+      await assert.rejects(
+        () => asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                        [case_number])), routed,
+        `an unregistered ${side} party did not bar`);
+
+      const clean = await elevateW();               // control: no tie at all
+      const other = wphone();
+      const second = side === 'against'
+        ? await fileAgainst(wphone(), other)
+        : await fileAgainst(other, wphone());
+      await asGiven(clean, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                          [second.case_number]));
+      assert.equal((await caseRow(second.case_number)).status, 'inReview',
+        `the control did not decide, so the ${side} refusal proved nothing`);
+    }
+  });
+
+  test('with EVERY moderator barred the decision goes ahead, said on the record', async () => {
+    // Deadlock is the one exception, because refusing here breaches an SLA on
+    // the regulated artefact rather than delaying something. A bar on ONE
+    // moderator is routing and is covered above.
+    const m = await elevateW();
+    try {
+      await ownLiveSet([m]);
+      const against = wphone();
+      await mkAccount(against);
+      const { case_number } = await fileAgainst(wphone(), against);
+      await tie(m, against);
+      const before = await stages(case_number);
+      await asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                      [case_number]));
+      assert.equal((await caseRow(case_number)).status, 'inReview', 'deadlock did not decide');
+      assert.equal(await stages(case_number), before + 2,
+        'the decision and the note that it was taken in conflict are both stages');
+      assert.equal((await db.query(
+        `SELECT count(*)::int AS v FROM outbox WHERE event_type = 'complaint.decided_in_conflict'`
+      )).rows[0].v > 0, true, 'the owner was not told');
+    } finally { await restoreSeeded(); }
+  });
+
+  test('the permit needs a moderator to exist, and the list does not', async () => {
+    // The divergence row (`mokawlon-e6`). With NO live moderators the permit is
+    // FALSE — there is nobody to permit, and without that clause "every live
+    // moderator is barred" would be vacuously true over an empty set. But the
+    // case is MORE stuck, not less, so the list must show it: inheriting the
+    // permit's guard would silence the safety net exactly when it matters.
+    const m = await elevateW();
+    try {
+      const against = wphone();
+      await mkAccount(against);
+      const { case_number } = await fileAgainst(wphone(), against);
+      await tie(m, against);
+      const id = (await caseRow(case_number)).id;
+
+      await ownLiveSet([m]);                        // all barred, one alive
+      assert.equal(await one('SELECT complaint_undecidable($1) AS v', [id]), true);
+      assert.equal(await one('SELECT NOT complaint_has_decider($1) AS v', [id]), true,
+        'a real deadlock must make the list NON-empty, or its emptiness proves nothing');
+
+      await ownLiveSet([]);                         // nobody alive at all
+      assert.equal(await one('SELECT complaint_undecidable($1) AS v', [id]), false,
+        'with no moderators there is nobody to permit');
+      assert.equal(await one('SELECT NOT complaint_has_decider($1) AS v', [id]), true,
+        'and the case is more stuck, not less — the list must still show it');
+    } finally { await restoreSeeded(); }
+  });
+
+  test('the phone-only arm is pinned to the list as well as the door', async () => {
+    // `mokawlon-3a`: the watchdog is BUILT FROM THE BAR'S OWN MACHINERY, so it
+    // cannot independently detect a bar bug. A missing arm un-bars the moderator
+    // AND makes them a phantom decider, so the case vanishes from the list that
+    // exists to surface it — both halves fail in the same direction, and either
+    // test alone passes on the broken build. Pinning them in ONE fixture is what
+    // catches the class; every future arm added to relatedness needs its own.
+    const m = await elevateW();
+    try {
+      const stranger = wphone();                    // never registered
+      const { case_number } = await fileAgainst(wphone(), stranger);
+      await tie(m, stranger);                       // phone-only, on the against side
+      await ownLiveSet([m]);
+      const listed = await asGiven(m, async () => (await db.query(
+        'SELECT case_number FROM complaints_no_decider()')).rows.map((r) => r.case_number));
+      assert.ok(listed.includes(case_number),
+        'the case is invisible to the list built to surface it');
+      const before = await stages(case_number);
+      await asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                      [case_number]));
+      assert.equal(await stages(case_number), before + 2,
+        'and the decision went through unremarked, so nothing recorded the conflict');
+    } finally { await restoreSeeded(); }
+  });
+
+  test('the worker raises the stuck cases, and the app may not', async () => {
+    // A list is pull and the clock is not (`mokawlon-3a`), so the worker pushes.
+    const m = await elevateW();
+    try {
+      const against = wphone();
+      await mkAccount(against);
+      const { case_number } = await fileAgainst(wphone(), against);
+      await tie(m, against);
+      await ownLiveSet([m]);
+      assert.ok(await one('SELECT complaints_undecided_alert() AS v') >= 1,
+        'a genuinely stuck case raised nothing');
+      assert.equal(await one(
+        `SELECT count(*)::int AS v FROM outbox WHERE event_type = 'complaint.no_decider'`) >= 1,
+        true);
+      assert.equal(await one(
+        `SELECT has_function_privilege('mokawlon_app','complaints_undecided_alert()','EXECUTE') AS v`),
+        false, 'the app must not run the sweep — that is the worker\'s');
+      assert.ok(case_number);
+    } finally { await restoreSeeded(); }
+  });
+
+  test('the complainant-account arm carries its own direction', async () => {
+    // MC6 SURVIVED the first round, for the recurring reason: the COMPLAINANT
+    // test above ties the moderator by FILING A COMPLAINT, which trips the
+    // phone-only arm too. Two arms fire on one fixture, so neither is asserted
+    // alone and reversing this one changed nothing that was watched. A report is
+    // directional in `accounts_related` and is NOT a complaint, so it isolates
+    // this arm — and each half below dies on the swap from its own side.
+    const m = await elevateW();
+    const complainant = wphone();
+    const cid = await mkAccount(complainant);
+    const { case_number } = await fileAgainst(complainant, wphone());
+    await db.query(`INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)
+                    VALUES ($1,$2,'profile','spam','بلاغ')`, [m.mod, cid]);   // the MODERATOR's act
+    await assert.rejects(
+      () => asGiven(m, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                      [case_number])), routed);
+
+    const m2 = await elevateW();                   // and the other way round: no bar
+    const other = wphone();
+    const oid = await mkAccount(other);
+    const second = await fileAgainst(other, wphone());
+    await db.query(`INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)
+                    VALUES ($1,$2,'profile','spam','بلاغ')`, [oid, m2.mod]);  // the PARTY's act
+    await asGiven(m2, () => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`,
+                                     [second.case_number]));
+    assert.equal((await caseRow(second.case_number)).status, 'inReview');
+  });
+
+  test('and with no live moderator at all the worker still raises it', async () => {
+    // The divergence row, on the artefact that can actually see it. The permit
+    // needs a live moderator to exist; the ALERT must not, because a case with
+    // nobody to decide it is MORE stuck and its clock is still running.
+    //
+    // Deliberately NOT asserted through `complaints_no_decider()`:
+    // `app_is_moderator()` joins `moderators`, so with none live that function
+    // returns empty to every caller and the two predicates cannot be told apart
+    // through it. The alert gates on `app_is_system()`, so it is what covers it.
+    const m = await elevateW();
+    try {
+      const against = wphone();
+      await mkAccount(against);
+      const { case_number } = await fileAgainst(wphone(), against);
+      await tie(m, against);
+      await ownLiveSet([]);                        // nobody live at all
+      const id = (await caseRow(case_number)).id;
+      assert.equal(await one('SELECT complaint_undecidable($1) AS v', [id]), false,
+        'with nobody live there is nobody to permit');
+      assert.ok(await one('SELECT complaints_undecided_alert() AS v') >= 1,
+        'and the case must still be raised — this is the row the permit excludes');
+      assert.equal(await one(
+        `SELECT count(*)::int AS v FROM outbox o JOIN complaints c ON c.id::text = o.aggregate_id
+          WHERE o.event_type = 'complaint.no_decider' AND c.case_number = $1`, [case_number]), 1);
+    } finally { await restoreSeeded(); }
+  });
+
+  test('and it says so once a day, not twice across midnight', async () => {
+    // `mokawlon-3a`: keyed on the calendar date, a case stuck at 23:59 alerts
+    // again at 00:01 — twice in two minutes, then silence for a day. Two sweeps
+    // back to back stand in for that boundary: the window is what suppresses the
+    // second, so a date key fails this exactly as midnight would.
+    const m = await elevateW();
+    try {
+      const against = wphone();
+      await mkAccount(against);
+      const { case_number } = await fileAgainst(wphone(), against);
+      await tie(m, against);
+      await ownLiveSet([m]);
+      const emitted = async () => (await db.query(
+        `SELECT count(*)::int AS v FROM outbox o
+           JOIN complaints c ON c.id::text = o.aggregate_id
+          WHERE o.event_type = 'complaint.no_decider' AND c.case_number = $1`,
+        [case_number])).rows[0].v;
+      assert.ok(await one('SELECT complaints_undecided_alert() AS v') >= 1,
+        'a genuinely stuck case raised nothing on the first sweep');
+      assert.equal(await emitted(), 1);
+      await one('SELECT complaints_undecided_alert() AS v');   // the sweep runs again
+      assert.equal(await emitted(), 1,
+        'a rolling 24h, not a calendar day — the second sweep must stay quiet');
+      // AND IT REOPENS AFTER A DAY, which is the half that makes the window the
+      // mechanism rather than a coincidence. The assertion above passed on a
+      // BROKEN build until the dedupe key went to microseconds: two sweeps in
+      // one second minted the same key and ON CONFLICT swallowed the second, so
+      // it was the key staying quiet, not the window. Backdating can only be let
+      // through by a time-based guard, and a calendar-day key cannot pass it.
+      await db.query(`UPDATE outbox SET created_at = now() - interval '25 hours'
+                       WHERE event_type = 'complaint.no_decider' AND aggregate_id = $1`,
+                     [(await caseRow(case_number)).id]);
+      await one('SELECT complaints_undecided_alert() AS v');
+      assert.equal(await emitted(), 2, 'after a day it is worth saying again');
+    } finally { await restoreSeeded(); }
+  });
+});

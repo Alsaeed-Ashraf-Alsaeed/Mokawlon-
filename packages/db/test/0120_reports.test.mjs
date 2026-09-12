@@ -472,6 +472,21 @@ describe('a moderator does not resolve a report they are part of', () => {
       () => asGiven(mod, () => db.query(`SELECT report_resolve($1,'resolved')`, [id])), routed);
   });
 
+  test('and the REPORTER filing against the moderator does not bar either', async () => {
+    // The SECOND arm's own direction test. Without it this arm's direction is
+    // asserted only implicitly — the coverage test above happens to use a
+    // one-directional tie, so a swap dies on it. Make that fixture mutual for
+    // some later reason and the swap survives while coverage still passes, and
+    // this arm's direction silently stops being asserted (`mokawlon-e6`). Each
+    // arm carries its own, so the invariant survives a fixture edit.
+    const mod = await elevate();
+    const reporter = await account();
+    await report({ reporter_id: reporter, reported_id: mod });   // the REPORTER's act
+    const id = await report({ reporter_id: reporter, reported_id: await account() });
+    await asGiven(mod, () => db.query(`SELECT report_resolve($1,'resolved')`, [id]));
+    assert.equal(await statusOf(id), 'resolved');
+  });
+
   test('but a report the PARTY filed against the moderator does not bar', async () => {
     // The direction test. Swap the arguments in the door and this reds, because
     // it would then count arms the PARTY created — handing them a veto over

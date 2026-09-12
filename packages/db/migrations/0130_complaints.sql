@@ -576,7 +576,7 @@ CREATE FUNCTION complaint_decide(p_case text, p_status complaint_status,
                                  p_note text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE c complaints%ROWTYPE; clock complaint_clock; v_now timestamptz := now();
-        closes boolean; allowed boolean;
+        closes boolean; allowed boolean; conflicted boolean;
 BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501';
@@ -598,6 +598,25 @@ BEGIN
   SELECT * INTO c FROM complaints WHERE case_number = upper(btrim(p_case)) FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'no such case' USING ERRCODE = '23503';
+  END IF;
+
+  -- DECISION W ON THE REGISTER, AND THE ONE DOOR WHERE THE BAR HAS AN EXCEPTION.
+  -- The other three refuse outright: another moderator decides, and nothing is
+  -- lost but a routing hop. Here the artefact is regulated and carries a clock,
+  -- so refusing when NOBODY may decide would breach an SLA silently rather than
+  -- delay something.
+  --
+  -- But the exception is deadlock alone. A bar on one moderator is routing, not
+  -- an SLA risk. Permitting a conflicted decision as the ordinary path would put
+  -- the weakest conflict protection on the highest-stakes door, and a decision
+  -- on this register is not unwindable — "reviewed by whom, on what trigger, and
+  -- with what remedy once the complainant has already been answered by their own
+  -- counterparty?" has no good answer (`mokawlon-2f`). A suspension is
+  -- reversible and can carry a flag; this cannot (`mokawlon-e6`, correcting
+  -- their own position).
+  conflicted := complaint_conflict(app_account_id(), c.id);
+  IF conflicted AND NOT complaint_undecidable(c.id) THEN
+    RAISE EXCEPTION 'another moderator decides this one' USING ERRCODE = '42501';
   END IF;
 
   SELECT by_moderator, NOT is_open INTO STRICT allowed, closes
@@ -651,7 +670,37 @@ BEGIN
   END IF;
 
   PERFORM complaint_stage(c.id, p_status, p_action, 'platform', p_note, app_account_id());
+
+  -- A DEADLOCK DECISION SAYS SO, ON THE RECORD AND TO THE OWNER. Reaching here
+  -- while related means no other live moderator could have decided, so the
+  -- conflict is documented as the reason rather than discovered later.
+  --
+  -- The emit is HERE and not at the refusal, and that is forced rather than
+  -- chosen: a refusal RAISEs, which rolls the transaction back and takes the
+  -- outbox row with it — the same reason the moderation record cannot hold a
+  -- refusal. So an untouched undecidable case is surfaced by
+  -- `complaints_no_decider` on the clock's own schedule, and this event covers
+  -- only the decisions that actually happened.
+  IF conflicted THEN
+    PERFORM complaint_stage(c.id, p_status, 'none', 'platform',
+      'بُت في الشكوى مع وجود صلة، لعدم وجود وسيط آخر مؤهل.', app_account_id());
+    PERFORM outbox_emit('complaint.decided_in_conflict', 'complaint', c.id::text,
+      'conflict:' || c.id::text || ':'
+        || (SELECT max(ordinal) FROM complaint_timeline WHERE complaint_id = c.id)::text,
+      jsonb_build_object('case', c.case_number, 'by', app_account_id(),
+                         'status', p_status));
+  END IF;
 END $$;
+-- Decision W's machinery for this register — `complaint_conflict`,
+-- `complaint_undecidable` and `complaints_no_decider()` — lives in 0165, beside
+-- `accounts_related`, which it needs. It cannot live here: those are
+-- `LANGUAGE sql` and a sql body is name-resolved when the function is CREATED,
+-- so at 0130 the create fails outright. `complaint_decide` below calls forward
+-- into 0165 and that is fine, because a plpgsql body resolves its names when it
+-- RUNS. 0165's own header carries the full note on that asymmetry — including
+-- the warning that the plpgsql call working is a bad guide to whether the sql
+-- one will, which is how this landed here first.
+
 -- Named: a moderator's door, reached through the API as the app role and
 -- refused inside to anyone without a live elevation.
 REVOKE ALL ON FUNCTION complaint_decide(text, complaint_status, complaint_action, text) FROM PUBLIC;

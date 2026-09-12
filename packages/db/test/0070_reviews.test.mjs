@@ -463,6 +463,21 @@ describe('a moderator does not withdraw a review they are part of', () => {
     assert.equal(await gone(rev), false);
   });
 
+  test('and the AUTHOR filing against the moderator does not bar either', async () => {
+    // The SECOND arm's own direction test. Without it this arm's direction is
+    // asserted only implicitly — the coverage test above happens to use a
+    // one-directional tie, so a swap dies on it. Make that fixture mutual for
+    // some later reason and the swap survives while coverage still passes, and
+    // this arm's direction silently stops being asserted (`mokawlon-e6`). Each
+    // arm carries its own, so the invariant survives a fixture edit.
+    const h = await hire(93);
+    const rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 2 });
+    const m = await elevateW();
+    await tie(h.cu, m.mod);                      // the AUTHOR's act, not the moderator's
+    await asGiven(m, 'SELECT review_delete($1, $2)', [rev, 'مخالف']);
+    assert.equal(await gone(rev), true);
+  });
+
   test('but a report a PARTY filed against the moderator does not bar', async () => {
     const h = await hire(92);
     const rev = await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu, engagement_id: h.eng, rate: 2 });

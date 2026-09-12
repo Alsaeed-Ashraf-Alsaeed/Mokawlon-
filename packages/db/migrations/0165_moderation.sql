@@ -195,6 +195,234 @@ REVOKE ALL ON FUNCTION accounts_related(uuid, uuid) FROM PUBLIC, mokawlon_app,
                                                          mokawlon_worker, mokawlon_ro;
 
 -- ---------------------------------------------------------------------------
+-- Decision W on the register: who may not decide, and what happens when nobody may
+-- ---------------------------------------------------------------------------
+-- The other three doors call `accounts_related` directly. This one cannot, for
+-- a reason that is about the register rather than about W: a complainant NEED
+-- NOT HAVE AN ACCOUNT. That is the point of a public complaints door, and
+-- `accounts_related` takes two account ids. Written id-first, an unregistered
+-- complainant is related to nobody BY CONSTRUCTION — so the least-protected
+-- person in the register would be exactly the one it exists for
+-- (`mokawlon-2f`).
+--
+-- So the complainant is resolved PHONE-FIRST, and "by phone" means every arm a
+-- phone can express, not just identity (`mokawlon-e6`). For somebody with an
+-- account, `accounts_related` covers everything. For somebody without one, the
+-- only moderator-created tie that CAN exist is a complaint the moderator filed
+-- naming that number — the register is keyed by phone, so that arm survives
+-- where the others cannot be computed. Covering identity alone would silently
+-- no-op for precisely the unregistered complainants.
+--
+-- The subject is checked by id AND by `against_phone`, so a number that has been
+-- released cannot quietly drop an arm (`mokawlon-2f`).
+--
+-- Direction as everywhere else: `p_moderator` is always the FIRST argument, so
+-- only arms the MODERATOR created can bar. Reversed, a complainant could veto
+-- their own case by naming a moderator in it.
+CREATE FUNCTION complaint_conflict(p_moderator uuid, p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM complaints c WHERE c.id = p_case AND (
+         accounts_related(p_moderator, c.against_id)
+      OR accounts_related(p_moderator,
+           (SELECT a.id FROM accounts a WHERE a.phone = nullif(c.against_phone, '')))
+      OR accounts_related(p_moderator,
+           (SELECT a.id FROM accounts a WHERE a.phone = c.complainant_phone))
+      -- THE PHONE-ONLY ARM, ON BOTH PARTIES. A complaint this moderator filed
+      -- naming that number. Computable whether or not the person ever
+      -- registered, and for an unregistered one it is the whole computable
+      -- surface — the account arms above resolve to NULL and fire on nothing.
+      --
+      -- It is needed on the AGAINST side as well as the complainant's, and that
+      -- side is the likelier one, because a complaint IS against somebody
+      -- (`mokawlon-e6`). Missing it does double damage: the door un-bars a
+      -- conflicted moderator, AND `complaint_has_decider` counts them as an
+      -- available decider — a phantom decider, which hides the case from the
+      -- very list that exists to surface it.
+      OR EXISTS (SELECT 1 FROM complaints m
+                  WHERE m.complainant_phone = (SELECT a.phone FROM accounts a
+                                                WHERE a.id = p_moderator)
+                    AND m.against_phone IN (c.complainant_phone,
+                                            nullif(c.against_phone, ''))
+                    AND m.id <> c.id)
+    ))
+$$;
+REVOKE ALL ON FUNCTION complaint_conflict(uuid, uuid) FROM PUBLIC, mokawlon_app,
+                                                           mokawlon_worker, mokawlon_ro;
+
+-- Is there NOBODY left who may decide this case? The permit below turns on it,
+-- so it carries an existence clause and that clause is not decoration: "every
+-- live moderator is barred" is a universal, and a universal over an empty set is
+-- TRUE — with no live moderators at all it would permit a conflicted decision on
+-- a regulated artefact, fired by their ABSENCE (`mokawlon-e6`). Unlike
+-- `moderation_bars` there is no moderator gate in front of this predicate to
+-- guarantee the set is non-empty, so here the guard is reachable and load-bearing.
+-- Is there anybody at all who MAY decide this case? One predicate, because two
+-- artefacts need it and they must not drift — but they need it differently, and
+-- the difference is exactly one row.
+CREATE FUNCTION complaint_has_decider(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM moderators m
+                  WHERE m.revoked_at IS NULL
+                    AND NOT complaint_conflict(m.account_id, p_case))
+$$;
+REVOKE ALL ON FUNCTION complaint_has_decider(uuid) FROM PUBLIC, mokawlon_app,
+                                                        mokawlon_worker, mokawlon_ro;
+
+-- THE PERMIT CARRIES THE EXISTENCE CLAUSE AND THE SAFETY NET MUST NOT, and that
+-- is the whole of the difference between them (`mokawlon-e6`).
+--
+-- The permit answers "may this BARRED moderator decide anyway?". With no live
+-- moderators there is nobody to permit, so the existence clause is required —
+-- without it, "every live moderator is barred" is a universal over an empty set,
+-- vacuously TRUE, and a conflicted decision on a regulated artefact would be
+-- allowed by the ABSENCE of moderators.
+--
+-- The view answers "can ANYBODY act on this case?". With no live moderators the
+-- answer is emphatically no — the case is MORE stuck, not less, and its clock is
+-- still running. Inheriting the permit's existence clause would hide exactly the
+-- case that most needs the owner, so the safety net goes silent at the moment it
+-- matters. Same edge, opposite fix, because the two ask different questions.
+--
+-- They diverge on one row and it is the test that proves the view is not merely
+-- the permit: zero moderators with an open case — permit FALSE, view TRUE, both
+-- correct at once.
+CREATE FUNCTION complaint_undecidable(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM moderators WHERE revoked_at IS NULL)
+     AND NOT complaint_has_decider(p_case)
+$$;
+REVOKE ALL ON FUNCTION complaint_undecidable(uuid) FROM PUBLIC, mokawlon_app,
+                                                        mokawlon_worker, mokawlon_ro;
+
+-- AN OPEN CASE NOBODY MAY DECIDE, WITH ITS CLOCK.
+--
+-- A FUNCTION AND NOT A VIEW, for the reason `moderation_bars` is one: it reads
+-- `moderators` and `complaints`, which the app role cannot see, so an invoker
+-- view returns zero rows for everybody and reads as an all-clear — and 0190
+-- refuses to apply with any view that runs as its owner. That rule stayed
+-- absolute rather than growing its first exception, and it caught this the
+-- moment it was written as a view.
+--
+-- NOT self-scoped, unlike `moderation_bars`, and deliberately: "nobody can
+-- decide this case" is a fact about the CASE, not a graph of who is tied to
+-- whom. It names no moderator and no relationship, so it needs neither the
+-- scoping nor the owner marker that the cross-moderator bar map would. This is the load-bearing half
+-- of the SLA protection, and not by preference: a refusal RAISEs, which rolls
+-- the transaction back and takes any outbox row with it — the same reason the
+-- moderation record cannot hold a refusal. So there is no emit-at-refusal to be
+-- had, and an untouched case would surface only when somebody walked into the
+-- bar. A standing view answers it on the clock's own schedule instead: the sweep
+-- that already watches `due_at` should read this.
+--
+-- The signal is an ASSIGNMENT PROBLEM, not an alarm, and the wording matters
+-- (`mokawlon-3a`). On suspension, "every live moderator is barred" means somebody
+-- bought immunity. Here it arises from ordinary business ties with no adversary —
+-- three moderators who have each worked with one of two parties — and barring on
+-- either party roughly doubles the rate, so it will happen in normal operation.
+-- An alarm that cries wolf on normal operation stops being read.
+CREATE FUNCTION complaints_no_decider()
+RETURNS TABLE (case_number text, registered_at timestamptz, due_at timestamptz,
+               status complaint_status)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+BEGIN
+  -- Returns nothing rather than raising, as `moderation_bars` does: a queue
+  -- asking what is stuck, from a session that has not elevated, is an empty
+  -- screen and not an error.
+  IF NOT app_is_moderator() THEN RETURN; END IF;
+  RETURN QUERY
+    SELECT c.case_number, c.registered_at, c.due_at, c.status
+      FROM complaints c
+      JOIN complaint_statuses s ON s.status = c.status
+     -- NOT `complaint_undecidable`: see above. A case with no live moderators at
+     -- all belongs here, and the permit's existence clause would exclude it.
+     --
+     -- THOUGH NOT OBSERVABLY, THROUGH THIS FUNCTION, and that is worth writing
+     -- down rather than discovering twice. `app_is_moderator()` joins
+     -- `moderators` and requires a live one, so in the exact state these two
+     -- predicates disagree about — zero live moderators — this returns empty to
+     -- EVERY caller and the choice cannot be seen from here. Measured: swapping
+     -- this for `complaint_undecidable` is an EQUIVALENT mutant and cannot be
+     -- killed through this door. It stays the correct predicate, because a
+     -- function should not lean on its own caller's gate for an invariant; but
+     -- the artefact that actually covers that row is
+     -- `complaints_undecided_alert`, which gates on `app_is_system()` with no
+     -- `moderators` join and carries its own copy of the predicate. That copy is
+     -- the one with a test and a mutation on it.
+     WHERE s.is_open AND NOT complaint_has_decider(c.id);
+END $$;
+REVOKE ALL ON FUNCTION complaints_no_decider() FROM PUBLIC, mokawlon_worker, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION complaints_no_decider() TO mokawlon_app;
+
+-- A VIEW IS PULL, AND THE CLOCK IS NOT. `complaints_no_decider()` computes when
+-- somebody asks and does nothing when nobody does — and the whole reason the
+-- deadlock path exists is an SLA that runs whether or not anyone is looking. A
+-- list nobody reads is a light nobody is standing in front of, and its failure
+-- is the silent kind: no error, no row, a queue quietly past due (`mokawlon-3a`).
+--
+-- So the worker pushes. Same footing as the expiry sweeps, gated by
+-- `app_is_system()` because its authority is the worker's own login rather than
+-- a string. Deduped per case per DAY: a stuck case is worth saying again
+-- tomorrow, and worth saying only once today.
+--
+-- Returns how many it raised, so a run that emits nothing is distinguishable
+-- from a run that did not happen.
+CREATE FUNCTION complaints_undecided_alert() RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE raised int := 0; r record;
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the worker raises these' USING ERRCODE = '42501';
+  END IF;
+  FOR r IN SELECT c.id, c.case_number, c.due_at
+             FROM complaints c
+             JOIN complaint_statuses s ON s.status = c.status
+            WHERE s.is_open AND NOT complaint_has_decider(c.id)
+  LOOP
+    -- A ROLLING 24 HOURS, NOT A CALENDAR DAY (`mokawlon-3a`). Keyed on the date,
+    -- a case stuck at 23:59 alerts again at 00:01 — twice in two minutes, then
+    -- silence for a day. The intent is "worth saying once today and again
+    -- tomorrow", and the calendar boundary is the easy way to not get it.
+    --
+    -- AND THE WINDOW RESTS ON OUTBOX RETENTION. Nothing purges `outbox` today —
+    -- delivered rows are retained by status and `done_at` — so "when did we last
+    -- say this" is answerable. An outbox grows without bound, so a purge is the
+    -- normal eventual addition, and the day one lands this window silently
+    -- shortens to whatever it keeps: the alert gets NOISIER as the table gets
+    -- older, which is the opposite of how a bug usually announces itself. So
+    -- they are bound: a retention job must keep `complaint.no_decider` rows for
+    -- at least a day, or this window moves off the outbox.
+    --
+    -- Two statements rather than `IF NOT EXISTS (...) AND outbox_emit(...)`:
+    -- PostgreSQL does not promise to short-circuit AND, and the right-hand side
+    -- of that one WRITES.
+    IF EXISTS (SELECT 1 FROM outbox o
+                WHERE o.event_type = 'complaint.no_decider'
+                  AND o.aggregate_id = r.id::text
+                  AND o.created_at > now() - interval '24 hours') THEN
+      CONTINUE;
+    END IF;
+    -- MICROSECOND RESOLUTION, AND THAT IS NOT COSMETIC. At second resolution two
+    -- sweeps in the same second mint the SAME key, so `ON CONFLICT DO NOTHING`
+    -- suppresses the second — and the window above stops being the thing that
+    -- dedups. Measured: with the window removed, a test asserting "the second
+    -- sweep stays quiet" still passed, on the key collision alone. The key is a
+    -- uniqueness token and the window is the policy; keep them separable, or
+    -- neither one is under test.
+    IF outbox_emit('complaint.no_decider', 'complaint', r.id::text,
+                   'nodecider:' || r.id::text || ':'
+                     || to_char(clock_timestamp(), 'YYYY-MM-DD"T"HH24:MI:SS.US'),
+                   jsonb_build_object('case', r.case_number, 'due', r.due_at))
+       IS NOT NULL THEN
+      raised := raised + 1;
+    END IF;
+  END LOOP;
+  RETURN raised;
+END $$;
+REVOKE ALL ON FUNCTION complaints_undecided_alert() FROM PUBLIC, mokawlon_app, mokawlon_ro;
+
+-- ---------------------------------------------------------------------------
 -- accounts_conflict_arms — the other half, which records rather than refuses
 -- ---------------------------------------------------------------------------
 -- Exactly the arms `accounts_related` leaves out because the TARGET can create

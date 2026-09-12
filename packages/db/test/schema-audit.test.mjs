@@ -109,6 +109,10 @@ const APP_DEFINERS = [
   { sig: 'account_unsuspend(uuid,text)',
     call: "account_unsuspend($1, 'تدقيق')", open: null },
   { sig: 'moderation_bars()', call: 'moderation_bars()', open: null },
+  // Decision W on the register. Returns nothing to a caller who has not
+  // elevated, for the same reason `moderation_bars` does: a queue asking what
+  // is stuck is an empty screen, not an error.
+  { sig: 'complaints_no_decider()', call: 'complaints_no_decider()', open: null },
   // And the one that does NOT refuse, on purpose. Every board policy calls it,
   // as all three roles, so it has to answer for any caller; it says only
   // whether an account's content is still served, and false for an id that is
@@ -1911,6 +1915,14 @@ describe('nothing is declared and then forgotten', () => {
       'account_is_suspended', 'account_is_live',
       'accounts_related', 'accounts_conflict_arms',
       'account_suspend', 'account_unsuspend', 'moderation_bars',
+      // W on the complaints register: the per-moderator bar, the shared
+      // "is anybody able to act" predicate, the deadlock permit built on it,
+      // and the standing list of cases nobody may decide.
+      'complaint_conflict', 'complaint_has_decider', 'complaint_undecidable',
+      'complaints_no_decider',
+      // The worker's, on a schedule: a list nobody reads is a light nobody is
+      // standing in front of, and the SLA clock runs whether or not anyone looks.
+      'complaints_undecided_alert',
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
