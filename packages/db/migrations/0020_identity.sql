@@ -93,6 +93,42 @@ CREATE FUNCTION app_hide_cols(tbl regclass, target regrole, hidden text[]) RETUR
 LANGUAGE plpgsql AS $$
 DECLARE cols text;
 BEGIN
+  -- IT REFUSES A TARGET THAT HOLDS NO TABLE GRANT, because on one it REVERSES
+  -- SIGN. Read the body below: it does not subtract `hidden`, it ASSIGNS the
+  -- readable set to "every column except these". Where the target already holds
+  -- a blanket table grant that nets out as a subtraction, which is the only case
+  -- the name describes. Where it holds nothing, the REVOKE is a no-op and the
+  -- GRANT is a pure addition.
+  --
+  -- Measured on the committed tree, inside a rolled-back transaction, by
+  -- `mokawlon-2f`:
+  --
+  --     before   mokawlon_ro readable columns on account_identity = 0 of 6
+  --     SELECT app_hide_cols('account_identity','mokawlon_ro', ARRAY['national_id_enc']);
+  --     after    mokawlon_ro readable columns on account_identity = 5 of 6
+  --
+  -- A line that reads "hide the encrypted national id from analytics" hands
+  -- analytics five columns of a table it could not read at all.
+  --
+  -- The direction is decided by state that is neither in the call nor near it,
+  -- which is why a caveat in a comment is not enough. `695c2d3` is the evidence:
+  -- eight `app_hide_cols(..., 'mokawlon_worker', ...)` calls written to take
+  -- something away turned into grants of nine tables and 216 columns the moment
+  -- the blanket default beneath them was removed, and the author of the ninth
+  -- had written it before reading the paragraph predicting it.
+  --
+  -- So the pure-grant case must now be spelled as a `GRANT`, where a reader sees
+  -- a grant. `mokawlon-2f`'s other candidate was renaming this to
+  -- `app_set_readable_cols`; refusing is the stronger of the two because it also
+  -- makes a SECOND call for the same pair impossible — the first one takes the
+  -- table grant away, so the second would find nothing to subtract from and
+  -- would silently re-assign the readable set from a shorter list.
+  IF NOT has_table_privilege(target, tbl, 'SELECT') THEN
+    RAISE EXCEPTION 'app_hide_cols(%, %): the role holds no table-level SELECT, so this '
+      'would GRANT the other columns rather than hide these. Write an explicit GRANT if '
+      'that is what you mean, and note a second call for the same table and role lands '
+      'here too.', tbl, target USING ERRCODE = '42501';
+  END IF;
   SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols
     FROM pg_attribute
    WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped

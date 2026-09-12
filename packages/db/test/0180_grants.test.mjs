@@ -374,3 +374,78 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
       } — the column was hidden or dropped and the entry outlived it`);
   });
 });
+
+// ---------------------------------------------------------------------------
+
+describe('the worker’s blanket read is taken away from databases that already exist', () => {
+  // WRITTEN BECAUSE NOTHING ELSE HERE COULD FAIL ON IT. `bootstrap.sql` no longer
+  // grants `mokawlon_worker` a default SELECT — but `ALTER DEFAULT PRIVILEGES`
+  // only reaches tables created after it runs, and `bootstrap.sql` is not a
+  // migration: it runs once at cluster creation, so a database built before the
+  // edit never sees it. Every test database here is built from empty, so the
+  // suite is green on that fix for ever without ever testing the half that
+  // matters. The drift pin cannot help either — it compares `migration_files`,
+  // and `bootstrap.sql` is not one of the 24 rows.
+  //
+  // So this test manufactures the pre-fix state and requires `0180`'s two lines
+  // to undo it. Everything happens inside a transaction that is rolled back.
+  // (`mokawlon-2f` measured the forward-only behaviour, with the control.)
+  test('a database built before the fix loses it when the migration is applied', async () => {
+    const reach = async () => (await db.query(
+      `SELECT count(*)::int AS v FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+        WHERE c.relkind = 'r' AND has_table_privilege('mokawlon_worker', c.oid, 'SELECT')`
+    )).rows[0].v;
+
+    const settled = await reach();
+    assert.equal(settled, 1, `the worker reads ${settled} tables, not 1 (project_plans)`);
+
+    await db.query('BEGIN');
+    try {
+      // 1. Put it back the way a pre-695c2d3 database is.
+      await db.query(`ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
+                        GRANT SELECT ON TABLES TO mokawlon_worker`);
+      await db.query('GRANT SELECT ON ALL TABLES IN SCHEMA public TO mokawlon_worker');
+      const before = await reach();
+      // POSITIVE CONTROL. Without this the revoke below could be undoing nothing
+      // and every assertion would still pass — the exact shape the whole test
+      // exists to rule out.
+      assert.ok(before > 100,
+        `the pre-fix state was not reproduced: the worker reads ${before} tables, expected 100+`);
+
+      // 2. Apply exactly what the migration applies, and nothing else.
+      await db.query(`ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
+                        REVOKE SELECT ON TABLES FROM mokawlon_worker`);
+      await db.query('REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker');
+      await db.query('GRANT SELECT ON project_plans TO mokawlon_worker');
+
+      assert.equal(await reach(), 1,
+        'the migration did not return an existing database to the settled state');
+
+      // 3. AND FORWARD TOO, which is the half `bootstrap.sql` alone provides.
+      await db.query('CREATE TABLE zz_after_the_revoke (id int)');
+      assert.equal(await db.query(
+        `SELECT has_table_privilege('mokawlon_worker','zz_after_the_revoke','SELECT') AS v`)
+        .then((r) => r.rows[0].v), false, 'a table created after the revoke is worker-readable');
+    } finally {
+      await db.query('ROLLBACK');
+    }
+
+    // The rollback really did put it back; otherwise this file leaves the
+    // database it shares with every other suite in a state it did not find it in.
+    assert.equal(await reach(), settled, 'the transaction did not roll back cleanly');
+  });
+
+  test('and the migration carries the revoke, not just bootstrap.sql', () => {
+    // A FILE ASSERTION BESIDE THE BEHAVIOURAL ONE, and they are not redundant.
+    // The test above would pass if the statements lived only in `bootstrap.sql`,
+    // because it issues them itself — it proves the statements WORK, not that the
+    // schema contains them. This one proves the schema contains them, which is
+    // what makes them reach a database somebody restores from an old dump.
+    const sql = read('packages/db/migrations/0180_grants.sql');
+    assert.match(sql, /REVOKE SELECT ON TABLES FROM mokawlon_worker/,
+      'the default-privilege revoke is not in the migration');
+    assert.match(sql, /REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker/,
+      'the existing-tables revoke is not in the migration');
+  });
+});

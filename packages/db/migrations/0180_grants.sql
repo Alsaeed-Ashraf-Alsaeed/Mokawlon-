@@ -45,6 +45,43 @@
 -- reports success. It is the highest-leverage single row in this database.
 REVOKE INSERT, UPDATE, DELETE ON pgmigrations FROM mokawlon_app, mokawlon_worker;
 
+-- ---------------------------------------------------------------------------
+-- The worker's blanket read, taken away from databases that already exist
+-- ---------------------------------------------------------------------------
+-- `bootstrap.sql` stopped granting `mokawlon_worker` a default SELECT on tables,
+-- and that fixes NOTHING that already exists. Two reasons, and each alone is
+-- enough: `ALTER DEFAULT PRIVILEGES` applies only to tables created after it
+-- runs, and `bootstrap.sql` is not a migration — it runs once at cluster
+-- creation, so a database built yesterday never sees the edit at all.
+--
+-- Measured by `mokawlon-2f`, in one rolled-back transaction with the control
+-- that makes it a result:
+--
+--     restore the old default, CREATE TABLE zz_probe   -> worker reads it: true
+--     remove the default, exactly as the fix does
+--     worker still reads zz_probe                      -> TRUE   (revokes nothing)
+--     control: CREATE TABLE zz_probe_after             -> worker reads it: false
+--
+-- The control is the whole point: the removal definitely took effect, and it took
+-- effect only forward.
+--
+-- AND NOTHING IN THE SUITE COULD HAVE CAUGHT IT. Every test database is built
+-- from empty, so a forward-only fix is green there for ever; the drift pin
+-- compares `migration_files` and `bootstrap.sql` is not one of the 24 rows. The
+-- property is real, the tests are real and green, and no input to them can fail
+-- when it breaks — which is the case that needs an assertion written ON PURPOSE
+-- rather than a suite that happens to cover it. `0180_grants.test.mjs` has it:
+-- it puts a database back into the pre-fix state and requires these two lines to
+-- undo it.
+--
+-- Carrying it here rather than only in `bootstrap.sql` also puts the change
+-- inside the drift pin, and makes it survive somebody restoring an older dump.
+ALTER DEFAULT PRIVILEGES FOR ROLE mokawlon_owner IN SCHEMA public
+  REVOKE SELECT ON TABLES FROM mokawlon_worker;
+REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM mokawlon_worker;
+-- `project_plans` is granted back in `0190_rls.sql`, beside the policy that
+-- names the worker. This file runs first, so the order is revoke-then-grant.
+
 CREATE TABLE app_write_surface (
   table_name text PRIMARY KEY CHECK (table_name ~ '^[a-z][a-z_]{2,60}$'),
   ins        boolean NOT NULL,

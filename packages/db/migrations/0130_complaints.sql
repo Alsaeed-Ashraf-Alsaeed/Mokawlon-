@@ -410,22 +410,57 @@ CREATE TYPE complaint_clock AS (elapsed interval, label text, overdue boolean, p
 -- waiting on the person who filed it is not a case we are late on, and counting
 -- it would either overstate our own delay or push us to close live cases to
 -- protect a number."
-CREATE FUNCTION complaint_processing(c complaints, at timestamptz DEFAULT now())
-RETURNS complaint_clock LANGUAGE plpgsql STABLE AS $$
+-- FIVE SCALARS, NOT THE ROW, and the row form below delegates to this one.
+--
+-- The clock reads exactly five columns and every one is a timestamp or an
+-- interval — no name, no phone, no national id. That matters because the ROW
+-- form is a whole-row reference, and a whole-row reference needs SELECT on
+-- EVERY column of `complaints`, including the ones that are the whole reason
+-- anybody would want to restrict this table.
+--
+-- Measured by `mokawlon-2f` at 9bb41f7: `complaint_queue` and `complaints_public`
+-- both answered before, and after a single
+-- `app_hide_cols('complaints','mokawlon_app', ARRAY['complainant_phone'])` both
+-- answered "ERROR: permission denied for table complaints". Two views, and all
+-- three roles read them.
+--
+-- Same door as `account_is_suspended(a accounts)`, found the same way and closed
+-- the same way — and it is a door no search for `*` opens, because the whole-row
+-- reference is spelled as a bare alias and the error names the base table rather
+-- than the expression. Two instances now, both invoker functions taking a row
+-- type; a catalogue scan for that shape is what found the second.
+--
+-- This overload is stable against whatever column decision the register
+-- eventually takes, which `account_is_suspended`'s was not: the two columns that
+-- one reads sit on the table whose column set is in dispute. These five never
+-- will be.
+CREATE FUNCTION complaint_processing(p_closed_at timestamptz, p_paused_since timestamptz,
+                                     p_paused interval, p_registered_at timestamptz,
+                                     p_due_at timestamptz, at timestamptz DEFAULT now())
+RETURNS complaint_clock LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE ends timestamptz; paused_total interval; is_paused boolean; out_row complaint_clock;
 BEGIN
-  ends := coalesce(c.closed_at, at);
-  is_paused := c.sla_paused_since IS NOT NULL AND c.closed_at IS NULL;
-  paused_total := c.sla_paused
-    + CASE WHEN is_paused THEN ends - c.sla_paused_since ELSE interval '0' END;
-  out_row.elapsed := greatest(interval '0', ends - c.registered_at - paused_total);
+  ends := coalesce(p_closed_at, at);
+  is_paused := p_paused_since IS NOT NULL AND p_closed_at IS NULL;
+  paused_total := p_paused
+    + CASE WHEN is_paused THEN ends - p_paused_since ELSE interval '0' END;
+  out_row.elapsed := greatest(interval '0', ends - p_registered_at - paused_total);
   out_row.label := arabic_duration(out_row.elapsed);
   -- "Only an open case can be late. A closed one either met the commitment or
   -- did not, and that is recorded on the row as `metSla`."
-  out_row.overdue := c.closed_at IS NULL AND NOT is_paused AND at > c.due_at;
+  out_row.overdue := p_closed_at IS NULL AND NOT is_paused AND at > p_due_at;
   out_row.paused := is_paused;
   RETURN out_row;
 END $$;
+
+-- The row form, kept for the two `SECURITY DEFINER` bodies that call it with a
+-- row already in hand. They run as the owner, where a whole-row reference costs
+-- nothing. One definition of the arithmetic, in the overload above.
+CREATE FUNCTION complaint_processing(c complaints, at timestamptz DEFAULT now())
+RETURNS complaint_clock LANGUAGE sql STABLE AS $$
+  SELECT complaint_processing(c.closed_at, c.sla_paused_since, c.sla_paused,
+                              c.registered_at, c.due_at, at)
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Registration
@@ -870,13 +905,17 @@ CREATE VIEW complaints_public WITH (security_invoker = true) AS
          c.subject, c.details, c.reference,
          c.last_action, a.label_ar AS action_label,
          c.resolution_note, c.resolved_at, c.appeal_count,
+         -- ONE LATERAL, NOT FOUR CALLS. The clock was invoked once per output
+         -- column; naming it in the FROM computes it once, and keeps the SELECT
+         -- list readable now that its arguments are five columns rather than a
+         -- bare alias.
          CASE WHEN c.closed_at IS NOT NULL AND c.processing_label <> ''
-              THEN c.processing_label ELSE (complaint_processing(c)).label END AS processing_label,
+              THEN c.processing_label ELSE clk.label END AS processing_label,
          CASE WHEN c.closed_at IS NOT NULL THEN c.processing_minutes
-              ELSE round(extract(epoch FROM (complaint_processing(c)).elapsed) / 60)::int
+              ELSE round(extract(epoch FROM clk.elapsed) / 60)::int
          END AS processing_minutes,
-         (complaint_processing(c)).overdue AS overdue,
-         (complaint_processing(c)).paused  AS paused,
+         clk.overdue AS overdue,
+         clk.paused  AS paused,
          c.met_sla,
          s.is_open AS can_respond,
          s.is_open AS can_withdraw,
@@ -886,7 +925,9 @@ CREATE VIEW complaints_public WITH (security_invoker = true) AS
     FROM complaints c
     JOIN complaint_statuses  s ON s.status = c.status
     JOIN complaint_categories k ON k.category = c.category
-    JOIN complaint_actions    a ON a.action = c.last_action;
+    JOIN complaint_actions    a ON a.action = c.last_action
+    CROSS JOIN LATERAL complaint_processing(c.closed_at, c.sla_paused_since,
+                                            c.sla_paused, c.registered_at, c.due_at) clk;
 
 -- الإجراءات التي تمت بشأنها as the complainant is shown them: the decision, its
 -- date and the note, never the moderator who signed it. publicView dropped `by`
@@ -944,15 +985,24 @@ REVOKE ALL ON FUNCTION complaint_stage(uuid, complaint_status, complaint_action,
 CREATE VIEW complaint_queue WITH (security_invoker = true) AS
   SELECT c.*, s.label_ar AS status_label, s.is_open,
          k.label_ar AS category_label, a.label_ar AS action_label,
-         (complaint_processing(c)).label   AS elapsed_label,
-         (complaint_processing(c)).overdue AS overdue,
-         (complaint_processing(c)).paused  AS paused,
+         clk.label   AS elapsed_label,
+         clk.overdue AS overdue,
+         clk.paused  AS paused,
          (SELECT count(*) FROM complaint_evidence e WHERE e.complaint_id = c.id) AS evidence_count,
          (SELECT count(*) FROM complaint_timeline t WHERE t.complaint_id = c.id) AS stage_count
+         -- KNOWN, AND NOT CLOSED BY THE LATERAL BELOW: this view is `SELECT c.*`,
+         -- expanded at CREATE VIEW to every column of `complaints`. So it needs
+         -- SELECT on all of them and is a SECOND, independent blocker on any
+         -- column decision for this table — taking the whole-row reference out of
+         -- the clock was necessary and is not sufficient. Left as a wildcard on
+         -- purpose: naming the columns IS the decision about what a moderator
+         -- queue should carry, and that one is the owner's.
     FROM complaints c
     JOIN complaint_statuses  s ON s.status = c.status
     JOIN complaint_categories k ON k.category = c.category
-    JOIN complaint_actions    a ON a.action = c.last_action;
+    JOIN complaint_actions    a ON a.action = c.last_action
+    CROSS JOIN LATERAL complaint_processing(c.closed_at, c.sla_paused_since,
+                                            c.sla_paused, c.registered_at, c.due_at) clk;
 
 -- ---------------------------------------------------------------------------
 -- Where every field of a `complaints` document lands
