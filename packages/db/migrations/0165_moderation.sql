@@ -342,7 +342,18 @@ BEGIN
      -- down rather than discovering twice. `app_is_moderator()` joins
      -- `moderators` and requires a live one, so in the exact state these two
      -- predicates disagree about — zero live moderators — this returns empty to
-     -- EVERY caller and the choice cannot be seen from here. Measured: swapping
+     -- EVERY caller and the choice cannot be seen from here.
+     --
+     -- AND THAT IS ABSOLUTE, NOT MERELY PRACTICAL (`mokawlon-3a`, who attacked it
+     -- rather than taking it). The obvious seam is that this function checks the
+     -- gate and runs the query as two plpgsql statements, so a revocation
+     -- committing between them would pass the gate and then find zero live
+     -- moderators — the unreachable state, reached. Measured: across TOP-LEVEL
+     -- statements the gate does see such a change, so the ingredient is real. But
+     -- within one invocation this function and both inner calls are STABLE, so
+     -- they resolve against the calling statement's single snapshot and cannot
+     -- disagree. The race does not exist, so the equivalence is a property of the
+     -- code rather than of timing. Measured: swapping
      -- this for `complaint_undecidable` is an EQUIVALENT mutant and cannot be
      -- killed through this door. It stays the correct predicate, because a
      -- function should not lean on its own caller's gate for an invariant; but
